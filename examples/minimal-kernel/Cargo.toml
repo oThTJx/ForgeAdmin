@@ -1,0 +1,20 @@
+[package]
+name = "minimal-kernel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "minimal-kernel"
+path = "src/main.rs"
+
+[dependencies]
+forge-core = { workspace = true }
+forge-config = { workspace = true }
+forge-context = { workspace = true }
+forge-di = { workspace = true }
+forge-lifecycle = { workspace = true }
+forge-module = { workspace = true }
+serde = { workspace = true }
+tokio = { workspace = true }

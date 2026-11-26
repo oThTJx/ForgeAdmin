@@ -1,0 +1,15 @@
+[package]
+name = "forge-lifecycle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Application lifecycle: state machine, resource journal, shutdown coordination"
+
+[dependencies]
+forge-core = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

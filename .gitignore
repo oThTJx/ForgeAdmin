@@ -1,0 +1,25 @@
+# --- Rust ---
+/target/
+**/*.rs.bk
+
+# --- Secrets / local env ---
+.env
+.env.*
+!.env.example
+
+# --- IDE / OS ---
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# --- Reference study clones (third-party source — never commit) ---
+# Ignore only immediate children under references/, then re-include
+# curated indexes. Using /* (not /**) so nested docs/ can be un-ignored.
+/references/*
+!/references/README.md
+!/references/docs/
+
+# Research reports stay tracked (do not ignore /research/)

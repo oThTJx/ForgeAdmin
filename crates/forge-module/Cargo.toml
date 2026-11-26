@@ -1,0 +1,17 @@
+[package]
+name = "forge-module"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Module registry, dependency DAG, typed contributions, startup rollback"
+
+[dependencies]
+forge-core = { workspace = true }
+forge-di = { workspace = true }
+forge-lifecycle = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

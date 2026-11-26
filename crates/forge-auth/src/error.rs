@@ -1,0 +1,33 @@
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum AuthError {
+    #[error("invalid credentials")]
+    InvalidCredentials,
+
+    #[error("unauthorized: {0}")]
+    Unauthorized(&'static str),
+
+    #[error("forbidden: {0}")]
+    Forbidden(&'static str),
+
+    #[error("user not found")]
+    UserNotFound,
+
+    #[error("{0}")]
+    Message(String),
+}
+
+impl From<AuthError> for forge_web::WebError {
+    fn from(value: AuthError) -> Self {
+        match value {
+            AuthError::InvalidCredentials
+            | AuthError::Unauthorized(_)
+            | AuthError::UserNotFound => forge_web::WebError::Unauthorized(value.to_string()),
+            AuthError::Forbidden(code) => forge_web::WebError::Forbidden(code.to_string()),
+            AuthError::Message(m) => forge_web::WebError::Internal(m),
+        }
+    }
+}
+
+pub type AuthResult<T> = Result<T, AuthError>;

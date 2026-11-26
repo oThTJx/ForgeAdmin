@@ -1,0 +1,15 @@
+[package]
+name = "forge-web-axum"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Axum adapter for forge-web (optional Capability)"
+
+[dependencies]
+axum = { workspace = true }
+bytes = { workspace = true }
+forge-di = { workspace = true }
+forge-web = { workspace = true }
+http = { workspace = true }
+tokio = { workspace = true }

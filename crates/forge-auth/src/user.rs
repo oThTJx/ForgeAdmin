@@ -1,0 +1,81 @@
+use crate::error::AuthResult;
+use forge_core::AttrMap;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserStatus {
+    Active = 0,
+    Disabled = 1,
+}
+
+#[derive(Debug, Clone)]
+pub struct UserAccount {
+    pub id: String,
+    pub username: String,
+    /// Demo only — replace with hasher in real apps.
+    pub password: String,
+    pub status: UserStatus,
+    pub permissions: Vec<String>,
+    pub perm_version: u64,
+    pub deleted: bool,
+    /// App-defined principal attributes (scope claims). Framework does not interpret keys.
+    pub attrs: AttrMap,
+}
+
+pub trait UserDirectory: Send + Sync {
+    fn find_by_username(&self, username: &str) -> AuthResult<Option<UserAccount>>;
+    fn find_by_id(&self, id: &str) -> AuthResult<Option<UserAccount>>;
+    fn save(&self, user: UserAccount) -> AuthResult<()>;
+}
+
+#[derive(Clone, Default)]
+pub struct MemoryUserDirectory {
+    inner: Arc<Mutex<HashMap<String, UserAccount>>>,
+    by_name: Arc<Mutex<HashMap<String, String>>>,
+}
+
+impl MemoryUserDirectory {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn upsert(&self, user: UserAccount) -> AuthResult<()> {
+        self.save(user)
+    }
+}
+
+impl UserDirectory for MemoryUserDirectory {
+    fn find_by_username(&self, username: &str) -> AuthResult<Option<UserAccount>> {
+        let by_name = self.by_name.lock().expect("poison");
+        let Some(id) = by_name.get(username) else {
+            return Ok(None);
+        };
+        let users = self.inner.lock().expect("poison");
+        Ok(users.get(id).cloned())
+    }
+
+    fn find_by_id(&self, id: &str) -> AuthResult<Option<UserAccount>> {
+        let users = self.inner.lock().expect("poison");
+        Ok(users.get(id).cloned())
+    }
+
+    fn save(&self, user: UserAccount) -> AuthResult<()> {
+        let mut by_name = self.by_name.lock().expect("poison");
+        let mut users = self.inner.lock().expect("poison");
+        by_name.insert(user.username.clone(), user.id.clone());
+        users.insert(user.id.clone(), user);
+        Ok(())
+    }
+}
+
+pub fn require_active(user: &UserAccount) -> AuthResult<()> {
+    use crate::error::AuthError;
+    if user.deleted {
+        return Err(AuthError::Unauthorized("user deleted"));
+    }
+    if user.status == UserStatus::Disabled {
+        return Err(AuthError::Unauthorized("user disabled"));
+    }
+    Ok(())
+}

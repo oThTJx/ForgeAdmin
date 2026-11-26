@@ -1,0 +1,18 @@
+[package]
+name = "forge-admin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Admin capability: Resource, Action, Record Scope (ADR-008)"
+
+[dependencies]
+forge-core = { workspace = true }
+forge-data = { workspace = true }
+forge-web = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
