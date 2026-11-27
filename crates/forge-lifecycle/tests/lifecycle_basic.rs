@@ -36,7 +36,8 @@ async fn journal_releases_reverse_order() {
             }
         });
     }
-    let errs = j.release_all().await;
+    let (released, errs) = j.release_all().await;
+    assert_eq!(released, 3);
     assert!(errs.is_empty());
     assert_eq!(
         &*order.lock().unwrap(),

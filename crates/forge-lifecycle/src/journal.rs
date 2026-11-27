@@ -43,16 +43,19 @@ impl ResourceJournal {
     }
 
     /// Release in reverse registration order. Continues on individual failures.
-    pub async fn release_all(&mut self) -> Vec<LifecycleError> {
+    /// Returns `(successfully_released, errors)`.
+    pub async fn release_all(&mut self) -> (usize, Vec<LifecycleError>) {
+        let mut released = 0usize;
         let mut errors = Vec::new();
         while let Some(res) = self.resources.pop() {
-            if let Err(e) = (res.shutdown)().await {
-                errors.push(LifecycleError::ResourceShutdown {
+            match (res.shutdown)().await {
+                Ok(()) => released += 1,
+                Err(e) => errors.push(LifecycleError::ResourceShutdown {
                     name: res.name,
                     message: e.to_string(),
-                });
+                }),
             }
         }
-        errors
+        (released, errors)
     }
 }

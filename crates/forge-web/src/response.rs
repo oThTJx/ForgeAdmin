@@ -41,10 +41,7 @@ impl WebResponse {
     pub fn from_error(err: &WebError) -> Self {
         // ADR-020: structured envelope; keep top-level `error` string for older clients.
         // Internal details stay in logs via `detail()`, not the JSON body.
-        if matches!(
-            err,
-            WebError::Internal(_) | WebError::Di(_)
-        ) {
+        if matches!(err, WebError::Internal(_) | WebError::Di(_)) {
             tracing::error!(detail = %err.detail(), "request failed with internal error");
         }
         let body = serde_json::json!({

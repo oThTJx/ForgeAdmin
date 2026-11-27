@@ -4,6 +4,7 @@ use crate::value::{Row, Statement, Value};
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// In-memory store for contract tests (not a SQL engine).
@@ -12,9 +13,13 @@ use std::sync::{Arc, Mutex};
 /// - `INSERT` + params `[String key, Json object]`
 /// - `GET` / `SELECT` + params `[String key]`
 /// - `DELETE` + params `[String key]`
+///
+/// Transactions capture a generation at `begin`. Concurrent commits that race
+/// the generation fail instead of silently replacing the whole map.
 #[derive(Clone, Default)]
 pub struct MemoryDatabase {
     inner: Arc<Mutex<HashMap<String, Row>>>,
+    generation: Arc<AtomicU64>,
 }
 
 impl MemoryDatabase {
@@ -28,6 +33,7 @@ impl MemoryDatabase {
             db: self.clone(),
             staging: Mutex::new(snap),
             open: Mutex::new(true),
+            begin_generation: self.generation.load(Ordering::SeqCst),
         }
     }
 }
@@ -132,6 +138,7 @@ pub struct MemoryTransaction {
     db: MemoryDatabase,
     staging: Mutex<HashMap<String, Row>>,
     open: Mutex<bool>,
+    begin_generation: u64,
 }
 
 impl Executor for MemoryTransaction {
@@ -179,8 +186,16 @@ impl Transaction for MemoryTransaction {
             if !*open {
                 return Err(DataError::Transaction("closed".into()));
             }
+            let mut map = self.db.inner.lock().expect("poison");
+            let current = self.db.generation.load(Ordering::SeqCst);
+            if current != self.begin_generation {
+                return Err(DataError::Transaction(
+                    "concurrent commit: memory transaction generation conflict".into(),
+                ));
+            }
             let staging = self.staging.lock().expect("poison").clone();
-            *self.db.inner.lock().expect("poison") = staging;
+            *map = staging;
+            self.db.generation.fetch_add(1, Ordering::SeqCst);
             *open = false;
             Ok(())
         })

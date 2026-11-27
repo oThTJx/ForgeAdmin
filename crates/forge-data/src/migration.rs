@@ -48,6 +48,34 @@ pub trait MigrationStore: Send + Sync {
         &'a self,
         sql: &'a str,
     ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>>;
+
+    /// Run `up_sql` then record version as one logical unit.
+    /// Drivers that support transactions should make this atomic.
+    fn apply_migration<'a>(
+        &'a self,
+        version: i64,
+        name: &'a str,
+        up_sql: &'a str,
+    ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
+        Box::pin(async move {
+            self.execute_sql(up_sql).await?;
+            self.record_applied(version, name).await?;
+            Ok(())
+        })
+    }
+
+    /// Exclusive migrate lock (multi-instance). Default no-op.
+    fn acquire_migrate_lock<'a>(
+        &'a self,
+    ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn release_migrate_lock<'a>(
+        &'a self,
+    ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 #[derive(Default)]
@@ -83,17 +111,22 @@ impl Migrator {
     /// Apply pending migrations in version order. Idempotent.
     pub async fn up(&self, store: &dyn MigrationStore) -> DataResult<Vec<i64>> {
         store.ensure_table().await?;
-        let applied: HashSet<i64> = store.applied_versions().await?.into_iter().collect();
-        let mut newly = Vec::new();
-        for m in &self.migrations {
-            if applied.contains(&m.version) {
-                continue;
+        store.acquire_migrate_lock().await?;
+        let result = async {
+            let applied: HashSet<i64> = store.applied_versions().await?.into_iter().collect();
+            let mut newly = Vec::new();
+            for m in &self.migrations {
+                if applied.contains(&m.version) {
+                    continue;
+                }
+                store.apply_migration(m.version, &m.name, &m.up_sql).await?;
+                newly.push(m.version);
             }
-            store.execute_sql(&m.up_sql).await?;
-            store.record_applied(m.version, &m.name).await?;
-            newly.push(m.version);
+            Ok(newly)
         }
-        Ok(newly)
+        .await;
+        let _ = store.release_migrate_lock().await;
+        result
     }
 }
 
