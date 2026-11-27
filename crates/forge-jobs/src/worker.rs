@@ -5,13 +5,48 @@ use crate::queue::{JobEnvelope, JobOutcome, JobQueue};
 use forge_context::{ExecutionContext, JobContext};
 use forge_core::{AuthorizationDecision, Cancellation};
 use serde_json::Value;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
+
+/// Optional live check against the enqueuer snapshot (e.g. perm_version / disabled user).
+pub trait JobActorValidator: Send + Sync {
+    fn validate<'a>(
+        &'a self,
+        actor: &'a JobActor,
+    ) -> Pin<Box<dyn Future<Output = Result<(), JobError>> + Send + 'a>>;
+}
+
+/// Closure-based [`JobActorValidator`] for apps that already have a user directory.
+pub struct FnJobActorValidator<F> {
+    check: F,
+}
+
+impl<F> FnJobActorValidator<F> {
+    pub fn new(check: F) -> Self {
+        Self { check }
+    }
+}
+
+impl<F, Fut> JobActorValidator for FnJobActorValidator<F>
+where
+    F: Fn(&JobActor) -> Fut + Send + Sync,
+    Fut: Future<Output = Result<(), JobError>> + Send + 'static,
+{
+    fn validate<'a>(
+        &'a self,
+        actor: &'a JobActor,
+    ) -> Pin<Box<dyn Future<Output = Result<(), JobError>> + Send + 'a>> {
+        Box::pin((self.check)(actor))
+    }
+}
 
 pub struct JobWorker {
     registry: JobRegistry,
     queue: Arc<dyn JobQueue>,
     cancel: Cancellation,
+    actor_validator: Option<Arc<dyn JobActorValidator>>,
 }
 
 impl JobWorker {
@@ -20,7 +55,13 @@ impl JobWorker {
             registry,
             queue,
             cancel: Cancellation::new(),
+            actor_validator: None,
         }
+    }
+
+    pub fn with_actor_validator(mut self, validator: Arc<dyn JobActorValidator>) -> Self {
+        self.actor_validator = Some(validator);
+        self
     }
 
     pub fn cancellation(&self) -> &Cancellation {
@@ -103,7 +144,21 @@ impl JobWorker {
 
     async fn execute(&self, worker_principal: &JobPrincipal, envelope: JobEnvelope) -> JobOutcome {
         if self.cancel.is_cancelled() {
+            let _ = self
+                .queue
+                .abandon(envelope, true, "cancelled before execute")
+                .await;
             return JobOutcome::Cancelled;
+        }
+
+        if let (Some(validator), Some(actor)) = (&self.actor_validator, &envelope.enqueued_by) {
+            if let Err(e) = validator.validate(actor).await {
+                let msg = e.to_string();
+                let _ = self.queue.abandon(envelope, false, &msg).await;
+                return JobOutcome::Denied {
+                    reason: "actor_stale",
+                };
+            }
         }
 
         // Prefer the enqueuer's permission snapshot so worker identity cannot escalate.
@@ -117,6 +172,7 @@ impl JobWorker {
         match self.registry.can_enqueue(actor, &envelope.name) {
             AuthorizationDecision::Allow => {}
             AuthorizationDecision::Deny { reason_code } => {
+                let _ = self.queue.abandon(envelope, false, reason_code).await;
                 return JobOutcome::Denied {
                     reason: reason_code,
                 };
@@ -124,9 +180,9 @@ impl JobWorker {
         }
 
         let Some(registered) = self.registry.get(&envelope.name) else {
-            return JobOutcome::Failed {
-                message: format!("unknown job: {}", envelope.name),
-            };
+            let msg = format!("unknown job: {}", envelope.name);
+            let _ = self.queue.abandon(envelope, false, &msg).await;
+            return JobOutcome::Failed { message: msg };
         };
 
         let exec = ExecutionContext {
@@ -149,13 +205,34 @@ impl JobWorker {
             .await;
 
         match invoke {
-            Ok(_) => JobOutcome::Succeeded,
-            Err(JobError::Cancelled) => JobOutcome::Cancelled,
+            Ok(_) => {
+                if let Err(e) = self.queue.complete(&envelope.id).await {
+                    return JobOutcome::Failed {
+                        message: format!("complete failed: {e}"),
+                    };
+                }
+                JobOutcome::Succeeded
+            }
+            Err(JobError::Cancelled) => {
+                let _ = self
+                    .queue
+                    .abandon(envelope, true, "cancelled during execute")
+                    .await;
+                JobOutcome::Cancelled
+            }
             Err(e) => {
                 let message = e.to_string();
                 let def = &registered.def;
-                if def.retryable && envelope.attempt < def.max_attempts {
-                    let _ = self.queue.enqueue(envelope.next_attempt()).await;
+                let retry = def.retryable && envelope.attempt < def.max_attempts;
+                let next = if retry {
+                    envelope.next_attempt()
+                } else {
+                    envelope
+                };
+                if let Err(qe) = self.queue.abandon(next, retry, &message).await {
+                    return JobOutcome::Failed {
+                        message: format!("{message}; abandon failed: {qe}"),
+                    };
                 }
                 JobOutcome::Failed { message }
             }

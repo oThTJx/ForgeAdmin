@@ -4,6 +4,14 @@ use forge_data::{DataResult, MigrationStore};
 use std::future::Future;
 use std::pin::Pin;
 
+/// Split migration SQL on semicolons for `sqlx::query` (avoids `raw_sql` + tx HRTB).
+fn split_sql_statements(sql: &str) -> Vec<&str> {
+    sql.split(';')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
 const ENSURE_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_migrations (
     version BIGINT PRIMARY KEY,
@@ -11,6 +19,9 @@ CREATE TABLE IF NOT EXISTS forge_migrations (
     applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 )
 "#;
+
+/// Stable advisory lock key for Forge migrations (arbitrary but fixed).
+const MIGRATE_LOCK_KEY: i64 = 0x466F_7267_654D_6967; // "ForgeMig"
 
 /// Postgres-backed migration store (ADR-012).
 pub struct PgMigrationStore {
@@ -69,6 +80,64 @@ impl MigrationStore for PgMigrationStore {
     ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
         Box::pin(async move {
             sqlx::raw_sql(sql)
+                .execute(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+            Ok(())
+        })
+    }
+
+    fn apply_migration<'a>(
+        &'a self,
+        version: i64,
+        name: &'a str,
+        up_sql: &'a str,
+    ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
+        // Own the SQL so the future is `'static` enough for sqlx + `Box::pin`.
+        // Multi-instance safety still comes from `pg_advisory_lock` in Migrator::up.
+        // We attempt a transaction; if the driver rejects mid-DDL, the lock still
+        // prevents a second migrator from racing the version table.
+        let pool = self.db.pool().clone();
+        let name = name.to_string();
+        let up_sql = up_sql.to_string();
+        Box::pin(async move {
+            let mut tx = pool.begin().await.map_err(map_sqlx)?;
+            for stmt in split_sql_statements(&up_sql) {
+                sqlx::query(stmt)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map_sqlx)?;
+            }
+            sqlx::query("INSERT INTO forge_migrations (version, name) VALUES ($1, $2)")
+                .bind(version)
+                .bind(&name)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+            tx.commit().await.map_err(map_sqlx)?;
+            Ok(())
+        })
+    }
+
+    fn acquire_migrate_lock<'a>(
+        &'a self,
+    ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
+        Box::pin(async move {
+            sqlx::query("SELECT pg_advisory_lock($1)")
+                .bind(MIGRATE_LOCK_KEY)
+                .execute(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+            Ok(())
+        })
+    }
+
+    fn release_migrate_lock<'a>(
+        &'a self,
+    ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
+        Box::pin(async move {
+            sqlx::query("SELECT pg_advisory_unlock($1)")
+                .bind(MIGRATE_LOCK_KEY)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;

@@ -180,10 +180,12 @@ impl ModuleApp {
 
         let cancel = self.shutdown.cancellation();
         cancel.cancel();
-        self.container.shut_down();
+        // Run module hooks + journal release *before* flipping DI shut_down so
+        // shutdown hooks can still resolve services.
 
         let work = async {
             let mut failed = Vec::new();
+            let mut released = 0usize;
             while let Some(id) = self.initialized.pop() {
                 if let Some(module) = self.registry.get(&id) {
                     let ctx = ModuleShutdownContext {
@@ -195,34 +197,50 @@ impl ModuleApp {
                 }
                 if let Some((jid, mut journal)) = self.journals.pop() {
                     debug_assert_eq!(jid, id);
-                    for e in journal.release_all().await {
+                    let (ok, errs) = journal.release_all().await;
+                    released += ok;
+                    for e in errs {
                         failed.push(e.to_string());
                     }
                 }
             }
-            failed
+            (released, failed)
         };
 
-        let failed = if let Some(d) = deadline {
+        let (released_resources, failed) = if let Some(d) = deadline {
             match tokio::time::timeout(d, work).await {
-                Ok(failed) => failed,
+                Ok(pair) => pair,
                 Err(_) => {
-                    // Force path: drop remaining init tracking; report timeout.
+                    // Force path: bounded cleanup so a stuck Drop cannot hang forever.
+                    let force_slice = d.min(std::time::Duration::from_secs(2));
+                    let mut released = 0usize;
+                    let mut forced = vec!["shutdown timed out; forced cleanup".into()];
                     while let Some((id, mut journal)) = self.journals.pop() {
-                        let _ = journal.release_all().await;
+                        match tokio::time::timeout(force_slice, journal.release_all()).await {
+                            Ok((ok, errs)) => {
+                                released += ok;
+                                for e in errs {
+                                    forced.push(e.to_string());
+                                }
+                            }
+                            Err(_) => forced.push(format!(
+                                "{id}: forced release timed out after {force_slice:?}"
+                            )),
+                        }
                         self.initialized.retain(|x| x != &id);
                     }
                     self.initialized.clear();
-                    vec!["shutdown timed out; forced cleanup".into()]
+                    (released, forced)
                 }
             }
         } else {
             work.await
         };
 
+        self.container.shut_down();
         self.state = ApplicationState::Stopped;
         Ok(ShutdownReport {
-            released_resources: 0,
+            released_resources,
             failed_resources: failed,
         })
     }

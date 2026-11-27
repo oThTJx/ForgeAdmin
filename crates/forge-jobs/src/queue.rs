@@ -58,12 +58,57 @@ pub enum JobOutcome {
 
 pub type JobQueueFuture<'a, T> = Pin<Box<dyn Future<Output = JobResult<T>> + Send + 'a>>;
 
+/// Exponential backoff seconds for attempt `n` (1-based), capped at 64s.
+pub fn retry_backoff_secs(attempt: u32) -> u64 {
+    let exp = attempt.saturating_sub(1).min(6);
+    1u64 << exp
+}
+
+#[cfg(test)]
+mod backoff_tests {
+    use super::retry_backoff_secs;
+
+    #[test]
+    fn backoff_grows_then_caps() {
+        assert_eq!(retry_backoff_secs(1), 1);
+        assert_eq!(retry_backoff_secs(2), 2);
+        assert_eq!(retry_backoff_secs(3), 4);
+        assert_eq!(retry_backoff_secs(7), 64);
+        assert_eq!(retry_backoff_secs(99), 64);
+    }
+}
+
 /// Pluggable job queue (ADR-017 / ADR-018). Async so Postgres adapters fit cleanly.
+///
+/// Claim semantics:
+/// - Memory/File: `dequeue` removes the row; `complete` is a no-op; `abandon(retry)` re-enqueues.
+/// - Postgres: `dequeue` leases the row; `complete` deletes; `abandon` unlocks / dead-letters.
 #[allow(clippy::len_without_is_empty)] // `len` is async; sync `is_empty` would be misleading
 pub trait JobQueue: Send + Sync {
     fn enqueue(&self, envelope: JobEnvelope) -> JobQueueFuture<'_, ()>;
     fn dequeue(&self) -> JobQueueFuture<'_, Option<JobEnvelope>>;
     fn len(&self) -> JobQueueFuture<'_, usize>;
+
+    /// Acknowledge successful processing of a claimed job.
+    fn complete<'a>(&'a self, _id: &'a str) -> JobQueueFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// After failure / deny / cancel: unlock or dead-letter.
+    /// When `retry` is true, `envelope` should already be the next attempt.
+    fn abandon<'a>(
+        &'a self,
+        envelope: JobEnvelope,
+        retry: bool,
+        _error: &'a str,
+    ) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            if retry {
+                self.enqueue(envelope).await?;
+            }
+            Ok(())
+        })
+    }
 }
 
 /// In-memory FIFO queue.

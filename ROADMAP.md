@@ -21,11 +21,15 @@
 | 8 | `forge generate resource`（migration + def + Refine stub） | **完成**（路由需手工 wire，有 snippet） |
 | 9 | 写操作审计（内存 / PG）+ Admin 可查（`audit.read` + scope/字段投影） | **完成** |
 | 10 | 多入口最小可用（用户 `allowed_entries` + Resource/Policy Entry 闸） | **完成** |
-| 11 | Jobs 持久化默认路径（PG）+ 发起人快照 | **完成** |
-| 12 | OpenAPI 挂黄金路径 + 错误 envelope | **完成** |
+| 11 | Jobs 持久化（PG lease/退避/死信）+ 发起人快照 + actor 重校验钩子 | **完成** |
+| 12 | OpenAPI 挂黄金路径 + 错误 envelope（内部错误脱敏） | **完成** |
 | 13 | 开源包装：README / ARCHITECTURE / CHANGELOG / SemVer 分级 | **完成** |
+| 13b | Migration advisory lock + 事务应用；内存 tx generation；Shutdown 顺序/超时 | **完成** |
+| 13c | 登录限流（golden-path）；请求体上限（Axum adapter） | **完成** |
 
 **P1 出口**：用底座上线一个内部真实小系统（3～5 张表）— **产品侧验收，不在本仓库自动完成**。
+
+仍刻意推迟：审计与业务同事务 / 哈希链、CSRF 全方案、Jobs 与 Auth 的开箱即用 Directory 适配器（应用侧用 `FnJobActorValidator` 接线）。
 
 ## P2 — 加速与克制
 

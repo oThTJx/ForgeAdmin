@@ -1,11 +1,12 @@
-//! Postgres-backed job queue (ADR-018).
+//! Postgres-backed job queue with lease / visibility timeout (ADR-018).
 #![cfg(feature = "postgres")]
 
 use crate::actor::JobActor;
 use crate::error::{JobError, JobResult};
-use crate::queue::{JobEnvelope, JobQueue, JobQueueFuture};
+use crate::queue::{retry_backoff_secs, JobEnvelope, JobQueue, JobQueueFuture};
 use forge_data_postgres::PgDatabase;
 use serde_json::Value as JsonValue;
+use uuid::Uuid;
 
 const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_jobs (
@@ -14,11 +15,33 @@ CREATE TABLE IF NOT EXISTS forge_jobs (
     payload JSONB NOT NULL,
     attempt INT NOT NULL,
     enqueued_by JSONB,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    locked_until TIMESTAMPTZ,
+    locked_by TEXT,
+    status TEXT NOT NULL DEFAULT 'pending'
 );
-CREATE INDEX IF NOT EXISTS forge_jobs_created_idx ON forge_jobs (created_at);
+CREATE INDEX IF NOT EXISTS forge_jobs_claim_idx
+    ON forge_jobs (available_at, created_at)
+    WHERE status = 'pending';
 ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS enqueued_by JSONB;
+ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS available_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS locked_by TEXT;
+ALTER TABLE forge_jobs ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending';
+
+CREATE TABLE IF NOT EXISTS forge_jobs_dead (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    payload JSONB NOT NULL,
+    attempt INT NOT NULL,
+    enqueued_by JSONB,
+    last_error TEXT NOT NULL,
+    failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 "#;
+
+const LEASE_SECS: i64 = 300;
 
 fn map_sqlx(err: sqlx::Error) -> JobError {
     JobError::Message(err.to_string())
@@ -27,11 +50,15 @@ fn map_sqlx(err: sqlx::Error) -> JobError {
 #[derive(Clone)]
 pub struct PgJobQueue {
     db: PgDatabase,
+    worker_id: String,
 }
 
 impl PgJobQueue {
     pub fn new(db: PgDatabase) -> Self {
-        Self { db }
+        Self {
+            db,
+            worker_id: format!("w-{}", Uuid::new_v4()),
+        }
     }
 
     pub async fn ensure_schema(&self) -> JobResult<()> {
@@ -51,8 +78,18 @@ impl JobQueue for PgJobQueue {
                 .as_ref()
                 .and_then(|a| serde_json::to_value(a).ok());
             sqlx::query(
-                "INSERT INTO forge_jobs (id, name, payload, attempt, enqueued_by)
-                 VALUES ($1, $2, $3, $4, $5)",
+                "INSERT INTO forge_jobs
+                    (id, name, payload, attempt, enqueued_by, available_at, status)
+                 VALUES ($1, $2, $3, $4, $5, NOW(), 'pending')
+                 ON CONFLICT (id) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    payload = EXCLUDED.payload,
+                    attempt = EXCLUDED.attempt,
+                    enqueued_by = EXCLUDED.enqueued_by,
+                    available_at = NOW(),
+                    locked_until = NULL,
+                    locked_by = NULL,
+                    status = 'pending'",
             )
             .bind(&envelope.id)
             .bind(&envelope.name)
@@ -69,28 +106,35 @@ impl JobQueue for PgJobQueue {
     fn dequeue(&self) -> JobQueueFuture<'_, Option<JobEnvelope>> {
         Box::pin(async move {
             let mut tx = self.db.pool().begin().await.map_err(map_sqlx)?;
+            // Reclaim expired leases and claim one available pending job.
             let row = sqlx::query_as::<_, (String, String, JsonValue, i32, Option<JsonValue>)>(
-                "SELECT id, name, payload, attempt, enqueued_by
-                 FROM forge_jobs
-                 ORDER BY created_at ASC
-                 FOR UPDATE SKIP LOCKED
-                 LIMIT 1",
+                "WITH candidate AS (
+                    SELECT id FROM forge_jobs
+                    WHERE status = 'pending'
+                      AND available_at <= NOW()
+                      AND (locked_until IS NULL OR locked_until < NOW())
+                    ORDER BY created_at ASC
+                    FOR UPDATE SKIP LOCKED
+                    LIMIT 1
+                 )
+                 UPDATE forge_jobs j
+                 SET locked_until = NOW() + ($1::text || ' seconds')::interval,
+                     locked_by = $2
+                 FROM candidate c
+                 WHERE j.id = c.id
+                 RETURNING j.id, j.name, j.payload, j.attempt, j.enqueued_by",
             )
+            .bind(LEASE_SECS.to_string())
+            .bind(&self.worker_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(map_sqlx)?;
 
+            tx.commit().await.map_err(map_sqlx)?;
+
             let Some((id, name, payload, attempt, enqueued_by)) = row else {
-                tx.commit().await.map_err(map_sqlx)?;
                 return Ok(None);
             };
-
-            sqlx::query("DELETE FROM forge_jobs WHERE id = $1")
-                .bind(&id)
-                .execute(&mut *tx)
-                .await
-                .map_err(map_sqlx)?;
-            tx.commit().await.map_err(map_sqlx)?;
 
             let enqueued_by = enqueued_by.and_then(|v| serde_json::from_value::<JobActor>(v).ok());
 
@@ -106,11 +150,93 @@ impl JobQueue for PgJobQueue {
 
     fn len(&self) -> JobQueueFuture<'_, usize> {
         Box::pin(async move {
-            let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM forge_jobs")
-                .fetch_one(self.db.pool())
+            let (count,): (i64,) =
+                sqlx::query_as("SELECT COUNT(*) FROM forge_jobs WHERE status = 'pending'")
+                    .fetch_one(self.db.pool())
+                    .await
+                    .map_err(map_sqlx)?;
+            Ok(count as usize)
+        })
+    }
+
+    fn complete<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            sqlx::query("DELETE FROM forge_jobs WHERE id = $1")
+                .bind(id)
+                .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
-            Ok(count as usize)
+            Ok(())
+        })
+    }
+
+    fn abandon<'a>(
+        &'a self,
+        envelope: JobEnvelope,
+        retry: bool,
+        error: &'a str,
+    ) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            if retry {
+                let delay = retry_backoff_secs(envelope.attempt) as i64;
+                let actor = envelope
+                    .enqueued_by
+                    .as_ref()
+                    .and_then(|a| serde_json::to_value(a).ok());
+                sqlx::query(
+                    "UPDATE forge_jobs SET
+                        attempt = $2,
+                        payload = $3,
+                        name = $4,
+                        enqueued_by = $5,
+                        available_at = NOW() + ($6::text || ' seconds')::interval,
+                        locked_until = NULL,
+                        locked_by = NULL,
+                        status = 'pending'
+                     WHERE id = $1",
+                )
+                .bind(&envelope.id)
+                .bind(envelope.attempt as i32)
+                .bind(&envelope.payload)
+                .bind(&envelope.name)
+                .bind(actor)
+                .bind(delay.to_string())
+                .execute(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+                return Ok(());
+            }
+
+            let mut tx = self.db.pool().begin().await.map_err(map_sqlx)?;
+            let actor = envelope
+                .enqueued_by
+                .as_ref()
+                .and_then(|a| serde_json::to_value(a).ok());
+            sqlx::query(
+                "INSERT INTO forge_jobs_dead
+                    (id, name, payload, attempt, enqueued_by, last_error)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT (id) DO UPDATE SET
+                    last_error = EXCLUDED.last_error,
+                    attempt = EXCLUDED.attempt,
+                    failed_at = NOW()",
+            )
+            .bind(&envelope.id)
+            .bind(&envelope.name)
+            .bind(&envelope.payload)
+            .bind(envelope.attempt as i32)
+            .bind(actor)
+            .bind(error)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+            sqlx::query("DELETE FROM forge_jobs WHERE id = $1")
+                .bind(&envelope.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+            tx.commit().await.map_err(map_sqlx)?;
+            Ok(())
         })
     }
 }

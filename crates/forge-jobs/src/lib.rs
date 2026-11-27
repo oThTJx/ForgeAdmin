@@ -22,8 +22,11 @@ pub use job::{
     JobDefinition, JobFuture, JobHandler, JobInvokeContext, JobPrincipal, JobRegistry,
     RegisteredJob,
 };
-pub use queue::{FileJobQueue, JobEnvelope, JobOutcome, JobQueue, JobQueueFuture, MemoryJobQueue};
-pub use worker::JobWorker;
+pub use queue::{
+    retry_backoff_secs, FileJobQueue, JobEnvelope, JobOutcome, JobQueue, JobQueueFuture,
+    MemoryJobQueue,
+};
+pub use worker::{FnJobActorValidator, JobActorValidator, JobWorker};
 
 #[cfg(feature = "postgres")]
 pub use postgres::PgJobQueue;

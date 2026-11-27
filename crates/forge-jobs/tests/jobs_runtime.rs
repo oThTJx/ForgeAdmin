@@ -1,6 +1,6 @@
 use forge_jobs::{
-    JobDefinition, JobError, JobFuture, JobHandler, JobInvokeContext, JobOutcome, JobPrincipal,
-    JobQueue, JobRegistry, JobWorker, MemoryJobQueue,
+    FnJobActorValidator, JobDefinition, JobError, JobFuture, JobHandler, JobInvokeContext,
+    JobOutcome, JobPrincipal, JobQueue, JobRegistry, JobWorker, MemoryJobQueue,
 };
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -200,6 +200,55 @@ async fn wildcard_permission_allows_enqueue() {
         worker.run_once(&principal).await.expect("run"),
         JobOutcome::Succeeded
     );
+}
+
+#[tokio::test]
+async fn actor_validator_rejects_stale_perm_version() {
+    let mut reg = JobRegistry::new();
+    let fired = Arc::new(AtomicBool::new(false));
+    reg.register(
+        JobDefinition::new("secret").permission("jobs.secret"),
+        Arc::new(SideEffectJob {
+            fired: fired.clone(),
+        }),
+    );
+
+    let live_version = Arc::new(AtomicUsize::new(1));
+    let validator = Arc::new(FnJobActorValidator::new({
+        let live_version = live_version.clone();
+        move |actor: &forge_jobs::JobActor| {
+            let live = live_version.clone();
+            let snap = actor.perm_version;
+            async move {
+                if snap as usize != live.load(Ordering::SeqCst) {
+                    return Err(JobError::Denied("actor_stale"));
+                }
+                Ok(())
+            }
+        }
+    }));
+
+    let worker =
+        JobWorker::new(reg, Arc::new(MemoryJobQueue::new())).with_actor_validator(validator);
+    let alice = JobPrincipal::new("alice", ["jobs.secret"]);
+    // Identity.perm_version defaults to 0 on JobPrincipal::new — set via actor from principal.
+    // JobActor::from_principal copies identity.perm_version (0). Bump live directory to 2.
+    live_version.store(2, Ordering::SeqCst);
+    worker
+        .enqueue(&alice, "secret", json!({}))
+        .await
+        .expect("enqueue");
+
+    assert_eq!(
+        worker
+            .run_once(&JobPrincipal::anonymous())
+            .await
+            .expect("run"),
+        JobOutcome::Denied {
+            reason: "actor_stale"
+        }
+    );
+    assert!(!fired.load(Ordering::SeqCst), "handler must not run");
 }
 
 #[tokio::test]

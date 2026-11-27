@@ -25,8 +25,8 @@ use forge_di::ContainerBuilder;
 use forge_obs::install_fmt;
 use forge_web::{
     AccessLogMiddleware, CorsMiddleware, HandlerFn, HandlerFnBody, HttpListenConfig, Inject, Json,
-    Method, OpenApiBuilder, OpenApiInfo, OperationDoc, RequestIdMiddleware, Router,
-    SecurityHeadersMiddleware, TracingAccessLog,
+    Method, OpenApiBuilder, OpenApiInfo, OperationDoc, RateLimitMiddleware, RequestIdMiddleware,
+    Router, SecurityHeadersMiddleware, TracingAccessLog,
 };
 use forge_web_axum::{serve, ForgeAxumState};
 use serde::{Deserialize, Serialize};
@@ -312,6 +312,14 @@ async fn main() {
         .merge(mount_access_check::<PermissionPolicy>())
         .merge(mount_audit_log::<PermissionPolicy>());
 
+    // Login-only rate limit (shared key falls back to "anonymous" without proxy headers).
+    let login_routes = Router::new()
+        .layer(Arc::new(RateLimitMiddleware::new(
+            30,
+            Duration::from_secs(60),
+        )))
+        .post("/auth/login", HandlerFnBody::new(login));
+
     let api = Router::new()
         .layer(Arc::new(AccessLogMiddleware::new(Arc::new(
             TracingAccessLog,
@@ -320,7 +328,7 @@ async fn main() {
         .layer(Arc::new(CorsMiddleware::new()))
         .layer(Arc::new(SecurityHeadersMiddleware::new()))
         .get("/health", HandlerFn::new(health))
-        .post("/auth/login", HandlerFnBody::new(login))
+        .merge(login_routes)
         .nest("", protected);
 
     let openapi_value = OpenApiBuilder::new(

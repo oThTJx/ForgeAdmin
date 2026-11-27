@@ -66,6 +66,50 @@ async fn transaction_commit_persists() {
     assert_eq!(row.get("name"), Some(&Value::String("bob".into())));
 }
 
+#[tokio::test]
+async fn concurrent_commit_loses_loser_via_generation() {
+    let db = MemoryDatabase::new();
+    let mut tx_a = db.begin();
+    let mut tx_b = db.begin();
+
+    tx_a.execute(Statement::new(
+        "INSERT",
+        vec![
+            Value::String("a".into()),
+            Value::Json(serde_json::json!({"n": 1})),
+        ],
+    ))
+    .await
+    .unwrap();
+    tx_b.execute(Statement::new(
+        "INSERT",
+        vec![
+            Value::String("b".into()),
+            Value::Json(serde_json::json!({"n": 2})),
+        ],
+    ))
+    .await
+    .unwrap();
+
+    tx_a.commit().await.expect("first commit wins");
+    let err = tx_b.commit().await.expect_err("second must fail");
+    assert!(
+        err.to_string().contains("generation conflict"),
+        "unexpected: {err}"
+    );
+
+    let a = db
+        .fetch_one(Statement::new("GET", vec![Value::String("a".into())]))
+        .await
+        .unwrap();
+    let b = db
+        .fetch_one(Statement::new("GET", vec![Value::String("b".into())]))
+        .await
+        .unwrap();
+    assert!(a.is_some(), "winner's write kept");
+    assert!(b.is_none(), "loser's write must not clobber");
+}
+
 #[test]
 fn query_ast_compiles_placeholder() {
     let q = SelectQuery::from("users")
