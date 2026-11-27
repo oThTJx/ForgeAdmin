@@ -2,6 +2,11 @@
 /target/
 **/*.rs.bk
 
+# --- Node / frontend ---
+node_modules/
+dist/
+*.tsbuildinfo
+
 # --- Secrets / local env ---
 .env
 .env.*
