@@ -13,7 +13,13 @@ sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
     "postgres",
     "json",
+    "chrono",
+    "uuid",
+    "rust_decimal",
 ] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+uuid = { version = "1", default-features = false }
+rust_decimal = { version = "1", default-features = false }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 

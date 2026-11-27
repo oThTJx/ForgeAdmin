@@ -10,12 +10,12 @@
 
 mod resources;
 
-#[cfg(feature = "postgres")]
-use forge_admin::{PgAuditLog, TableResourceProvider};
 use forge_admin::{
     mount_access_check, mount_audit_log, mount_resource_crud, notes_resource, AdminRuntime,
     AuditSink, MemoryAuditLog, MemoryJsonStore, MemoryNotesStore, PermissionPolicy,
 };
+#[cfg(feature = "postgres")]
+use forge_admin::{PgAuditLog, TableResourceProvider};
 use forge_auth::{
     shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, CurrentUser, MemorySessionStore,
     MemoryUserDirectory, UserAccount, UserStatus,
@@ -113,9 +113,17 @@ async fn seed_users(auth: &AuthService<MemoryUserDirectory, MemorySessionStore>)
         "orders.update".into(),
         "orders.delete".into(),
         "orders.scope.all".into(),
+        "audit.read".into(),
     ];
-    for (id, username, password, perms, site) in [
-        ("ops", "ops", "ops", full.clone(), None),
+    for (id, username, password, perms, site, entries) in [
+        (
+            "ops",
+            "ops",
+            "ops",
+            full.clone(),
+            None,
+            vec!["admin".into(), "console-a".into()],
+        ),
         (
             "alice",
             "alice",
@@ -132,6 +140,7 @@ async fn seed_users(auth: &AuthService<MemoryUserDirectory, MemorySessionStore>)
                 "orders.delete".into(),
             ],
             Some("east"),
+            vec!["console-a".into()],
         ),
         (
             "bob",
@@ -139,6 +148,7 @@ async fn seed_users(auth: &AuthService<MemoryUserDirectory, MemorySessionStore>)
             "bob",
             vec!["notes.access".into(), "orders.access".into()],
             Some("west"),
+            vec!["console-a".into()],
         ),
     ] {
         let mut attrs = AttrMap::new();
@@ -155,6 +165,7 @@ async fn seed_users(auth: &AuthService<MemoryUserDirectory, MemorySessionStore>)
                 perm_version: 1,
                 deleted: false,
                 attrs,
+                allowed_entries: entries,
             })
             .await
             .unwrap();
@@ -371,8 +382,15 @@ async fn main() {
     let container = b.build().unwrap();
 
     let state = ForgeAxumState::new(container, router);
-    let listen =
-        HttpListenConfig::from_env().unwrap_or_else(|_| HttpListenConfig::new("127.0.0.1", 3010));
+    // Prefer env when set; otherwise pin 3010 so README curls match.
+    let listen = if std::env::var("FORGE_HTTP_ADDR").is_ok()
+        || std::env::var("FORGE_HTTP_HOST").is_ok()
+        || std::env::var("FORGE_HTTP_PORT").is_ok()
+    {
+        HttpListenConfig::from_env().unwrap_or_else(|_| HttpListenConfig::new("127.0.0.1", 3010))
+    } else {
+        HttpListenConfig::new("127.0.0.1", 3010)
+    };
     let addr = listen.socket_addr().expect("listen addr");
     println!("golden-path on http://{addr}");
     println!("OpenAPI: http://{addr}/openapi.json");
@@ -380,7 +398,7 @@ async fn main() {
     println!(
         "login: POST /auth/login {{\"username\":\"alice\",\"password\":\"alice\",\"entry\":\"console-a\"}}"
     );
-    println!("wrong entry on /admin/notes → Forbidden entry_denied");
+    println!("entry not on user allowlist (e.g. admin) → Forbidden entry_not_allowed");
     println!("Authorization: Bearer <token>");
     serve(addr, state).await.expect("serve");
 }

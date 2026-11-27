@@ -58,7 +58,9 @@ async fn pg_audit_persists_writes() {
 
     let entries = runtime.list_audit(20).await;
     assert!(
-        entries.iter().any(|e| e.action == "create" && e.record_id.as_deref() == Some(id.as_str())),
+        entries
+            .iter()
+            .any(|e| e.action == "create" && e.record_id.as_deref() == Some(id.as_str())),
         "expected create audit row, got {entries:?}"
     );
 }

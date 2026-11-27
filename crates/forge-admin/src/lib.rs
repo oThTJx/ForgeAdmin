@@ -22,13 +22,13 @@ mod http;
 
 pub use audit::{AuditEntry, AuditFuture, AuditSink, MemoryAuditLog};
 
-#[cfg(feature = "postgres")]
-pub use pg_audit::PgAuditLog;
 pub use contribution::AdminContribution;
 pub use error::{AdminError, AdminResult};
+#[cfg(feature = "postgres")]
+pub use pg_audit::PgAuditLog;
 pub use policy::{
-    authorize_action, authorize_view, filter_find, project_list, secure_query, AdminPolicy,
-    AdminPrincipal, PermissionPolicy,
+    authorize_action, authorize_view, authorize_writable_fields, filter_find, merge_record_data,
+    project_list, secure_query, AdminPolicy, AdminPrincipal, PermissionPolicy,
 };
 pub use provider::{
     notes_resource, AdminProviderFuture, AdminRuntime, MemoryJsonStore, MemoryNotesStore,

@@ -92,7 +92,16 @@ impl AuditSink for PgAuditLog {
                 Ok(rows) => rows
                     .into_iter()
                     .map(
-                        |(id, at_unix, actor_user_id, resource_id, record_id, action, before, after)| {
+                        |(
+                            id,
+                            at_unix,
+                            actor_user_id,
+                            resource_id,
+                            record_id,
+                            action,
+                            before,
+                            after,
+                        )| {
                             AuditEntry {
                                 id,
                                 at_unix: at_unix as u64,

@@ -47,6 +47,7 @@ async fn login_uses_hasher() {
             perm_version: 1,
             deleted: false,
             attrs: AttrMap::new(),
+            allowed_entries: vec![],
         })
         .await
         .unwrap();

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 struct Token {
+    #[allow(dead_code)]
     id: u64,
 }
 

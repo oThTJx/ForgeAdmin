@@ -64,7 +64,16 @@ impl WebError {
         }
     }
 
+    /// Client-facing message. Internal/DI details are not exposed (avoid SQL/path leaks).
     pub fn message(&self) -> String {
+        match self {
+            Self::Internal(_) | Self::Di(_) => "internal error".into(),
+            other => other.to_string(),
+        }
+    }
+
+    /// Full diagnostic for logs / operators (may contain sensitive detail).
+    pub fn detail(&self) -> String {
         self.to_string()
     }
 }

@@ -154,6 +154,7 @@ fn admin_account(password_hash: String) -> UserAccount {
         perm_version: 1,
         deleted: false,
         attrs: AttrMap::new(),
+        allowed_entries: vec![],
     }
 }
 
@@ -246,10 +247,10 @@ async fn boot() -> Boot {
             .unwrap_or_else(|e| panic!("seed admin: {e}"));
         let auth = shared_auth(auth_svc);
         println!("basic-api storage: postgres (data + auth)");
-        return Boot {
+        Boot {
             db: AppDb::Postgres(pg),
             auth,
-        };
+        }
     }
 
     #[cfg(not(feature = "postgres"))]

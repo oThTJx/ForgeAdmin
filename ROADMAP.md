@@ -10,17 +10,17 @@
 | 2 | 认证产品化（Argon2、Session TTL、Bearer） | **完成** |
 | 3 | Admin CRUD HTTP + 稳定错误码 | **完成** |
 | 4 | Scope → 真实 SQL（PG 集成测） | **完成** |
-| 5 | 字段权限端到端 | **完成** |
+| 5 | 字段权限端到端（读投影 + 写侧拒绝 mass assignment + PATCH 保隐藏列） | **完成** |
 | 6 | Refine Data/Auth/Access Provider 样例 | **完成** |
-| 7 | CI：fmt + test；clippy 逐步收紧 | **完成**（clippy 仍为 soft gate） |
+| 7 | CI：fmt + clippy `-D warnings` + dep-edges + test `--all-features` + PG | **完成** |
 
 ## P1 — 能托住真实业务
 
 | # | 项 | 状态 |
 |---|---|------|
 | 8 | `forge generate resource`（migration + def + Refine stub） | **完成**（路由需手工 wire，有 snippet） |
-| 9 | 写操作审计（内存 / PG）+ Admin 可查 | **完成** |
-| 10 | 多入口最小可用（`Identity.entry` + `admin-api` / golden-path） | **完成** |
+| 9 | 写操作审计（内存 / PG）+ Admin 可查（`audit.read` + scope/字段投影） | **完成** |
+| 10 | 多入口最小可用（用户 `allowed_entries` + Resource/Policy Entry 闸） | **完成** |
 | 11 | Jobs 持久化默认路径（PG）+ 发起人快照 | **完成** |
 | 12 | OpenAPI 挂黄金路径 + 错误 envelope | **完成** |
 | 13 | 开源包装：README / ARCHITECTURE / CHANGELOG / SemVer 分级 | **完成** |
@@ -39,5 +39,4 @@
 ## 刻意不做（持续）
 
 - 自研 Admin SPA / Temporal History / 迷你 Langfuse / 迷你 ORM
-- clippy `-D warnings` 一刀切（待 warning-clean 再升）
 - 审计失败回滚业务写

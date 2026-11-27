@@ -115,6 +115,12 @@ async fn seed_users(auth: &AuthService<MemoryUserDirectory, MemorySessionStore>)
                 perm_version: 1,
                 deleted: false,
                 attrs,
+                // Alice/bob: console-a only — cannot self-pick admin at login.
+                allowed_entries: if id == "ops" {
+                    vec!["admin".into(), "console-a".into()]
+                } else {
+                    vec!["console-a".into()]
+                },
             })
             .await
             .unwrap();

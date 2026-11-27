@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS forge_users (
     permissions JSONB NOT NULL,
     perm_version BIGINT NOT NULL,
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
-    attrs JSONB NOT NULL DEFAULT '{}'::jsonb
+    attrs JSONB NOT NULL DEFAULT '{}'::jsonb,
+    allowed_entries JSONB NOT NULL DEFAULT '[]'::jsonb
 );
 CREATE TABLE IF NOT EXISTS forge_sessions (
     session_id TEXT PRIMARY KEY,
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS forge_sessions (
 CREATE INDEX IF NOT EXISTS forge_sessions_user_idx ON forge_sessions(user_id);
 ALTER TABLE forge_sessions ADD COLUMN IF NOT EXISTS created_at_unix BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE forge_sessions ADD COLUMN IF NOT EXISTS expires_at_unix BIGINT;
+ALTER TABLE forge_users ADD COLUMN IF NOT EXISTS allowed_entries JSONB NOT NULL DEFAULT '[]'::jsonb;
 "#;
 
 fn attrs_to_json(attrs: &AttrMap) -> JsonValue {
@@ -84,19 +86,25 @@ impl PgUserDirectory {
         Ok(())
     }
 
-    async fn row_to_user(
-        &self,
-        id: String,
-        username: String,
-        password: String,
-        status: i32,
-        permissions: JsonValue,
-        perm_version: i64,
-        deleted: bool,
-        attrs: JsonValue,
+    fn row_to_user(
+        row: (
+            String,
+            String,
+            String,
+            i32,
+            JsonValue,
+            i64,
+            bool,
+            JsonValue,
+            JsonValue,
+        ),
     ) -> AuthResult<UserAccount> {
+        let (id, username, password, status, permissions, perm_version, deleted, attrs, entries) =
+            row;
         let permissions: Vec<String> =
             serde_json::from_value(permissions).map_err(|e| AuthError::Message(e.to_string()))?;
+        let allowed_entries: Vec<String> =
+            serde_json::from_value(entries).map_err(|e| AuthError::Message(e.to_string()))?;
         Ok(UserAccount {
             id,
             username,
@@ -106,6 +114,7 @@ impl PgUserDirectory {
             perm_version: perm_version as u64,
             deleted,
             attrs: attrs_from_json(attrs),
+            allowed_entries,
         })
     }
 }
@@ -116,9 +125,20 @@ impl UserDirectory for PgUserDirectory {
         Box::pin(async move {
             let row = sqlx::query_as::<
                 _,
-                (String, String, String, i32, JsonValue, i64, bool, JsonValue),
+                (
+                    String,
+                    String,
+                    String,
+                    i32,
+                    JsonValue,
+                    i64,
+                    bool,
+                    JsonValue,
+                    JsonValue,
+                ),
             >(
-                "SELECT id, username, password, status, permissions, perm_version, deleted, attrs
+                "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
+                        allowed_entries
                  FROM forge_users WHERE username = $1",
             )
             .bind(&username)
@@ -126,28 +146,7 @@ impl UserDirectory for PgUserDirectory {
             .await
             .map_err(map_sqlx)?;
             match row {
-                Some((
-                    id,
-                    username,
-                    password,
-                    status,
-                    permissions,
-                    perm_version,
-                    deleted,
-                    attrs,
-                )) => Ok(Some(
-                    self.row_to_user(
-                        id,
-                        username,
-                        password,
-                        status,
-                        permissions,
-                        perm_version,
-                        deleted,
-                        attrs,
-                    )
-                    .await?,
-                )),
+                Some(r) => Ok(Some(Self::row_to_user(r)?)),
                 None => Ok(None),
             }
         })
@@ -158,9 +157,20 @@ impl UserDirectory for PgUserDirectory {
         Box::pin(async move {
             let row = sqlx::query_as::<
                 _,
-                (String, String, String, i32, JsonValue, i64, bool, JsonValue),
+                (
+                    String,
+                    String,
+                    String,
+                    i32,
+                    JsonValue,
+                    i64,
+                    bool,
+                    JsonValue,
+                    JsonValue,
+                ),
             >(
-                "SELECT id, username, password, status, permissions, perm_version, deleted, attrs
+                "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
+                        allowed_entries
                  FROM forge_users WHERE id = $1",
             )
             .bind(&id)
@@ -168,28 +178,7 @@ impl UserDirectory for PgUserDirectory {
             .await
             .map_err(map_sqlx)?;
             match row {
-                Some((
-                    id,
-                    username,
-                    password,
-                    status,
-                    permissions,
-                    perm_version,
-                    deleted,
-                    attrs,
-                )) => Ok(Some(
-                    self.row_to_user(
-                        id,
-                        username,
-                        password,
-                        status,
-                        permissions,
-                        perm_version,
-                        deleted,
-                        attrs,
-                    )
-                    .await?,
-                )),
+                Some(r) => Ok(Some(Self::row_to_user(r)?)),
                 None => Ok(None),
             }
         })
@@ -199,10 +188,12 @@ impl UserDirectory for PgUserDirectory {
         Box::pin(async move {
             let permissions = json!(user.permissions);
             let attrs = attrs_to_json(&user.attrs);
+            let allowed_entries = json!(user.allowed_entries);
             sqlx::query(
                 "INSERT INTO forge_users
-                    (id, username, password, status, permissions, perm_version, deleted, attrs)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                    (id, username, password, status, permissions, perm_version, deleted, attrs,
+                     allowed_entries)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
                  ON CONFLICT (id) DO UPDATE SET
                     username = EXCLUDED.username,
                     password = EXCLUDED.password,
@@ -210,7 +201,8 @@ impl UserDirectory for PgUserDirectory {
                     permissions = EXCLUDED.permissions,
                     perm_version = EXCLUDED.perm_version,
                     deleted = EXCLUDED.deleted,
-                    attrs = EXCLUDED.attrs",
+                    attrs = EXCLUDED.attrs,
+                    allowed_entries = EXCLUDED.allowed_entries",
             )
             .bind(&user.id)
             .bind(&user.username)
@@ -220,6 +212,7 @@ impl UserDirectory for PgUserDirectory {
             .bind(user.perm_version as i64)
             .bind(user.deleted)
             .bind(attrs)
+            .bind(allowed_entries)
             .execute(self.db.pool())
             .await
             .map_err(map_sqlx)?;

@@ -2,6 +2,21 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本遵循 [SemVer](https://semver.org/)（见 [STABILITY.md](STABILITY.md)）。
 
+## [Unreleased]
+
+### Security
+
+- Admin 审计读取需 `audit.read`，并按资源访问 / record scope / 字段投影过滤
+- 写路径执行字段权限（拒绝 mass assignment）；PATCH/PUT 基于未投影行合并，不再抹掉隐藏列
+- 登录 `entry` 必须落在用户 `allowed_entries`（不可客户端自选提权）
+- PG 行解码按 `INT2/INT4/NUMERIC/UUID/TIMESTAMPTZ` 等分类型读取
+
+### Fixed
+
+- Query `?limit=20` 数值/布尔强制转换；百分号解码
+- golden-path 默认监听 `3010`（与 README 一致）
+- CI：clippy `-D warnings`、dep-edges、`--all-features`
+
 ## [0.1.0] — 2026-11-27
 
 ### Added

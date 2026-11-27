@@ -63,7 +63,11 @@ impl ShutdownCoordinator {
         }
 
         while !self.finished.load(Ordering::Acquire) {
-            self.notify.notified().await;
+            let notified = self.notify.notified();
+            if self.finished.load(Ordering::Acquire) {
+                break;
+            }
+            notified.await;
         }
         let guard = self.report.lock().await;
         match guard.as_ref() {

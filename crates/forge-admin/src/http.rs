@@ -120,18 +120,9 @@ where
                   Json(body): Json<Value>| {
                 let rid = rid.clone();
                 async move {
-                    let existing = admin
-                        .view(&principal(&user), rid.as_str(), &RecordId::new(&id))
-                        .await
-                        .map_err(WebError::from)?
-                        .ok_or(WebError::NotFound)?;
-                    let merged = merge_json(existing.data, body);
-                    let record = Record {
-                        id: RecordId::new(id),
-                        data: merged,
-                    };
+                    let patch = body.get("data").cloned().unwrap_or(body);
                     let updated = admin
-                        .update(&principal(&user), rid.as_str(), record)
+                        .patch(&principal(&user), rid.as_str(), &RecordId::new(id), patch)
                         .await
                         .map_err(WebError::from)?;
                     Ok::<_, WebError>(Json(json!({ "data": updated.data })))
@@ -188,6 +179,9 @@ where
 }
 
 /// `GET /admin/audit?limit=50` — recent write audit entries (newest first).
+///
+/// Requires `audit.read`. Results are filtered by resource access + record scope
+/// and field-projected before return.
 pub fn mount_audit_log<P>() -> Router
 where
     P: AdminPolicy + 'static,
@@ -198,13 +192,11 @@ where
             move |user: CurrentUser,
                   Inject(admin): Inject<SharedAdmin<P>>,
                   Query(q): Query<AuditQuery>| async move {
-                // Any authenticated Admin principal may read audit in MVP;
-                // apps can layer a stricter permission middleware later.
-                let _ = user;
                 let limit = q.limit.unwrap_or(50).clamp(1, 500) as usize;
                 let data: Vec<_> = admin
-                    .list_audit(limit)
+                    .list_audit_authorized(&principal(&user), limit)
                     .await
+                    .map_err(WebError::from)?
                     .into_iter()
                     .map(|e| e.to_json())
                     .collect();
@@ -222,7 +214,33 @@ struct AccessQuery {
 
 #[derive(Debug, Deserialize)]
 struct AuditQuery {
+    /// Query values arrive as strings; accept string or number via custom parse below.
+    #[serde(default, deserialize_with = "deserialize_opt_u64")]
     limit: Option<u64>,
+}
+
+fn deserialize_opt_u64<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match value {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::Number(n)) => n
+            .as_u64()
+            .ok_or_else(|| serde::de::Error::custom("limit out of range"))
+            .map(Some),
+        Some(serde_json::Value::String(s)) => {
+            if s.is_empty() {
+                Ok(None)
+            } else {
+                s.parse::<u64>()
+                    .map(Some)
+                    .map_err(|_| serde::de::Error::custom("invalid limit"))
+            }
+        }
+        Some(_) => Err(serde::de::Error::custom("invalid limit")),
+    }
 }
 
 /// Refine simple-rest + plain query:
@@ -286,19 +304,6 @@ fn body_to_record(mut body: Value) -> Result<Record, WebError> {
         id: RecordId::new(id),
         data: Value::Object(obj.clone()),
     })
-}
-
-fn merge_json(mut base: Value, patch: Value) -> Value {
-    let patch = patch.get("data").cloned().unwrap_or(patch);
-    match (base.as_object_mut(), patch.as_object()) {
-        (Some(base_obj), Some(patch_obj)) => {
-            for (k, v) in patch_obj {
-                base_obj.insert(k.clone(), v.clone());
-            }
-            Value::Object(base_obj.clone())
-        }
-        _ => patch,
-    }
 }
 
 fn unique_suffix() -> u128 {

@@ -121,7 +121,7 @@ impl Router {
                 };
                 return next.run(env).await;
             }
-            if !allowed.iter().any(|m| *m == route.method) {
+            if !allowed.contains(&route.method) {
                 allowed.push(route.method.clone());
             }
         }

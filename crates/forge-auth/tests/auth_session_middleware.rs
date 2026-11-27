@@ -51,6 +51,7 @@ async fn optional_middleware_attaches_session_for_current_user() {
             perm_version: 1,
             deleted: false,
             attrs: AttrMap::new(),
+            allowed_entries: vec![],
         })
         .await
         .unwrap();

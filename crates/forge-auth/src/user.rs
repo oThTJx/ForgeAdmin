@@ -23,6 +23,17 @@ pub struct UserAccount {
     pub deleted: bool,
     /// App-defined principal attributes (scope claims). Framework does not interpret keys.
     pub attrs: AttrMap,
+    /// Login-time entry allowlist. Empty = client may not choose an entry (must be `None`).
+    pub allowed_entries: Vec<String>,
+}
+
+impl UserAccount {
+    pub fn entry_allowed(&self, entry_id: Option<&str>) -> bool {
+        match entry_id {
+            None => true,
+            Some(entry) => self.allowed_entries.iter().any(|e| e == entry),
+        }
+    }
 }
 
 pub type UserDirectoryFuture<'a, T> = Pin<Box<dyn Future<Output = AuthResult<T>> + Send + 'a>>;

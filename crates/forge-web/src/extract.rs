@@ -68,7 +68,8 @@ impl<T: DeserializeOwned + Send + 'static> FromRequestParts for Query<T> {
 }
 
 fn serde_urlencoded_de<T: DeserializeOwned>(query: &str) -> WebResult<T> {
-    // Minimal query parser without extra crate: a=b&c=d → JSON object of strings.
+    // Minimal query parser without extra crate: a=b&c=d → JSON object of strings,
+    // with numeric/bool coercion so `?limit=20` works for typed structs.
     let mut map = serde_json::Map::new();
     if !query.is_empty() {
         for pair in query.split('&') {
@@ -77,16 +78,79 @@ fn serde_urlencoded_de<T: DeserializeOwned>(query: &str) -> WebResult<T> {
             let v = it.next().unwrap_or("");
             let k = percent_decode(k);
             let v = percent_decode(v);
-            map.insert(k, serde_json::Value::String(v));
+            map.insert(k, coerce_query_json(&v));
         }
     }
-    serde_json::from_value(serde_json::Value::Object(map))
-        .map_err(|e| WebError::BadRequest(format!("query: {e}")))
+    let obj = serde_json::Value::Object(map);
+    match serde_json::from_value::<T>(obj.clone()) {
+        Ok(parsed) => Ok(parsed),
+        Err(_) => {
+            // Fallback: all strings (e.g. `BTreeMap<String, String>` list filters).
+            let as_strings = match obj {
+                serde_json::Value::Object(m) => serde_json::Value::Object(
+                    m.into_iter()
+                        .map(|(k, v)| {
+                            let s = match v {
+                                serde_json::Value::String(s) => s,
+                                other => other.to_string().trim_matches('"').to_string(),
+                            };
+                            (k, serde_json::Value::String(s))
+                        })
+                        .collect(),
+                ),
+                other => other,
+            };
+            serde_json::from_value(as_strings)
+                .map_err(|e| WebError::BadRequest(format!("query: {e}")))
+        }
+    }
+}
+
+fn coerce_query_json(s: &str) -> serde_json::Value {
+    if s == "true" {
+        return serde_json::Value::Bool(true);
+    }
+    if s == "false" {
+        return serde_json::Value::Bool(false);
+    }
+    if let Ok(n) = s.parse::<u64>() {
+        return serde_json::json!(n);
+    }
+    if let Ok(n) = s.parse::<i64>() {
+        return serde_json::json!(n);
+    }
+    serde_json::Value::String(s.to_string())
 }
 
 fn percent_decode(s: &str) -> String {
-    // Sufficient for MVP tests; not a full URL decoder.
-    s.replace('+', " ")
+    // Decode %XX and application/x-www-form-urlencoded '+'.
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                let h = (bytes[i + 1] as char).to_digit(16);
+                let l = (bytes[i + 2] as char).to_digit(16);
+                if let (Some(h), Some(l)) = (h, l) {
+                    out.push(char::from((h * 16 + l) as u8));
+                    i += 3;
+                } else {
+                    out.push('%');
+                    i += 1;
+                }
+            }
+            c => {
+                out.push(char::from(c));
+                i += 1;
+            }
+        }
+    }
+    out
 }
 
 pub struct Json<T>(pub T);

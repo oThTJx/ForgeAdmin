@@ -76,6 +76,9 @@ where
     }
 
     /// Bind which **entry** (port) this session is using. Orthogonal to attrs.
+    ///
+    /// `entry_id` must be in [`UserAccount::allowed_entries`] when provided —
+    /// clients cannot self-elevate into an arbitrary entry.
     pub async fn login_with_entry(
         &self,
         username: &str,
@@ -90,6 +93,9 @@ where
         require_active(&user)?;
         if !self.hasher.verify(password, &user.password)? {
             return Err(AuthError::InvalidCredentials);
+        }
+        if !user.entry_allowed(entry_id) {
+            return Err(AuthError::Forbidden("entry_not_allowed"));
         }
         let now = unix_now();
         let session = SessionRecord {

@@ -144,10 +144,19 @@ impl TableResourceProvider {
             if col == &self.id_column {
                 continue;
             }
-            let json_val = obj.get(col).cloned().unwrap_or(JsonValue::Null);
+            // Only SET columns present on the record — missing keys are left untouched
+            // (AdminRuntime merges onto the stored row before calling update).
+            let Some(json_val) = obj.get(col).cloned() else {
+                continue;
+            };
             sets.push(format!("{col} = ${idx}"));
             params.push(json_to_data_value(json_val));
             idx += 1;
+        }
+        if sets.is_empty() {
+            return Err(AdminError::Message(
+                "update requires at least one column".into(),
+            ));
         }
         params.push(DataValue::String(record.id.0.clone()));
         let sql = format!(

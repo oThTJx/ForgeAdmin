@@ -69,6 +69,7 @@ async fn main() {
             perm_version: 1,
             deleted: false,
             attrs: AttrMap::new(),
+            allowed_entries: vec![],
         })
         .await
         .unwrap();

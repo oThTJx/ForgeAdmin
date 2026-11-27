@@ -35,10 +35,12 @@ jobs:
       - name: fmt
         run: cargo fmt --all -- --check
       - name: clippy
-        # Soft gate until the workspace is warning-clean; still surfaces regressions in logs.
-        run: cargo clippy --workspace --all-targets
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: dep-edges
+        shell: pwsh
+        run: ./scripts/check-dep-edges.ps1
       - name: test
-        run: cargo test --workspace
+        run: cargo test --workspace --all-features
       - name: postgres integration
         run: |
           cargo test -p forge-data-postgres -- --ignored --nocapture

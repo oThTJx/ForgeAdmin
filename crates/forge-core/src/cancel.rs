@@ -84,11 +84,14 @@ impl Cancellation {
     }
 
     pub async fn cancelled(&self) {
+        // Subscribe *before* checking the flag so a cancel between check and
+        // wait cannot drop the notification (notify_waiters does not buffer).
         loop {
+            let notified = self.inner.notify.notified();
             if self.is_cancelled() {
                 return;
             }
-            self.inner.notify.notified().await;
+            notified.await;
         }
     }
 }

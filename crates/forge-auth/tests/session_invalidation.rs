@@ -27,6 +27,7 @@ async fn setup() -> (
             perm_version: 1,
             deleted: false,
             attrs: AttrMap::new().set("site", "a"),
+            allowed_entries: vec!["ops-console".into()],
         })
         .await
         .unwrap();
@@ -111,6 +112,7 @@ async fn expired_session_is_rejected() {
             perm_version: 1,
             deleted: false,
             attrs: AttrMap::new(),
+            allowed_entries: vec![],
         })
         .await
         .unwrap();

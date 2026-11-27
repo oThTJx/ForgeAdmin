@@ -329,6 +329,49 @@ pub fn authorize_view(
     }
 }
 
+/// Reject mass-assignment of undeclared or field-permission-gated keys on write.
+pub fn authorize_writable_fields(
+    policy: &dyn AdminPolicy,
+    principal: &AdminPrincipal,
+    resource: &ResourceDefinition,
+    data: &serde_json::Value,
+) -> AdminResult<()> {
+    let Some(obj) = data.as_object() else {
+        return Ok(());
+    };
+    let declared: std::collections::BTreeSet<&str> =
+        resource.fields.iter().map(String::as_str).collect();
+    for key in obj.keys() {
+        if key == "id" {
+            continue;
+        }
+        if !declared.is_empty() && !declared.contains(key.as_str()) {
+            return Err(AdminError::Forbidden("field_not_declared"));
+        }
+        match policy.authorize_field(principal, resource, key) {
+            AuthorizationDecision::Allow => {}
+            AuthorizationDecision::Deny { reason_code } => {
+                return Err(AdminError::Forbidden(reason_code));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Overlay `patch` keys onto `base`, keeping fields not present in the patch.
+pub fn merge_record_data(base: serde_json::Value, patch: serde_json::Value) -> serde_json::Value {
+    let patch = patch.get("data").cloned().unwrap_or(patch);
+    match (base, patch) {
+        (serde_json::Value::Object(mut base_obj), serde_json::Value::Object(patch_obj)) => {
+            for (k, v) in patch_obj {
+                base_obj.insert(k, v);
+            }
+            serde_json::Value::Object(base_obj)
+        }
+        (_, patch) => patch,
+    }
+}
+
 pub fn authorize_action(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,

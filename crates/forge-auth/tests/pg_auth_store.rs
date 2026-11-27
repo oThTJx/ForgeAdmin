@@ -47,6 +47,7 @@ async fn postgres_login_authenticate_and_disable() {
             perm_version: 1,
             deleted: false,
             attrs: AttrMap::new().set("site", "pg"),
+            allowed_entries: vec![],
         })
         .await
         .unwrap();

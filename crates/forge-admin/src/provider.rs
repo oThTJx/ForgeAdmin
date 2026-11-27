@@ -1,8 +1,8 @@
 use crate::audit::{AuditEntry, AuditSink};
 use crate::error::{AdminError, AdminResult};
 use crate::policy::{
-    authorize_action, authorize_view, filter_find, project_list, secure_query, AdminPolicy,
-    AdminPrincipal,
+    authorize_action, authorize_view, authorize_writable_fields, filter_find, merge_record_data,
+    project_list, secure_query, AdminPolicy, AdminPrincipal,
 };
 use crate::resource::{
     ListPage, Record, RecordId, RecordScope, ResourceDefinition, SecuredQuery, SortDir, UserQuery,
@@ -181,6 +181,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
     ) -> AdminResult<Record> {
         let resource = self.resource(resource_id)?;
         authorize_action(&self.policy, principal, resource, "create", None)?;
+        authorize_writable_fields(&self.policy, principal, resource, &record.data)?;
         authorize_view(&self.policy, principal, resource, &record)?;
         self.provider(resource_id)?.create(record.clone()).await?;
         self.emit_audit(
@@ -195,19 +196,51 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         Ok(self.policy.project_record(principal, resource, record))
     }
 
+    /// Full replace of *writable* fields: starts from the unprojected stored row so
+    /// hidden columns the caller cannot write are preserved (no silent NULL wipe).
     pub async fn update(
         &self,
         principal: &AdminPrincipal,
         resource_id: &str,
         record: Record,
     ) -> AdminResult<Record> {
+        self.write_merged(principal, resource_id, &record.id, record.data)
+            .await
+    }
+
+    /// PATCH: merge only keys present in `patch` onto the unprojected stored row.
+    pub async fn patch(
+        &self,
+        principal: &AdminPrincipal,
+        resource_id: &str,
+        id: &RecordId,
+        patch: Value,
+    ) -> AdminResult<Record> {
+        self.write_merged(principal, resource_id, id, patch).await
+    }
+
+    async fn write_merged(
+        &self,
+        principal: &AdminPrincipal,
+        resource_id: &str,
+        id: &RecordId,
+        patch: Value,
+    ) -> AdminResult<Record> {
         let resource = self.resource(resource_id)?;
         let provider = self.provider(resource_id)?;
-        let existing = provider
-            .find(&record.id)
-            .await?
-            .ok_or(AdminError::RecordNotFound)?;
+        let existing = provider.find(id).await?.ok_or(AdminError::RecordNotFound)?;
         authorize_action(&self.policy, principal, resource, "update", Some(&existing))?;
+
+        let patch = patch.get("data").cloned().unwrap_or(patch);
+        // Only keys appearing in the request are write-authorized / applied.
+        authorize_writable_fields(&self.policy, principal, resource, &patch)?;
+
+        // Merge onto the unprojected row so hidden columns are never wiped by
+        // a projected PATCH base or a partial PUT body.
+        let record = Record {
+            id: id.clone(),
+            data: merge_record_data(existing.data.clone(), patch),
+        };
         authorize_view(&self.policy, principal, resource, &record)?;
         let before = existing.data.clone();
         provider.update(&record).await?;
@@ -261,6 +294,12 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         authorize_action(&self.policy, principal, resource, action, Some(&record))?;
         let before = record.data.clone();
         mutator(&mut record)?;
+        authorize_writable_fields(
+            &self.policy,
+            principal,
+            resource,
+            &field_delta(&before, &record.data),
+        )?;
         authorize_view(&self.policy, principal, resource, &record)?;
         provider.update(&record).await?;
         self.emit_audit(
@@ -276,11 +315,76 @@ impl<P: AdminPolicy> AdminRuntime<P> {
     }
 
     /// Recent audit rows (newest first). Empty when no sink configured.
+    /// Prefer [`Self::list_audit_authorized`] for HTTP / multi-tenant surfaces.
     pub async fn list_audit(&self, limit: usize) -> Vec<crate::audit::AuditEntry> {
         match &self.audit {
             Some(s) => s.list_recent(limit).await,
             None => Vec::new(),
         }
+    }
+
+    /// Audit read with `audit.read` permission, resource access, record scope, and field projection.
+    pub async fn list_audit_authorized(
+        &self,
+        principal: &AdminPrincipal,
+        limit: usize,
+    ) -> AdminResult<Vec<crate::audit::AuditEntry>> {
+        if !principal.has_permission("audit.read") {
+            return Err(AdminError::Forbidden("audit_read_denied"));
+        }
+        let limit = limit.clamp(1, 500);
+        let fetch = (limit.saturating_mul(8)).clamp(limit, 2000);
+        let raw = self.list_audit(fetch).await;
+        let mut out = Vec::with_capacity(limit.min(raw.len()));
+        for mut entry in raw {
+            let Ok(resource) = self.resource(&entry.resource_id) else {
+                continue;
+            };
+            if !self
+                .policy
+                .can_access_resource(principal, resource)
+                .allowed()
+            {
+                continue;
+            }
+            let payload = entry.after.as_ref().or(entry.before.as_ref());
+            if let Some(data) = payload {
+                let record = Record {
+                    id: RecordId::new(entry.record_id.clone().unwrap_or_default()),
+                    data: data.clone(),
+                };
+                if authorize_view(&self.policy, principal, resource, &record).is_err() {
+                    continue;
+                }
+            }
+            if let Some(before) = entry.before.take() {
+                let projected = self.policy.project_record(
+                    principal,
+                    resource,
+                    Record {
+                        id: RecordId::new(entry.record_id.clone().unwrap_or_default()),
+                        data: before,
+                    },
+                );
+                entry.before = Some(projected.data);
+            }
+            if let Some(after) = entry.after.take() {
+                let projected = self.policy.project_record(
+                    principal,
+                    resource,
+                    Record {
+                        id: RecordId::new(entry.record_id.clone().unwrap_or_default()),
+                        data: after,
+                    },
+                );
+                entry.after = Some(projected.data);
+            }
+            out.push(entry);
+            if out.len() >= limit {
+                break;
+            }
+        }
+        Ok(out)
     }
 
     pub fn policy(&self) -> &P {
@@ -525,6 +629,27 @@ impl ResourceDataProvider for MemoryNotesStore {
             Ok(())
         })
     }
+}
+
+/// JSON object containing only keys whose values changed (or were added) from `before` → `after`.
+fn field_delta(before: &Value, after: &Value) -> Value {
+    let mut delta = serde_json::Map::new();
+    match (before.as_object(), after.as_object()) {
+        (Some(b), Some(a)) => {
+            for (k, v) in a {
+                if b.get(k) != Some(v) {
+                    delta.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        (_, Some(a)) => {
+            for (k, v) in a {
+                delta.insert(k.clone(), v.clone());
+            }
+        }
+        _ => {}
+    }
+    Value::Object(delta)
 }
 
 /// Standard `notes` resource definition.
