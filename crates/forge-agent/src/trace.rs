@@ -52,32 +52,3 @@ impl TraceSink for MemoryTrace {
         self.events.lock().expect("poison").push(event);
     }
 }
-
-/// Bounded sink — drops when full (ADR-009 streaming backpressure stub).
-pub struct BoundedTrace {
-    inner: MemoryTrace,
-    capacity: usize,
-}
-
-impl BoundedTrace {
-    pub fn new(capacity: usize) -> Self {
-        Self {
-            inner: MemoryTrace::new(),
-            capacity,
-        }
-    }
-
-    pub fn events(&self) -> Vec<TraceEvent> {
-        self.inner.events()
-    }
-}
-
-impl TraceSink for BoundedTrace {
-    fn emit(&self, event: TraceEvent) {
-        let mut ev = self.inner.events.lock().expect("poison");
-        if ev.len() >= self.capacity {
-            return;
-        }
-        ev.push(event);
-    }
-}

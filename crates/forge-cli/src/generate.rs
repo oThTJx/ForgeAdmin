@@ -20,11 +20,13 @@ pub struct ResourceSpec {
 impl ResourceSpec {
     pub fn parse(name: &str, fields_csv: Option<&str>) -> Result<Self, String> {
         let name = name.trim().to_string();
-        if name.is_empty() || !name.chars().next().unwrap().is_ascii_alphabetic() {
-            return Err("resource name must start with a letter".into());
+        if !is_ident(&name) {
+            return Err(format!(
+                "invalid resource name `{name}` (letters/digits/_/- only)"
+            ));
         }
         let table = pluralize(&to_snake(&name));
-        let mut fields = Vec::new();
+        let mut fields: Vec<Field> = Vec::new();
         if let Some(csv) = fields_csv {
             for part in csv.split(',') {
                 let part = part.trim();
@@ -34,9 +36,17 @@ impl ResourceSpec {
                 let (fname, fty) = part
                     .split_once(':')
                     .ok_or_else(|| format!("field must be name:type, got `{part}`"))?;
+                let fname = fname.trim();
+                if !is_ident(fname) {
+                    return Err(format!("invalid field name `{fname}`"));
+                }
+                let field_name = to_snake(fname);
+                if fields.iter().any(|f| f.name == field_name) {
+                    return Err(format!("duplicate field `{field_name}`"));
+                }
                 let (sql_type, rust_hint) = map_type(fty.trim())?;
                 fields.push(Field {
-                    name: to_snake(fname.trim()),
+                    name: field_name,
                     sql_type,
                     rust_hint,
                 });
@@ -356,9 +366,33 @@ fn to_snake(input: &str) -> String {
     out.to_ascii_lowercase()
 }
 
+fn is_ident(input: &str) -> bool {
+    let mut chars = input.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 fn pluralize(snake: &str) -> String {
-    if snake.ends_with('s') {
-        snake.to_string()
+    if snake.ends_with('s')
+        || snake.ends_with('x')
+        || snake.ends_with("ch")
+        || snake.ends_with("sh")
+    {
+        format!("{snake}es")
+    } else if let Some(stem) = snake.strip_suffix('y') {
+        let vowel_before = stem
+            .chars()
+            .last()
+            .map(|c| "aeiou".contains(c))
+            .unwrap_or(false);
+        if vowel_before {
+            format!("{snake}s")
+        } else {
+            format!("{stem}ies")
+        }
     } else {
         format!("{snake}s")
     }
@@ -389,5 +423,21 @@ mod tests {
             .contains("CREATE TABLE IF NOT EXISTS products"));
         assert!(c.render_rust_module().contains("products.access"));
         assert!(c.render_refine_stub().contains("name: \"products\""));
+    }
+
+    #[test]
+    fn rejects_unsafe_names_and_fields() {
+        assert!(ResourceSpec::parse("A/../../evil", None).is_err());
+        assert!(ResourceSpec::parse("Orders;DROP", None).is_err());
+        assert!(ResourceSpec::parse("Product", Some("title;DROP:text")).is_err());
+        assert!(ResourceSpec::parse("Product", Some("a/b:text")).is_err());
+    }
+
+    #[test]
+    fn pluralizes_category_and_irregular_sibilants() {
+        assert_eq!(pluralize("category"), "categories");
+        assert_eq!(pluralize("order"), "orders");
+        assert_eq!(pluralize("box"), "boxes");
+        assert_eq!(pluralize("key"), "keys");
     }
 }

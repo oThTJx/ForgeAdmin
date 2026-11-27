@@ -41,6 +41,10 @@ jobs:
         run: ./scripts/check-dep-edges.ps1
       - name: test
         run: cargo test --workspace --all-features
+      - name: golden path smoke
+        run: bash scripts/golden-path-smoke.sh
+      - name: golden path postgres compile
+        run: cargo check -p golden-path --features postgres
       - name: postgres integration
         run: |
           cargo test -p forge-data-postgres -- --ignored --nocapture

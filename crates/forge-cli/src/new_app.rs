@@ -28,21 +28,23 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if dest.exists() {
         return Err(format!("already exists: {}", dest.display()));
     }
-    write_app(&dest, &safe)?;
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let workspace_root = crate::workspace::find_workspace_root(&cwd);
+    write_app(&dest, &safe, workspace_root.is_none())?;
     println!("created {}", dest.display());
 
-    let member = dest.to_string_lossy().replace('\\', "/");
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    if let Some(root) = crate::workspace::find_workspace_root(&cwd) {
+    if let Some(root) = workspace_root {
+        let member = dest.to_string_lossy().replace('\\', "/");
         match crate::workspace::ensure_workspace_member(&root, &member) {
             Ok(true) => println!("workspace members += \"{member}\""),
             Ok(false) => println!("workspace already lists \"{member}\""),
             Err(e) => eprintln!("warning: could not patch workspace Cargo.toml: {e}"),
         }
+        println!("then: cargo run -p {safe}");
     } else {
-        eprintln!("warning: workspace root not found; add members = [\"{member}\"] manually");
+        println!("standalone app created (path deps point at this Forge checkout)");
+        println!("then: cd {} && cargo run", dest.display());
     }
-    println!("then: cargo run -p {safe}");
     Ok(())
 }
 
@@ -63,11 +65,9 @@ fn sanitize(name: &str) -> Result<String, String> {
     Ok(safe)
 }
 
-fn write_app(dest: &Path, safe: &str) -> Result<(), String> {
-    fs::create_dir_all(dest.join("src")).map_err(|e| e.to_string())?;
-    fs::write(
-        dest.join("Cargo.toml"),
-        format!(
+fn render_manifest(safe: &str, standalone: bool) -> String {
+    if !standalone {
+        return format!(
             r#"[package]
 name = "{safe}"
 version.workspace = true
@@ -91,9 +91,48 @@ serde_json = {{ workspace = true }}
 tokio = {{ workspace = true }}
 http = {{ workspace = true }}
 "#
-        ),
+        );
+    }
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("repo root")
+        .to_string_lossy()
+        .replace('\\', "/");
+    format!(
+        r#"[package]
+name = "{safe}"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "{safe}"
+path = "src/main.rs"
+
+[workspace]
+
+[dependencies]
+forge-core = {{ path = "{root}/crates/forge-core" }}
+forge-di = {{ path = "{root}/crates/forge-di" }}
+forge-web = {{ path = "{root}/crates/forge-web" }}
+forge-web-axum = {{ path = "{root}/crates/forge-web-axum" }}
+forge-auth = {{ path = "{root}/crates/forge-auth" }}
+forge-admin = {{ path = "{root}/crates/forge-admin" }}
+serde = "1"
+serde_json = "1"
+tokio = {{ version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }}
+http = "1"
+"#
     )
-    .map_err(|e| e.to_string())?;
+}
+
+fn write_app(dest: &Path, safe: &str, standalone: bool) -> Result<(), String> {
+    fs::create_dir_all(dest.join("src")).map_err(|e| e.to_string())?;
+    fs::write(dest.join("Cargo.toml"), render_manifest(safe, standalone))
+        .map_err(|e| e.to_string())?;
 
     fs::write(
         dest.join("src/main.rs"),
@@ -203,7 +242,8 @@ async fn main() {{
 
     let state = ForgeAxumState::new(container, api);
     let listen =
-        HttpListenConfig::from_env().unwrap_or_else(|_| HttpListenConfig::new("127.0.0.1", 3020));
+        HttpListenConfig::from_env_or("127.0.0.1", 3020)
+        .unwrap_or_else(|_| HttpListenConfig::new("127.0.0.1", 3020));
     let addr = listen.socket_addr().expect("listen");
     println!("{safe} on http://{{addr}}");
     println!("login: admin / admin");
@@ -215,4 +255,26 @@ async fn main() {{
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn standalone_manifest_has_workspace_and_path_deps() {
+        let manifest = render_manifest("demo", true);
+        assert!(manifest.contains("[workspace]"));
+        assert!(!manifest.contains("workspace = true"));
+        assert!(manifest.contains("/crates/forge-core"));
+        assert!(manifest.contains("/crates/forge-admin"));
+    }
+
+    #[test]
+    fn workspace_manifest_inherits_from_repo() {
+        let manifest = render_manifest("demo", false);
+        assert!(manifest.contains("version.workspace = true"));
+        assert!(manifest.contains("forge-core = { workspace = true }"));
+        assert!(!manifest.contains("[workspace]"));
+    }
 }

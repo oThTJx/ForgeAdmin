@@ -11,7 +11,7 @@
 3. 每请求创建 **DI Scope**；`Inject<T>` 仅从该 Scope/Container 解析。  
 4. `FromRequestParts`（不消费 Body）与 `FromRequest`（可消费 Body）分离；每 Handler 最多一个 Body Extractor。  
 5. Handler 返回值经 `IntoResponse`；错误经 `WebError` 映射，Kernel 不知 HTTP 状态码细节以外的业务语义。  
-6. 通过 `WebContribution` 注册路由，不让 `forge-module` 依赖 Web。
+6. 通过 `ContributionRegistry` 注册应用侧路由类型，不让 `forge-module` 依赖 Web。
 
 ## 不做什么（本阶段 / 已移交）
 

@@ -7,6 +7,7 @@ use forge_auth::{
     AuthService, PgSessionStore, PgUserDirectory, UserAccount, UserDirectory, UserStatus,
 };
 use forge_core::AttrMap;
+use forge_data::{Executor, Statement, Value};
 use forge_data_postgres::PgDatabase;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -23,7 +24,7 @@ async fn postgres_login_authenticate_and_disable() {
     let url = database_url().expect("FORGE_DATABASE_URL");
     let db = PgDatabase::connect(&url).await.expect("connect");
     let users = Arc::new(PgUserDirectory::new(db.clone()));
-    let sessions = Arc::new(PgSessionStore::new(db));
+    let sessions = Arc::new(PgSessionStore::new(db.clone()));
     users.ensure_schema().await.unwrap();
     sessions.ensure_schema().await.unwrap();
 
@@ -56,6 +57,22 @@ async fn postgres_login_authenticate_and_disable() {
     let (_s, user, identity) = auth.authenticate(&session.session_id).await.unwrap();
     assert_eq!(user.id, id);
     assert_eq!(identity.attrs.get("site"), Some("pg"));
+
+    // Bearer token must be hashed at rest, not stored verbatim.
+    let row = db
+        .fetch_one(Statement::new(
+            "SELECT session_id FROM forge_sessions WHERE user_id = $1",
+            vec![Value::String(id.clone())],
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+    let stored = match row.get("session_id") {
+        Some(Value::String(s)) => s.clone(),
+        other => panic!("unexpected stored id: {other:?}"),
+    };
+    assert_ne!(stored, session.session_id);
+    assert_eq!(stored.len(), 64, "SHA-256 hex digest expected");
 
     auth.disable_user(&id).await.unwrap();
     let err = auth.authenticate(&session.session_id).await.unwrap_err();

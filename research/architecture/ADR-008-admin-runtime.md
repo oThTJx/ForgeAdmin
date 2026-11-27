@@ -17,7 +17,7 @@ V1 **不做**完整 UI Schema / 前端绑定，先做后端管理契约：
    - `authorize_field` / `project_record` 用于字段剥离  
 4. `UserQuery` → Policy 管道 → `SecuredQuery`（类型边界，防裸查）  
 5. 一个示例 Resource：`notes`（内存），含 `publish` Action  
-6. 经 `AdminContribution` 注册；`forge-module` 不依赖 admin  
+6. 经应用侧 contribution / 直接 `AdminRuntime::register`；`forge-module` 不依赖 admin  
 
 ## 不做什么
 

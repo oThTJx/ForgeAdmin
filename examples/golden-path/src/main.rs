@@ -15,7 +15,7 @@ use forge_admin::{
     AuditSink, MemoryAuditLog, MemoryJsonStore, MemoryNotesStore, PermissionPolicy,
 };
 #[cfg(feature = "postgres")]
-use forge_admin::{PgAuditLog, TableResourceProvider};
+use forge_admin::{ColumnType, PgAuditLog, TableResourceProvider};
 use forge_auth::{
     shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, CurrentUser, MemorySessionStore,
     MemoryUserDirectory, UserAccount, UserStatus,
@@ -232,19 +232,25 @@ async fn pg_notes_provider(url: &str) -> Arc<dyn forge_admin::ResourceDataProvid
 
     println!("golden-path: using Postgres TableResourceProvider (Scope → SQL)");
     let db: Arc<dyn Executor> = Arc::new(pg);
-    Arc::new(TableResourceProvider::new(
-        db,
-        "notes",
-        "id",
-        [
+    Arc::new(
+        TableResourceProvider::new(
+            db,
+            "notes",
             "id",
-            "owner_id",
-            "title",
-            "published",
-            "site",
-            "internal_score",
-        ],
-    ))
+            [
+                "id",
+                "owner_id",
+                "title",
+                "published",
+                "site",
+                "internal_score",
+            ],
+        )
+        .with_column_types([
+            ("published", ColumnType::Bool),
+            ("internal_score", ColumnType::Int),
+        ]),
+    )
 }
 
 async fn build_audit_sink() -> Arc<dyn AuditSink> {
@@ -391,14 +397,8 @@ async fn main() {
 
     let state = ForgeAxumState::new(container, router);
     // Prefer env when set; otherwise pin 3010 so README curls match.
-    let listen = if std::env::var("FORGE_HTTP_ADDR").is_ok()
-        || std::env::var("FORGE_HTTP_HOST").is_ok()
-        || std::env::var("FORGE_HTTP_PORT").is_ok()
-    {
-        HttpListenConfig::from_env().unwrap_or_else(|_| HttpListenConfig::new("127.0.0.1", 3010))
-    } else {
-        HttpListenConfig::new("127.0.0.1", 3010)
-    };
+    let listen = HttpListenConfig::from_env_or("127.0.0.1", 3010)
+        .unwrap_or_else(|_| HttpListenConfig::new("127.0.0.1", 3010));
     let addr = listen.socket_addr().expect("listen addr");
     println!("golden-path on http://{addr}");
     println!("OpenAPI: http://{addr}/openapi.json");

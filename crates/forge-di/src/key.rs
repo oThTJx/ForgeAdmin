@@ -2,7 +2,6 @@ use std::any::TypeId;
 use std::borrow::Cow;
 use std::fmt;
 use std::hash::{Hash, Hasher};
-use std::marker::PhantomData;
 
 /// Identity of a registered service: contract type + optional qualifier.
 #[derive(Clone, Debug, Eq)]
@@ -91,38 +90,5 @@ impl From<&'static str> for Qualifier {
 impl From<String> for Qualifier {
     fn from(value: String) -> Self {
         Self::new(value)
-    }
-}
-
-/// Typed handle so call sites keep `T` without scattering raw strings.
-#[derive(Clone, Debug)]
-pub struct ServiceHandle<T: ?Sized + 'static> {
-    key: ServiceKey,
-    _marker: PhantomData<fn() -> *const T>,
-}
-
-impl<T: ?Sized + 'static> ServiceHandle<T> {
-    pub fn new() -> Self {
-        Self {
-            key: ServiceKey::of::<T>(),
-            _marker: PhantomData,
-        }
-    }
-
-    pub fn qualified(qualifier: impl Into<Qualifier>) -> Self {
-        Self {
-            key: ServiceKey::qualified::<T>(qualifier),
-            _marker: PhantomData,
-        }
-    }
-
-    pub fn key(&self) -> &ServiceKey {
-        &self.key
-    }
-}
-
-impl<T: ?Sized + 'static> Default for ServiceHandle<T> {
-    fn default() -> Self {
-        Self::new()
     }
 }

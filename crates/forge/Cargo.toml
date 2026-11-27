@@ -22,7 +22,6 @@ postgres = ["data", "dep:forge-data-postgres"]
 auth = ["kernel", "dep:forge-auth"]
 auth-web = ["auth", "forge-auth/web"]
 auth-postgres = ["auth", "postgres", "forge-auth/postgres"]
-auth-argon2 = ["auth", "forge-auth/argon2"]
 admin = ["auth", "data", "dep:forge-admin"]
 admin-web = ["admin", "auth-web", "forge-admin/web"]
 agent = ["kernel", "dep:forge-agent"]
@@ -37,7 +36,6 @@ full = [
     "postgres",
     "auth-web",
     "auth-postgres",
-    "auth-argon2",
     "admin-web",
     "admin-postgres",
     "agent",

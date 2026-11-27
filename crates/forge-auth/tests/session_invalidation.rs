@@ -1,8 +1,8 @@
 //! ADR-002 / ADR-007 — prove disable + perm_version invalidate sessions.
 
 use forge_auth::{
-    AuthService, MemorySessionStore, MemoryUserDirectory, SessionStore, UserAccount, UserDirectory,
-    UserStatus,
+    AuthError, AuthService, MemorySessionStore, MemoryUserDirectory, SessionStore, UserAccount,
+    UserDirectory, UserStatus,
 };
 use forge_core::AttrMap;
 use std::sync::Arc;
@@ -94,6 +94,25 @@ async fn login_binds_entry_and_copies_attrs() {
         Some("ops-console")
     );
     assert_eq!(identity.attrs.get("site"), Some("a"));
+}
+
+#[tokio::test]
+async fn disabled_user_login_is_indistinguishable_from_bad_password() {
+    let (users, _sessions, auth) = setup().await;
+    let mut user = users.find_by_id("u1").await.unwrap().unwrap();
+    user.status = UserStatus::Disabled;
+    users.save(user).await.unwrap();
+
+    let disabled = auth.login("alice", "secret").await.unwrap_err();
+    let wrong = auth.login("alice", "wrong").await.unwrap_err();
+    let missing = auth.login("ghost", "whatever").await.unwrap_err();
+
+    assert!(
+        matches!(disabled, AuthError::InvalidCredentials),
+        "disabled login leaks account state: {disabled}"
+    );
+    assert!(matches!(wrong, AuthError::InvalidCredentials));
+    assert!(matches!(missing, AuthError::InvalidCredentials));
 }
 
 #[tokio::test]

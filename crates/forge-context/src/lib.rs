@@ -97,10 +97,3 @@ pub struct JobContext {
     pub job_id: String,
     pub attempt: u32,
 }
-
-#[derive(Clone, Debug)]
-pub struct AgentRunContext {
-    pub execution: ExecutionContext,
-    pub run_id: String,
-    pub thread_id: Option<String>,
-}

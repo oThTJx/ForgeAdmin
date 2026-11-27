@@ -29,13 +29,13 @@ impl AuditEntry {
         before: Option<Value>,
         after: Option<Value>,
     ) -> Self {
-        let nanos = SystemTime::now()
+        let at_unix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
+            .map(|d| d.as_secs())
             .unwrap_or(0);
         Self {
-            id: format!("aud_{nanos}"),
-            at_unix: (nanos / 1_000_000_000) as u64,
+            id: uuid::Uuid::new_v4().to_string(),
+            at_unix,
             actor_user_id,
             resource_id: resource_id.into(),
             record_id,

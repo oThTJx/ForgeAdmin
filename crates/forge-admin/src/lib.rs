@@ -7,7 +7,6 @@
 //! - Data Scope → [`AdminPolicy::record_scope`] → attached on [`SecuredQuery`]
 
 mod audit;
-mod contribution;
 mod error;
 mod policy;
 mod provider;
@@ -21,8 +20,6 @@ mod pg_audit;
 mod http;
 
 pub use audit::{AuditEntry, AuditFuture, AuditSink, MemoryAuditLog};
-
-pub use contribution::AdminContribution;
 pub use error::{AdminError, AdminResult};
 #[cfg(feature = "postgres")]
 pub use pg_audit::PgAuditLog;
@@ -38,7 +35,7 @@ pub use resource::{
     ActionDef, ListPage, Record, RecordId, RecordScope, ResourceDefinition, SecuredQuery, SortDir,
     UserQuery,
 };
-pub use sql::TableResourceProvider;
+pub use sql::{ColumnType, TableResourceProvider};
 
 #[cfg(feature = "auth-web")]
 pub use http::{mount_access_check, mount_audit_log, mount_resource_crud};

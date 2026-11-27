@@ -26,82 +26,74 @@ use forge_data::{Migration, Migrator};
 use forge_data_postgres::{PgDatabase, PgMigrationStore};
 
 #[derive(Clone)]
-enum AppDb {
+struct AppDb {
+    exec: Arc<dyn Executor>,
+}
+
+fn get_user_statement(id: &str) -> Statement {
     #[cfg(not(feature = "postgres"))]
-    Memory(MemoryDatabase),
+    {
+        Statement::new("GET", vec![Value::String(id.to_string())])
+    }
     #[cfg(feature = "postgres")]
-    Postgres(PgDatabase),
+    {
+        Statement::new(
+            "SELECT id, name FROM users WHERE id = $1",
+            vec![Value::String(id.to_string())],
+        )
+    }
+}
+
+fn create_user_statement(id: &str, name: &str) -> Statement {
+    #[cfg(not(feature = "postgres"))]
+    {
+        Statement::new(
+            "INSERT",
+            vec![
+                Value::String(id.to_string()),
+                Value::Json(serde_json::json!({ "name": name })),
+            ],
+        )
+    }
+    #[cfg(feature = "postgres")]
+    {
+        Statement::new(
+            "INSERT INTO users (id, name) VALUES ($1, $2)
+             ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name",
+            vec![
+                Value::String(id.to_string()),
+                Value::String(name.to_string()),
+            ],
+        )
+    }
+}
+
+fn row_name(row: &forge_data::Row) -> String {
+    match row.get("name") {
+        Some(Value::String(s)) => s.clone(),
+        _ => String::new(),
+    }
 }
 
 impl AppDb {
     async fn get_user(&self, id: &str) -> Result<Option<UserOut>, forge_web::WebError> {
-        match self {
-            #[cfg(not(feature = "postgres"))]
-            Self::Memory(db) => {
-                let row = db
-                    .fetch_one(Statement::new("GET", vec![Value::String(id.to_string())]))
-                    .await
-                    .map_err(|e| forge_web::WebError::Internal(e.to_string()))?;
-                Ok(row.map(|row| {
-                    let name = match row.get("name") {
-                        Some(Value::String(s)) => s.clone(),
-                        _ => String::new(),
-                    };
-                    UserOut {
-                        id: id.to_string(),
-                        name,
-                    }
-                }))
-            }
-            #[cfg(feature = "postgres")]
-            Self::Postgres(db) => {
-                let row = db
-                    .fetch_one(Statement::new(
-                        "SELECT id, name FROM users WHERE id = $1",
-                        vec![Value::String(id.to_string())],
-                    ))
-                    .await
-                    .map_err(|e| forge_web::WebError::Internal(e.to_string()))?;
-                Ok(row.map(|row| {
-                    let name = match row.get("name") {
-                        Some(Value::String(s)) => s.clone(),
-                        _ => String::new(),
-                    };
-                    UserOut {
-                        id: id.to_string(),
-                        name,
-                    }
-                }))
-            }
-        }
+        let row = self
+            .exec
+            .fetch_one(get_user_statement(id))
+            .await
+            .map_err(|e| forge_web::WebError::Internal(e.to_string()))?;
+        Ok(row.map(|row| UserOut {
+            id: id.to_string(),
+            name: row_name(&row),
+        }))
     }
 
     async fn create_user(&self, name: &str) -> Result<UserOut, forge_web::WebError> {
         let id = format!("u-{name}");
-        match self {
-            #[cfg(not(feature = "postgres"))]
-            Self::Memory(db) => {
-                db.execute(Statement::new(
-                    "INSERT",
-                    vec![
-                        Value::String(id.clone()),
-                        Value::Json(serde_json::json!({ "name": name })),
-                    ],
-                ))
-                .await
-                .map_err(|e| forge_web::WebError::Internal(e.to_string()))?;
-            }
-            #[cfg(feature = "postgres")]
-            Self::Postgres(db) => {
-                db.execute(Statement::new(
-                    "INSERT INTO users (id, name) VALUES ($1, $2)
-                     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name",
-                    vec![Value::String(id.clone()), Value::String(name.to_string())],
-                ))
-                .await
-                .map_err(|e| forge_web::WebError::Internal(e.to_string()))?;
-            }
-        }
+        self.exec
+            .execute(create_user_statement(&id, name))
+            .await
+            .map_err(|e| forge_web::WebError::Internal(e.to_string()))?;
         Ok(UserOut {
             id,
             name: name.to_string(),
@@ -248,7 +240,9 @@ async fn boot() -> Boot {
         let auth = shared_auth(auth_svc);
         println!("basic-api storage: postgres (data + auth)");
         Boot {
-            db: AppDb::Postgres(pg),
+            db: AppDb {
+                exec: Arc::new(pg),
+            },
             auth,
         }
     }
@@ -265,7 +259,9 @@ async fn boot() -> Boot {
         let auth = shared_auth(auth_svc);
         println!("basic-api storage: memory");
         Boot {
-            db: AppDb::Memory(MemoryDatabase::new()),
+            db: AppDb {
+                exec: Arc::new(MemoryDatabase::new()),
+            },
             auth,
         }
     }
@@ -289,8 +285,8 @@ async fn main() {
         .post("/users", HandlerFnBody::new(create_user));
 
     let state = ForgeAxumState::new(container, forge_router);
-    let listen =
-        HttpListenConfig::from_env().unwrap_or_else(|_| HttpListenConfig::new("127.0.0.1", 3000));
+    let listen = HttpListenConfig::from_env_or("127.0.0.1", 3000)
+        .unwrap_or_else(|_| HttpListenConfig::new("127.0.0.1", 3000));
     let addr = listen.socket_addr().expect("listen addr");
     println!("basic-api on http://{addr}");
     println!("login: POST /auth/login {{\"username\":\"admin\",\"password\":\"admin\"}}");

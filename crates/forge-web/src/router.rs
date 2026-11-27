@@ -108,32 +108,44 @@ impl Router {
         let path = env.parts.uri.path();
         let mut allowed: Vec<Method> = Vec::new();
 
-        for route in &self.routes {
-            let Some(params) = match_path(&route.pattern, path) else {
-                continue;
-            };
-            if route.method == env.parts.method {
-                env.parts.path_params = params;
-                let next = Next {
-                    layers: &self.middleware,
-                    index: 0,
-                    handler: route.handler.as_ref(),
+        // Static segments win over `{param}` segments regardless of registration
+        // order: `/users/me` must not be shadowed by `/users/{id}`.
+        for static_pass in [true, false] {
+            for route in &self.routes {
+                if has_params(&route.pattern) == static_pass {
+                    continue;
+                }
+                let Some(params) = match_path(&route.pattern, path) else {
+                    continue;
                 };
-                return next.run(env).await;
-            }
-            if !allowed.contains(&route.method) {
-                allowed.push(route.method.clone());
+                if route.method == env.parts.method {
+                    env.parts.path_params = params;
+                    let next = Next {
+                        layers: &self.middleware,
+                        index: 0,
+                        handler: route.handler.as_ref(),
+                    };
+                    return next.run(env).await;
+                }
+                if !allowed.contains(&route.method) {
+                    allowed.push(route.method.clone());
+                }
             }
         }
 
         // OPTIONS preflight (ADR-018): path exists under another method → run middleware
         // so CorsMiddleware can short-circuit before NotFound / 405.
         if env.parts.method == Method::OPTIONS && !allowed.is_empty() {
-            if let Some(route) = self
+            let candidate = self
                 .routes
                 .iter()
-                .find(|r| match_path(&r.pattern, path).is_some())
-            {
+                .find(|r| !has_params(&r.pattern) && match_path(&r.pattern, path).is_some())
+                .or_else(|| {
+                    self.routes
+                        .iter()
+                        .find(|r| match_path(&r.pattern, path).is_some())
+                });
+            if let Some(route) = candidate {
                 if let Some(params) = match_path(&route.pattern, path) {
                     env.parts.path_params = params;
                 }
@@ -155,6 +167,10 @@ impl Router {
 
         WebResponse::from_error(&WebError::NotFound)
     }
+}
+
+fn has_params(pattern: &str) -> bool {
+    pattern.contains('{')
 }
 
 fn method_not_allowed_response(allowed: &[Method]) -> WebResponse {

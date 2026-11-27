@@ -19,11 +19,16 @@ use tokio::net::TcpListener;
 /// Default max request body accepted by the Axum adapter (2 MiB).
 pub const DEFAULT_MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 
+/// Default time allowed to read a request body (slowloris defense).
+pub const DEFAULT_BODY_READ_TIMEOUT: Duration = Duration::from_secs(10);
+
 #[derive(Clone)]
 pub struct ForgeAxumState {
     pub container: Container,
     pub router: Router,
     pub max_body_bytes: usize,
+    /// Bound the time spent reading a request body (slowloris defense).
+    pub body_read_timeout: Duration,
 }
 
 impl ForgeAxumState {
@@ -32,11 +37,17 @@ impl ForgeAxumState {
             container,
             router,
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+            body_read_timeout: DEFAULT_BODY_READ_TIMEOUT,
         }
     }
 
     pub fn max_body_bytes(mut self, bytes: usize) -> Self {
         self.max_body_bytes = bytes;
+        self
+    }
+
+    pub fn body_read_timeout(mut self, timeout: Duration) -> Self {
+        self.body_read_timeout = timeout;
         self
     }
 }
@@ -50,11 +61,19 @@ pub async fn forge_axum_handler(State(state): State<ForgeAxumState>, req: Reques
 
 async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, String> {
     let (parts, body) = req.into_parts();
-    let bytes = match axum::body::to_bytes(body, state.max_body_bytes).await {
-        Ok(b) => b,
-        Err(_) => {
+    let read = axum::body::to_bytes(body, state.max_body_bytes);
+    let bytes = match tokio::time::timeout(state.body_read_timeout, read).await {
+        Ok(Ok(b)) => b,
+        Ok(Err(_)) => {
             let err =
                 WebError::PayloadTooLarge(format!("body exceeds {} bytes", state.max_body_bytes));
+            return Ok(to_axum_response(WebResponse::from_error(&err)));
+        }
+        Err(_) => {
+            let err = WebError::RequestTimeout(format!(
+                "body read exceeded {:?}",
+                state.body_read_timeout
+            ));
             return Ok(to_axum_response(WebResponse::from_error(&err)));
         }
     };
@@ -170,7 +189,27 @@ pub async fn serve_with_shutdown(
 }
 
 async fn shutdown_signal() {
-    let _ = tokio::signal::ctrl_c().await;
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+
+        let terminate = async {
+            match signal(SignalKind::terminate()) {
+                Ok(mut sig) => {
+                    sig.recv().await;
+                }
+                Err(_) => std::future::pending::<()>().await,
+            }
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }
 
 #[cfg(test)]
@@ -241,6 +280,53 @@ mod tests {
             .expect("serve timed out")
             .expect("join");
         assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn slow_body_times_out_with_408() {
+        use tower::ServiceExt;
+
+        struct NeverBody;
+
+        impl http_body::Body for NeverBody {
+            type Data = bytes::Bytes;
+            type Error = std::io::Error;
+
+            fn poll_frame(
+                self: std::pin::Pin<&mut Self>,
+                _cx: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>>
+            {
+                std::task::Poll::Pending
+            }
+
+            fn is_end_stream(&self) -> bool {
+                false
+            }
+
+            fn size_hint(&self) -> http_body::SizeHint {
+                http_body::SizeHint::default()
+            }
+        }
+
+        let router = Router::new();
+        let container = ContainerBuilder::new().build().unwrap();
+        let state =
+            ForgeAxumState::new(container, router).body_read_timeout(Duration::from_millis(50));
+        let app = axum::Router::new()
+            .fallback(forge_axum_handler)
+            .with_state(state);
+        let req = axum::http::Request::builder()
+            .method("POST")
+            .uri("/slow")
+            .body(Body::new(NeverBody))
+            .unwrap();
+
+        let response = tokio::time::timeout(Duration::from_secs(2), app.oneshot(req))
+            .await
+            .expect("body read must be bounded")
+            .expect("infallible");
+        assert_eq!(response.status(), http::StatusCode::REQUEST_TIMEOUT);
     }
 
     #[tokio::test]

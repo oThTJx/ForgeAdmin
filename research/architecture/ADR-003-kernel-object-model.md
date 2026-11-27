@@ -68,7 +68,7 @@ DI 内部（Registry / Resolver / Scope / LifetimeChecker）的存储与 `async`
 | 类型 | 是什么 |
 |------|--------|
 | **ExecutionContext** | `execution_id` / `trace_id` / `deadline` / `CancellationToken` |
-| **RequestContext / JobContext / AgentRunContext** | 在 Execution 上叠加领域身份字段 |
+| **RequestContext / JobContext** | 在 Execution 上叠加领域身份字段 |
 | **Scope** | 资源与 Scoped 服务容器；可嵌套；子 Scope **不**夺取父资源所有权 |
 
 规则：

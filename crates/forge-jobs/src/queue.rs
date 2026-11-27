@@ -2,12 +2,12 @@ use crate::actor::JobActor;
 use crate::error::{JobError, JobResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::VecDeque;
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,6 +64,43 @@ pub fn retry_backoff_secs(attempt: u32) -> u64 {
     1u64 << exp
 }
 
+/// Persisted job state: pending/available-at plus the current lease deadline.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct QueuedJob {
+    envelope: JobEnvelope,
+    available_at_ms: u64,
+    locked_until_ms: Option<u64>,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn backoff_delay(unit: Duration, attempt: u32) -> Duration {
+    let millis = unit
+        .as_millis()
+        .saturating_mul(u128::from(retry_backoff_secs(attempt)));
+    Duration::from_millis(millis.min(u128::from(u64::MAX)) as u64)
+}
+
+/// Claim the first job whose backoff has elapsed and whose lease is free/expired.
+fn claim_ready(queue: &mut [QueuedJob], lease: Duration) -> Option<JobEnvelope> {
+    let now = now_ms();
+    let lease_ms = lease.as_millis().min(u128::from(u64::MAX)) as u64;
+    let job = queue.iter_mut().find(|job| {
+        job.available_at_ms <= now
+            && job
+                .locked_until_ms
+                .map(|until| until <= now)
+                .unwrap_or(true)
+    })?;
+    job.locked_until_ms = Some(now.saturating_add(lease_ms));
+    Some(job.envelope.clone())
+}
+
 #[cfg(test)]
 mod backoff_tests {
     use super::retry_backoff_secs;
@@ -81,13 +118,26 @@ mod backoff_tests {
 /// Pluggable job queue (ADR-017 / ADR-018). Async so Postgres adapters fit cleanly.
 ///
 /// Claim semantics:
-/// - Memory/File: `dequeue` removes the row; `complete` is a no-op; `abandon(retry)` re-enqueues.
-/// - Postgres: `dequeue` leases the row; `complete` deletes; `abandon` unlocks / dead-letters.
+/// - Memory/File: lease + exponential backoff + dead-letter. File persists
+///   pending and leased state, so a restart reclaims after the lease expires.
+///   The worker heartbeats `renew` for long handlers.
+/// - Postgres: SQL lease (`FOR UPDATE SKIP LOCKED`) + backoff + dead-letter,
+///   with `locked_by` ownership checks; use it for multi-process workers.
 #[allow(clippy::len_without_is_empty)] // `len` is async; sync `is_empty` would be misleading
 pub trait JobQueue: Send + Sync {
     fn enqueue(&self, envelope: JobEnvelope) -> JobQueueFuture<'_, ()>;
     fn dequeue(&self) -> JobQueueFuture<'_, Option<JobEnvelope>>;
     fn len(&self) -> JobQueueFuture<'_, usize>;
+
+    /// Lease length for a claimed job. `ZERO` disables heartbeats.
+    fn lease_duration(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    /// Extend the lease of an in-flight job (heartbeat). Default no-op.
+    fn renew<'a>(&'a self, _id: &'a str) -> JobQueueFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
 
     /// Acknowledge successful processing of a claimed job.
     fn complete<'a>(&'a self, _id: &'a str) -> JobQueueFuture<'a, ()> {
@@ -111,69 +161,215 @@ pub trait JobQueue: Send + Sync {
     }
 }
 
-/// In-memory FIFO queue.
-#[derive(Default)]
+/// Durable record of a job that exhausted retries (or failed terminally).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeadLetter {
+    pub envelope: JobEnvelope,
+    pub error: String,
+}
+
+/// In-memory FIFO queue with lease + backoff.
 pub struct MemoryJobQueue {
-    inner: Mutex<VecDeque<JobEnvelope>>,
+    inner: Mutex<Vec<QueuedJob>>,
+    dead: Mutex<Vec<(JobEnvelope, String)>>,
+    lease: Duration,
+    backoff_unit: Duration,
+}
+
+impl Default for MemoryJobQueue {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::new(Vec::new()),
+            dead: Mutex::new(Vec::new()),
+            lease: Duration::from_secs(30),
+            backoff_unit: Duration::from_secs(1),
+        }
+    }
 }
 
 impl MemoryJobQueue {
     pub fn new() -> Self {
         Self::default()
     }
+
+    pub fn with_lease(mut self, lease: Duration) -> Self {
+        self.lease = lease;
+        self
+    }
+
+    pub fn with_backoff_unit(mut self, unit: Duration) -> Self {
+        self.backoff_unit = unit;
+        self
+    }
+
+    pub fn dead_letters(&self) -> Vec<(JobEnvelope, String)> {
+        self.dead.lock().expect("dead").clone()
+    }
 }
 
 impl JobQueue for MemoryJobQueue {
     fn enqueue(&self, envelope: JobEnvelope) -> JobQueueFuture<'_, ()> {
         Box::pin(async move {
-            self.inner.lock().expect("queue").push_back(envelope);
+            self.inner.lock().expect("queue").push(QueuedJob {
+                envelope,
+                available_at_ms: now_ms(),
+                locked_until_ms: None,
+            });
             Ok(())
         })
     }
 
     fn dequeue(&self) -> JobQueueFuture<'_, Option<JobEnvelope>> {
-        Box::pin(async move { Ok(self.inner.lock().expect("queue").pop_front()) })
+        Box::pin(async move {
+            let mut guard = self.inner.lock().expect("queue");
+            Ok(claim_ready(&mut guard, self.lease))
+        })
     }
 
     fn len(&self) -> JobQueueFuture<'_, usize> {
         Box::pin(async move { Ok(self.inner.lock().expect("queue").len()) })
     }
+
+    fn lease_duration(&self) -> Duration {
+        self.lease
+    }
+
+    fn renew<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            let until =
+                now_ms().saturating_add(self.lease.as_millis().min(u128::from(u64::MAX)) as u64);
+            let mut guard = self.inner.lock().expect("queue");
+            if let Some(job) = guard
+                .iter_mut()
+                .find(|job| job.envelope.id == id && job.locked_until_ms.is_some())
+            {
+                job.locked_until_ms = Some(until);
+            }
+            Ok(())
+        })
+    }
+
+    fn complete<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            self.inner
+                .lock()
+                .expect("queue")
+                .retain(|job| job.envelope.id != id);
+            Ok(())
+        })
+    }
+
+    fn abandon<'a>(
+        &'a self,
+        envelope: JobEnvelope,
+        retry: bool,
+        error: &'a str,
+    ) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            if retry {
+                let delay = backoff_delay(self.backoff_unit, envelope.attempt);
+                let available_at_ms =
+                    now_ms().saturating_add(delay.as_millis().min(u128::from(u64::MAX)) as u64);
+                let mut guard = self.inner.lock().expect("queue");
+                match guard.iter_mut().find(|job| job.envelope.id == envelope.id) {
+                    Some(job) => {
+                        job.envelope = envelope;
+                        job.available_at_ms = available_at_ms;
+                        job.locked_until_ms = None;
+                    }
+                    None => guard.push(QueuedJob {
+                        envelope,
+                        available_at_ms,
+                        locked_until_ms: None,
+                    }),
+                }
+            } else {
+                self.inner
+                    .lock()
+                    .expect("queue")
+                    .retain(|job| job.envelope.id != envelope.id);
+                self.dead
+                    .lock()
+                    .expect("dead")
+                    .push((envelope, error.to_string()));
+            }
+            Ok(())
+        })
+    }
 }
 
-/// JSON-file durable queue (survives process restart; single-process lock).
+/// JSON-file durable queue for a single worker process.
+///
+/// Pending and leased state are persisted with an atomic rename; a crash leaves
+/// the lease in place and it is reclaimed after expiry. Multi-process workers
+/// should use `PgJobQueue`.
 pub struct FileJobQueue {
     path: PathBuf,
-    inner: Mutex<VecDeque<JobEnvelope>>,
+    dead_path: PathBuf,
+    inner: Mutex<Vec<QueuedJob>>,
+    lease: Duration,
+    backoff_unit: Duration,
 }
 
 impl FileJobQueue {
     pub fn open(path: impl AsRef<Path>) -> JobResult<Self> {
         let path = path.as_ref().to_path_buf();
-        let queue = if path.exists() {
+        let dead_path = path.with_extension("dead.jsonl");
+        let queue: Vec<QueuedJob> = if path.exists() {
             let raw = fs::read_to_string(&path)
                 .map_err(|e| JobError::Message(format!("read queue: {e}")))?;
             if raw.trim().is_empty() {
-                VecDeque::new()
+                Vec::new()
             } else {
-                let items: Vec<JobEnvelope> = serde_json::from_str(&raw)
-                    .map_err(|e| JobError::Message(format!("parse queue: {e}")))?;
-                items.into()
+                serde_json::from_str(&raw)
+                    .map_err(|e| JobError::Message(format!("parse queue: {e}")))?
             }
         } else {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent).map_err(|e| JobError::Message(format!("mkdir: {e}")))?;
             }
-            VecDeque::new()
+            Vec::new()
         };
         Ok(Self {
             path,
+            dead_path,
             inner: Mutex::new(queue),
+            lease: Duration::from_secs(30),
+            backoff_unit: Duration::from_secs(1),
         })
     }
 
-    fn persist(&self, guard: &VecDeque<JobEnvelope>) -> JobResult<()> {
-        let items: Vec<&JobEnvelope> = guard.iter().collect();
-        let raw = serde_json::to_string_pretty(&items)
+    pub fn with_lease(mut self, lease: Duration) -> Self {
+        self.lease = lease;
+        self
+    }
+
+    pub fn with_backoff_unit(mut self, unit: Duration) -> Self {
+        self.backoff_unit = unit;
+        self
+    }
+
+    pub fn dead_path(&self) -> &Path {
+        &self.dead_path
+    }
+
+    pub fn dead_letters(&self) -> JobResult<Vec<DeadLetter>> {
+        if !self.dead_path.exists() {
+            return Ok(Vec::new());
+        }
+        let raw = fs::read_to_string(&self.dead_path)
+            .map_err(|e| JobError::Message(format!("read dead letters: {e}")))?;
+        raw.lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| {
+                serde_json::from_str::<DeadLetter>(line)
+                    .map_err(|e| JobError::Message(format!("parse dead letter: {e}")))
+            })
+            .collect()
+    }
+
+    fn persist(&self, guard: &[QueuedJob]) -> JobResult<()> {
+        let raw = serde_json::to_string_pretty(guard)
             .map_err(|e| JobError::Message(format!("serialize queue: {e}")))?;
         let tmp = self.path.with_extension("json.tmp");
         fs::write(&tmp, raw).map_err(|e| JobError::Message(format!("write tmp: {e}")))?;
@@ -187,7 +383,11 @@ impl JobQueue for FileJobQueue {
     fn enqueue(&self, envelope: JobEnvelope) -> JobQueueFuture<'_, ()> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("queue");
-            guard.push_back(envelope);
+            guard.push(QueuedJob {
+                envelope,
+                available_at_ms: now_ms(),
+                locked_until_ms: None,
+            });
             self.persist(&guard)
         })
     }
@@ -195,7 +395,7 @@ impl JobQueue for FileJobQueue {
     fn dequeue(&self) -> JobQueueFuture<'_, Option<JobEnvelope>> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("queue");
-            let item = guard.pop_front();
+            let item = claim_ready(&mut guard, self.lease);
             self.persist(&guard)?;
             Ok(item)
         })
@@ -203,5 +403,91 @@ impl JobQueue for FileJobQueue {
 
     fn len(&self) -> JobQueueFuture<'_, usize> {
         Box::pin(async move { Ok(self.inner.lock().expect("queue").len()) })
+    }
+
+    fn lease_duration(&self) -> Duration {
+        self.lease
+    }
+
+    fn renew<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            let until =
+                now_ms().saturating_add(self.lease.as_millis().min(u128::from(u64::MAX)) as u64);
+            let mut guard = self.inner.lock().expect("queue");
+            let mut changed = false;
+            if let Some(job) = guard
+                .iter_mut()
+                .find(|job| job.envelope.id == id && job.locked_until_ms.is_some())
+            {
+                job.locked_until_ms = Some(until);
+                changed = true;
+            }
+            if changed {
+                self.persist(&guard)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn complete<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            let mut guard = self.inner.lock().expect("queue");
+            guard.retain(|job| job.envelope.id != id);
+            self.persist(&guard)
+        })
+    }
+
+    fn abandon<'a>(
+        &'a self,
+        envelope: JobEnvelope,
+        retry: bool,
+        error: &'a str,
+    ) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            if retry {
+                let delay = backoff_delay(self.backoff_unit, envelope.attempt);
+                let available_at_ms =
+                    now_ms().saturating_add(delay.as_millis().min(u128::from(u64::MAX)) as u64);
+                let mut guard = self.inner.lock().expect("queue");
+                match guard.iter_mut().find(|job| job.envelope.id == envelope.id) {
+                    Some(job) => {
+                        job.envelope = envelope;
+                        job.available_at_ms = available_at_ms;
+                        job.locked_until_ms = None;
+                    }
+                    None => guard.push(QueuedJob {
+                        envelope,
+                        available_at_ms,
+                        locked_until_ms: None,
+                    }),
+                }
+                return self.persist(&guard);
+            }
+
+            let mut guard = self.inner.lock().expect("queue");
+            guard.retain(|job| job.envelope.id != envelope.id);
+            self.persist(&guard)?;
+            drop(guard);
+
+            use std::io::Write;
+            if let Some(parent) = self.dead_path.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| JobError::Message(format!("mkdir dead letters: {e}")))?;
+            }
+            let record = DeadLetter {
+                envelope,
+                error: error.to_string(),
+            };
+            let line = serde_json::to_string(&record)
+                .map_err(|e| JobError::Message(format!("serialize dead letter: {e}")))?;
+            let mut file = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&self.dead_path)
+                .map_err(|e| JobError::Message(format!("open dead letters: {e}")))?;
+            writeln!(file, "{line}")
+                .map_err(|e| JobError::Message(format!("write dead letter: {e}")))?;
+            Ok(())
+        })
     }
 }

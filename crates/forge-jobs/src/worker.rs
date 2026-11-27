@@ -49,6 +49,40 @@ pub struct JobWorker {
     actor_validator: Option<Arc<dyn JobActorValidator>>,
 }
 
+/// Aborts the lease heartbeat on drop (including panic/cancel unwinds).
+struct Heartbeat {
+    handle: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Heartbeat {
+    fn start(queue: Arc<dyn JobQueue>, id: String) -> Self {
+        let lease = queue.lease_duration();
+        if lease.is_zero() {
+            return Self { handle: None };
+        }
+        let interval = (lease / 2).max(Duration::from_millis(1));
+        let handle = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(interval).await;
+                if queue.renew(&id).await.is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            handle: Some(handle),
+        }
+    }
+}
+
+impl Drop for Heartbeat {
+    fn drop(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            handle.abort();
+        }
+    }
+}
+
 impl JobWorker {
     pub fn new(registry: JobRegistry, queue: Arc<dyn JobQueue>) -> Self {
         Self {
@@ -90,7 +124,7 @@ impl JobWorker {
     /// Process one queued job (if any). Returns `None` when the queue is empty.
     ///
     /// `worker_principal` is only a fallback when an envelope has no `enqueued_by`
-    /// (legacy / anonymous queue items).
+    /// (anonymous / pre-actor queue items).
     pub async fn run_once(&self, worker_principal: &JobPrincipal) -> Option<JobOutcome> {
         if self.cancel.is_cancelled() {
             return Some(JobOutcome::Cancelled);
@@ -106,7 +140,10 @@ impl JobWorker {
         Some(self.execute(worker_principal, envelope).await)
     }
 
-    /// Drain until empty or cancelled.
+    /// Drain immediately-available jobs.
+    ///
+    /// Jobs waiting on retry backoff or an unexpired lease remain in the queue
+    /// for [`Self::run_loop`], which polls after the idle delay.
     pub async fn drain(&self, principal: &JobPrincipal) -> Vec<JobOutcome> {
         let mut out = Vec::new();
         while let Some(outcome) = self.run_once(principal).await {
@@ -195,6 +232,7 @@ impl JobWorker {
             attempt: envelope.attempt,
         };
 
+        let heartbeat = Heartbeat::start(self.queue.clone(), envelope.id.clone());
         let invoke = registered
             .handler
             .invoke(JobInvokeContext {
@@ -203,6 +241,7 @@ impl JobWorker {
                 payload: envelope.payload.clone(),
             })
             .await;
+        drop(heartbeat);
 
         match invoke {
             Ok(_) => {

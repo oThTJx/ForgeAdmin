@@ -19,7 +19,7 @@
 
 ## 决定（本切片范围）
 
-1. `forge-agent` Capability；`AgentContribution` 注册 Tool  
+1. `forge-agent` Capability；经 `ToolRegistry` 注册 Tool  
 2. `ToolDefinition` + `ToolHandler`；未声明 permission → 拒绝  
 3. `AgentRunner`：单轮「选 tool → 鉴权 → 执行 → checkpoint」循环（无真实 LLM；用 `ScriptPlanner` 测闭环）  
 4. `MemoryCheckpointer`  

@@ -9,8 +9,8 @@
 ### 1. 可插拔密码哈希
 
 - `PasswordHasher` trait：`hash` / `verify`。  
-- 默认 **`PlaintextPasswordHasher`**（示例与单测兼容）。  
-- feature **`argon2`** → `Argon2PasswordHasher`（Argon2id）。  
+- 产品默认 **`Argon2PasswordHasher`**（Argon2id，始终启用）。  
+- **`PlaintextPasswordHasher`** 仅供单测显式选用。  
 - `AuthService::with_hasher`；登录走 `verify`，种子数据用 `hash_password`。
 
 ### 2. OpenAPI 最小骨架（无代码生成）

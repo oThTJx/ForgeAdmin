@@ -6,6 +6,7 @@ use crate::error::{JobError, JobResult};
 use crate::queue::{retry_backoff_secs, JobEnvelope, JobQueue, JobQueueFuture};
 use forge_data_postgres::PgDatabase;
 use serde_json::Value as JsonValue;
+use std::time::Duration;
 use uuid::Uuid;
 
 const SCHEMA_SQL: &str = r#"
@@ -51,6 +52,7 @@ fn map_sqlx(err: sqlx::Error) -> JobError {
 pub struct PgJobQueue {
     db: PgDatabase,
     worker_id: String,
+    lease_secs: i64,
 }
 
 impl PgJobQueue {
@@ -58,7 +60,14 @@ impl PgJobQueue {
         Self {
             db,
             worker_id: format!("w-{}", Uuid::new_v4()),
+            lease_secs: LEASE_SECS,
         }
+    }
+
+    /// Override the visibility timeout (mainly for tests / long handlers).
+    pub fn with_lease_secs(mut self, secs: u64) -> Self {
+        self.lease_secs = secs.max(1) as i64;
+        self
     }
 
     pub async fn ensure_schema(&self) -> JobResult<()> {
@@ -124,7 +133,7 @@ impl JobQueue for PgJobQueue {
                  WHERE j.id = c.id
                  RETURNING j.id, j.name, j.payload, j.attempt, j.enqueued_by",
             )
-            .bind(LEASE_SECS.to_string())
+            .bind(self.lease_secs.to_string())
             .bind(&self.worker_id)
             .fetch_optional(&mut *tx)
             .await
@@ -159,13 +168,41 @@ impl JobQueue for PgJobQueue {
         })
     }
 
+    fn lease_duration(&self) -> Duration {
+        Duration::from_secs(self.lease_secs as u64)
+    }
+
+    fn renew<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            let result = sqlx::query(
+                "UPDATE forge_jobs
+                 SET locked_until = NOW() + ($2::text || ' seconds')::interval
+                 WHERE id = $1 AND locked_by = $3 AND status = 'pending'",
+            )
+            .bind(id)
+            .bind(self.lease_secs.to_string())
+            .bind(&self.worker_id)
+            .execute(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            if result.rows_affected() == 0 {
+                return Err(JobError::Denied("lease_lost"));
+            }
+            Ok(())
+        })
+    }
+
     fn complete<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
         Box::pin(async move {
-            sqlx::query("DELETE FROM forge_jobs WHERE id = $1")
+            let result = sqlx::query("DELETE FROM forge_jobs WHERE id = $1 AND locked_by = $2")
                 .bind(id)
+                .bind(&self.worker_id)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
+            if result.rows_affected() == 0 {
+                return Err(JobError::Denied("lease_lost"));
+            }
             Ok(())
         })
     }
@@ -183,7 +220,7 @@ impl JobQueue for PgJobQueue {
                     .enqueued_by
                     .as_ref()
                     .and_then(|a| serde_json::to_value(a).ok());
-                sqlx::query(
+                let result = sqlx::query(
                     "UPDATE forge_jobs SET
                         attempt = $2,
                         payload = $3,
@@ -193,7 +230,7 @@ impl JobQueue for PgJobQueue {
                         locked_until = NULL,
                         locked_by = NULL,
                         status = 'pending'
-                     WHERE id = $1",
+                     WHERE id = $1 AND locked_by = $7 AND status = 'pending'",
                 )
                 .bind(&envelope.id)
                 .bind(envelope.attempt as i32)
@@ -201,13 +238,29 @@ impl JobQueue for PgJobQueue {
                 .bind(&envelope.name)
                 .bind(actor)
                 .bind(delay.to_string())
+                .bind(&self.worker_id)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
+                if result.rows_affected() == 0 {
+                    return Err(JobError::Denied("lease_lost"));
+                }
                 return Ok(());
             }
 
             let mut tx = self.db.pool().begin().await.map_err(map_sqlx)?;
+            // Only the current lease holder may dead-letter; otherwise another
+            // worker owns the job now.
+            let deleted = sqlx::query("DELETE FROM forge_jobs WHERE id = $1 AND locked_by = $2")
+                .bind(&envelope.id)
+                .bind(&self.worker_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+            if deleted.rows_affected() == 0 {
+                let _ = tx.rollback().await;
+                return Err(JobError::Denied("lease_lost"));
+            }
             let actor = envelope
                 .enqueued_by
                 .as_ref()
@@ -230,11 +283,6 @@ impl JobQueue for PgJobQueue {
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
-            sqlx::query("DELETE FROM forge_jobs WHERE id = $1")
-                .bind(&envelope.id)
-                .execute(&mut *tx)
-                .await
-                .map_err(map_sqlx)?;
             tx.commit().await.map_err(map_sqlx)?;
             Ok(())
         })

@@ -24,6 +24,9 @@ pub enum WebError {
     #[error("payload too large: {0}")]
     PayloadTooLarge(String),
 
+    #[error("request timeout: {0}")]
+    RequestTimeout(String),
+
     #[error("gateway timeout: {0}")]
     GatewayTimeout(String),
 
@@ -44,6 +47,7 @@ impl WebError {
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
             Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
             Self::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::RequestTimeout(_) => StatusCode::REQUEST_TIMEOUT,
             Self::GatewayTimeout(_) => StatusCode::GATEWAY_TIMEOUT,
             Self::Internal(_) | Self::Di(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -59,6 +63,7 @@ impl WebError {
             Self::Forbidden(_) => "forbidden",
             Self::TooManyRequests(_) => "too_many_requests",
             Self::PayloadTooLarge(_) => "payload_too_large",
+            Self::RequestTimeout(_) => "request_timeout",
             Self::GatewayTimeout(_) => "gateway_timeout",
             Self::Internal(_) | Self::Di(_) => "internal",
         }

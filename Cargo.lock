@@ -3,23 +3,6 @@
 version = 4
 
 [[package]]
-name = "admin-api"
-version = "0.1.0"
-dependencies = [
- "axum 0.8.9",
- "forge-admin",
- "forge-auth",
- "forge-core",
- "forge-di",
- "forge-web",
- "forge-web-axum",
- "http",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "agent-cli"
 version = "0.1.0"
 dependencies = [
@@ -124,22 +107,6 @@ name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
-
-[[package]]
-name = "audit-demo"
-version = "0.1.0"
-dependencies = [
- "forge-admin",
- "forge-auth",
- "forge-core",
- "forge-di",
- "forge-web",
- "forge-web-axum",
- "http",
- "serde",
- "serde_json",
- "tokio",
-]
 
 [[package]]
 name = "autocfg"
@@ -607,6 +574,7 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tokio",
+ "tracing",
  "uuid",
 ]
 
@@ -641,12 +609,14 @@ dependencies = [
  "argon2",
  "bytes",
  "forge-core",
+ "forge-data",
  "forge-data-postgres",
  "forge-di",
  "forge-web",
  "http",
  "rand_core 0.6.4",
  "serde_json",
+ "sha2",
  "sqlx",
  "thiserror",
  "tokio",
@@ -721,6 +691,7 @@ version = "0.1.0"
 dependencies = [
  "forge-context",
  "forge-core",
+ "forge-data",
  "forge-data-postgres",
  "serde",
  "serde_json",
@@ -788,6 +759,7 @@ dependencies = [
  "forge-di",
  "forge-web",
  "http",
+ "http-body",
  "serde_json",
  "tokio",
  "tower 0.5.3",
@@ -2134,22 +2106,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 dependencies = [
  "serde",
-]
-
-[[package]]
-name = "smoke-demo"
-version = "0.1.0"
-dependencies = [
- "forge-admin",
- "forge-auth",
- "forge-core",
- "forge-di",
- "forge-web",
- "forge-web-axum",
- "http",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]

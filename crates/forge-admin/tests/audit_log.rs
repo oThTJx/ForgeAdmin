@@ -1,9 +1,35 @@
 use forge_admin::{
-    notes_resource, AdminPrincipal, AdminRuntime, MemoryAuditLog, MemoryNotesStore, Record,
-    RecordId,
+    notes_resource, AdminPrincipal, AdminRuntime, AuditEntry, MemoryAuditLog, MemoryNotesStore,
+    Record, RecordId,
 };
 use serde_json::json;
 use std::sync::Arc;
+
+#[test]
+fn audit_ids_are_unique_uuids() {
+    let a = AuditEntry::new(
+        None,
+        "notes",
+        Some("r1".to_string()),
+        "create",
+        None,
+        Some(json!({})),
+    );
+    let b = AuditEntry::new(
+        None,
+        "notes",
+        Some("r1".to_string()),
+        "update",
+        None,
+        Some(json!({})),
+    );
+    assert_ne!(a.id, b.id);
+    assert!(
+        uuid::Uuid::parse_str(&a.id).is_ok(),
+        "audit id must be a UUID, got {}",
+        a.id
+    );
+}
 
 #[tokio::test]
 async fn writes_emit_audit_entries() {

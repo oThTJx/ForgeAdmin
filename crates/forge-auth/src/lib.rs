@@ -3,7 +3,7 @@
 //!
 //! - feature `web`: HTTP extractors
 //! - feature `postgres`: PgUserDirectory / PgSessionStore
-//! - feature `argon2`: Argon2id password hasher
+//! - password hashing: Argon2id by default ([`plaintext_hasher`] for tests only)
 
 mod error;
 mod gateway;
@@ -23,15 +23,15 @@ mod postgres;
 
 pub use error::{AuthError, AuthResult};
 pub use gateway::{shared_auth, AuthFuture, AuthGateway, SharedAuth};
-pub use password::{default_hasher, plaintext_hasher, PasswordHasher, PlaintextPasswordHasher};
+pub use password::{
+    argon2_hasher, default_hasher, plaintext_hasher, Argon2PasswordHasher, PasswordHasher,
+    PlaintextPasswordHasher,
+};
 pub use service::{AuthService, DEFAULT_SESSION_TTL};
 pub use session::{
     expiry_from_ttl, new_session_id, unix_now, MemorySessionStore, SessionRecord, SessionStore,
 };
 pub use user::{MemoryUserDirectory, UserAccount, UserDirectory, UserStatus};
-
-#[cfg(feature = "argon2")]
-pub use password::{argon2_hasher, Argon2PasswordHasher};
 
 #[cfg(feature = "web")]
 pub use extract::{memory_auth, BearerToken, CurrentUser, DefaultAuthService};

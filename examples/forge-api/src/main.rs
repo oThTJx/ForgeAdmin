@@ -236,8 +236,8 @@ async fn main() {
     let container = b.build().unwrap();
 
     let state = ForgeAxumState::new(container, router);
-    let listen =
-        HttpListenConfig::from_env().unwrap_or_else(|_| HttpListenConfig::new("127.0.0.1", 3002));
+    let listen = HttpListenConfig::from_env_or("127.0.0.1", 3002)
+        .unwrap_or_else(|_| HttpListenConfig::new("127.0.0.1", 3002));
     let addr = listen.socket_addr().expect("listen addr");
     println!("forge-api (umbrella) on http://{addr}");
     println!(

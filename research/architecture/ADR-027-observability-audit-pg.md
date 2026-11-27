@@ -7,7 +7,7 @@
 
 ## 决定
 
-1. **Runtime 契约**：HTTP 通过 `AccessLogSink`；`TracingAccessLog` 发出 `tracing` 事件（`http.access`）。自有 `ObsSpan` / `ObsExporter` 在 `forge-obs`，**不**把 OTel SDK 类型拉进 Kernel/Capability。
+1. **Runtime 契约**：HTTP 通过 `AccessLogSink`；`TracingAccessLog` 发出 `tracing` 事件（`http.access`）。`forge-obs` 只负责安装 subscriber / 可选 OTLP，**不**把 OTel SDK 类型拉进 Kernel/Capability。
 2. **Adapter**：`forge-obs::install_fmt`；可选 feature `otel` → `install_otlp`（OTLP gRPC）。Langfuse 仍外置。
 3. **Audit**：`AuditSink` 异步；`MemoryAuditLog` 默认；`forge-admin` feature `postgres` → `PgAuditLog`（表 `forge_audit`）。
 

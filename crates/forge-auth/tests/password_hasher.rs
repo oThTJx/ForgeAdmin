@@ -1,6 +1,6 @@
 use forge_auth::{
-    AuthService, MemorySessionStore, MemoryUserDirectory, PasswordHasher, PlaintextPasswordHasher,
-    UserAccount, UserStatus,
+    argon2_hasher, AuthService, MemorySessionStore, MemoryUserDirectory, PasswordHasher,
+    PlaintextPasswordHasher, UserAccount, UserStatus,
 };
 use forge_core::AttrMap;
 use std::sync::Arc;
@@ -14,7 +14,6 @@ fn plaintext_roundtrip() {
     assert!(!h.verify("nope", &encoded).unwrap());
 }
 
-#[cfg(feature = "argon2")]
 #[test]
 fn argon2_roundtrip() {
     use forge_auth::Argon2PasswordHasher;
@@ -28,14 +27,11 @@ fn argon2_roundtrip() {
 
 #[tokio::test]
 async fn login_uses_hasher() {
-    #[cfg(feature = "argon2")]
-    let hasher: Arc<dyn PasswordHasher> = forge_auth::argon2_hasher();
-    #[cfg(not(feature = "argon2"))]
-    let hasher: Arc<dyn PasswordHasher> = Arc::new(PlaintextPasswordHasher);
+    let hasher: Arc<dyn PasswordHasher> = argon2_hasher();
 
     let users = Arc::new(MemoryUserDirectory::new());
     let sessions = Arc::new(MemorySessionStore::new());
-    let auth = AuthService::new(users.clone(), sessions).with_hasher(hasher.clone());
+    let auth = AuthService::new(users.clone(), sessions).with_hasher(hasher);
     let encoded = auth.hash_password("secret").unwrap();
     users
         .upsert(UserAccount {

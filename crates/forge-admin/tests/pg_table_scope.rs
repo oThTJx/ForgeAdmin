@@ -3,8 +3,8 @@
 //! `FORGE_DATABASE_URL=postgres://... cargo test -p forge-admin --test pg_table_scope -- --ignored`
 
 use forge_admin::{
-    notes_resource, secure_query, AdminPrincipal, AdminRuntime, PermissionPolicy, Record, RecordId,
-    TableResourceProvider, UserQuery,
+    notes_resource, secure_query, AdminPrincipal, AdminRuntime, ColumnType, PermissionPolicy,
+    Record, RecordId, TableResourceProvider, UserQuery,
 };
 use forge_core::AttrMap;
 use forge_data::{Executor, Statement, Value};
@@ -64,8 +64,8 @@ async fn scope_filter_runs_in_sql_not_only_memory() {
         .unwrap();
     }
 
-    let provider: Arc<dyn forge_admin::ResourceDataProvider> =
-        Arc::new(TableResourceProvider::new(
+    let provider: Arc<dyn forge_admin::ResourceDataProvider> = Arc::new(
+        TableResourceProvider::new(
             db.clone(),
             "forge_admin_notes_scope",
             "id",
@@ -77,7 +77,12 @@ async fn scope_filter_runs_in_sql_not_only_memory() {
                 "site",
                 "internal_score",
             ],
-        ));
+        )
+        .with_column_types([
+            ("published", ColumnType::Bool),
+            ("internal_score", ColumnType::Int),
+        ]),
+    );
 
     let mut runtime = AdminRuntime::new(PermissionPolicy::new().scope_by_attr("site"));
     runtime.register(notes_resource(), provider);
@@ -99,6 +104,31 @@ async fn scope_filter_runs_in_sql_not_only_memory() {
         .expect("list");
     assert_eq!(page.items.len(), 1, "west/central must not leak");
     assert_eq!(page.items[0].id.0, "n1");
+
+    // View pushes scope into SQL via find_scoped.
+    assert!(
+        runtime
+            .view(&alice, "notes", &RecordId::new("n2"))
+            .await
+            .expect("view west")
+            .is_none(),
+        "out-of-scope view must not fetch a row"
+    );
+    assert!(
+        runtime
+            .view(&alice, "notes", &RecordId::new("n1"))
+            .await
+            .expect("view east")
+            .is_some(),
+        "in-scope view must fetch"
+    );
+
+    // BOOLEAN filters bind as bool, not TEXT (would be a PG type error).
+    let mut bool_q = UserQuery::new("notes");
+    bool_q.filters.insert("published".into(), "false".into());
+    let filtered = runtime.list(&alice, bool_q).await.expect("bool filter");
+    assert_eq!(filtered.items.len(), 1, "bool filter must run in SQL");
+    assert_eq!(filtered.items[0].id.0, "n1");
 
     // Prove the SQL statement itself embeds the scope predicate.
     let policy = PermissionPolicy::new().scope_by_attr("site");

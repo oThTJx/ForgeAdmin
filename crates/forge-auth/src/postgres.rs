@@ -68,6 +68,17 @@ fn map_sqlx(err: sqlx::Error) -> AuthError {
     AuthError::Message(err.to_string())
 }
 
+fn hash_session(token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(token.as_bytes());
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
 #[derive(Clone)]
 pub struct PgUserDirectory {
     db: PgDatabase,
@@ -245,6 +256,8 @@ impl SessionStore for PgSessionStore {
         Box::pin(async move {
             let permissions = json!(session.permissions);
             let expires = session.expires_at_unix.map(|v| v as i64);
+            // At rest we store only a SHA-256 digest of the bearer token.
+            let stored_id = hash_session(&session.session_id);
             sqlx::query(
                 "INSERT INTO forge_sessions
                     (session_id, user_id, permissions, perm_version, entry_id, created_at_unix, expires_at_unix)
@@ -257,7 +270,7 @@ impl SessionStore for PgSessionStore {
                     created_at_unix = EXCLUDED.created_at_unix,
                     expires_at_unix = EXCLUDED.expires_at_unix",
             )
-            .bind(&session.session_id)
+            .bind(&stored_id)
             .bind(&session.user_id)
             .bind(permissions)
             .bind(session.perm_version as i64)
@@ -272,8 +285,9 @@ impl SessionStore for PgSessionStore {
     }
 
     fn get(&self, session_id: &str) -> SessionStoreFuture<'_, Option<SessionRecord>> {
-        let session_id = session_id.to_string();
+        let token = session_id.to_string();
         Box::pin(async move {
+            let stored_id = hash_session(&token);
             let row = sqlx::query_as::<
                 _,
                 (
@@ -290,13 +304,13 @@ impl SessionStore for PgSessionStore {
                         created_at_unix, expires_at_unix
                  FROM forge_sessions WHERE session_id = $1",
             )
-            .bind(&session_id)
+            .bind(&stored_id)
             .fetch_optional(self.db.pool())
             .await
             .map_err(map_sqlx)?;
             match row {
                 Some((
-                    session_id,
+                    _stored_id,
                     user_id,
                     permissions,
                     perm_version,
@@ -307,7 +321,8 @@ impl SessionStore for PgSessionStore {
                     let permissions: Vec<String> = serde_json::from_value(permissions)
                         .map_err(|e| AuthError::Message(e.to_string()))?;
                     let record = SessionRecord {
-                        session_id,
+                        // Return the caller's raw token, never the stored digest.
+                        session_id: token,
                         user_id,
                         permissions,
                         perm_version: perm_version as u64,
@@ -317,7 +332,7 @@ impl SessionStore for PgSessionStore {
                     };
                     if record.is_expired_now() {
                         sqlx::query("DELETE FROM forge_sessions WHERE session_id = $1")
-                            .bind(&record.session_id)
+                            .bind(&stored_id)
                             .execute(self.db.pool())
                             .await
                             .map_err(map_sqlx)?;
@@ -331,10 +346,11 @@ impl SessionStore for PgSessionStore {
     }
 
     fn delete(&self, session_id: &str) -> SessionStoreFuture<'_, ()> {
-        let session_id = session_id.to_string();
+        let token = session_id.to_string();
         Box::pin(async move {
+            let stored_id = hash_session(&token);
             sqlx::query("DELETE FROM forge_sessions WHERE session_id = $1")
-                .bind(&session_id)
+                .bind(&stored_id)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
@@ -352,5 +368,19 @@ impl SessionStore for PgSessionStore {
                 .map_err(map_sqlx)?;
             Ok(result.rows_affected() as usize)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hash_session;
+
+    #[test]
+    fn session_tokens_are_hashed_at_rest() {
+        let hash = hash_session("bearer-token");
+        assert_ne!(hash, "bearer-token");
+        assert_eq!(hash.len(), 64);
+        assert_eq!(hash, hash_session("bearer-token"));
+        assert_ne!(hash, hash_session("other-token"));
     }
 }

@@ -41,7 +41,7 @@ Identity {
 
 ### 3. Admin HTTP 绑定（示例）
 
-- 独立示例 `admin-api`：Auth + Admin；`basic-api` **不**依赖 Admin（裁剪证明）。
+- 黄金路径 `golden-path`：Auth + Admin 多入口；`basic-api` **不**依赖 Admin（裁剪证明）。
 - HTTP 只装配：`CurrentUser` → `AdminPrincipal` → `AdminRuntime`。
 
 ### 4. 大而全仓库怎么放场景
@@ -58,6 +58,6 @@ Identity {
 - [x] `forge-core` 无 Tenant/Merchant/Store 类型  
 - [x] Identity = user + entry + attrs  
 - [x] Admin RecordScope 支持属性绑定  
-- [x] `admin-api` 多入口 + attrs；`basic-api` 无 forge-admin  
+- [x] `golden-path` 多入口 + attrs；`basic-api` 无 forge-admin  
 - [x] `ResourceDefinition.entries` / `PermissionPolicy.require_entries` 拒绝错入口（`entry_denied`）  
 

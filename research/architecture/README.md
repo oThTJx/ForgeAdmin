@@ -12,7 +12,7 @@
 | Auth Session 失效 | **通过**（ADR-007） |
 | Admin Resource 切片 | **通过**（ADR-008，`forge-admin`） |
 | Agent Runtime 切片 | **通过**（ADR-009，`forge-agent` + `agent-cli`） |
-| 多入口（多端口）抽象 + Admin HTTP | **通过**（ADR-010，`admin-api`） |
+| 多入口（多端口）抽象 + Admin HTTP | **通过**（ADR-010，`golden-path`） |
 | Jobs Runtime 切片 | **通过**（ADR-011，`forge-jobs` + `jobs-cli`） |
 | Postgres Adapter + Migration | **通过**（ADR-012，`forge-data-postgres`；集成测需 URL） |
 | Auth/Admin `web` feature + Field 维 | **通过**（ADR-013；`basic-api` 可选 postgres） |

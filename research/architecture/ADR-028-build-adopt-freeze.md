@@ -16,7 +16,7 @@
 | Admin UI | Refine REST 形状 + Access API | Refine（前端） | 自研 Admin SPA |
 | Jobs | enqueue / worker / retry / `JobActor` | PG 队列；Temporal **外置** | 内嵌 Temporal History |
 | Agent | Run / Tool / Checkpoint / TraceSink | LLM SDK 或 Python sidecar；Langfuse **外置** | 通用 Planner 框架商品化 |
-| 可观测 | `AccessLogSink` / `ObsSpan` / `tracing` 事件 | OTLP（`forge-obs/otel`）、Langfuse | 迷你 APM / 迷你 Langfuse |
+| 可观测 | `AccessLogSink` / `tracing` 事件 | OTLP（`forge-obs/otel`）、Langfuse | 迷你 APM / 迷你 Langfuse |
 | 密码 | `PasswordHasher` 契约 | Argon2 实现 | 自研 KDF |
 | 配置 | TOML + env overlay | toml crate | 自研配置 DSL |
 

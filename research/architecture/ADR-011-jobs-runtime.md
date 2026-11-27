@@ -10,7 +10,7 @@ ADR-001 依赖图将 Jobs 列为与 Web / Agent 并列的执行入口：后台�
 
 ## 决定
 
-1. **`forge-jobs`** Capability；经 `JobContribution` 注册，`forge-module` 不命名 Job 类型。  
+1. **`forge-jobs`** Capability；经 `JobRegistry` 注册，`forge-module` 不命名 Job 类型。  
 2. **`JobDefinition`**：`name`、可选 `permission`（复用 ADR-002 Action 维；未声明则跳过鉴权钩子）、`max_attempts`、`retryable`。  
 3. **`JobHandler`**：`async` 执行；入参为 `JobInvokeContext`（含 `JobContext` + payload）。  
 4. **每任务**独立 `ExecutionContext` / `Cancellation` 子树；Worker 关闭时 `cancel` 进行中任务。  

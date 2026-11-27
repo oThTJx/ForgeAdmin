@@ -19,6 +19,6 @@
 ## 验收
 
 - [x] `CurrentUser` 解析 `dyn AuthGateway`  
-- [x] `basic-api` / `admin-api` / `forge-api` 编译  
+- [x] `basic-api` / `golden-path` / `forge-api` 编译  
 - [x] `forge-api` Cargo.toml 无 `forge-web` / `forge-auth` 直接依赖  
 - [x] workspace 测试与禁边脚本通过  

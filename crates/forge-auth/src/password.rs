@@ -1,9 +1,12 @@
 //! Pluggable password hashing (ADR-016).
 //!
-//! With feature `argon2` (default), [`default_hasher`] is Argon2id.
-//! Use [`PlaintextPasswordHasher`] only for ephemeral demos / migration.
+//! Product default is Argon2id via [`default_hasher`].
+//! Use [`PlaintextPasswordHasher`] / [`plaintext_hasher`] **only** in unit tests.
 
-use crate::error::AuthResult;
+use crate::error::{AuthError, AuthResult};
+use argon2::password_hash::{PasswordHash, PasswordHasher as _, PasswordVerifier, SaltString};
+use argon2::Argon2;
+use rand_core::OsRng;
 use std::sync::Arc;
 
 pub trait PasswordHasher: Send + Sync {
@@ -11,7 +14,7 @@ pub trait PasswordHasher: Send + Sync {
     fn verify(&self, raw: &str, encoded: &str) -> AuthResult<bool>;
 }
 
-/// Demo / migration helper: stores and compares plaintext.
+/// Test-only helper: stores and compares plaintext. Never use in production.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PlaintextPasswordHasher;
 
@@ -25,18 +28,11 @@ impl PasswordHasher for PlaintextPasswordHasher {
     }
 }
 
-#[cfg(feature = "argon2")]
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Argon2PasswordHasher;
 
-#[cfg(feature = "argon2")]
 impl PasswordHasher for Argon2PasswordHasher {
     fn hash(&self, raw: &str) -> AuthResult<String> {
-        use crate::error::AuthError;
-        use argon2::password_hash::{PasswordHasher as _, SaltString};
-        use argon2::Argon2;
-        use rand_core::OsRng;
-
         let salt = SaltString::generate(&mut OsRng);
         let hash = Argon2::default()
             .hash_password(raw.as_bytes(), &salt)
@@ -46,10 +42,6 @@ impl PasswordHasher for Argon2PasswordHasher {
     }
 
     fn verify(&self, raw: &str, encoded: &str) -> AuthResult<bool> {
-        use crate::error::AuthError;
-        use argon2::password_hash::{PasswordHash, PasswordVerifier};
-        use argon2::Argon2;
-
         let parsed = PasswordHash::new(encoded).map_err(|e| AuthError::Message(e.to_string()))?;
         Ok(Argon2::default()
             .verify_password(raw.as_bytes(), &parsed)
@@ -57,23 +49,16 @@ impl PasswordHasher for Argon2PasswordHasher {
     }
 }
 
-/// Product default: Argon2id when `argon2` feature is on; otherwise plaintext.
+/// Product default: Argon2id.
 pub fn default_hasher() -> Arc<dyn PasswordHasher> {
-    #[cfg(feature = "argon2")]
-    {
-        Arc::new(Argon2PasswordHasher)
-    }
-    #[cfg(not(feature = "argon2"))]
-    {
-        Arc::new(PlaintextPasswordHasher)
-    }
+    Arc::new(Argon2PasswordHasher)
 }
 
-#[cfg(feature = "argon2")]
 pub fn argon2_hasher() -> Arc<dyn PasswordHasher> {
     Arc::new(Argon2PasswordHasher)
 }
 
+/// Explicit plaintext hasher for ephemeral tests only.
 pub fn plaintext_hasher() -> Arc<dyn PasswordHasher> {
     Arc::new(PlaintextPasswordHasher)
 }

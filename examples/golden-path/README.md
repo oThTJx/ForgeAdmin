@@ -29,9 +29,12 @@ curl -s -X POST http://127.0.0.1:3010/admin/notes \
   -H "Authorization: Bearer TOKEN" -H "content-type: application/json" \
   -d '{"data":{"owner_id":"alice","title":"from curl","site":"east","published":false}}'
 
-# 审计（写操作后）
+# 审计（写操作后；需要 audit.read，示例中仅 ops 有）
+OPS_TOKEN=$(curl -s -X POST http://127.0.0.1:3010/auth/login \
+  -H "content-type: application/json" \
+  -d '{"username":"ops","password":"ops","entry":"admin"}' | sed -E 's/.*"token":"([^"]+)".*/\1/')
 curl -s "http://127.0.0.1:3010/admin/audit?limit=20" \
-  -H "Authorization: Bearer TOKEN"
+  -H "Authorization: Bearer $OPS_TOKEN"
 ```
 
 账号：`ops` / `alice` / `bob`（密码同名）。`alice` 只能看见 `site=east`。
@@ -60,5 +63,4 @@ FORGE_DATABASE_URL=postgres://user:pass@localhost/forge \
 
 ```bash
 cargo run -p forge-cli -- new app my-admin
-# 或: powershell -File scripts/new-app.ps1 -Name my-admin
 ```

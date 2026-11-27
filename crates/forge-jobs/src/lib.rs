@@ -6,7 +6,6 @@
 //! - feature `postgres`: [`PgJobQueue`]
 
 mod actor;
-mod contribution;
 mod error;
 mod job;
 mod queue;
@@ -16,15 +15,14 @@ mod worker;
 mod postgres;
 
 pub use actor::JobActor;
-pub use contribution::JobContribution;
 pub use error::{JobError, JobResult};
 pub use job::{
     JobDefinition, JobFuture, JobHandler, JobInvokeContext, JobPrincipal, JobRegistry,
     RegisteredJob,
 };
 pub use queue::{
-    retry_backoff_secs, FileJobQueue, JobEnvelope, JobOutcome, JobQueue, JobQueueFuture,
-    MemoryJobQueue,
+    retry_backoff_secs, DeadLetter, FileJobQueue, JobEnvelope, JobOutcome, JobQueue,
+    JobQueueFuture, MemoryJobQueue,
 };
 pub use worker::{FnJobActorValidator, JobActorValidator, JobWorker};
 

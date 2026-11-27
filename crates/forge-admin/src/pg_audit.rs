@@ -58,7 +58,7 @@ impl AuditSink for PgAuditLog {
             .execute(self.db.pool())
             .await;
             if let Err(e) = result {
-                eprintln!("forge_audit append failed: {e}");
+                tracing::error!(error = %e, "forge_audit append failed");
             }
         })
     }
@@ -116,7 +116,7 @@ impl AuditSink for PgAuditLog {
                     )
                     .collect(),
                 Err(e) => {
-                    eprintln!("forge_audit list_recent failed: {e}");
+                    tracing::error!(error = %e, "forge_audit list_recent failed");
                     Vec::new()
                 }
             }

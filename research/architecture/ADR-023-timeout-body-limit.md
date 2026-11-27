@@ -9,7 +9,7 @@
 - `TimeoutMiddleware`：对内层洋葱 `tokio::time::timeout`；超时返回 `WebError::GatewayTimeout`（HTTP 504 / `gateway_timeout`）。  
 - `WebError::PayloadTooLarge`（HTTP 413 / `payload_too_large`）用于请求体超限。  
 - `ForgeAxumState::max_body_bytes`（默认 2 MiB）：Axum adapter 读 body 时截断并映射为 413，不再静默 500。  
-- `ForgeAxumState::new` 为推荐构造；`basic-api` / `admin-api` / `forge-api` 统一走 `serve`。  
+- `ForgeAxumState::new` 为推荐构造；`basic-api` / `golden-path` / `forge-api` 统一走 `serve`。  
 - `forge-api` 默认挂 30s `TimeoutMiddleware`。
 
 ## 不做什么

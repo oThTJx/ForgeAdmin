@@ -90,8 +90,12 @@ where
             .find_by_username(username)
             .await?
             .ok_or(AuthError::InvalidCredentials)?;
-        require_active(&user)?;
         if !self.hasher.verify(password, &user.password)? {
+            return Err(AuthError::InvalidCredentials);
+        }
+        // Do not reveal disabled/deleted state at login; session invalidation
+        // still checks authoritative status on every authenticated request.
+        if require_active(&user).is_err() {
             return Err(AuthError::InvalidCredentials);
         }
         if !user.entry_allowed(entry_id) {

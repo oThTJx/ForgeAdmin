@@ -20,13 +20,10 @@ members = [
     "crates/forge-cli",
     "examples/minimal-kernel",
     "examples/basic-api",
-    "examples/admin-api",
     "examples/agent-cli",
     "examples/jobs-cli",
     "examples/forge-api",
     "examples/golden-path",
-    "apps/smoke-demo",
-    "apps/audit-demo",
 ]
 default-members = [
     "crates/forge-core",

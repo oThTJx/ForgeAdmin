@@ -101,7 +101,7 @@ async fn retryable_failure_requeues_until_max_attempts() {
             attempts: attempts.clone(),
         }),
     );
-    let queue = Arc::new(MemoryJobQueue::new());
+    let queue = Arc::new(MemoryJobQueue::new().with_backoff_unit(std::time::Duration::ZERO));
     let worker = JobWorker::new(reg, queue.clone());
     let principal = JobPrincipal::anonymous();
     worker

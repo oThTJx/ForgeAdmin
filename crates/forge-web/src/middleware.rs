@@ -158,6 +158,9 @@ impl Middleware for CorsMiddleware {
 }
 
 /// Fixed-window in-memory rate limiter keyed by client IP / forwarded header (ADR-018).
+///
+/// The default key is `x-forwarded-for`; only mount it behind a proxy that
+/// overwrites that header, or set `key_header` to a trusted source.
 pub struct RateLimitMiddleware {
     pub limit: u32,
     pub window: Duration,
@@ -205,6 +208,9 @@ impl Middleware for RateLimitMiddleware {
             let now = Instant::now();
             {
                 let mut guard = self.state.lock().expect("rate limit");
+                if guard.len() > 4096 {
+                    guard.retain(|_, c| now.duration_since(c.window_start) < self.window);
+                }
                 let entry = guard.entry(key).or_insert(WindowCounter {
                     window_start: now,
                     count: 0,
@@ -214,9 +220,18 @@ impl Middleware for RateLimitMiddleware {
                     entry.count = 0;
                 }
                 if entry.count >= self.limit {
-                    return WebResponse::from_error(&WebError::TooManyRequests(
+                    let remaining = self
+                        .window
+                        .saturating_sub(now.duration_since(entry.window_start));
+                    let mut resp = WebResponse::from_error(&WebError::TooManyRequests(
                         "rate limit exceeded".into(),
                     ));
+                    if let Ok(value) =
+                        http::HeaderValue::from_str(&remaining.as_secs().max(1).to_string())
+                    {
+                        resp.headers.insert(http::header::RETRY_AFTER, value);
+                    }
+                    return resp;
                 }
                 entry.count = entry.count.saturating_add(1);
             }

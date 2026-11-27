@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+### Removed
+
+- 死公开面：`BuiltModules` / `into_built`、`ServiceHandle`、`AgentRunContext`、`set_audit`、
+  未接线的 `*Contribution` / `BoundedTrace` / `ObsSpan` 族
+- 冗余脚手架：`scripts/new-app.ps1`、`apps/smoke-demo`、`apps/audit-demo`、`examples/admin-api`
+  （多入口由 `golden-path` 覆盖；脚手架统一 `forge-cli new app`）
+- 伞形 feature `auth-argon2`（Argon2 现为 `forge-auth` 必选依赖）
+
+### Changed
+
+- `MemoryNotesStore` 委托 `MemoryJsonStore`，去掉重复 CRUD 实现
+- `basic-api` 用 `Arc<dyn Executor>` 消掉 Memory/Postgres 双份业务逻辑
+- Entry 闸：优先 `ResourceDefinition::entries`；`require_entries` 标明为全局策略
+
 ### Security
 
 - Admin 审计读取需 `audit.read`，并按资源访问 / record scope / 字段投影过滤
@@ -11,6 +25,9 @@
 - 登录 `entry` 必须落在用户 `allowed_entries`（不可客户端自选提权）
 - PG 行解码按 `INT2/INT4/NUMERIC/UUID/TIMESTAMPTZ` 等分类型读取
 - Internal/DI 错误对客户端脱敏；golden-path 登录路由挂限流
+- Admin 字段 allow-list 改为 fail-closed；过滤/排序/写入仅接受安全标识符
+- PG session token 以 SHA-256 摘要落库；登录不再区分禁用/删除/密码错误
+- RateLimit 429 返回 `Retry-After`；请求体读取 10s 超时（408）
 
 ### Reliability
 
@@ -19,12 +36,24 @@
 - 内存事务：generation 冲突时拒绝后提交，避免整表覆盖丢写
 - Shutdown：模块 hook 先于 DI shut_down；强制清理带二次超时
 - Cancel / ShutdownCoordinator：subscribe-before-check，避免丢通知挂死
+- Memory/File 队列：持久化 pending/leased 状态、租约过期回收、指数退避、死信；
+  File 重启后可恢复，单进程使用（多进程用 PG）
+- 长任务自动续租：Worker 每 `lease/2` 心跳 `renew`；PG 队列校验 `locked_by`，
+  租约丢失的旧 worker 不能 complete/abandon
+- FileJobQueue 文件格式含 lease 状态；旧格式需清空或迁移（0.1 无兼容层）
+- SIGTERM 与 Ctrl-C 均触发优雅关闭；请求体读取带超时
+- 静态路由优先于 `{param}` 路由；`Query<T>` 支持 bool/int/百分号解码
+- 审计 ID 改为 UUID；PG 审计写入失败改为 `tracing::error!`
+- CLI 资源/字段名拒绝路径穿越与元字符；`new app` 无 workspace 时生成独立项目
 
 ### Fixed
 
 - Query `?limit=20` 数值/布尔强制转换；百分号解码
 - golden-path 默认监听 `3010`（与 README 一致）
 - CI：clippy `-D warnings`、dep-edges、`--all-features`
+- CI：golden-path HTTP smoke（登录 / 数据范围 / 审计 403 / 入口越权 403）
+- Admin 过滤按列类型绑定（BOOLEAN/BIGINT），NULL 使用 SQL 字面量
+- CLI 复数修正（`category` → `categories`）
 
 ## [0.1.0] — 2026-11-27
 

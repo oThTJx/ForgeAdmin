@@ -5,7 +5,7 @@ use crate::graph;
 use crate::registrar::ModuleRegistrar;
 use crate::Module;
 use forge_core::ModuleId;
-use forge_di::{Container, ContainerBuilder};
+use forge_di::ContainerBuilder;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -57,14 +57,4 @@ impl ModuleRegistry {
         }
         Ok(())
     }
-
-    pub fn reverse_order(&self) -> impl Iterator<Item = &ModuleId> {
-        self.order.iter().rev()
-    }
-}
-
-pub struct BuiltModules {
-    pub registry: ModuleRegistry,
-    pub container: Container,
-    pub contributions: ContributionRegistry,
 }

@@ -90,6 +90,9 @@ pub trait AdminPolicy: Send + Sync {
     ) -> AuthorizationDecision;
 
     /// Strip fields the principal may not see (ADR-013).
+    ///
+    /// An empty field list is fail-closed: an undeclared resource exposes no
+    /// data columns (the record id remains on [`Record::id`]).
     fn project_record(
         &self,
         principal: &AdminPrincipal,
@@ -103,7 +106,7 @@ pub trait AdminPolicy: Send + Sync {
             resource.fields.iter().map(String::as_str).collect();
         let keys: Vec<String> = obj.keys().cloned().collect();
         for key in keys {
-            let in_allow = allowed.is_empty() || allowed.contains(key.as_str());
+            let in_allow = is_safe_identifier(&key) && allowed.contains(key.as_str());
             let field_ok = matches!(
                 self.authorize_field(principal, resource, &key),
                 AuthorizationDecision::Allow
@@ -151,7 +154,10 @@ impl PermissionPolicy {
         self
     }
 
-    /// Restrict all resources under this policy to these EntryIds.
+    /// Global Entry allow-list for **every** resource under this policy.
+    ///
+    /// Prefer [`ResourceDefinition::entries`](crate::resource::ResourceDefinition::entries)
+    /// when only some resources are entry-gated; use this for a portal-wide gate.
     pub fn require_entries(mut self, entries: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.allowed_entries = Some(entries.into_iter().map(Into::into).collect());
         self
@@ -283,7 +289,10 @@ pub fn secure_query(
     let scope = policy.record_scope(principal, resource);
     let allowed: std::collections::BTreeSet<&str> =
         resource.fields.iter().map(String::as_str).collect();
-    let field_ok = |name: &str| allowed.is_empty() || allowed.contains(name);
+    // Fail closed: an empty field list allows no user-supplied filter/sort key,
+    // and only plain SQL identifiers may ever reach the query compiler.
+    let field_ok =
+        |name: &str| !allowed.is_empty() && allowed.contains(name) && is_safe_identifier(name);
 
     let mut filters = std::collections::BTreeMap::new();
     for (k, v) in query.filters {
@@ -345,7 +354,11 @@ pub fn authorize_writable_fields(
         if key == "id" {
             continue;
         }
-        if !declared.is_empty() && !declared.contains(key.as_str()) {
+        if !is_safe_identifier(key) {
+            return Err(AdminError::Forbidden("invalid_identifier"));
+        }
+        // Fail closed: a resource must declare its fields before it accepts writes.
+        if !declared.contains(key.as_str()) {
             return Err(AdminError::Forbidden("field_not_declared"));
         }
         match policy.authorize_field(principal, resource, key) {
@@ -356,6 +369,19 @@ pub fn authorize_writable_fields(
         }
     }
     Ok(())
+}
+
+/// Plain SQL identifier: ASCII letter/underscore first, then alphanumerics/underscore.
+///
+/// Filter, sort and write keys originate from clients; only identifiers matching
+/// this shape may reach the query compiler or a write statement.
+pub(crate) fn is_safe_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// Overlay `patch` keys onto `base`, keeping fields not present in the patch.

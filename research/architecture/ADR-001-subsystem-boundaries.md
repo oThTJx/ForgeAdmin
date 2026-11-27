@@ -68,7 +68,7 @@ Data   ──✗──► Web / Admin / Agent
 
 - [x] 依赖图文档与 Cargo workspace 一致；`scripts/check-dep-edges.ps1` 检查禁止边。
 - [x] 最小示例 `basic-api` 仅依赖 Kernel + Web + Data + Auth，**不**链接 Admin/Agent。
-- [x] `admin-api` 演示 Admin + 多入口 / 可扩展 attrs（ADR-010）。
+- [x] `golden-path` 演示 Admin + 多入口 / 可扩展 attrs（ADR-010）。
 - [x] 最小示例 `agent-cli` 可在无 Web 依赖下跑通 Runner 契约桩。
 - [x] 禁止边由脚本强制；新增 Kernel → Web/Admin/Agent/Jobs 依赖须先改本 ADR。
 

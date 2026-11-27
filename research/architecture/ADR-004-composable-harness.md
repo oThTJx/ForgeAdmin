@@ -36,8 +36,7 @@ ModuleRegistrar
   └── contributions: TypeId → 擦除值（各 Capability 自有类型）
 ```
 
-- `forge-web` 定义 `WebContribution`，自己 `take::<WebContribution>()`  
-- `forge-admin` 定义 `AdminContribution`  
+- Capability / 应用侧自定 contribution 类型，经 `ContributionRegistry` 注册；`forge-module` 不命名 Web/Admin 类型
 - `forge-module` **永远不** `use forge_web`
 
 这与「Harness = 可选能力插在稳定接口上」同构：Core 稳，Harness/Capability 可增可删。
@@ -67,7 +66,7 @@ ADR-001 的依赖禁令是裁剪能成立的前提：Core 不依赖 Capability�
 ## 验收
 
 - [x] 仅依赖 Core + DI + Module + Lifecycle 的 workspace 能 `cargo test`，依赖树无 web/admin/agent。  
-- [x] `module_lifecycle` 中 `WebContribution` 仅存在于测试（模拟 Capability），`forge-module` 源码不引用。  
+- [x] `module_lifecycle` 用测试本地 contribution 类型模拟 Capability，`forge-module` 源码不引用 Web/Admin。  
 - [x] 文档写明：删能力 = 删 Cargo 依赖 + 去掉 module 注册，而非改 Core 源码。
 
 ## 后果

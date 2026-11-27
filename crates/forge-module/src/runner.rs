@@ -1,12 +1,11 @@
 use crate::contribution::ContributionRegistry;
 use crate::error::{ModuleError, ModuleResult};
-use crate::registry::{BuiltModules, ModuleRegistry};
+use crate::registry::ModuleRegistry;
 use crate::{Module, ModuleInitContext, ModuleShutdownContext};
 use forge_core::ModuleId;
 use forge_di::{Container, ContainerBuilder};
 use forge_lifecycle::{ApplicationState, ResourceJournal, ShutdownCoordinator, ShutdownReport};
 use std::sync::Arc;
-use tokio::sync::Mutex;
 
 #[derive(Debug, Default, Clone)]
 pub struct StartupReport {
@@ -51,7 +50,6 @@ impl ModuleAppBuilder {
             initialized: Vec::new(),
             journals: Vec::new(),
             shutdown: Arc::new(ShutdownCoordinator::new()),
-            app_journal: Arc::new(Mutex::new(ResourceJournal::new())),
         })
     }
 }
@@ -70,8 +68,6 @@ pub struct ModuleApp {
     initialized: Vec<ModuleId>,
     journals: Vec<(ModuleId, ResourceJournal)>,
     shutdown: Arc<ShutdownCoordinator>,
-    #[allow(dead_code)]
-    app_journal: Arc<Mutex<ResourceJournal>>,
 }
 
 impl ModuleApp {
@@ -89,14 +85,6 @@ impl ModuleApp {
 
     pub fn shutdown_coordinator(&self) -> Arc<ShutdownCoordinator> {
         self.shutdown.clone()
-    }
-
-    pub fn into_built(self) -> BuiltModules {
-        BuiltModules {
-            registry: self.registry,
-            container: self.container,
-            contributions: self.contributions,
-        }
     }
 
     pub async fn start(&mut self) -> ModuleResult<StartupReport> {

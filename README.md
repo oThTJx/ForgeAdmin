@@ -41,6 +41,7 @@ cargo run -p forge-cli -- generate resource Order --fields title:text,qty:int,ow
 
 登录 → `/admin/notes` + `/admin/orders` CRUD（分页 `_start/_end`、排序、字段过滤）→ `/admin/access` → `/admin/audit` → `GET /openapi.json`。  
 Refine 适配：[`examples/golden-path/refine-provider.ts`](examples/golden-path/refine-provider.ts)。  
+仓库提供 Provider 适配样例，**不内置前端应用**；业务项目自建 Refine/React 前端。  
 详情：[`examples/golden-path/README.md`](examples/golden-path/README.md)。
 
 ## 命令
@@ -52,7 +53,6 @@ cargo run -p golden-path --features postgres   # Scope → SQL（需 FORGE_DATAB
 cargo run -p minimal-kernel   # 仅 Kernel
 cargo run -p basic-api        # Web + Data + Auth（内存）→ :3000
 cargo run -p basic-api --features postgres   # 需 FORGE_DATABASE_URL
-cargo run -p admin-api        # Auth + Admin CRUD 多入口 → :3001
 cargo run -p agent-cli        # Agent Runner（无 Web）
 cargo run -p jobs-cli         # Jobs Worker（无 Web；可设 FORGE_JOBS_FILE）
 cargo run -p jobs-cli --features postgres   # 需 FORGE_DATABASE_URL → PgJobQueue
@@ -65,12 +65,11 @@ powershell -File scripts/check-dep-edges.ps1   # ADR-001 依赖禁边
 # FORGE_DATABASE_URL=postgres://... cargo test -p forge-jobs --features postgres -- --ignored
 ```
 
-- `golden-path`：**time-to-first-CRUD** 验收样例（Argon2、Session TTL、Refine CRUD/Access）
+- `golden-path`：**time-to-first-CRUD** 验收样例（Argon2、Session TTL、多入口/`entries`、attrs 范围、Refine CRUD/Access、Audit、OpenAPI）
 - `minimal-kernel`：可裁剪示范（无 Web/Data/Admin/Agent/Jobs）
-- `basic-api`：登录、受保护 users（**无** Admin）；默认内存，可选 `postgres`
-- `admin-api`：多入口登录 + Refine CRUD + `entries` 入口闸 + attrs 数据范围（演示用 `site`）
+- `basic-api`：登录、受保护 users（**无** Admin）；默认内存，可选 `postgres`（leaf crates）
 - `agent-cli`：ScriptPlanner + Tool，证明 Agent 可不依赖 Web
-- `jobs-cli`：入队并 drain；**生产持久化默认路径 = Postgres**（`FORGE_DATABASE_URL` + `--features postgres`）；亦可 File / 内存
+- `jobs-cli`：入队并 drain；**多进程生产用 Postgres**（`FORGE_DATABASE_URL` + `--features postgres`）；File 为单进程持久化（lease/自动续租/退避/死信）；内存仅演示
 - `forge-api`：只依赖伞形 `forge`；含 AccessLog、CORS、SecurityHeaders、限流/超时、probes、nest 保护区（required AuthSession）、logout、`GET /openapi.json`；监听可用 `FORGE_HTTP_*`
 
 文档：[ARCHITECTURE.md](ARCHITECTURE.md) · [ROADMAP.md](ROADMAP.md) · [STABILITY.md](STABILITY.md) · [CHANGELOG.md](CHANGELOG.md) · [research/architecture/](research/architecture/README.md)

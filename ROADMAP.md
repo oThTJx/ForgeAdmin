@@ -12,7 +12,7 @@
 | 4 | Scope → 真实 SQL（PG 集成测） | **完成** |
 | 5 | 字段权限端到端（读投影 + 写侧拒绝 mass assignment + PATCH 保隐藏列） | **完成** |
 | 6 | Refine Data/Auth/Access Provider 样例 | **完成** |
-| 7 | CI：fmt + clippy `-D warnings` + dep-edges + test `--all-features` + PG | **完成** |
+| 7 | CI：fmt + clippy `-D warnings` + dep-edges + test `--all-features` + PG + golden-path smoke | **完成** |
 
 ## P1 — 能托住真实业务
 

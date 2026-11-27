@@ -21,6 +21,16 @@ pub type AdminProviderFuture<'a, T> = Pin<Box<dyn Future<Output = AdminResult<T>
 pub trait ResourceDataProvider: Send + Sync {
     fn list<'a>(&'a self, query: &'a SecuredQuery) -> AdminProviderFuture<'a, ListPage>;
     fn find<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, Option<Record>>;
+
+    /// Scope-aware find. Providers backed by SQL should push the scope into the
+    /// query; the default implementation defers to [`Self::find`] (post-filter).
+    fn find_scoped<'a>(
+        &'a self,
+        id: &'a RecordId,
+        _scope: &'a RecordScope,
+    ) -> AdminProviderFuture<'a, Option<Record>> {
+        self.find(id)
+    }
     fn create(&self, record: Record) -> AdminProviderFuture<'_, ()>;
     fn update<'a>(&'a self, record: &'a Record) -> AdminProviderFuture<'a, ()>;
     fn delete<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, ()>;
@@ -89,10 +99,6 @@ impl<P: AdminPolicy> AdminRuntime<P> {
     pub fn with_audit(mut self, sink: Arc<dyn AuditSink>) -> Self {
         self.audit = Some(sink);
         self
-    }
-
-    pub fn set_audit(&mut self, sink: Arc<dyn AuditSink>) {
-        self.audit = Some(sink);
     }
 
     pub fn audit(&self) -> Option<&Arc<dyn AuditSink>> {
@@ -169,7 +175,10 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 return Err(AdminError::Forbidden(reason_code));
             }
         }
-        let found = self.provider(resource_id)?.find(id).await?;
+        let found = {
+            let scope = self.policy.record_scope(principal, resource);
+            self.provider(resource_id)?.find_scoped(id, &scope).await?
+        };
         filter_find(&self.policy, principal, resource, found)
     }
 
@@ -510,10 +519,10 @@ impl ResourceDataProvider for MemoryJsonStore {
     }
 }
 
-/// In-memory notes provider used by tests and demos.
+/// Notes demo/test helper — thin wrapper over [`MemoryJsonStore`].
 #[derive(Clone, Default)]
 pub struct MemoryNotesStore {
-    rows: Arc<Mutex<HashMap<String, Value>>>,
+    inner: MemoryJsonStore,
 }
 
 impl MemoryNotesStore {
@@ -553,81 +562,33 @@ impl MemoryNotesStore {
                 obj.insert((*k).into(), json!(*v));
             }
         }
-        self.rows.lock().expect("poison").insert(id, row);
+        self.inner.insert_json(id, row);
     }
 
     pub fn upsert_record(&self, record: &Record) {
-        self.rows
-            .lock()
-            .expect("poison")
-            .insert(record.id.0.clone(), record.data.clone());
+        self.inner.upsert(record);
     }
 }
 
 impl ResourceDataProvider for MemoryNotesStore {
     fn list<'a>(&'a self, query: &'a SecuredQuery) -> AdminProviderFuture<'a, ListPage> {
-        Box::pin(async move {
-            if matches!(query.scope(), RecordScope::None) {
-                return Ok(ListPage {
-                    items: vec![],
-                    total: 0,
-                });
-            }
-            let rows = self.rows.lock().expect("poison");
-            let out: Vec<Record> = rows
-                .iter()
-                .map(|(id, data)| Record {
-                    id: RecordId::new(id.clone()),
-                    data: data.clone(),
-                })
-                .collect();
-            Ok(page_records(out, query))
-        })
+        self.inner.list(query)
     }
 
     fn find<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, Option<Record>> {
-        Box::pin(async move {
-            let rows = self.rows.lock().expect("poison");
-            Ok(rows.get(&id.0).map(|data| Record {
-                id: id.clone(),
-                data: data.clone(),
-            }))
-        })
+        self.inner.find(id)
     }
 
     fn create(&self, record: Record) -> AdminProviderFuture<'_, ()> {
-        Box::pin(async move {
-            let mut rows = self.rows.lock().expect("poison");
-            if rows.contains_key(&record.id.0) {
-                return Err(AdminError::Message(format!(
-                    "record already exists: {}",
-                    record.id.0
-                )));
-            }
-            rows.insert(record.id.0, record.data);
-            Ok(())
-        })
+        self.inner.create(record)
     }
 
     fn update<'a>(&'a self, record: &'a Record) -> AdminProviderFuture<'a, ()> {
-        Box::pin(async move {
-            let mut rows = self.rows.lock().expect("poison");
-            if !rows.contains_key(&record.id.0) {
-                return Err(AdminError::RecordNotFound);
-            }
-            rows.insert(record.id.0.clone(), record.data.clone());
-            Ok(())
-        })
+        self.inner.update(record)
     }
 
     fn delete<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, ()> {
-        Box::pin(async move {
-            let mut rows = self.rows.lock().expect("poison");
-            if rows.remove(&id.0).is_none() {
-                return Err(AdminError::RecordNotFound);
-            }
-            Ok(())
-        })
+        self.inner.delete(id)
     }
 }
 

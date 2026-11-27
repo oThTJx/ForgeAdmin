@@ -27,9 +27,10 @@ sqlx = { version = "0.8", default-features = false, features = [
     "json",
 ], optional = true }
 thiserror = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 forge-core = { workspace = true }
 forge-data-postgres = { workspace = true }
-uuid = { workspace = true }

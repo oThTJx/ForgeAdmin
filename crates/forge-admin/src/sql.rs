@@ -5,7 +5,18 @@ use crate::provider::{AdminProviderFuture, ResourceDataProvider};
 use crate::resource::{ListPage, Record, RecordId, RecordScope, SecuredQuery, SortDir};
 use forge_data::{Condition, Executor, SelectQuery, SortDirection, Statement, Value as DataValue};
 use serde_json::{Map, Value as JsonValue};
+use std::collections::HashMap;
 use std::sync::Arc;
+
+/// Column SQL family used to bind client filter values with the right type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColumnType {
+    Text,
+    Int,
+    Float,
+    Bool,
+    Json,
+}
 
 /// Maps a relational table to Admin records.
 ///
@@ -17,6 +28,8 @@ pub struct TableResourceProvider {
     table: String,
     id_column: String,
     columns: Vec<String>,
+    column_types: HashMap<String, ColumnType>,
+    id_type: ColumnType,
 }
 
 impl TableResourceProvider {
@@ -36,7 +49,32 @@ impl TableResourceProvider {
             table: table.into(),
             id_column,
             columns,
+            column_types: HashMap::new(),
+            id_type: ColumnType::Text,
         }
+    }
+
+    /// Declare the primary-key column family (defaults to TEXT).
+    pub fn with_id_type(mut self, ty: ColumnType) -> Self {
+        self.id_type = ty;
+        self
+    }
+
+    fn id_value(&self, id: &str) -> DataValue {
+        coerce_filter(id, Some(self.id_type))
+    }
+
+    /// Declare filter column types so `?published=true` / `?qty=2` bind as
+    /// BOOLEAN / BIGINT instead of TEXT. Unknown columns stay TEXT.
+    pub fn with_column_types(
+        mut self,
+        types: impl IntoIterator<Item = (impl Into<String>, ColumnType)>,
+    ) -> Self {
+        self.column_types = types
+            .into_iter()
+            .map(|(name, ty)| (name.into(), ty))
+            .collect();
+        self
     }
 
     fn base_select(&self, query: &SecuredQuery) -> SelectQuery {
@@ -45,7 +83,8 @@ impl TableResourceProvider {
             q = q.filter(cond);
         }
         for (k, v) in query.filters() {
-            q = q.filter(Condition::eq(k.clone(), DataValue::String(v.clone())));
+            let value = coerce_filter(v, self.column_types.get(k).copied());
+            q = q.filter(Condition::eq(k.clone(), value));
         }
         if let Some((field, dir)) = query.sort() {
             let direction = match dir {
@@ -76,10 +115,7 @@ impl TableResourceProvider {
     pub fn find_statement(&self, id: &RecordId, scope: &RecordScope) -> Statement {
         let mut q = SelectQuery::from(self.table.clone())
             .columns(self.columns.clone())
-            .filter(Condition::eq(
-                self.id_column.clone(),
-                DataValue::String(id.0.clone()),
-            ));
+            .filter(Condition::eq(self.id_column.clone(), self.id_value(&id.0)));
         if let Some(cond) = scope.to_condition() {
             q = q.filter(cond);
         }
@@ -94,16 +130,15 @@ impl TableResourceProvider {
         }
         let id = map
             .get(&self.id_column)
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| AdminError::Message(format!("missing id column {}", self.id_column)))?
-            .to_string();
+            .and_then(json_scalar_id)
+            .ok_or_else(|| AdminError::Message(format!("missing id column {}", self.id_column)))?;
         Ok(Record {
             id: RecordId::new(id),
             data: JsonValue::Object(map),
         })
     }
 
-    fn insert_statement(&self, record: &Record) -> AdminResult<Statement> {
+    pub fn insert_statement(&self, record: &Record) -> AdminResult<Statement> {
         let obj = record
             .data
             .as_object()
@@ -111,7 +146,7 @@ impl TableResourceProvider {
         let mut cols = Vec::new();
         let mut placeholders = Vec::new();
         let mut params = Vec::new();
-        for (i, col) in self.columns.iter().enumerate() {
+        for col in &self.columns {
             let json_val = if col == &self.id_column {
                 obj.get(col)
                     .cloned()
@@ -120,8 +155,15 @@ impl TableResourceProvider {
                 obj.get(col).cloned().unwrap_or(JsonValue::Null)
             };
             cols.push(col.clone());
-            placeholders.push(format!("${}", i + 1));
-            params.push(json_to_data_value(json_val));
+            if json_val.is_null() {
+                // Literal NULL lets Postgres infer the column type; binding
+                // Option::<String>::None would send NULL::text and fail on
+                // BOOLEAN/INT/UUID columns.
+                placeholders.push("NULL".into());
+            } else {
+                params.push(json_to_data_value(json_val));
+                placeholders.push(format!("${}", params.len()));
+            }
         }
         let sql = format!(
             "INSERT INTO {} ({}) VALUES ({})",
@@ -132,14 +174,13 @@ impl TableResourceProvider {
         Ok(Statement::new(sql, params))
     }
 
-    fn update_statement(&self, record: &Record) -> AdminResult<Statement> {
+    pub fn update_statement(&self, record: &Record) -> AdminResult<Statement> {
         let obj = record
             .data
             .as_object()
             .ok_or_else(|| AdminError::Message("record data must be a JSON object".into()))?;
         let mut sets = Vec::new();
         let mut params = Vec::new();
-        let mut idx = 1usize;
         for col in &self.columns {
             if col == &self.id_column {
                 continue;
@@ -149,21 +190,25 @@ impl TableResourceProvider {
             let Some(json_val) = obj.get(col).cloned() else {
                 continue;
             };
-            sets.push(format!("{col} = ${idx}"));
+            if json_val.is_null() {
+                sets.push(format!("{col} = NULL"));
+                continue;
+            }
             params.push(json_to_data_value(json_val));
-            idx += 1;
+            sets.push(format!("{col} = ${}", params.len()));
         }
         if sets.is_empty() {
             return Err(AdminError::Message(
                 "update requires at least one column".into(),
             ));
         }
-        params.push(DataValue::String(record.id.0.clone()));
+        params.push(self.id_value(&record.id.0));
         let sql = format!(
-            "UPDATE {} SET {} WHERE {} = ${idx}",
+            "UPDATE {} SET {} WHERE {} = ${}",
             self.table,
             sets.join(", "),
-            self.id_column
+            self.id_column,
+            params.len()
         );
         Ok(Statement::new(sql, params))
     }
@@ -206,16 +251,31 @@ impl ResourceDataProvider for TableResourceProvider {
     }
 
     fn find<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, Option<Record>> {
-        // Scope is applied by AdminRuntime after fetch; SQL find is id-only here.
-        // Callers that need DB-side scope should use list_statement + filter.
+        // Unscoped lookup; callers that need DB-side scope use `find_scoped`.
         Box::pin(async move {
             let stmt = SelectQuery::from(self.table.clone())
                 .columns(self.columns.clone())
-                .filter(Condition::eq(
-                    self.id_column.clone(),
-                    DataValue::String(id.0.clone()),
-                ))
+                .filter(Condition::eq(self.id_column.clone(), self.id_value(&id.0)))
                 .compile();
+            let row = self
+                .db
+                .fetch_one(stmt)
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            row.map(|r| self.row_to_record(r)).transpose()
+        })
+    }
+
+    fn find_scoped<'a>(
+        &'a self,
+        id: &'a RecordId,
+        scope: &'a RecordScope,
+    ) -> AdminProviderFuture<'a, Option<Record>> {
+        Box::pin(async move {
+            if matches!(scope, RecordScope::None) {
+                return Ok(None);
+            }
+            let stmt = self.find_statement(id, scope);
             let row = self
                 .db
                 .fetch_one(stmt)
@@ -256,7 +316,7 @@ impl ResourceDataProvider for TableResourceProvider {
             let sql = format!("DELETE FROM {} WHERE {} = $1", self.table, self.id_column);
             let result = self
                 .db
-                .execute(Statement::new(sql, vec![DataValue::String(id.0.clone())]))
+                .execute(Statement::new(sql, vec![self.id_value(&id.0)]))
                 .await
                 .map_err(|e| AdminError::Message(e.to_string()))?;
             if result.rows_affected == 0 {
@@ -280,6 +340,16 @@ fn data_value_to_json(value: DataValue) -> JsonValue {
     }
 }
 
+/// Primary keys may be TEXT, BIGINT, BOOLEAN or UUID-as-text; normalize to string.
+fn json_scalar_id(value: &JsonValue) -> Option<String> {
+    match value {
+        JsonValue::String(s) => Some(s.clone()),
+        JsonValue::Number(n) => Some(n.to_string()),
+        JsonValue::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
 fn json_to_data_value(value: JsonValue) -> DataValue {
     match value {
         JsonValue::Null => DataValue::Null,
@@ -295,6 +365,32 @@ fn json_to_data_value(value: JsonValue) -> DataValue {
         }
         JsonValue::String(s) => DataValue::String(s),
         other => DataValue::Json(other),
+    }
+}
+
+/// Convert a client filter string according to the declared column type.
+///
+/// Invalid values fall back to TEXT so the database reports the type error
+/// instead of the filter being silently dropped. Unknown columns stay TEXT.
+fn coerce_filter(value: &str, ty: Option<ColumnType>) -> DataValue {
+    match ty {
+        Some(ColumnType::Int) => value
+            .parse::<i64>()
+            .map(DataValue::I64)
+            .unwrap_or_else(|_| DataValue::String(value.to_string())),
+        Some(ColumnType::Float) => value
+            .parse::<f64>()
+            .map(DataValue::F64)
+            .unwrap_or_else(|_| DataValue::String(value.to_string())),
+        Some(ColumnType::Bool) => match value.to_ascii_lowercase().as_str() {
+            "true" | "1" => DataValue::Bool(true),
+            "false" | "0" => DataValue::Bool(false),
+            _ => DataValue::String(value.to_string()),
+        },
+        Some(ColumnType::Json) => serde_json::from_str(value)
+            .map(DataValue::Json)
+            .unwrap_or_else(|_| DataValue::String(value.to_string())),
+        Some(ColumnType::Text) | None => DataValue::String(value.to_string()),
     }
 }
 
@@ -363,5 +459,51 @@ mod tests {
         let count = provider.count_statement(&secured);
         assert!(count.sql.contains("COUNT(*)"));
         assert!(!count.sql.contains("ORDER BY"));
+    }
+
+    #[test]
+    fn find_statement_embeds_scope_and_typed_id() {
+        let db: Arc<dyn Executor> = Arc::new(forge_data::MemoryDatabase::new());
+        let provider = TableResourceProvider::new(db, "notes", "id", ["id", "title"])
+            .with_id_type(ColumnType::Int);
+        let stmt = provider.find_statement(
+            &RecordId::new("42"),
+            &RecordScope::AttrBound {
+                key: "site".into(),
+                value: "east".into(),
+            },
+        );
+        assert!(stmt.sql.contains("site = $"), "sql: {}", stmt.sql);
+        assert!(
+            stmt.parameters.contains(&DataValue::I64(42)),
+            "id must bind as BIGINT: {:?}",
+            stmt.parameters
+        );
+    }
+
+    #[test]
+    fn integer_id_is_stringified() {
+        let db: Arc<dyn Executor> = Arc::new(forge_data::MemoryDatabase::new());
+        let provider = TableResourceProvider::new(db, "notes", "id", ["id", "title"])
+            .with_id_type(ColumnType::Int);
+        let row = forge_data::Row {
+            columns: vec![
+                ("id".into(), DataValue::I64(7)),
+                ("title".into(), DataValue::String("seven".into())),
+            ],
+        };
+        let record = provider.row_to_record(row).expect("record");
+        assert_eq!(record.id.0, "7");
+    }
+
+    #[tokio::test]
+    async fn find_scoped_none_returns_none_without_querying() {
+        let db: Arc<dyn Executor> = Arc::new(forge_data::MemoryDatabase::new());
+        let provider = TableResourceProvider::new(db, "notes", "id", ["id", "title"]);
+        let found = provider
+            .find_scoped(&RecordId::new("1"), &RecordScope::None)
+            .await
+            .expect("scoped find");
+        assert!(found.is_none());
     }
 }
