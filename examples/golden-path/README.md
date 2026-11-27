@@ -55,9 +55,21 @@ FORGE_DATABASE_URL=postgres://user:pass@localhost/forge \
   cargo run -p golden-path --features postgres
 ```
 
-## Refine
+## 管理后台（看得见的 UI）
 
-见同目录 [`refine-provider.ts`](./refine-provider.ts)：`forgeDataProvider` / `forgeAuthProvider` / `forgeAccessProvider`。
+```bash
+# 终端 1
+cargo run -p golden-path
+
+# 终端 2
+cd examples/golden-path-ui
+npm install
+npm run dev
+```
+
+浏览器打开 http://127.0.0.1:5173 。详情见 [`../golden-path-ui/README.md`](../golden-path-ui/README.md)。
+
+Provider 样例仍见 [`refine-provider.ts`](./refine-provider.ts)（UI 内有增强版分页/排序）。
 
 ## 脚手架
 

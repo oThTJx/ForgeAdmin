@@ -6,6 +6,7 @@
 
 ### Added
 
+- `examples/golden-path-ui`：Refine 管理后台（登录 + Notes/Orders/Audit，对接 `:3010`）
 - `forge-auth/jobs`：`DirectoryJobActorValidator`（UserDirectory 重校验 JobActor）
 - OpenAPI：`with_bearer_auth` / `with_error_envelope` / `OperationDoc::bearer_auth`
 - CLI：`forge generate resource ... --wire`（按 `// forge:wire-*` 标记接线）

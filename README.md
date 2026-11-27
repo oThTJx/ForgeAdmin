@@ -50,6 +50,8 @@ Refine 适配：[`examples/golden-path/refine-provider.ts`](examples/golden-path
 cargo test --workspace
 cargo run -p golden-path      # 黄金路径：Auth + Admin CRUD + Access → :3010
 cargo run -p golden-path --features postgres   # Scope → SQL（需 FORGE_DATABASE_URL）
+# 管理后台 UI（另开终端）：
+#   cd examples/golden-path-ui && npm install && npm run dev   → :5173
 cargo run -p minimal-kernel   # 仅 Kernel
 cargo run -p basic-api        # Web + Data + Auth（内存）→ :3000
 cargo run -p basic-api --features postgres   # 需 FORGE_DATABASE_URL
@@ -66,6 +68,7 @@ powershell -File scripts/check-dep-edges.ps1   # ADR-001 依赖禁边
 ```
 
 - `golden-path`：**time-to-first-CRUD** 验收样例（Argon2、Session TTL、多入口/`entries`、attrs 范围、Refine CRUD/Access、Audit、OpenAPI）
+- `golden-path-ui`：Refine 管理后台（`examples/golden-path-ui`，对接 `:3010` → 浏览器 `:5173`）
 - `minimal-kernel`：可裁剪示范（无 Web/Data/Admin/Agent/Jobs）
 - `basic-api`：登录、受保护 users（**无** Admin）；默认内存，可选 `postgres`（leaf crates）
 - `agent-cli`：ScriptPlanner + Tool，证明 Agent 可不依赖 Web
