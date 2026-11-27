@@ -12,4 +12,9 @@ bytes = { workspace = true }
 forge-di = { workspace = true }
 forge-web = { workspace = true }
 http = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["net", "signal"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net", "signal"] }
+tower = { workspace = true }

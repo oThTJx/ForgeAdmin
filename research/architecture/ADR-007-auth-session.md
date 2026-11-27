@@ -11,7 +11,7 @@
 3. 高风险变更双保险：  
    - 停用/删除 → `revoke_user_sessions` + 权威 status 检查  
    - 改权 → `perm_version += 1`（旧 Session 版本不匹配即失效）  
-4. Web 通过 `CurrentUser` Extractor 接入；Kernel 仅保留 `Identity` / `SessionInvalidation` 占位。  
+4. Web 通过 `CurrentUser` Extractor 接入（feature `web`，见 ADR-013）；无 Web 时可 `--no-default-features`。Kernel 仅保留 `Identity` / `SessionInvalidation` 占位。  
 5. Action 权限用显式 permission 码集合；未声明默认拒绝（本阶段先做 Resource/Action 码，Record/Scope 留给 Admin）。
 
 ## 验收

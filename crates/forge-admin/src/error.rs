@@ -20,6 +20,7 @@ pub enum AdminError {
 
 pub type AdminResult<T> = Result<T, AdminError>;
 
+#[cfg(feature = "web")]
 impl From<AdminError> for forge_web::WebError {
     fn from(value: AdminError) -> Self {
         match value {

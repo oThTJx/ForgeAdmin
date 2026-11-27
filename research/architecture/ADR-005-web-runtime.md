@@ -13,9 +13,11 @@
 5. Handler 返回值经 `IntoResponse`；错误经 `WebError` 映射，Kernel 不知 HTTP 状态码细节以外的业务语义。  
 6. 通过 `WebContribution` 注册路由，不让 `forge-module` 依赖 Web。
 
-## 不做什么（本阶段）
+## 不做什么（本阶段 / 已移交）
 
-- OpenAPI 自动生成、完整鉴权实现、WebSocket、流式 Body 的公开 ScopeLease API（内部先保证普通响应在 close 前完成）。
+- OpenAPI 骨架 → **ADR-016**（仍无 Schema 代码生成）  
+- Middleware / ValidatedJson → **ADR-017**  
+- 完整鉴权实现、WebSocket、流式 Body 的公开 ScopeLease API（内部先保证普通响应在 close 前完成）。
 
 ## 验收
 

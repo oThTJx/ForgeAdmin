@@ -1,21 +1,27 @@
 use crate::handler::ErasedHandler;
+use crate::middleware::{Middleware, Next};
 use crate::request::Method;
-use crate::response::WebResponse;
+use crate::response::{ResponseBody, WebResponse};
 use crate::RequestEnv;
 use crate::WebError;
+use http::{HeaderValue, StatusCode};
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct Route {
     pub method: Method,
-    pub pattern: &'static str,
+    /// Owned so Admin can mount `/admin/{resource}` dynamically (no `'static` leak).
+    pub pattern: Arc<str>,
     pub handler: Arc<dyn ErasedHandler>,
 }
 
 #[derive(Default, Clone)]
 pub struct Router {
     routes: Vec<Route>,
+    middleware: Vec<Arc<dyn Middleware>>,
 }
 
 impl Router {
@@ -23,48 +29,220 @@ impl Router {
         Self::default()
     }
 
-    pub fn route(mut self, method: Method, pattern: &'static str, handler: Arc<dyn ErasedHandler>) -> Self {
+    pub fn route(
+        mut self,
+        method: Method,
+        pattern: impl AsRef<str>,
+        handler: Arc<dyn ErasedHandler>,
+    ) -> Self {
         self.routes.push(Route {
             method,
-            pattern,
+            pattern: Arc::from(pattern.as_ref()),
             handler,
         });
         self
     }
 
-    pub fn get(self, pattern: &'static str, handler: Arc<dyn ErasedHandler>) -> Self {
+    pub fn get(self, pattern: impl AsRef<str>, handler: Arc<dyn ErasedHandler>) -> Self {
         self.route(Method::GET, pattern, handler)
     }
 
-    pub fn post(self, pattern: &'static str, handler: Arc<dyn ErasedHandler>) -> Self {
+    pub fn post(self, pattern: impl AsRef<str>, handler: Arc<dyn ErasedHandler>) -> Self {
         self.route(Method::POST, pattern, handler)
+    }
+
+    pub fn put(self, pattern: impl AsRef<str>, handler: Arc<dyn ErasedHandler>) -> Self {
+        self.route(Method::PUT, pattern, handler)
+    }
+
+    pub fn patch(self, pattern: impl AsRef<str>, handler: Arc<dyn ErasedHandler>) -> Self {
+        self.route(Method::PATCH, pattern, handler)
+    }
+
+    pub fn delete(self, pattern: impl AsRef<str>, handler: Arc<dyn ErasedHandler>) -> Self {
+        self.route(Method::DELETE, pattern, handler)
     }
 
     pub fn merge(mut self, other: Router) -> Self {
         self.routes.extend(other.routes);
+        self.middleware.extend(other.middleware);
         self
+    }
+
+    /// Mount `child` under `prefix`. Child middleware runs **inside** parent layers (ADR-021).
+    ///
+    /// Patterns are joined at registration (`/auth` + `/me` → `/auth/me`). Prefix and child
+    /// patterns should be absolute-ish path fragments (`/…`); empty segments are collapsed.
+    pub fn nest(mut self, prefix: impl AsRef<str>, child: Router) -> Self {
+        let child_layers = child.middleware;
+        for route in child.routes {
+            let pattern = join_path(prefix.as_ref(), route.pattern.as_ref());
+            let handler = if child_layers.is_empty() {
+                route.handler
+            } else {
+                Arc::new(LayeredHandler {
+                    layers: child_layers.clone(),
+                    inner: route.handler,
+                }) as Arc<dyn ErasedHandler>
+            };
+            self.routes.push(Route {
+                method: route.method,
+                pattern,
+                handler,
+            });
+        }
+        self
+    }
+
+    /// Append a middleware layer (outermost first).
+    pub fn layer(mut self, mw: Arc<dyn Middleware>) -> Self {
+        self.middleware.push(mw);
+        self
+    }
+
+    pub fn routes(&self) -> &[Route] {
+        &self.routes
     }
 
     pub async fn dispatch(&self, env: &mut RequestEnv) -> WebResponse {
         let path = env.parts.uri.path();
+        let mut allowed: Vec<Method> = Vec::new();
+
         for route in &self.routes {
-            if route.method != env.parts.method {
+            let Some(params) = match_path(&route.pattern, path) else {
                 continue;
-            }
-            if let Some(params) = match_path(route.pattern, path) {
+            };
+            if route.method == env.parts.method {
                 env.parts.path_params = params;
-                return route.handler.call(env).await;
+                let next = Next {
+                    layers: &self.middleware,
+                    index: 0,
+                    handler: route.handler.as_ref(),
+                };
+                return next.run(env).await;
+            }
+            if !allowed.iter().any(|m| *m == route.method) {
+                allowed.push(route.method.clone());
             }
         }
+
+        // OPTIONS preflight (ADR-018): path exists under another method → run middleware
+        // so CorsMiddleware can short-circuit before NotFound / 405.
+        if env.parts.method == Method::OPTIONS && !allowed.is_empty() {
+            if let Some(route) = self
+                .routes
+                .iter()
+                .find(|r| match_path(&r.pattern, path).is_some())
+            {
+                if let Some(params) = match_path(&route.pattern, path) {
+                    env.parts.path_params = params;
+                }
+            }
+            let next = Next {
+                layers: &self.middleware,
+                index: 0,
+                handler: &OPTIONS_FALLBACK,
+            };
+            let mut response = next.run(env).await;
+            attach_allow(&mut response, &allowed);
+            return response;
+        }
+
+        // ADR-026: path matched other methods → 405 + Allow.
+        if !allowed.is_empty() {
+            return method_not_allowed_response(&allowed);
+        }
+
         WebResponse::from_error(&WebError::NotFound)
     }
 }
 
+fn method_not_allowed_response(allowed: &[Method]) -> WebResponse {
+    let mut response = WebResponse::from_error(&WebError::MethodNotAllowed);
+    attach_allow(&mut response, allowed);
+    response
+}
+
+fn attach_allow(response: &mut WebResponse, allowed: &[Method]) {
+    let allow = allowed
+        .iter()
+        .map(|m| m.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if let Ok(value) = HeaderValue::from_str(&allow) {
+        response.headers.insert(http::header::ALLOW, value);
+    }
+}
+
+/// Runs a middleware stack then an inner handler (used by [`Router::nest`]).
+struct LayeredHandler {
+    layers: Vec<Arc<dyn Middleware>>,
+    inner: Arc<dyn ErasedHandler>,
+}
+
+impl ErasedHandler for LayeredHandler {
+    fn call<'a>(
+        &'a self,
+        env: &'a mut RequestEnv,
+    ) -> Pin<Box<dyn Future<Output = WebResponse> + Send + 'a>> {
+        Box::pin(async move {
+            let next = Next {
+                layers: &self.layers,
+                index: 0,
+                handler: self.inner.as_ref(),
+            };
+            next.run(env).await
+        })
+    }
+}
+
+/// Fallback when OPTIONS reaches the handler (no CorsMiddleware short-circuit).
+struct OptionsFallback;
+
+impl ErasedHandler for OptionsFallback {
+    fn call<'a>(
+        &'a self,
+        _env: &'a mut RequestEnv,
+    ) -> Pin<Box<dyn Future<Output = WebResponse> + Send + 'a>> {
+        Box::pin(async move {
+            WebResponse {
+                status: StatusCode::METHOD_NOT_ALLOWED,
+                headers: Default::default(),
+                body: ResponseBody::Empty,
+            }
+        })
+    }
+}
+
+static OPTIONS_FALLBACK: OptionsFallback = OptionsFallback;
+
+fn join_path(prefix: &str, child: &str) -> Arc<str> {
+    let p = prefix.trim_matches('/');
+    let c = child.trim_matches('/');
+    let joined = if p.is_empty() && c.is_empty() {
+        "/".to_string()
+    } else if p.is_empty() {
+        format!("/{c}")
+    } else if c.is_empty() {
+        format!("/{p}")
+    } else {
+        format!("/{p}/{c}")
+    };
+    Arc::from(joined)
+}
+
 fn match_path(pattern: &str, path: &str) -> Option<HashMap<String, String>> {
-    let pat: Vec<&str> = pattern.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();
-    let seg: Vec<&str> = path.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();
+    let pat: Vec<&str> = pattern
+        .trim_matches('/')
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
+    let seg: Vec<&str> = path
+        .trim_matches('/')
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
     if pat.len() != seg.len() {
-        // allow empty both
         if pat.is_empty() && seg.is_empty() {
             return Some(HashMap::new());
         }
@@ -79,4 +257,16 @@ fn match_path(pattern: &str, path: &str) -> Option<HashMap<String, String>> {
         }
     }
     Some(params)
+}
+
+#[cfg(test)]
+mod join_tests {
+    use super::join_path;
+
+    #[test]
+    fn joins_prefix_and_child() {
+        assert_eq!(join_path("/auth", "/me").as_ref(), "/auth/me");
+        assert_eq!(join_path("/api/", "items/{id}").as_ref(), "/api/items/{id}");
+        assert_eq!(join_path("/", "/health").as_ref(), "/health");
+    }
 }

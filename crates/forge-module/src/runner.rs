@@ -107,10 +107,7 @@ impl ModuleApp {
             let module = self.registry.get(&id).expect("module present").clone();
             let ctx = ModuleInitContext::new(id.clone());
             if let Err(e) = module.initialize(&ctx).await {
-                let mut journal = ctx
-                    .journal
-                    .into_inner()
-                    .unwrap_or_else(|p| p.into_inner());
+                let mut journal = ctx.journal.into_inner().unwrap_or_else(|p| p.into_inner());
                 let _ = journal.release_all().await;
                 self.rollback().await;
                 self.state = ApplicationState::Failed;
@@ -119,10 +116,7 @@ impl ModuleApp {
                     message: e.to_string(),
                 });
             }
-            let journal = ctx
-                .journal
-                .into_inner()
-                .unwrap_or_else(|p| p.into_inner());
+            let journal = ctx.journal.into_inner().unwrap_or_else(|p| p.into_inner());
             self.journals.push((id.clone(), journal));
             self.initialized.push(id);
         }

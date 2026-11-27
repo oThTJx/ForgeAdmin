@@ -52,7 +52,7 @@ forge = { version = "...", default-features = false, features = ["web", "data"] 
 forge = { features = ["web", "data", "admin", "jobs", "agent"] }
 ```
 
-伞形 crate 只做 re-export 与 feature 门闸，**不含**业务逻辑。V1 可先不用伞形，靠直接 path/依赖各 crate；接口与依赖方向必须先正确。
+伞形 crate 只做 re-export 与 feature 门闸，**不含**业务逻辑。已落地为 [`crates/forge`](../../crates/forge)（ADR-014）；业务仍可直接依赖子 crate。
 
 ### 5. 与 ADR-001 的关系
 

@@ -1,0 +1,63 @@
+[package]
+name = "forge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Umbrella re-exports with feature gates (ADR-004 / ADR-014)"
+
+[features]
+default = ["kernel"]
+kernel = [
+    "dep:forge-core",
+    "dep:forge-di",
+    "dep:forge-lifecycle",
+    "dep:forge-module",
+    "dep:forge-config",
+    "dep:forge-context",
+]
+web = ["kernel", "dep:forge-web", "dep:forge-web-axum"]
+data = ["kernel", "dep:forge-data"]
+postgres = ["data", "dep:forge-data-postgres"]
+auth = ["kernel", "dep:forge-auth"]
+auth-web = ["auth", "forge-auth/web"]
+auth-postgres = ["auth", "postgres", "forge-auth/postgres"]
+auth-argon2 = ["auth", "forge-auth/argon2"]
+admin = ["auth", "data", "dep:forge-admin"]
+admin-web = ["admin", "auth-web", "forge-admin/web"]
+agent = ["kernel", "dep:forge-agent"]
+jobs = ["kernel", "dep:forge-jobs"]
+jobs-postgres = ["jobs", "postgres", "forge-jobs/postgres"]
+obs = ["dep:forge-obs"]
+obs-otel = ["obs", "forge-obs/otel"]
+admin-postgres = ["admin", "postgres", "forge-admin/postgres"]
+full = [
+    "web",
+    "data",
+    "postgres",
+    "auth-web",
+    "auth-postgres",
+    "auth-argon2",
+    "admin-web",
+    "admin-postgres",
+    "agent",
+    "jobs-postgres",
+    "obs",
+]
+
+[dependencies]
+forge-core = { path = "../forge-core", optional = true }
+forge-di = { path = "../forge-di", optional = true }
+forge-lifecycle = { path = "../forge-lifecycle", optional = true }
+forge-module = { path = "../forge-module", optional = true }
+forge-config = { path = "../forge-config", optional = true }
+forge-context = { path = "../forge-context", optional = true }
+forge-web = { path = "../forge-web", optional = true }
+forge-web-axum = { path = "../forge-web-axum", optional = true }
+forge-data = { path = "../forge-data", optional = true }
+forge-data-postgres = { path = "../forge-data-postgres", optional = true }
+forge-auth = { path = "../forge-auth", optional = true, default-features = false }
+forge-admin = { path = "../forge-admin", optional = true, default-features = false }
+forge-agent = { path = "../forge-agent", optional = true }
+forge-jobs = { path = "../forge-jobs", optional = true }
+forge-obs = { path = "../forge-obs", optional = true }

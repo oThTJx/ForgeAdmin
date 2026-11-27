@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  FORGE_DATABASE_URL: postgres://postgres:postgres@localhost:5432/forge
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: forge
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d forge"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: fmt
+        run: cargo fmt --all -- --check
+      - name: clippy
+        # Soft gate until the workspace is warning-clean; still surfaces regressions in logs.
+        run: cargo clippy --workspace --all-targets
+      - name: test
+        run: cargo test --workspace
+      - name: postgres integration
+        run: |
+          cargo test -p forge-data-postgres -- --ignored --nocapture
+          cargo test -p forge-admin --test pg_table_scope -- --ignored --nocapture
+          cargo test -p forge-auth --features postgres --test pg_auth_store -- --ignored --nocapture
+          cargo test -p forge-jobs --features postgres --test pg_job_queue -- --ignored --nocapture
+          cargo test -p forge-admin --features postgres --test pg_audit_log -- --ignored --nocapture
+      - name: obs check
+        run: cargo check -p forge-obs --features fmt
+      - name: cli smoke
+        run: |
+          cargo run -p forge-cli -- generate resource Order --fields title:text,qty:int,owner_id:text --out /tmp/forge-gen
+          test -f /tmp/forge-gen/src/resources/orders.rs
+          test -f /tmp/forge-gen/migrations/0001_orders.sql

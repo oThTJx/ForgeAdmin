@@ -28,6 +28,29 @@ impl AuthorizationDecision {
     }
 }
 
+/// Shared permission match used by Admin / Jobs / Agent principals.
+///
+/// Exact code match **or** the grant `"*"` (superuser wildcard).
+pub fn permissions_grant<'a, I>(granted: I, required: &str) -> bool
+where
+    I: IntoIterator<Item = &'a str>,
+{
+    granted.into_iter().any(|p| p == required || p == "*")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::permissions_grant;
+
+    #[test]
+    fn exact_and_wildcard() {
+        assert!(permissions_grant(["notes.access"], "notes.access"));
+        assert!(!permissions_grant(["notes.access"], "notes.publish"));
+        assert!(permissions_grant(["*"], "notes.publish"));
+        assert!(permissions_grant(["a", "*"], "z"));
+    }
+}
+
 /// Hook for session / permission invalidation after high-risk mutations.
 pub trait SessionInvalidation: Send + Sync {
     fn revoke_user_sessions<'a>(

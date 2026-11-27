@@ -1,4 +1,4 @@
-[workspace]
+﻿[workspace]
 resolver = "2"
 members = [
     "crates/forge-core",
@@ -10,12 +10,23 @@ members = [
     "crates/forge-web",
     "crates/forge-web-axum",
     "crates/forge-data",
+    "crates/forge-data-postgres",
     "crates/forge-auth",
     "crates/forge-admin",
     "crates/forge-agent",
+    "crates/forge-jobs",
+    "crates/forge-obs",
+    "crates/forge",
+    "crates/forge-cli",
     "examples/minimal-kernel",
     "examples/basic-api",
     "examples/admin-api",
+    "examples/agent-cli",
+    "examples/jobs-cli",
+    "examples/forge-api",
+    "examples/golden-path",
+    "apps/smoke-demo",
+    "apps/audit-demo",
 ]
 default-members = [
     "crates/forge-core",
@@ -26,9 +37,13 @@ default-members = [
     "crates/forge-context",
     "crates/forge-web",
     "crates/forge-data",
+    "crates/forge-data-postgres",
     "crates/forge-auth",
     "crates/forge-admin",
     "crates/forge-agent",
+    "crates/forge-jobs",
+    "crates/forge-obs",
+    "crates/forge",
 ]
 
 [workspace.package]
@@ -48,11 +63,16 @@ forge-context = { path = "crates/forge-context" }
 forge-web = { path = "crates/forge-web" }
 forge-web-axum = { path = "crates/forge-web-axum" }
 forge-data = { path = "crates/forge-data" }
+forge-data-postgres = { path = "crates/forge-data-postgres" }
 forge-auth = { path = "crates/forge-auth" }
 forge-admin = { path = "crates/forge-admin" }
 forge-agent = { path = "crates/forge-agent" }
+forge-jobs = { path = "crates/forge-jobs" }
+forge-obs = { path = "crates/forge-obs" }
+forge = { path = "crates/forge", default-features = false }
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing = "0.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net", "signal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
@@ -62,3 +82,4 @@ http = "1"
 axum = { version = "0.8", features = ["macros"] }
 tower = "0.5"
 hyper = "1"
+

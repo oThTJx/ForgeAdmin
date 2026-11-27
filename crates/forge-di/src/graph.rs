@@ -56,10 +56,7 @@ fn dfs_cycle<'a>(
         return Ok(());
     }
     if !visiting.insert(node.key.clone()) {
-        let start = stack
-            .iter()
-            .position(|k| k == &node.key)
-            .unwrap_or(0);
+        let start = stack.iter().position(|k| k == &node.key).unwrap_or(0);
         let mut chain: Vec<String> = stack[start..].iter().map(|k| k.to_string()).collect();
         chain.push(node.key.to_string());
         return Err(DiError::CircularDependency {

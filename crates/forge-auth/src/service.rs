@@ -1,15 +1,23 @@
 use crate::error::{AuthError, AuthResult};
-use crate::session::{MemorySessionStore, SessionRecord, SessionStore};
+use crate::password::{default_hasher, PasswordHasher};
+use crate::session::{expiry_from_ttl, new_session_id, unix_now, SessionRecord, SessionStore};
 use crate::user::{require_active, UserAccount, UserDirectory, UserStatus};
-use forge_core::{EntryId, Identity, SessionInvalidation};
+use forge_core::{permissions_grant, EntryId, Identity, SessionInvalidation};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
+
+/// Default session lifetime for product builds.
+pub const DEFAULT_SESSION_TTL: Duration = Duration::from_secs(60 * 60 * 24);
 
 #[derive(Clone)]
 pub struct AuthService<U, S> {
     users: Arc<U>,
     sessions: Arc<S>,
+    hasher: Arc<dyn PasswordHasher>,
+    /// `None` disables expiry (tests / special cases only).
+    session_ttl: Option<Duration>,
 }
 
 impl<U, S> AuthService<U, S>
@@ -18,7 +26,28 @@ where
     S: SessionStore + 'static,
 {
     pub fn new(users: Arc<U>, sessions: Arc<S>) -> Self {
-        Self { users, sessions }
+        Self {
+            users,
+            sessions,
+            hasher: default_hasher(),
+            session_ttl: Some(DEFAULT_SESSION_TTL),
+        }
+    }
+
+    pub fn with_hasher(mut self, hasher: Arc<dyn PasswordHasher>) -> Self {
+        self.hasher = hasher;
+        self
+    }
+
+    pub fn with_session_ttl(mut self, ttl: Duration) -> Self {
+        self.session_ttl = Some(ttl);
+        self
+    }
+
+    /// Disable absolute session expiry (prefer TTL in product code).
+    pub fn without_session_expiry(mut self) -> Self {
+        self.session_ttl = None;
+        self
     }
 
     pub fn users(&self) -> &U {
@@ -29,12 +58,25 @@ where
         &self.sessions
     }
 
-    pub fn login(&self, username: &str, password: &str) -> AuthResult<SessionRecord> {
-        self.login_with_entry(username, password, None)
+    pub fn hasher(&self) -> &dyn PasswordHasher {
+        self.hasher.as_ref()
+    }
+
+    pub fn session_ttl(&self) -> Option<Duration> {
+        self.session_ttl
+    }
+
+    /// Hash a raw password with the configured hasher (for seeding / registration).
+    pub fn hash_password(&self, raw: &str) -> AuthResult<String> {
+        self.hasher.hash(raw)
+    }
+
+    pub async fn login(&self, username: &str, password: &str) -> AuthResult<SessionRecord> {
+        self.login_with_entry(username, password, None).await
     }
 
     /// Bind which **entry** (port) this session is using. Orthogonal to attrs.
-    pub fn login_with_entry(
+    pub async fn login_with_entry(
         &self,
         username: &str,
         password: &str,
@@ -42,35 +84,46 @@ where
     ) -> AuthResult<SessionRecord> {
         let user = self
             .users
-            .find_by_username(username)?
+            .find_by_username(username)
+            .await?
             .ok_or(AuthError::InvalidCredentials)?;
         require_active(&user)?;
-        if user.password != password {
+        if !self.hasher.verify(password, &user.password)? {
             return Err(AuthError::InvalidCredentials);
         }
+        let now = unix_now();
         let session = SessionRecord {
-            session_id: MemorySessionStore::new_session_id(),
+            session_id: new_session_id(),
             user_id: user.id.clone(),
             permissions: user.permissions.clone(),
             perm_version: user.perm_version,
             entry_id: entry_id.map(str::to_string),
+            created_at_unix: now,
+            expires_at_unix: expiry_from_ttl(self.session_ttl, now),
         };
-        self.sessions.create(session.clone())?;
+        self.sessions.create(session.clone()).await?;
         Ok(session)
     }
 
-    pub fn authenticate(
+    pub async fn authenticate(
         &self,
         session_id: &str,
     ) -> AuthResult<(SessionRecord, UserAccount, Identity)> {
         let session = self
             .sessions
-            .get(session_id)?
+            .get(session_id)
+            .await?
             .ok_or(AuthError::Unauthorized("session missing"))?;
+
+        if session.is_expired_now() {
+            let _ = self.sessions.delete(session_id).await;
+            return Err(AuthError::Unauthorized("session expired"));
+        }
 
         let user = self
             .users
-            .find_by_id(&session.user_id)?
+            .find_by_id(&session.user_id)
+            .await?
             .ok_or(AuthError::Unauthorized("user missing"))?;
 
         require_active(&user)?;
@@ -89,44 +142,50 @@ where
         Ok((session, user, identity))
     }
 
-    pub fn require_permission(
+    pub async fn require_permission(
         &self,
         session_id: &str,
         permission: &str,
     ) -> AuthResult<(SessionRecord, UserAccount, Identity)> {
-        let (session, user, identity) = self.authenticate(session_id)?;
-        let ok = user.permissions.iter().any(|p| p == permission || p == "*");
+        let (session, user, identity) = self.authenticate(session_id).await?;
+        let ok = permissions_grant(user.permissions.iter().map(String::as_str), permission);
         if !ok {
             return Err(AuthError::Forbidden("missing permission"));
         }
         Ok((session, user, identity))
     }
 
-    pub fn disable_user(&self, user_id: &str) -> AuthResult<()> {
+    pub async fn disable_user(&self, user_id: &str) -> AuthResult<()> {
         let mut user = self
             .users
-            .find_by_id(user_id)?
+            .find_by_id(user_id)
+            .await?
             .ok_or(AuthError::UserNotFound)?;
         user.status = UserStatus::Disabled;
-        self.users.save(user)?;
-        self.sessions.revoke_user(user_id)?;
+        self.users.save(user).await?;
+        self.sessions.revoke_user(user_id).await?;
         Ok(())
     }
 
-    pub fn set_permissions(&self, user_id: &str, permissions: Vec<String>) -> AuthResult<u64> {
+    pub async fn set_permissions(
+        &self,
+        user_id: &str,
+        permissions: Vec<String>,
+    ) -> AuthResult<u64> {
         let mut user = self
             .users
-            .find_by_id(user_id)?
+            .find_by_id(user_id)
+            .await?
             .ok_or(AuthError::UserNotFound)?;
         user.permissions = permissions;
         user.perm_version = user.perm_version.saturating_add(1);
         let version = user.perm_version;
-        self.users.save(user)?;
+        self.users.save(user).await?;
         Ok(version)
     }
 
-    pub fn logout(&self, session_id: &str) -> AuthResult<()> {
-        self.sessions.delete(session_id)
+    pub async fn logout(&self, session_id: &str) -> AuthResult<()> {
+        self.sessions.delete(session_id).await
     }
 }
 
@@ -142,6 +201,7 @@ where
         Box::pin(async move {
             self.sessions
                 .revoke_user(user_id)
+                .await
                 .map(|_| ())
                 .map_err(|e| e.to_string())
         })
@@ -155,11 +215,12 @@ where
             let mut user = self
                 .users
                 .find_by_id(user_id)
+                .await
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| "user not found".to_string())?;
             user.perm_version = user.perm_version.saturating_add(1);
             let v = user.perm_version;
-            self.users.save(user).map_err(|e| e.to_string())?;
+            self.users.save(user).await.map_err(|e| e.to_string())?;
             Ok(v)
         })
     }

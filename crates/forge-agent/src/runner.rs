@@ -162,10 +162,7 @@ impl AgentRunner {
                         tool: name.clone(),
                     });
 
-                    match self
-                        .tools
-                        .can_invoke(principal, &name)
-                    {
+                    match self.tools.can_invoke(principal, &name) {
                         forge_core::AuthorizationDecision::Allow => {}
                         forge_core::AuthorizationDecision::Deny { reason_code } => {
                             self.trace.emit(TraceEvent::ToolDenied {

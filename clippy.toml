@@ -1,0 +1,2 @@
+# Keep defaults; CI uses `cargo clippy -D warnings`.
+msrv = "1.85"

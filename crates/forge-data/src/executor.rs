@@ -25,11 +25,7 @@ pub trait Executor: Send + Sync {
 }
 
 pub trait Transaction: Executor {
-    fn commit<'a>(
-        &'a mut self,
-    ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>>;
+    fn commit<'a>(&'a mut self) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>>;
 
-    fn rollback<'a>(
-        &'a mut self,
-    ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>>;
+    fn rollback<'a>(&'a mut self) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>>;
 }

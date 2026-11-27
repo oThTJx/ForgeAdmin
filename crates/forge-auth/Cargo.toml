@@ -6,10 +6,25 @@ license.workspace = true
 rust-version.workspace = true
 description = "Auth capability: sessions, perm_version, authoritative status checks"
 
+[features]
+default = ["web", "argon2"]
+web = ["dep:forge-web", "dep:http"]
+postgres = ["dep:forge-data-postgres", "dep:serde_json", "dep:sqlx"]
+argon2 = ["dep:argon2", "dep:rand_core"]
+
 [dependencies]
 forge-core = { workspace = true }
-forge-web = { workspace = true }
-http = { workspace = true }
+forge-web = { workspace = true, optional = true }
+forge-data-postgres = { workspace = true, optional = true }
+http = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "json",
+], optional = true }
+argon2 = { version = "0.5", optional = true }
+rand_core = { version = "0.6", optional = true, features = ["getrandom"] }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 uuid = { workspace = true }

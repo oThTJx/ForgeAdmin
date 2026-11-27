@@ -59,3 +59,5 @@ Identity {
 - [x] Identity = user + entry + attrs  
 - [x] Admin RecordScope 支持属性绑定  
 - [x] `admin-api` 多入口 + attrs；`basic-api` 无 forge-admin  
+- [x] `ResourceDefinition.entries` / `PermissionPolicy.require_entries` 拒绝错入口（`entry_denied`）  
+

@@ -1,23 +1,47 @@
 //! Axum ↔ forge-web bridge. Business handlers must use `forge-web` extractors only.
+//!
+//! ADR-022: `serve` / `serve_with_shutdown` for graceful process exit.
+//! ADR-023: configurable request body limit → `WebError::PayloadTooLarge`.
+//! ADR-024: `serve_with_probes` flips readiness on shutdown; optional pre-drain delay.
 
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use forge_di::Container;
 use forge_web::{
-    execute_request, request_env, RequestParts, ResponseBody, Router, WebResponse,
+    execute_request, request_env, ProbeGate, RequestParts, ResponseBody, Router, WebError,
+    WebResponse,
 };
+use std::net::SocketAddr;
+use std::time::Duration;
+use tokio::net::TcpListener;
+
+/// Default max request body accepted by the Axum adapter (2 MiB).
+pub const DEFAULT_MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct ForgeAxumState {
     pub container: Container,
     pub router: Router,
+    pub max_body_bytes: usize,
 }
 
-pub async fn forge_axum_handler(
-    State(state): State<ForgeAxumState>,
-    req: Request,
-) -> Response {
+impl ForgeAxumState {
+    pub fn new(container: Container, router: Router) -> Self {
+        Self {
+            container,
+            router,
+            max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+        }
+    }
+
+    pub fn max_body_bytes(mut self, bytes: usize) -> Self {
+        self.max_body_bytes = bytes;
+        self
+    }
+}
+
+pub async fn forge_axum_handler(State(state): State<ForgeAxumState>, req: Request) -> Response {
     match dispatch(state, req).await {
         Ok(resp) => resp,
         Err(e) => (http::StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
@@ -26,9 +50,14 @@ pub async fn forge_axum_handler(
 
 async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, String> {
     let (parts, body) = req.into_parts();
-    let bytes = axum::body::to_bytes(body, 2 * 1024 * 1024)
-        .await
-        .map_err(|e| e.to_string())?;
+    let bytes = match axum::body::to_bytes(body, state.max_body_bytes).await {
+        Ok(b) => b,
+        Err(_) => {
+            let err =
+                WebError::PayloadTooLarge(format!("body exceeds {} bytes", state.max_body_bytes));
+            return Ok(to_axum_response(WebResponse::from_error(&err)));
+        }
+    };
 
     let forge_parts = RequestParts {
         method: parts.method,
@@ -58,4 +87,193 @@ fn to_axum_response(resp: WebResponse) -> Response {
             .body(Body::empty())
             .expect("empty body")
     })
+}
+
+/// How readiness behaves around graceful shutdown (ADR-024).
+#[derive(Clone, Debug)]
+pub struct ShutdownPolicy {
+    /// Mark ready immediately when serve starts.
+    pub mark_ready_on_start: bool,
+    /// After the stop signal, sleep before completing shutdown so LBs can drain.
+    pub pre_drain: Duration,
+}
+
+impl Default for ShutdownPolicy {
+    fn default() -> Self {
+        Self {
+            mark_ready_on_start: true,
+            pre_drain: Duration::ZERO,
+        }
+    }
+}
+
+impl ShutdownPolicy {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn pre_drain(mut self, delay: Duration) -> Self {
+        self.pre_drain = delay;
+        self
+    }
+}
+
+/// Bind `addr` and serve until Ctrl-C (or platform equivalent).
+pub async fn serve(addr: SocketAddr, state: ForgeAxumState) -> std::io::Result<()> {
+    serve_with_shutdown(addr, state, shutdown_signal()).await
+}
+
+/// Serve with [`ProbeGate`]: ready=true on start, ready=false when stop is signaled.
+pub async fn serve_with_probes(
+    addr: SocketAddr,
+    state: ForgeAxumState,
+    probes: ProbeGate,
+) -> std::io::Result<()> {
+    serve_with_probes_policy(addr, state, probes, ShutdownPolicy::default()).await
+}
+
+/// Like [`serve_with_probes`] with an explicit [`ShutdownPolicy`].
+pub async fn serve_with_probes_policy(
+    addr: SocketAddr,
+    state: ForgeAxumState,
+    probes: ProbeGate,
+    policy: ShutdownPolicy,
+) -> std::io::Result<()> {
+    if policy.mark_ready_on_start {
+        probes.set_ready(true);
+    }
+    let gate = probes.clone();
+    let pre_drain = policy.pre_drain;
+    serve_with_shutdown(addr, state, async move {
+        shutdown_signal().await;
+        gate.set_ready(false);
+        if !pre_drain.is_zero() {
+            tokio::time::sleep(pre_drain).await;
+        }
+    })
+    .await
+}
+
+/// Bind `addr` and serve until `shutdown` completes.
+pub async fn serve_with_shutdown(
+    addr: SocketAddr,
+    state: ForgeAxumState,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
+    let listener = TcpListener::bind(addr).await?;
+    let app = axum::Router::new()
+        .fallback(forge_axum_handler)
+        .with_state(state);
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown)
+        .await
+}
+
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_di::ContainerBuilder;
+    use forge_web::{HandlerFn, ProbeGate, Router};
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn serve_with_probes_clears_ready_on_shutdown() {
+        let router = Router::new().get(
+            "/ping",
+            HandlerFn::new(|| async { forge_web::Json(serde_json::json!({ "ok": true })) }),
+        );
+        let container = ContainerBuilder::new().build().unwrap();
+        let state = ForgeAxumState::new(container, router);
+        let probes = ProbeGate::new();
+        assert!(!probes.is_ready());
+
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let gate = probes.clone();
+        let serve = tokio::spawn(async move {
+            let policy = ShutdownPolicy::default();
+            if policy.mark_ready_on_start {
+                gate.set_ready(true);
+            }
+            let gate2 = gate.clone();
+            serve_with_shutdown("127.0.0.1:0".parse().unwrap(), state, async move {
+                let _ = rx.await;
+                gate2.set_ready(false);
+            })
+            .await
+        });
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(probes.is_ready());
+        let _ = tx.send(());
+        let result = tokio::time::timeout(Duration::from_secs(2), serve)
+            .await
+            .expect("serve timed out")
+            .expect("join");
+        assert!(result.is_ok());
+        assert!(!probes.is_ready());
+    }
+
+    #[tokio::test]
+    async fn serve_exits_on_shutdown() {
+        let router = Router::new().get(
+            "/ping",
+            HandlerFn::new(|| async { forge_web::Json(serde_json::json!({ "ok": true })) }),
+        );
+        let container = ContainerBuilder::new().build().unwrap();
+        let state = ForgeAxumState::new(container, router);
+
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let serve = tokio::spawn(async move {
+            serve_with_shutdown("127.0.0.1:0".parse().unwrap(), state, async move {
+                let _ = rx.await;
+            })
+            .await
+        });
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let _ = tx.send(());
+        let result = tokio::time::timeout(Duration::from_secs(2), serve)
+            .await
+            .expect("serve timed out")
+            .expect("join");
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn oversized_body_returns_413() {
+        use tower::ServiceExt;
+
+        let router = Router::new().post(
+            "/echo",
+            forge_web::HandlerFnBody::new(
+                |forge_web::Json(v): forge_web::Json<serde_json::Value>| async move {
+                    forge_web::Json(v)
+                },
+            ),
+        );
+        let container = ContainerBuilder::new().build().unwrap();
+        let state = ForgeAxumState::new(container, router).max_body_bytes(16);
+        let app = axum::Router::new()
+            .fallback(forge_axum_handler)
+            .with_state(state);
+
+        let req = axum::http::Request::builder()
+            .method("POST")
+            .uri("/echo")
+            .header("content-type", "application/json")
+            .body(Body::from(vec![b'x'; 64]))
+            .unwrap();
+
+        let response = app.oneshot(req).await.unwrap();
+        assert_eq!(response.status(), http::StatusCode::PAYLOAD_TOO_LARGE);
+        let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["code"], "payload_too_large");
+    }
 }

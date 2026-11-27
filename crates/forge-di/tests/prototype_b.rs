@@ -91,11 +91,8 @@ async fn request_cancel_does_not_break_singleton_init() {
 
     let c1 = c.clone();
     let cancelled = tokio::spawn(async move {
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_millis(5),
-            c1.resolve::<Counter>(),
-        )
-        .await;
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(5), c1.resolve::<Counter>())
+            .await;
     });
 
     let c2 = c.clone();

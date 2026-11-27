@@ -46,7 +46,7 @@ impl AdminPrincipal {
     }
 
     pub fn has_permission(&self, code: &str) -> bool {
-        self.permissions.iter().any(|p| p == code || p == "*")
+        forge_core::permissions_grant(self.permissions.iter().map(String::as_str), code)
     }
 
     pub fn user_id(&self) -> Option<&str> {
@@ -54,7 +54,7 @@ impl AdminPrincipal {
     }
 }
 
-/// Four-dimension hooks — named APIs, not a single `can_access` (ADR-002 / ADR-008).
+/// Four-dimension hooks — named APIs, not a single `can_access` (ADR-002 / ADR-008 / ADR-013).
 pub trait AdminPolicy: Send + Sync {
     fn can_access_resource(
         &self,
@@ -81,6 +81,39 @@ pub trait AdminPolicy: Send + Sync {
         resource: &ResourceDefinition,
         record: &Record,
     ) -> AuthorizationDecision;
+
+    fn authorize_field(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+        field: &str,
+    ) -> AuthorizationDecision;
+
+    /// Strip fields the principal may not see (ADR-013).
+    fn project_record(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+        mut record: Record,
+    ) -> Record {
+        let Some(obj) = record.data.as_object_mut() else {
+            return record;
+        };
+        let allowed: std::collections::BTreeSet<&str> =
+            resource.fields.iter().map(String::as_str).collect();
+        let keys: Vec<String> = obj.keys().cloned().collect();
+        for key in keys {
+            let in_allow = allowed.is_empty() || allowed.contains(key.as_str());
+            let field_ok = matches!(
+                self.authorize_field(principal, resource, &key),
+                AuthorizationDecision::Allow
+            );
+            if !in_allow || !field_ok {
+                obj.remove(&key);
+            }
+        }
+        record
+    }
 }
 
 /// Permission-code Policy.
@@ -93,6 +126,8 @@ pub struct PermissionPolicy {
     pub scope_all_suffix: &'static str,
     /// Optional attr key used as default list filter (app-defined, e.g. `"tenant"`).
     pub scope_attr: Option<String>,
+    /// When `Some`, principal.entry must be in this set (ADR-010). `None` = any entry.
+    pub allowed_entries: Option<Vec<String>>,
 }
 
 impl Default for PermissionPolicy {
@@ -106,12 +141,19 @@ impl PermissionPolicy {
         Self {
             scope_all_suffix: "scope.all",
             scope_attr: None,
+            allowed_entries: None,
         }
     }
 
     /// Configure which principal attr drives default record scope (app chooses the key).
     pub fn scope_by_attr(mut self, key: impl Into<String>) -> Self {
         self.scope_attr = Some(key.into());
+        self
+    }
+
+    /// Restrict all resources under this policy to these EntryIds.
+    pub fn require_entries(mut self, entries: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.allowed_entries = Some(entries.into_iter().map(Into::into).collect());
         self
     }
 
@@ -124,6 +166,20 @@ impl PermissionPolicy {
             }
         }
     }
+
+    fn entry_ok(&self, principal: &AdminPrincipal, resource: &ResourceDefinition) -> bool {
+        let entry = principal.identity.entry.as_ref().map(|e| e.as_str());
+        if let Some(allowed) = &self.allowed_entries {
+            let ok = match entry {
+                Some(e) => allowed.iter().any(|a| a == e),
+                None => false,
+            };
+            if !ok {
+                return false;
+            }
+        }
+        resource.entry_allowed(entry)
+    }
 }
 
 impl AdminPolicy for PermissionPolicy {
@@ -132,6 +188,11 @@ impl AdminPolicy for PermissionPolicy {
         principal: &AdminPrincipal,
         resource: &ResourceDefinition,
     ) -> AuthorizationDecision {
+        if !self.entry_ok(principal, resource) {
+            return AuthorizationDecision::Deny {
+                reason_code: "entry_denied",
+            };
+        }
         Self::decide(
             principal.has_permission(&resource.access_permission),
             "resource_access_denied",
@@ -190,6 +251,18 @@ impl AdminPolicy for PermissionPolicy {
         let scope = self.record_scope(principal, resource);
         Self::decide(scope.matches_record(&record.data), "record_out_of_scope")
     }
+
+    fn authorize_field(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+        field: &str,
+    ) -> AuthorizationDecision {
+        match resource.field_permission_code(field) {
+            Some(code) => Self::decide(principal.has_permission(code), "field_denied"),
+            None => AuthorizationDecision::Allow,
+        }
+    }
 }
 
 pub fn secure_query(
@@ -208,10 +281,39 @@ pub fn secure_query(
         }
     }
     let scope = policy.record_scope(principal, resource);
+    let allowed: std::collections::BTreeSet<&str> =
+        resource.fields.iter().map(String::as_str).collect();
+    let field_ok = |name: &str| allowed.is_empty() || allowed.contains(name);
+
+    let mut filters = std::collections::BTreeMap::new();
+    for (k, v) in query.filters {
+        if field_ok(&k) {
+            filters.insert(k, v);
+        }
+    }
+
+    let sort = query.sort.and_then(|field| {
+        if field_ok(&field) {
+            Some((
+                field,
+                if query.sort_desc {
+                    crate::resource::SortDir::Desc
+                } else {
+                    crate::resource::SortDir::Asc
+                },
+            ))
+        } else {
+            None
+        }
+    });
+
     Ok(SecuredQuery {
         resource_id: resource.id.clone(),
         scope,
         limit: query.limit,
+        offset: query.offset,
+        sort,
+        filters,
     })
 }
 
@@ -256,8 +358,19 @@ pub fn filter_find(
         return Ok(None);
     };
     match authorize_view(policy, principal, resource, &record) {
-        Ok(()) => Ok(Some(record)),
+        Ok(()) => Ok(Some(policy.project_record(principal, resource, record))),
         Err(AdminError::Forbidden(_)) => Ok(None),
         Err(e) => Err(e),
     }
+}
+
+pub fn project_list(
+    policy: &dyn AdminPolicy,
+    principal: &AdminPrincipal,
+    resource: &ResourceDefinition,
+    rows: Vec<Record>,
+) -> Vec<Record> {
+    rows.into_iter()
+        .map(|r| policy.project_record(principal, resource, r))
+        .collect()
 }

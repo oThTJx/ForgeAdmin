@@ -6,19 +6,39 @@
 //! - Record → [`AdminPolicy::authorize_record`]
 //! - Data Scope → [`AdminPolicy::record_scope`] → attached on [`SecuredQuery`]
 
+mod audit;
 mod contribution;
 mod error;
 mod policy;
 mod provider;
 mod resource;
+mod sql;
 
+#[cfg(feature = "postgres")]
+mod pg_audit;
+
+#[cfg(feature = "auth-web")]
+mod http;
+
+pub use audit::{AuditEntry, AuditFuture, AuditSink, MemoryAuditLog};
+
+#[cfg(feature = "postgres")]
+pub use pg_audit::PgAuditLog;
 pub use contribution::AdminContribution;
 pub use error::{AdminError, AdminResult};
 pub use policy::{
-    authorize_action, authorize_view, filter_find, secure_query, AdminPolicy, AdminPrincipal,
-    PermissionPolicy,
+    authorize_action, authorize_view, filter_find, project_list, secure_query, AdminPolicy,
+    AdminPrincipal, PermissionPolicy,
 };
-pub use provider::{notes_resource, AdminRuntime, MemoryNotesStore, ResourceDataProvider};
+pub use provider::{
+    notes_resource, AdminProviderFuture, AdminRuntime, MemoryJsonStore, MemoryNotesStore,
+    ResourceDataProvider,
+};
 pub use resource::{
-    ActionDef, Record, RecordId, RecordScope, ResourceDefinition, SecuredQuery, UserQuery,
+    ActionDef, ListPage, Record, RecordId, RecordScope, ResourceDefinition, SecuredQuery, SortDir,
+    UserQuery,
 };
+pub use sql::TableResourceProvider;
+
+#[cfg(feature = "auth-web")]
+pub use http::{mount_access_check, mount_audit_log, mount_resource_crud};

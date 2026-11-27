@@ -1,6 +1,4 @@
-use forge_data::{
-    Condition, Executor, MemoryDatabase, SelectQuery, Statement, Transaction, Value,
-};
+use forge_data::{Condition, Executor, MemoryDatabase, SelectQuery, Statement, Transaction, Value};
 
 #[tokio::test]
 async fn insert_and_get() {
@@ -20,10 +18,7 @@ async fn insert_and_get() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(
-        row.get("name"),
-        Some(&Value::String("ada".into()))
-    );
+    assert_eq!(row.get("name"), Some(&Value::String("ada".into())));
 }
 
 #[tokio::test]
@@ -80,4 +75,26 @@ fn query_ast_compiles_placeholder() {
     assert!(stmt.sql.contains("FROM users"));
     assert!(stmt.sql.contains("status = $1"));
     assert_eq!(stmt.parameters.len(), 1);
+}
+
+#[test]
+fn query_ast_compiles_nested_and_or_not() {
+    let q = SelectQuery::from("notes")
+        .filter(Condition::And(vec![
+            Condition::eq("site", Value::String("east".into())),
+            Condition::eq("owner_id", Value::String("alice".into())),
+        ]))
+        .filter(Condition::Or(vec![
+            Condition::eq("published", Value::Bool(true)),
+            Condition::eq("draft", Value::Bool(true)),
+        ]))
+        .filter(Condition::Not(Box::new(Condition::eq(
+            "deleted",
+            Value::Bool(true),
+        ))));
+    let stmt = q.compile_placeholder();
+    assert!(stmt.sql.contains("(site = $1 AND owner_id = $2)"));
+    assert!(stmt.sql.contains("(published = $3 OR draft = $4)"));
+    assert!(stmt.sql.contains("NOT (deleted = $5)"));
+    assert_eq!(stmt.parameters.len(), 5);
 }

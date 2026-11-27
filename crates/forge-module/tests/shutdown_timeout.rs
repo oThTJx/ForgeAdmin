@@ -1,7 +1,7 @@
 use forge_lifecycle::ApplicationState;
 use forge_module::{
-    Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleRegistrar,
-    ModuleResult, ModuleShutdownContext,
+    Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    ModuleShutdownContext,
 };
 use std::future::Future;
 use std::pin::Pin;

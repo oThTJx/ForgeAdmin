@@ -12,10 +12,7 @@ use std::time::Duration;
 struct EchoTool;
 
 impl ToolHandler for EchoTool {
-    fn invoke<'a>(
-        &'a self,
-        ctx: ToolContext<'a>,
-    ) -> ToolFuture<'a> {
+    fn invoke<'a>(&'a self, ctx: ToolContext<'a>) -> ToolFuture<'a> {
         Box::pin(async move { Ok(ctx.input) })
     }
 }
@@ -25,10 +22,7 @@ struct SideEffectTool {
 }
 
 impl ToolHandler for SideEffectTool {
-    fn invoke<'a>(
-        &'a self,
-        _ctx: ToolContext<'a>,
-    ) -> ToolFuture<'a> {
+    fn invoke<'a>(&'a self, _ctx: ToolContext<'a>) -> ToolFuture<'a> {
         let fired = self.fired.clone();
         Box::pin(async move {
             fired.store(true, Ordering::SeqCst);
@@ -40,10 +34,7 @@ impl ToolHandler for SideEffectTool {
 struct SlowTool;
 
 impl ToolHandler for SlowTool {
-    fn invoke<'a>(
-        &'a self,
-        ctx: ToolContext<'a>,
-    ) -> ToolFuture<'a> {
+    fn invoke<'a>(&'a self, ctx: ToolContext<'a>) -> ToolFuture<'a> {
         Box::pin(async move {
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(5)) => Ok(json!("done")),
@@ -58,10 +49,7 @@ struct CountingFailTool {
 }
 
 impl ToolHandler for CountingFailTool {
-    fn invoke<'a>(
-        &'a self,
-        _ctx: ToolContext<'a>,
-    ) -> ToolFuture<'a> {
+    fn invoke<'a>(&'a self, _ctx: ToolContext<'a>) -> ToolFuture<'a> {
         let attempts = self.attempts.clone();
         Box::pin(async move {
             attempts.fetch_add(1, Ordering::SeqCst);
@@ -98,9 +86,7 @@ async fn parent_cancel_stops_in_flight_step() {
     }]);
 
     let cancel = root.clone();
-    let handle = tokio::spawn(async move {
-        runner.run(&principal, &cancel, &planner).await
-    });
+    let handle = tokio::spawn(async move { runner.run(&principal, &cancel, &planner).await });
 
     tokio::time::sleep(Duration::from_millis(50)).await;
     root.cancel();
@@ -141,6 +127,29 @@ async fn tool_without_permission_does_not_run_side_effect() {
 }
 
 #[tokio::test]
+async fn wildcard_permission_allows_tool() {
+    let mut reg = ToolRegistry::new();
+    reg.register(
+        ToolDefinition::new("echo", "tools.echo"),
+        Arc::new(EchoTool),
+    );
+    let runner = AgentRunner::new(
+        reg,
+        Arc::new(MemoryCheckpointer::new()),
+        Arc::new(MemoryTrace::new()),
+    );
+    let principal = AgentPrincipal::new("root", ["*"]);
+    let planner = ScriptPlanner::new(vec![PlannedStep::InvokeTool {
+        name: "echo".into(),
+        input: json!({"ok": true}),
+    }]);
+    runner
+        .run(&principal, &Cancellation::new(), &planner)
+        .await
+        .expect("wildcard");
+}
+
+#[tokio::test]
 async fn non_idempotent_failure_is_not_retried() {
     let attempts = Arc::new(AtomicUsize::new(0));
     let mut reg = ToolRegistry::new();
@@ -176,11 +185,7 @@ async fn checkpoint_put_survives_for_resume_seq() {
         Arc::new(EchoTool),
     );
     let cp = Arc::new(MemoryCheckpointer::new());
-    let runner = AgentRunner::new(
-        reg,
-        cp.clone(),
-        Arc::new(MemoryTrace::new()),
-    );
+    let runner = AgentRunner::new(reg, cp.clone(), Arc::new(MemoryTrace::new()));
     let principal = AgentPrincipal::new("u1", ["tools.echo"]);
     let planner = ScriptPlanner::new(vec![
         PlannedStep::InvokeTool {
@@ -209,10 +214,7 @@ async fn resume_does_not_replay_completed_steps() {
         attempts: Arc<AtomicUsize>,
     }
     impl ToolHandler for CountEcho {
-        fn invoke<'a>(
-            &'a self,
-            ctx: ToolContext<'a>,
-        ) -> ToolFuture<'a> {
+        fn invoke<'a>(&'a self, ctx: ToolContext<'a>) -> ToolFuture<'a> {
             let attempts = self.attempts.clone();
             Box::pin(async move {
                 attempts.fetch_add(1, Ordering::SeqCst);

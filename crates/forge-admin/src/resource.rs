@@ -1,5 +1,5 @@
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Declares a managed resource — metadata only, no I/O.
 #[derive(Debug, Clone)]
@@ -9,8 +9,12 @@ pub struct ResourceDefinition {
     pub access_permission: String,
     /// Named actions and their permission codes (default deny if absent).
     pub actions: BTreeSet<ActionDef>,
-    /// Field allow-list for future Field Authz; unused in MVP list/view.
+    /// Field allow-list (ADR-013): keys outside this set are stripped on project.
     pub fields: Vec<String>,
+    /// Field → permission code; listed fields require the code to remain visible.
+    pub field_permissions: BTreeMap<String, String>,
+    /// When non-empty, only these EntryIds may access (ADR-010). Empty = any entry.
+    pub allowed_entries: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -26,6 +30,8 @@ impl ResourceDefinition {
             access_permission: access_permission.into(),
             actions: BTreeSet::new(),
             fields: Vec::new(),
+            field_permissions: BTreeMap::new(),
+            allowed_entries: Vec::new(),
         }
     }
 
@@ -37,8 +43,34 @@ impl ResourceDefinition {
         self
     }
 
+    /// Restrict this resource to the given product entries (ADR-010).
+    pub fn entries(mut self, entries: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.allowed_entries = entries.into_iter().map(Into::into).collect();
+        self
+    }
+
+    pub fn entry_allowed(&self, entry: Option<&str>) -> bool {
+        if self.allowed_entries.is_empty() {
+            return true;
+        }
+        match entry {
+            Some(e) => self.allowed_entries.iter().any(|a| a == e),
+            None => false,
+        }
+    }
+
     pub fn fields(mut self, fields: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.fields = fields.into_iter().map(Into::into).collect();
+        self
+    }
+
+    pub fn field_permission(
+        mut self,
+        field: impl Into<String>,
+        permission: impl Into<String>,
+    ) -> Self {
+        self.field_permissions
+            .insert(field.into(), permission.into());
         self
     }
 
@@ -47,6 +79,10 @@ impl ResourceDefinition {
             .iter()
             .find(|a| a.name == action)
             .map(|a| a.permission.as_str())
+    }
+
+    pub fn field_permission_code(&self, field: &str) -> Option<&str> {
+        self.field_permissions.get(field).map(String::as_str)
     }
 }
 
@@ -68,10 +104,31 @@ pub struct Record {
 }
 
 /// Untrusted list request from an actor — must become [`SecuredQuery`] via Policy.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct UserQuery {
     pub resource_id: String,
     pub limit: Option<u64>,
+    pub offset: Option<u64>,
+    /// Sort field name (must be in resource field allow-list when secured).
+    pub sort: Option<String>,
+    pub sort_desc: bool,
+    /// Equality filters `field -> value` (sanitized against allow-list).
+    pub filters: BTreeMap<String, String>,
+}
+
+impl UserQuery {
+    pub fn new(resource_id: impl Into<String>) -> Self {
+        Self {
+            resource_id: resource_id.into(),
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortDir {
+    Asc,
+    Desc,
 }
 
 /// Query that has passed Resource Access + Record Scope attachment.
@@ -80,6 +137,9 @@ pub struct SecuredQuery {
     pub(crate) resource_id: String,
     pub(crate) scope: RecordScope,
     pub(crate) limit: Option<u64>,
+    pub(crate) offset: Option<u64>,
+    pub(crate) sort: Option<(String, SortDir)>,
+    pub(crate) filters: BTreeMap<String, String>,
 }
 
 impl SecuredQuery {
@@ -94,6 +154,25 @@ impl SecuredQuery {
     pub fn limit(&self) -> Option<u64> {
         self.limit
     }
+
+    pub fn offset(&self) -> Option<u64> {
+        self.offset
+    }
+
+    pub fn sort(&self) -> Option<(&str, SortDir)> {
+        self.sort.as_ref().map(|(f, d)| (f.as_str(), *d))
+    }
+
+    pub fn filters(&self) -> &BTreeMap<String, String> {
+        &self.filters
+    }
+}
+
+/// Paginated list result — `total` is after scope+filters, before offset/limit.
+#[derive(Debug, Clone)]
+pub struct ListPage {
+    pub items: Vec<Record>,
+    pub total: u64,
 }
 
 /// Data-scope constraint (ADR-002 / ADR-010).
@@ -102,11 +181,18 @@ impl SecuredQuery {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordScope {
     All,
-    OwnerOnly { user_id: String },
+    OwnerOnly {
+        user_id: String,
+    },
     /// Row JSON field `key` must equal `value`.
-    AttrBound { key: String, value: String },
+    AttrBound {
+        key: String,
+        value: String,
+    },
     /// All listed attr bindings must match (AND).
-    AttrsBound { attrs: Vec<(String, String)> },
+    AttrsBound {
+        attrs: Vec<(String, String)>,
+    },
     None,
 }
 
@@ -121,9 +207,9 @@ impl RecordScope {
             Self::AttrBound { key, value } => {
                 data.get(key).and_then(|v| v.as_str()).unwrap_or("") == value
             }
-            Self::AttrsBound { attrs } => attrs.iter().all(|(k, v)| {
-                data.get(k).and_then(|x| x.as_str()).unwrap_or("") == v
-            }),
+            Self::AttrsBound { attrs } => attrs
+                .iter()
+                .all(|(k, v)| data.get(k).and_then(|x| x.as_str()).unwrap_or("") == v),
         }
     }
 

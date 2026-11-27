@@ -1,0 +1,310 @@
+//! HTTP CRUD mount compatible with Refine simple-rest (`data` envelope).
+//!
+//! Requires `AuthSessionMiddleware` (or `CurrentUser` extractor) and
+//! `Arc<AdminRuntime<P>>` bound in DI.
+
+use crate::policy::{AdminPolicy, AdminPrincipal};
+use crate::provider::AdminRuntime;
+use crate::resource::{Record, RecordId, UserQuery};
+use forge_auth::CurrentUser;
+use forge_web::{HandlerFn, HandlerFnBody, Inject, Json, Path, Query, Router, WebError};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+type SharedAdmin<P> = Arc<AdminRuntime<P>>;
+
+fn principal(user: &CurrentUser) -> AdminPrincipal {
+    AdminPrincipal::from_identity(user.identity.clone(), user.user.permissions.clone())
+}
+
+/// Mount Refine-compatible REST routes under `prefix` (e.g. `/admin/notes`).
+pub fn mount_resource_crud<P>(prefix: impl AsRef<str>, resource_id: impl Into<String>) -> Router
+where
+    P: AdminPolicy + 'static,
+{
+    let prefix = prefix.as_ref().trim_end_matches('/').to_string();
+    let resource_id = Arc::new(resource_id.into());
+    let item_path = format!("{prefix}/{{id}}");
+
+    let list =
+        {
+            let rid = resource_id.clone();
+            HandlerFn::new(
+            move |user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>,
+                  Query(params): Query<std::collections::BTreeMap<String, String>>| {
+                let rid = rid.clone();
+                async move {
+                    let page = admin
+                        .list(&principal(&user), user_query_from_params((*rid).clone(), &params))
+                        .await
+                        .map_err(WebError::from)?;
+                    let data: Vec<Value> = page.items.into_iter().map(|r| r.data).collect();
+                    Ok::<_, WebError>(Json(json!({ "data": data, "total": page.total })))
+                }
+            },
+        )
+        };
+
+    let show = {
+        let rid = resource_id.clone();
+        HandlerFn::new(
+            move |Path(id): Path<String>,
+                  user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>| {
+                let rid = rid.clone();
+                async move {
+                    let found = admin
+                        .view(&principal(&user), rid.as_str(), &RecordId::new(id))
+                        .await
+                        .map_err(WebError::from)?;
+                    match found {
+                        Some(r) => Ok(Json(json!({ "data": r.data }))),
+                        None => Err(WebError::NotFound),
+                    }
+                }
+            },
+        )
+    };
+
+    let create = {
+        let rid = resource_id.clone();
+        HandlerFnBody::new(
+            move |user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>,
+                  Json(body): Json<Value>| {
+                let rid = rid.clone();
+                async move {
+                    let record = body_to_record(body)?;
+                    let created = admin
+                        .create(&principal(&user), rid.as_str(), record)
+                        .await
+                        .map_err(WebError::from)?;
+                    Ok::<_, WebError>(Json(json!({ "data": created.data })))
+                }
+            },
+        )
+    };
+
+    let update = {
+        let rid = resource_id.clone();
+        HandlerFnBody::new(
+            move |Path(id): Path<String>,
+                  user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>,
+                  Json(body): Json<Value>| {
+                let rid = rid.clone();
+                async move {
+                    let mut record = body_to_record(body)?;
+                    record.id = RecordId::new(id);
+                    if let Some(obj) = record.data.as_object_mut() {
+                        obj.insert("id".into(), json!(record.id.0));
+                    }
+                    let updated = admin
+                        .update(&principal(&user), rid.as_str(), record)
+                        .await
+                        .map_err(WebError::from)?;
+                    Ok::<_, WebError>(Json(json!({ "data": updated.data })))
+                }
+            },
+        )
+    };
+
+    let patch = {
+        let rid = resource_id.clone();
+        HandlerFnBody::new(
+            move |Path(id): Path<String>,
+                  user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>,
+                  Json(body): Json<Value>| {
+                let rid = rid.clone();
+                async move {
+                    let existing = admin
+                        .view(&principal(&user), rid.as_str(), &RecordId::new(&id))
+                        .await
+                        .map_err(WebError::from)?
+                        .ok_or(WebError::NotFound)?;
+                    let merged = merge_json(existing.data, body);
+                    let record = Record {
+                        id: RecordId::new(id),
+                        data: merged,
+                    };
+                    let updated = admin
+                        .update(&principal(&user), rid.as_str(), record)
+                        .await
+                        .map_err(WebError::from)?;
+                    Ok::<_, WebError>(Json(json!({ "data": updated.data })))
+                }
+            },
+        )
+    };
+
+    let delete = {
+        let rid = resource_id;
+        HandlerFn::new(
+            move |Path(id): Path<String>,
+                  user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>| {
+                let rid = rid.clone();
+                async move {
+                    admin
+                        .delete(&principal(&user), rid.as_str(), &RecordId::new(id))
+                        .await
+                        .map_err(WebError::from)?;
+                    Ok::<_, WebError>(Json(json!({ "data": [] })))
+                }
+            },
+        )
+    };
+
+    Router::new()
+        .get(prefix.clone(), list)
+        .get(item_path.clone(), show)
+        .post(prefix, create)
+        .put(item_path.clone(), update)
+        .patch(item_path.clone(), patch)
+        .delete(item_path, delete)
+}
+
+/// `GET /admin/access?resource=notes&action=list` — Refine Access Control Provider.
+pub fn mount_access_check<P>() -> Router
+where
+    P: AdminPolicy + 'static,
+{
+    Router::new().get(
+        "/admin/access",
+        HandlerFn::new(
+            move |user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>,
+                  Query(q): Query<AccessQuery>| async move {
+                let can = admin
+                    .can(&principal(&user), &q.resource, &q.action)
+                    .map_err(WebError::from)?;
+                Ok::<_, WebError>(Json(json!({ "can": can })))
+            },
+        ),
+    )
+}
+
+/// `GET /admin/audit?limit=50` — recent write audit entries (newest first).
+pub fn mount_audit_log<P>() -> Router
+where
+    P: AdminPolicy + 'static,
+{
+    Router::new().get(
+        "/admin/audit",
+        HandlerFn::new(
+            move |user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>,
+                  Query(q): Query<AuditQuery>| async move {
+                // Any authenticated Admin principal may read audit in MVP;
+                // apps can layer a stricter permission middleware later.
+                let _ = user;
+                let limit = q.limit.unwrap_or(50).clamp(1, 500) as usize;
+                let data: Vec<_> = admin
+                    .list_audit(limit)
+                    .await
+                    .into_iter()
+                    .map(|e| e.to_json())
+                    .collect();
+                Ok::<_, WebError>(Json(json!({ "data": data, "total": data.len() })))
+            },
+        ),
+    )
+}
+
+#[derive(Debug, Deserialize)]
+struct AccessQuery {
+    resource: String,
+    action: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct AuditQuery {
+    limit: Option<u64>,
+}
+
+/// Refine simple-rest + plain query:
+/// `_start`/`_end` or `offset`/`limit`, `_sort`/`_order` or `sort`/`order`, other keys = eq filters.
+fn user_query_from_params(
+    resource_id: String,
+    params: &std::collections::BTreeMap<String, String>,
+) -> UserQuery {
+    let mut q = UserQuery::new(resource_id);
+
+    let start = params
+        .get("_start")
+        .or_else(|| params.get("offset"))
+        .and_then(|s| s.parse::<u64>().ok());
+    let end = params.get("_end").and_then(|s| s.parse::<u64>().ok());
+    let limit = params
+        .get("_limit")
+        .or_else(|| params.get("limit"))
+        .and_then(|s| s.parse::<u64>().ok());
+
+    q.offset = start;
+    q.limit = match (start, end, limit) {
+        (Some(s), Some(e), _) if e >= s => Some(e - s),
+        (_, _, Some(l)) => Some(l),
+        _ => None,
+    };
+
+    q.sort = params.get("_sort").or_else(|| params.get("sort")).cloned();
+    let order = params
+        .get("_order")
+        .or_else(|| params.get("order"))
+        .map(|s| s.eq_ignore_ascii_case("desc"))
+        .unwrap_or(false);
+    q.sort_desc = order;
+
+    const RESERVED: &[&str] = &[
+        "_start", "_end", "_limit", "_sort", "_order", "offset", "limit", "sort", "order",
+    ];
+    for (k, v) in params {
+        if !RESERVED.iter().any(|r| r == k) {
+            q.filters.insert(k.clone(), v.clone());
+        }
+    }
+    q
+}
+
+fn body_to_record(mut body: Value) -> Result<Record, WebError> {
+    if let Some(data) = body.get("data").cloned() {
+        body = data;
+    }
+    let obj = body
+        .as_object_mut()
+        .ok_or_else(|| WebError::BadRequest("JSON object required".into()))?;
+    let id = obj
+        .get("id")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("rec_{}", unique_suffix()));
+    obj.insert("id".into(), json!(id));
+    Ok(Record {
+        id: RecordId::new(id),
+        data: Value::Object(obj.clone()),
+    })
+}
+
+fn merge_json(mut base: Value, patch: Value) -> Value {
+    let patch = patch.get("data").cloned().unwrap_or(patch);
+    match (base.as_object_mut(), patch.as_object()) {
+        (Some(base_obj), Some(patch_obj)) => {
+            for (k, v) in patch_obj {
+                base_obj.insert(k.clone(), v.clone());
+            }
+            Value::Object(base_obj.clone())
+        }
+        _ => patch,
+    }
+}
+
+fn unique_suffix() -> u128 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}

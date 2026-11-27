@@ -4,15 +4,32 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Admin capability: Resource, Action, Record Scope (ADR-008)"
+description = "Admin capability: Resource, Action, Record Scope, Field (ADR-008/013)"
+
+[features]
+default = ["web", "auth-web"]
+web = ["dep:forge-web"]
+# HTTP CRUD extractors need CurrentUser from forge-auth.
+auth-web = ["web", "dep:forge-auth", "forge-auth/web"]
+postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 
 [dependencies]
 forge-core = { workspace = true }
 forge-data = { workspace = true }
-forge-web = { workspace = true }
+forge-web = { workspace = true, optional = true }
+forge-auth = { workspace = true, optional = true }
+forge-data-postgres = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "json",
+], optional = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+forge-core = { workspace = true }
+forge-data-postgres = { workspace = true }
+uuid = { workspace = true }

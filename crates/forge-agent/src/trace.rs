@@ -2,12 +2,30 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TraceEvent {
-    RunStarted { run_id: String },
-    StepStarted { run_id: String, seq: u64, tool: String },
-    StepFinished { run_id: String, seq: u64, tool: String },
-    ToolDenied { run_id: String, tool: String, reason: &'static str },
-    Cancelled { run_id: String },
-    RunFinished { run_id: String },
+    RunStarted {
+        run_id: String,
+    },
+    StepStarted {
+        run_id: String,
+        seq: u64,
+        tool: String,
+    },
+    StepFinished {
+        run_id: String,
+        seq: u64,
+        tool: String,
+    },
+    ToolDenied {
+        run_id: String,
+        tool: String,
+        reason: &'static str,
+    },
+    Cancelled {
+        run_id: String,
+    },
+    RunFinished {
+        run_id: String,
+    },
 }
 
 pub trait TraceSink: Send + Sync {

@@ -16,8 +16,7 @@ pub struct ModuleRegistry {
 
 impl ModuleRegistry {
     pub fn from_modules(modules: Vec<Arc<dyn Module>>) -> ModuleResult<Self> {
-        let descriptors: Vec<ModuleDescriptor> =
-            modules.iter().map(|m| m.descriptor()).collect();
+        let descriptors: Vec<ModuleDescriptor> = modules.iter().map(|m| m.descriptor()).collect();
         let order = graph::topological_order(&descriptors)?;
         let mut by_id = HashMap::new();
         for m in &modules {

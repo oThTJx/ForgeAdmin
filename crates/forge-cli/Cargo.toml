@@ -1,0 +1,14 @@
+[package]
+name = "forge-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Forge CLI: scaffold + generate resource (rapid-dev)"
+publish = false
+
+[[bin]]
+name = "forge"
+path = "src/main.rs"
+
+[dependencies]

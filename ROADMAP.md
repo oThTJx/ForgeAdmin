@@ -1,0 +1,43 @@
+# 90 天优先级矩阵（快速开发底座）
+
+指标：`time-to-first-CRUD`、黄金路径 CI（含 PG）、新 Resource 步骤数（目标 ≤3：generate → migrate → 刷新）。
+
+## P0 — 黄金路径能跑通
+
+| # | 项 | 状态 |
+|---|---|------|
+| 1 | 一键脚手架 `forge new app` | **完成** |
+| 2 | 认证产品化（Argon2、Session TTL、Bearer） | **完成** |
+| 3 | Admin CRUD HTTP + 稳定错误码 | **完成** |
+| 4 | Scope → 真实 SQL（PG 集成测） | **完成** |
+| 5 | 字段权限端到端 | **完成** |
+| 6 | Refine Data/Auth/Access Provider 样例 | **完成** |
+| 7 | CI：fmt + test；clippy 逐步收紧 | **完成**（clippy 仍为 soft gate） |
+
+## P1 — 能托住真实业务
+
+| # | 项 | 状态 |
+|---|---|------|
+| 8 | `forge generate resource`（migration + def + Refine stub） | **完成**（路由需手工 wire，有 snippet） |
+| 9 | 写操作审计（内存 / PG）+ Admin 可查 | **完成** |
+| 10 | 多入口最小可用（`Identity.entry` + `admin-api` / golden-path） | **完成** |
+| 11 | Jobs 持久化默认路径（PG）+ 发起人快照 | **完成** |
+| 12 | OpenAPI 挂黄金路径 + 错误 envelope | **完成** |
+| 13 | 开源包装：README / ARCHITECTURE / CHANGELOG / SemVer 分级 | **完成** |
+
+**P1 出口**：用底座上线一个内部真实小系统（3～5 张表）— **产品侧验收，不在本仓库自动完成**。
+
+## P2 — 加速与克制
+
+| # | 项 | 状态 |
+|---|---|------|
+| 14 | list 分页 / 过滤 / 排序（与 Scope 组合） | **完成** |
+| 15 | 可观测：`TracingAccessLog` + `forge-obs`（可选 OTLP）；Langfuse 外置 | **完成**（契约层） |
+| 16 | Agent = 入口 + Tool（permission 复用；LLM sidecar） | **完成**（ADR-029；不扩 Planner） |
+| 17 | build/adopt 冻结表 | **完成**（ADR-028） |
+
+## 刻意不做（持续）
+
+- 自研 Admin SPA / Temporal History / 迷你 Langfuse / 迷你 ORM
+- clippy `-D warnings` 一刀切（待 warning-clean 再升）
+- 审计失败回滚业务写

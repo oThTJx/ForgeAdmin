@@ -1,6 +1,8 @@
-use crate::error::AuthResult;
+use crate::error::{AuthError, AuthResult};
 use forge_core::AttrMap;
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,7 +15,7 @@ pub enum UserStatus {
 pub struct UserAccount {
     pub id: String,
     pub username: String,
-    /// Demo only — replace with hasher in real apps.
+    /// Password verifier input: plaintext (demo hasher) or encoded hash (e.g. Argon2).
     pub password: String,
     pub status: UserStatus,
     pub permissions: Vec<String>,
@@ -23,10 +25,12 @@ pub struct UserAccount {
     pub attrs: AttrMap,
 }
 
+pub type UserDirectoryFuture<'a, T> = Pin<Box<dyn Future<Output = AuthResult<T>> + Send + 'a>>;
+
 pub trait UserDirectory: Send + Sync {
-    fn find_by_username(&self, username: &str) -> AuthResult<Option<UserAccount>>;
-    fn find_by_id(&self, id: &str) -> AuthResult<Option<UserAccount>>;
-    fn save(&self, user: UserAccount) -> AuthResult<()>;
+    fn find_by_username(&self, username: &str) -> UserDirectoryFuture<'_, Option<UserAccount>>;
+    fn find_by_id(&self, id: &str) -> UserDirectoryFuture<'_, Option<UserAccount>>;
+    fn save(&self, user: UserAccount) -> UserDirectoryFuture<'_, ()>;
 }
 
 #[derive(Clone, Default)]
@@ -40,37 +44,44 @@ impl MemoryUserDirectory {
         Self::default()
     }
 
-    pub fn upsert(&self, user: UserAccount) -> AuthResult<()> {
-        self.save(user)
+    pub async fn upsert(&self, user: UserAccount) -> AuthResult<()> {
+        self.save(user).await
     }
 }
 
 impl UserDirectory for MemoryUserDirectory {
-    fn find_by_username(&self, username: &str) -> AuthResult<Option<UserAccount>> {
-        let by_name = self.by_name.lock().expect("poison");
-        let Some(id) = by_name.get(username) else {
-            return Ok(None);
-        };
-        let users = self.inner.lock().expect("poison");
-        Ok(users.get(id).cloned())
+    fn find_by_username(&self, username: &str) -> UserDirectoryFuture<'_, Option<UserAccount>> {
+        let username = username.to_string();
+        Box::pin(async move {
+            let by_name = self.by_name.lock().expect("poison");
+            let Some(id) = by_name.get(&username) else {
+                return Ok(None);
+            };
+            let users = self.inner.lock().expect("poison");
+            Ok(users.get(id).cloned())
+        })
     }
 
-    fn find_by_id(&self, id: &str) -> AuthResult<Option<UserAccount>> {
-        let users = self.inner.lock().expect("poison");
-        Ok(users.get(id).cloned())
+    fn find_by_id(&self, id: &str) -> UserDirectoryFuture<'_, Option<UserAccount>> {
+        let id = id.to_string();
+        Box::pin(async move {
+            let users = self.inner.lock().expect("poison");
+            Ok(users.get(&id).cloned())
+        })
     }
 
-    fn save(&self, user: UserAccount) -> AuthResult<()> {
-        let mut by_name = self.by_name.lock().expect("poison");
-        let mut users = self.inner.lock().expect("poison");
-        by_name.insert(user.username.clone(), user.id.clone());
-        users.insert(user.id.clone(), user);
-        Ok(())
+    fn save(&self, user: UserAccount) -> UserDirectoryFuture<'_, ()> {
+        Box::pin(async move {
+            let mut by_name = self.by_name.lock().expect("poison");
+            let mut users = self.inner.lock().expect("poison");
+            by_name.insert(user.username.clone(), user.id.clone());
+            users.insert(user.id.clone(), user);
+            Ok(())
+        })
     }
 }
 
 pub fn require_active(user: &UserAccount) -> AuthResult<()> {
-    use crate::error::AuthError;
     if user.deleted {
         return Err(AuthError::Unauthorized("user deleted"));
     }

@@ -1,6 +1,6 @@
+use crate::policy::PermissionPolicy;
 use crate::provider::AdminRuntime;
 use crate::resource::ResourceDefinition;
-use crate::policy::PermissionPolicy;
 use std::sync::Arc;
 
 /// Module contribution type — Capability-side only (ADR-004/008).

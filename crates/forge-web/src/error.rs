@@ -9,11 +9,23 @@ pub enum WebError {
     #[error("not found")]
     NotFound,
 
+    #[error("method not allowed")]
+    MethodNotAllowed,
+
     #[error("unauthorized: {0}")]
     Unauthorized(String),
 
     #[error("forbidden: {0}")]
     Forbidden(String),
+
+    #[error("too many requests: {0}")]
+    TooManyRequests(String),
+
+    #[error("payload too large: {0}")]
+    PayloadTooLarge(String),
+
+    #[error("gateway timeout: {0}")]
+    GatewayTimeout(String),
 
     #[error("internal: {0}")]
     Internal(String),
@@ -27,10 +39,33 @@ impl WebError {
         match self {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::NotFound => StatusCode::NOT_FOUND,
+            Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
+            Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
+            Self::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::GatewayTimeout(_) => StatusCode::GATEWAY_TIMEOUT,
             Self::Internal(_) | Self::Di(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
+    }
+
+    /// Stable machine code for JSON error envelopes (ADR-020).
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::BadRequest(_) => "bad_request",
+            Self::NotFound => "not_found",
+            Self::MethodNotAllowed => "method_not_allowed",
+            Self::Unauthorized(_) => "unauthorized",
+            Self::Forbidden(_) => "forbidden",
+            Self::TooManyRequests(_) => "too_many_requests",
+            Self::PayloadTooLarge(_) => "payload_too_large",
+            Self::GatewayTimeout(_) => "gateway_timeout",
+            Self::Internal(_) | Self::Di(_) => "internal",
+        }
+    }
+
+    pub fn message(&self) -> String {
+        self.to_string()
     }
 }
 

@@ -5,8 +5,8 @@ use forge_context::ExecutionContext;
 use forge_core::ModuleId;
 use forge_lifecycle::ApplicationState;
 use forge_module::{
-    Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleRegistrar,
-    ModuleResult, ModuleShutdownContext,
+    Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    ModuleShutdownContext,
 };
 use serde::Deserialize;
 use std::future::Future;

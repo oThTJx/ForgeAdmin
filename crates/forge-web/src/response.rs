@@ -25,8 +25,7 @@ impl WebResponse {
     }
 
     pub fn json<T: serde::Serialize>(status: StatusCode, value: &T) -> Result<Self, WebError> {
-        let bytes = serde_json::to_vec(value)
-            .map_err(|e| WebError::Internal(e.to_string()))?;
+        let bytes = serde_json::to_vec(value).map_err(|e| WebError::Internal(e.to_string()))?;
         let mut headers = HeaderMap::new();
         headers.insert(
             http::header::CONTENT_TYPE,
@@ -40,7 +39,12 @@ impl WebResponse {
     }
 
     pub fn from_error(err: &WebError) -> Self {
-        let body = serde_json::json!({ "error": err.to_string() });
+        // ADR-020: structured envelope; keep top-level `error` string for older clients.
+        let body = serde_json::json!({
+            "error": err.message(),
+            "code": err.code(),
+            "message": err.message(),
+        });
         Self::json(err.status(), &body).unwrap_or_else(|_| Self::new(err.status()))
     }
 }

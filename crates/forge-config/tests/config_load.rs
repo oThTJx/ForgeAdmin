@@ -16,14 +16,10 @@ struct AppSection {
 impl Validate for AppConfig {
     fn validate(&self) -> forge_config::ConfigResult<()> {
         if self.app.name.trim().is_empty() {
-            return Err(ConfigError::Validation(
-                "app.name must not be empty".into(),
-            ));
+            return Err(ConfigError::Validation("app.name must not be empty".into()));
         }
         if self.app.workers > 10_000 {
-            return Err(ConfigError::Validation(
-                "app.workers too large".into(),
-            ));
+            return Err(ConfigError::Validation("app.workers too large".into()));
         }
         Ok(())
     }

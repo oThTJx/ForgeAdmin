@@ -18,6 +18,7 @@ pub enum AuthError {
     Message(String),
 }
 
+#[cfg(feature = "web")]
 impl From<AuthError> for forge_web::WebError {
     fn from(value: AuthError) -> Self {
         match value {

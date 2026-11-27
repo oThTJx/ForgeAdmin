@@ -1,0 +1,29 @@
+//! Jobs capability (ADR-011 / ADR-017 / ADR-018). Optional — Kernel does not depend on this crate.
+//!
+//! Background entry point sharing Kernel cancellation / context semantics.
+//! No Web / Admin / Agent dependency.
+//!
+//! - feature `postgres`: [`PgJobQueue`]
+
+mod actor;
+mod contribution;
+mod error;
+mod job;
+mod queue;
+mod worker;
+
+#[cfg(feature = "postgres")]
+mod postgres;
+
+pub use actor::JobActor;
+pub use contribution::JobContribution;
+pub use error::{JobError, JobResult};
+pub use job::{
+    JobDefinition, JobFuture, JobHandler, JobInvokeContext, JobPrincipal, JobRegistry,
+    RegisteredJob,
+};
+pub use queue::{FileJobQueue, JobEnvelope, JobOutcome, JobQueue, JobQueueFuture, MemoryJobQueue};
+pub use worker::JobWorker;
+
+#[cfg(feature = "postgres")]
+pub use postgres::PgJobQueue;

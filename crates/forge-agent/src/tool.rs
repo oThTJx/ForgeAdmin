@@ -29,8 +29,14 @@ impl AgentPrincipal {
         }
     }
 
+    /// Align with Admin multi-entry (`Identity.entry`, ADR-010 / ADR-029).
+    pub fn with_entry(mut self, entry: impl Into<String>) -> Self {
+        self.identity.entry = Some(forge_core::EntryId(entry.into()));
+        self
+    }
+
     pub fn has_permission(&self, code: &str) -> bool {
-        self.permissions.iter().any(|p| p == code)
+        forge_core::permissions_grant(self.permissions.iter().map(String::as_str), code)
     }
 }
 
@@ -85,21 +91,15 @@ impl ToolRegistry {
     }
 
     pub fn register(&mut self, def: ToolDefinition, handler: Arc<dyn ToolHandler>) {
-        self.tools.insert(
-            def.name.clone(),
-            RegisteredTool { def, handler },
-        );
+        self.tools
+            .insert(def.name.clone(), RegisteredTool { def, handler });
     }
 
     pub fn get(&self, name: &str) -> Option<&RegisteredTool> {
         self.tools.get(name)
     }
 
-    pub fn can_invoke(
-        &self,
-        principal: &AgentPrincipal,
-        tool_name: &str,
-    ) -> AuthorizationDecision {
+    pub fn can_invoke(&self, principal: &AgentPrincipal, tool_name: &str) -> AuthorizationDecision {
         let Some(tool) = self.tools.get(tool_name) else {
             return AuthorizationDecision::Deny {
                 reason_code: "tool_unknown",

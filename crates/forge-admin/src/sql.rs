@@ -1,0 +1,358 @@
+//! Table-backed [`ResourceDataProvider`] — Scope compiles to SQL WHERE (ADR-002/006).
+
+use crate::error::{AdminError, AdminResult};
+use crate::provider::{AdminProviderFuture, ResourceDataProvider};
+use crate::resource::{ListPage, Record, RecordId, RecordScope, SecuredQuery, SortDir};
+use forge_data::{Condition, Executor, SelectQuery, SortDirection, Statement, Value as DataValue};
+use serde_json::{Map, Value as JsonValue};
+use std::sync::Arc;
+
+/// Maps a relational table to Admin records.
+///
+/// - `columns` are selected/written as JSON object keys (must include `id_column`).
+/// - List/find attach [`RecordScope::to_condition`] into the WHERE clause so filters
+///   run in the database, not only in memory.
+pub struct TableResourceProvider {
+    db: Arc<dyn Executor>,
+    table: String,
+    id_column: String,
+    columns: Vec<String>,
+}
+
+impl TableResourceProvider {
+    pub fn new(
+        db: Arc<dyn Executor>,
+        table: impl Into<String>,
+        id_column: impl Into<String>,
+        columns: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        let id_column = id_column.into();
+        let mut columns: Vec<String> = columns.into_iter().map(Into::into).collect();
+        if !columns.iter().any(|c| c == &id_column) {
+            columns.insert(0, id_column.clone());
+        }
+        Self {
+            db,
+            table: table.into(),
+            id_column,
+            columns,
+        }
+    }
+
+    fn base_select(&self, query: &SecuredQuery) -> SelectQuery {
+        let mut q = SelectQuery::from(self.table.clone()).columns(self.columns.clone());
+        if let Some(cond) = query.scope().to_condition() {
+            q = q.filter(cond);
+        }
+        for (k, v) in query.filters() {
+            q = q.filter(Condition::eq(k.clone(), DataValue::String(v.clone())));
+        }
+        if let Some((field, dir)) = query.sort() {
+            let direction = match dir {
+                SortDir::Asc => SortDirection::Asc,
+                SortDir::Desc => SortDirection::Desc,
+            };
+            q = q.order_by(field, direction);
+        }
+        q
+    }
+
+    /// Statement used by list — exposed for unit tests without a live DB.
+    pub fn list_statement(&self, query: &SecuredQuery) -> Statement {
+        let mut q = self.base_select(query);
+        if let Some(limit) = query.limit() {
+            q = q.limit(limit);
+        }
+        if let Some(offset) = query.offset() {
+            q = q.offset(offset);
+        }
+        q.compile()
+    }
+
+    pub fn count_statement(&self, query: &SecuredQuery) -> Statement {
+        self.base_select(query).compile_count()
+    }
+
+    pub fn find_statement(&self, id: &RecordId, scope: &RecordScope) -> Statement {
+        let mut q = SelectQuery::from(self.table.clone())
+            .columns(self.columns.clone())
+            .filter(Condition::eq(
+                self.id_column.clone(),
+                DataValue::String(id.0.clone()),
+            ));
+        if let Some(cond) = scope.to_condition() {
+            q = q.filter(cond);
+        }
+        q.limit = Some(1);
+        q.compile()
+    }
+
+    fn row_to_record(&self, row: forge_data::Row) -> AdminResult<Record> {
+        let mut map = Map::new();
+        for (name, value) in row.columns {
+            map.insert(name, data_value_to_json(value));
+        }
+        let id = map
+            .get(&self.id_column)
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| AdminError::Message(format!("missing id column {}", self.id_column)))?
+            .to_string();
+        Ok(Record {
+            id: RecordId::new(id),
+            data: JsonValue::Object(map),
+        })
+    }
+
+    fn insert_statement(&self, record: &Record) -> AdminResult<Statement> {
+        let obj = record
+            .data
+            .as_object()
+            .ok_or_else(|| AdminError::Message("record data must be a JSON object".into()))?;
+        let mut cols = Vec::new();
+        let mut placeholders = Vec::new();
+        let mut params = Vec::new();
+        for (i, col) in self.columns.iter().enumerate() {
+            let json_val = if col == &self.id_column {
+                obj.get(col)
+                    .cloned()
+                    .unwrap_or_else(|| JsonValue::String(record.id.0.clone()))
+            } else {
+                obj.get(col).cloned().unwrap_or(JsonValue::Null)
+            };
+            cols.push(col.clone());
+            placeholders.push(format!("${}", i + 1));
+            params.push(json_to_data_value(json_val));
+        }
+        let sql = format!(
+            "INSERT INTO {} ({}) VALUES ({})",
+            self.table,
+            cols.join(", "),
+            placeholders.join(", ")
+        );
+        Ok(Statement::new(sql, params))
+    }
+
+    fn update_statement(&self, record: &Record) -> AdminResult<Statement> {
+        let obj = record
+            .data
+            .as_object()
+            .ok_or_else(|| AdminError::Message("record data must be a JSON object".into()))?;
+        let mut sets = Vec::new();
+        let mut params = Vec::new();
+        let mut idx = 1usize;
+        for col in &self.columns {
+            if col == &self.id_column {
+                continue;
+            }
+            let json_val = obj.get(col).cloned().unwrap_or(JsonValue::Null);
+            sets.push(format!("{col} = ${idx}"));
+            params.push(json_to_data_value(json_val));
+            idx += 1;
+        }
+        params.push(DataValue::String(record.id.0.clone()));
+        let sql = format!(
+            "UPDATE {} SET {} WHERE {} = ${idx}",
+            self.table,
+            sets.join(", "),
+            self.id_column
+        );
+        Ok(Statement::new(sql, params))
+    }
+}
+
+impl ResourceDataProvider for TableResourceProvider {
+    fn list<'a>(&'a self, query: &'a SecuredQuery) -> AdminProviderFuture<'a, ListPage> {
+        Box::pin(async move {
+            if matches!(query.scope(), RecordScope::None) {
+                return Ok(ListPage {
+                    items: vec![],
+                    total: 0,
+                });
+            }
+            let count_row = self
+                .db
+                .fetch_one(self.count_statement(query))
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            let total = count_row
+                .as_ref()
+                .and_then(|r| r.get("count"))
+                .and_then(|v| match v {
+                    DataValue::I64(n) => Some(*n as u64),
+                    DataValue::String(s) => s.parse().ok(),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            let rows = self
+                .db
+                .fetch_all(self.list_statement(query))
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            let items = rows
+                .into_iter()
+                .map(|r| self.row_to_record(r))
+                .collect::<AdminResult<Vec<_>>>()?;
+            Ok(ListPage { items, total })
+        })
+    }
+
+    fn find<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, Option<Record>> {
+        // Scope is applied by AdminRuntime after fetch; SQL find is id-only here.
+        // Callers that need DB-side scope should use list_statement + filter.
+        Box::pin(async move {
+            let stmt = SelectQuery::from(self.table.clone())
+                .columns(self.columns.clone())
+                .filter(Condition::eq(
+                    self.id_column.clone(),
+                    DataValue::String(id.0.clone()),
+                ))
+                .compile();
+            let row = self
+                .db
+                .fetch_one(stmt)
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            row.map(|r| self.row_to_record(r)).transpose()
+        })
+    }
+
+    fn create(&self, record: Record) -> AdminProviderFuture<'_, ()> {
+        Box::pin(async move {
+            let stmt = self.insert_statement(&record)?;
+            self.db
+                .execute(stmt)
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn update<'a>(&'a self, record: &'a Record) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            let stmt = self.update_statement(record)?;
+            let result = self
+                .db
+                .execute(stmt)
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            if result.rows_affected == 0 {
+                return Err(AdminError::RecordNotFound);
+            }
+            Ok(())
+        })
+    }
+
+    fn delete<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            let sql = format!("DELETE FROM {} WHERE {} = $1", self.table, self.id_column);
+            let result = self
+                .db
+                .execute(Statement::new(sql, vec![DataValue::String(id.0.clone())]))
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            if result.rows_affected == 0 {
+                return Err(AdminError::RecordNotFound);
+            }
+            Ok(())
+        })
+    }
+}
+
+fn data_value_to_json(value: DataValue) -> JsonValue {
+    match value {
+        DataValue::Null => JsonValue::Null,
+        DataValue::Bool(b) => JsonValue::Bool(b),
+        DataValue::I64(n) => JsonValue::Number(n.into()),
+        DataValue::F64(f) => serde_json::Number::from_f64(f)
+            .map(JsonValue::Number)
+            .unwrap_or(JsonValue::Null),
+        DataValue::String(s) => JsonValue::String(s),
+        DataValue::Json(j) => j,
+    }
+}
+
+fn json_to_data_value(value: JsonValue) -> DataValue {
+    match value {
+        JsonValue::Null => DataValue::Null,
+        JsonValue::Bool(b) => DataValue::Bool(b),
+        JsonValue::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                DataValue::I64(i)
+            } else if let Some(f) = n.as_f64() {
+                DataValue::F64(f)
+            } else {
+                DataValue::String(n.to_string())
+            }
+        }
+        JsonValue::String(s) => DataValue::String(s),
+        other => DataValue::Json(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::policy::{secure_query, AdminPrincipal, PermissionPolicy};
+    use crate::provider::notes_resource;
+    use crate::resource::UserQuery;
+
+    #[test]
+    fn list_statement_embeds_attrs_bound_scope() {
+        let db: Arc<dyn Executor> = Arc::new(forge_data::MemoryDatabase::new());
+        let provider = TableResourceProvider::new(
+            db,
+            "notes",
+            "id",
+            ["id", "owner_id", "title", "site", "published"],
+        );
+        let policy = PermissionPolicy::new().scope_by_attr("site");
+        let principal = AdminPrincipal::new("alice", ["notes.access"])
+            .with_attrs(forge_core::AttrMap::new().set("site", "east"));
+        let resource = notes_resource();
+        let secured = secure_query(
+            &policy,
+            &principal,
+            &resource,
+            UserQuery {
+                resource_id: "notes".into(),
+                limit: Some(10),
+                ..Default::default()
+            },
+        )
+        .expect("secured");
+        let stmt = provider.list_statement(&secured);
+        assert!(stmt.sql.contains("FROM notes"));
+        assert!(stmt.sql.contains("site = $1"));
+        assert_eq!(stmt.parameters, vec![DataValue::String("east".into())]);
+        assert!(stmt.sql.contains("LIMIT 10"));
+    }
+
+    #[test]
+    fn list_statement_emits_order_offset_and_filters() {
+        let db: Arc<dyn Executor> = Arc::new(forge_data::MemoryDatabase::new());
+        let provider = TableResourceProvider::new(
+            db,
+            "notes",
+            "id",
+            ["id", "owner_id", "title", "site", "published"],
+        );
+        let policy = PermissionPolicy::new();
+        let principal = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
+        let resource = notes_resource();
+        let mut q = UserQuery::new("notes");
+        q.limit = Some(5);
+        q.offset = Some(10);
+        q.sort = Some("title".into());
+        q.sort_desc = true;
+        q.filters.insert("published".into(), "true".into());
+        let secured = secure_query(&policy, &principal, &resource, q).expect("secured");
+        let stmt = provider.list_statement(&secured);
+        assert!(stmt.sql.contains("ORDER BY title DESC"));
+        assert!(stmt.sql.contains("LIMIT 5"));
+        assert!(stmt.sql.contains("OFFSET 10"));
+        assert!(stmt.sql.contains("published = $"));
+        let count = provider.count_statement(&secured);
+        assert!(count.sql.contains("COUNT(*)"));
+        assert!(!count.sql.contains("ORDER BY"));
+    }
+}

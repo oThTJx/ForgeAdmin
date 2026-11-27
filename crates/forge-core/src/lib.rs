@@ -9,7 +9,8 @@ mod id;
 mod principal;
 
 pub use authz::{
-    AuthorizationDecision, Identity, NoopSessionInvalidation, SessionInvalidation,
+    permissions_grant, AuthorizationDecision, Identity, NoopSessionInvalidation,
+    SessionInvalidation,
 };
 pub use cancel::Cancellation;
 pub use error::{CoreError, CoreResult};

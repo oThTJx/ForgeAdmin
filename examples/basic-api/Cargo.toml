@@ -9,11 +9,16 @@ publish = false
 name = "basic-api"
 path = "src/main.rs"
 
+[features]
+default = []
+postgres = ["dep:forge-data-postgres", "forge-auth/postgres"]
+
 [dependencies]
 axum = { workspace = true }
 forge-auth = { workspace = true }
 forge-core = { workspace = true }
 forge-data = { workspace = true }
+forge-data-postgres = { workspace = true, optional = true }
 forge-di = { workspace = true }
 forge-web = { workspace = true }
 forge-web-axum = { workspace = true }

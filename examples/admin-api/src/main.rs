@@ -1,28 +1,27 @@
 //! Multi-entry sample (ADR-010): same Admin stack, different entry + attrs.
-//! Attr keys like `site` are **app-chosen** — not framework tenant/store types.
+//! Uses Refine-compatible CRUD mounts (`mount_resource_crud`).
 
 use forge_admin::{
-    notes_resource, AdminPrincipal, AdminRuntime, MemoryNotesStore, PermissionPolicy, RecordId,
-    UserQuery,
+    mount_access_check, mount_resource_crud, notes_resource, AdminRuntime, MemoryNotesStore,
+    PermissionPolicy,
 };
 use forge_auth::{
-    AuthService, CurrentUser, MemorySessionStore, MemoryUserDirectory, UserAccount, UserStatus,
+    shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, CurrentUser, MemorySessionStore,
+    MemoryUserDirectory, UserAccount, UserStatus,
 };
 use forge_core::AttrMap;
 use forge_di::ContainerBuilder;
-use forge_web::{HandlerFn, HandlerFnBody, Inject, Json, Path, Router};
-use forge_web_axum::{forge_axum_handler, ForgeAxumState};
+use forge_web::{HandlerFn, HandlerFnBody, HttpListenConfig, Inject, Json, Router};
+use forge_web_axum::{serve, ForgeAxumState};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-type Auth = AuthService<MemoryUserDirectory, MemorySessionStore>;
 type NotesAdmin = Arc<AdminRuntime<PermissionPolicy>>;
 
 #[derive(Deserialize)]
 struct LoginIn {
     username: String,
     password: String,
-    /// Which port / product surface (app-defined name).
     entry: Option<String>,
 }
 
@@ -32,29 +31,17 @@ struct LoginOut {
     entry: Option<String>,
 }
 
-#[derive(Serialize)]
-struct MeOut {
-    user_id: String,
-    username: String,
-    entry: Option<String>,
-    attrs: serde_json::Map<String, serde_json::Value>,
-    permissions: Vec<String>,
-}
-
-fn principal(user: &CurrentUser) -> AdminPrincipal {
-    AdminPrincipal::from_identity(user.identity.clone(), user.user.permissions.clone())
-}
-
 async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "ok": true }))
 }
 
 async fn login(
-    Inject(auth): Inject<Auth>,
+    Inject(auth): Inject<dyn AuthGateway>,
     Json(input): Json<LoginIn>,
 ) -> Result<Json<LoginOut>, forge_web::WebError> {
     let session = auth
         .login_with_entry(&input.username, &input.password, input.entry.as_deref())
+        .await
         .map_err(forge_web::WebError::from)?;
     Ok(Json(LoginOut {
         token: session.session_id,
@@ -62,166 +49,125 @@ async fn login(
     }))
 }
 
-async fn me(user: CurrentUser) -> Json<MeOut> {
+async fn me(user: CurrentUser) -> Json<serde_json::Value> {
     let mut attrs = serde_json::Map::new();
     for (k, v) in user.identity.attrs.iter() {
         attrs.insert(k.to_string(), serde_json::json!(v));
     }
-    Json(MeOut {
-        user_id: user.user.id,
-        username: user.user.username,
-        entry: user.identity.entry.map(|e| e.0),
-        attrs,
-        permissions: user.user.permissions,
-    })
+    Json(serde_json::json!({
+        "user_id": user.user.id,
+        "username": user.user.username,
+        "entry": user.identity.entry.map(|e| e.0),
+        "attrs": attrs,
+        "permissions": user.user.permissions,
+    }))
 }
 
-async fn list_notes(
-    user: CurrentUser,
-    Inject(admin): Inject<NotesAdmin>,
-) -> Result<Json<serde_json::Value>, forge_web::WebError> {
-    let rows = admin
-        .list(
-            &principal(&user),
-            UserQuery {
-                resource_id: "notes".into(),
-                limit: None,
-            },
-        )
-        .map_err(forge_web::WebError::from)?;
-    let data: Vec<_> = rows.into_iter().map(|r| r.data).collect();
-    Ok(Json(serde_json::json!({ "items": data })))
-}
-
-async fn get_note(
-    Path(id): Path<String>,
-    user: CurrentUser,
-    Inject(admin): Inject<NotesAdmin>,
-) -> Result<Json<serde_json::Value>, forge_web::WebError> {
-    let found = admin
-        .view(&principal(&user), "notes", &RecordId::new(id))
-        .map_err(forge_web::WebError::from)?;
-    match found {
-        Some(r) => Ok(Json(r.data)),
-        None => Err(forge_web::WebError::NotFound),
-    }
-}
-
-async fn publish_note(
-    Path(id): Path<String>,
-    user: CurrentUser,
-    Inject(admin): Inject<NotesAdmin>,
-    Inject(store): Inject<Arc<MemoryNotesStore>>,
-) -> Result<Json<serde_json::Value>, forge_web::WebError> {
-    let updated = admin
-        .run_action(
-            &principal(&user),
-            "notes",
-            "publish",
-            &RecordId::new(id),
-            |rec| {
-                if let Some(obj) = rec.data.as_object_mut() {
-                    obj.insert("published".into(), serde_json::json!(true));
-                }
-                Ok(())
-            },
-        )
-        .map_err(forge_web::WebError::from)?;
-    store.upsert_record(&updated);
-    Ok(Json(updated.data))
-}
-
-fn seed_users(users: &MemoryUserDirectory) {
-    users
-        .upsert(UserAccount {
-            id: "ops".into(),
-            username: "ops".into(),
-            password: "ops".into(),
-            status: UserStatus::Active,
-            permissions: vec![
+async fn seed_users(auth: &AuthService<MemoryUserDirectory, MemorySessionStore>) {
+    let users = auth.users();
+    for (id, username, password, perms, site) in [
+        (
+            "ops",
+            "ops",
+            "ops",
+            vec![
                 "notes.access".into(),
+                "notes.create".into(),
+                "notes.update".into(),
+                "notes.delete".into(),
                 "notes.publish".into(),
                 "notes.scope.all".into(),
             ],
-            perm_version: 1,
-            deleted: false,
-            attrs: AttrMap::new(),
-        })
-        .unwrap();
-
-    users
-        .upsert(UserAccount {
-            id: "alice".into(),
-            username: "alice".into(),
-            password: "alice".into(),
-            status: UserStatus::Active,
-            permissions: vec!["notes.access".into(), "notes.publish".into()],
-            perm_version: 1,
-            deleted: false,
-            // App-defined key — could be tenant/store/region/whatever the project needs.
-            attrs: AttrMap::new().set("site", "east"),
-        })
-        .unwrap();
-
-    users
-        .upsert(UserAccount {
-            id: "bob".into(),
-            username: "bob".into(),
-            password: "bob".into(),
-            status: UserStatus::Active,
-            permissions: vec!["notes.access".into()],
-            perm_version: 1,
-            deleted: false,
-            attrs: AttrMap::new().set("site", "west"),
-        })
-        .unwrap();
+            None,
+        ),
+        (
+            "alice",
+            "alice",
+            "alice",
+            vec![
+                "notes.access".into(),
+                "notes.create".into(),
+                "notes.update".into(),
+                "notes.delete".into(),
+                "notes.publish".into(),
+            ],
+            Some("east"),
+        ),
+        (
+            "bob",
+            "bob",
+            "bob",
+            vec!["notes.access".into()],
+            Some("west"),
+        ),
+    ] {
+        let mut attrs = AttrMap::new();
+        if let Some(site) = site {
+            attrs = attrs.set("site", site);
+        }
+        users
+            .upsert(UserAccount {
+                id: id.into(),
+                username: username.into(),
+                password: auth.hash_password(password).unwrap(),
+                status: UserStatus::Active,
+                permissions: perms,
+                perm_version: 1,
+                deleted: false,
+                attrs,
+            })
+            .await
+            .unwrap();
+    }
 }
 
 #[tokio::main]
 async fn main() {
     let users = Arc::new(MemoryUserDirectory::new());
     let sessions = Arc::new(MemorySessionStore::new());
-    seed_users(&users);
-    let auth = AuthService::new(users, sessions);
+    let auth_svc = AuthService::new(users, sessions);
+    seed_users(&auth_svc).await;
+    let auth = shared_auth(auth_svc);
 
     let notes = Arc::new(MemoryNotesStore::new());
     notes.insert_with_attrs("n1", "alice", "East note", false, &[("site", "east")]);
     notes.insert_with_attrs("n2", "bob", "West note", false, &[("site", "west")]);
     notes.insert_with_attrs("n3", "x", "Other", false, &[("site", "central")]);
 
-    // Policy told to filter by app key "site" — not a Kernel concept.
+    // Entry gate (ADR-010): notes only on console-a / admin portals.
     let mut admin_rt = AdminRuntime::new(PermissionPolicy::new().scope_by_attr("site"));
-    admin_rt.register(notes_resource(), notes.clone());
+    admin_rt.register(notes_resource().entries(["console-a", "admin"]), notes);
     let admin: NotesAdmin = Arc::new(admin_rt);
 
     let mut b = ContainerBuilder::new();
-    b.singleton::<Auth>(move || Ok(auth.clone())).unwrap();
-    b.singleton::<NotesAdmin>(move || Ok(admin.clone())).unwrap();
-    b.singleton::<Arc<MemoryNotesStore>>(move || Ok(notes.clone()))
+    b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
+    b.singleton::<NotesAdmin>(move || Ok(admin.clone()))
         .unwrap();
     let container = b.build().unwrap();
+
+    let protected = Router::new()
+        .layer(Arc::new(AuthSessionMiddleware::required()))
+        .get("/auth/me", HandlerFn::new(me))
+        .merge(mount_resource_crud::<PermissionPolicy>(
+            "/admin/notes",
+            "notes",
+        ))
+        .merge(mount_access_check::<PermissionPolicy>());
 
     let forge_router = Router::new()
         .get("/health", HandlerFn::new(health))
         .post("/auth/login", HandlerFnBody::new(login))
-        .get("/auth/me", HandlerFn::new(me))
-        .get("/admin/notes", HandlerFn::new(list_notes))
-        .get("/admin/notes/{id}", HandlerFn::new(get_note))
-        .post("/admin/notes/{id}/publish", HandlerFn::new(publish_note));
+        .nest("", protected);
 
-    let state = ForgeAxumState {
-        container,
-        router: forge_router,
-    };
-    let app = axum::Router::new()
-        .fallback(forge_axum_handler)
-        .with_state(state);
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:3001")
-        .await
-        .expect("bind");
-    println!("admin-api on http://127.0.0.1:3001");
-    println!("entries are app names; attrs keys are app-defined (demo uses site=east|west)");
-    println!("login: POST /auth/login {{\"username\":\"alice\",\"password\":\"alice\",\"entry\":\"console-a\"}}");
-    axum::serve(listener, app).await.expect("serve");
+    let state = ForgeAxumState::new(container, forge_router);
+    let listen =
+        HttpListenConfig::from_env().unwrap_or_else(|_| HttpListenConfig::new("127.0.0.1", 3001));
+    let addr = listen.socket_addr().expect("listen addr");
+    println!("admin-api on http://{addr}");
+    println!("CRUD: /admin/notes (entries: console-a|admin)  Access: /admin/access");
+    println!(
+        "login: POST /auth/login {{\"username\":\"alice\",\"password\":\"alice\",\"entry\":\"console-a\"}}"
+    );
+    println!("wrong entry → Forbidden entry_denied");
+    serve(addr, state).await.expect("serve");
 }

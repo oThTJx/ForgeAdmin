@@ -23,9 +23,7 @@ impl<T: ?Sized + Send + Sync + 'static> FromRequestParts for Inject<T> {
             // Prefer scoped resolution; fall back to singleton/transient via scope-less resolve.
             let value = match env.container.resolve_in::<T>(&env.scope).await {
                 Ok(v) => v,
-                Err(forge_di::DiError::ScopeRequired(_)) => {
-                    env.container.resolve::<T>().await?
-                }
+                Err(forge_di::DiError::ScopeRequired(_)) => env.container.resolve::<T>().await?,
                 Err(e) => return Err(WebError::from(e)),
             };
             Ok(Inject(value))

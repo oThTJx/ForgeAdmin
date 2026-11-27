@@ -30,7 +30,8 @@ impl<T: DeserializeOwned + Send + 'static> FromRequestParts for Path<T> {
             if map.len() == 1 {
                 let v = map.values().next().unwrap();
                 // Try direct for string/number wrappers via JSON string
-                if let Ok(parsed) = serde_json::from_value::<T>(serde_json::Value::String(v.clone()))
+                if let Ok(parsed) =
+                    serde_json::from_value::<T>(serde_json::Value::String(v.clone()))
                 {
                     return Ok(Path(parsed));
                 }

@@ -29,7 +29,9 @@ impl ContributionRegistry {
         }
         let id = TypeId::of::<T>();
         if self.items.contains_key(&id) {
-            return Err(ModuleError::DuplicateContribution(std::any::type_name::<T>()));
+            return Err(ModuleError::DuplicateContribution(
+                std::any::type_name::<T>(),
+            ));
         }
         self.items.insert(id, Box::new(value));
         Ok(())

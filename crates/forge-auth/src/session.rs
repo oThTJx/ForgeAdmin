@@ -1,6 +1,9 @@
 use crate::error::AuthResult;
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -12,13 +15,45 @@ pub struct SessionRecord {
     pub perm_version: u64,
     /// Entry (port) bound at login (ADR-010).
     pub entry_id: Option<String>,
+    pub created_at_unix: u64,
+    /// When `Some` and now >= value, session is dead.
+    pub expires_at_unix: Option<u64>,
 }
 
+impl SessionRecord {
+    pub fn is_expired(&self, now_unix: u64) -> bool {
+        self.expires_at_unix
+            .map(|exp| now_unix >= exp)
+            .unwrap_or(false)
+    }
+
+    pub fn is_expired_now(&self) -> bool {
+        self.is_expired(unix_now())
+    }
+}
+
+pub fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+pub fn expiry_from_ttl(ttl: Option<Duration>, now: u64) -> Option<u64> {
+    ttl.map(|d| now.saturating_add(d.as_secs()))
+}
+
+pub type SessionStoreFuture<'a, T> = Pin<Box<dyn Future<Output = AuthResult<T>> + Send + 'a>>;
+
 pub trait SessionStore: Send + Sync {
-    fn create(&self, session: SessionRecord) -> AuthResult<()>;
-    fn get(&self, session_id: &str) -> AuthResult<Option<SessionRecord>>;
-    fn delete(&self, session_id: &str) -> AuthResult<()>;
-    fn revoke_user(&self, user_id: &str) -> AuthResult<usize>;
+    fn create(&self, session: SessionRecord) -> SessionStoreFuture<'_, ()>;
+    fn get(&self, session_id: &str) -> SessionStoreFuture<'_, Option<SessionRecord>>;
+    fn delete(&self, session_id: &str) -> SessionStoreFuture<'_, ()>;
+    fn revoke_user(&self, user_id: &str) -> SessionStoreFuture<'_, usize>;
+}
+
+pub fn new_session_id() -> String {
+    Uuid::new_v4().to_string()
 }
 
 #[derive(Clone, Default)]
@@ -30,35 +65,49 @@ impl MemorySessionStore {
     pub fn new() -> Self {
         Self::default()
     }
-
-    pub fn new_session_id() -> String {
-        Uuid::new_v4().to_string()
-    }
 }
 
 impl SessionStore for MemorySessionStore {
-    fn create(&self, session: SessionRecord) -> AuthResult<()> {
-        let mut guard = self.by_id.lock().expect("poison");
-        guard.insert(session.session_id.clone(), session);
-        Ok(())
+    fn create(&self, session: SessionRecord) -> SessionStoreFuture<'_, ()> {
+        Box::pin(async move {
+            let mut guard = self.by_id.lock().expect("poison");
+            guard.insert(session.session_id.clone(), session);
+            Ok(())
+        })
     }
 
-    fn get(&self, session_id: &str) -> AuthResult<Option<SessionRecord>> {
-        let guard = self.by_id.lock().expect("poison");
-        Ok(guard.get(session_id).cloned())
+    fn get(&self, session_id: &str) -> SessionStoreFuture<'_, Option<SessionRecord>> {
+        let session_id = session_id.to_string();
+        Box::pin(async move {
+            let mut guard = self.by_id.lock().expect("poison");
+            let now = unix_now();
+            match guard.get(&session_id) {
+                Some(s) if s.is_expired(now) => {
+                    guard.remove(&session_id);
+                    Ok(None)
+                }
+                Some(s) => Ok(Some(s.clone())),
+                None => Ok(None),
+            }
+        })
     }
 
-    fn delete(&self, session_id: &str) -> AuthResult<()> {
-        let mut guard = self.by_id.lock().expect("poison");
-        guard.remove(session_id);
-        Ok(())
+    fn delete(&self, session_id: &str) -> SessionStoreFuture<'_, ()> {
+        let session_id = session_id.to_string();
+        Box::pin(async move {
+            let mut guard = self.by_id.lock().expect("poison");
+            guard.remove(&session_id);
+            Ok(())
+        })
     }
 
-    fn revoke_user(&self, user_id: &str) -> AuthResult<usize> {
-        let mut guard = self.by_id.lock().expect("poison");
-        let before = guard.len();
-        guard.retain(|_, s| s.user_id != user_id);
-        Ok(before - guard.len())
+    fn revoke_user(&self, user_id: &str) -> SessionStoreFuture<'_, usize> {
+        let user_id = user_id.to_string();
+        Box::pin(async move {
+            let mut guard = self.by_id.lock().expect("poison");
+            let before = guard.len();
+            guard.retain(|_, s| s.user_id != user_id);
+            Ok(before - guard.len())
+        })
     }
 }
-

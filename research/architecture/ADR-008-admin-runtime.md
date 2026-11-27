@@ -10,10 +10,11 @@ V1 **不做**完整 UI Schema / 前端绑定，先做后端管理契约：
 
 1. `ResourceDefinition`：id、capabilities、字段名白名单  
 2. `ResourceDataProvider`：list / find（可扩展 create/update）  
-3. **四维授权钩子**（本切片落地 Resource + Action + Record；Field 可后续）：  
+3. **四维授权钩子**（Resource + Action + Record + Field，Field 见 ADR-013）：  
    - `can_access_resource` / `can_action`  
    - `record_scope()` → 查询约束  
    - `authorize_record` 用于单条  
+   - `authorize_field` / `project_record` 用于字段剥离  
 4. `UserQuery` → Policy 管道 → `SecuredQuery`（类型边界，防裸查）  
 5. 一个示例 Resource：`notes`（内存），含 `publish` Action  
 6. 经 `AdminContribution` 注册；`forge-module` 不依赖 admin  
@@ -28,5 +29,6 @@ Filament 级 Form DSL、批量导出、Outbox、完整 ABAC 引擎。
 - [x] Record Scope 过滤越权行  
 - [x] 直接 find 越权 id → 空（不泄露存在）  
 - [x] Action 无权限 / 未声明 → 拒绝  
+- [x] Field 无权限 → 响应剥离该键（ADR-013）  
 - [x] 不引 `forge-admin` 时 Kernel/`basic-api` 仍可裁剪  
 

@@ -1,6 +1,4 @@
-use forge_lifecycle::{
-    ApplicationState, ResourceJournal, ShutdownCoordinator, ShutdownReport,
-};
+use forge_lifecycle::{ApplicationState, ResourceJournal, ShutdownCoordinator, ShutdownReport};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 

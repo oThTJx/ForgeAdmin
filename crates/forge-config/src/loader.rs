@@ -16,8 +16,8 @@ pub fn load_toml_file<T>(path: impl AsRef<Path>) -> ConfigResult<T>
 where
     T: DeserializeOwned + Validate,
 {
-    let text = std::fs::read_to_string(path.as_ref())
-        .map_err(|e| ConfigError::Io(e.to_string()))?;
+    let text =
+        std::fs::read_to_string(path.as_ref()).map_err(|e| ConfigError::Io(e.to_string()))?;
     load_from_str(&text)
 }
 

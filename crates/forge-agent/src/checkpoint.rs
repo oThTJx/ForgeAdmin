@@ -30,13 +30,19 @@ impl MemoryCheckpointer {
 
 impl Checkpointer for MemoryCheckpointer {
     fn put(&self, cp: Checkpoint) -> AgentResult<()> {
-        let mut map = self.inner.lock().map_err(|_| AgentError::Checkpoint("poison".into()))?;
+        let mut map = self
+            .inner
+            .lock()
+            .map_err(|_| AgentError::Checkpoint("poison".into()))?;
         map.insert(cp.run_id.clone(), cp);
         Ok(())
     }
 
     fn get(&self, run_id: &str) -> AgentResult<Option<Checkpoint>> {
-        let map = self.inner.lock().map_err(|_| AgentError::Checkpoint("poison".into()))?;
+        let map = self
+            .inner
+            .lock()
+            .map_err(|_| AgentError::Checkpoint("poison".into()))?;
         Ok(map.get(run_id).cloned())
     }
 }
