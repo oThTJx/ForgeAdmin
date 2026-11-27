@@ -10,10 +10,13 @@ description = "Auth capability: sessions, perm_version, authoritative status che
 default = ["web"]
 web = ["dep:forge-web", "dep:http"]
 postgres = ["dep:forge-data-postgres", "dep:serde_json", "dep:sqlx", "dep:sha2"]
+# Optional bridge: UserDirectory → JobActorValidator (does not reverse-depend from forge-jobs).
+jobs = ["dep:forge-jobs"]
 
 [dependencies]
 forge-core = { workspace = true }
 forge-web = { workspace = true, optional = true }
+forge-jobs = { workspace = true, optional = true }
 forge-data-postgres = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

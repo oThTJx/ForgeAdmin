@@ -612,6 +612,7 @@ dependencies = [
  "forge-data",
  "forge-data-postgres",
  "forge-di",
+ "forge-jobs",
  "forge-web",
  "http",
  "rand_core 0.6.4",

@@ -63,4 +63,5 @@ FORGE_DATABASE_URL=postgres://user:pass@localhost/forge \
 
 ```bash
 cargo run -p forge-cli -- new app my-admin
+cargo run -p forge-cli -- generate resource Product --fields title:text,price:int --out apps/my-admin --wire
 ```

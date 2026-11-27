@@ -3,6 +3,7 @@
 //!
 //! - feature `web`: HTTP extractors
 //! - feature `postgres`: PgUserDirectory / PgSessionStore
+//! - feature `jobs`: [`DirectoryJobActorValidator`] bridge to forge-jobs
 //! - password hashing: Argon2id by default ([`plaintext_hasher`] for tests only)
 
 mod error;
@@ -20,6 +21,9 @@ mod middleware;
 
 #[cfg(feature = "postgres")]
 mod postgres;
+
+#[cfg(feature = "jobs")]
+mod job_actor;
 
 pub use error::{AuthError, AuthResult};
 pub use gateway::{shared_auth, AuthFuture, AuthGateway, SharedAuth};
@@ -43,3 +47,6 @@ pub use middleware::{
 
 #[cfg(feature = "postgres")]
 pub use postgres::{PgSessionStore, PgUserDirectory};
+
+#[cfg(feature = "jobs")]
+pub use job_actor::DirectoryJobActorValidator;

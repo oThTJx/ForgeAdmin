@@ -14,8 +14,8 @@ use serde_json::json;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-/// Demo live check: production should resolve the user from the identity store
-/// and compare `perm_version` / status, not a local counter.
+/// Demo live check. Production: enable `forge-auth` feature `jobs` and use
+/// `DirectoryJobActorValidator` over a live `UserDirectory`.
 fn live_validator(version: Arc<AtomicU64>) -> Arc<dyn JobActorValidator> {
     Arc::new(FnJobActorValidator::new({
         let version = version.clone();

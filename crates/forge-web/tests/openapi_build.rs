@@ -56,3 +56,37 @@ fn openapi_includes_refine_list_query_params() {
     assert!(names.contains(&"_sort"));
     assert!(names.contains(&"title"));
 }
+
+#[test]
+fn openapi_bearer_and_error_envelope_components() {
+    let router = Router::new()
+        .get("/health", HandlerFn::new(health))
+        .get("/admin/notes", HandlerFn::new(health));
+    let doc = OpenApiBuilder::new(OpenApiInfo::new("demo", "0.1.0"))
+        .with_bearer_auth()
+        .with_error_envelope()
+        .operation(
+            Method::GET,
+            "/admin/notes",
+            OperationDoc::new().summary("List").bearer_auth(),
+        )
+        .build(&router);
+
+    assert_eq!(
+        doc["components"]["securitySchemes"]["bearerAuth"]["scheme"],
+        "bearer"
+    );
+    assert_eq!(
+        doc["components"]["schemas"]["ErrorEnvelope"]["required"][1],
+        "code"
+    );
+    assert_eq!(
+        doc["paths"]["/admin/notes"]["get"]["security"][0]["bearerAuth"],
+        serde_json::json!([])
+    );
+    assert_eq!(
+        doc["paths"]["/admin/notes"]["get"]["responses"]["401"]["content"]["application/json"]
+            ["schema"]["$ref"],
+        "#/components/schemas/ErrorEnvelope"
+    );
+}

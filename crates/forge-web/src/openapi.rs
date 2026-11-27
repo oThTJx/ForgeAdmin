@@ -1,7 +1,7 @@
 //! Minimal OpenAPI 3 document builder from Router (ADR-016).
 //!
 //! Generates path skeletons from registered routes; optional operation metadata
-//! can be attached. No schema codegen in this slice.
+//! can be attached. Includes Bearer security + shared error envelope components.
 
 use crate::request::Method;
 use crate::router::Router;
@@ -38,6 +38,10 @@ pub struct OperationDoc {
     pub operation_id: Option<String>,
     /// Extra OpenAPI parameter objects (typically `in: query`).
     pub parameters: Vec<Value>,
+    /// When true, attach `security: [{ bearerAuth: [] }]`.
+    pub bearer_auth: bool,
+    /// Extra response status → description (merged with defaults).
+    pub responses: BTreeMap<String, String>,
 }
 
 impl OperationDoc {
@@ -85,6 +89,18 @@ impl OperationDoc {
             .query_param("limit", "Page size (alias)")
             .query_param("offset", "Offset (alias)")
     }
+
+    /// Mark operation as requiring Bearer session token.
+    pub fn bearer_auth(mut self) -> Self {
+        self.bearer_auth = true;
+        self
+    }
+
+    pub fn response(mut self, status: impl Into<String>, description: impl Into<String>) -> Self {
+        self.responses
+            .insert(status.into(), description.into());
+        self
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -92,6 +108,8 @@ pub struct OpenApiBuilder {
     info: OpenApiInfo,
     /// key: "METHOD path" e.g. "GET /health"
     operations: BTreeMap<String, OperationDoc>,
+    bearer_scheme: bool,
+    error_component: bool,
 }
 
 impl OpenApiBuilder {
@@ -99,7 +117,21 @@ impl OpenApiBuilder {
         Self {
             info,
             operations: BTreeMap::new(),
+            bearer_scheme: false,
+            error_component: false,
         }
+    }
+
+    /// Register `components.securitySchemes.bearerAuth` (HTTP Bearer).
+    pub fn with_bearer_auth(mut self) -> Self {
+        self.bearer_scheme = true;
+        self
+    }
+
+    /// Register `components.schemas.ErrorEnvelope` matching ADR-020 JSON errors.
+    pub fn with_error_envelope(mut self) -> Self {
+        self.error_component = true;
+        self
     }
 
     pub fn operation(mut self, method: Method, path: impl Into<String>, doc: OperationDoc) -> Self {
@@ -137,7 +169,10 @@ impl OpenApiBuilder {
             if let Some(id) = meta.operation_id {
                 op.insert("operationId".into(), json!(id));
             }
-            // Path params from `{name}` segments + optional query params from metadata.
+            if meta.bearer_auth {
+                op.insert("security".into(), json!([{ "bearerAuth": [] }]));
+            }
+
             let mut params: Vec<Value> = path_param_names(pattern)
                 .into_iter()
                 .map(|name| {
@@ -153,13 +188,40 @@ impl OpenApiBuilder {
             if !params.is_empty() {
                 op.insert("parameters".into(), json!(params));
             }
-            op.insert(
-                "responses".into(),
-                json!({
-                    "200": { "description": "OK" },
-                    "default": { "description": "Error" }
-                }),
+
+            let mut responses = Map::new();
+            responses.insert(
+                "200".into(),
+                json!({ "description": "OK" }),
             );
+            if self.error_component {
+                for (status, desc) in [
+                    ("400", "Bad request"),
+                    ("401", "Unauthorized"),
+                    ("403", "Forbidden"),
+                    ("404", "Not found"),
+                    ("429", "Too many requests"),
+                    ("500", "Internal error"),
+                ] {
+                    responses.insert(
+                        status.into(),
+                        json!({
+                            "description": desc,
+                            "content": {
+                                "application/json": {
+                                    "schema": { "$ref": "#/components/schemas/ErrorEnvelope" }
+                                }
+                            }
+                        }),
+                    );
+                }
+            } else {
+                responses.insert("default".into(), json!({ "description": "Error" }));
+            }
+            for (status, desc) in meta.responses {
+                responses.insert(status, json!({ "description": desc }));
+            }
+            op.insert("responses".into(), Value::Object(responses));
 
             paths
                 .entry(path)
@@ -182,11 +244,51 @@ impl OpenApiBuilder {
             .map(|(k, v)| (k, Value::Object(v)))
             .collect();
 
-        json!({
+        let mut root = json!({
             "openapi": "3.0.3",
             "info": info,
             "paths": paths_obj,
-        })
+        });
+
+        if self.bearer_scheme || self.error_component {
+            let mut components = Map::new();
+            if self.bearer_scheme {
+                components.insert(
+                    "securitySchemes".into(),
+                    json!({
+                        "bearerAuth": {
+                            "type": "http",
+                            "scheme": "bearer",
+                            "bearerFormat": "session",
+                            "description": "Session id from POST /auth/login"
+                        }
+                    }),
+                );
+            }
+            if self.error_component {
+                components.insert(
+                    "schemas".into(),
+                    json!({
+                        "ErrorEnvelope": {
+                            "type": "object",
+                            "required": ["error", "code"],
+                            "properties": {
+                                "error": { "type": "string" },
+                                "code": {
+                                    "type": "string",
+                                    "description": "Stable machine code (ADR-020)"
+                                }
+                            }
+                        }
+                    }),
+                );
+            }
+            root.as_object_mut()
+                .unwrap()
+                .insert("components".into(), Value::Object(components));
+        }
+
+        root
     }
 }
 

@@ -23,3 +23,13 @@
 ## 变更流程
 
 若要破例 Build：先开 ADR 说明「契约缺口」与「为何不能 Adapter」，合并前更新本表。
+
+## 重评说明（非破例）
+
+下列曾被口头「推迟」但**不在上表禁止列**，允许作为 Capability 补齐：
+
+- `forge-auth` → 可选 `jobs` feature：`DirectoryJobActorValidator`（Jobs 不反向依赖 Auth）
+- OpenAPI：`bearerAuth` + `ErrorEnvelope` 组件（仍不做 schema codegen）
+- CLI：`generate --wire` 标记接线（仍不自研 Admin SPA）
+
+CSRF：Bearer 默认路径不适用；仅当引入 Cookie 会话时再开 ADR。

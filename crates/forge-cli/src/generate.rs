@@ -215,37 +215,59 @@ export const {table}Resource = {{
             "\
 Next steps (wire into main.rs):
 
-  mod resources;  // ensures src/resources/mod.rs is declared
+  cargo run -p forge-cli -- generate resource {name} --out <app> --wire
 
-  use crate::resources::{table}::{{register, columns, table_name, RESOURCE_ID}};
-  use forge_admin::{{mount_resource_crud, MemoryJsonStore, PermissionPolicy, TableResourceProvider}};
-  use serde_json::json;
-
+  Or manually:
+  // forge:wire-register
+  use crate::resources::{table}::{{register, RESOURCE_ID}};
   let store = Arc::new(MemoryJsonStore::new());
-  store.insert_json(\"o1\", json!({{ \"id\": \"o1\", \"owner_id\": \"admin\", \"title\": \"demo\" }}));
   register(&mut admin_rt, store);
-
-  // Postgres alternative:
-  // let provider = Arc::new(TableResourceProvider::new(db, table_name(), \"id\", columns()));
-  // register(&mut admin_rt, provider);
-
-  // Routes:
-  // .merge(mount_resource_crud::<PermissionPolicy>(
-  //     format!(\"/admin/{{}}\", RESOURCE_ID), RESOURCE_ID))
+  // forge:wire-routes
+  .merge(mount_resource_crud::<PermissionPolicy>(
+      format!(\"/admin/{{}}\", RESOURCE_ID), RESOURCE_ID))
 
 Permissions to grant: {table}.access / .create / .update / .delete
-"
+",
+            name = self.name,
+            table = table,
+        )
+    }
+
+    fn register_block(&self) -> String {
+        format!(
+            "    // generated: {table}\n\
+                {{\n\
+                    use crate::resources::{table}::{{register, RESOURCE_ID}};\n\
+                    let _ = RESOURCE_ID;\n\
+                    let store = std::sync::Arc::new(forge_admin::MemoryJsonStore::new());\n\
+                    register(&mut admin_rt, store);\n\
+                }}\n",
+            table = self.table
+        )
+    }
+
+    fn route_block(&self) -> String {
+        format!(
+            "        // generated: {table}\n\
+                    .merge(forge_admin::mount_resource_crud::<forge_admin::PermissionPolicy>(\n\
+                        format!(\"/admin/{{}}\", crate::resources::{table}::RESOURCE_ID),\n\
+                        crate::resources::{table}::RESOURCE_ID,\n\
+                    ))\n",
+            table = self.table
         )
     }
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
     if args.is_empty() || args[0] != "resource" && args[0] != "r" {
-        return Err("usage: forge generate resource <Name> [--fields ...] [--out DIR]".into());
+        return Err(
+            "usage: forge generate resource <Name> [--fields ...] [--out DIR] [--wire]".into(),
+        );
     }
     let mut name: Option<String> = None;
     let mut fields: Option<String> = None;
     let mut out = PathBuf::from(".");
+    let mut wire = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -256,6 +278,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--out" | "-o" => {
                 i += 1;
                 out = PathBuf::from(args.get(i).ok_or("--out needs a value")?);
+            }
+            "--wire" | "-w" => {
+                wire = true;
             }
             flag if flag.starts_with('-') => {
                 return Err(format!("unknown flag: {flag}"));
@@ -268,14 +293,92 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let name = name.ok_or("missing resource Name")?;
     let spec = ResourceSpec::parse(&name, fields.as_deref())?;
     write_resource(&out, &spec)?;
+    if wire {
+        wire_into_main(&out, &spec)?;
+    }
     println!(
         "generated resource `{}` (table `{}`) under {}",
         spec.name,
         spec.table,
         out.display()
     );
-    println!("{}", spec.render_wire_snippet());
+    if !wire {
+        println!("{}", spec.render_wire_snippet());
+    }
     Ok(())
+}
+
+const WIRE_REGISTER: &str = "// forge:wire-register";
+const WIRE_ROUTES: &str = "// forge:wire-routes";
+
+fn wire_into_main(out: &Path, spec: &ResourceSpec) -> Result<(), String> {
+    let main_path = out.join("src").join("main.rs");
+    if !main_path.exists() {
+        return Err(format!(
+            "--wire needs {} (run `forge new app` first)",
+            main_path.display()
+        ));
+    }
+    let mut src = fs::read_to_string(&main_path).map_err(io_err)?;
+
+    if !src.contains("mod resources;") && !src.contains("mod resources {") {
+        if let Some(idx) = src.find("use ") {
+            src.insert_str(idx, "mod resources;\n\n");
+        } else {
+            src.insert_str(0, "mod resources;\n\n");
+        }
+    }
+
+    if !src.contains(WIRE_REGISTER) {
+        // Insert markers before `let admin:` / `Arc::new(admin_rt)` when possible.
+        if let Some(pos) = src.find("let admin:") {
+            src.insert_str(
+                pos,
+                &format!("{WIRE_REGISTER}\n{WIRE_ROUTES}\n    // (move wire-routes into Router builder)\n\n    "),
+            );
+        } else {
+            src.push_str(&format!(
+                "\n{WIRE_REGISTER}\n{WIRE_ROUTES}\n"
+            ));
+        }
+    }
+
+    src = upsert_marked_block(&src, WIRE_REGISTER, &spec.register_block(), &spec.table)?;
+    // Routes marker may sit outside a Router chain in scaffold — still insert the merge line
+    // so the developer can relocate it; prefer marker inside Router builder in templates.
+    src = upsert_marked_block(&src, WIRE_ROUTES, &spec.route_block(), &spec.table)?;
+
+    fs::write(&main_path, src).map_err(io_err)?;
+    println!("  wired {}", main_path.display());
+    Ok(())
+}
+
+/// Insert `block` once after `marker` when this table is not already wired (idempotent).
+fn upsert_marked_block(
+    src: &str,
+    marker: &str,
+    block: &str,
+    table: &str,
+) -> Result<String, String> {
+    let Some(start) = src.find(marker) else {
+        return Err(format!("missing marker `{marker}` in main.rs"));
+    };
+    let after_marker = start + marker.len();
+    let rest = &src[after_marker..];
+    let section_end = rest.find("// forge:").unwrap_or(rest.len());
+    let section = &rest[..section_end];
+    let gen_tag = format!("generated: {table}");
+    if section.contains(&gen_tag) {
+        return Ok(src.to_string());
+    }
+    let mut result = String::with_capacity(src.len() + block.len() + 1);
+    result.push_str(&src[..after_marker]);
+    if !rest.starts_with('\n') {
+        result.push('\n');
+    }
+    result.push_str(block);
+    result.push_str(rest);
+    Ok(result)
 }
 
 fn write_resource(out: &Path, spec: &ResourceSpec) -> Result<(), String> {
@@ -439,5 +542,22 @@ mod tests {
         assert_eq!(pluralize("order"), "orders");
         assert_eq!(pluralize("box"), "boxes");
         assert_eq!(pluralize("key"), "keys");
+    }
+
+    #[test]
+    fn wire_upsert_is_idempotent() {
+        let spec = ResourceSpec::parse("Order", Some("title:text")).unwrap();
+        let mut src = "fn main() {\n    // forge:wire-register\n    let admin = ();\n    // forge:wire-routes\n    .done()\n}\n"
+            .to_string();
+        src = upsert_marked_block(&src, WIRE_REGISTER, &spec.register_block(), &spec.table)
+            .unwrap();
+        src = upsert_marked_block(&src, WIRE_ROUTES, &spec.route_block(), &spec.table).unwrap();
+        assert!(src.contains("generated: orders"));
+        let again = upsert_marked_block(&src, WIRE_REGISTER, &spec.register_block(), &spec.table)
+            .unwrap();
+        assert_eq!(
+            again.matches("generated: orders").count(),
+            src.matches("generated: orders").count()
+        );
     }
 }

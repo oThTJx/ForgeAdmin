@@ -29,7 +29,17 @@
 
 **P1 出口**：用底座上线一个内部真实小系统（3～5 张表）— **产品侧验收，不在本仓库自动完成**。
 
-仍刻意推迟：审计与业务同事务 / 哈希链、CSRF 全方案、Jobs 与 Auth 的开箱即用 Directory 适配器（应用侧用 `FnJobActorValidator` 接线）。
+### 约束重评（2026-11-27）
+
+| 原「刻意不做 / 推迟」 | 裁决 | 理由 |
+|----------------------|------|------|
+| Jobs↔Auth Directory 适配器 | **已解锁** | 低成本、修 Session 同款陈旧风险；`forge-auth/jobs` → `DirectoryJobActorValidator` |
+| CSRF 全方案 | **改判定** | 当前默认 Bearer，CSRF 不适用；Cookie/Session-Cookie 登录落地后再做 |
+| 审计与业务同事务 / 哈希链 | **仍推迟（P3）** | 有价值，但需 Data 事务跨 Capability 协议；非 0.1 阻断 |
+| 自研 Admin SPA | **维持冻结** | Adopt Refine（ADR-028） |
+| Temporal History / 迷你 Langfuse / 迷你 ORM | **维持冻结** | 正确外置 / adopt |
+| 通用 Agent Planner / LangGraph | **维持冻结** | ADR-029；Tool 环即可 |
+| OpenAPI 深度 / CLI `--wire` | **应补齐** | 对比 FastAPI/Loco DX 的真实短板，非架构禁区 |
 
 ## P2 — 加速与克制
 

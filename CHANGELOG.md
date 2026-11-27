@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `forge-auth/jobs`：`DirectoryJobActorValidator`（UserDirectory 重校验 JobActor）
+- OpenAPI：`with_bearer_auth` / `with_error_envelope` / `OperationDoc::bearer_auth`
+- CLI：`forge generate resource ... --wire`（按 `// forge:wire-*` 标记接线）
+- CLI：`new app --out` 在仓库外生成独立项目，不再污染 workspace.members
+- 约束重评：解锁 Jobs↔Auth 适配器；CSRF 改为 Bearer 不适用；见 ROADMAP / ADR-028
+
 ### Removed
 
 - 死公开面：`BuiltModules` / `into_built`、`ServiceHandle`、`AgentRunContext`、`set_audit`、

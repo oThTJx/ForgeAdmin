@@ -54,8 +54,13 @@ jobs:
           cargo test -p forge-admin --features postgres --test pg_audit_log -- --ignored --nocapture
       - name: obs check
         run: cargo check -p forge-obs --features fmt
+      - name: auth-jobs check
+        run: cargo test -p forge-auth --features jobs --test directory_job_actor
       - name: cli smoke
         run: |
-          cargo run -p forge-cli -- generate resource Order --fields title:text,qty:int,owner_id:text --out /tmp/forge-gen
-          test -f /tmp/forge-gen/src/resources/orders.rs
-          test -f /tmp/forge-gen/migrations/0001_orders.sql
+          cargo run -p forge-cli -- new app wire-demo --out /tmp
+          cargo run -p forge-cli -- generate resource Order --fields title:text,qty:int,owner_id:text --out /tmp/wire-demo --wire
+          test -f /tmp/wire-demo/src/resources/orders.rs
+          test -f /tmp/wire-demo/migrations/0001_orders.sql
+          grep -q 'generated: orders' /tmp/wire-demo/src/main.rs
+          grep -q 'mod resources;' /tmp/wire-demo/src/main.rs

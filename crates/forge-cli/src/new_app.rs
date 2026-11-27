@@ -30,22 +30,75 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let workspace_root = crate::workspace::find_workspace_root(&cwd);
-    write_app(&dest, &safe, workspace_root.is_none())?;
+    let dest_abs = if dest.is_absolute() {
+        dest.clone()
+    } else {
+        cwd.join(&dest)
+    };
+    // Only inherit workspace.package / patch members when the app is inside this checkout.
+    let inside_workspace = workspace_root
+        .as_ref()
+        .is_some_and(|root| path_is_within(root, &dest_abs));
+    write_app(&dest, &safe, !inside_workspace)?;
     println!("created {}", dest.display());
 
-    if let Some(root) = workspace_root {
-        let member = dest.to_string_lossy().replace('\\', "/");
-        match crate::workspace::ensure_workspace_member(&root, &member) {
-            Ok(true) => println!("workspace members += \"{member}\""),
-            Ok(false) => println!("workspace already lists \"{member}\""),
-            Err(e) => eprintln!("warning: could not patch workspace Cargo.toml: {e}"),
+    if inside_workspace {
+        if let Some(root) = &workspace_root {
+            let member = relative_member_path(root, &dest_abs);
+            match crate::workspace::ensure_workspace_member(root, &member) {
+                Ok(true) => println!("workspace members += \"{member}\""),
+                Ok(false) => println!("workspace already lists \"{member}\""),
+                Err(e) => eprintln!("warning: could not patch workspace Cargo.toml: {e}"),
+            }
+            println!("then: cargo run -p {safe}");
         }
-        println!("then: cargo run -p {safe}");
     } else {
         println!("standalone app created (path deps point at this Forge checkout)");
         println!("then: cd {} && cargo run", dest.display());
     }
     Ok(())
+}
+
+fn path_is_within(root: &Path, candidate: &Path) -> bool {
+    let root = match root.canonicalize() {
+        Ok(p) => p,
+        Err(_) => return false,
+    };
+    // `candidate` may not exist yet; canonicalize parents and rejoin the tail.
+    let mut cur = candidate.to_path_buf();
+    let mut suffix = Vec::new();
+    while !cur.exists() {
+        match cur.file_name() {
+            Some(name) => {
+                suffix.push(name.to_os_string());
+                if !cur.pop() {
+                    return false;
+                }
+            }
+            None => return false,
+        }
+    }
+    let Ok(mut abs) = cur.canonicalize() else {
+        return false;
+    };
+    for part in suffix.into_iter().rev() {
+        abs.push(part);
+    }
+    abs.starts_with(&root)
+}
+
+fn relative_member_path(root: &Path, dest: &Path) -> String {
+    let root_abs = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let dest_abs = if dest.exists() {
+        dest.canonicalize().unwrap_or_else(|_| dest.to_path_buf())
+    } else {
+        dest.to_path_buf()
+    };
+    dest_abs
+        .strip_prefix(&root_abs)
+        .unwrap_or(dest)
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 fn sanitize(name: &str) -> Result<String, String> {
@@ -219,6 +272,7 @@ async fn main() {{
     let mut admin_rt = AdminRuntime::new(PermissionPolicy::new())
         .with_audit(MemoryAuditLog::shared());
     admin_rt.register(notes_resource(), notes);
+    // forge:wire-register
     let admin: AppAdmin = Arc::new(admin_rt);
 
     let mut b = ContainerBuilder::new();
@@ -230,6 +284,7 @@ async fn main() {{
         .layer(Arc::new(AuthSessionMiddleware::required()))
         .get("/auth/me", HandlerFn::new(me))
         .merge(mount_resource_crud::<PermissionPolicy>("/admin/notes", "notes"))
+        // forge:wire-routes
         .merge(mount_access_check::<PermissionPolicy>())
         .merge(mount_audit_log::<PermissionPolicy>());
 
@@ -247,7 +302,7 @@ async fn main() {{
     let addr = listen.socket_addr().expect("listen");
     println!("{safe} on http://{{addr}}");
     println!("login: admin / admin");
-    println!("tip: cargo run -p forge-cli -- generate resource Order --out apps/{safe}");
+    println!("tip: cargo run -p forge-cli -- generate resource Order --out apps/{safe} --wire");
     serve(addr, state).await.expect("serve");
 }}
 "#
@@ -268,6 +323,14 @@ mod tests {
         assert!(!manifest.contains("workspace = true"));
         assert!(manifest.contains("/crates/forge-core"));
         assert!(manifest.contains("/crates/forge-admin"));
+    }
+
+    #[test]
+    fn outside_workspace_is_not_within() {
+        let root = std::env::current_dir().unwrap();
+        let outside = std::env::temp_dir().join("forge-outside-app");
+        assert!(!path_is_within(&root, &outside));
+        assert!(path_is_within(&root, &root.join("apps").join("demo")));
     }
 
     #[test]

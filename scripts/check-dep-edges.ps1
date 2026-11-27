@@ -13,10 +13,15 @@ $meta = $metaJson | ConvertFrom-Json
 $pkgs = @{}
 foreach ($p in $meta.packages) {
     if ($p.source) { continue }
-    # Only non-optional Cargo deps count as hard edges (optional/features are opt-in).
+    # Only non-optional, non-dev/build Cargo deps count as hard edges
+    # (optional/features and [dev-dependencies] are opt-in).
     $deps = @(
         $p.dependencies |
-            Where-Object { -not $_.optional } |
+            Where-Object {
+                -not $_.optional -and
+                $_.kind -ne 'dev' -and
+                $_.kind -ne 'build'
+            } |
             ForEach-Object { $_.name }
     )
     $pkgs[$p.name] = $deps

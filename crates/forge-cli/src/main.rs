@@ -39,15 +39,16 @@ fn print_help() {
 Forge CLI (rapid-dev)
 
 Usage:
-  forge generate resource <Name> [--fields k:type,...] [--out DIR]
+  forge generate resource <Name> [--fields k:type,...] [--out DIR] [--wire]
   forge new app <Name> [--out DIR]
 
 Examples:
   forge generate resource Order --fields title:text,qty:int,owner_id:text
-  forge generate resource Product --out apps/my-admin
+  forge generate resource Product --out apps/my-admin --wire
   forge new app my-admin
 
 Types: text|string, int|i64, bool, float
+--wire patches src/main.rs at // forge:wire-register and // forge:wire-routes
 "
     );
 }
