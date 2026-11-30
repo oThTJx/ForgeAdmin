@@ -80,26 +80,27 @@ powershell -File scripts/smoke-forge-admin.ps1
 |------|------|
 | `apps/forge-admin/server` | Host：DI、中间件、`.module(...)` 组装 |
 | `apps/forge-admin/web` | 壳：登录布局；`componentKey → 页面` |
-| `crates/plugins/forge-plugin-api` | 插件契约：`AdminPluginBag` 合并袋 |
-| `crates/plugins/forge-plugin-system` | 必选：用户/角色/菜单/部门/字典/参数/会话/审计 |
-| `crates/plugins/forge-plugin-task` | 可选：Jobs |
-| `crates/plugins/forge-plugin-storage` | 可选：本地文件 |
-| `crates/plugins/forge-plugin-orders` | 示范业务插件（手写，非生成器） |
+| `crates/plugins/forge-plugin-api` | 插件契约：`AdminPluginBag`（框架层） |
+| `apps/forge-admin/plugins/forge-plugin-system` | 产品内置：用户/角色/菜单/部门/字典/参数/会话/审计 |
+| `apps/forge-admin/plugins/forge-plugin-task` | 产品内置：Jobs |
+| `apps/forge-admin/plugins/forge-plugin-storage` | 产品内置：本地文件 |
+| `plugins/forge-plugin-orders` | 业务样板（默认 feature `orders`；可关） |
 
-裁剪：从 host [`server/src/main.rs`](server/src/main.rs) 去掉对应 `.module(...)` 与 `Cargo.toml` 依赖即可。
+裁剪内置：从 host [`server/src/main.rs`](server/src/main.rs) 去掉对应 `.module(...)` 与 `Cargo.toml` 依赖。  
+关掉样板订单：`cargo run -p forge-admin-server --no-default-features`（或去掉 `orders` feature）。
 
 ## 如何写一个业务插件（给人 / AI）
 
-1. 新建 `crates/plugins/forge-plugin-<name>`，依赖 `forge-plugin-api`、`forge-kernel`、按需 `forge-admin-runtime` / `forge-web` / `forge-auth`。
+1. 新建 **`plugins/forge-plugin-<name>`**（不要放进 `crates/`），依赖 `forge-plugin-api`、`forge-kernel`、按需 `forge-admin-runtime` / `forge-web` / `forge-auth`。
 2. 实现 `Module`；在 `register` 里调用 `merge_admin_bag`，往袋里 **append**：
    - `push_permissions` / `push_menus` / `push_resource` / `merge_router` / `push_migration`（`version` 建议 ≥ 100，避免与 host 1–N 冲突）
-3. Host：`Cargo.toml` 加依赖，`main` 里 `.module(YourPlugin)`；host 会在组袋后执行 `migrations::run_plugin`。
-4. Web：在 `web/src/plugins/registry.tsx` 注册 `component_key` → 页面组件；菜单标题/路径以服务端 `MenuSeed` 为准。
-5. 浏览器会话：登录下发 HttpOnly `forge_session`（`credentials: "include"`）；M2M 仍可用响应体 `token` + Bearer。
+3. 根 `Cargo.toml` 加入 workspace member + `[workspace.dependencies]` path。
+4. Host：`Cargo.toml` 加依赖（建议 optional + feature），`main` 里 `.module(YourPlugin)`；host 会在组袋后执行 `migrations::run_plugin`。
+5. Web：在 `web/src/plugins/registry.tsx` 注册 `component_key` → 页面组件；菜单标题/路径以服务端 `MenuSeed` 为准。
+6. 浏览器会话：登录下发 HttpOnly `forge_session`（`credentials: "include"`）；M2M 仍可用响应体 `token` + Bearer。
 
-不要用代码生成器当扩展路径；直接写插件代码。
-
-参考样板：[`crates/plugins/forge-plugin-orders`](../../crates/plugins/forge-plugin-orders)。
+不要用代码生成器当扩展路径；直接写插件代码。  
+产品内置插件放 [`plugins/`](plugins/README.md)；业务样板参考 [`../../plugins/forge-plugin-orders`](../../plugins/forge-plugin-orders)。
 
 ## CI
 

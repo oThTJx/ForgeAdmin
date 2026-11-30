@@ -14,17 +14,18 @@ members = [
     # Adapters
     "crates/adapters/forge-web-axum",
     "crates/adapters/forge-data-postgres",
-    # Plugins
+    # Plugin contract only (framework)
     "crates/plugins/forge-plugin-api",
-    "crates/plugins/forge-plugin-system",
-    "crates/plugins/forge-plugin-task",
-    "crates/plugins/forge-plugin-storage",
-    "crates/plugins/forge-plugin-orders",
     # Umbrella + tooling
     "crates/umbrella/forge",
     "crates/tools/forge-cli",
-    # Product host
+    # Product host + first-party product plugins
     "apps/forge-admin/server",
+    "apps/forge-admin/plugins/forge-plugin-system",
+    "apps/forge-admin/plugins/forge-plugin-task",
+    "apps/forge-admin/plugins/forge-plugin-storage",
+    # Business / sample plugins (not framework)
+    "plugins/forge-plugin-orders",
     # Capability examples (not the product)
     "examples/minimal-kernel",
     "examples/basic-api",
@@ -45,7 +46,7 @@ default-members = [
     "crates/runtime/forge-obs",
     "crates/umbrella/forge",
     "crates/plugins/forge-plugin-api",
-    "crates/plugins/forge-plugin-system",
+    "apps/forge-admin/plugins/forge-plugin-system",
 ]
 
 [workspace.package]
@@ -67,10 +68,10 @@ forge-agent = { path = "crates/runtime/forge-agent" }
 forge-jobs = { path = "crates/runtime/forge-jobs" }
 forge-obs = { path = "crates/runtime/forge-obs" }
 forge-plugin-api = { path = "crates/plugins/forge-plugin-api" }
-forge-plugin-system = { path = "crates/plugins/forge-plugin-system" }
-forge-plugin-task = { path = "crates/plugins/forge-plugin-task" }
-forge-plugin-storage = { path = "crates/plugins/forge-plugin-storage" }
-forge-plugin-orders = { path = "crates/plugins/forge-plugin-orders" }
+forge-plugin-system = { path = "apps/forge-admin/plugins/forge-plugin-system" }
+forge-plugin-task = { path = "apps/forge-admin/plugins/forge-plugin-task" }
+forge-plugin-storage = { path = "apps/forge-admin/plugins/forge-plugin-storage" }
+forge-plugin-orders = { path = "plugins/forge-plugin-orders" }
 forge = { path = "crates/umbrella/forge", default-features = false }
 thiserror = "2"
 tracing = "0.1"

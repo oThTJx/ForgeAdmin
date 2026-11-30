@@ -6,10 +6,7 @@ mod migrations;
 mod obs;
 mod seed;
 
-use forge_admin_runtime::{
-    AdminRuntime, AuditSink, ColumnType, PermissionPolicy, PgAuditLog, ResourceDataProvider,
-    TableResourceProvider,
-};
+use forge_admin_runtime::{AdminRuntime, AuditSink, PermissionPolicy, PgAuditLog};
 use forge_auth::{
     default_hasher, shared_auth, AuthGateway, AuthService, AuthSessionMiddleware,
     DirectoryJobActorValidator, LoginAttemptStore, PasswordHasher, PgLoginAttemptStore,
@@ -17,7 +14,6 @@ use forge_auth::{
     SharedAuth,
 };
 use forge_kernel::core::Cancellation;
-use forge_data::{Executor, Statement};
 use forge_data_postgres::PgDatabase;
 use forge_kernel::di::ContainerBuilder;
 use forge_jobs::{
@@ -26,7 +22,6 @@ use forge_jobs::{
 };
 use forge_kernel::module::ModuleAppBuilder;
 use forge_plugin_api::take_admin_bag;
-use forge_plugin_orders::OrdersPlugin;
 use forge_plugin_storage::{PgFileStore, SharedStorage, StoragePlugin, StorageState};
 use forge_plugin_system::{
     apply_menu_seeds, public_routes, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog,
@@ -240,56 +235,41 @@ async fn main() {
     let storage = Arc::new(StorageState::new(config.storage.clone(), file_store));
     let max_body = config.max_body_bytes();
 
-    // Sample orders resource is real Postgres-backed CRUD (Scope->SQL, LIKE->SQL).
-    let orders_db: Arc<dyn Executor> = Arc::new(db.clone());
-    orders_db
-        .execute(Statement::new(
-            "CREATE TABLE IF NOT EXISTS orders (
-                id TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                qty INT NOT NULL DEFAULT 0,
-                owner_id TEXT,
-                site TEXT,
-                dept_id TEXT,
-                deleted BOOLEAN NOT NULL DEFAULT FALSE,
-                version BIGINT NOT NULL DEFAULT 1
-            )",
-            vec![],
-        ))
-        .await
-        .expect("orders schema");
-    orders_db
-        .execute(Statement::new(
-            "INSERT INTO orders (id, title, qty, owner_id, site, dept_id)
-             VALUES ('o1', 'Sample order', 1, 'admin', 'hq', 'root')
-             ON CONFLICT (id) DO NOTHING",
-            vec![],
-        ))
-        .await
-        .expect("orders seed");
-    let orders_provider: Arc<dyn ResourceDataProvider> = Arc::new(
-        TableResourceProvider::new(
-            orders_db,
-            "orders",
-            "id",
-            [
-                "id", "title", "qty", "owner_id", "site", "dept_id", "deleted", "version",
-            ],
-        )
-        .with_column_types([
-            ("qty", ColumnType::Int),
-            ("deleted", ColumnType::Bool),
-            ("version", ColumnType::Int),
-        ]),
-    );
-    let orders = OrdersPlugin::new(orders_provider);
-    let mut module_app = ModuleAppBuilder::new()
+    // Product builtins always; sample business plugin is feature-gated (`orders`).
+    #[cfg_attr(not(feature = "orders"), allow(unused_mut))]
+    let mut module_builder = ModuleAppBuilder::new()
         .module(SystemPlugin)
         .module(TaskPlugin)
-        .module(StoragePlugin)
-        .module(orders)
-        .build()
-        .expect("assemble plugins");
+        .module(StoragePlugin);
+
+    #[cfg(feature = "orders")]
+    {
+        use forge_admin_runtime::{ColumnType, TableResourceProvider};
+        use forge_data::Executor;
+        use forge_plugin_orders::{seed_sample, OrdersPlugin, ORDERS_COLUMNS};
+
+        // Schema is owned by frozen host migrations; plugin only seeds + registers.
+        let orders_db: Arc<dyn Executor> = Arc::new(db.clone());
+        seed_sample(orders_db.as_ref())
+            .await
+            .expect("orders sample seed");
+        let orders_provider = Arc::new(
+            TableResourceProvider::new(
+                orders_db,
+                "orders",
+                "id",
+                ORDERS_COLUMNS.iter().copied(),
+            )
+            .with_column_types([
+                ("qty", ColumnType::Int),
+                ("deleted", ColumnType::Bool),
+                ("version", ColumnType::Int),
+            ]),
+        );
+        module_builder = module_builder.module(OrdersPlugin::new(orders_provider));
+    }
+
+    let mut module_app = module_builder.build().expect("assemble plugins");
     module_app.start().await.expect("start plugins");
 
     let mut bag = take_admin_bag(module_app.contributions_mut()).expect("AdminPluginBag");
@@ -383,7 +363,8 @@ async fn main() {
             "total": { "type": "integer" }
         }
     });
-    let openapi_value = OpenApiBuilder::new(
+    #[cfg_attr(not(feature = "orders"), allow(unused_mut))]
+    let mut openapi_docs = OpenApiBuilder::new(
         OpenApiInfo::new("forge-admin", "0.1.0")
             .description("Forge Admin product host (plugin-assembled)"),
     )
@@ -541,24 +522,6 @@ async fn main() {
     )
     .operation(
         Method::GET,
-        "/admin/orders/export.xlsx",
-        OperationDoc::new()
-            .summary("Export resource rows as XLSX")
-            .tag("orders")
-            .bearer_auth(),
-    )
-    .operation(
-        Method::POST,
-        "/admin/orders/import",
-        OperationDoc::new()
-            .summary("Import rows from XLSX (base64)")
-            .tag("orders")
-            .bearer_auth()
-            .json_request("XlsxImportRequest")
-            .json_response("200", "RecordEnvelope"),
-    )
-    .operation(
-        Method::GET,
         "/admin/files",
         OperationDoc::new()
             .summary("List files")
@@ -584,8 +547,32 @@ async fn main() {
             .tag("ops")
             .bearer_auth()
             .json_response("200", "ListEnvelope"),
-    )
-    .build(&api);
+    );
+
+    #[cfg(feature = "orders")]
+    {
+        openapi_docs = openapi_docs
+            .operation(
+                Method::GET,
+                "/admin/orders/export.xlsx",
+                OperationDoc::new()
+                    .summary("Export resource rows as XLSX")
+                    .tag("orders")
+                    .bearer_auth(),
+            )
+            .operation(
+                Method::POST,
+                "/admin/orders/import",
+                OperationDoc::new()
+                    .summary("Import rows from XLSX (base64)")
+                    .tag("orders")
+                    .bearer_auth()
+                    .json_request("XlsxImportRequest")
+                    .json_response("200", "RecordEnvelope"),
+            );
+    }
+
+    let openapi_value = openapi_docs.build(&api);
 
     let router = if config.expose_docs {
         api.get("/openapi.json", HandlerFn::new(openapi))

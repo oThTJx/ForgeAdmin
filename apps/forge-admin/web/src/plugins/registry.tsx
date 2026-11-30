@@ -3,6 +3,10 @@ import { lazy, type ComponentType } from "react";
 /**
  * Frontend componentKey → page component. Pages are lazy-loaded so the initial
  * bundle only ships the shell; each admin page is fetched on first open.
+ *
+ * Builtin keys (system/ops) pair with `apps/forge-admin/plugins/*`.
+ * Business sample keys (`biz.orders*`) pair with repo-root `plugins/forge-plugin-orders`
+ * and the host Cargo feature `orders` — menus vanish when that feature is off.
  */
 export const componentRegistry: Record<string, ComponentType> = {
   dashboard: lazy(() =>

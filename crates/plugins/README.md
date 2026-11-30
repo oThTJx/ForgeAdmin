@@ -1,13 +1,16 @@
-# Plugins
+# Plugin contract (framework)
 
-Compile-time contributions merged into the Admin host via `forge-plugin-api::AdminPluginBag`.
+Only the reusable plugin **API** lives under `crates/`.
 
 | Crate | Role |
 |-------|------|
-| `forge-plugin-api` | Merge bag + menu/migration contracts |
-| `forge-plugin-system` | Users / roles / menus / sessions / audit (required) |
-| `forge-plugin-task` | Jobs UI + schedules |
-| `forge-plugin-storage` | Local file manager |
-| `forge-plugin-orders` | Sample business plugin |
+| `forge-plugin-api` | `AdminPluginBag`, menu/migration contribution contracts |
 
-New business plugins belong here (`forge-plugin-<name>`), then get wired in `apps/forge-admin/server`.
+## Where plugins actually go
+
+| Kind | Location |
+|------|----------|
+| Product built-in (ships with Forge Admin) | `apps/forge-admin/plugins/` |
+| Business / customer / sample | repo-root `plugins/` (or a separate repo) |
+
+`crates/**` must not depend on `apps/**` or root `plugins/**`.

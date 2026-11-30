@@ -4,8 +4,9 @@ Forge = **可裁剪 Kernel** + **产品 host（Forge Admin）** + **编译期插
 
 ```text
 ┌─────────────────────────────────────────────────────────┐
-│ Product: apps/forge-admin (server host + Refine web)    │
-│ Plugins: forge-plugin-{system,task,storage,orders}      │
+│ Product: apps/forge-admin (server + web + builtin plugins) │
+│ Builtin: apps/.../plugins/{system,task,storage}            │
+│ Business samples: repo-root plugins/ (e.g. orders)         │
 ├──────────────┬──────────────┬──────────────┬────────────┤
 │ forge-web    │ forge-auth   │ forge-admin-runtime │ forge-jobs │
 │ forge-data   │ forge-agent  │ plugin-api          │ forge-obs  │

@@ -1,6 +1,10 @@
 //! Versioned product schema. Host versions 1–N are frozen snapshots; plugins
 //! contribute additive fragments via [`AdminPluginBag::push_migration`]
 //! (convention: plugin `version` ≥ 100 to avoid colliding with host ids).
+//!
+//! Historical note: `orders` DDL landed in host migrations 1/4/5/8 while the
+//! sample plugin still lived under `crates/`. Those versions stay frozen for
+//! existing databases even though the plugin now lives in repo-root `plugins/`.
 
 use forge_data::{Migration, Migrator};
 use forge_data_postgres::{PgDatabase, PgMigrationStore};

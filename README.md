@@ -3,12 +3,13 @@
 Rust admin kernel + shippable product **Forge Admin**.
 
 ```text
-apps/forge-admin/          ← product (API + Refine web)
+apps/forge-admin/          ← product (API + Refine web + builtin plugins)
+plugins/                   ← business / sample plugins (not framework)
 crates/
   kernel/                  ← composition primitives
-  runtime/                 ← web/data/auth/admin/jobs/…
+  runtime/                 ← web/data/auth/admin-runtime/jobs/…
   adapters/                ← axum, postgres
-  plugins/                 ← compile-time Admin plugins
+  plugins/                 ← forge-plugin-api contract only
   umbrella/forge           ← feature-gated re-exports
   tools/forge-cli          ← scaffolding CLI
 examples/                  ← capability slices (not the product)
@@ -53,7 +54,8 @@ Do **not** confuse `:5173` with the product UI on `:5180`.
 |----------|-----------------|
 | New capability → `crates/runtime/` | Business plugins in `runtime/` |
 | New DB/HTTP driver → `crates/adapters/` | Second product UI under `examples/` |
-| New Admin plugin → `crates/plugins/` | Research samples beside crates |
+| Product builtin plugin → `apps/forge-admin/plugins/` | Business plugins under `crates/` |
+| Business / sample plugin → `plugins/` | Plugin contract mixed with product code |
 | Deployables → `apps/` + `deploy/` | Deploy config scattered at repo root only |
 
 ## Commands

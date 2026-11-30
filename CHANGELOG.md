@@ -9,6 +9,7 @@
 - Workspace layout: `crates/{kernel,runtime,adapters,plugins,umbrella,tools}`; product docs under `docs/`; research archived to `docs/archive/`; deploy assets under `deploy/`; golden-path UI nested at `examples/golden-path/ui`.
 - Merge six kernel crates into single `forge-kernel` (`core` / `di` / `lifecycle` / `module` / `config` / `context` modules); imports are `forge_kernel::*`.
 - Rename capability crate `forge-admin` → `forge-admin-runtime` (product host remains `apps/forge-admin`, package `forge-admin-server`).
+- Split plugin ownership: `crates/plugins` keeps only `forge-plugin-api`; product builtins live under `apps/forge-admin/plugins/`; business/sample plugins under repo-root `plugins/` (orders is optional host feature `orders`).
 
 ### Added
 

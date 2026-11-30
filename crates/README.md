@@ -5,8 +5,10 @@
 | `kernel/` | `forge-kernel` — DI, module graph, lifecycle, config, context (no I/O) |
 | `runtime/` | Domain capabilities: web, data, auth, admin-runtime, jobs, agent, obs |
 | `adapters/` | Concrete drivers (`forge-web-axum`, `forge-data-postgres`) |
-| `plugins/` | Compile-time Admin plugins + `forge-plugin-api` contract |
+| `plugins/` | **Contract only** — `forge-plugin-api` |
 | `umbrella/` | `forge` feature-gated re-exports for consumers |
 | `tools/` | CLI / scaffolding (`forge-cli`) |
 
-Product host (API + UI) lives in `apps/forge-admin/`, not here.
+Product host + UI: `apps/forge-admin/`.  
+Product built-in plugins: `apps/forge-admin/plugins/`.  
+Business / sample plugins: repo-root `plugins/`.

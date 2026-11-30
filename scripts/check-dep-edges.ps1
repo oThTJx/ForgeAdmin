@@ -31,21 +31,33 @@ $capability = @(
     "forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent",
     "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs", "forge-obs"
 )
+$plugins = @(
+    "forge-plugin-api", "forge-plugin-system", "forge-plugin-task",
+    "forge-plugin-storage", "forge-plugin-orders", "forge-admin-server"
+)
+$frameworkNoPlugins = $capability + $plugins
 
 $rules = @{
-    "forge-kernel"        = $capability
-    "forge-web"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs")
-    "forge-data"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres", "forge-obs")
-    "forge-data-postgres" = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-obs")
-    "forge-agent"         = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs", "forge-obs")
-    "forge-jobs"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-obs")
-    "forge-obs"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres")
-    "forge-auth"          = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs")
-    "agent-cli"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs")
-    "jobs-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent")
-    "minimal-kernel"      = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs")
-    "basic-api"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres")
-    "forge-api"           = @("forge-web", "forge-web-axum", "forge-auth", "forge-data", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres")
+    "forge-kernel"        = $frameworkNoPlugins
+    "forge-web"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $plugins
+    "forge-data"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres", "forge-obs") + $plugins
+    "forge-data-postgres" = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-obs") + $plugins
+    "forge-agent"         = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs", "forge-obs") + $plugins
+    "forge-jobs"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-obs") + $plugins
+    "forge-obs"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres") + $plugins
+    "forge-auth"          = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $plugins
+    "forge-admin-runtime" = $plugins
+    "forge-plugin-api"    = @("forge-plugin-system", "forge-plugin-task", "forge-plugin-storage", "forge-plugin-orders", "forge-admin-server")
+    # Product builtins must not depend on business samples.
+    "forge-plugin-system" = @("forge-plugin-orders", "forge-plugin-task", "forge-plugin-storage", "forge-admin-server")
+    "forge-plugin-task"   = @("forge-plugin-orders", "forge-plugin-system", "forge-plugin-storage", "forge-admin-server")
+    "forge-plugin-storage"= @("forge-plugin-orders", "forge-plugin-system", "forge-plugin-task", "forge-admin-server")
+    "forge-plugin-orders" = @("forge-plugin-system", "forge-plugin-task", "forge-plugin-storage", "forge-admin-server")
+    "agent-cli"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs") + $plugins
+    "jobs-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent") + $plugins
+    "minimal-kernel"      = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $plugins
+    "basic-api"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres") + $plugins
+    "forge-api"           = @("forge-web", "forge-web-axum", "forge-auth", "forge-data", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres") + $plugins
 }
 
 $violations = @()

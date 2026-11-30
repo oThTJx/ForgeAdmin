@@ -968,6 +968,7 @@ name = "forge-plugin-orders"
 version = "0.1.0"
 dependencies = [
  "forge-admin-runtime",
+ "forge-data",
  "forge-kernel",
  "forge-plugin-api",
  "forge-web",

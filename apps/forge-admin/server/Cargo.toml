@@ -10,6 +10,10 @@ name = "forge-admin"
 path = "src/main.rs"
 
 [features]
+default = ["orders"]
+# Sample business plugin from repo-root `plugins/forge-plugin-orders`.
+# Disable with: cargo run -p forge-admin-server --no-default-features
+orders = ["dep:forge-plugin-orders"]
 # Build with OTLP export + W3C trace propagation; enable at runtime via FORGE_OTLP_ENDPOINT.
 otel = ["forge-obs/otel", "forge-web-axum/otel"]
 
@@ -27,7 +31,7 @@ forge-plugin-api = { workspace = true }
 forge-plugin-system = { workspace = true, features = ["postgres", "redis"] }
 forge-plugin-task = { workspace = true, features = ["postgres"] }
 forge-plugin-storage = { workspace = true, features = ["postgres"] }
-forge-plugin-orders = { workspace = true }
+forge-plugin-orders = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 bytes = { workspace = true }

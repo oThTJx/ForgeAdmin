@@ -49,23 +49,31 @@ check_banned() {
   done
 }
 
+PLUGINS=(forge-plugin-api forge-plugin-system forge-plugin-task forge-plugin-storage forge-plugin-orders forge-admin-server)
+
 violations=()
 while IFS= read -r line; do
   [[ -n "$line" ]] && violations+=("$line")
 done < <(
-  check_banned forge-kernel forge-web forge-web-axum forge-admin-runtime forge-agent forge-auth forge-data forge-data-postgres forge-jobs forge-obs
-  check_banned forge-web forge-admin-runtime forge-agent forge-jobs forge-obs
-  check_banned forge-data forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-data-postgres forge-obs
-  check_banned forge-data-postgres forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-auth forge-obs
-  check_banned forge-agent forge-web forge-web-axum forge-admin-runtime forge-jobs forge-obs
-  check_banned forge-jobs forge-web forge-web-axum forge-admin-runtime forge-agent forge-obs
-  check_banned forge-obs forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-auth forge-data forge-data-postgres
-  check_banned forge-auth forge-admin-runtime forge-agent forge-jobs forge-obs
-  check_banned agent-cli forge-web forge-web-axum forge-admin-runtime forge-jobs
-  check_banned jobs-cli forge-web forge-web-axum forge-admin-runtime forge-agent
-  check_banned minimal-kernel forge-web forge-web-axum forge-admin-runtime forge-agent forge-auth forge-data forge-data-postgres forge-jobs
-  check_banned basic-api forge-admin-runtime forge-agent forge-jobs forge-data-postgres
-  check_banned forge-api forge-web forge-web-axum forge-auth forge-data forge-admin-runtime forge-agent forge-jobs forge-data-postgres
+  check_banned forge-kernel forge-web forge-web-axum forge-admin-runtime forge-agent forge-auth forge-data forge-data-postgres forge-jobs forge-obs "${PLUGINS[@]}"
+  check_banned forge-web forge-admin-runtime forge-agent forge-jobs forge-obs "${PLUGINS[@]}"
+  check_banned forge-data forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-data-postgres forge-obs "${PLUGINS[@]}"
+  check_banned forge-data-postgres forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-auth forge-obs "${PLUGINS[@]}"
+  check_banned forge-agent forge-web forge-web-axum forge-admin-runtime forge-jobs forge-obs "${PLUGINS[@]}"
+  check_banned forge-jobs forge-web forge-web-axum forge-admin-runtime forge-agent forge-obs "${PLUGINS[@]}"
+  check_banned forge-obs forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-auth forge-data forge-data-postgres "${PLUGINS[@]}"
+  check_banned forge-auth forge-admin-runtime forge-agent forge-jobs forge-obs "${PLUGINS[@]}"
+  check_banned forge-admin-runtime "${PLUGINS[@]}"
+  check_banned forge-plugin-api forge-plugin-system forge-plugin-task forge-plugin-storage forge-plugin-orders forge-admin-server
+  check_banned forge-plugin-system forge-plugin-orders forge-plugin-task forge-plugin-storage forge-admin-server
+  check_banned forge-plugin-task forge-plugin-orders forge-plugin-system forge-plugin-storage forge-admin-server
+  check_banned forge-plugin-storage forge-plugin-orders forge-plugin-system forge-plugin-task forge-admin-server
+  check_banned forge-plugin-orders forge-plugin-system forge-plugin-task forge-plugin-storage forge-admin-server
+  check_banned agent-cli forge-web forge-web-axum forge-admin-runtime forge-jobs "${PLUGINS[@]}"
+  check_banned jobs-cli forge-web forge-web-axum forge-admin-runtime forge-agent "${PLUGINS[@]}"
+  check_banned minimal-kernel forge-web forge-web-axum forge-admin-runtime forge-agent forge-auth forge-data forge-data-postgres forge-jobs "${PLUGINS[@]}"
+  check_banned basic-api forge-admin-runtime forge-agent forge-jobs forge-data-postgres "${PLUGINS[@]}"
+  check_banned forge-api forge-web forge-web-axum forge-auth forge-data forge-admin-runtime forge-agent forge-jobs forge-data-postgres "${PLUGINS[@]}"
 )
 
 if ((${#violations[@]} > 0)); then
