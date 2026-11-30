@@ -83,6 +83,11 @@ impl ModuleApp {
         &self.contributions
     }
 
+    /// Host takes typed contribution bags (e.g. AdminPluginBag) after build.
+    pub fn contributions_mut(&mut self) -> &mut ContributionRegistry {
+        &mut self.contributions
+    }
+
     pub fn shutdown_coordinator(&self) -> Arc<ShutdownCoordinator> {
         self.shutdown.clone()
     }

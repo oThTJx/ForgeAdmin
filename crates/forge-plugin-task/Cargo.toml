@@ -1,0 +1,18 @@
+[package]
+name = "forge-plugin-task"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Optional Jobs plugin for Forge Admin"
+
+[dependencies]
+forge-core = { workspace = true }
+forge-module = { workspace = true }
+forge-plugin-api = { workspace = true }
+forge-auth = { workspace = true, features = ["web"] }
+forge-jobs = { workspace = true }
+forge-web = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }

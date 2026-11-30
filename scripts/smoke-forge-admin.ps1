@@ -1,0 +1,49 @@
+﻿# Smoke: login → menus → dashboard → users → roles → jobs → orders
+$ErrorActionPreference = "Stop"
+$base = if ($env:FORGE_ADMIN_URL) { $env:FORGE_ADMIN_URL.TrimEnd('/') } else { "http://127.0.0.1:3020" }
+
+function Get-Json($method, $path, $token = $null, $body = $null) {
+  $headers = @{}
+  if ($token) { $headers.Authorization = "Bearer $token" }
+  $params = @{
+    Uri             = "$base$path"
+    Method          = $method
+    Headers         = $headers
+    ContentType     = "application/json"
+    UseBasicParsing = $true
+  }
+  if ($null -ne $body) { $params.Body = ($body | ConvertTo-Json -Compress -Depth 8) }
+  return Invoke-RestMethod @params
+}
+
+Write-Host "smoke against $base"
+$health = Get-Json GET "/health"
+if (-not $health.ok) { throw "health failed" }
+
+$login = Get-Json POST "/auth/login" $null @{
+  username = "admin"
+  password = "admin123"
+  entry    = "admin"
+}
+if (-not $login.token) { throw "login missing token" }
+$token = $login.token
+
+$menus = Get-Json GET "/admin/menus/tree" $token
+if ($menus.data.Count -lt 1) { throw "menus empty" }
+
+$dash = Get-Json GET "/admin/dashboard" $token
+if ($dash.data.users -lt 1) { throw "dashboard users < 1" }
+
+$users = Get-Json GET "/admin/users" $token
+if ($users.total -lt 1) { throw "users empty" }
+
+$roles = Get-Json GET "/admin/roles" $token
+if ($roles.total -lt 1) { throw "roles empty" }
+
+$jobs = Get-Json GET "/admin/jobs" $token
+$null = $jobs.data
+
+$orders = Get-Json GET "/admin/orders?_start=0&_end=10" $token
+if ($orders.total -lt 1) { throw "orders empty" }
+
+Write-Host "OK menus=$($menus.data.Count) users=$($users.total) roles=$($roles.total) orders=$($orders.total)"

@@ -579,6 +579,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-admin-server"
+version = "0.1.0"
+dependencies = [
+ "forge-admin",
+ "forge-auth",
+ "forge-core",
+ "forge-data",
+ "forge-data-postgres",
+ "forge-di",
+ "forge-jobs",
+ "forge-module",
+ "forge-obs",
+ "forge-plugin-api",
+ "forge-plugin-orders",
+ "forge-plugin-storage",
+ "forge-plugin-system",
+ "forge-plugin-task",
+ "forge-web",
+ "forge-web-axum",
+ "http",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "forge-agent"
 version = "0.1.0"
 dependencies = [
@@ -733,6 +759,80 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "forge-plugin-api"
+version = "0.1.0"
+dependencies = [
+ "forge-admin",
+ "forge-core",
+ "forge-di",
+ "forge-lifecycle",
+ "forge-module",
+ "forge-web",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "forge-plugin-orders"
+version = "0.1.0"
+dependencies = [
+ "forge-admin",
+ "forge-core",
+ "forge-module",
+ "forge-plugin-api",
+ "forge-web",
+ "serde_json",
+]
+
+[[package]]
+name = "forge-plugin-storage"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "forge-auth",
+ "forge-core",
+ "forge-module",
+ "forge-plugin-api",
+ "forge-web",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "forge-plugin-system"
+version = "0.1.0"
+dependencies = [
+ "forge-admin",
+ "forge-auth",
+ "forge-core",
+ "forge-module",
+ "forge-plugin-api",
+ "forge-web",
+ "serde",
+ "serde_json",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "forge-plugin-task"
+version = "0.1.0"
+dependencies = [
+ "forge-auth",
+ "forge-core",
+ "forge-jobs",
+ "forge-module",
+ "forge-plugin-api",
+ "forge-web",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]

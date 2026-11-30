@@ -1,0 +1,39 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family:
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    system-ui,
+    sans-serif;
+}
+
+/* Keep ProLayout content readable; avoid fighting Pro theme. */
+.ant-pro-layout .ant-pro-layout-content {
+  min-height: calc(100vh - 56px);
+}
+
+.fa-multi-tabs {
+  background: #fff;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(5, 5, 5, 0.06);
+  margin: -8px -24px 12px;
+}
+
+.fa-multi-tabs .ant-tabs-nav {
+  margin: 0 !important;
+}
+
+.fa-multi-tabs .ant-tabs-card > .ant-tabs-nav .ant-tabs-tab {
+  padding: 4px 12px !important;
+}
+
+.fa-tab-panes {
+  min-height: 360px;
+}

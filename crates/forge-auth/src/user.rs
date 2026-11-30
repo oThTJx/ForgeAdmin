@@ -42,6 +42,10 @@ pub trait UserDirectory: Send + Sync {
     fn find_by_username(&self, username: &str) -> UserDirectoryFuture<'_, Option<UserAccount>>;
     fn find_by_id(&self, id: &str) -> UserDirectoryFuture<'_, Option<UserAccount>>;
     fn save(&self, user: UserAccount) -> UserDirectoryFuture<'_, ()>;
+    /// All non-deleted users (admin listing). Default empty for exotic backends.
+    fn list(&self) -> UserDirectoryFuture<'_, Vec<UserAccount>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 #[derive(Clone, Default)]
@@ -88,6 +92,19 @@ impl UserDirectory for MemoryUserDirectory {
             by_name.insert(user.username.clone(), user.id.clone());
             users.insert(user.id.clone(), user);
             Ok(())
+        })
+    }
+
+    fn list(&self) -> UserDirectoryFuture<'_, Vec<UserAccount>> {
+        Box::pin(async move {
+            let users = self.inner.lock().expect("poison");
+            let mut out: Vec<_> = users
+                .values()
+                .filter(|u| !u.deleted)
+                .cloned()
+                .collect();
+            out.sort_by(|a, b| a.username.cmp(&b.username));
+            Ok(out)
         })
     }
 }

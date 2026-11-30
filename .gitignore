@@ -7,6 +7,9 @@ node_modules/
 dist/
 *.tsbuildinfo
 
+# --- Runtime / local product data ---
+/data/
+
 # --- Secrets / local env ---
 .env
 .env.*

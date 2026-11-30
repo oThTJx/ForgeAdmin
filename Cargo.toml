@@ -18,6 +18,12 @@ members = [
     "crates/forge-obs",
     "crates/forge",
     "crates/forge-cli",
+    "crates/forge-plugin-api",
+    "crates/forge-plugin-system",
+    "crates/forge-plugin-task",
+    "crates/forge-plugin-storage",
+    "crates/forge-plugin-orders",
+    "apps/forge-admin/server",
     "examples/minimal-kernel",
     "examples/basic-api",
     "examples/agent-cli",
@@ -41,6 +47,8 @@ default-members = [
     "crates/forge-jobs",
     "crates/forge-obs",
     "crates/forge",
+    "crates/forge-plugin-api",
+    "crates/forge-plugin-system",
 ]
 
 [workspace.package]
@@ -66,6 +74,11 @@ forge-admin = { path = "crates/forge-admin" }
 forge-agent = { path = "crates/forge-agent" }
 forge-jobs = { path = "crates/forge-jobs" }
 forge-obs = { path = "crates/forge-obs" }
+forge-plugin-api = { path = "crates/forge-plugin-api" }
+forge-plugin-system = { path = "crates/forge-plugin-system" }
+forge-plugin-task = { path = "crates/forge-plugin-task" }
+forge-plugin-storage = { path = "crates/forge-plugin-storage" }
+forge-plugin-orders = { path = "crates/forge-plugin-orders" }
 forge = { path = "crates/forge", default-features = false }
 thiserror = "2"
 tracing = "0.1"

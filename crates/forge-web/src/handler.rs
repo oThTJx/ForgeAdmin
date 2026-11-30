@@ -64,6 +64,8 @@ impl_handler!(A);
 impl_handler!(A, B);
 impl_handler!(A, B, C);
 impl_handler!(A, B, C, D);
+impl_handler!(A, B, C, D, E);
+impl_handler!(A, B, C, D, E, G);
 
 /// Handler with one body extractor at the end: (Parts..., Body).
 pub struct HandlerFnBody<F, Parts, Body> {
@@ -119,3 +121,6 @@ impl_handler_body!();
 impl_handler_body!(A);
 impl_handler_body!(A, B);
 impl_handler_body!(A, B, C);
+impl_handler_body!(A, B, C, D);
+impl_handler_body!(A, B, C, D, E);
+impl_handler_body!(A, B, C, D, E, G);

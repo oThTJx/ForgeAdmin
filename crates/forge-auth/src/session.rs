@@ -50,6 +50,10 @@ pub trait SessionStore: Send + Sync {
     fn get(&self, session_id: &str) -> SessionStoreFuture<'_, Option<SessionRecord>>;
     fn delete(&self, session_id: &str) -> SessionStoreFuture<'_, ()>;
     fn revoke_user(&self, user_id: &str) -> SessionStoreFuture<'_, usize>;
+    /// Active sessions for admin online-user views. Ids are opaque kick handles.
+    fn list_sessions(&self) -> SessionStoreFuture<'_, Vec<SessionRecord>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 pub fn new_session_id() -> String {
@@ -108,6 +112,17 @@ impl SessionStore for MemorySessionStore {
             let before = guard.len();
             guard.retain(|_, s| s.user_id != user_id);
             Ok(before - guard.len())
+        })
+    }
+
+    fn list_sessions(&self) -> SessionStoreFuture<'_, Vec<SessionRecord>> {
+        Box::pin(async move {
+            let mut guard = self.by_id.lock().expect("poison");
+            let now = unix_now();
+            guard.retain(|_, s| !s.is_expired(now));
+            let mut out: Vec<_> = guard.values().cloned().collect();
+            out.sort_by(|a, b| b.created_at_unix.cmp(&a.created_at_unix));
+            Ok(out)
         })
     }
 }

@@ -1,0 +1,19 @@
+[package]
+name = "forge-plugin-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Optional local file storage plugin for Forge Admin"
+
+[dependencies]
+forge-core = { workspace = true }
+forge-module = { workspace = true }
+forge-plugin-api = { workspace = true }
+forge-auth = { workspace = true, features = ["web"] }
+forge-web = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+tokio = { workspace = true }
+base64 = "0.22"

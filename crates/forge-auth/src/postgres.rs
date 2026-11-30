@@ -230,6 +230,37 @@ impl UserDirectory for PgUserDirectory {
             Ok(())
         })
     }
+
+    fn list(&self) -> UserDirectoryFuture<'_, Vec<UserAccount>> {
+        Box::pin(async move {
+            let rows = sqlx::query_as::<
+                _,
+                (
+                    String,
+                    String,
+                    String,
+                    i32,
+                    JsonValue,
+                    i64,
+                    bool,
+                    JsonValue,
+                    JsonValue,
+                ),
+            >(
+                "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
+                        allowed_entries
+                 FROM forge_users WHERE deleted = false ORDER BY username",
+            )
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            let mut out = Vec::with_capacity(rows.len());
+            for r in rows {
+                out.push(Self::row_to_user(r)?);
+            }
+            Ok(out)
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -348,12 +379,15 @@ impl SessionStore for PgSessionStore {
     fn delete(&self, session_id: &str) -> SessionStoreFuture<'_, ()> {
         let token = session_id.to_string();
         Box::pin(async move {
-            let stored_id = hash_session(&token);
-            sqlx::query("DELETE FROM forge_sessions WHERE session_id = $1")
-                .bind(&stored_id)
+            let hashed = hash_session(&token);
+            // Accept raw bearer token (hash) or listed opaque kick id (stored digest).
+            let res = sqlx::query("DELETE FROM forge_sessions WHERE session_id = $1 OR session_id = $2")
+                .bind(&hashed)
+                .bind(&token)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
+            let _ = res;
             Ok(())
         })
     }
@@ -367,6 +401,59 @@ impl SessionStore for PgSessionStore {
                 .await
                 .map_err(map_sqlx)?;
             Ok(result.rows_affected() as usize)
+        })
+    }
+
+    fn list_sessions(&self) -> SessionStoreFuture<'_, Vec<SessionRecord>> {
+        Box::pin(async move {
+            let now = crate::session::unix_now() as i64;
+            let rows = sqlx::query_as::<
+                _,
+                (
+                    String,
+                    String,
+                    JsonValue,
+                    i64,
+                    Option<String>,
+                    i64,
+                    Option<i64>,
+                ),
+            >(
+                "SELECT session_id, user_id, permissions, perm_version, entry_id,
+                        created_at_unix, expires_at_unix
+                 FROM forge_sessions
+                 WHERE expires_at_unix IS NULL OR expires_at_unix > $1
+                 ORDER BY created_at_unix DESC",
+            )
+            .bind(now)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            let mut out = Vec::with_capacity(rows.len());
+            for (
+                stored_id,
+                user_id,
+                permissions,
+                perm_version,
+                entry_id,
+                created_at_unix,
+                expires_at_unix,
+            ) in rows
+            {
+                let permissions: Vec<String> = serde_json::from_value(permissions)
+                    .map_err(|e| AuthError::Message(e.to_string()))?;
+                out.push(SessionRecord {
+                    // Opaque kick handle (digest); delete() accepts it directly.
+                    session_id: stored_id,
+                    user_id,
+                    permissions,
+                    perm_version: perm_version as u64,
+                    entry_id,
+                    created_at_unix: created_at_unix as u64,
+                    expires_at_unix: expires_at_unix.map(|v| v as u64),
+                });
+            }
+            Ok(out)
         })
     }
 }

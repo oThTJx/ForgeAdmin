@@ -1,0 +1,19 @@
+[package]
+name = "forge-plugin-system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Forge Admin system plugin: users/roles/menus/depts/dicts/params/audit/sessions"
+
+[dependencies]
+forge-core = { workspace = true }
+forge-module = { workspace = true }
+forge-plugin-api = { workspace = true }
+forge-auth = { workspace = true, features = ["web"] }
+forge-admin = { workspace = true, features = ["web", "auth-web"] }
+forge-web = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+tracing = { workspace = true }

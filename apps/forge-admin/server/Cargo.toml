@@ -1,0 +1,40 @@
+[package]
+name = "forge-admin-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "forge-admin"
+path = "src/main.rs"
+
+[features]
+default = []
+postgres = [
+    "dep:forge-data-postgres",
+    "forge-auth/postgres",
+    "forge-admin/postgres",
+]
+
+[dependencies]
+forge-core = { workspace = true }
+forge-di = { workspace = true }
+forge-module = { workspace = true }
+forge-web = { workspace = true }
+forge-web-axum = { workspace = true }
+forge-data = { workspace = true }
+forge-data-postgres = { workspace = true, optional = true }
+forge-auth = { workspace = true, features = ["web"] }
+forge-admin = { workspace = true, features = ["web", "auth-web"] }
+forge-jobs = { workspace = true }
+forge-obs = { workspace = true }
+forge-plugin-api = { workspace = true }
+forge-plugin-system = { workspace = true }
+forge-plugin-task = { workspace = true }
+forge-plugin-storage = { workspace = true }
+forge-plugin-orders = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+http = { workspace = true }
