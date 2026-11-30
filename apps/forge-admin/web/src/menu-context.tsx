@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 import {
   createContext,
   useCallback,
@@ -14,6 +15,7 @@ import { componentRegistry } from "./plugins/registry";
 export type FlatMenu = {
   path: string;
   title: string;
+  title_i18n?: Record<string, string> | null;
   component_key: string;
 };
 
@@ -43,6 +45,7 @@ export function flattenMenus(
       out.push({
         path: n.path.startsWith("/") ? n.path : `/${n.path}`,
         title: n.title,
+        title_i18n: n.title_i18n ?? undefined,
         component_key: n.component_key,
       });
     }

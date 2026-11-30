@@ -1,4 +1,6 @@
 import { Spin } from "antd";
+import { Suspense } from "react";
+import { useTranslation } from "react-i18next";
 import { Navigate } from "react-router";
 import { useMenus } from "../menu-context";
 import { componentRegistry } from "../plugins/registry";
@@ -8,11 +10,12 @@ import { useTabs } from "../tab-context";
 export function TabKeepAlive() {
   const { flat } = useMenus();
   const { tabs, active } = useTabs();
+  const { t } = useTranslation();
 
   if (flat === null) {
     return (
       <div style={{ padding: 48 }}>
-        <Spin tip="加载菜单…" />
+        <Spin tip={t("common.loadMenu")} />
       </div>
     );
   }
@@ -31,7 +34,8 @@ export function TabKeepAlive() {
               key={tab.path}
               style={{ display: tab.path === active ? "block" : "none" }}
             >
-              未知页面：{tab.component_key}
+              {t("common.unknownPage")}
+              {tab.component_key}
             </div>
           );
         }
@@ -41,7 +45,16 @@ export function TabKeepAlive() {
             className="fa-tab-pane"
             style={{ display: tab.path === active ? "block" : "none" }}
           >
-            <Comp />
+            {/* Per-pane Suspense so a pending lazy page never unmounts other tabs. */}
+            <Suspense
+              fallback={
+                <div style={{ padding: 48 }}>
+                  <Spin tip={t("common.loadPage")} />
+                </div>
+              }
+            >
+              <Comp />
+            </Suspense>
           </div>
         );
       })}

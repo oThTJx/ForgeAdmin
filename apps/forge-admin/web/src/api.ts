@@ -3,7 +3,9 @@ export const API_URL = (
   import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "/api"
 ).replace(/\/$/, "");
 
-type HttpError = Error & { statusCode?: number };
+import i18n from "./i18n";
+
+type HttpError = Error & { statusCode?: number; code?: string };
 
 /** In-flight coalescing: identical GET/HEAD while pending share one network call.
  * Covers StrictMode double-effects and concurrent callers (check + getIdentity). */
@@ -27,14 +29,19 @@ async function rawApi<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, { ...init, headers });
   if (!res.ok) {
     let message = await res.text();
+    let code: string | undefined;
     try {
       const body = JSON.parse(message) as { error?: string; code?: string };
-      message = body.error ?? body.code ?? message;
+      code = body.code;
+      message = code
+        ? i18n.t(`errors.${code}`, { defaultValue: body.error ?? code })
+        : (body.error ?? message);
     } catch {
-      /* keep */
+      /* keep raw text */
     }
     const err: HttpError = new Error(message || `HTTP ${res.status}`);
     err.statusCode = res.status;
+    err.code = code;
     throw err;
   }
   if (res.status === 204) return undefined as T;
@@ -58,6 +65,32 @@ export async function api<T>(
   return promise;
 }
 
+/** Fetch a binary resource (e.g. file download) with the bearer token. */
+export async function apiBlob(path: string): Promise<Blob> {
+  const token = localStorage.getItem("forge_token");
+  const headers = new Headers();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(`${API_URL}${path}`, { headers });
+  if (!res.ok) {
+    let message = await res.text();
+    let code: string | undefined;
+    try {
+      const body = JSON.parse(message) as { error?: string; code?: string };
+      code = body.code;
+      message = code
+        ? i18n.t(`errors.${code}`, { defaultValue: body.error ?? code })
+        : (body.error ?? message);
+    } catch {
+      /* keep raw text */
+    }
+    const err = new Error(message || `HTTP ${res.status}`) as HttpError;
+    err.statusCode = res.status;
+    err.code = code;
+    throw err;
+  }
+  return res.blob();
+}
+
 /** Drop coalesced / short-lived auth identity cache after login/logout. */
 export function clearApiInflight() {
   inflight.clear();
@@ -67,6 +100,7 @@ export type MenuNode = {
   id: string;
   parent_id?: string | null;
   title: string;
+  title_i18n?: Record<string, string> | null;
   path?: string | null;
   component_key?: string | null;
   permission?: string | null;

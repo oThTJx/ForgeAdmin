@@ -1,16 +1,18 @@
+import { useTranslation } from "react-i18next";
 import { CrudTable } from "./crud-table";
 
 export function ParamsPage() {
+  const { t } = useTranslation();
   return (
     <CrudTable
-      title="系统参数"
+      title={t("params.title")}
       listPath="/admin/params"
       writePath="/admin/params"
       columns={[
         { title: "ID", dataIndex: "id", editable: false },
-        { title: "键", dataIndex: "key", required: true },
-        { title: "值", dataIndex: "value", required: true },
-        { title: "备注", dataIndex: "remark" },
+        { title: t("params.key"), dataIndex: "key", required: true },
+        { title: t("params.value"), dataIndex: "value", required: true },
+        { title: t("params.remark"), dataIndex: "remark" },
       ]}
       toBody={(row) => ({
         id: row.id,

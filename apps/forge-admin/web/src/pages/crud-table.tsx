@@ -1,18 +1,45 @@
 import {
   ModalForm,
+  ProFormDigit,
+  ProFormSelect,
+  ProFormSwitch,
   ProFormText,
   ProTable,
+  type ActionType,
   type ProColumns,
 } from "@ant-design/pro-components";
 import { Button, Popconfirm, Space, message } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { api } from "../api";
+
+export type SelectOption = { label: string; value: string | number };
+
+export type ColumnEditor =
+  | { type: "text" }
+  | { type: "number" }
+  | { type: "switch" }
+  | {
+      type: "select";
+      options: SelectOption[];
+      multiple?: boolean;
+      allowClear?: boolean;
+    }
+  | {
+      type: "asyncSelect";
+      endpoint: string;
+      labelField?: string;
+      valueField?: string;
+      multiple?: boolean;
+      allowClear?: boolean;
+    };
 
 export type CrudColumn = {
   title: string;
   dataIndex: string;
   editable?: boolean;
   required?: boolean;
+  editor?: ColumnEditor;
 };
 
 type Props = {
@@ -22,7 +49,28 @@ type Props = {
   columns: CrudColumn[];
   idField?: string;
   toBody?: (row: Record<string, unknown>) => unknown;
+  prepareInitial?: (row: Record<string, unknown>) => Record<string, unknown>;
 };
+
+type ListResponse = { data: Record<string, unknown>[]; total: number };
+
+async function loadOptions(
+  endpoint: string,
+  labelField?: string,
+  valueField?: string,
+): Promise<SelectOption[]> {
+  const body = await api<{ data: unknown[] }>(`${endpoint}?_limit=200`);
+  return (body.data ?? []).map((item) => {
+    if (typeof item === "string") return { label: item, value: item };
+    const obj = item as Record<string, unknown>;
+    const value = valueField ? obj[valueField] : obj.id;
+    const label = labelField ? obj[labelField] : value;
+    return {
+      label: label == null ? String(value) : String(label),
+      value: value as string | number,
+    };
+  });
+}
 
 export function CrudTable({
   title,
@@ -31,69 +79,52 @@ export function CrudTable({
   columns,
   idField = "id",
   toBody,
+  prepareInitial,
 }: Props) {
-  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
-  const [loading, setLoading] = useState(false);
+  const actionRef = useRef<ActionType>();
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const body = await api<{ data: Record<string, unknown>[] }>(listPath);
-      setRows(body.data ?? []);
-    } catch (e) {
-      message.error((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [listPath]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const onDelete = async (row: Record<string, unknown>) => {
     try {
       await api(`${writePath}/${row[idField]}`, { method: "DELETE" });
-      message.success("已删除");
-      await load();
+      message.success(t("common.deleted"));
+      actionRef.current?.reload();
     } catch (e) {
       message.error((e as Error).message);
     }
   };
 
   const tableColumns: ProColumns<Record<string, unknown>>[] = [
+    { title: t("common.search"), dataIndex: "q", hideInTable: true },
     ...columns.map((c) => ({
       title: c.title,
       dataIndex: c.dataIndex,
       ellipsis: true,
+      hideInSearch: true,
       render: (_: unknown, row: Record<string, unknown>) => {
         const v = row[c.dataIndex];
         return Array.isArray(v) ? v.join(", ") : v == null ? "-" : String(v);
       },
     })),
     {
-      title: "操作",
+      title: t("common.operations"),
       valueType: "option",
       width: 160,
+      hideInSearch: true,
       render: (_, row) => (
         <Space>
           <a
             onClick={() => {
-              const values: Record<string, unknown> = { ...row };
-              for (const c of columns) {
-                const v = values[c.dataIndex];
-                if (Array.isArray(v)) values[c.dataIndex] = v.join(", ");
-              }
-              setEditing(values);
+              setEditing(prepareInitial ? prepareInitial({ ...row }) : { ...row });
               setOpen(true);
             }}
           >
-            编辑
+            {t("common.edit")}
           </a>
-          <Popconfirm title="确认删除？" onConfirm={() => void onDelete(row)}>
-            <a style={{ color: "#cf1322" }}>删除</a>
+          <Popconfirm title={t("common.confirmDelete")} onConfirm={() => void onDelete(row)}>
+            <a style={{ color: "#cf1322" }}>{t("common.delete")}</a>
           </Popconfirm>
         </Space>
       ),
@@ -105,12 +136,31 @@ export function CrudTable({
       <ProTable<Record<string, unknown>>
         headerTitle={title}
         rowKey={(r) => String(r[idField])}
-        loading={loading}
-        dataSource={rows}
+        actionRef={actionRef}
         columns={tableColumns}
-        search={false}
-        options={{ density: true, reload: () => void load(), setting: true }}
+        search={{ labelWidth: "auto" }}
+        options={{ density: true, reload: true, setting: true }}
         pagination={{ pageSize: 20, showSizeChanger: true }}
+        request={async (params, sort) => {
+          const current = Number(params.current ?? 1);
+          const pageSize = Number(params.pageSize ?? 20);
+          const qs = new URLSearchParams();
+          qs.set("_start", String((current - 1) * pageSize));
+          qs.set("_end", String(current * pageSize));
+          if (params.q) qs.set("q", String(params.q));
+          const sorter = Object.entries(sort ?? {})[0];
+          if (sorter) {
+            qs.set("_sort", sorter[0]);
+            qs.set("_order", sorter[1] === "descend" ? "desc" : "asc");
+          }
+          try {
+            const body = await api<ListResponse>(`${listPath}?${qs.toString()}`);
+            return { data: body.data ?? [], total: body.total ?? 0, success: true };
+          } catch (e) {
+            message.error((e as Error).message);
+            return { data: [], total: 0, success: false };
+          }
+        }}
         toolBarRender={() => [
           <Button
             key="create"
@@ -120,13 +170,17 @@ export function CrudTable({
               setOpen(true);
             }}
           >
-            新建
+            {t("common.create")}
           </Button>,
         ]}
         cardBordered
       />
       <ModalForm
-        title={editing ? `编辑${title}` : `新建${title}`}
+        title={
+          editing
+            ? `${t("common.edit")} ${title}`
+            : `${t("common.create")} ${title}`
+        }
         open={open}
         modalProps={{
           destroyOnClose: true,
@@ -149,9 +203,9 @@ export function CrudTable({
                 body: JSON.stringify(payload),
               });
             }
-            message.success("已保存");
+            message.success(t("common.saved"));
             setOpen(false);
-            await load();
+            actionRef.current?.reload();
             return true;
           } catch (e) {
             message.error((e as Error).message);
@@ -161,14 +215,48 @@ export function CrudTable({
       >
         {columns
           .filter((c) => c.editable !== false)
-          .map((c) => (
-            <ProFormText
-              key={c.dataIndex}
-              name={c.dataIndex}
-              label={c.title}
-              rules={c.required ? [{ required: true }] : undefined}
-            />
-          ))}
+          .map((c) => {
+            const editor = c.editor ?? { type: "text" as const };
+            const rules = c.required ? [{ required: true }] : undefined;
+            const key = c.dataIndex;
+            switch (editor.type) {
+              case "number":
+                return <ProFormDigit key={key} name={key} label={c.title} rules={rules} />;
+              case "switch":
+                return <ProFormSwitch key={key} name={key} label={c.title} />;
+              case "select":
+                return (
+                  <ProFormSelect
+                    key={key}
+                    name={key}
+                    label={c.title}
+                    rules={rules}
+                    options={editor.options}
+                    fieldProps={{
+                      mode: editor.multiple ? "multiple" : undefined,
+                      allowClear: editor.allowClear ?? true,
+                    }}
+                  />
+                );
+              case "asyncSelect":
+                return (
+                  <ProFormSelect
+                    key={key}
+                    name={key}
+                    label={c.title}
+                    rules={rules}
+                    showSearch
+                    fieldProps={{
+                      mode: editor.multiple ? "multiple" : undefined,
+                      allowClear: editor.allowClear ?? true,
+                    }}
+                    request={() => loadOptions(editor.endpoint, editor.labelField, editor.valueField)}
+                  />
+                );
+              default:
+                return <ProFormText key={key} name={key} label={c.title} rules={rules} />;
+            }
+          })}
       </ModalForm>
     </>
   );

@@ -1,4 +1,5 @@
 import { api, API_URL } from "./api";
+import { applyLocale, isLocale } from "./i18n";
 import { fetchMe, invalidateMeCache } from "./session";
 
 type HttpError = Error & { statusCode?: number; message: string };
@@ -33,7 +34,8 @@ function listQuery(params: ListParams): string {
       f.value !== "" &&
       (f.operator === "eq" || f.operator === "contains")
     ) {
-      q.set(f.field, String(f.value));
+      const key = f.operator === "contains" ? `${f.field}_contains` : f.field;
+      q.set(key, String(f.value));
     }
   }
   const s = q.toString();
@@ -127,6 +129,8 @@ export function forgeAuthProvider() {
       localStorage.setItem("forge_token", body.token);
       if (entry) localStorage.setItem("forge_entry", entry);
       invalidateMeCache();
+      const me = await fetchMe().catch(() => null);
+      if (me && isLocale(me.locale)) await applyLocale(me.locale, false);
       return { success: true, redirectTo: "/dashboard" };
     },
     logout: async () => {
@@ -144,7 +148,8 @@ export function forgeAuthProvider() {
       const token = localStorage.getItem("forge_token");
       if (!token) return { authenticated: false, redirectTo: "/login" };
       try {
-        await fetchMe();
+        const me = await fetchMe();
+        if (isLocale(me.locale)) await applyLocale(me.locale, false);
         return { authenticated: true };
       } catch {
         invalidateMeCache();

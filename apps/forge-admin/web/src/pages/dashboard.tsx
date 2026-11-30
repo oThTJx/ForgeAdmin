@@ -8,10 +8,12 @@ import { PageContainer, StatisticCard } from "@ant-design/pro-components";
 import { useGetIdentity } from "@refinedev/core";
 import { Col, Row, message } from "antd";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { api } from "../api";
 
 export function DashboardPage() {
   const [stats, setStats] = useState<Record<string, number>>({});
+  const { t } = useTranslation();
   const { data: identity } = useGetIdentity<{ id?: string }>();
 
   useEffect(() => {
@@ -21,42 +23,43 @@ export function DashboardPage() {
         if (!cancelled) setStats(b.data ?? {});
       })
       .catch((e: Error) => {
-        if (!cancelled) message.error(e.message || "工作台加载失败");
+        if (!cancelled) message.error(e.message || t("dashboard.loadFailed"));
       });
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [identity?.id]);
 
   const cards = [
-    { key: "users", label: "用户", icon: <UserOutlined />, tip: "系统用户数" },
-    { key: "roles", label: "角色", icon: <TeamOutlined />, tip: "角色数量" },
+    { key: "users", label: t("dashboard.users"), icon: <UserOutlined />, tip: t("dashboard.usersTip") },
+    { key: "roles", label: t("dashboard.roles"), icon: <TeamOutlined />, tip: t("dashboard.rolesTip") },
     {
       key: "sessions",
-      label: "在线会话",
+      label: t("dashboard.sessions"),
       icon: <CloudServerOutlined />,
-      tip: "当前有效 Session",
+      tip: t("dashboard.sessionsTip"),
     },
     {
       key: "login_today",
-      label: "今日登录",
+      label: t("dashboard.loginToday"),
       icon: <AuditOutlined />,
-      tip: "今日成功登录次数",
+      tip: t("dashboard.loginTodayTip"),
     },
-    { key: "menus", label: "菜单", icon: <TeamOutlined />, tip: "菜单节点" },
+    { key: "menus", label: t("dashboard.menus"), icon: <TeamOutlined />, tip: t("dashboard.menusTip") },
     {
       key: "login_logs",
-      label: "登录日志",
+      label: t("dashboard.loginLogs"),
       icon: <AuditOutlined />,
-      tip: "累计登录日志",
+      tip: t("dashboard.loginLogsTip"),
     },
   ];
 
   return (
     <PageContainer
       header={{
-        title: "工作台",
-        subTitle: "菜单与模块由 forge-plugin-* 贡献，壳采用 Ant Design Pro",
+        title: t("dashboard.title"),
+        subTitle: t("dashboard.subtitle"),
       }}
     >
       <Row gutter={[16, 16]}>
@@ -75,10 +78,10 @@ export function DashboardPage() {
       </Row>
       <StatisticCard
         style={{ marginTop: 16 }}
-        title="产品说明"
+        title={t("dashboard.productDesc")}
         statistic={{
-          title: "扩展方式",
-          value: "写插件挂契约（非代码生成器）",
+          title: t("dashboard.extensionTitle"),
+          value: t("dashboard.extensionValue"),
           description: "Host: apps/forge-admin",
         }}
       />

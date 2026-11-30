@@ -1,8 +1,10 @@
 import { LockOutlined, UserOutlined } from "@ant-design/icons";
 import { LoginFormPage, ProFormText } from "@ant-design/pro-components";
 import { useLogin } from "@refinedev/core";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { theme } from "antd";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 
 type LoginVars = { username: string; password: string; entry?: string };
 
@@ -10,9 +12,19 @@ export function LoginPage() {
   const { mutateAsync: login } = useLogin<LoginVars>();
   const [error, setError] = useState<string | null>(null);
   const { token } = theme.useToken();
+  const { t } = useTranslation();
 
   return (
-    <div style={{ height: "100vh", background: token.colorBgLayout }}>
+    <div
+      style={{
+        height: "100vh",
+        background: token.colorBgLayout,
+        position: "relative",
+      }}
+    >
+      <div style={{ position: "absolute", top: 16, right: 16, zIndex: 10 }}>
+        <LanguageSwitcher />
+      </div>
       <LoginFormPage
         backgroundImageUrl="https://mdn.alipayobjects.com/huamei_gcee1x/afts/img/A*yAmHQq8g7gUAAAAAAAAAAAAADml6AQ/fmt.webp"
         logo={
@@ -33,14 +45,14 @@ export function LoginPage() {
           </div>
         }
         title="Forge Admin"
-        subTitle="插件化中后台 · Ant Design Pro 壳"
+        subTitle={t("auth.subtitle")}
         containerStyle={{ background: "rgba(255,255,255,0.92)", backdropFilter: "blur(4px)" }}
         message={
           error ? (
             <div style={{ color: token.colorError, marginBottom: 8 }}>{error}</div>
           ) : (
             <div style={{ color: token.colorTextSecondary, marginBottom: 8 }}>
-              默认 admin / admin123，入口 admin
+              {t("auth.hint")}
             </div>
           )
         }
@@ -53,29 +65,26 @@ export function LoginPage() {
               entry: values.entry ? String(values.entry) : "admin",
             });
           } catch (e) {
-            setError((e as Error)?.message ?? "登录失败");
+            setError((e as Error)?.message ?? t("auth.loginFailed"));
           }
         }}
       >
         <ProFormText
           name="username"
           fieldProps={{ size: "large", prefix: <UserOutlined /> }}
-          placeholder="用户名"
-          initialValue="admin"
-          rules={[{ required: true, message: "请输入用户名" }]}
+          placeholder={t("auth.username")}
+          rules={[{ required: true, message: t("auth.usernameRequired") }]}
         />
         <ProFormText.Password
           name="password"
           fieldProps={{ size: "large", prefix: <LockOutlined /> }}
-          placeholder="密码"
-          initialValue="admin123"
-          rules={[{ required: true, message: "请输入密码" }]}
+          placeholder={t("auth.password")}
+          rules={[{ required: true, message: t("auth.passwordRequired") }]}
         />
         <ProFormText
           name="entry"
           fieldProps={{ size: "large" }}
-          placeholder="入口 entry"
-          initialValue="admin"
+          placeholder={t("auth.entry")}
         />
       </LoginFormPage>
     </div>

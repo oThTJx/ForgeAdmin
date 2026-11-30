@@ -1,41 +1,59 @@
-import type { ComponentType } from "react";
-import { AuditPage } from "../pages/audit";
-import { DashboardPage } from "../pages/dashboard";
-import { DeptsPage } from "../pages/depts";
-import { DictsPage } from "../pages/dicts";
-import { FilesPage } from "../pages/files";
-import { JobsPage } from "../pages/jobs";
-import { LoginLogsPage } from "../pages/login-logs";
-import { MenusPage } from "../pages/menus";
-import {
-  OrderCreate,
-  OrderEdit,
-  OrderList,
-  OrderShow,
-} from "../pages/orders";
-import { ParamsPage } from "../pages/params";
-import { ProfilePage } from "../pages/profile";
-import { RolesPage } from "../pages/roles";
-import { SessionsPage } from "../pages/sessions";
-import { UsersPage } from "../pages/users";
+import { lazy, type ComponentType } from "react";
 
-/** Frontend componentKey → page component type (not pre-created elements). */
+/**
+ * Frontend componentKey → page component. Pages are lazy-loaded so the initial
+ * bundle only ships the shell; each admin page is fetched on first open.
+ */
 export const componentRegistry: Record<string, ComponentType> = {
-  dashboard: DashboardPage,
-  "system.users": UsersPage,
-  "system.roles": RolesPage,
-  "system.menus": MenusPage,
-  "system.depts": DeptsPage,
-  "system.dicts": DictsPage,
-  "system.params": ParamsPage,
-  "monitor.sessions": SessionsPage,
-  "monitor.login_logs": LoginLogsPage,
-  "monitor.audit": AuditPage,
-  "ops.jobs": JobsPage,
-  "ops.files": FilesPage,
-  "biz.orders": OrderList,
-  "biz.orders.create": OrderCreate,
-  "biz.orders.edit": OrderEdit,
-  "biz.orders.show": OrderShow,
-  profile: ProfilePage,
+  dashboard: lazy(() =>
+    import("../pages/dashboard").then((m) => ({ default: m.DashboardPage })),
+  ),
+  "system.users": lazy(() =>
+    import("../pages/users").then((m) => ({ default: m.UsersPage })),
+  ),
+  "system.roles": lazy(() =>
+    import("../pages/roles").then((m) => ({ default: m.RolesPage })),
+  ),
+  "system.menus": lazy(() =>
+    import("../pages/menus").then((m) => ({ default: m.MenusPage })),
+  ),
+  "system.depts": lazy(() =>
+    import("../pages/depts").then((m) => ({ default: m.DeptsPage })),
+  ),
+  "system.dicts": lazy(() =>
+    import("../pages/dicts").then((m) => ({ default: m.DictsPage })),
+  ),
+  "system.params": lazy(() =>
+    import("../pages/params").then((m) => ({ default: m.ParamsPage })),
+  ),
+  "monitor.sessions": lazy(() =>
+    import("../pages/sessions").then((m) => ({ default: m.SessionsPage })),
+  ),
+  "monitor.login_logs": lazy(() =>
+    import("../pages/login-logs").then((m) => ({ default: m.LoginLogsPage })),
+  ),
+  "monitor.audit": lazy(() =>
+    import("../pages/audit").then((m) => ({ default: m.AuditPage })),
+  ),
+  "ops.jobs": lazy(() =>
+    import("../pages/jobs").then((m) => ({ default: m.JobsPage })),
+  ),
+  "ops.files": lazy(() =>
+    import("../pages/files").then((m) => ({ default: m.FilesPage })),
+  ),
+  "biz.orders": lazy(() =>
+    import("../pages/orders").then((m) => ({ default: m.OrderList })),
+  ),
+  "biz.orders.create": lazy(() =>
+    import("../pages/orders").then((m) => ({ default: m.OrderCreate })),
+  ),
+  "biz.orders.edit": lazy(() =>
+    import("../pages/orders").then((m) => ({ default: m.OrderEdit })),
+  ),
+  "biz.orders.show": lazy(() =>
+    import("../pages/orders").then((m) => ({ default: m.OrderShow })),
+  ),
+  profile: lazy(() =>
+    import("../pages/profile").then((m) => ({ default: m.ProfilePage })),
+  ),
 };

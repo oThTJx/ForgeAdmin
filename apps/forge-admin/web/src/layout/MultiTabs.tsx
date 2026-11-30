@@ -1,9 +1,12 @@
 import { Dropdown, Tabs } from "antd";
 import type { MenuProps } from "antd";
+import { useTranslation } from "react-i18next";
+import { resolveI18n } from "../i18n";
 import { useTabs } from "../tab-context";
 
 export function MultiTabs() {
   const { tabs, active, openTab, closeTab, closeOthers, closeAll } = useTabs();
+  const { t } = useTranslation(); // re-render on language change
 
   if (!tabs.length) return null;
 
@@ -18,8 +21,8 @@ export function MultiTabs() {
         onEdit={(key, action) => {
           if (action === "remove" && typeof key === "string") closeTab(key);
         }}
-        items={tabs.map((t) => ({
-          key: t.path,
+        items={tabs.map((tab) => ({
+          key: tab.path,
           label: (
             <Dropdown
               trigger={["contextMenu"]}
@@ -27,27 +30,27 @@ export function MultiTabs() {
                 items: [
                   {
                     key: "close",
-                    label: "关闭",
-                    disabled: !t.closable,
-                    onClick: () => closeTab(t.path),
+                    label: t("common.close"),
+                    disabled: !tab.closable,
+                    onClick: () => closeTab(tab.path),
                   },
                   {
                     key: "others",
-                    label: "关闭其他",
-                    onClick: () => closeOthers(t.path),
+                    label: t("common.closeOthers"),
+                    onClick: () => closeOthers(tab.path),
                   },
                   {
                     key: "all",
-                    label: "关闭全部",
+                    label: t("common.closeAll"),
                     onClick: () => closeAll(),
                   },
                 ] satisfies MenuProps["items"],
               }}
             >
-              <span>{t.title}</span>
+              <span>{resolveI18n(tab.title_i18n, tab.title)}</span>
             </Dropdown>
           ),
-          closable: t.closable,
+          closable: tab.closable,
         }))}
       />
     </div>

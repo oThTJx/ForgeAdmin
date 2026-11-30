@@ -9,7 +9,6 @@ import routerProvider, {
   DocumentTitleHandler,
   UnsavedChangesNotifier,
 } from "@refinedev/react-router";
-import { App as AntdApp } from "antd";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import {
   forgeAccessProvider,
@@ -20,6 +19,8 @@ import { AdminLayout } from "./layout/AdminLayout";
 import { MenuProvider, useMenus } from "./menu-context";
 import { LoginPage } from "./pages/login";
 import { TabProvider } from "./tab-context";
+import i18n from "./i18n";
+import { refineI18nProvider } from "./i18n/refine";
 import "@refinedev/antd/dist/reset.css";
 
 function AppRoutes() {
@@ -58,8 +59,8 @@ function AppRoutes() {
 export default function App() {
   return (
     <BrowserRouter>
-      <AntdApp>
-        <Refine
+      <Refine
+          i18nProvider={refineI18nProvider}
           routerProvider={routerProvider}
           dataProvider={forgeDataProvider() as DataProvider}
           authProvider={forgeAuthProvider()}
@@ -72,7 +73,7 @@ export default function App() {
               create: "/biz/orders/create",
               edit: "/biz/orders/edit/:id",
               show: "/biz/orders/show/:id",
-              meta: { label: "订单" },
+              meta: { label: i18n.t("orders.title") },
             },
           ]}
           options={{
@@ -86,8 +87,7 @@ export default function App() {
           </MenuProvider>
           <UnsavedChangesNotifier />
           <DocumentTitleHandler />
-        </Refine>
-      </AntdApp>
+      </Refine>
     </BrowserRouter>
   );
 }

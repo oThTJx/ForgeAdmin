@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 import {
   createContext,
   useCallback,
@@ -13,6 +14,7 @@ import { useMenus, type FlatMenu } from "./menu-context";
 export type AppTab = {
   path: string;
   title: string;
+  title_i18n?: Record<string, string> | null;
   component_key: string;
   /** Affix home tab cannot be closed. */
   closable: boolean;
@@ -46,6 +48,7 @@ function resolveTab(
     return {
       path: exact.path,
       title: exact.title,
+      title_i18n: exact.title_i18n,
       component_key: exact.component_key,
       closable: exact.path !== "/dashboard",
     };
@@ -54,6 +57,7 @@ function resolveTab(
     return {
       path,
       title: "新建订单",
+      title_i18n: { "zh-CN": "新建订单", "en-US": "New order" },
       component_key: "biz.orders.create",
       closable: true,
     };
@@ -62,6 +66,7 @@ function resolveTab(
     return {
       path,
       title: "编辑订单",
+      title_i18n: { "zh-CN": "编辑订单", "en-US": "Edit order" },
       component_key: "biz.orders.edit",
       closable: true,
     };
@@ -70,6 +75,7 @@ function resolveTab(
     return {
       path,
       title: "订单详情",
+      title_i18n: { "zh-CN": "订单详情", "en-US": "Order details" },
       component_key: "biz.orders.show",
       closable: true,
     };
@@ -145,6 +151,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
             {
               path: homePath,
               title: "工作台",
+              title_i18n: { "zh-CN": "工作台", "en-US": "Dashboard" },
               component_key: "dashboard",
               closable: false,
             },

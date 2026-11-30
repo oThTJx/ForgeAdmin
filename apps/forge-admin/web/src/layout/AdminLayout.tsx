@@ -18,8 +18,11 @@ import { ProLayout } from "@ant-design/pro-components";
 import { useGetIdentity, useLogout } from "@refinedev/core";
 import { Dropdown, theme } from "antd";
 import { useMemo, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { resolveI18n } from "../i18n";
 import { useLocation, useNavigate } from "react-router";
 import type { MenuNode } from "../api";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { useMenus } from "../menu-context";
 import { MultiTabs } from "./MultiTabs";
 import { TabKeepAlive } from "./TabKeepAlive";
@@ -55,7 +58,7 @@ function toProRoutes(nodes: MenuNode[]): ProRoute[] {
     .filter((n) => n.menu_type !== "button")
     .map((n) => ({
       path: n.path || undefined,
-      name: n.title,
+      name: resolveI18n(n.title_i18n, n.title),
       icon: iconFor(n.component_key, n.path),
       routes: n.children?.length ? toProRoutes(n.children) : undefined,
     }));
@@ -68,14 +71,12 @@ export function AdminLayout() {
   const { data: identity } = useGetIdentity<{ name?: string; id?: string }>();
   const { tree } = useMenus();
   const { token } = theme.useToken();
+  const { t, i18n } = useTranslation();
 
-  const route = useMemo(
-    () => ({
-      path: "/",
-      routes: toProRoutes(tree),
-    }),
-    [tree],
-  );
+  const route = useMemo(() => {
+    void i18n.language; // recompute titles when the language changes
+    return { path: "/", routes: toProRoutes(tree) };
+  }, [tree, i18n.language]);
 
   return (
     <div style={{ height: "100vh", overflow: "auto" }}>
@@ -99,6 +100,7 @@ export function AdminLayout() {
           },
         }}
         actionsRender={() => [
+          <LanguageSwitcher key="lang" />,
           <Dropdown
             key="user"
             menu={{
@@ -106,13 +108,13 @@ export function AdminLayout() {
                 {
                   key: "profile",
                   icon: <UserOutlined />,
-                  label: "个人中心",
+                  label: t("layout.profile"),
                   onClick: () => navigate("/profile"),
                 },
                 {
                   key: "logout",
                   icon: <LogoutOutlined />,
-                  label: "退出登录",
+                  label: t("auth.logout"),
                   onClick: () => logout(),
                 },
               ],

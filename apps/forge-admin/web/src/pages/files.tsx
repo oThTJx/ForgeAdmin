@@ -1,6 +1,16 @@
-import { Button, Form, Input, Modal, Space, Table, Upload, message } from "antd";
+import { Button, Form, Modal, Popconfirm, Space, Table, Upload, message } from "antd";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
+import { useTranslation } from "react-i18next";
+import { api, apiBlob } from "../api";
+
+type FileRow = {
+  id: string;
+  name: string;
+  size: number;
+  content_type?: string | null;
+  uploaded_by?: string | null;
+  created_at_unix?: number;
+};
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -15,14 +25,25 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
+function humanSize(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatTime(unix?: number): string {
+  return unix ? new Date(unix * 1000).toLocaleString() : "-";
+}
+
 export function FilesPage() {
-  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  const { t } = useTranslation();
+  const [rows, setRows] = useState<FileRow[]>([]);
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm();
 
   const load = useCallback(async () => {
     try {
-      const body = await api<{ data: Record<string, unknown>[] }>("/admin/files");
+      const body = await api<{ data: FileRow[] }>("/admin/files");
       setRows(body.data ?? []);
     } catch (e) {
       message.error((e as Error).message);
@@ -40,12 +61,9 @@ export function FilesPage() {
     try {
       await api("/admin/files", {
         method: "POST",
-        body: JSON.stringify({
-          filename: file.name,
-          content_base64,
-        }),
+        body: JSON.stringify({ filename: file.name, content_base64 }),
       });
-      message.success("上传成功");
+      message.success(t("common.uploaded"));
       setOpen(false);
       await load();
     } catch (e) {
@@ -53,10 +71,24 @@ export function FilesPage() {
     }
   };
 
-  const remove = async (name: string) => {
+  const download = async (row: FileRow) => {
     try {
-      await api(`/admin/files/${encodeURIComponent(name)}`, { method: "DELETE" });
-      message.success("已删除");
+      const blob = await apiBlob(`/admin/files/${row.id}/download`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = row.name;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  };
+
+  const remove = async (id: string) => {
+    try {
+      await api(`/admin/files/${id}`, { method: "DELETE" });
+      message.success(t("common.deleted"));
       await load();
     } catch (e) {
       message.error((e as Error).message);
@@ -66,38 +98,60 @@ export function FilesPage() {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>文件存储</h2>
+        <h2 style={{ margin: 0 }}>{t("files.title")}</h2>
         <Button type="primary" onClick={() => setOpen(true)}>
-          上传
+          {t("common.upload")}
         </Button>
-        <Button onClick={() => void load()}>刷新</Button>
+        <Button onClick={() => void load()}>{t("common.refresh")}</Button>
       </Space>
       <Table
-        rowKey={(r) => String(r.name)}
+        rowKey="id"
         dataSource={rows}
         columns={[
-          { title: "文件名", dataIndex: "name" },
-          { title: "大小", dataIndex: "size" },
+          { title: t("files.fileName"), dataIndex: "name", ellipsis: true },
           {
-            title: "操作",
+            title: t("files.size"),
+            dataIndex: "size",
+            render: (v: number) => humanSize(v),
+          },
+          { title: t("files.type"), dataIndex: "content_type" },
+          { title: t("files.uploader"), dataIndex: "uploaded_by" },
+          {
+            title: t("common.time"),
+            dataIndex: "created_at_unix",
+            render: (v?: number) => formatTime(v),
+          },
+          {
+            title: t("common.operations"),
             render: (_, row) => (
-              <Button danger size="small" onClick={() => void remove(String(row.name))}>
-                删除
-              </Button>
+              <Space>
+                <a onClick={() => void download(row)}>{t("files.download")}</a>
+                <Popconfirm
+                  title={t("common.confirmDelete")}
+                  onConfirm={() => void remove(row.id)}
+                >
+                  <a style={{ color: "#cf1322" }}>{t("common.delete")}</a>
+                </Popconfirm>
+              </Space>
             ),
           },
         ]}
       />
-      <Modal title="上传文件" open={open} onOk={() => void upload()} onCancel={() => setOpen(false)}>
+      <Modal
+        title={t("files.uploadTitle")}
+        open={open}
+        onOk={() => void upload()}
+        onCancel={() => setOpen(false)}
+      >
         <Form form={form} layout="vertical">
           <Form.Item
             name="file"
-            label="文件"
+            label={t("files.file")}
             rules={[{ required: true }]}
             getValueFromEvent={(e) => e?.fileList?.[0]?.originFileObj}
           >
             <Upload beforeUpload={() => false} maxCount={1}>
-              <Button>选择文件</Button>
+              <Button>{t("files.chooseFile")}</Button>
             </Upload>
           </Form.Item>
         </Form>
