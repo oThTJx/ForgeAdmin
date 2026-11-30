@@ -1,80 +1,23 @@
-name: ci
+name: CI
 
 on:
   push:
-    branches: [master, main]
+    branches: [master]
   pull_request:
 
-env:
-  CARGO_TERM_COLOR: always
-  FORGE_DATABASE_URL: postgres://postgres:postgres@localhost:5432/forge
-
 jobs:
-  test:
+  gates:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: forge
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d forge"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: fmt
-        run: cargo fmt --all -- --check
-      - name: clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - name: dep-edges
-        shell: pwsh
-        run: ./scripts/check-dep-edges.ps1
-      - name: test
-        run: cargo test --workspace --all-features
-      - name: golden path smoke
-        run: bash scripts/golden-path-smoke.sh
-      - name: forge admin smoke
-        run: bash scripts/smoke-forge-admin.sh
-      - name: golden path postgres compile
-        run: cargo check -p golden-path --features postgres
-      - name: postgres integration
-        run: |
-          cargo test -p forge-data-postgres -- --ignored --nocapture
-          cargo test -p forge-admin --test pg_table_scope -- --ignored --nocapture
-          cargo test -p forge-auth --features postgres --test pg_auth_store -- --ignored --nocapture
-          cargo test -p forge-jobs --features postgres --test pg_job_queue -- --ignored --nocapture
-          cargo test -p forge-admin --features postgres --test pg_audit_log -- --ignored --nocapture
-          cargo test -p forge-plugin-system --features postgres --test pg_catalog -- --ignored --nocapture
-      - name: obs check
-        run: cargo check -p forge-obs --features fmt
-      - name: auth-jobs check
-        run: cargo test -p forge-auth --features jobs --test directory_job_actor
-      - name: cli smoke
-        run: |
-          cargo run -p forge-cli -- new app wire-demo --out /tmp
-          cargo run -p forge-cli -- generate resource Order --fields title:text,qty:int,owner_id:text --out /tmp/wire-demo --wire
-          test -f /tmp/wire-demo/src/resources/orders.rs
-          test -f /tmp/wire-demo/migrations/0001_orders.sql
-          grep -q 'generated: orders' /tmp/wire-demo/src/main.rs
-          grep -q 'mod resources;' /tmp/wire-demo/src/main.rs
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: 22
           cache: npm
           cache-dependency-path: apps/forge-admin/web/package-lock.json
-      - name: web lint + build
-        working-directory: apps/forge-admin/web
-        run: |
-          npm ci
-          npm run lint
-          npm run build
+      - name: Gates
+        run: bash scripts/ci.sh

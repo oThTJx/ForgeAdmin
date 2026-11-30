@@ -1,0 +1,19 @@
+# Gitee Go pipeline (PR/push gates). The authoritative checks live in
+# scripts/ci.sh so the same gate runs on Jenkins/GitHub Actions.
+name: forge-admin-ci
+displayName: Forge Admin CI
+triggers:
+  push:
+    branches:
+      include:
+        - master
+  pull_request: {}
+stages:
+  - stage:
+      name: gates
+      displayName: Gates
+      steps:
+        - step:
+            name: ci
+            displayName: fmt + clippy + test + web build
+            script: bash scripts/ci.sh
