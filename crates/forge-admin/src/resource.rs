@@ -15,6 +15,11 @@ pub struct ResourceDefinition {
     pub field_permissions: BTreeMap<String, String>,
     /// When non-empty, only these EntryIds may access (ADR-010). Empty = any entry.
     pub allowed_entries: Vec<String>,
+    /// Boolean column marking soft-deleted rows. `None` = hard delete.
+    pub soft_delete_field: Option<String>,
+    /// Integer column for optimistic locking. When set, updates must carry the
+    /// current value (`data.<field>` or `If-Match`) and the server increments it.
+    pub version_field: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -32,7 +37,23 @@ impl ResourceDefinition {
             fields: Vec::new(),
             field_permissions: BTreeMap::new(),
             allowed_entries: Vec::new(),
+            soft_delete_field: None,
+            version_field: None,
         }
+    }
+
+    /// Enable optimistic locking on an integer column (e.g. `"version"`).
+    pub fn optimistic_lock(mut self, field: impl Into<String>) -> Self {
+        self.version_field = Some(field.into());
+        self
+    }
+
+    /// Mark deletes as soft: `delete` flips `field` to `true`, lists hide those
+    /// rows, and recycle/restore/purge operate on them. Clients can never write
+    /// this column directly.
+    pub fn soft_delete(mut self, field: impl Into<String>) -> Self {
+        self.soft_delete_field = Some(field.into());
+        self
     }
 
     pub fn action(mut self, name: impl Into<String>, permission: impl Into<String>) -> Self {
@@ -200,6 +221,11 @@ pub enum RecordScope {
     AttrsBound {
         attrs: Vec<(String, String)>,
     },
+    /// Row column `key` equals any of `values` (e.g. a department subtree).
+    DeptTree {
+        key: String,
+        values: Vec<String>,
+    },
     None,
 }
 
@@ -217,6 +243,10 @@ impl RecordScope {
             Self::AttrsBound { attrs } => attrs
                 .iter()
                 .all(|(k, v)| data.get(k).and_then(|x| x.as_str()).unwrap_or("") == v),
+            Self::DeptTree { key, values } => {
+                let actual = data.get(key).and_then(|v| v.as_str()).unwrap_or("");
+                values.iter().any(|v| v == actual)
+            }
         }
     }
 
@@ -247,6 +277,15 @@ impl RecordScope {
                     .collect();
                 Some(forge_data::Condition::And(parts))
             }
+            // Empty subtree → `OR ()` (always false), same as Scope::None.
+            Self::DeptTree { key, values } => Some(forge_data::Condition::Or(
+                values
+                    .iter()
+                    .map(|v| {
+                        forge_data::Condition::eq(key.clone(), forge_data::Value::String(v.clone()))
+                    })
+                    .collect(),
+            )),
         }
     }
 }

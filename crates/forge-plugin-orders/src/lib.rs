@@ -23,7 +23,11 @@ fn orders_resource() -> ResourceDefinition {
         .action("create", "orders.create")
         .action("update", "orders.update")
         .action("delete", "orders.delete")
-        .fields(["id", "title", "qty", "owner_id", "site"])
+        .fields([
+            "id", "title", "qty", "owner_id", "site", "dept_id", "deleted", "version",
+        ])
+        .soft_delete("deleted")
+        .optimistic_lock("version")
         .entries(["admin"])
 }
 
@@ -51,6 +55,7 @@ impl Module for OrdersPlugin {
                 "orders.update",
                 "orders.delete",
                 "orders.scope.all",
+                "orders.scope.dept",
             ]);
             bag.push_menus([MenuSeed {
                 id: "biz.orders".into(),

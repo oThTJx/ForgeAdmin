@@ -3,11 +3,15 @@
 //! Requires `AuthSessionMiddleware` (or `CurrentUser` extractor) and
 //! `Arc<AdminRuntime<P>>` bound in DI.
 
+use crate::error::AdminError;
 use crate::policy::{AdminPolicy, AdminPrincipal};
 use crate::provider::AdminRuntime;
 use crate::resource::{Record, RecordId, UserQuery};
 use forge_auth::CurrentUser;
-use forge_web::{HandlerFn, HandlerFnBody, Inject, Json, Path, Query, Router, WebError};
+use forge_web::{
+    HandlerFn, HandlerFnBody, Headers, Inject, Json, Path, Query, ResponseBody, Router, WebError,
+    WebResponse,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -18,6 +22,35 @@ fn principal(user: &CurrentUser) -> AdminPrincipal {
     AdminPrincipal::from_identity(user.identity.clone(), user.user.permissions.clone())
 }
 
+/// Recycle endpoints report "soft delete not enabled" as a client error.
+fn recycle_err(e: AdminError) -> WebError {
+    match e {
+        AdminError::Message(m) => WebError::BadRequest(m),
+        other => WebError::from(other),
+    }
+}
+
+#[derive(Deserialize)]
+struct BatchDeleteIn {
+    ids: Vec<String>,
+}
+
+/// `If-Match: "3"` / `W/"3"` / `3` → expected version.
+fn if_match_version(headers: &http::HeaderMap) -> Result<Option<u64>, WebError> {
+    let Some(raw) = headers.get(http::header::IF_MATCH) else {
+        return Ok(None);
+    };
+    let text = raw
+        .to_str()
+        .map_err(|_| WebError::BadRequest("invalid If-Match".into()))?
+        .trim();
+    let text = text.strip_prefix("W/").unwrap_or(text);
+    text.trim_matches('"')
+        .parse::<u64>()
+        .map(Some)
+        .map_err(|_| WebError::BadRequest("invalid If-Match".into()))
+}
+
 /// Mount Refine-compatible REST routes under `prefix` (e.g. `/admin/notes`).
 pub fn mount_resource_crud<P>(prefix: impl AsRef<str>, resource_id: impl Into<String>) -> Router
 where
@@ -26,6 +59,12 @@ where
     let prefix = prefix.as_ref().trim_end_matches('/').to_string();
     let resource_id = Arc::new(resource_id.into());
     let item_path = format!("{prefix}/{{id}}");
+    let export_path = format!("{prefix}/export.xlsx");
+    let import_path = format!("{prefix}/import");
+    let recycle_path = format!("{prefix}/recycle");
+    let recycle_item_path = format!("{prefix}/recycle/{{id}}");
+    let restore_path = format!("{prefix}/recycle/{{id}}/restore");
+    let batch_delete_path = format!("{prefix}/batch-delete");
 
     let list =
         {
@@ -93,16 +132,18 @@ where
             move |Path(id): Path<String>,
                   user: CurrentUser,
                   Inject(admin): Inject<SharedAdmin<P>>,
+                  Headers(headers): Headers,
                   Json(body): Json<Value>| {
                 let rid = rid.clone();
                 async move {
+                    let if_match = if_match_version(&headers)?;
                     let mut record = body_to_record(body)?;
                     record.id = RecordId::new(id);
                     if let Some(obj) = record.data.as_object_mut() {
                         obj.insert("id".into(), json!(record.id.0));
                     }
                     let updated = admin
-                        .update(&principal(&user), rid.as_str(), record)
+                        .update_guarded(&principal(&user), rid.as_str(), record, if_match)
                         .await
                         .map_err(WebError::from)?;
                     Ok::<_, WebError>(Json(json!({ "data": updated.data })))
@@ -117,12 +158,20 @@ where
             move |Path(id): Path<String>,
                   user: CurrentUser,
                   Inject(admin): Inject<SharedAdmin<P>>,
+                  Headers(headers): Headers,
                   Json(body): Json<Value>| {
                 let rid = rid.clone();
                 async move {
+                    let if_match = if_match_version(&headers)?;
                     let patch = body.get("data").cloned().unwrap_or(body);
                     let updated = admin
-                        .patch(&principal(&user), rid.as_str(), &RecordId::new(id), patch)
+                        .patch_guarded(
+                            &principal(&user),
+                            rid.as_str(),
+                            &RecordId::new(id),
+                            patch,
+                            if_match,
+                        )
                         .await
                         .map_err(WebError::from)?;
                     Ok::<_, WebError>(Json(json!({ "data": updated.data })))
@@ -132,7 +181,7 @@ where
     };
 
     let delete = {
-        let rid = resource_id;
+        let rid = resource_id.clone();
         HandlerFn::new(
             move |Path(id): Path<String>,
                   user: CurrentUser,
@@ -149,12 +198,160 @@ where
         )
     };
 
+    let export = {
+        let rid = resource_id.clone();
+        HandlerFn::new(
+            move |user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>,
+                  Query(params): Query<std::collections::BTreeMap<String, String>>| {
+                let rid = rid.clone();
+                async move {
+                    let query = user_query_from_params((*rid).clone(), &params);
+                    let bytes = crate::xlsx::export_bytes(&admin, &principal(&user), query)
+                        .await
+                        .map_err(WebError::from)?;
+                    let mut headers = http::HeaderMap::new();
+                    headers.insert(
+                        http::header::CONTENT_TYPE,
+                        http::HeaderValue::from_static(
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        ),
+                    );
+                    headers.insert(
+                        http::header::CONTENT_DISPOSITION,
+                        http::HeaderValue::from_static("attachment; filename=\"export.xlsx\""),
+                    );
+                    Ok::<_, WebError>(WebResponse {
+                        status: http::StatusCode::OK,
+                        headers,
+                        body: ResponseBody::Bytes(bytes::Bytes::from(bytes)),
+                    })
+                }
+            },
+        )
+    };
+
+    let import = {
+        let rid = resource_id.clone();
+        HandlerFnBody::new(
+            move |user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>,
+                  Json(body): Json<Value>| {
+                let rid = rid.clone();
+                async move {
+                    let encoded = body
+                        .get("content_base64")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| WebError::BadRequest("content_base64 required".into()))?;
+                    use base64::Engine;
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(encoded)
+                        .map_err(|e| WebError::BadRequest(format!("invalid base64: {e}")))?;
+                    let (created, failed) =
+                        crate::xlsx::import_rows(&admin, &principal(&user), rid.as_str(), &bytes)
+                            .await
+                            .map_err(|e| match e {
+                                AdminError::Message(m) => WebError::BadRequest(m),
+                                other => WebError::from(other),
+                            })?;
+                    Ok::<_, WebError>(Json(json!({ "created": created, "failed": failed })))
+                }
+            },
+        )
+    };
+
+    let recycle_list = {
+        let rid = resource_id.clone();
+        HandlerFn::new(
+            move |user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>,
+                  Query(params): Query<std::collections::BTreeMap<String, String>>| {
+                let rid = rid.clone();
+                async move {
+                    let page = admin
+                        .list_deleted(
+                            &principal(&user),
+                            user_query_from_params((*rid).clone(), &params),
+                        )
+                        .await
+                        .map_err(recycle_err)?;
+                    let data: Vec<Value> = page.items.into_iter().map(|r| r.data).collect();
+                    Ok::<_, WebError>(Json(json!({ "data": data, "total": page.total })))
+                }
+            },
+        )
+    };
+
+    let restore = {
+        let rid = resource_id.clone();
+        HandlerFn::new(
+            move |Path(id): Path<String>,
+                  user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>| {
+                let rid = rid.clone();
+                async move {
+                    admin
+                        .restore(&principal(&user), rid.as_str(), &RecordId::new(id))
+                        .await
+                        .map_err(recycle_err)?;
+                    Ok::<_, WebError>(Json(json!({ "ok": true })))
+                }
+            },
+        )
+    };
+
+    let purge = {
+        let rid = resource_id.clone();
+        HandlerFn::new(
+            move |Path(id): Path<String>,
+                  user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>| {
+                let rid = rid.clone();
+                async move {
+                    admin
+                        .purge(&principal(&user), rid.as_str(), &RecordId::new(id))
+                        .await
+                        .map_err(recycle_err)?;
+                    Ok::<_, WebError>(Json(json!({ "ok": true })))
+                }
+            },
+        )
+    };
+
+    let batch_delete = {
+        let rid = resource_id.clone();
+        HandlerFnBody::new(
+            move |user: CurrentUser,
+                  Inject(admin): Inject<SharedAdmin<P>>,
+                  Json(body): Json<BatchDeleteIn>| {
+                let rid = rid.clone();
+                async move {
+                    let (deleted, failed) = admin
+                        .delete_many(&principal(&user), rid.as_str(), &body.ids)
+                        .await
+                        .map_err(recycle_err)?;
+                    let failed: Vec<Value> = failed
+                        .into_iter()
+                        .map(|(id, error)| json!({ "id": id, "error": error }))
+                        .collect();
+                    Ok::<_, WebError>(Json(json!({ "deleted": deleted, "failed": failed })))
+                }
+            },
+        )
+    };
+
     Router::new()
         .get(prefix.clone(), list)
         .get(item_path.clone(), show)
+        .get(export_path, export)
+        .get(recycle_path, recycle_list)
+        .post(import_path, import)
+        .post(restore_path, restore)
+        .post(batch_delete_path, batch_delete)
         .post(prefix, create)
         .put(item_path.clone(), update)
         .patch(item_path.clone(), patch)
+        .delete(recycle_item_path, purge)
         .delete(item_path, delete)
 }
 

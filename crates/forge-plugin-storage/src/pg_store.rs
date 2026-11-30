@@ -4,7 +4,7 @@
 use crate::store::{FileFuture, FileRecord, FileResult, FileStore};
 use forge_data_postgres::PgDatabase;
 
-const SCHEMA_SQL: &str = r#"
+pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_files (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,

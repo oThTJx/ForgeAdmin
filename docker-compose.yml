@@ -1,6 +1,7 @@
-# Local Postgres for the Forge Admin product.
-#   docker compose up -d
-#   export FORGE_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/forge
+# Full stack: Postgres + Redis + Forge Admin API + web (nginx).
+#   cp .env.example .env   # optional: set FORGE_ADMIN_PASSWORD
+#   docker compose up -d --build
+# Web: http://127.0.0.1:5180   API: http://127.0.0.1:3020 (/docs for Swagger UI)
 services:
   postgres:
     image: postgres:16
@@ -18,5 +19,48 @@ services:
       timeout: 3s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      FORGE_DATABASE_URL: postgres://postgres:postgres@postgres:5432/forge
+      FORGE_REDIS_URL: redis://redis:6379/0
+      FORGE_HTTP_ADDR: 0.0.0.0:3020
+      FORGE_STORAGE_DIR: /app/data/files
+      FORGE_ADMIN_PASSWORD: ${FORGE_ADMIN_PASSWORD:-admin123}
+      RUST_LOG: ${RUST_LOG:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "3020:3020"
+    volumes:
+      - forge_files:/app/data/files
+    restart: unless-stopped
+
+  web:
+    build:
+      context: apps/forge-admin/web
+      dockerfile: Dockerfile
+    depends_on:
+      - api
+    ports:
+      - "5180:80"
+    restart: unless-stopped
+
 volumes:
   forge_pgdata:
+  forge_files:

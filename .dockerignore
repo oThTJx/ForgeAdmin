@@ -1,0 +1,13 @@
+.git
+.github
+target
+data
+references
+research
+docs
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+.env
+.env.*
+!.env.example

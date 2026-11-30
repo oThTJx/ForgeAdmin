@@ -1,11 +1,37 @@
 //! System plugin: auth + org + menus + dicts + params + sessions + audit.
 
+mod captcha;
 mod catalog;
+pub mod dept_scope;
+mod notifications;
 mod paging;
 mod routes;
+mod sys_monitor;
 
 #[cfg(feature = "postgres")]
 mod pg_catalog;
+
+#[cfg(feature = "postgres")]
+mod idempotency_pg;
+
+#[cfg(feature = "postgres")]
+pub use idempotency_pg::{PgIdempotencyStore, SCHEMA_SQL as PG_IDEMPOTENCY_SCHEMA_SQL};
+
+pub use captcha::{
+    new_challenge, CaptchaChallenge, CaptchaSettings, CaptchaStore, MemoryCaptchaStore,
+    CAPTCHA_TTL_SECS,
+};
+
+#[cfg(feature = "postgres")]
+pub use captcha::{PgCaptchaStore, PG_CAPTCHA_SCHEMA_SQL};
+
+#[cfg(feature = "redis")]
+pub use captcha::RedisCaptchaStore;
+
+pub use notifications::{MemoryNotificationStore, NotificationRecord, NotificationStore};
+
+#[cfg(feature = "postgres")]
+pub use notifications::{PgNotificationStore, PG_NOTIFICATIONS_SCHEMA_SQL};
 
 pub use catalog::{
     CatalogFuture, CatalogResult, CatalogStore, DeptRecord, DictItemRecord, DictTypeRecord,
@@ -13,10 +39,10 @@ pub use catalog::{
 };
 
 #[cfg(feature = "postgres")]
-pub use pg_catalog::PgCatalog;
+pub use pg_catalog::{PgCatalog, SCHEMA_SQL as PG_CATALOG_SCHEMA_SQL};
 pub use routes::{
-    protected_routes, public_routes, SharedCatalog, SharedHasher, SharedInvalidation,
-    SharedSessions, SharedUsers,
+    protected_routes, public_routes, SharedCaptchas, SharedCatalog, SharedHasher,
+    SharedInvalidation, SharedNotifications, SharedSessions, SharedUsers,
 };
 
 use forge_module::{
@@ -56,6 +82,7 @@ pub fn system_permission_codes() -> Vec<&'static str> {
         "system.login_log.access",
         "system.session.access",
         "system.session.kick",
+        "system.monitor.access",
         "audit.read",
     ]
 }
@@ -205,6 +232,18 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             permission: Some("audit.read".into()),
             menu_type: "menu".into(),
             sort: 23,
+            plugin_id: PLUGIN_ID.into(),
+        },
+        MenuSeed {
+            id: "monitor.server".into(),
+            parent_id: Some("monitor".into()),
+            title: "服务器监控".into(),
+            title_i18n: i18n_map("服务器监控", "Server"),
+            path: Some("/monitor/server".into()),
+            component_key: Some("monitor.server".into()),
+            permission: Some("system.monitor.access".into()),
+            menu_type: "menu".into(),
+            sort: 24,
             plugin_id: PLUGIN_ID.into(),
         },
         MenuSeed {

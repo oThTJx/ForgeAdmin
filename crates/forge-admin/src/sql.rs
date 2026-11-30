@@ -215,6 +215,22 @@ impl TableResourceProvider {
         );
         Ok(Statement::new(sql, params))
     }
+    /// `UPDATE` with an extra `AND {field} = $n` guard (optimistic locking).
+    pub fn update_guarded_statement(
+        &self,
+        record: &Record,
+        field: &str,
+        expected: &JsonValue,
+    ) -> AdminResult<Statement> {
+        if !crate::policy::is_safe_identifier(field) {
+            return Err(AdminError::Forbidden("invalid_identifier"));
+        }
+        let mut stmt = self.update_statement(record)?;
+        let idx = stmt.parameters.len() + 1;
+        stmt.parameters.push(json_to_data_value(expected.clone()));
+        stmt.sql = format!("{} AND {field} = ${idx}", stmt.sql);
+        Ok(stmt)
+    }
 }
 
 impl ResourceDataProvider for TableResourceProvider {
@@ -309,6 +325,28 @@ impl ResourceDataProvider for TableResourceProvider {
                 .map_err(|e| AdminError::Message(e.to_string()))?;
             if result.rows_affected == 0 {
                 return Err(AdminError::RecordNotFound);
+            }
+            Ok(())
+        })
+    }
+
+    fn update_if<'a>(
+        &'a self,
+        record: &'a Record,
+        guard: Option<(&'a str, &'a JsonValue)>,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            let Some((field, expected)) = guard else {
+                return self.update(record).await;
+            };
+            let stmt = self.update_guarded_statement(record, field, expected)?;
+            let result = self
+                .db
+                .execute(stmt)
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            if result.rows_affected == 0 {
+                return Err(AdminError::Conflict("version mismatch".into()));
             }
             Ok(())
         })

@@ -35,6 +35,12 @@ if [ "$code" != "200" ]; then
   exit 1
 fi
 
+code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/docs")
+if [ "$code" != "200" ]; then
+  echo "swagger /docs expected 200, got $code"
+  exit 1
+fi
+
 login() {
   curl -s -X POST "http://127.0.0.1:$PORT/auth/login" \
     -H 'content-type: application/json' \

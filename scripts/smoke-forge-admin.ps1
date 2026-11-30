@@ -24,6 +24,12 @@ Write-Host "smoke against $base"
 $health = Get-Json GET "/health"
 if (-not $health.ok) { throw "health failed" }
 
+# Machine smoke cannot solve an image captcha; run the API with FORGE_CAPTCHA=off for CI.
+$loginCfg = Get-Json GET "/auth/login-config"
+if ($loginCfg.captcha_required) {
+  throw "captcha enabled: restart API with FORGE_CAPTCHA=off to run the smoke test"
+}
+
 $login = Get-Json POST "/auth/login" $null @{
   username = "admin"
   password = "admin123"

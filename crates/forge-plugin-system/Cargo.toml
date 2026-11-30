@@ -9,6 +9,8 @@ description = "Forge Admin system plugin: users/roles/menus/depts/dicts/params/a
 [features]
 default = []
 postgres = ["dep:forge-data-postgres", "dep:sqlx"]
+# Redis-backed captcha challenges (shared across instances).
+redis = ["dep:redis"]
 
 [dependencies]
 forge-core = { workspace = true }
@@ -27,6 +29,9 @@ sqlx = { version = "0.8", default-features = false, features = [
     "postgres",
     "json",
 ], optional = true }
+redis = { version = "1.2.2", features = ["tokio-comp", "connection-manager"], optional = true }
+captcha = { version = "1.0.0", default-features = false }
+sysinfo = "0.36.1"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

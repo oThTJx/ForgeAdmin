@@ -11,6 +11,9 @@ pub enum AdminError {
     #[error("record not found")]
     RecordNotFound,
 
+    #[error("conflict: {0}")]
+    Conflict(String),
+
     #[error("unknown action: {0}")]
     UnknownAction(String),
 
@@ -28,6 +31,7 @@ impl From<AdminError> for forge_web::WebError {
             AdminError::ResourceNotFound(_) | AdminError::RecordNotFound => {
                 forge_web::WebError::NotFound
             }
+            AdminError::Conflict(m) => forge_web::WebError::Conflict(m),
             AdminError::UnknownAction(a) => forge_web::WebError::BadRequest(a),
             AdminError::Message(m) => forge_web::WebError::Internal(m),
         }

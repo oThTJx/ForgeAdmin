@@ -54,7 +54,6 @@ impl<T: DeserializeOwned + Send + 'static> FromRequestParts for Path<T> {
 }
 
 pub struct Query<T>(pub T);
-
 impl<T: DeserializeOwned + Send + 'static> FromRequestParts for Query<T> {
     fn from_parts<'a>(
         env: &'a RequestEnv,
@@ -64,6 +63,18 @@ impl<T: DeserializeOwned + Send + 'static> FromRequestParts for Query<T> {
             let parsed: T = serde_urlencoded_de(query)?;
             Ok(Query(parsed))
         })
+    }
+}
+
+/// Request headers as an extractor (e.g. `If-Match`).
+#[derive(Clone)]
+pub struct Headers(pub http::HeaderMap);
+
+impl FromRequestParts for Headers {
+    fn from_parts<'a>(
+        env: &'a RequestEnv,
+    ) -> Pin<Box<dyn Future<Output = WebResult<Self>> + Send + 'a>> {
+        Box::pin(async move { Ok(Headers(env.parts.headers.clone())) })
     }
 }
 

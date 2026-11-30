@@ -1,13 +1,20 @@
 //! Forge Admin host — assembles compile-time plugins into one product API.
 
+mod config;
+mod http_handlers;
+mod migrations;
+mod obs;
+mod seed;
+
 use forge_admin::{
     AdminRuntime, AuditSink, ColumnType, PermissionPolicy, PgAuditLog, ResourceDataProvider,
     TableResourceProvider,
 };
 use forge_auth::{
     default_hasher, shared_auth, AuthGateway, AuthService, AuthSessionMiddleware,
-    DirectoryJobActorValidator, PasswordHasher, PgSessionStore, PgUserDirectory, SharedAuth,
-    UserAccount, UserDirectory, UserStatus,
+    DirectoryJobActorValidator, LoginAttemptStore, PasswordHasher, PgLoginAttemptStore,
+    PgSessionStore, PgUserDirectory, RedisLoginAttemptStore, RedisSessionStore, SessionStore,
+    SharedAuth,
 };
 use forge_core::Cancellation;
 use forge_data::{Executor, Statement};
@@ -18,80 +25,33 @@ use forge_jobs::{
     JobRegistry, JobWorker, PgJobQueue, ScheduleSpec,
 };
 use forge_module::ModuleAppBuilder;
-use forge_obs::install_fmt;
 use forge_plugin_api::take_admin_bag;
 use forge_plugin_orders::OrdersPlugin;
-use forge_plugin_storage::{
-    PgFileStore, SharedStorage, StorageConfig, StoragePlugin, StorageState,
-};
+use forge_plugin_storage::{PgFileStore, SharedStorage, StoragePlugin, StorageState};
 use forge_plugin_system::{
-    apply_menu_seeds, public_routes, CatalogStore, DeptRecord, PgCatalog, RoleRecord,
-    SharedCatalog, SharedHasher, SharedInvalidation, SharedSessions, SharedUsers, SystemPlugin,
-    UserProfileExtra,
+    apply_menu_seeds, public_routes, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog,
+    PgIdempotencyStore, PgNotificationStore, RedisCaptchaStore, SharedCaptchas, SharedCatalog,
+    SharedHasher, SharedInvalidation, SharedNotifications, SharedSessions, SharedUsers,
+    SystemPlugin,
 };
 use forge_plugin_task::{
     JobAdminState, PgScheduleStore, ScheduleStore, SharedJobAdmin, TaskPlugin,
 };
 use forge_web::{
-    AccessLogMiddleware, CorsMiddleware, HandlerFn, HttpListenConfig, Inject, Json, Method,
-    OpenApiBuilder, OpenApiInfo, OperationDoc, RateLimitMiddleware, RequestIdMiddleware, Router,
-    SecurityHeadersMiddleware, TracingAccessLog, WebResponse,
+    AccessLogMiddleware, CorsMiddleware, HandlerFn, Method, OpenApiBuilder, OpenApiInfo,
+    OperationDoc, RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware,
+    TracingAccessLog,
 };
 use forge_web_axum::{serve_with_shutdown, ForgeAxumState};
+use http_handlers::{
+    docs, health, metrics as metrics_handler, openapi, ready, DbPing, MetricsDoc, OpenApiDoc,
+};
+use obs::{install_observability, shutdown_signal};
+use seed::seed_admin;
 use std::sync::Arc;
 use std::time::Duration;
 
 type AppAdmin = Arc<AdminRuntime<PermissionPolicy>>;
-
-#[derive(Clone)]
-struct OpenApiDoc(serde_json::Value);
-
-async fn health() -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "ok": true, "service": "forge-admin" }))
-}
-
-#[derive(Clone)]
-struct DbPing(PgDatabase);
-
-/// Readiness: 200 when the database answers, 503 otherwise.
-async fn ready(Inject(ping): Inject<DbPing>) -> WebResponse {
-    let ok = ping.0.ping().await.is_ok();
-    let status = if ok {
-        http::StatusCode::OK
-    } else {
-        http::StatusCode::SERVICE_UNAVAILABLE
-    };
-    WebResponse::json(status, &serde_json::json!({ "ready": ok }))
-        .unwrap_or_else(|_| WebResponse::new(status))
-}
-
-/// Ctrl-C or SIGTERM (Unix) — triggers graceful shutdown.
-async fn shutdown_signal() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        let terminate = async {
-            match signal(SignalKind::terminate()) {
-                Ok(mut sig) => {
-                    sig.recv().await;
-                }
-                Err(_) => std::future::pending::<()>().await,
-            }
-        };
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = terminate => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
-}
-
-async fn openapi(Inject(doc): Inject<OpenApiDoc>) -> Json<serde_json::Value> {
-    Json(doc.0.clone())
-}
 
 /// Sample registered job so the queue has at least one executable handler.
 struct EchoJob;
@@ -105,131 +65,85 @@ impl JobHandler for EchoJob {
     }
 }
 
-/// Idempotent bootstrap: create the admin role/dept/user only when missing, so
-/// restarts never clobber operator edits.
-async fn seed_admin(
-    users: &dyn UserDirectory,
-    catalog: &dyn CatalogStore,
-    hasher: &dyn PasswordHasher,
-) -> Result<(), String> {
-    let role_id = "role-admin".to_string();
-    if catalog.get_role(role_id.clone()).await?.is_none() {
-        catalog
-            .save_role(RoleRecord {
-                id: role_id.clone(),
-                name: "Administrator".into(),
-                permissions: vec!["*".into()],
-                menu_ids: Vec::new(),
-                remark: Some("seed".into()),
-            })
-            .await?;
-    }
-    if catalog.get_dept("root".into()).await?.is_none() {
-        catalog
-            .save_dept(DeptRecord {
-                id: "root".into(),
-                parent_id: None,
-                name: "总部".into(),
-                sort: 0,
-                status: "active".into(),
-            })
-            .await?;
-    }
-
-    let admin_id = "admin".to_string();
-    if users
-        .find_by_id(&admin_id)
-        .await
-        .map_err(|e| e.to_string())?
-        .is_none()
-    {
-        let seed_password =
-            std::env::var("FORGE_ADMIN_PASSWORD").unwrap_or_else(|_| "admin123".into());
-        if seed_password == "admin123" {
-            eprintln!(
-                "WARNING: admin seeded with the default password; set FORGE_ADMIN_PASSWORD before exposing this service"
-            );
-        }
-        let password = hasher.hash(&seed_password).map_err(|e| e.to_string())?;
-        users
-            .save(UserAccount {
-                id: admin_id.clone(),
-                username: "admin".into(),
-                password,
-                status: UserStatus::Active,
-                permissions: vec!["*".into()],
-                perm_version: 1,
-                deleted: false,
-                attrs: forge_core::AttrMap::new(),
-                allowed_entries: vec!["admin".into()],
-                locale: "zh-CN".into(),
-            })
-            .await
-            .map_err(|e| e.to_string())?;
-        catalog
-            .set_user_extra(
-                admin_id,
-                UserProfileExtra {
-                    role_ids: vec![role_id],
-                    dept_id: Some("root".into()),
-                },
-            )
-            .await?;
-    }
-    Ok(())
-}
-
-/// Install tracing. When built with `--features otel` and `FORGE_OTLP_ENDPOINT`
-/// is set, export spans via OTLP; otherwise fall back to stdout/stderr fmt.
-fn install_observability() {
-    #[cfg(feature = "otel")]
-    if let Ok(endpoint) = std::env::var("FORGE_OTLP_ENDPOINT") {
-        match forge_obs::install_otlp(&endpoint) {
-            Ok(()) => return,
-            Err(e) => eprintln!("OTLP init failed ({e}); falling back to fmt"),
-        }
-    }
-    install_fmt();
+/// Assemble auth over either Postgres or Redis session/lockout stores. Both
+/// concrete services are boxed behind the same DI traits.
+fn build_auth<S>(
+    users: Arc<PgUserDirectory>,
+    sessions: Arc<S>,
+    hasher: Arc<dyn PasswordHasher>,
+    ttl: Duration,
+    attempts: Arc<dyn LoginAttemptStore>,
+) -> (SharedAuth, SharedInvalidation, SharedSessions)
+where
+    S: SessionStore + Clone + 'static,
+{
+    let svc = AuthService::new(users, sessions.clone())
+        .with_hasher(hasher)
+        .with_login_attempts(attempts)
+        .with_session_ttl(ttl);
+    let invalidation: SharedInvalidation = Arc::new(svc.clone());
+    let sessions: SharedSessions = sessions;
+    (shared_auth(svc), invalidation, sessions)
 }
 
 #[tokio::main]
 async fn main() {
-    install_observability();
-
-    let database_url = std::env::var("FORGE_DATABASE_URL").unwrap_or_else(|_| {
-        eprintln!(
-            "FORGE_DATABASE_URL is required (Postgres), e.g. postgres://postgres:postgres@127.0.0.1:5432/forge"
-        );
+    let config = config::AppConfig::from_env().unwrap_or_else(|e| {
+        eprintln!("config error: {e}");
         std::process::exit(1);
     });
-    let db = PgDatabase::connect(&database_url)
+    install_observability(&config);
+
+    let db = PgDatabase::connect(&config.database_url)
         .await
         .unwrap_or_else(|e| {
             eprintln!("connect Postgres failed: {e}");
             std::process::exit(1);
         });
 
+    migrations::run(&db).await.expect("migrations");
+
     let users = Arc::new(PgUserDirectory::new(db.clone()));
-    let sessions = Arc::new(PgSessionStore::new(db.clone()));
-    users.ensure_schema().await.expect("auth schema");
-    sessions.ensure_schema().await.expect("auth schema");
 
     let catalog_backend = PgCatalog::new(db.clone());
-    catalog_backend
-        .ensure_schema()
-        .await
-        .expect("system schema");
     let catalog: SharedCatalog = Arc::new(catalog_backend);
 
     let hasher = default_hasher();
-    let auth_svc = AuthService::new(users.clone(), sessions.clone())
-        .with_hasher(hasher.clone())
-        .with_session_ttl(Duration::from_secs(60 * 60 * 12));
-    let invalidation: SharedInvalidation = Arc::new(auth_svc.clone());
-    let auth: SharedAuth = shared_auth(auth_svc);
+    // Redis is optional shared state; Postgres remains the source of truth.
+    let (auth, invalidation, sessions) = match config.redis_url.as_deref() {
+        Some(url) => {
+            let sessions = Arc::new(
+                RedisSessionStore::connect(url, "forge")
+                    .await
+                    .expect("redis session store"),
+            );
+            let attempts = Arc::new(
+                RedisLoginAttemptStore::connect(url, "forge")
+                    .await
+                    .expect("redis lockout store"),
+            );
+            build_auth(
+                users.clone(),
+                sessions,
+                hasher.clone(),
+                config.session_ttl,
+                attempts,
+            )
+        }
+        None => {
+            let sessions = Arc::new(PgSessionStore::new(db.clone()));
+            let attempts = Arc::new(PgLoginAttemptStore::new(db.clone()));
+            build_auth(
+                users.clone(),
+                sessions,
+                hasher.clone(),
+                config.session_ttl,
+                attempts,
+            )
+        }
+    };
 
     let pg_queue = Arc::new(PgJobQueue::new(db.clone()));
-    pg_queue.ensure_schema().await.expect("jobs schema");
     let job_queue: Arc<dyn JobQueue> = pg_queue;
 
     let mut registry = JobRegistry::new();
@@ -253,10 +167,6 @@ async fn main() {
     });
 
     let schedule_store = Arc::new(PgScheduleStore::new(db.clone()));
-    schedule_store
-        .ensure_schema()
-        .await
-        .expect("schedule schema");
     if schedule_store
         .list()
         .await
@@ -312,10 +222,8 @@ async fn main() {
 
     let job_admin = Arc::new(JobAdminState::new(job_queue, registry, schedule_store));
     let file_store = Arc::new(PgFileStore::new(db.clone()));
-    file_store.ensure_schema().await.expect("files schema");
-    let storage = Arc::new(StorageState::new(StorageConfig::from_env(), file_store));
-    // Allow base64 uploads up to the configured limit (plus JSON/base64 overhead).
-    let max_body = storage.config().max_bytes.saturating_mul(2) + 256 * 1024;
+    let storage = Arc::new(StorageState::new(config.storage.clone(), file_store));
+    let max_body = config.max_body_bytes();
 
     // Sample orders resource is real Postgres-backed CRUD (Scope->SQL, LIKE->SQL).
     let orders_db: Arc<dyn Executor> = Arc::new(db.clone());
@@ -326,7 +234,10 @@ async fn main() {
                 title TEXT NOT NULL,
                 qty INT NOT NULL DEFAULT 0,
                 owner_id TEXT,
-                site TEXT
+                site TEXT,
+                dept_id TEXT,
+                deleted BOOLEAN NOT NULL DEFAULT FALSE,
+                version BIGINT NOT NULL DEFAULT 1
             )",
             vec![],
         ))
@@ -334,8 +245,8 @@ async fn main() {
         .expect("orders schema");
     orders_db
         .execute(Statement::new(
-            "INSERT INTO orders (id, title, qty, owner_id, site)
-             VALUES ('o1', 'Sample order', 1, 'admin', 'hq')
+            "INSERT INTO orders (id, title, qty, owner_id, site, dept_id)
+             VALUES ('o1', 'Sample order', 1, 'admin', 'hq', 'root')
              ON CONFLICT (id) DO NOTHING",
             vec![],
         ))
@@ -346,9 +257,15 @@ async fn main() {
             orders_db,
             "orders",
             "id",
-            ["id", "title", "qty", "owner_id", "site"],
+            [
+                "id", "title", "qty", "owner_id", "site", "dept_id", "deleted", "version",
+            ],
         )
-        .with_column_types([("qty", ColumnType::Int)]),
+        .with_column_types([
+            ("qty", ColumnType::Int),
+            ("deleted", ColumnType::Bool),
+            ("version", ColumnType::Int),
+        ]),
     );
     let orders = OrdersPlugin::new(orders_provider);
     let mut module_app = ModuleAppBuilder::new()
@@ -369,14 +286,19 @@ async fn main() {
             .backfill_menu_i18n(seed.id.clone(), seed.title_i18n.clone())
             .await;
     }
-    seed_admin(users.as_ref(), catalog.as_ref(), hasher.as_ref())
-        .await
-        .expect("seed admin");
+    seed_admin(
+        users.as_ref(),
+        catalog.as_ref(),
+        hasher.as_ref(),
+        &config.admin_password,
+    )
+    .await
+    .expect("seed admin");
 
     let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
-    pg_audit.ensure_schema().await.expect("audit schema");
     let audit: Arc<dyn AuditSink> = pg_audit;
-    let mut admin_rt = AdminRuntime::new(PermissionPolicy::new()).with_audit(audit);
+    let mut admin_rt =
+        AdminRuntime::new(PermissionPolicy::new().scope_by_dept("dept_id")).with_audit(audit);
     for contrib in bag.resources.drain(..) {
         admin_rt.register(contrib.definition, contrib.provider);
     }
@@ -384,13 +306,23 @@ async fn main() {
 
     let permission_codes = Arc::new(bag.permission_codes.clone());
     let users_dyn: SharedUsers = users.clone();
-    let sessions_dyn: SharedSessions = sessions.clone();
+    let sessions_dyn: SharedSessions = sessions;
     let hasher_bind: SharedHasher = hasher.clone();
+    let captcha_store: Arc<dyn CaptchaStore> = match config.redis_url.as_deref() {
+        Some(url) => Arc::new(
+            RedisCaptchaStore::connect(url, "forge")
+                .await
+                .expect("redis captcha store"),
+        ),
+        None => Arc::new(PgCaptchaStore::new(db.clone())),
+    };
+    let captchas = Arc::new(CaptchaSettings::new(captcha_store, config.captcha_required));
+    let notifications: SharedNotifications = Arc::new(PgNotificationStore::new(db.clone()));
 
     // Behind a reverse proxy every request shares the proxy's socket address, so
     // the login limiter would collapse to one bucket. Opt in to forwarded headers
     // only when a trusted proxy overwrites them (FORGE_TRUST_FORWARDED=1).
-    let trust_forwarded = std::env::var("FORGE_TRUST_FORWARDED").as_deref() == Ok("1");
+    let trust_forwarded = config.trust_forwarded;
     let login_limit =
         RateLimitMiddleware::new(120, Duration::from_secs(60)).trust_forwarded(trust_forwarded);
 
@@ -402,7 +334,12 @@ async fn main() {
 
     let protected = Router::new()
         .layer(Arc::new(AuthSessionMiddleware::required()))
+        .layer(Arc::new(forge_web::IdempotencyMiddleware::new(Arc::new(
+            PgIdempotencyStore::new(db.clone()),
+        ))))
         .merge(std::mem::take(&mut bag.routes));
+
+    let http_metrics = Arc::new(forge_web::Metrics::new());
 
     let api = Router::new()
         .layer(Arc::new(AccessLogMiddleware::new(Arc::new(
@@ -413,6 +350,8 @@ async fn main() {
         .layer(Arc::new(SecurityHeadersMiddleware::new()))
         .get("/health", HandlerFn::new(health))
         .get("/ready", HandlerFn::new(ready))
+        .get("/metrics", HandlerFn::new(metrics_handler))
+        .get("/docs", HandlerFn::new(docs))
         .nest("", login_routes)
         .nest("", protected);
 
@@ -438,7 +377,9 @@ async fn main() {
             "properties": {
                 "username": { "type": "string" },
                 "password": { "type": "string" },
-                "entry": { "type": "string" }
+                "entry": { "type": "string" },
+                "captcha_id": { "type": "string" },
+                "captcha_code": { "type": "string" }
             }
         }),
     )
@@ -480,6 +421,14 @@ async fn main() {
             }
         }),
     )
+    .with_schema(
+        "XlsxImportRequest",
+        serde_json::json!({
+            "type": "object",
+            "required": ["content_base64"],
+            "properties": { "content_base64": { "type": "string" } }
+        }),
+    )
     .operation(
         Method::GET,
         "/health",
@@ -491,6 +440,30 @@ async fn main() {
         OperationDoc::new()
             .summary("Readiness (DB ping)")
             .tag("ops"),
+    )
+    .operation(
+        Method::GET,
+        "/docs",
+        OperationDoc::new().summary("Swagger UI").tag("ops"),
+    )
+    .operation(
+        Method::GET,
+        "/metrics",
+        OperationDoc::new().summary("Prometheus metrics").tag("ops"),
+    )
+    .operation(
+        Method::GET,
+        "/auth/login-config",
+        OperationDoc::new()
+            .summary("Login form requirements (captcha)")
+            .tag("auth"),
+    )
+    .operation(
+        Method::GET,
+        "/auth/captcha",
+        OperationDoc::new()
+            .summary("Issue a captcha challenge (PNG base64, single use)")
+            .tag("auth"),
     )
     .operation(
         Method::POST,
@@ -520,6 +493,14 @@ async fn main() {
     )
     .operation(
         Method::GET,
+        "/admin/system/monitor",
+        OperationDoc::new()
+            .summary("Host and process telemetry")
+            .tag("system")
+            .bearer_auth(),
+    )
+    .operation(
+        Method::GET,
         "/admin/users",
         OperationDoc::new()
             .summary("List users")
@@ -537,6 +518,24 @@ async fn main() {
             .bearer_auth()
             .refine_list_query()
             .json_response("200", "ListEnvelope"),
+    )
+    .operation(
+        Method::GET,
+        "/admin/orders/export.xlsx",
+        OperationDoc::new()
+            .summary("Export resource rows as XLSX")
+            .tag("orders")
+            .bearer_auth(),
+    )
+    .operation(
+        Method::POST,
+        "/admin/orders/import",
+        OperationDoc::new()
+            .summary("Import rows from XLSX (base64)")
+            .tag("orders")
+            .bearer_auth()
+            .json_request("XlsxImportRequest")
+            .json_response("200", "RecordEnvelope"),
     )
     .operation(
         Method::GET,
@@ -568,7 +567,9 @@ async fn main() {
     )
     .build(&api);
 
-    let router = api.get("/openapi.json", HandlerFn::new(openapi));
+    let router = api
+        .get("/openapi.json", HandlerFn::new(openapi))
+        .with_metrics(http_metrics.clone());
 
     let mut b = ContainerBuilder::new();
     let auth_for_gateway = auth.clone();
@@ -585,6 +586,10 @@ async fn main() {
         .unwrap();
     b.singleton::<SharedHasher>(move || Ok(hasher_bind.clone()))
         .unwrap();
+    b.singleton::<SharedCaptchas>(move || Ok(captchas.clone()))
+        .unwrap();
+    b.singleton::<SharedNotifications>(move || Ok(notifications.clone()))
+        .unwrap();
     b.singleton::<SharedInvalidation>(move || Ok(invalidation.clone()))
         .unwrap();
     b.singleton::<AppAdmin>(move || Ok(admin.clone())).unwrap();
@@ -596,15 +601,22 @@ async fn main() {
         .unwrap();
     b.singleton::<OpenApiDoc>(move || Ok(OpenApiDoc(openapi_value.clone())))
         .unwrap();
+    let metrics_for_di = http_metrics.clone();
+    let metrics_token = config.metrics_token.clone();
+    b.singleton::<MetricsDoc>(move || {
+        Ok(MetricsDoc {
+            metrics: metrics_for_di.clone(),
+            token: metrics_token.clone(),
+        })
+    })
+    .unwrap();
     let db_for_ready = db.clone();
     b.singleton::<DbPing>(move || Ok(DbPing(db_for_ready.clone())))
         .unwrap();
     let container = b.build().unwrap();
 
     let state = ForgeAxumState::new(container, router).max_body_bytes(max_body);
-    let listen = HttpListenConfig::from_env_or("127.0.0.1", 3020)
-        .unwrap_or_else(|_| HttpListenConfig::new("127.0.0.1", 3020));
-    let addr = listen.socket_addr().expect("listen addr");
+    let addr = config.listen.socket_addr().expect("listen addr");
     println!("Forge Admin on http://{addr}");
     println!("OpenAPI: http://{addr}/openapi.json");
     println!("login: POST /auth/login (username=admin; password from FORGE_ADMIN_PASSWORD)");

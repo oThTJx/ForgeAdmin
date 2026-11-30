@@ -29,4 +29,4 @@ pub use schedule::{CronSchedule, ScheduleSpec};
 pub use worker::{FnJobActorValidator, JobActorValidator, JobWorker};
 
 #[cfg(feature = "postgres")]
-pub use postgres::PgJobQueue;
+pub use postgres::{PgJobQueue, SCHEMA_SQL as PG_JOBS_SCHEMA_SQL};

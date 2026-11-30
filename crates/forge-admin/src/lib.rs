@@ -19,17 +19,21 @@ mod pg_audit;
 #[cfg(feature = "auth-web")]
 mod http;
 
+mod xlsx;
+
+pub use xlsx::{export_bytes, import_rows};
+
 pub use audit::{AuditEntry, AuditFuture, AuditSink, MemoryAuditLog};
 pub use error::{AdminError, AdminResult};
 #[cfg(feature = "postgres")]
-pub use pg_audit::PgAuditLog;
+pub use pg_audit::{PgAuditLog, SCHEMA_SQL as PG_AUDIT_SCHEMA_SQL};
 pub use policy::{
     authorize_action, authorize_view, authorize_writable_fields, filter_find, merge_record_data,
     project_list, secure_query, AdminPolicy, AdminPrincipal, PermissionPolicy,
 };
 pub use provider::{
     notes_resource, AdminProviderFuture, AdminRuntime, MemoryJsonStore, MemoryNotesStore,
-    ResourceDataProvider,
+    ResourceDataProvider, BATCH_LIMIT,
 };
 pub use resource::{
     ActionDef, ListPage, Record, RecordId, RecordScope, ResourceDefinition, SecuredQuery, SortDir,

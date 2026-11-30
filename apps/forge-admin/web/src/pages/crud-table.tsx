@@ -8,10 +8,13 @@ import {
   type ActionType,
   type ProColumns,
 } from "@ant-design/pro-components";
+import { useGetIdentity } from "@refinedev/core";
 import { Button, Popconfirm, Space, message } from "antd";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
+import { useListViews } from "../list-views";
+import { ListViewBar } from "../list-views-bar";
 
 export type SelectOption = { label: string; value: string | number };
 
@@ -83,8 +86,25 @@ export function CrudTable({
 }: Props) {
   const actionRef = useRef<ActionType>();
   const { t } = useTranslation();
+  const { data: identity } = useGetIdentity<{ id?: string }>();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
+
+  const viewColumns = useMemo(
+    () => columns.map((c) => ({ key: c.dataIndex, label: c.title })),
+    [columns],
+  );
+  const listViews = useListViews(
+    identity?.id ? `${identity.id}:${listPath}` : listPath,
+    viewColumns,
+  );
+  const columnsState = useMemo(() => {
+    const value: Record<string, { show: boolean }> = {};
+    for (const column of viewColumns) {
+      value[column.key] = { show: listViews.visible.includes(column.key) };
+    }
+    return { value, onChange: () => {} };
+  }, [listViews.visible, viewColumns]);
 
   const onDelete = async (row: Record<string, unknown>) => {
     try {
@@ -138,8 +158,9 @@ export function CrudTable({
         rowKey={(r) => String(r[idField])}
         actionRef={actionRef}
         columns={tableColumns}
+        columnsState={columnsState}
         search={{ labelWidth: "auto" }}
-        options={{ density: true, reload: true, setting: true }}
+        options={{ density: true, reload: true }}
         pagination={{ pageSize: 20, showSizeChanger: true }}
         request={async (params, sort) => {
           const current = Number(params.current ?? 1);
@@ -162,6 +183,7 @@ export function CrudTable({
           }
         }}
         toolBarRender={() => [
+          <ListViewBar key="views" api={listViews} />,
           <Button
             key="create"
             type="primary"

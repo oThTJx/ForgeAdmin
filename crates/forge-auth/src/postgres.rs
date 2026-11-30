@@ -8,7 +8,7 @@ use forge_core::AttrMap;
 use forge_data_postgres::PgDatabase;
 use serde_json::{json, Value as JsonValue};
 
-const SCHEMA_SQL: &str = r#"
+pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_users (
     id TEXT PRIMARY KEY,
     username TEXT NOT NULL UNIQUE,

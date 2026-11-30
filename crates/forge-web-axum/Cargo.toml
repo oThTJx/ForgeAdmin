@@ -6,6 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 description = "Axum adapter for forge-web (optional Capability)"
 
+[features]
+# W3C `traceparent` extraction → span parenting → `x-trace-id` response header.
+otel = ["dep:opentelemetry", "dep:tracing-opentelemetry", "dep:tracing"]
+
 [dependencies]
 axum = { workspace = true }
 bytes = { workspace = true }
@@ -13,6 +17,10 @@ forge-di = { workspace = true }
 forge-web = { workspace = true }
 http = { workspace = true }
 tokio = { workspace = true, features = ["net", "signal"] }
+tower-http = { version = "0.6", features = ["compression-gzip"] }
+opentelemetry = { version = "0.28", optional = true }
+tracing-opentelemetry = { version = "0.29", optional = true }
+tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
 http-body = "1"

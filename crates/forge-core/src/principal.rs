@@ -57,6 +57,10 @@ impl AttrMap {
         self.inner.get(key).map(String::as_str)
     }
 
+    pub fn remove(&mut self, key: &str) -> Option<String> {
+        self.inner.remove(key)
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.inner.iter().map(|(k, v)| (k.as_str(), v.as_str()))
     }

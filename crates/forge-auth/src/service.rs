@@ -1,4 +1,5 @@
 use crate::error::{AuthError, AuthResult};
+use crate::login_attempts::LoginAttemptStore;
 use crate::password::{default_hasher, PasswordHasher};
 use crate::session::{expiry_from_ttl, new_session_id, unix_now, SessionRecord, SessionStore};
 use crate::user::{require_active, UserAccount, UserDirectory, UserStatus};
@@ -18,6 +19,8 @@ pub struct AuthService<U, S> {
     hasher: Arc<dyn PasswordHasher>,
     /// `None` disables expiry (tests / special cases only).
     session_ttl: Option<Duration>,
+    /// `None` disables consecutive-failure lockout (tests / trusted callers).
+    login_attempts: Option<Arc<dyn LoginAttemptStore>>,
 }
 
 impl<U, S> AuthService<U, S>
@@ -31,7 +34,16 @@ where
             sessions,
             hasher: default_hasher(),
             session_ttl: Some(DEFAULT_SESSION_TTL),
+            login_attempts: None,
         }
+    }
+
+    /// Enable consecutive-failure lockout ([`crate::MAX_FAILURES`] failures →
+    /// [`crate::LOCK_SECS`] lock, cleared on success). Product hosts should set
+    /// this; in-memory stores are per-process, Pg stores span instances.
+    pub fn with_login_attempts(mut self, store: Arc<dyn LoginAttemptStore>) -> Self {
+        self.login_attempts = Some(store);
+        self
     }
 
     pub fn with_hasher(mut self, hasher: Arc<dyn PasswordHasher>) -> Self {
@@ -80,6 +92,36 @@ where
     /// `entry_id` must be in [`UserAccount::allowed_entries`] when provided —
     /// clients cannot self-elevate into an arbitrary entry.
     pub async fn login_with_entry(
+        &self,
+        username: &str,
+        password: &str,
+        entry_id: Option<&str>,
+    ) -> AuthResult<SessionRecord> {
+        let Some(guard) = self.login_attempts.clone() else {
+            return self.login_inner(username, password, entry_id).await;
+        };
+        // Lockout key is case-folded so `Admin`/`admin` share one counter.
+        let key = username.trim().to_lowercase();
+        let now = unix_now();
+        let state = guard.get(&key).await?;
+        if state.is_locked(now) {
+            return Err(AuthError::Locked {
+                retry_after_secs: state.retry_after_secs(now),
+            });
+        }
+        match self.login_inner(username, password, entry_id).await {
+            Ok(session) => {
+                guard.clear(&key).await?;
+                Ok(session)
+            }
+            Err(e) => {
+                guard.record_failure(&key, now).await?;
+                Err(e)
+            }
+        }
+    }
+
+    async fn login_inner(
         &self,
         username: &str,
         password: &str,

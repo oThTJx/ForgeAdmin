@@ -113,10 +113,14 @@ export function forgeAuthProvider() {
       username,
       password,
       entry,
+      captcha_id,
+      captcha_code,
     }: {
       username: string;
       password: string;
       entry?: string;
+      captcha_id?: string;
+      captcha_code?: string;
     }) => {
       const body = await api<{ token: string }>("/auth/login", {
         method: "POST",
@@ -124,6 +128,8 @@ export function forgeAuthProvider() {
           username,
           password,
           entry: entry || undefined,
+          captcha_id,
+          captcha_code,
         }),
       });
       localStorage.setItem("forge_token", body.token);

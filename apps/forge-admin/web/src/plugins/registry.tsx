@@ -35,6 +35,9 @@ export const componentRegistry: Record<string, ComponentType> = {
   "monitor.audit": lazy(() =>
     import("../pages/audit").then((m) => ({ default: m.AuditPage })),
   ),
+  "monitor.server": lazy(() =>
+    import("../pages/server-monitor").then((m) => ({ default: m.ServerMonitorPage })),
+  ),
   "ops.jobs": lazy(() =>
     import("../pages/jobs").then((m) => ({ default: m.JobsPage })),
   ),

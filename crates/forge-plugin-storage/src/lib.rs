@@ -14,7 +14,7 @@ pub use store::{
 };
 
 #[cfg(feature = "postgres")]
-pub use pg_store::PgFileStore;
+pub use pg_store::{PgFileStore, SCHEMA_SQL as PG_FILES_SCHEMA_SQL};
 
 use forge_module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,

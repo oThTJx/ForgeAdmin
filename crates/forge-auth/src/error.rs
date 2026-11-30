@@ -14,6 +14,9 @@ pub enum AuthError {
     #[error("user not found")]
     UserNotFound,
 
+    #[error("too many failed attempts; retry after {retry_after_secs}s")]
+    Locked { retry_after_secs: u64 },
+
     #[error("{0}")]
     Message(String),
 }
@@ -26,6 +29,9 @@ impl From<AuthError> for forge_web::WebError {
             | AuthError::Unauthorized(_)
             | AuthError::UserNotFound => forge_web::WebError::Unauthorized(value.to_string()),
             AuthError::Forbidden(code) => forge_web::WebError::Forbidden(code.to_string()),
+            AuthError::Locked { retry_after_secs } => {
+                forge_web::WebError::TooManyRequests(format!("retry after {retry_after_secs}s"))
+            }
             AuthError::Message(m) => forge_web::WebError::Internal(m),
         }
     }

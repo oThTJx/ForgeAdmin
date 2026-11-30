@@ -1,0 +1,81 @@
+//! Versioned product schema. DDL is reused from each adapter's `SCHEMA_SQL`
+//! constant (single source), applied once via `forge_migrations`.
+
+use forge_data::{Migration, Migrator};
+use forge_data_postgres::{PgDatabase, PgMigrationStore};
+
+const ORDERS_SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS orders (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    qty INT NOT NULL DEFAULT 0,
+    owner_id TEXT,
+    site TEXT,
+    dept_id TEXT,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    version BIGINT NOT NULL DEFAULT 1
+);
+"#;
+
+fn product_schema_sql() -> String {
+    [
+        forge_auth::PG_SCHEMA_SQL,
+        forge_admin::PG_AUDIT_SCHEMA_SQL,
+        forge_jobs::PG_JOBS_SCHEMA_SQL,
+        forge_plugin_storage::PG_FILES_SCHEMA_SQL,
+        forge_plugin_system::PG_CATALOG_SCHEMA_SQL,
+        forge_plugin_task::PG_SCHEDULES_SCHEMA_SQL,
+        ORDERS_SCHEMA_SQL,
+    ]
+    .join("\n")
+}
+
+/// Apply pending migrations (advisory-locked, version-recorded).
+pub async fn run(db: &PgDatabase) -> Result<(), String> {
+    let store = PgMigrationStore::new(db.clone());
+    let migrator = Migrator::new(vec![
+        Migration::new(1, "init", product_schema_sql()),
+        Migration::new(
+            2,
+            "login-lockout",
+            forge_auth::LOGIN_ATTEMPTS_SCHEMA_SQL.to_string(),
+        ),
+        Migration::new(
+            3,
+            "login-captcha",
+            forge_plugin_system::PG_CAPTCHA_SCHEMA_SQL.to_string(),
+        ),
+        Migration::new(
+            4,
+            "orders-dept-scope",
+            "ALTER TABLE orders ADD COLUMN IF NOT EXISTS dept_id TEXT;
+             UPDATE orders SET dept_id = 'root' WHERE dept_id IS NULL;"
+                .to_string(),
+        ),
+        Migration::new(
+            5,
+            "orders-soft-delete",
+            "ALTER TABLE orders ADD COLUMN IF NOT EXISTS deleted BOOLEAN NOT NULL DEFAULT FALSE;"
+                .to_string(),
+        ),
+        Migration::new(
+            6,
+            "notifications",
+            forge_plugin_system::PG_NOTIFICATIONS_SCHEMA_SQL.to_string(),
+        ),
+        Migration::new(
+            7,
+            "idempotency",
+            forge_plugin_system::PG_IDEMPOTENCY_SCHEMA_SQL.to_string(),
+        ),
+        Migration::new(
+            8,
+            "orders-optimistic-lock",
+            "ALTER TABLE orders ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;"
+                .to_string(),
+        ),
+    ])
+    .map_err(|e| e.to_string())?;
+    migrator.up(&store).await.map_err(|e| e.to_string())?;
+    Ok(())
+}

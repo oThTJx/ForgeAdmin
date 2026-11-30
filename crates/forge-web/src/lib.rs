@@ -5,8 +5,10 @@ mod extensions;
 mod extract;
 mod handler;
 mod health;
+mod idempotency;
 mod inject;
 mod listen;
+mod metrics;
 mod middleware;
 mod openapi;
 mod request;
@@ -17,11 +19,16 @@ mod validate;
 
 pub use error::{WebError, WebResult};
 pub use extensions::Extensions;
-pub use extract::{FromRequest, FromRequestParts, Json, Path, Query};
+pub use extract::{FromRequest, FromRequestParts, Headers, Json, Path, Query};
 pub use handler::{ErasedHandler, HandlerFn, HandlerFnBody};
 pub use health::{HealthCheck, HealthReport, HealthStatus, ProbeGate, ReadyReport};
+pub use idempotency::{
+    Claim, IdempotencyFuture, IdempotencyMiddleware, IdempotencyStore, MemoryIdempotencyStore,
+    StoredResponse, COMPLETED_TTL, LEASE,
+};
 pub use inject::Inject;
 pub use listen::HttpListenConfig;
+pub use metrics::Metrics;
 pub use middleware::{
     AccessLogMiddleware, AccessLogRecord, AccessLogSink, CorsMiddleware, Middleware,
     MiddlewareFuture, Next, PeerAddr, RateLimitMiddleware, RequestId, RequestIdMiddleware,

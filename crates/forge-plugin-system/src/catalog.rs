@@ -177,6 +177,8 @@ pub trait CatalogStore: Send + Sync {
 
     fn get_user_extra(&self, user_id: String) -> CatalogFuture<'_, UserProfileExtra>;
     fn set_user_extra(&self, user_id: String, extra: UserProfileExtra) -> CatalogFuture<'_, ()>;
+    /// All stored extras (user id + roles + dept) — used to refresh dept scopes.
+    fn list_user_extras(&self) -> CatalogFuture<'_, Vec<(String, UserProfileExtra)>>;
 
     fn permissions_for_roles(&self, role_ids: Vec<String>) -> CatalogFuture<'_, Vec<String>>;
     fn dashboard_stats(&self, user_count: usize, session_count: usize) -> CatalogFuture<'_, Value>;
@@ -462,6 +464,19 @@ impl CatalogStore for MemoryCatalog {
                 .user_extras
                 .insert(user_id, extra);
             Ok(())
+        })
+    }
+
+    fn list_user_extras(&self) -> CatalogFuture<'_, Vec<(String, UserProfileExtra)>> {
+        Box::pin(async move {
+            let g = self.inner.lock().expect("poison");
+            let mut rows: Vec<_> = g
+                .user_extras
+                .iter()
+                .map(|(id, extra)| (id.clone(), extra.clone()))
+                .collect();
+            rows.sort_by(|a, b| a.0.cmp(&b.0));
+            Ok(rows)
         })
     }
 

@@ -1,18 +1,54 @@
-import { LockOutlined, UserOutlined } from "@ant-design/icons";
+import { LockOutlined, SafetyOutlined, UserOutlined } from "@ant-design/icons";
 import { LoginFormPage, ProFormText } from "@ant-design/pro-components";
 import { useLogin } from "@refinedev/core";
-import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
-import { theme } from "antd";
-import { useState } from "react";
+import { Form, theme } from "antd";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { api } from "../api";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 
-type LoginVars = { username: string; password: string; entry?: string };
+type LoginVars = {
+  username: string;
+  password: string;
+  entry?: string;
+  captcha_id?: string;
+  captcha_code?: string;
+};
+
+type Challenge = { id: string; image_base64: string };
 
 export function LoginPage() {
   const { mutateAsync: login } = useLogin<LoginVars>();
   const [error, setError] = useState<string | null>(null);
+  const [captchaRequired, setCaptchaRequired] = useState(false);
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [form] = Form.useForm();
   const { token } = theme.useToken();
   const { t } = useTranslation();
+
+  const loadCaptcha = useCallback(async () => {
+    try {
+      setChallenge(await api<Challenge>("/auth/captcha"));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api<{ captcha_required: boolean }>("/auth/login-config")
+      .then(async (cfg) => {
+        if (cancelled) return;
+        setCaptchaRequired(cfg.captcha_required);
+        if (cfg.captcha_required) await loadCaptcha();
+      })
+      .catch(() => {
+        /* config is advisory; login still reports requirements */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadCaptcha]);
 
   return (
     <div
@@ -26,6 +62,7 @@ export function LoginPage() {
         <LanguageSwitcher />
       </div>
       <LoginFormPage
+        form={form}
         backgroundImageUrl="https://mdn.alipayobjects.com/huamei_gcee1x/afts/img/A*yAmHQq8g7gUAAAAAAAAAAAAADml6AQ/fmt.webp"
         logo={
           <div
@@ -63,9 +100,20 @@ export function LoginPage() {
               username: String(values.username),
               password: String(values.password),
               entry: values.entry ? String(values.entry) : "admin",
+              captcha_id: challenge?.id,
+              captcha_code: values.captcha_code ? String(values.captcha_code) : undefined,
             });
           } catch (e) {
-            setError((e as Error)?.message ?? t("auth.loginFailed"));
+            const err = e as Error & { code?: string };
+            setError(
+              captchaRequired && err.code === "bad_request"
+                ? t("auth.captchaInvalid")
+                : (err.message ?? t("auth.loginFailed")),
+            );
+            if (captchaRequired) {
+              form.resetFields(["captcha_code"]);
+              void loadCaptcha();
+            }
           }
         }}
       >
@@ -81,6 +129,27 @@ export function LoginPage() {
           placeholder={t("auth.password")}
           rules={[{ required: true, message: t("auth.passwordRequired") }]}
         />
+        {captchaRequired ? (
+          <ProFormText
+            name="captcha_code"
+            fieldProps={{
+              size: "large",
+              prefix: <SafetyOutlined />,
+              autoComplete: "off",
+              addonAfter: challenge ? (
+                <img
+                  src={`data:image/png;base64,${challenge.image_base64}`}
+                  alt={t("auth.captcha")}
+                  title={t("auth.captchaRefresh")}
+                  onClick={() => void loadCaptcha()}
+                  style={{ height: 28, cursor: "pointer", display: "block" }}
+                />
+              ) : null,
+            }}
+            placeholder={t("auth.captchaPlaceholder")}
+            rules={[{ required: true, message: t("auth.captchaRequired") }]}
+          />
+        ) : null}
         <ProFormText
           name="entry"
           fieldProps={{ size: "large" }}

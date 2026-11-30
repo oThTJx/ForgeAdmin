@@ -9,7 +9,7 @@ use forge_data_postgres::PgDatabase;
 use serde_json::{json, Value as JsonValue};
 use std::collections::{BTreeMap, HashMap};
 
-const SCHEMA_SQL: &str = r#"
+pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_roles (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -786,6 +786,28 @@ impl CatalogStore for PgCatalog {
             .await
             .map_err(map)?;
             Ok(())
+        })
+    }
+
+    fn list_user_extras(&self) -> CatalogFuture<'_, Vec<(String, UserProfileExtra)>> {
+        Box::pin(async move {
+            let rows = sqlx::query_as::<_, (String, JsonValue, Option<String>)>(
+                "SELECT user_id, role_ids, dept_id FROM forge_user_extras ORDER BY user_id",
+            )
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map)?;
+            let mut out = Vec::with_capacity(rows.len());
+            for (user_id, role_ids, dept_id) in rows {
+                out.push((
+                    user_id,
+                    UserProfileExtra {
+                        role_ids: serde_json::from_value(role_ids).map_err(|e| e.to_string())?,
+                        dept_id,
+                    },
+                ));
+            }
+            Ok(out)
         })
     }
 

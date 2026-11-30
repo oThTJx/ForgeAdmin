@@ -15,6 +15,60 @@ use std::sync::{Arc, Mutex};
 
 pub type AdminProviderFuture<'a, T> = Pin<Box<dyn Future<Output = AdminResult<T>> + Send + 'a>>;
 
+/// Upper bound for one batch request (rows are authorized individually).
+pub const BATCH_LIMIT: usize = 500;
+
+fn is_soft_deleted(resource: &ResourceDefinition, record: &Record) -> bool {
+    match resource
+        .soft_delete_field
+        .as_deref()
+        .and_then(|f| record.data.get(f))
+    {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s.eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
+/// Soft-delete flags are server-owned; client payloads never set them.
+fn strip_soft_field(resource: &ResourceDefinition, data: &mut Value) {
+    strip_named_field(data, resource.soft_delete_field.as_deref());
+}
+
+fn strip_named_field(data: &mut Value, field: Option<&str>) {
+    if let (Some(field), Some(obj)) = (field, data.as_object_mut()) {
+        obj.remove(field);
+    }
+}
+
+/// Validate the client's expected version against the stored row.
+fn resolve_version(
+    resource: &ResourceDefinition,
+    existing: &Record,
+    patch: &Value,
+    if_match: Option<u64>,
+) -> AdminResult<Option<(String, u64)>> {
+    let Some(field) = resource.version_field.as_deref() else {
+        return Ok(None);
+    };
+    let from_patch = patch.get(field).and_then(|v| {
+        v.as_u64()
+            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+    });
+    let expected = if_match
+        .or(from_patch)
+        .ok_or_else(|| AdminError::Conflict(format!("{field} is required for updates")))?;
+    let stored = existing
+        .data
+        .get(field)
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if expected != stored {
+        return Err(AdminError::Conflict("version mismatch".into()));
+    }
+    Ok(Some((field.to_string(), stored)))
+}
+
 /// Backend for a resource — list/find apply [`SecuredQuery`] only (no raw UserQuery).
 ///
 /// Async so Postgres adapters can run real queries (Scope → SQL).
@@ -33,6 +87,18 @@ pub trait ResourceDataProvider: Send + Sync {
     }
     fn create(&self, record: Record) -> AdminProviderFuture<'_, ()>;
     fn update<'a>(&'a self, record: &'a Record) -> AdminProviderFuture<'a, ()>;
+
+    /// Compare-and-set update: apply only when `guard` column still equals
+    /// `value`. Default implementations fall back to [`Self::update`].
+    fn update_if<'a>(
+        &'a self,
+        record: &'a Record,
+        guard: Option<(&'a str, &'a Value)>,
+    ) -> AdminProviderFuture<'a, ()> {
+        let _ = guard;
+        self.update(record)
+    }
+
     fn delete<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, ()>;
 }
 
@@ -160,7 +226,11 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         query: UserQuery,
     ) -> AdminResult<ListPage> {
         let resource = self.resource(&query.resource_id)?;
-        let secured = secure_query(&self.policy, principal, resource, query)?;
+        let mut secured = secure_query(&self.policy, principal, resource, query)?;
+        // Soft-deleted rows are only reachable through the recycle endpoints.
+        if let Some(field) = resource.soft_delete_field.as_deref() {
+            secured.filters.insert(field.to_string(), "false".into());
+        }
         let mut page = self.provider(secured.resource_id())?.list(&secured).await?;
         page.items = project_list(&self.policy, principal, resource, page.items);
         Ok(page)
@@ -183,6 +253,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             let scope = self.policy.record_scope(principal, resource);
             self.provider(resource_id)?.find_scoped(id, &scope).await?
         };
+        let found = found.filter(|r| !is_soft_deleted(resource, r));
         filter_find(&self.policy, principal, resource, found)
     }
 
@@ -193,6 +264,22 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         record: Record,
     ) -> AdminResult<Record> {
         let resource = self.resource(resource_id)?;
+        let mut record = record;
+        // The soft-delete flag is server-owned: new rows are always alive.
+        strip_soft_field(resource, &mut record.data);
+        if let (Some(field), Some(obj)) = (
+            resource.soft_delete_field.as_deref(),
+            record.data.as_object_mut(),
+        ) {
+            obj.insert(field.to_string(), serde_json::json!(false));
+        }
+        // Version starts at 1; client-supplied values are ignored.
+        if let (Some(field), Some(obj)) = (
+            resource.version_field.as_deref(),
+            record.data.as_object_mut(),
+        ) {
+            obj.insert(field.to_string(), serde_json::json!(1));
+        }
         authorize_action(&self.policy, principal, resource, "create", None)?;
         authorize_writable_fields(&self.policy, principal, resource, &record.data)?;
         authorize_view(&self.policy, principal, resource, &record)?;
@@ -222,7 +309,19 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         resource_id: &str,
         record: Record,
     ) -> AdminResult<Record> {
-        self.write_replaced(principal, resource_id, &record.id, record.data)
+        self.update_guarded(principal, resource_id, record, None)
+            .await
+    }
+
+    /// PUT with an optional `If-Match` expected version (optimistic locking).
+    pub async fn update_guarded(
+        &self,
+        principal: &AdminPrincipal,
+        resource_id: &str,
+        record: Record,
+        if_match: Option<u64>,
+    ) -> AdminResult<Record> {
+        self.write_replaced(principal, resource_id, &record.id, record.data, if_match)
             .await
     }
 
@@ -234,7 +333,21 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         id: &RecordId,
         patch: Value,
     ) -> AdminResult<Record> {
-        self.write_merged(principal, resource_id, id, patch).await
+        self.patch_guarded(principal, resource_id, id, patch, None)
+            .await
+    }
+
+    /// PATCH with an optional `If-Match` expected version.
+    pub async fn patch_guarded(
+        &self,
+        principal: &AdminPrincipal,
+        resource_id: &str,
+        id: &RecordId,
+        patch: Value,
+        if_match: Option<u64>,
+    ) -> AdminResult<Record> {
+        self.write_merged(principal, resource_id, id, patch, if_match)
+            .await
     }
 
     async fn write_merged(
@@ -243,25 +356,42 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         resource_id: &str,
         id: &RecordId,
         patch: Value,
+        if_match: Option<u64>,
     ) -> AdminResult<Record> {
         let resource = self.resource(resource_id)?;
         let provider = self.provider(resource_id)?;
         let existing = provider.find(id).await?.ok_or(AdminError::RecordNotFound)?;
+        if is_soft_deleted(resource, &existing) {
+            return Err(AdminError::RecordNotFound);
+        }
         authorize_action(&self.policy, principal, resource, "update", Some(&existing))?;
 
-        let patch = patch.get("data").cloned().unwrap_or(patch);
+        let mut patch = patch.get("data").cloned().unwrap_or(patch);
+        strip_soft_field(resource, &mut patch);
+        let version = resolve_version(resource, &existing, &patch, if_match)?;
+        strip_named_field(&mut patch, version.as_ref().map(|(f, _)| f.as_str()));
         // Only keys appearing in the request are write-authorized / applied.
         authorize_writable_fields(&self.policy, principal, resource, &patch)?;
 
         // Merge onto the unprojected row so hidden columns are never wiped by
         // a projected PATCH base or a partial PUT body.
-        let record = Record {
+        let mut record = Record {
             id: id.clone(),
             data: merge_record_data(existing.data.clone(), patch),
         };
+        if let Some((field, stored)) = &version {
+            if let Some(obj) = record.data.as_object_mut() {
+                obj.insert(field.clone(), json!(stored + 1));
+            }
+        }
         authorize_view(&self.policy, principal, resource, &record)?;
         let before = existing.data.clone();
-        provider.update(&record).await?;
+        let guard_stored = version.as_ref().map(|(_, stored)| json!(*stored));
+        let guard: Option<(&str, &Value)> = version
+            .as_ref()
+            .zip(guard_stored.as_ref())
+            .map(|((field, _), value)| (field.as_str(), value));
+        provider.update_if(&record, guard).await?;
         self.emit_audit(
             principal,
             resource_id,
@@ -280,13 +410,20 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         resource_id: &str,
         id: &RecordId,
         patch: Value,
+        if_match: Option<u64>,
     ) -> AdminResult<Record> {
         let resource = self.resource(resource_id)?;
         let provider = self.provider(resource_id)?;
         let existing = provider.find(id).await?.ok_or(AdminError::RecordNotFound)?;
+        if is_soft_deleted(resource, &existing) {
+            return Err(AdminError::RecordNotFound);
+        }
         authorize_action(&self.policy, principal, resource, "update", Some(&existing))?;
 
-        let patch = patch.get("data").cloned().unwrap_or(patch);
+        let mut patch = patch.get("data").cloned().unwrap_or(patch);
+        strip_soft_field(resource, &mut patch);
+        let version = resolve_version(resource, &existing, &patch, if_match)?;
+        strip_named_field(&mut patch, version.as_ref().map(|(f, _)| f.as_str()));
         authorize_writable_fields(&self.policy, principal, resource, &patch)?;
         let patch_obj = patch.as_object().cloned().unwrap_or_default();
 
@@ -296,6 +433,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             RecordScope::OwnerOnly { .. } => BTreeSet::new(),
             RecordScope::AttrBound { key, .. } => [key].into_iter().collect(),
             RecordScope::AttrsBound { attrs } => attrs.into_iter().map(|(k, _)| k).collect(),
+            RecordScope::DeptTree { key, .. } => [key].into_iter().collect(),
             _ => BTreeSet::new(),
         };
         // Ownership must survive a replace even when scope is All/attr-based.
@@ -304,6 +442,10 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         let mut data = existing.data.as_object().cloned().unwrap_or_default();
         for field in &resource.fields {
             if field == "id" || !is_safe_identifier(field) {
+                continue;
+            }
+            // Version is server-managed: skip replace/clear, set below.
+            if Some(field.as_str()) == version.as_ref().map(|(f, _)| f.as_str()) {
                 continue;
             }
             let writable = matches!(
@@ -324,13 +466,23 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             }
         }
 
-        let record = Record {
+        let mut record = Record {
             id: id.clone(),
             data: Value::Object(data),
         };
+        if let Some((field, stored)) = &version {
+            if let Some(obj) = record.data.as_object_mut() {
+                obj.insert(field.clone(), json!(stored + 1));
+            }
+        }
         authorize_view(&self.policy, principal, resource, &record)?;
         let before = existing.data.clone();
-        provider.update(&record).await?;
+        let guard_stored = version.as_ref().map(|(_, stored)| json!(*stored));
+        let guard: Option<(&str, &Value)> = version
+            .as_ref()
+            .zip(guard_stored.as_ref())
+            .map(|((field, _), value)| (field.as_str(), value));
+        provider.update_if(&record, guard).await?;
         self.emit_audit(
             principal,
             resource_id,
@@ -352,6 +504,156 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         let resource = self.resource(resource_id)?;
         let provider = self.provider(resource_id)?;
         let existing = provider.find(id).await?.ok_or(AdminError::RecordNotFound)?;
+        if is_soft_deleted(resource, &existing) {
+            return Err(AdminError::RecordNotFound);
+        }
+        authorize_action(&self.policy, principal, resource, "delete", Some(&existing))?;
+        let before = existing.data.clone();
+        if let Some(field) = resource.soft_delete_field.clone() {
+            let mut data = existing.data;
+            if let Some(obj) = data.as_object_mut() {
+                obj.insert(field, serde_json::json!(true));
+            }
+            let record = Record {
+                id: id.clone(),
+                data,
+            };
+            provider.update(&record).await?;
+            self.emit_audit(
+                principal,
+                resource_id,
+                Some(id.0.clone()),
+                "delete",
+                Some(before),
+                Some(record.data.clone()),
+            )
+            .await;
+        } else {
+            provider.delete(id).await?;
+            self.emit_audit(
+                principal,
+                resource_id,
+                Some(id.0.clone()),
+                "delete",
+                Some(before),
+                None,
+            )
+            .await;
+        }
+        Ok(())
+    }
+
+    /// Best-effort batch delete: each id goes through the same authorization,
+    /// soft-delete and audit path as a single delete. Returns
+    /// `(deleted, [(id, error)])`; an unauthorized/unknown row does not abort
+    /// the rest.
+    pub async fn delete_many(
+        &self,
+        principal: &AdminPrincipal,
+        resource_id: &str,
+        ids: &[String],
+    ) -> AdminResult<(usize, Vec<(String, String)>)> {
+        if ids.is_empty() {
+            return Err(AdminError::Message("ids must not be empty".into()));
+        }
+        if ids.len() > BATCH_LIMIT {
+            return Err(AdminError::Message(format!(
+                "too many ids (max {BATCH_LIMIT})"
+            )));
+        }
+        let mut deleted = 0;
+        let mut failed = Vec::new();
+        for id in ids {
+            match self
+                .delete(principal, resource_id, &RecordId::new(id.clone()))
+                .await
+            {
+                Ok(()) => deleted += 1,
+                Err(e) => failed.push((id.clone(), e.to_string())),
+            }
+        }
+        Ok((deleted, failed))
+    }
+
+    /// Recycle-bin list: soft-deleted rows only (requires the resource's
+    /// `delete` action and the same scope/field rules as `list`).
+    pub async fn list_deleted(
+        &self,
+        principal: &AdminPrincipal,
+        query: UserQuery,
+    ) -> AdminResult<ListPage> {
+        let resource = self.resource(&query.resource_id)?;
+        let Some(field) = resource.soft_delete_field.clone() else {
+            return Err(AdminError::Message(
+                "soft delete is not enabled for this resource".into(),
+            ));
+        };
+        match self.policy.can_action(principal, resource, "delete") {
+            forge_core::AuthorizationDecision::Allow => {}
+            forge_core::AuthorizationDecision::Deny { reason_code } => {
+                return Err(AdminError::Forbidden(reason_code));
+            }
+        }
+        let mut secured = secure_query(&self.policy, principal, resource, query)?;
+        secured.filters.insert(field, "true".into());
+        let mut page = self.provider(secured.resource_id())?.list(&secured).await?;
+        page.items = project_list(&self.policy, principal, resource, page.items);
+        Ok(page)
+    }
+
+    /// Undo a soft delete (requires the `delete` action).
+    pub async fn restore(
+        &self,
+        principal: &AdminPrincipal,
+        resource_id: &str,
+        id: &RecordId,
+    ) -> AdminResult<()> {
+        let resource = self.resource(resource_id)?;
+        let Some(field) = resource.soft_delete_field.clone() else {
+            return Err(AdminError::Message(
+                "soft delete is not enabled for this resource".into(),
+            ));
+        };
+        let provider = self.provider(resource_id)?;
+        let existing = provider.find(id).await?.ok_or(AdminError::RecordNotFound)?;
+        authorize_action(&self.policy, principal, resource, "delete", Some(&existing))?;
+        let before = existing.data.clone();
+        let mut data = existing.data;
+        if let Some(obj) = data.as_object_mut() {
+            obj.insert(field, serde_json::json!(false));
+        }
+        let record = Record {
+            id: id.clone(),
+            data,
+        };
+        provider.update(&record).await?;
+        self.emit_audit(
+            principal,
+            resource_id,
+            Some(id.0.clone()),
+            "restore",
+            Some(before),
+            Some(record.data.clone()),
+        )
+        .await;
+        Ok(())
+    }
+
+    /// Permanently remove a row (recycle-bin purge; requires the `delete` action).
+    pub async fn purge(
+        &self,
+        principal: &AdminPrincipal,
+        resource_id: &str,
+        id: &RecordId,
+    ) -> AdminResult<()> {
+        let resource = self.resource(resource_id)?;
+        if resource.soft_delete_field.is_none() {
+            return Err(AdminError::Message(
+                "soft delete is not enabled for this resource".into(),
+            ));
+        }
+        let provider = self.provider(resource_id)?;
+        let existing = provider.find(id).await?.ok_or(AdminError::RecordNotFound)?;
         authorize_action(&self.policy, principal, resource, "delete", Some(&existing))?;
         let before = existing.data.clone();
         provider.delete(id).await?;
@@ -359,7 +661,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             principal,
             resource_id,
             Some(id.0.clone()),
-            "delete",
+            "purge",
             Some(before),
             None,
         )
@@ -378,6 +680,9 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         let resource = self.resource(resource_id)?;
         let provider = self.provider(resource_id)?;
         let mut record = provider.find(id).await?.ok_or(AdminError::RecordNotFound)?;
+        if is_soft_deleted(resource, &record) {
+            return Err(AdminError::RecordNotFound);
+        }
         authorize_action(&self.policy, principal, resource, action, Some(&record))?;
         let before = record.data.clone();
         mutator(&mut record)?;
@@ -580,6 +885,30 @@ impl ResourceDataProvider for MemoryJsonStore {
             let mut rows = self.rows.lock().expect("poison");
             if !rows.contains_key(&record.id.0) {
                 return Err(AdminError::RecordNotFound);
+            }
+            rows.insert(record.id.0.clone(), record.data.clone());
+            Ok(())
+        })
+    }
+
+    fn update_if<'a>(
+        &'a self,
+        record: &'a Record,
+        guard: Option<(&'a str, &'a Value)>,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            let mut rows = self.rows.lock().expect("poison");
+            if !rows.contains_key(&record.id.0) {
+                return Err(AdminError::RecordNotFound);
+            }
+            if let Some((field, expected)) = guard {
+                let matches = rows
+                    .get(&record.id.0)
+                    .and_then(|current| current.get(field))
+                    == Some(expected);
+                if !matches {
+                    return Err(AdminError::Conflict("version mismatch".into()));
+                }
             }
             rows.insert(record.id.0.clone(), record.data.clone());
             Ok(())

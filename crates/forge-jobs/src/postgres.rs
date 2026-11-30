@@ -9,7 +9,7 @@ use serde_json::Value as JsonValue;
 use std::time::Duration;
 use uuid::Uuid;
 
-const SCHEMA_SQL: &str = r#"
+pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_jobs (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,

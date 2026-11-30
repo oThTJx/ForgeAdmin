@@ -6,8 +6,12 @@ Rust 通用开发底座（Kernel）+ **开箱中后台产品** [Forge Admin](app
 
 ## 产品入口（推荐）
 
+**一键全栈（Docker）**：`docker compose up -d --build` → Web http://127.0.0.1:5180，API :3020（接口文档 http://127.0.0.1:3020/docs）。首次请 `cp .env.example .env` 并设置 `FORGE_ADMIN_PASSWORD`。
+
+或本地开发：
+
 ```bash
-docker compose up -d                     # 起 Postgres（:5432，库/用户/口令见 compose）
+docker compose up -d postgres            # 仅起 Postgres（:5432）
 export FORGE_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/forge
 cargo run -p forge-admin-server          # API → http://127.0.0.1:3020
 cd apps/forge-admin/web && npm install && npm run dev   # UI → :5180

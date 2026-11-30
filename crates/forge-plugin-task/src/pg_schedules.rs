@@ -6,7 +6,7 @@ use forge_data_postgres::PgDatabase;
 use forge_jobs::ScheduleSpec;
 use serde_json::Value;
 
-const SCHEMA_SQL: &str = r#"
+pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_job_schedules (
     id TEXT PRIMARY KEY,
     job TEXT NOT NULL,

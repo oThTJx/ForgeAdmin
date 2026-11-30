@@ -8,7 +8,7 @@ mod pg_schedules;
 pub use schedules::{MemoryScheduleStore, ScheduleFuture, ScheduleResult, ScheduleStore};
 
 #[cfg(feature = "postgres")]
-pub use pg_schedules::PgScheduleStore;
+pub use pg_schedules::{PgScheduleStore, SCHEMA_SQL as PG_SCHEDULES_SCHEMA_SQL};
 
 use forge_auth::CurrentUser;
 use forge_core::{permissions_grant, AuthorizationDecision};

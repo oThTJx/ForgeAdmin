@@ -127,14 +127,22 @@ pub trait AdminPolicy: Send + Sync {
 
 /// Permission-code Policy.
 ///
-/// Data scope: if principal has `{resource}.scope.all` → All;
-/// else if `scope_attr` is set and principal has that attr → AttrBound;
-/// else attr-bound on `owner_field` / None.
+/// Data scope precedence:
+/// 1. `{resource}.scope.all` → All;
+/// 2. `{resource}.scope.dept` (when `dept_field` is configured and the resource
+///    declares that field) → rows whose column is in the principal's
+///    `dept_scope` attr (denormalized subtree, comma-separated);
+/// 3. `scope_attr` match → AttrBound;
+/// 4. attr-bound on `owner_field` / None.
 #[derive(Debug, Clone)]
 pub struct PermissionPolicy {
     pub scope_all_suffix: &'static str,
+    /// Suffix enabling department-subtree scope (default `scope.dept`).
+    pub scope_dept_suffix: &'static str,
     /// Optional attr key used as default list filter (app-defined, e.g. `"tenant"`).
     pub scope_attr: Option<String>,
+    /// Row column holding the owning department; enables `scope.dept`.
+    pub dept_field: Option<String>,
     /// Column that ties a row to its owner when no attr/all scope applies.
     /// App-defined: defaults to `owner_id`, override for a different schema.
     pub owner_field: String,
@@ -152,10 +160,22 @@ impl PermissionPolicy {
     pub fn new() -> Self {
         Self {
             scope_all_suffix: "scope.all",
+            scope_dept_suffix: "scope.dept",
             scope_attr: None,
+            dept_field: None,
             owner_field: "owner_id".into(),
             allowed_entries: None,
         }
+    }
+
+    /// Enable department-subtree scope on `field` (e.g. `"dept_id"`).
+    ///
+    /// Only resources that declare the field are affected; subjects need the
+    /// `{resource}.scope.dept` permission and a `dept_scope` identity attr
+    /// (comma-separated subtree ids, maintained by the system plugin).
+    pub fn scope_by_dept(mut self, field: impl Into<String>) -> Self {
+        self.dept_field = Some(field.into());
+        self
     }
 
     /// Configure the owner column used for owner-scoped rows (default `owner_id`).
@@ -243,6 +263,29 @@ impl AdminPolicy for PermissionPolicy {
         let all_code = format!("{}.{}", resource.id, self.scope_all_suffix);
         if principal.has_permission(&all_code) {
             return RecordScope::All;
+        }
+        if let Some(field) = &self.dept_field {
+            let declared = resource.fields.iter().any(|f| f == field);
+            let dept_code = format!("{}.{}", resource.id, self.scope_dept_suffix);
+            if declared && principal.has_permission(&dept_code) {
+                // Fail closed: a dept-scoped subject without a subtree sees nothing.
+                let values = principal
+                    .identity
+                    .attrs
+                    .get("dept_scope")
+                    .map(|raw| {
+                        raw.split(',')
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                return RecordScope::DeptTree {
+                    key: field.clone(),
+                    values,
+                };
+            }
         }
         if let Some(key) = &self.scope_attr {
             if let Some(value) = principal.identity.attrs.get(key) {

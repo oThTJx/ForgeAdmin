@@ -59,10 +59,37 @@ pub enum ObsError {
     #[error("{0}")]
     Message(String),
 }
-
 #[cfg(feature = "otel")]
 impl ObsError {
     fn msg(s: impl Into<String>) -> Self {
         Self::Message(s.into())
     }
+}
+
+/// Inject the current span's W3C `traceparent` into outgoing HTTP headers.
+///
+/// Call inside an active request span (e.g. before a plugin calls an external
+/// API). No-op when no OpenTelemetry layer is active.
+#[cfg(feature = "otel")]
+pub fn inject_traceparent(headers: &mut http::HeaderMap) {
+    use opentelemetry::propagation::Injector;
+    use tracing_opentelemetry::OpenTelemetrySpanExt;
+
+    struct HeaderInjector<'a>(&'a mut http::HeaderMap);
+
+    impl Injector for HeaderInjector<'_> {
+        fn set(&mut self, key: &str, value: String) {
+            if let (Ok(name), Ok(val)) = (
+                http::header::HeaderName::from_bytes(key.as_bytes()),
+                http::HeaderValue::from_str(&value),
+            ) {
+                self.0.insert(name, val);
+            }
+        }
+    }
+
+    let ctx = tracing::Span::current().context();
+    opentelemetry::global::get_text_map_propagator(|p| {
+        p.inject_context(&ctx, &mut HeaderInjector(headers))
+    });
 }

@@ -8,6 +8,7 @@
 
 mod error;
 mod gateway;
+mod login_attempts;
 mod password;
 mod service;
 mod session;
@@ -25,8 +26,14 @@ mod postgres;
 #[cfg(feature = "jobs")]
 mod job_actor;
 
+#[cfg(feature = "redis")]
+mod redis;
+
 pub use error::{AuthError, AuthResult};
 pub use gateway::{shared_auth, AuthFuture, AuthGateway, SharedAuth};
+pub use login_attempts::{
+    LoginAttempt, LoginAttemptStore, MemoryLoginAttemptStore, LOCK_SECS, MAX_FAILURES,
+};
 pub use password::{
     argon2_hasher, default_hasher, plaintext_hasher, validate_password, Argon2PasswordHasher,
     PasswordHasher, PlaintextPasswordHasher,
@@ -46,7 +53,13 @@ pub use middleware::{
 };
 
 #[cfg(feature = "postgres")]
-pub use postgres::{PgSessionStore, PgUserDirectory};
+pub use login_attempts::{PgLoginAttemptStore, LOGIN_ATTEMPTS_SCHEMA_SQL};
+
+#[cfg(feature = "postgres")]
+pub use postgres::{PgSessionStore, PgUserDirectory, SCHEMA_SQL as PG_SCHEMA_SQL};
 
 #[cfg(feature = "jobs")]
 pub use job_actor::DirectoryJobActorValidator;
+
+#[cfg(feature = "redis")]
+pub use redis::{RedisLoginAttemptStore, RedisSessionStore};

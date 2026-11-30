@@ -1,4 +1,5 @@
 use crate::handler::ErasedHandler;
+use crate::metrics::Metrics;
 use crate::middleware::{Middleware, Next};
 use crate::request::Method;
 use crate::response::{ResponseBody, WebResponse};
@@ -9,6 +10,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Instant;
 
 #[derive(Clone)]
 pub struct Route {
@@ -22,11 +24,20 @@ pub struct Route {
 pub struct Router {
     routes: Vec<Route>,
     middleware: Vec<Arc<dyn Middleware>>,
+    /// When set, every dispatch (including 404/405) is recorded.
+    metrics: Option<Arc<Metrics>>,
 }
 
 impl Router {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Record request counts/histograms for this router (top-level only; nest
+    /// flattens routes into it).
+    pub fn with_metrics(mut self, metrics: Arc<Metrics>) -> Self {
+        self.metrics = Some(metrics);
+        self
     }
 
     pub fn route(
@@ -120,12 +131,27 @@ impl Router {
                 };
                 if route.method == env.parts.method {
                     env.parts.path_params = params;
+                    let started = Instant::now();
+                    if let Some(m) = self.metrics.as_ref() {
+                        m.request_started();
+                    }
+                    let method = route.method.as_str().to_string();
+                    let pattern = route.pattern.clone();
                     let next = Next {
                         layers: &self.middleware,
                         index: 0,
                         handler: route.handler.as_ref(),
                     };
-                    return next.run(env).await;
+                    let response = next.run(env).await;
+                    if let Some(m) = self.metrics.as_ref() {
+                        m.request_finished(
+                            &method,
+                            &pattern,
+                            response.status.as_u16(),
+                            started.elapsed(),
+                        );
+                    }
+                    return response;
                 }
                 if !allowed.contains(&route.method) {
                     allowed.push(route.method.clone());
@@ -150,6 +176,13 @@ impl Router {
                     env.parts.path_params = params;
                 }
             }
+            let pattern = candidate
+                .map(|r| r.pattern.to_string())
+                .unwrap_or_else(|| UNMATCHED.to_string());
+            let started = Instant::now();
+            if let Some(m) = self.metrics.as_ref() {
+                m.request_started();
+            }
             let next = Next {
                 layers: &self.middleware,
                 index: 0,
@@ -157,17 +190,49 @@ impl Router {
             };
             let mut response = next.run(env).await;
             attach_allow(&mut response, &allowed);
+            if let Some(m) = self.metrics.as_ref() {
+                m.request_finished(
+                    "OPTIONS",
+                    &pattern,
+                    response.status.as_u16(),
+                    started.elapsed(),
+                );
+            }
             return response;
         }
 
         // ADR-026: path matched other methods → 405 + Allow.
         if !allowed.is_empty() {
-            return method_not_allowed_response(&allowed);
+            let started = Instant::now();
+            let response = method_not_allowed_response(&allowed);
+            if let Some(m) = self.metrics.as_ref() {
+                m.request_started();
+                m.request_finished(
+                    env.parts.method.as_str(),
+                    UNMATCHED,
+                    response.status.as_u16(),
+                    started.elapsed(),
+                );
+            }
+            return response;
         }
 
-        WebResponse::from_error(&WebError::NotFound)
+        let started = Instant::now();
+        let response = WebResponse::from_error(&WebError::NotFound);
+        if let Some(m) = self.metrics.as_ref() {
+            m.request_started();
+            m.request_finished(
+                env.parts.method.as_str(),
+                UNMATCHED,
+                response.status.as_u16(),
+                started.elapsed(),
+            );
+        }
+        response
     }
 }
+
+const UNMATCHED: &str = "(unmatched)";
 
 fn has_params(pattern: &str) -> bool {
     pattern.contains('{')

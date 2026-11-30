@@ -23,6 +23,7 @@ import { resolveI18n } from "../i18n";
 import { useLocation, useNavigate } from "react-router";
 import type { MenuNode } from "../api";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
+import { NotificationBell } from "./NotificationBell";
 import { useMenus } from "../menu-context";
 import { MultiTabs } from "./MultiTabs";
 import { TabKeepAlive } from "./TabKeepAlive";
@@ -100,6 +101,7 @@ export function AdminLayout() {
           },
         }}
         actionsRender={() => [
+          <NotificationBell key="notifications" />,
           <LanguageSwitcher key="lang" />,
           <Dropdown
             key="user"

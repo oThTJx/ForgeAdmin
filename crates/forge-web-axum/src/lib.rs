@@ -15,6 +15,7 @@ use forge_web::{
 use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::net::TcpListener;
+use tower_http::compression::CompressionLayer;
 
 /// Default max request body accepted by the Axum adapter (2 MiB).
 pub const DEFAULT_MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
@@ -96,7 +97,18 @@ async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, Strin
     if let Some(peer) = peer {
         env.extensions.insert(PeerAddr(peer));
     }
+    #[cfg(feature = "otel")]
+    let mut trace = trace::begin(&env.parts);
+    #[cfg(feature = "otel")]
+    let web_resp = {
+        use tracing::Instrument;
+        let fut = execute_request(&state.container, &state.router, env);
+        fut.instrument(trace.span.clone()).await
+    };
+    #[cfg(not(feature = "otel"))]
     let web_resp = execute_request(&state.container, &state.router, env).await;
+    #[cfg(feature = "otel")]
+    let web_resp = trace::finish(&mut trace, web_resp);
     Ok(to_axum_response(web_resp))
 }
 
@@ -191,6 +203,7 @@ pub async fn serve_with_shutdown(
     let listener = TcpListener::bind(addr).await?;
     let app = axum::Router::new()
         .fallback(forge_axum_handler)
+        .layer(CompressionLayer::new())
         .with_state(state);
     axum::serve(
         listener,
@@ -373,5 +386,113 @@ mod tests {
             .unwrap();
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(json["code"], "payload_too_large");
+    }
+}
+
+/// W3C `traceparent` extraction → parent span + `x-trace-id` echo (feature `otel`).
+#[cfg(feature = "otel")]
+mod trace {
+    use forge_web::{RequestParts, WebResponse};
+    use opentelemetry::propagation::Extractor;
+    use opentelemetry::trace::TraceContextExt;
+    use tracing::Span;
+    use tracing_opentelemetry::OpenTelemetrySpanExt;
+
+    pub struct TraceState {
+        pub span: Span,
+        trace_id: Option<String>,
+    }
+
+    struct Carrier<'a>(&'a http::HeaderMap);
+
+    impl Extractor for Carrier<'_> {
+        fn get(&self, key: &str) -> Option<&str> {
+            self.0.get(key).and_then(|v| v.to_str().ok())
+        }
+
+        fn keys(&self) -> Vec<&str> {
+            self.0.keys().map(|k| k.as_str()).collect()
+        }
+    }
+
+    /// Lowercase 32-hex, non-zero trace id from a W3C `traceparent`.
+    fn parse_trace_id(value: &str) -> Option<String> {
+        let mut parts = value.split('-');
+        let version = parts.next()?;
+        let trace_id = parts.next()?;
+        let span_id = parts.next()?;
+        let flags = parts.next()?;
+        if version.len() != 2
+            || flags.len() != 2
+            || trace_id.len() != 32
+            || span_id.len() != 16
+            || parts.next().is_some()
+        {
+            return None;
+        }
+        if !trace_id
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            || trace_id.bytes().all(|b| b == b'0')
+        {
+            return None;
+        }
+        Some(trace_id.to_string())
+    }
+
+    pub fn begin(parts: &RequestParts) -> TraceState {
+        // Requires `forge_obs::install_otlp` to have installed the W3C propagator;
+        // the default no-op propagator simply yields no parent.
+        let parent =
+            opentelemetry::global::get_text_map_propagator(|p| p.extract(&Carrier(&parts.headers)));
+        let trace_id = parts
+            .headers
+            .get("traceparent")
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_trace_id);
+        let span = tracing::info_span!(
+            "http.request",
+            "http.request.method" = %parts.method,
+            "url.path" = %parts.uri.path(),
+            "http.response.status_code" = tracing::field::Empty,
+        );
+        if parent.span().span_context().is_valid() {
+            span.set_parent(parent);
+        }
+        TraceState { span, trace_id }
+    }
+
+    pub fn finish(state: &mut TraceState, mut response: WebResponse) -> WebResponse {
+        state
+            .span
+            .record("http.response.status_code", response.status.as_u16() as u64);
+        if let Some(id) = &state.trace_id {
+            if let Ok(value) = http::HeaderValue::from_str(id) {
+                response.headers.insert("x-trace-id", value);
+            }
+        }
+        response
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn parses_strict_w3c_traceparent() {
+            let id = "4bf92f3577b34da6a3ce929d0e0e4736";
+            assert_eq!(
+                parse_trace_id(&format!("00-{id}-00f067aa0ba902b7-01")).as_deref(),
+                Some(id)
+            );
+            assert!(parse_trace_id(&format!("00-{id}-00f067aa0ba902b7")).is_none());
+            assert!(
+                parse_trace_id(&format!("00-{}-00f067aa0ba902b7-01", id.to_uppercase())).is_none()
+            );
+            assert!(
+                parse_trace_id("00-00000000000000000000000000000000-00f067aa0ba902b7-01").is_none()
+            );
+            assert!(parse_trace_id("garbage").is_none());
+        }
     }
 }

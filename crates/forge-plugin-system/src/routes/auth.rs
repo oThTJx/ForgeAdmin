@@ -1,0 +1,197 @@
+//! Auth routes: login, me, logout, change password, locale.
+
+use super::{
+    public_user, SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedUsers,
+};
+use crate::captcha::{CaptchaChallenge, CAPTCHA_TTL_SECS};
+use crate::catalog::LoginLogRecord;
+use forge_auth::{unix_now, AuthGateway, CurrentUser, SharedAuth};
+use forge_web::{Inject, Json, WebError};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+pub(super) struct LoginIn {
+    username: String,
+    password: String,
+    entry: Option<String>,
+    captcha_id: Option<String>,
+    captcha_code: Option<String>,
+}
+
+/// Announces whether the login form must include a captcha (public).
+pub(super) async fn login_config(
+    Inject(captchas): Inject<SharedCaptchas>,
+) -> Result<Json<Value>, WebError> {
+    Ok(Json(json!({ "captcha_required": captchas.required })))
+}
+
+/// Issues a single-use captcha challenge (public; behind the login rate limit).
+pub(super) async fn captcha(
+    Inject(captchas): Inject<SharedCaptchas>,
+) -> Result<Json<Value>, WebError> {
+    let (code, image_base64) =
+        crate::new_challenge().ok_or_else(|| WebError::Internal("captcha render failed".into()))?;
+    let id = Uuid::new_v4().to_string();
+    let expires_at = unix_now() + CAPTCHA_TTL_SECS;
+    captchas
+        .store
+        .save(CaptchaChallenge {
+            id: id.clone(),
+            code,
+            expires_at_unix: expires_at,
+        })
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({
+        "id": id,
+        "image_base64": image_base64,
+        "expires_at": expires_at,
+    })))
+}
+
+pub(super) async fn login(
+    Inject(auth): Inject<SharedAuth>,
+    Inject(catalog): Inject<SharedCatalog>,
+    Inject(captchas): Inject<SharedCaptchas>,
+    Json(input): Json<LoginIn>,
+) -> Result<Json<Value>, WebError> {
+    if captchas.required {
+        let valid = match (input.captcha_id.as_deref(), input.captcha_code.as_deref()) {
+            (Some(id), Some(code)) if !code.trim().is_empty() => captchas
+                .store
+                .consume(id, unix_now())
+                .await
+                .map_err(WebError::Internal)?
+                .is_some_and(|expected| expected.eq_ignore_ascii_case(code.trim())),
+            _ => false,
+        };
+        if !valid {
+            let _ = catalog
+                .append_login_log(LoginLogRecord {
+                    id: Uuid::new_v4().to_string(),
+                    username: input.username,
+                    user_id: None,
+                    success: false,
+                    message: "captcha invalid".into(),
+                    at_unix: unix_now(),
+                    entry: input.entry,
+                })
+                .await;
+            return Err(WebError::BadRequest("captcha invalid".into()));
+        }
+    }
+    match auth
+        .login_with_entry(&input.username, &input.password, input.entry.as_deref())
+        .await
+    {
+        Ok(session) => {
+            let _ = catalog
+                .append_login_log(LoginLogRecord {
+                    id: Uuid::new_v4().to_string(),
+                    username: input.username,
+                    user_id: Some(session.user_id.clone()),
+                    success: true,
+                    message: "ok".into(),
+                    at_unix: unix_now(),
+                    entry: session.entry_id.clone(),
+                })
+                .await;
+            Ok(Json(json!({
+                "token": session.session_id,
+                "expires_at": session.expires_at_unix,
+            })))
+        }
+        Err(e) => {
+            let _ = catalog
+                .append_login_log(LoginLogRecord {
+                    id: Uuid::new_v4().to_string(),
+                    username: input.username,
+                    user_id: None,
+                    success: false,
+                    message: e.to_string(),
+                    at_unix: unix_now(),
+                    entry: input.entry,
+                })
+                .await;
+            Err(WebError::from(e))
+        }
+    }
+}
+
+pub(super) async fn me(
+    user: CurrentUser,
+    Inject(catalog): Inject<SharedCatalog>,
+) -> Result<Json<Value>, WebError> {
+    let extra = catalog
+        .get_user_extra(user.user.id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(public_user(&user.user, &extra)))
+}
+
+pub(super) async fn logout(
+    user: CurrentUser,
+    Inject(auth): Inject<dyn AuthGateway>,
+) -> Result<Json<Value>, WebError> {
+    auth.logout(&user.session_id)
+        .await
+        .map_err(WebError::from)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub(super) struct ChangePasswordIn {
+    old_password: String,
+    new_password: String,
+}
+
+pub(super) async fn change_password(
+    user: CurrentUser,
+    Inject(users): Inject<SharedUsers>,
+    Inject(hasher): Inject<SharedHasher>,
+    Inject(inv): Inject<SharedInvalidation>,
+    Json(input): Json<ChangePasswordIn>,
+) -> Result<Json<Value>, WebError> {
+    let mut account = users
+        .find_by_id(&user.user.id)
+        .await
+        .map_err(WebError::from)?
+        .ok_or(WebError::NotFound)?;
+    let ok = hasher
+        .verify(&input.old_password, &account.password)
+        .map_err(WebError::from)?;
+    if !ok {
+        return Err(WebError::Unauthorized("bad password".into()));
+    }
+    forge_auth::validate_password(&input.new_password).map_err(WebError::BadRequest)?;
+    account.password = hasher.hash(&input.new_password).map_err(WebError::from)?;
+    users.save(account).await.map_err(WebError::from)?;
+    let _ = inv.revoke_user_sessions(&user.user.id).await;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub(super) struct LocaleIn {
+    locale: String,
+}
+
+pub(super) async fn set_locale(
+    user: CurrentUser,
+    Inject(users): Inject<SharedUsers>,
+    Json(input): Json<LocaleIn>,
+) -> Result<Json<Value>, WebError> {
+    let locale = match input.locale.as_str() {
+        "zh-CN" | "en-US" => input.locale,
+        _ => return Err(WebError::BadRequest("unsupported locale".into())),
+    };
+    let mut account = users
+        .find_by_id(&user.user.id)
+        .await
+        .map_err(WebError::from)?
+        .ok_or(WebError::NotFound)?;
+    account.locale = locale;
+    users.save(account).await.map_err(WebError::from)?;
+    Ok(Json(json!({ "ok": true })))
+}

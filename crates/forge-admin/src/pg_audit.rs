@@ -5,7 +5,7 @@ use crate::audit::{AuditEntry, AuditFuture, AuditSink};
 use forge_data_postgres::PgDatabase;
 use serde_json::Value as JsonValue;
 
-const SCHEMA_SQL: &str = r#"
+pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_audit (
     id TEXT PRIMARY KEY,
     at_unix BIGINT NOT NULL,
