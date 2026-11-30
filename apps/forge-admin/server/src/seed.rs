@@ -1,7 +1,10 @@
 //! Idempotent product seed: admin role, root dept, admin user.
 
 use forge_auth::{PasswordHasher, UserAccount, UserDirectory, UserStatus};
-use forge_plugin_system::{CatalogStore, DeptRecord, RoleRecord, UserProfileExtra};
+use forge_plugin_system::{
+    CatalogStore, DeptRecord, NotificationRecord, NotificationStore, RoleRecord, UserProfileExtra,
+};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Create the admin role/dept/user only when missing, so restarts never clobber
 /// operator edits.
@@ -10,6 +13,7 @@ pub async fn seed_admin(
     catalog: &dyn CatalogStore,
     hasher: &dyn PasswordHasher,
     seed_password: &str,
+    notifications: Option<&dyn NotificationStore>,
 ) -> Result<(), String> {
     let role_id = "role-admin".to_string();
     if catalog.get_role(role_id.clone()).await?.is_none() {
@@ -70,6 +74,28 @@ pub async fn seed_admin(
                 },
             )
             .await?;
+    }
+
+    if let Some(store) = notifications {
+        let (_, _, unread) = store.page("admin", 0, 1, true).await?;
+        if unread == 0 {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            store
+                .create(
+                    NotificationRecord::new(
+                        "admin",
+                        "欢迎使用 Forge Admin",
+                        "系统管理、任务、文件与业务插件按 docs/STANDARDS.md 约定扩展。",
+                        now,
+                    )
+                    .with_level("success")
+                    .with_link("/"),
+                )
+                .await?;
+        }
     }
     Ok(())
 }

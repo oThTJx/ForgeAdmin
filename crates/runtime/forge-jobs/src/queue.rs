@@ -164,6 +164,16 @@ pub trait JobQueue: Send + Sync {
     fn dead_letters(&self) -> JobQueueFuture<'_, Vec<DeadLetter>> {
         Box::pin(async { Ok(Vec::new()) })
     }
+
+    /// Remove a dead-letter row by job id. Default: unsupported.
+    fn discard_dead_letter<'a>(&'a self, _id: &'a str) -> JobQueueFuture<'a, ()> {
+        Box::pin(async { Err(JobError::Denied("dead_letter_discard_unsupported")) })
+    }
+
+    /// Move a dead-letter back onto the queue (attempt reset to 0). Default: unsupported.
+    fn requeue_dead_letter<'a>(&'a self, _id: &'a str) -> JobQueueFuture<'a, JobEnvelope> {
+        Box::pin(async { Err(JobError::Denied("dead_letter_requeue_unsupported")) })
+    }
 }
 
 /// Durable record of a job that exhausted retries (or failed terminally).
@@ -311,6 +321,34 @@ impl JobQueue for MemoryJobQueue {
                 .collect())
         })
     }
+
+    fn discard_dead_letter<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            let mut dead = self.dead.lock().expect("dead");
+            let before = dead.len();
+            dead.retain(|(env, _)| env.id != id);
+            if dead.len() == before {
+                return Err(JobError::Message(format!("dead letter not found: {id}")));
+            }
+            Ok(())
+        })
+    }
+
+    fn requeue_dead_letter<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, JobEnvelope> {
+        Box::pin(async move {
+            let mut envelope = {
+                let mut dead = self.dead.lock().expect("dead");
+                let idx = dead
+                    .iter()
+                    .position(|(env, _)| env.id == id)
+                    .ok_or_else(|| JobError::Message(format!("dead letter not found: {id}")))?;
+                dead.remove(idx).0
+            };
+            envelope.attempt = 0;
+            self.enqueue(envelope.clone()).await?;
+            Ok(envelope)
+        })
+    }
 }
 
 /// JSON-file durable queue for a single worker process.
@@ -366,6 +404,25 @@ impl FileJobQueue {
 
     pub fn dead_path(&self) -> &Path {
         &self.dead_path
+    }
+
+    fn rewrite_dead_letters(&self, letters: &[DeadLetter]) -> JobResult<()> {
+        if let Some(parent) = self.dead_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| JobError::Message(format!("mkdir dead letters: {e}")))?;
+        }
+        let mut body = String::new();
+        for letter in letters {
+            let line = serde_json::to_string(letter)
+                .map_err(|e| JobError::Message(format!("serialize dead letter: {e}")))?;
+            body.push_str(&line);
+            body.push('\n');
+        }
+        let tmp = self.dead_path.with_extension("dead.tmp");
+        fs::write(&tmp, body).map_err(|e| JobError::Message(format!("write dead letters: {e}")))?;
+        fs::rename(&tmp, &self.dead_path)
+            .map_err(|e| JobError::Message(format!("rename dead letters: {e}")))?;
+        Ok(())
     }
 
     pub fn dead_letters(&self) -> JobResult<Vec<DeadLetter>> {
@@ -509,5 +566,32 @@ impl JobQueue for FileJobQueue {
     fn dead_letters(&self) -> JobQueueFuture<'_, Vec<DeadLetter>> {
         let result = FileJobQueue::dead_letters(self);
         Box::pin(async move { result })
+    }
+
+    fn discard_dead_letter<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            let mut letters = FileJobQueue::dead_letters(self)?;
+            let before = letters.len();
+            letters.retain(|d| d.envelope.id != id);
+            if letters.len() == before {
+                return Err(JobError::Message(format!("dead letter not found: {id}")));
+            }
+            self.rewrite_dead_letters(&letters)
+        })
+    }
+
+    fn requeue_dead_letter<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, JobEnvelope> {
+        Box::pin(async move {
+            let mut letters = FileJobQueue::dead_letters(self)?;
+            let idx = letters
+                .iter()
+                .position(|d| d.envelope.id == id)
+                .ok_or_else(|| JobError::Message(format!("dead letter not found: {id}")))?;
+            let mut envelope = letters.remove(idx).envelope;
+            self.rewrite_dead_letters(&letters)?;
+            envelope.attempt = 0;
+            self.enqueue(envelope.clone()).await?;
+            Ok(envelope)
+        })
     }
 }

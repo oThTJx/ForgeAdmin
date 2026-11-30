@@ -284,15 +284,6 @@ async fn main() {
             .backfill_menu_i18n(seed.id.clone(), seed.title_i18n.clone())
             .await;
     }
-    seed_admin(
-        users.as_ref(),
-        catalog.as_ref(),
-        hasher.as_ref(),
-        &config.admin_password,
-    )
-    .await
-    .expect("seed admin");
-
     let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
     let audit: Arc<dyn AuditSink> = pg_audit;
     let mut admin_rt =
@@ -316,6 +307,16 @@ async fn main() {
     };
     let captchas = Arc::new(CaptchaSettings::new(captcha_store, config.captcha_required));
     let notifications: SharedNotifications = Arc::new(PgNotificationStore::new(db.clone()));
+
+    seed_admin(
+        users.as_ref(),
+        catalog.as_ref(),
+        hasher.as_ref(),
+        &config.admin_password,
+        Some(notifications.as_ref()),
+    )
+    .await
+    .expect("seed admin");
 
     // Behind a reverse proxy every request shares the proxy's socket address, so
     // the login limiter would collapse to one bucket. Opt in to forwarded headers
@@ -519,6 +520,31 @@ async fn main() {
             .bearer_auth()
             .refine_list_query()
             .json_response("200", "ListEnvelope"),
+    )
+    .operation(
+        Method::GET,
+        "/admin/audit",
+        OperationDoc::new()
+            .summary("Write audit log (filter: resource_id, action, actor_user_id, limit)")
+            .tag("system")
+            .bearer_auth()
+            .json_response("200", "ListEnvelope"),
+    )
+    .operation(
+        Method::POST,
+        "/admin/jobs/dead/{id}/requeue",
+        OperationDoc::new()
+            .summary("Requeue a dead letter")
+            .tag("ops")
+            .bearer_auth(),
+    )
+    .operation(
+        Method::DELETE,
+        "/admin/jobs/dead/{id}",
+        OperationDoc::new()
+            .summary("Discard a dead letter")
+            .tag("ops")
+            .bearer_auth(),
     )
     .operation(
         Method::GET,

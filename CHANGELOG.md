@@ -4,12 +4,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- `docs/STANDARDS.md` + `AGENTS.md` + `.cursor/rules/forge-standards.mdc` — AI/human norms; `scripts/check-standards.{ps1,sh}` in CI.
+- Audit list filters (`resource_id` / `action` / `actor_user_id`) + CSV/JSON export in UI.
+- Job dead-letter `requeue` / `discard` (queue trait + task plugin routes + Jobs UI).
+- Optional PG integration gate: `scripts/ci-pg.sh` (honors `FORGE_DATABASE_URL`).
+- Welcome notification seed for admin bell.
+
 ### Changed
 
 - Workspace layout: `crates/{kernel,runtime,adapters,plugins,umbrella,tools}`; product docs under `docs/`; research archived to `docs/archive/`; deploy assets under `deploy/`; golden-path UI nested at `examples/golden-path/ui`.
 - Merge six kernel crates into single `forge-kernel` (`core` / `di` / `lifecycle` / `module` / `config` / `context` modules); imports are `forge_kernel::*`.
 - Rename capability crate `forge-admin` → `forge-admin-runtime` (product host remains `apps/forge-admin`, package `forge-admin-server`).
 - Split plugin ownership: `crates/plugins` keeps only `forge-plugin-api`; product builtins live under `apps/forge-admin/plugins/`; business/sample plugins under repo-root `plugins/` (orders is optional host feature `orders`).
+- Roadmap reframed: standards + AI delivery over codegen wizards as the primary extension model.
 
 ### Added
 

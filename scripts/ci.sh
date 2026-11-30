@@ -17,14 +17,21 @@ echo "== dependency edges =="
 # Prefer PowerShell when present (Windows agents); otherwise bash+jq twin for Linux CI.
 if command -v pwsh >/dev/null 2>&1; then
   pwsh -NoProfile -File scripts/check-dep-edges.ps1
+  pwsh -NoProfile -File scripts/check-standards.ps1
 elif command -v powershell >/dev/null 2>&1; then
   powershell -NoProfile -File scripts/check-dep-edges.ps1
+  powershell -NoProfile -File scripts/check-standards.ps1
 elif command -v jq >/dev/null 2>&1; then
   bash scripts/check-dep-edges.sh
+  bash scripts/check-standards.sh
 else
   echo "ADR-001 edge check requires pwsh/powershell or bash+jq" >&2
   exit 1
 fi
+
+echo "== optional PG integration =="
+# Set FORGE_DATABASE_URL (and preferably a disposable DB) to exercise #[ignore] suites.
+bash scripts/ci-pg.sh
 
 echo "== web lint + build =="
 (

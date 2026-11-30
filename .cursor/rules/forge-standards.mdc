@@ -1,0 +1,39 @@
+---
+description: Forge monorepo standards — layout, plugins, authz, frontend (AI + humans)
+alwaysApply: true
+---
+
+# Forge standards
+
+Follow `docs/STANDARDS.md` and `AGENTS.md`.
+
+## Layout
+
+- Framework only under `crates/` (kernel, runtime, adapters, `forge-plugin-api`, umbrella, tools).
+- Product builtins: `apps/forge-admin/plugins/{system,task,storage}`.
+- Business/sample plugins: repo-root `plugins/` (never under `crates/`).
+- Wire modules only from `apps/forge-admin/server`.
+
+## Plugins
+
+- Implement `Module`; contribute via `merge_admin_bag` only.
+- Stable `forge.plugin.*` ids; migration versions ≥ 100.
+- Permissions `{resource}.{action}`; scopes `{resource}.scope.dept|all`.
+- Menus need `component_key` + `title_i18n`; register the same key in `web/src/plugins/registry.tsx`.
+
+## Authz / CRUD runtime
+
+- Declare Resource / Action / Field / Scope explicitly (deny by default).
+- Session cache must respect `perm_version` / user status.
+- Writes go through AdminRuntime (field ACL, audit, soft-delete, optimistic lock as configured).
+
+## Frontend
+
+- Pages under `web/src/pages/`; copy in i18n locales; use Access Provider.
+- No second admin SPA; stick to Refine + Ant Design shell.
+
+## Do not
+
+- Put business plugins in `crates/`
+- Depend from framework crates onto `apps/` or root `plugins/`
+- Build codegen-wizard / Filament Form DSL / mini ORM / Temporal embed / mini Langfuse as product features

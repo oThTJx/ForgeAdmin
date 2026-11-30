@@ -316,4 +316,77 @@ impl JobQueue for PgJobQueue {
                 .collect())
         })
     }
+
+    fn discard_dead_letter<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, ()> {
+        Box::pin(async move {
+            let res = sqlx::query("DELETE FROM forge_jobs_dead WHERE id = $1")
+                .bind(id)
+                .execute(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+            if res.rows_affected() == 0 {
+                return Err(JobError::Message(format!("dead letter not found: {id}")));
+            }
+            Ok(())
+        })
+    }
+
+    fn requeue_dead_letter<'a>(&'a self, id: &'a str) -> JobQueueFuture<'a, JobEnvelope> {
+        Box::pin(async move {
+            let mut tx = self.db.pool().begin().await.map_err(map_sqlx)?;
+            let row = sqlx::query_as::<_, (String, String, JsonValue, i32, Option<JsonValue>)>(
+                "SELECT id, name, payload, attempt, enqueued_by
+                 FROM forge_jobs_dead WHERE id = $1 FOR UPDATE",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+            let Some((jid, name, payload, _attempt, enqueued_by)) = row else {
+                let _ = tx.rollback().await;
+                return Err(JobError::Message(format!("dead letter not found: {id}")));
+            };
+            sqlx::query("DELETE FROM forge_jobs_dead WHERE id = $1")
+                .bind(&jid)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+            let envelope = JobEnvelope {
+                id: jid,
+                name,
+                payload,
+                attempt: 0,
+                enqueued_by: enqueued_by.and_then(|v| serde_json::from_value::<JobActor>(v).ok()),
+            };
+            // Persist pending job inside the same transaction as the dead-letter delete.
+            let actor = envelope
+                .enqueued_by
+                .as_ref()
+                .and_then(|a| serde_json::to_value(a).ok());
+            sqlx::query(
+                "INSERT INTO forge_jobs
+                    (id, name, payload, attempt, enqueued_by, available_at, status)
+                 VALUES ($1, $2, $3, $4, $5, NOW(), 'pending')
+                 ON CONFLICT (id) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    payload = EXCLUDED.payload,
+                    attempt = EXCLUDED.attempt,
+                    enqueued_by = EXCLUDED.enqueued_by,
+                    available_at = NOW(),
+                    locked_until = NULL,
+                    locked_by = NULL,
+                    status = 'pending'",
+            )
+            .bind(&envelope.id)
+            .bind(&envelope.name)
+            .bind(&envelope.payload)
+            .bind(envelope.attempt as i32)
+            .bind(actor)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+            tx.commit().await.map_err(map_sqlx)?;
+            Ok(envelope)
+        })
+    }
 }

@@ -246,10 +246,54 @@ async fn delete_schedule(
     Ok(Json(json!({ "ok": true })))
 }
 
+async fn requeue_dead(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    Inject(admin): Inject<SharedJobAdmin>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "task.enqueue")?;
+    let envelope = admin
+        .queue
+        .requeue_dead_letter(&id)
+        .await
+        .map_err(|e| match e {
+            forge_jobs::JobError::Denied(code) => WebError::Forbidden(code.into()),
+            other => WebError::BadRequest(other.to_string()),
+        })?;
+    {
+        let mut g = admin.recent.lock().expect("poison");
+        g.insert(0, envelope.clone());
+        g.truncate(100);
+    }
+    Ok(Json(json!({ "data": envelope })))
+}
+
+async fn discard_dead(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    Inject(admin): Inject<SharedJobAdmin>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "task.enqueue")?;
+    admin
+        .queue
+        .discard_dead_letter(&id)
+        .await
+        .map_err(|e| match e {
+            forge_jobs::JobError::Denied(code) => WebError::Forbidden(code.into()),
+            other => WebError::BadRequest(other.to_string()),
+        })?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 fn routes() -> Router {
     Router::new()
         .get("/admin/jobs", HandlerFn::new(list_jobs))
         .post("/admin/jobs", HandlerFnBody::new(enqueue_job))
+        .post(
+            "/admin/jobs/dead/{id}/requeue",
+            HandlerFn::new(requeue_dead),
+        )
+        .delete("/admin/jobs/dead/{id}", HandlerFn::new(discard_dead))
         .get("/admin/job-schedules", HandlerFn::new(list_schedules))
         .post("/admin/job-schedules", HandlerFnBody::new(create_schedule))
         .put(

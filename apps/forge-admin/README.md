@@ -89,7 +89,11 @@ powershell -File scripts/smoke-forge-admin.ps1
 裁剪内置：从 host [`server/src/main.rs`](server/src/main.rs) 去掉对应 `.module(...)` 与 `Cargo.toml` 依赖。  
 关掉样板订单：`cargo run -p forge-admin-server --no-default-features`（或去掉 `orders` feature）。
 
-## 如何写一个业务插件（给人 / AI）
+## 规范（给人 / AI）
+
+扩展前先读仓库根目录 [`AGENTS.md`](../../AGENTS.md) 与 [`docs/STANDARDS.md`](../../docs/STANDARDS.md)。CRUD 以运行时约定为准，不依赖向导生成器。
+
+## 如何写一个业务插件
 
 1. 新建 **`plugins/forge-plugin-<name>`**（不要放进 `crates/`），依赖 `forge-plugin-api`、`forge-kernel`、按需 `forge-admin-runtime` / `forge-web` / `forge-auth`。
 2. 实现 `Module`；在 `register` 里调用 `merge_admin_bag`，往袋里 **append**：

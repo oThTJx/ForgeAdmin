@@ -67,4 +67,4 @@ powershell -File scripts/check-dep-edges.ps1   # or bash scripts/check-dep-edges
 bash scripts/ci.sh
 ```
 
-Docs: [`docs/`](docs/README.md) · crate map: [`crates/README.md`](crates/README.md) · deploy: [`deploy/README.md`](deploy/README.md)
+Docs: [`docs/STANDARDS.md`](docs/STANDARDS.md) (AI/human norms) · [`docs/`](docs/README.md) · [`AGENTS.md`](AGENTS.md) · crate map: [`crates/README.md`](crates/README.md) · deploy: [`deploy/README.md`](deploy/README.md)

@@ -2,7 +2,7 @@
 
 use forge_jobs::{
     FileJobQueue, JobDefinition, JobError, JobFuture, JobHandler, JobInvokeContext, JobOutcome,
-    JobPrincipal, JobRegistry, JobWorker, MemoryJobQueue,
+    JobPrincipal, JobQueue, JobRegistry, JobWorker, MemoryJobQueue,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -71,4 +71,34 @@ async fn file_queue_records_dead_letter() {
     assert!(dead[0].error.contains("boom"));
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn memory_requeue_and_discard_dead_letter() {
+    let queue = Arc::new(MemoryJobQueue::new());
+    let worker = JobWorker::new(registry(), queue.clone());
+    let principal = JobPrincipal::anonymous();
+    let env = worker
+        .enqueue(&principal, "boom", json!({}))
+        .await
+        .expect("enqueue");
+    let _ = worker.run_once(&principal).await.expect("run");
+    assert_eq!(queue.dead_letters().len(), 1);
+
+    let again = queue
+        .requeue_dead_letter(&env.id)
+        .await
+        .expect("requeue");
+    assert_eq!(again.id, env.id);
+    assert_eq!(again.attempt, 0);
+    assert!(queue.dead_letters().is_empty());
+    assert_eq!(queue.len().await.expect("len"), 1);
+
+    let _ = worker.run_once(&principal).await.expect("run again");
+    assert_eq!(queue.dead_letters().len(), 1);
+    queue
+        .discard_dead_letter(&env.id)
+        .await
+        .expect("discard");
+    assert!(queue.dead_letters().is_empty());
 }

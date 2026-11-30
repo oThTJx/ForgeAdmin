@@ -235,14 +235,68 @@ export function JobsPage() {
       />
       <h3>{t("jobs.deadLetters")}</h3>
       <Table
-        rowKey={(_, i) => String(i)}
+        rowKey={(r) =>
+          String((r.envelope as { id?: string } | undefined)?.id ?? JSON.stringify(r))
+        }
         dataSource={dead}
         columns={[
           {
+            title: "ID",
+            render: (_, r) =>
+              String((r.envelope as { id?: string } | undefined)?.id ?? ""),
+          },
+          {
             title: t("jobs.job"),
-            render: (_, r) => JSON.stringify(r.envelope ?? r),
+            render: (_, r) =>
+              String((r.envelope as { name?: string } | undefined)?.name ?? ""),
           },
           { title: t("common.message"), dataIndex: "message" },
+          {
+            title: t("common.operations"),
+            render: (_, r) => {
+              const id = (r.envelope as { id?: string } | undefined)?.id;
+              if (!id) return null;
+              return (
+                <Space>
+                  <a
+                    onClick={() => {
+                      void (async () => {
+                        try {
+                          await api(`/admin/jobs/dead/${encodeURIComponent(id)}/requeue`, {
+                            method: "POST",
+                          });
+                          message.success(t("jobs.requeued"));
+                          await load();
+                        } catch (e) {
+                          message.error((e as Error).message);
+                        }
+                      })();
+                    }}
+                  >
+                    {t("jobs.requeue")}
+                  </a>
+                  <Popconfirm
+                    title={t("jobs.discardConfirm")}
+                    onConfirm={() => {
+                      void (async () => {
+                        try {
+                          await api(`/admin/jobs/dead/${encodeURIComponent(id)}`, {
+                            method: "DELETE",
+                          });
+                          message.success(t("jobs.discarded"));
+                          await load();
+                        } catch (e) {
+                          message.error((e as Error).message);
+                        }
+                      })();
+                    }}
+                  >
+                    <a style={{ color: "#cf1322" }}>{t("jobs.discard")}</a>
+                  </Popconfirm>
+                </Space>
+              );
+            },
+          },
         ]}
         pagination={false}
       />
