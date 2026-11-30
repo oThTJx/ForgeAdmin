@@ -144,8 +144,6 @@ export function forgeAuthProvider() {
         /* ignore */
       }
       localStorage.removeItem("forge_entry");
-      // Migrate away from legacy bearer storage if present.
-      localStorage.removeItem("forge_token");
       invalidateMeCache();
       return { success: true, redirectTo: "/login" };
     },

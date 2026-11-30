@@ -19,7 +19,6 @@ import { AdminLayout } from "./layout/AdminLayout";
 import { MenuProvider, useMenus } from "./menu-context";
 import { LoginPage } from "./pages/login";
 import { TabProvider } from "./tab-context";
-import i18n from "./i18n";
 import { refineI18nProvider } from "./i18n/refine";
 import "@refinedev/antd/dist/reset.css";
 
@@ -66,16 +65,7 @@ export default function App() {
           authProvider={forgeAuthProvider()}
           accessControlProvider={forgeAccessProvider()}
           notificationProvider={useNotificationProvider}
-          resources={[
-            {
-              name: "orders",
-              list: "/biz/orders",
-              create: "/biz/orders/create",
-              edit: "/biz/orders/edit/:id",
-              show: "/biz/orders/show/:id",
-              meta: { label: i18n.t("orders.title") },
-            },
-          ]}
+          resources={[]}
           options={{
             syncWithLocation: true,
             warnWhenUnsavedChanges: true,

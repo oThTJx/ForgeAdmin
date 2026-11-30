@@ -1,6 +1,5 @@
-//! Forge CLI — `forge generate resource` / `forge new app`.
+//! Forge CLI — `forge new app` scaffold (optional). Extension model is STANDARDS + AI, not codegen.
 
-mod generate;
 mod new_app;
 mod workspace;
 
@@ -15,12 +14,15 @@ fn main() -> ExitCode {
     }
     let cmd = args.remove(0);
     let result = match cmd.as_str() {
-        "generate" | "g" => generate::run(&args),
         "new" => new_app::run(&args),
         "help" | "-h" | "--help" => {
             print_help();
             Ok(())
         }
+        "generate" | "g" => Err(
+            "removed: `forge generate` codegen is not the extension model — follow docs/STANDARDS.md (plugins/ + AI)"
+                .into(),
+        ),
         other => Err(format!("unknown command: {other}")),
     };
     match result {
@@ -36,19 +38,16 @@ fn main() -> ExitCode {
 fn print_help() {
     eprintln!(
         "\
-Forge CLI (rapid-dev)
+Forge CLI
 
 Usage:
-  forge generate resource <Name> [--fields k:type,...] [--out DIR] [--wire]
   forge new app <Name> [--out DIR]
 
-Examples:
-  forge generate resource Order --fields title:text,qty:int,owner_id:text
-  forge generate resource Product --out apps/my-admin --wire
-  forge new app my-admin
+Scaffold a thin AdminRuntime host. New business modules: write a plugin under
+plugins/ per docs/STANDARDS.md (AI or human) — do not add a codegen wizard.
 
-Types: text|string, int|i64, bool, float
---wire patches src/main.rs at // forge:wire-register and // forge:wire-routes
+Examples:
+  forge new app my-admin
 "
     );
 }

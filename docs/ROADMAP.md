@@ -1,6 +1,6 @@
 # 优先级矩阵（Forge Admin）
 
-指标从「向导生成 CRUD」转为：**规范可执行、AI 可复现、产品模块可上线**。  
+指标：**规范可执行、AI 可复现、产品模块可上线**（不以 codegen / 向导为主路径）。  
 权威约定：[`STANDARDS.md`](STANDARDS.md) · [`AGENTS.md`](../AGENTS.md)。
 
 ## 当前主线
@@ -12,19 +12,21 @@
 | S3 | 可选 PG 集成测（`scripts/ci-pg.sh`，`FORGE_DATABASE_URL`） | **完成** |
 | S4 | OpenAPI 深度（资源/错误 schema 对齐） | **完成**（`openapi_catalog` + CRUD 文档） |
 | S5 | 用规范交付一个真实 3～5 表业务 | **完成**（`plugins/forge-plugin-crm`，feature `crm`） |
+| S6 | 清扫传统路径（codegen / 双 SPA / Refine 多路由特例） | **完成** |
 
 ## 已完成底座（摘要）
 
-P0–P2 历史项（脚手架、Auth、Admin CRUD、Scope→SQL、字段权限、Refine Provider、审计、多入口、Jobs PG、OpenAPI 基础、分页过滤、obs、Agent Tool、ADR-028 冻结）均已落地，细节见 git 历史与 CHANGELOG。
+P0–P2 历史项（Auth、Admin CRUD、Scope→SQL、字段权限、审计、多入口、Jobs PG、OpenAPI、分页过滤、obs、Agent Tool、ADR-028 冻结）均已落地，细节见 git 历史与 CHANGELOG。
 
-`forge generate resource` / CLI `--wire` 保留为**可选**辅助，**不是**扩展主路径；扩展 = 按 STANDARDS 写插件（AI 或人类）。
+扩展 = 按 STANDARDS 写 `plugins/forge-plugin-*`（AI 或人类）。`forge new app` 仅可选宿主脚手架；**已移除** `forge generate` / `--wire`。
 
 ## 约束
 
 | 项 | 裁决 |
 |----|------|
 | 自研 Admin SPA / 迷你 ORM / Temporal History / 迷你 Langfuse | **冻结**（ADR-028） |
-| Filament Form DSL / 在线低代码向导 | **不做**（规范 + AI 生成替代） |
+| Filament Form DSL / 在线低代码向导 / codegen 主路径 | **不做**（规范 + AI 生成替代） |
+| examples 下第二套产品 SPA | **不做**（仅保留 HTTP smoke） |
 | 审计与业务同事务 / 哈希链 | 仍推迟（P3） |
 | 双提交 CSRF | 同源 Cookie 场景已够用；跨站再补 |
 | Jobs↔Auth Directory 适配器 | 已解锁 |
@@ -33,4 +35,4 @@ P0–P2 历史项（脚手架、Auth、Admin CRUD、Scope→SQL、字段权限�
 
 - 自研 Admin SPA / Temporal History / 迷你 Langfuse / 迷你 ORM
 - 审计失败回滚业务写
-- 以代码生成器 Web 控制台作为产品卖点
+- 以代码生成器 / Web 向导作为产品卖点

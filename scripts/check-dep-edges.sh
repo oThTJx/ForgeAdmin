@@ -73,7 +73,6 @@ done < <(
   check_banned agent-cli forge-web forge-web-axum forge-admin-runtime forge-jobs "${PLUGINS[@]}"
   check_banned jobs-cli forge-web forge-web-axum forge-admin-runtime forge-agent "${PLUGINS[@]}"
   check_banned minimal-kernel forge-web forge-web-axum forge-admin-runtime forge-agent forge-auth forge-data forge-data-postgres forge-jobs "${PLUGINS[@]}"
-  check_banned basic-api forge-admin-runtime forge-agent forge-jobs forge-data-postgres "${PLUGINS[@]}"
   check_banned forge-api forge-web forge-web-axum forge-auth forge-data forge-admin-runtime forge-agent forge-jobs forge-data-postgres "${PLUGINS[@]}"
 )
 

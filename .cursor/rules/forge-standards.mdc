@@ -29,11 +29,11 @@ Follow `docs/STANDARDS.md` and `AGENTS.md`.
 
 ## Frontend
 
-- Pages under `web/src/pages/`; copy in i18n locales; use Access Provider.
-- No second admin SPA; stick to Refine + Ant Design shell.
+- Pages under `web/src/pages/`; prefer `CrudTable` for resource lists; copy in i18n locales; use Access Provider.
+- No second admin SPA (including under `examples/`); stick to Refine + Ant Design shell.
 
 ## Do not
 
 - Put business plugins in `crates/`
 - Depend from framework crates onto `apps/` or root `plugins/`
-- Build codegen-wizard / Filament Form DSL / mini ORM / Temporal embed / mini Langfuse as product features
+- Revive `forge generate` / `--wire` / Filament Form DSL / mini ORM / Temporal embed / mini Langfuse as product features

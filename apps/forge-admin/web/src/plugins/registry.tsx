@@ -5,7 +5,7 @@ import { lazy, type ComponentType } from "react";
  * bundle only ships the shell; each admin page is fetched on first open.
  *
  * Builtin keys (system/ops) pair with `apps/forge-admin/plugins/*`.
- * Business keys: `biz.orders*` → `plugins/forge-plugin-orders` (feature `orders`);
+ * Business keys: `biz.orders` → `plugins/forge-plugin-orders` (feature `orders`);
  * `biz.crm.*` → `plugins/forge-plugin-crm` (feature `crm`).
  */
 export const componentRegistry: Record<string, ComponentType> = {
@@ -50,15 +50,6 @@ export const componentRegistry: Record<string, ComponentType> = {
   ),
   "biz.orders": lazy(() =>
     import("../pages/orders").then((m) => ({ default: m.OrderList })),
-  ),
-  "biz.orders.create": lazy(() =>
-    import("../pages/orders").then((m) => ({ default: m.OrderCreate })),
-  ),
-  "biz.orders.edit": lazy(() =>
-    import("../pages/orders").then((m) => ({ default: m.OrderEdit })),
-  ),
-  "biz.orders.show": lazy(() =>
-    import("../pages/orders").then((m) => ({ default: m.OrderShow })),
   ),
   "biz.crm.customers": lazy(() =>
     import("../pages/crm").then((m) => ({ default: m.CrmCustomersPage })),

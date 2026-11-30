@@ -811,7 +811,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
     }
 }
 
-/// Generic in-memory JSON provider   use with `forge generate resource`.
+/// Generic in-memory JSON provider (tests / thin examples).
 #[derive(Clone, Default)]
 pub struct MemoryJsonStore {
     rows: Arc<Mutex<HashMap<String, Value>>>,

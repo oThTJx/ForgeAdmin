@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### Removed
+
+- `forge generate` / `--wire` codegen path (extension = STANDARDS + plugins only; `forge new app` remains).
+- Duplicate Admin SPA `examples/golden-path/ui` and overlapping example `examples/basic-api`.
+- Orders Refine create/edit/show multi-route special cases (`App` resources, `tab-context`, registry keys).
+- Legacy `localStorage.forge_token` cleanup shim.
+
+### Changed
+
+- `CrudTable` owns soft-delete / Excel / batch-delete / optimistic version; `orders.tsx` is a thin config like CRM.
+- Completed i18n plans moved to `docs/archive/superpowers/`.
+
 ### Added
 
 - `docs/STANDARDS.md` + `AGENTS.md` + `.cursor/rules/forge-standards.mdc` — AI/human norms; `scripts/check-standards.{ps1,sh}` in CI.

@@ -53,33 +53,6 @@ function resolveTab(
       closable: exact.path !== "/dashboard",
     };
   }
-  if (path === "/biz/orders/create") {
-    return {
-      path,
-      title: "新建订单",
-      title_i18n: { "zh-CN": "新建订单", "en-US": "New order" },
-      component_key: "biz.orders.create",
-      closable: true,
-    };
-  }
-  if (path.startsWith("/biz/orders/edit/")) {
-    return {
-      path,
-      title: "编辑订单",
-      title_i18n: { "zh-CN": "编辑订单", "en-US": "Edit order" },
-      component_key: "biz.orders.edit",
-      closable: true,
-    };
-  }
-  if (path.startsWith("/biz/orders/show/")) {
-    return {
-      path,
-      title: "订单详情",
-      title_i18n: { "zh-CN": "订单详情", "en-US": "Order details" },
-      component_key: "biz.orders.show",
-      closable: true,
-    };
-  }
   return null;
 }
 

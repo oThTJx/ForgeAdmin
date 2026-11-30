@@ -273,7 +273,6 @@ async fn main() {{
     let mut admin_rt = AdminRuntime::new(PermissionPolicy::new())
         .with_audit(MemoryAuditLog::shared());
     admin_rt.register(notes_resource(), notes);
-    // forge:wire-register
     let admin: AppAdmin = Arc::new(admin_rt);
 
     let mut b = ContainerBuilder::new();
@@ -285,7 +284,6 @@ async fn main() {{
         .layer(Arc::new(AuthSessionMiddleware::required()))
         .get("/auth/me", HandlerFn::new(me))
         .merge(mount_resource_crud::<PermissionPolicy>("/admin/notes", "notes"))
-        // forge:wire-routes
         .merge(mount_access_check::<PermissionPolicy>())
         .merge(mount_audit_log::<PermissionPolicy>());
 
@@ -303,7 +301,7 @@ async fn main() {{
     let addr = listen.socket_addr().expect("listen");
     println!("{safe} on http://{{addr}}");
     println!("login: admin / admin");
-    println!("tip: cargo run -p forge-cli -- generate resource Order --out apps/{safe} --wire");
+    println!("extend via plugins/ per docs/STANDARDS.md");
     serve(addr, state).await.expect("serve");
 }}
 "#

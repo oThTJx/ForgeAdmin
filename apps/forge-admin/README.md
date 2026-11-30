@@ -19,16 +19,14 @@ docker compose up -d
 FORGE_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/forge \
   cargo run -p forge-admin-server
 
-# 终端 2 — Web（固定 :5180，勿与 examples/golden-path/ui 的 :5173 混淆）
+# 终端 2 — Web（固定 :5180）
 cd apps/forge-admin/web
 npm install
 npm run dev
 ```
 
-浏览器打开 **http://127.0.0.1:5180**（不是 5173）  
+浏览器打开 **http://127.0.0.1:5180**  
 默认账号：用户名 `admin`，密码来自必填环境变量 `FORGE_ADMIN_PASSWORD`（≥8 位且含字母+数字；`admin123` 等弱口令会被拒绝），入口 `admin`。Web 通过 `/api` 代理到 API。
-
-> `:5173` 上的「Notes | Refine / alice」是能力切片 `examples/golden-path/ui`，不是本产品。
 
 > **持久化**：产品 host 使用 Postgres（`FORGE_DATABASE_URL` 必填）：用户、会话、角色、菜单、部门、字典、参数、登录日志、用户扩展、审计、任务队列均落库；启动时执行版本化迁移（`forge_migrations`）并幂等种子 admin。宿主启动 `JobWorker` 消费 `PgJobQueue`，并按 UTC cron 触发定时任务；定时任务持久化在 `forge_job_schedules`，可在任务页增删改（示范 `demo.echo` 每分钟），并查看已注册任务与死信。
 

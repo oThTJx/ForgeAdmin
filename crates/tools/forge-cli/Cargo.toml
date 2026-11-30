@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Forge CLI: scaffold + generate resource (rapid-dev)"
+description = "Forge CLI: optional host scaffold (forge new app)"
 publish = false
 
 [[bin]]

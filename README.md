@@ -11,7 +11,7 @@ crates/
   adapters/                ← axum, postgres
   plugins/                 ← forge-plugin-api contract only
   umbrella/forge           ← feature-gated re-exports
-  tools/forge-cli          ← scaffolding CLI
+  tools/forge-cli          ← optional `forge new app` scaffold
 examples/                  ← capability slices (not the product)
 deploy/                    ← compose + API Dockerfile + Jenkins
 docs/                      ← architecture / roadmap / archived research
@@ -42,18 +42,18 @@ Details: [`apps/forge-admin/README.md`](apps/forge-admin/README.md).
 ## Examples (not production)
 
 ```bash
-cargo run -p golden-path                 # Auth + CRUD slice → :3010
-cd examples/golden-path/ui && npm run dev  # thin Refine demo → :5173
+cargo run -p golden-path   # Auth + AdminRuntime HTTP slice → :3010 (CI smoke)
+cargo run -p forge-api     # umbrella crate consumer proof
 ```
 
-Do **not** confuse `:5173` with the product UI on `:5180`.
+Product UI is only `apps/forge-admin/web` on `:5180`.
 
 ## Layout rules
 
 | Put here | Do not put here |
 |----------|-----------------|
 | New capability → `crates/runtime/` | Business plugins in `runtime/` |
-| New DB/HTTP driver → `crates/adapters/` | Second product UI under `examples/` |
+| New DB/HTTP driver → `crates/adapters/` | Second Admin SPA under `examples/` |
 | Product builtin plugin → `apps/forge-admin/plugins/` | Business plugins under `crates/` |
 | Business / sample plugin → `plugins/` | Plugin contract mixed with product code |
 | Deployables → `apps/` + `deploy/` | Deploy config scattered at repo root only |

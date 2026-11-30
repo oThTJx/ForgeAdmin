@@ -38,7 +38,7 @@
 6. 权限码：`{resource}.{action}`；数据范围 `{resource}.scope.dept` / `{resource}.scope.all`；审计读 `audit.read`。
 7. Host 显式依赖 + `.module(...)`；可选能力用 Cargo feature（参考 `orders`）。
 
-样板：[`plugins/forge-plugin-orders`](../plugins/forge-plugin-orders)。
+样板：[`plugins/forge-plugin-orders`](../plugins/forge-plugin-orders)、[`plugins/forge-plugin-crm`](../plugins/forge-plugin-crm)。列表页优先复用 `CrudTable`（含软删/Excel/批量可选能力），不要再为单资源手写 Refine create/edit/show 多路由。
 
 ---
 
@@ -102,7 +102,7 @@
 5. 如需表结构：plugin migration **或**（仅首次产品表）与发布流程对齐的 host 迁移
 6. 跑：`cargo check -p forge-admin-server`、相关 test、`scripts/check-standards.ps1`
 
-**不要**：在 `crates/` 下新建业务插件；不要自研第二套 Admin SPA；不要引入第二 HTTP 框架 / 迷你 ORM。
+**不要**：在 `crates/` 下新建业务插件；不要自研第二套 Admin SPA（含 `examples/` 下第二套）；不要引入第二 HTTP 框架 / 迷你 ORM；不要恢复 codegen / `--wire` 主路径。
 
 ---
 

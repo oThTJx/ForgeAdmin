@@ -1,6 +1,8 @@
 # Golden path
 
-登录 → notes CRUD → 字段/数据权限 → Refine Provider。这是 **time-to-first-CRUD** 的验收样例。
+登录 → notes CRUD → 字段/数据权限。HTTP 能力切片，供 CI smoke（`:3010`）。
+
+产品后台请用 `apps/forge-admin`（`:5180` / `:3020`），不要在本目录再加第二套 SPA。
 
 ## 30 秒跑通
 
@@ -39,41 +41,11 @@ curl -s "http://127.0.0.1:3010/admin/audit?limit=20" \
 
 账号：`ops` / `alice` / `bob`（密码同名）。`alice` 只能看见 `site=east`。
 
-## 生成更多 Resource
+## Postgres（可选）
 
 ```bash
-cargo run -p forge-cli -- generate resource Product --fields title:text,price:int,owner_id:text,site:text --out examples/golden-path
-# 按打印的 Next steps 接到 main.rs（register + mount_resource_crud）
+export FORGE_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/forge
+cargo run -p golden-path --features postgres
 ```
 
-`orders` 已是生成物示例：`src/resources/orders.rs` + `migrations/0001_orders.sql` + `refine/orders.ts`。
-
-## Postgres（Scope → SQL）
-
-```bash
-FORGE_DATABASE_URL=postgres://user:pass@localhost/forge \
-  cargo run -p golden-path --features postgres
-```
-
-## 管理后台（看得见的 UI）
-
-```bash
-# 终端 1
-cargo run -p golden-path
-
-# 终端 2
-cd examples/golden-path/ui
-npm install
-npm run dev
-```
-
-浏览器打开 http://127.0.0.1:5173 。详情见 [`ui/README.md`](./ui/README.md)。产品 UI 在 `apps/forge-admin/web`（`:5180`），不要混用。
-
-Provider 样例仍见 [`refine-provider.ts`](./refine-provider.ts)（UI 内有增强版分页/排序）。
-
-## 脚手架
-
-```bash
-cargo run -p forge-cli -- new app my-admin
-cargo run -p forge-cli -- generate resource Product --fields title:text,price:int --out apps/my-admin --wire
-```
+Refine dataProvider 参考样例：[`refine-provider.ts`](./refine-provider.ts)。

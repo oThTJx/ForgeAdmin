@@ -29,7 +29,6 @@ members = [
     "plugins/forge-plugin-crm",
     # Capability examples (not the product)
     "examples/minimal-kernel",
-    "examples/basic-api",
     "examples/agent-cli",
     "examples/jobs-cli",
     "examples/forge-api",
