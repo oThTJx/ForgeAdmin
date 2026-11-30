@@ -60,16 +60,16 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   const { data: identity } = useGetIdentity<{ id?: string }>();
 
   const reload = useCallback(async () => {
-    const token = localStorage.getItem("forge_token");
-    if (!token) {
+    // Cookie session: probe via menus/tree (401 → empty).
+    try {
+      const body = await api<{ data: MenuNode[] }>("/admin/menus/tree");
+      const nodes = body.data ?? [];
+      setTree(nodes);
+      setFlat(flattenMenus(nodes));
+    } catch {
       setTree([]);
       setFlat([]);
-      return;
     }
-    const body = await api<{ data: MenuNode[] }>("/admin/menus/tree");
-    const nodes = body.data ?? [];
-    setTree(nodes);
-    setFlat(flattenMenus(nodes));
   }, []);
 
   // Single owner of menus/tree. GET coalescing in api() collapses StrictMode remount.

@@ -1,8 +1,11 @@
 use crate::convert::map_sqlx;
 use crate::pool::PgDatabase;
 use forge_data::{DataResult, MigrationStore};
+use sqlx::pool::PoolConnection;
+use sqlx::Postgres;
 use std::future::Future;
 use std::pin::Pin;
+use tokio::sync::Mutex;
 
 /// Split migration SQL on semicolons for `sqlx::query` (avoids `raw_sql` + tx HRTB).
 fn split_sql_statements(sql: &str) -> Vec<&str> {
@@ -24,13 +27,20 @@ CREATE TABLE IF NOT EXISTS forge_migrations (
 const MIGRATE_LOCK_KEY: i64 = 0x466F_7267_654D_6967; // "ForgeMig"
 
 /// Postgres-backed migration store (ADR-012).
+///
+/// Session advisory locks are held on a dedicated [`PoolConnection`] for the
+/// whole critical section so lock/unlock cannot land on different pool slots.
 pub struct PgMigrationStore {
     db: PgDatabase,
+    lock_conn: Mutex<Option<PoolConnection<Postgres>>>,
 }
 
 impl PgMigrationStore {
     pub fn new(db: PgDatabase) -> Self {
-        Self { db }
+        Self {
+            db,
+            lock_conn: Mutex::new(None),
+        }
     }
 }
 
@@ -123,11 +133,17 @@ impl MigrationStore for PgMigrationStore {
         &'a self,
     ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
         Box::pin(async move {
+            let mut guard = self.lock_conn.lock().await;
+            if guard.is_some() {
+                return Ok(());
+            }
+            let mut conn = self.db.pool().acquire().await.map_err(map_sqlx)?;
             sqlx::query("SELECT pg_advisory_lock($1)")
                 .bind(MIGRATE_LOCK_KEY)
-                .execute(self.db.pool())
+                .execute(&mut *conn)
                 .await
                 .map_err(map_sqlx)?;
+            *guard = Some(conn);
             Ok(())
         })
     }
@@ -136,11 +152,16 @@ impl MigrationStore for PgMigrationStore {
         &'a self,
     ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
         Box::pin(async move {
+            let mut guard = self.lock_conn.lock().await;
+            let Some(mut conn) = guard.take() else {
+                return Ok(());
+            };
             sqlx::query("SELECT pg_advisory_unlock($1)")
                 .bind(MIGRATE_LOCK_KEY)
-                .execute(self.db.pool())
+                .execute(&mut *conn)
                 .await
                 .map_err(map_sqlx)?;
+            // Dropping `conn` returns it to the pool after unlock.
             Ok(())
         })
     }

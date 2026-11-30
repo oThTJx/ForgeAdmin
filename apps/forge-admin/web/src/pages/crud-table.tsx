@@ -8,13 +8,18 @@ import {
   type ActionType,
   type ProColumns,
 } from "@ant-design/pro-components";
-import { useGetIdentity } from "@refinedev/core";
+import { useCan, useGetIdentity } from "@refinedev/core";
 import { Button, Popconfirm, Space, message } from "antd";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
 import { useListViews } from "../list-views";
 import { ListViewBar } from "../list-views-bar";
+
+function resourceFromPath(path: string): string {
+  const cleaned = path.replace(/^\//, "").replace(/^admin\//, "");
+  return cleaned.split(/[/?]/)[0] || cleaned;
+}
 
 export type SelectOption = { label: string; value: string | number };
 
@@ -87,6 +92,10 @@ export function CrudTable({
   const actionRef = useRef<ActionType>();
   const { t } = useTranslation();
   const { data: identity } = useGetIdentity<{ id?: string }>();
+  const resource = resourceFromPath(listPath);
+  const { data: canCreate } = useCan({ resource, action: "create" });
+  const { data: canEdit } = useCan({ resource, action: "edit" });
+  const { data: canDelete } = useCan({ resource, action: "delete" });
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
 
@@ -135,17 +144,21 @@ export function CrudTable({
       hideInSearch: true,
       render: (_, row) => (
         <Space>
-          <a
-            onClick={() => {
-              setEditing(prepareInitial ? prepareInitial({ ...row }) : { ...row });
-              setOpen(true);
-            }}
-          >
-            {t("common.edit")}
-          </a>
-          <Popconfirm title={t("common.confirmDelete")} onConfirm={() => void onDelete(row)}>
-            <a style={{ color: "#cf1322" }}>{t("common.delete")}</a>
-          </Popconfirm>
+          {canEdit?.can !== false && (
+            <a
+              onClick={() => {
+                setEditing(prepareInitial ? prepareInitial({ ...row }) : { ...row });
+                setOpen(true);
+              }}
+            >
+              {t("common.edit")}
+            </a>
+          )}
+          {canDelete?.can !== false && (
+            <Popconfirm title={t("common.confirmDelete")} onConfirm={() => void onDelete(row)}>
+              <a style={{ color: "#cf1322" }}>{t("common.delete")}</a>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -184,16 +197,18 @@ export function CrudTable({
         }}
         toolBarRender={() => [
           <ListViewBar key="views" api={listViews} />,
-          <Button
-            key="create"
-            type="primary"
-            onClick={() => {
-              setEditing(null);
-              setOpen(true);
-            }}
-          >
-            {t("common.create")}
-          </Button>,
+          canCreate?.can !== false ? (
+            <Button
+              key="create"
+              type="primary"
+              onClick={() => {
+                setEditing(null);
+                setOpen(true);
+              }}
+            >
+              {t("common.create")}
+            </Button>
+          ) : null,
         ]}
         cardBordered
       />

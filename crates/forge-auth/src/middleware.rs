@@ -1,9 +1,9 @@
 //! Optional / required session middleware (ADR-020).
 //!
-//! When a Bearer token authenticates, stores [`AuthSession`] in extensions and
-//! writes [`Identity`] onto `RequestEnv` so later layers / scoped services can
-//! observe the principal (NOTES-WEB-INJECT #3).
+//! When a Bearer token or `forge_session` cookie authenticates, stores
+//! [`AuthSession`] in extensions and writes [`Identity`] onto `RequestEnv`.
 
+use crate::cookie::session_token_from_cookie_header;
 use crate::gateway::AuthGateway;
 use crate::session::SessionRecord;
 use crate::user::UserAccount;
@@ -21,18 +21,18 @@ pub struct AuthSession {
     pub identity: Identity,
 }
 
-/// Resolves Bearer → AuthGateway; optional or required.
+/// Resolves Bearer / session cookie → AuthGateway; optional or required.
 pub struct AuthSessionMiddleware {
     required: bool,
 }
 
 impl AuthSessionMiddleware {
-    /// Attach identity when Bearer is present and valid; missing/invalid → continue.
+    /// Attach identity when a credential is present and valid; missing/invalid → continue.
     pub fn optional() -> Self {
         Self { required: false }
     }
 
-    /// Missing or invalid Bearer → 401.
+    /// Missing or invalid credential → 401.
     pub fn required() -> Self {
         Self { required: true }
     }
@@ -41,22 +41,13 @@ impl AuthSessionMiddleware {
 impl Middleware for AuthSessionMiddleware {
     fn call<'a>(&'a self, env: &'a mut RequestEnv, next: Next<'a>) -> MiddlewareFuture<'a> {
         Box::pin(async move {
-            let has_auth_header = env.parts.headers.get(http::header::AUTHORIZATION).is_some();
-
-            if !has_auth_header {
-                if self.required {
-                    return WebResponse::from_error(&WebError::Unauthorized(
-                        "missing Authorization".into(),
-                    ));
-                }
-                return next.run(env).await;
-            }
-
-            let token = match bearer_token(env) {
-                Ok(t) => t,
-                Err(e) => {
+            let token = match session_credential(env) {
+                Some(t) => t,
+                None => {
                     if self.required {
-                        return WebResponse::from_error(&e);
+                        return WebResponse::from_error(&WebError::Unauthorized(
+                            "missing session".into(),
+                        ));
                     }
                     return next.run(env).await;
                 }
@@ -98,19 +89,24 @@ pub fn auth_session_required() -> Arc<dyn Middleware> {
     Arc::new(AuthSessionMiddleware::required())
 }
 
-fn bearer_token(env: &RequestEnv) -> Result<String, WebError> {
-    let header = env
+/// Prefer `Authorization: Bearer`, fall back to `forge_session` cookie.
+pub fn session_credential(env: &RequestEnv) -> Option<String> {
+    if let Some(header) = env
         .parts
         .headers
         .get(http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .ok_or_else(|| WebError::Unauthorized("missing Authorization".into()))?;
-    let token = header
-        .strip_prefix("Bearer ")
-        .ok_or_else(|| WebError::Unauthorized("expected Bearer token".into()))?
-        .trim();
-    if token.is_empty() {
-        return Err(WebError::Unauthorized("empty token".into()));
+    {
+        if let Some(token) = header.strip_prefix("Bearer ") {
+            let token = token.trim();
+            if !token.is_empty() {
+                return Some(token.to_string());
+            }
+        }
     }
-    Ok(token.to_string())
+    env.parts
+        .headers
+        .get(http::header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(session_token_from_cookie_header)
 }

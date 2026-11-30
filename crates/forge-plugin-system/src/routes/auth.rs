@@ -5,8 +5,11 @@ use super::{
 };
 use crate::captcha::{CaptchaChallenge, CAPTCHA_TTL_SECS};
 use crate::catalog::LoginLogRecord;
-use forge_auth::{unix_now, AuthGateway, CurrentUser, SharedAuth};
-use forge_web::{Inject, Json, WebError};
+use forge_auth::{
+    clear_session_cookie, set_session_cookie, unix_now, AuthGateway, CurrentUser, SharedAuth,
+};
+use forge_web::{Inject, Json, WebError, WebResponse};
+use http::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -56,7 +59,7 @@ pub(super) async fn login(
     Inject(catalog): Inject<SharedCatalog>,
     Inject(captchas): Inject<SharedCaptchas>,
     Json(input): Json<LoginIn>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<WebResponse, WebError> {
     if captchas.required {
         let valid = match (input.captcha_id.as_deref(), input.captcha_code.as_deref()) {
             (Some(id), Some(code)) if !code.trim().is_empty() => captchas
@@ -98,10 +101,23 @@ pub(super) async fn login(
                     entry: session.entry_id.clone(),
                 })
                 .await;
-            Ok(Json(json!({
-                "token": session.session_id,
-                "expires_at": session.expires_at_unix,
-            })))
+            let max_age = session
+                .expires_at_unix
+                .map(|exp| exp.saturating_sub(unix_now()))
+                .unwrap_or(60 * 60 * 12);
+            let mut resp = WebResponse::json(
+                StatusCode::OK,
+                &json!({
+                    // Token still returned for M2M / CLI; SPA uses HttpOnly cookie.
+                    "token": session.session_id,
+                    "expires_at": session.expires_at_unix,
+                }),
+            )?;
+            resp.headers.insert(
+                http::header::SET_COOKIE,
+                set_session_cookie(&session.session_id, max_age),
+            );
+            Ok(resp)
         }
         Err(e) => {
             let _ = catalog
@@ -134,11 +150,14 @@ pub(super) async fn me(
 pub(super) async fn logout(
     user: CurrentUser,
     Inject(auth): Inject<dyn AuthGateway>,
-) -> Result<Json<Value>, WebError> {
+) -> Result<WebResponse, WebError> {
     auth.logout(&user.session_id)
         .await
         .map_err(WebError::from)?;
-    Ok(Json(json!({ "ok": true })))
+    let mut resp = WebResponse::json(StatusCode::OK, &json!({ "ok": true }))?;
+    resp.headers
+        .insert(http::header::SET_COOKIE, clear_session_cookie());
+    Ok(resp)
 }
 
 #[derive(Deserialize)]

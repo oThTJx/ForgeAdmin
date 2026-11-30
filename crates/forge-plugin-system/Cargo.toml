@@ -19,6 +19,7 @@ forge-plugin-api = { workspace = true }
 forge-auth = { workspace = true, features = ["web"] }
 forge-admin = { workspace = true, features = ["web", "auth-web"] }
 forge-web = { workspace = true }
+http = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }

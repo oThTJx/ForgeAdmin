@@ -6,7 +6,7 @@ Rust 通用开发底座（Kernel）+ **开箱中后台产品** [Forge Admin](app
 
 ## 产品入口（推荐）
 
-**一键全栈（Docker）**：`docker compose up -d --build` → Web http://127.0.0.1:5180，API :3020（接口文档 http://127.0.0.1:3020/docs）。首次请 `cp .env.example .env` 并设置 `FORGE_ADMIN_PASSWORD`。
+**一键全栈（Docker）**：`cp .env.example .env`，设置 `FORGE_ADMIN_PASSWORD` / `POSTGRES_PASSWORD` / `REDIS_PASSWORD` / `FORGE_METRICS_TOKEN`，再 `docker compose up -d --build` → Web http://127.0.0.1:5180，API :3020。
 
 或本地开发：
 
@@ -18,7 +18,8 @@ cd apps/forge-admin/web && npm install && npm run dev   # UI → :5180
 ```
 
 浏览器打开 **http://127.0.0.1:5180**（`:5173` 是旧 golden-path-ui 演示，不是产品）。  
-登录：`admin` / `admin123`（种子口令，用 `FORGE_ADMIN_PASSWORD` 覆盖），入口 `admin`。  
+登录：用户名 `admin`，密码为启动时设置的 `FORGE_ADMIN_PASSWORD`（必填，拒绝弱口令），入口 `admin`。  
+
 说明与「如何写插件」见 [`apps/forge-admin/README.md`](apps/forge-admin/README.md)。
 
 ## 插件形态

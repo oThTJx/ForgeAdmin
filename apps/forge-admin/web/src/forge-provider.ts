@@ -1,4 +1,5 @@
 import { api, API_URL } from "./api";
+import type { ListEnvelope, LoginResponse, RecordEnvelope } from "./api-types";
 import { applyLocale, isLocale } from "./i18n";
 import { fetchMe, invalidateMeCache } from "./session";
 
@@ -45,7 +46,7 @@ function listQuery(params: ListParams): string {
 export function forgeDataProvider() {
   return {
     getList: async (params: ListParams) => {
-      const body = await api<{ data: unknown[]; total: number }>(
+      const body = await api<ListEnvelope>(
         `${resourcePath(params.resource)}${listQuery(params)}`,
       );
       return { data: body.data as never[], total: body.total };
@@ -57,9 +58,7 @@ export function forgeDataProvider() {
       resource: string;
       id: string | number;
     }) => {
-      const body = await api<{ data: Record<string, unknown> }>(
-        `${resourcePath(resource)}/${id}`,
-      );
+      const body = await api<RecordEnvelope>(`${resourcePath(resource)}/${id}`);
       return { data: body.data as never };
     },
     create: async ({
@@ -69,10 +68,10 @@ export function forgeDataProvider() {
       resource: string;
       variables: Record<string, unknown>;
     }) => {
-      const body = await api<{ data: Record<string, unknown> }>(
-        resourcePath(resource),
-        { method: "POST", body: JSON.stringify({ data: variables }) },
-      );
+      const body = await api<RecordEnvelope>(resourcePath(resource), {
+        method: "POST",
+        body: JSON.stringify({ data: variables }),
+      });
       return { data: body.data as never };
     },
     update: async ({
@@ -84,10 +83,10 @@ export function forgeDataProvider() {
       id: string | number;
       variables: Record<string, unknown>;
     }) => {
-      const body = await api<{ data: Record<string, unknown> }>(
-        `${resourcePath(resource)}/${id}`,
-        { method: "PATCH", body: JSON.stringify({ data: variables }) },
-      );
+      const body = await api<RecordEnvelope>(`${resourcePath(resource)}/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ data: variables }),
+      });
       return { data: body.data as never };
     },
     deleteOne: async ({
@@ -97,10 +96,9 @@ export function forgeDataProvider() {
       resource: string;
       id: string | number;
     }) => {
-      const body = await api<{ data: Record<string, unknown> }>(
-        `${resourcePath(resource)}/${id}`,
-        { method: "DELETE" },
-      );
+      const body = await api<RecordEnvelope>(`${resourcePath(resource)}/${id}`, {
+        method: "DELETE",
+      });
       return { data: body.data as never };
     },
     getApiUrl: () => API_URL,
@@ -122,7 +120,7 @@ export function forgeAuthProvider() {
       captcha_id?: string;
       captcha_code?: string;
     }) => {
-      const body = await api<{ token: string }>("/auth/login", {
+      await api<LoginResponse>("/auth/login", {
         method: "POST",
         body: JSON.stringify({
           username,
@@ -132,7 +130,7 @@ export function forgeAuthProvider() {
           captcha_code,
         }),
       });
-      localStorage.setItem("forge_token", body.token);
+      // Session lives in HttpOnly `forge_session` cookie from Set-Cookie.
       if (entry) localStorage.setItem("forge_entry", entry);
       invalidateMeCache();
       const me = await fetchMe().catch(() => null);
@@ -145,14 +143,13 @@ export function forgeAuthProvider() {
       } catch {
         /* ignore */
       }
-      localStorage.removeItem("forge_token");
       localStorage.removeItem("forge_entry");
+      // Migrate away from legacy bearer storage if present.
+      localStorage.removeItem("forge_token");
       invalidateMeCache();
       return { success: true, redirectTo: "/login" };
     },
     check: async () => {
-      const token = localStorage.getItem("forge_token");
-      if (!token) return { authenticated: false, redirectTo: "/login" };
       try {
         const me = await fetchMe();
         if (isLocale(me.locale)) await applyLocale(me.locale, false);

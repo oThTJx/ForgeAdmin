@@ -54,8 +54,10 @@ export function LoginPage() {
     <div
       style={{
         height: "100vh",
-        background: token.colorBgLayout,
         position: "relative",
+        // Local CSS only — no third-party CDN (SPA CSP img/connect is self).
+        background:
+          "radial-gradient(1200px 600px at 10% 0%, rgba(24,144,255,0.18), transparent), linear-gradient(160deg, #0f172a 0%, #1e293b 45%, #334155 100%)",
       }}
     >
       <div style={{ position: "absolute", top: 16, right: 16, zIndex: 10 }}>
@@ -63,7 +65,6 @@ export function LoginPage() {
       </div>
       <LoginFormPage
         form={form}
-        backgroundImageUrl="https://mdn.alipayobjects.com/huamei_gcee1x/afts/img/A*yAmHQq8g7gUAAAAAAAAAAAAADml6AQ/fmt.webp"
         logo={
           <div
             style={{

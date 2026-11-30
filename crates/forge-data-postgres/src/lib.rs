@@ -9,4 +9,4 @@ mod pool;
 
 pub use error::{PgAdaptError, PgAdaptResult};
 pub use migration::PgMigrationStore;
-pub use pool::{PgDatabase, PgTransaction};
+pub use pool::{PgDatabase, PgPoolConfig, PgTransaction};

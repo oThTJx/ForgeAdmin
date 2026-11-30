@@ -42,11 +42,6 @@ pub async fn seed_admin(
         .map_err(|e| e.to_string())?
         .is_none()
     {
-        if seed_password == "admin123" {
-            eprintln!(
-                "WARNING: admin seeded with the default password; set FORGE_ADMIN_PASSWORD before exposing this service"
-            );
-        }
         let password = hasher.hash(seed_password).map_err(|e| e.to_string())?;
         let attrs = forge_core::AttrMap::new()
             .set(forge_plugin_system::dept_scope::DEPT_ATTR, "root")

@@ -1,8 +1,10 @@
-//! Versioned product schema. DDL is reused from each adapter's `SCHEMA_SQL`
-//! constant (single source), applied once via `forge_migrations`.
+//! Versioned product schema. Host versions 1–N are frozen snapshots; plugins
+//! contribute additive fragments via [`AdminPluginBag::push_migration`]
+//! (convention: plugin `version` ≥ 100 to avoid colliding with host ids).
 
 use forge_data::{Migration, Migrator};
 use forge_data_postgres::{PgDatabase, PgMigrationStore};
+use forge_plugin_api::AdminPluginBag;
 
 const ORDERS_SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS orders (
@@ -74,8 +76,35 @@ pub async fn run(db: &PgDatabase) -> Result<(), String> {
             "ALTER TABLE orders ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;"
                 .to_string(),
         ),
+        Migration::new(
+            9,
+            "job-schedule-fire-ledger",
+            forge_plugin_task::PG_SCHEDULE_FIRES_SCHEMA_SQL.to_string(),
+        ),
     ])
     .map_err(|e| e.to_string())?;
+    migrator.up(&store).await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Apply plugin [`MigrationFragment`]s after the host bag is assembled.
+pub async fn run_plugin(db: &PgDatabase, bag: &AdminPluginBag) -> Result<(), String> {
+    let frags = bag.sorted_migrations();
+    if frags.is_empty() {
+        return Ok(());
+    }
+    let migrations: Vec<_> = frags
+        .into_iter()
+        .map(|f| {
+            Migration::new(
+                f.version,
+                format!("{}:{}", f.plugin_id, f.name),
+                f.sql.to_string(),
+            )
+        })
+        .collect();
+    let store = PgMigrationStore::new(db.clone());
+    let migrator = Migrator::new(migrations).map_err(|e| e.to_string())?;
     migrator.up(&store).await.map_err(|e| e.to_string())?;
     Ok(())
 }

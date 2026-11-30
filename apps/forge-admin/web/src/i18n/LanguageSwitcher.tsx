@@ -7,15 +7,13 @@ export function LanguageSwitcher() {
 
   const change = async (locale: Locale) => {
     await setLocale(locale);
-    if (localStorage.getItem("forge_token")) {
-      try {
-        await api("/auth/locale", {
-          method: "POST",
-          body: JSON.stringify({ locale }),
-        });
-      } catch {
-        /* preference will still apply locally */
-      }
+    try {
+      await api("/auth/locale", {
+        method: "POST",
+        body: JSON.stringify({ locale }),
+      });
+    } catch {
+      /* unauthenticated or preference still applies locally */
     }
   };
 

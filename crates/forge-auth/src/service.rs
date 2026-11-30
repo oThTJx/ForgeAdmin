@@ -127,12 +127,26 @@ where
         password: &str,
         entry_id: Option<&str>,
     ) -> AuthResult<SessionRecord> {
-        let user = self
-            .users
-            .find_by_username(username)
-            .await?
-            .ok_or(AuthError::InvalidCredentials)?;
-        if !self.hasher.verify(password, &user.password)? {
+        // Missing-user paths still run verify against a stable dummy hash so
+        // timing does not trivially enumerate usernames.
+        static DUMMY_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let user = self.users.find_by_username(username).await?;
+        let encoded = if let Some(u) = user.as_ref() {
+            u.password.clone()
+        } else {
+            DUMMY_HASH
+                .get_or_init(|| {
+                    self.hasher
+                        .hash("forge-timing-dummy")
+                        .unwrap_or_else(|_| "forge-timing-dummy".into())
+                })
+                .clone()
+        };
+        let password_ok = self.hasher.verify(password, &encoded)?;
+        let Some(user) = user else {
+            return Err(AuthError::InvalidCredentials);
+        };
+        if !password_ok {
             return Err(AuthError::InvalidCredentials);
         }
         // Do not reveal disabled/deleted state at login; session invalidation

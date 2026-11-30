@@ -82,16 +82,7 @@ fn map_sqlx(err: sqlx::Error) -> AuthError {
     AuthError::Message(err.to_string())
 }
 
-fn hash_session(token: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(token.as_bytes());
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        use std::fmt::Write;
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
-}
+use crate::session::hash_session_token as hash_session;
 
 #[derive(Clone)]
 pub struct PgUserDirectory {
@@ -476,14 +467,14 @@ impl SessionStore for PgSessionStore {
 
 #[cfg(test)]
 mod tests {
-    use super::hash_session;
+    use crate::session::hash_session_token;
 
     #[test]
     fn session_tokens_are_hashed_at_rest() {
-        let hash = hash_session("bearer-token");
+        let hash = hash_session_token("bearer-token");
         assert_ne!(hash, "bearer-token");
         assert_eq!(hash.len(), 64);
-        assert_eq!(hash, hash_session("bearer-token"));
-        assert_ne!(hash, hash_session("other-token"));
+        assert_eq!(hash, hash_session_token("bearer-token"));
+        assert_ne!(hash, hash_session_token("other-token"));
     }
 }

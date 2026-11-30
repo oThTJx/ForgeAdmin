@@ -1,5 +1,5 @@
 use crate::gateway::{shared_auth, AuthGateway, SharedAuth};
-use crate::middleware::AuthSession;
+use crate::middleware::{session_credential, AuthSession};
 use crate::session::MemorySessionStore;
 use crate::user::{MemoryUserDirectory, UserAccount};
 use crate::AuthService;
@@ -9,7 +9,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-/// Raw bearer token from `Authorization: Bearer …`.
+/// Raw session token from `Authorization: Bearer …` or `forge_session` cookie.
 #[derive(Debug, Clone)]
 pub struct BearerToken(pub String);
 
@@ -18,20 +18,9 @@ impl FromRequestParts for BearerToken {
         env: &'a RequestEnv,
     ) -> Pin<Box<dyn Future<Output = WebResult<Self>> + Send + 'a>> {
         Box::pin(async move {
-            let header = env
-                .parts
-                .headers
-                .get(http::header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .ok_or_else(|| WebError::Unauthorized("missing Authorization".into()))?;
-            let token = header
-                .strip_prefix("Bearer ")
-                .ok_or_else(|| WebError::Unauthorized("expected Bearer token".into()))?
-                .trim();
-            if token.is_empty() {
-                return Err(WebError::Unauthorized("empty token".into()));
-            }
-            Ok(BearerToken(token.to_string()))
+            let token = session_credential(env)
+                .ok_or_else(|| WebError::Unauthorized("missing session".into()))?;
+            Ok(BearerToken(token))
         })
     }
 }

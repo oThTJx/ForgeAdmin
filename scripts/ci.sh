@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Single CI gate used by every provider (Gitee Go / Jenkins / GitHub Actions).
-# Requires: Rust toolchain (fmt+clippy), Node 20+, optional docker/pwsh.
+# Requires: Rust toolchain (fmt+clippy), Node 20+, jq; optional docker.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,10 +14,16 @@ echo "== cargo test =="
 cargo test --workspace --all-features
 
 echo "== dependency edges =="
+# Prefer PowerShell when present (Windows agents); otherwise bash+jq twin for Linux CI.
 if command -v pwsh >/dev/null 2>&1; then
   pwsh -NoProfile -File scripts/check-dep-edges.ps1
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -File scripts/check-dep-edges.ps1
+elif command -v jq >/dev/null 2>&1; then
+  bash scripts/check-dep-edges.sh
 else
-  echo "pwsh not found; skipping ADR-001 edge check"
+  echo "ADR-001 edge check requires pwsh/powershell or bash+jq" >&2
+  exit 1
 fi
 
 echo "== web lint + build =="
@@ -30,9 +36,22 @@ echo "== web lint + build =="
 
 echo "== compose config =="
 if command -v docker >/dev/null 2>&1; then
+  # Required vars for compose interpolation (values are CI placeholders only).
+  POSTGRES_PASSWORD=ci-postgres-pass1 \
+  REDIS_PASSWORD=ci-redis-pass1 \
+  FORGE_ADMIN_PASSWORD=ci-admin-pass1 \
+  FORGE_METRICS_TOKEN=ci-metrics-token1 \
   docker compose config >/dev/null
 else
   echo "docker not found; skipping compose config"
+fi
+
+echo "== golden-path smoke =="
+if command -v curl >/dev/null 2>&1; then
+  bash scripts/golden-path-smoke.sh
+else
+  echo "curl not found; skipping golden-path smoke" >&2
+  exit 1
 fi
 
 echo "== shell syntax =="

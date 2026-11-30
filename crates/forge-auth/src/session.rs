@@ -61,6 +61,19 @@ pub fn new_session_id() -> String {
     Uuid::new_v4().to_string()
 }
 
+/// SHA-256 hex digest of a bearer token for at-rest storage / opaque kick handles.
+/// Used by Postgres and Redis session backends so list/kick never expose live bearers.
+pub fn hash_session_token(token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(token.as_bytes());
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
 #[derive(Clone, Default)]
 pub struct MemorySessionStore {
     by_id: Arc<Mutex<HashMap<String, SessionRecord>>>,

@@ -70,7 +70,7 @@ pub(super) async fn dashboard(
     Inject(users): Inject<SharedUsers>,
     Inject(sessions): Inject<SharedSessions>,
 ) -> Result<Json<Value>, WebError> {
-    let _ = user;
+    require_perm(&user, "system.monitor.access")?;
     let uc = users.list().await.map_err(WebError::from)?.len();
     let sc = sessions
         .list_sessions()

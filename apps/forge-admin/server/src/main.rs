@@ -40,7 +40,7 @@ use forge_plugin_task::{
 use forge_web::{
     AccessLogMiddleware, CorsMiddleware, HandlerFn, Method, OpenApiBuilder, OpenApiInfo,
     OperationDoc, RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware,
-    TracingAccessLog,
+    TimeoutMiddleware, TracingAccessLog,
 };
 use forge_web_axum::{serve_with_shutdown, ForgeAxumState};
 use http_handlers::{
@@ -185,7 +185,7 @@ async fn main() {
     }
 
     // Cron scheduler (UTC): reload schedules each minute; enqueue due jobs without
-    // an actor (system authority). Admin edits take effect on the next tick.
+    // an actor (system authority). Fire ledger claims prevent multi-instance dupes.
     let sched_store = schedule_store.clone();
     let sched_queue = job_queue.clone();
     let sched_cancel = Cancellation::new();
@@ -206,9 +206,24 @@ async fn main() {
                     }
                     if let Ok(cron) = forge_jobs::CronSchedule::parse(&spec.cron) {
                         if cron.matches_unix(now) {
-                            let _ = sched_queue
-                                .enqueue(JobEnvelope::new(spec.job.clone(), spec.payload.clone()))
-                                .await;
+                            match sched_store.try_claim_fire(&spec.id, minute).await {
+                                Ok(true) => {
+                                    let _ = sched_queue
+                                        .enqueue(JobEnvelope::new(
+                                            spec.job.clone(),
+                                            spec.payload.clone(),
+                                        ))
+                                        .await;
+                                }
+                                Ok(false) => {}
+                                Err(e) => {
+                                    tracing::warn!(
+                                        schedule = %spec.id,
+                                        error = %e,
+                                        "cron fire claim failed"
+                                    );
+                                }
+                            }
                         }
                     }
                 }
@@ -278,6 +293,9 @@ async fn main() {
     module_app.start().await.expect("start plugins");
 
     let mut bag = take_admin_bag(module_app.contributions_mut()).expect("AdminPluginBag");
+    migrations::run_plugin(&db, &bag)
+        .await
+        .expect("plugin migrations");
     apply_menu_seeds(catalog.as_ref(), &bag.menu_seeds)
         .await
         .expect("seed menus");
@@ -341,19 +359,21 @@ async fn main() {
 
     let http_metrics = Arc::new(forge_web::Metrics::new());
 
-    let api = Router::new()
+    let mut api = Router::new()
         .layer(Arc::new(AccessLogMiddleware::new(Arc::new(
             TracingAccessLog,
         ))))
         .layer(Arc::new(RequestIdMiddleware::new()))
         .layer(Arc::new(CorsMiddleware::new()))
         .layer(Arc::new(SecurityHeadersMiddleware::new()))
+        .layer(Arc::new(TimeoutMiddleware::new(Duration::from_secs(30))))
         .get("/health", HandlerFn::new(health))
         .get("/ready", HandlerFn::new(ready))
-        .get("/metrics", HandlerFn::new(metrics_handler))
-        .get("/docs", HandlerFn::new(docs))
-        .nest("", login_routes)
-        .nest("", protected);
+        .get("/metrics", HandlerFn::new(metrics_handler));
+    if config.expose_docs {
+        api = api.get("/docs", HandlerFn::new(docs));
+    }
+    let api = api.nest("", login_routes).nest("", protected);
 
     let list_envelope = serde_json::json!({
         "type": "object",
@@ -567,9 +587,12 @@ async fn main() {
     )
     .build(&api);
 
-    let router = api
-        .get("/openapi.json", HandlerFn::new(openapi))
-        .with_metrics(http_metrics.clone());
+    let router = if config.expose_docs {
+        api.get("/openapi.json", HandlerFn::new(openapi))
+            .with_metrics(http_metrics.clone())
+    } else {
+        api.with_metrics(http_metrics.clone())
+    };
 
     let mut b = ContainerBuilder::new();
     let auth_for_gateway = auth.clone();
@@ -618,7 +641,9 @@ async fn main() {
     let state = ForgeAxumState::new(container, router).max_body_bytes(max_body);
     let addr = config.listen.socket_addr().expect("listen addr");
     println!("Forge Admin on http://{addr}");
-    println!("OpenAPI: http://{addr}/openapi.json");
+    if config.expose_docs {
+        println!("OpenAPI: http://{addr}/openapi.json");
+    }
     println!("login: POST /auth/login (username=admin; password from FORGE_ADMIN_PASSWORD)");
     let shutdown = async move {
         shutdown_signal().await;

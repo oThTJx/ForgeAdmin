@@ -16,6 +16,16 @@ CREATE TABLE IF NOT EXISTS forge_job_schedules (
 );
 "#;
 
+/// Durable fire ledger so multi-instance hosts enqueue each schedule tick once.
+pub const FIRE_LEDGER_SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS forge_job_schedule_fires (
+    schedule_id TEXT NOT NULL,
+    fire_minute BIGINT NOT NULL,
+    enqueued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (schedule_id, fire_minute)
+);
+"#;
+
 type Row = (String, String, String, Value, bool);
 
 fn row_to_spec(r: Row) -> ScheduleSpec {
@@ -44,7 +54,31 @@ impl PgScheduleStore {
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
+        sqlx::raw_sql(FIRE_LEDGER_SCHEMA_SQL)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    /// Claim `(schedule_id, UTC minute)` for enqueue. Returns `true` only for the
+    /// first successful insert — other replicas see a unique conflict and skip.
+    pub async fn try_claim_fire(
+        &self,
+        schedule_id: &str,
+        fire_minute: u64,
+    ) -> ScheduleResult<bool> {
+        let res = sqlx::query(
+            "INSERT INTO forge_job_schedule_fires (schedule_id, fire_minute)
+             VALUES ($1, $2)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(schedule_id)
+        .bind(fire_minute as i64)
+        .execute(self.db.pool())
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(res.rows_affected() > 0)
     }
 }
 

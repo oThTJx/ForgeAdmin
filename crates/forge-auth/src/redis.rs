@@ -1,8 +1,9 @@
 //! Redis-backed sessions and login lockout (optional, feature `redis`).
 //!
-//! Keys are namespaced (`{prefix}:session:{id}`, `{prefix}:user_sessions:{uid}`,
+//! Keys are namespaced (`{prefix}:session:{hash}`, `{prefix}:user_sessions:{uid}`,
 //! `{prefix}:login_fail:{key}`, `{prefix}:login_lock:{key}`). Session records are
 //! JSON with a TTL equal to their expiry, so stale reads are impossible.
+//! Bearer tokens are hashed at rest (SHA-256), matching [`PgSessionStore`].
 
 #![cfg(feature = "redis")]
 
@@ -10,7 +11,9 @@ use crate::error::AuthError;
 use crate::login_attempts::{
     LoginAttempt, LoginAttemptFuture, LoginAttemptStore, LOCK_SECS, MAX_FAILURES,
 };
-use crate::session::{unix_now, SessionRecord, SessionStore, SessionStoreFuture};
+use crate::session::{
+    hash_session_token, unix_now, SessionRecord, SessionStore, SessionStoreFuture,
+};
 use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
 
@@ -32,7 +35,8 @@ fn ttl_for(session: &SessionRecord) -> Option<u64> {
 }
 
 /// Sessions in Redis (shared across API instances; admin kick still works via
-/// the per-user id set).
+/// the per-user id set). Tokens are hashed at rest; `list_sessions` returns
+/// opaque kick handles only.
 #[derive(Clone)]
 pub struct RedisSessionStore {
     conn: ConnectionManager,
@@ -47,8 +51,8 @@ impl RedisSessionStore {
         })
     }
 
-    fn session_key(&self, id: &str) -> String {
-        format!("{}:session:{}", self.prefix, id)
+    fn session_key(&self, stored_id: &str) -> String {
+        format!("{}:session:{}", self.prefix, stored_id)
     }
 
     fn user_key(&self, user_id: &str) -> String {
@@ -60,10 +64,14 @@ impl SessionStore for RedisSessionStore {
     fn create(&self, session: SessionRecord) -> SessionStoreFuture<'_, ()> {
         Box::pin(async move {
             let mut conn = self.conn.clone();
-            let key = self.session_key(&session.session_id);
+            let stored_id = hash_session_token(&session.session_id);
+            let mut at_rest = session;
+            // Never persist the live bearer — store the digest as the kick handle.
+            at_rest.session_id = stored_id.clone();
+            let key = self.session_key(&stored_id);
             let json =
-                serde_json::to_string(&session).map_err(|e| AuthError::Message(e.to_string()))?;
-            let ttl = ttl_for(&session);
+                serde_json::to_string(&at_rest).map_err(|e| AuthError::Message(e.to_string()))?;
+            let ttl = ttl_for(&at_rest);
             match ttl {
                 Some(ttl) => {
                     let _: () = conn.set_ex(&key, json, ttl).await.map_err(map_err)?;
@@ -72,11 +80,8 @@ impl SessionStore for RedisSessionStore {
                     let _: () = conn.set(&key, json).await.map_err(map_err)?;
                 }
             }
-            let ukey = self.user_key(&session.user_id);
-            let _: i64 = conn
-                .sadd(&ukey, &session.session_id)
-                .await
-                .map_err(map_err)?;
+            let ukey = self.user_key(&at_rest.user_id);
+            let _: i64 = conn.sadd(&ukey, &stored_id).await.map_err(map_err)?;
             let _: i64 = conn
                 .expire(&ukey, (ttl.unwrap_or(86_400)) as i64)
                 .await
@@ -86,17 +91,33 @@ impl SessionStore for RedisSessionStore {
     }
 
     fn get(&self, session_id: &str) -> SessionStoreFuture<'_, Option<SessionRecord>> {
-        let session_id = session_id.to_string();
+        let token = session_id.to_string();
         Box::pin(async move {
             let mut conn = self.conn.clone();
+            let stored_id = hash_session_token(&token);
             let raw: Option<String> = conn
-                .get(self.session_key(&session_id))
+                .get(self.session_key(&stored_id))
                 .await
                 .map_err(map_err)?;
             match raw {
-                Some(raw) => serde_json::from_str(&raw)
-                    .map(Some)
-                    .map_err(|e| AuthError::Message(format!("redis session decode: {e}"))),
+                Some(raw) => {
+                    let mut record: SessionRecord = serde_json::from_str(&raw)
+                        .map_err(|e| AuthError::Message(format!("redis session decode: {e}")))?;
+                    if record.is_expired_now() {
+                        let _: i64 = conn
+                            .del(self.session_key(&stored_id))
+                            .await
+                            .map_err(map_err)?;
+                        let _: i64 = conn
+                            .srem(self.user_key(&record.user_id), &stored_id)
+                            .await
+                            .map_err(map_err)?;
+                        return Ok(None);
+                    }
+                    // Return the caller's raw token so Auth middleware keeps working.
+                    record.session_id = token;
+                    Ok(Some(record))
+                }
                 None => Ok(None),
             }
         })
@@ -106,15 +127,20 @@ impl SessionStore for RedisSessionStore {
         let session_id = session_id.to_string();
         Box::pin(async move {
             let mut conn = self.conn.clone();
-            let key = self.session_key(&session_id);
-            let raw: Option<String> = conn.get(&key).await.map_err(map_err)?;
-            let _: i64 = conn.del(&key).await.map_err(map_err)?;
-            if let Some(raw) = raw {
-                if let Ok(session) = serde_json::from_str::<SessionRecord>(&raw) {
-                    let _: i64 = conn
-                        .srem(self.user_key(&session.user_id), session_id)
-                        .await
-                        .map_err(map_err)?;
+            let hashed = hash_session_token(&session_id);
+            // Accept raw bearer (hash it) or listed opaque kick id (already a digest).
+            for candidate in [&hashed, &session_id] {
+                let key = self.session_key(candidate);
+                let raw: Option<String> = conn.get(&key).await.map_err(map_err)?;
+                if let Some(raw) = raw {
+                    let _: i64 = conn.del(&key).await.map_err(map_err)?;
+                    if let Ok(session) = serde_json::from_str::<SessionRecord>(&raw) {
+                        let _: i64 = conn
+                            .srem(self.user_key(&session.user_id), candidate)
+                            .await
+                            .map_err(map_err)?;
+                    }
+                    return Ok(());
                 }
             }
             Ok(())
@@ -163,11 +189,15 @@ impl SessionStore for RedisSessionStore {
                 return Ok(Vec::new());
             }
             let raw: Vec<Option<String>> = conn.mget(keys).await.map_err(map_err)?;
-            Ok(raw
+            let mut out: Vec<SessionRecord> = raw
                 .into_iter()
                 .flatten()
                 .filter_map(|s| serde_json::from_str::<SessionRecord>(&s).ok())
-                .collect())
+                .filter(|s| !s.is_expired_now())
+                .collect();
+            out.sort_by_key(|s| std::cmp::Reverse(s.created_at_unix));
+            // session_id in stored JSON is already the opaque digest.
+            Ok(out)
         })
     }
 }
@@ -263,6 +293,7 @@ impl LoginAttemptStore for RedisLoginAttemptStore {
 mod tests {
     use super::*;
     use crate::login_attempts::next_failure;
+    use crate::session::hash_session_token;
 
     #[test]
     fn ttl_is_at_least_one_second() {
@@ -288,5 +319,12 @@ mod tests {
         }
         assert_eq!(state.failures, MAX_FAILURES);
         assert!(state.is_locked(1_000));
+    }
+
+    #[test]
+    fn redis_keys_use_hashed_ids() {
+        let digest = hash_session_token("live-bearer");
+        assert_ne!(digest, "live-bearer");
+        assert_eq!(digest.len(), 64);
     }
 }

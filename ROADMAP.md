@@ -34,7 +34,7 @@
 | 原「刻意不做 / 推迟」 | 裁决 | 理由 |
 |----------------------|------|------|
 | Jobs↔Auth Directory 适配器 | **已解锁** | 低成本、修 Session 同款陈旧风险；`forge-auth/jobs` → `DirectoryJobActorValidator` |
-| CSRF 全方案 | **改判定** | 当前默认 Bearer，CSRF 不适用；Cookie/Session-Cookie 登录落地后再做 |
+| CSRF 全方案 | **部分落地** | SPA 用 HttpOnly `forge_session` + SameSite=Lax（同源 `/api` 代理）；跨站仍靠 Lax；双提交 CSRF 仍推迟 |
 | 审计与业务同事务 / 哈希链 | **仍推迟（P3）** | 有价值，但需 Data 事务跨 Capability 协议；非 0.1 阻断 |
 | 自研 Admin SPA | **维持冻结** | Adopt Refine（ADR-028） |
 | Temporal History / 迷你 Langfuse / 迷你 ORM | **维持冻结** | 正确外置 / adopt |

@@ -1,8 +1,18 @@
 //! Typed application config — the single place that reads `FORGE_*` env vars.
 
+use forge_auth::validate_password;
 use forge_plugin_storage::StorageConfig;
 use forge_web::HttpListenConfig;
 use std::time::Duration;
+
+const WEAK_ADMIN_PASSWORDS: &[&str] = &[
+    "admin123",
+    "password",
+    "password1",
+    "change-me-please",
+    "admin",
+    "12345678",
+];
 
 pub struct AppConfig {
     pub database_url: String,
@@ -15,8 +25,10 @@ pub struct AppConfig {
     pub captcha_required: bool,
     /// Optional Redis for sessions/captcha/lockout; Postgres stays authoritative.
     pub redis_url: Option<String>,
-    /// When set, `GET /metrics?token=...` must match.
+    /// When set, `GET /metrics?token=...` must match. Required for non-loopback binds.
     pub metrics_token: Option<String>,
+    /// Serve `/docs` + `/openapi.json` (default: on for loopback, off otherwise).
+    pub expose_docs: bool,
 }
 
 impl AppConfig {
@@ -29,9 +41,27 @@ impl AppConfig {
         }
 
         let listen = HttpListenConfig::from_env_or("127.0.0.1", 3020)?;
+        let loopback = is_loopback_host(&listen.host);
 
-        let admin_password =
-            std::env::var("FORGE_ADMIN_PASSWORD").unwrap_or_else(|_| "admin123".into());
+        let admin_password = std::env::var("FORGE_ADMIN_PASSWORD")
+            .map_err(|_| {
+                "FORGE_ADMIN_PASSWORD is required (no default). Set a strong seed password for the admin user."
+                    .to_string()
+            })?
+            .trim()
+            .to_string();
+        if admin_password.is_empty() {
+            return Err("FORGE_ADMIN_PASSWORD is empty".into());
+        }
+        if WEAK_ADMIN_PASSWORDS
+            .iter()
+            .any(|w| admin_password.eq_ignore_ascii_case(w))
+        {
+            return Err(
+                "FORGE_ADMIN_PASSWORD is a known weak default; choose a stronger secret".into(),
+            );
+        }
+        validate_password(&admin_password)?;
 
         let storage = StorageConfig::from_env();
         if storage.max_bytes == 0 {
@@ -71,6 +101,20 @@ impl AppConfig {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
 
+        if !loopback && metrics_token.is_none() {
+            return Err(
+                "FORGE_METRICS_TOKEN is required when binding a non-loopback address".into(),
+            );
+        }
+
+        let expose_docs = match std::env::var("FORGE_EXPOSE_DOCS") {
+            Ok(v) => matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "on" | "yes"
+            ),
+            Err(_) => loopback,
+        };
+
         Ok(Self {
             database_url,
             listen,
@@ -82,6 +126,7 @@ impl AppConfig {
             captcha_required,
             redis_url,
             metrics_token,
+            expose_docs,
         })
     }
 
@@ -89,6 +134,11 @@ impl AppConfig {
     pub fn max_body_bytes(&self) -> usize {
         self.storage.max_bytes.saturating_mul(2) + 256 * 1024
     }
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    let h = host.trim().trim_matches(|c| c == '[' || c == ']');
+    matches!(h, "127.0.0.1" | "::1" | "localhost")
 }
 
 #[cfg(test)]
@@ -112,7 +162,16 @@ mod tests {
             captcha_required: true,
             redis_url: None,
             metrics_token: None,
+            expose_docs: true,
         };
         assert_eq!(cfg.max_body_bytes(), 100 * 2 + 256 * 1024);
+    }
+
+    #[test]
+    fn loopback_detection() {
+        assert!(is_loopback_host("127.0.0.1"));
+        assert!(is_loopback_host("localhost"));
+        assert!(is_loopback_host("[::1]"));
+        assert!(!is_loopback_host("0.0.0.0"));
     }
 }

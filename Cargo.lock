@@ -1063,6 +1063,7 @@ dependencies = [
  "forge-module",
  "forge-plugin-api",
  "forge-web",
+ "http",
  "redis",
  "serde",
  "serde_json",

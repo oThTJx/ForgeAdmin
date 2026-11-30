@@ -1,9 +1,15 @@
 # Forge Admin API — multi-stage build.
 # syntax=docker/dockerfile:1
+# Optional: docker build --build-arg CARGO_FEATURES=otel .
 FROM rust:bookworm AS build
 WORKDIR /app
 COPY . .
-RUN cargo build --release -p forge-admin-server
+ARG CARGO_FEATURES=
+RUN if [ -n "$CARGO_FEATURES" ]; then \
+      cargo build --release -p forge-admin-server --features "$CARGO_FEATURES"; \
+    else \
+      cargo build --release -p forge-admin-server; \
+    fi
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \

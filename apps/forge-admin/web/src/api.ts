@@ -20,13 +20,17 @@ function requestKey(path: string, init: RequestInit): string | null {
 }
 
 async function rawApi<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem("forge_token");
   const headers = new Headers(init.headers);
   if (!headers.has("Content-Type") && init.body) {
     headers.set("Content-Type", "application/json");
   }
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(`${API_URL}${path}`, { ...init, headers });
+  // Session is HttpOnly `forge_session` cookie (set by /auth/login).
+  // Optional Bearer still supported for M2M if the caller sets Authorization.
+  const res = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
   if (!res.ok) {
     let message = await res.text();
     let code: string | undefined;
@@ -65,12 +69,9 @@ export async function api<T>(
   return promise;
 }
 
-/** Fetch a binary resource (e.g. file download) with the bearer token. */
+/** Fetch a binary resource (e.g. file download) with the session cookie. */
 export async function apiBlob(path: string): Promise<Blob> {
-  const token = localStorage.getItem("forge_token");
-  const headers = new Headers();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(`${API_URL}${path}`, { headers });
+  const res = await fetch(`${API_URL}${path}`, { credentials: "include" });
   if (!res.ok) {
     let message = await res.text();
     let code: string | undefined;

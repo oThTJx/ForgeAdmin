@@ -6,6 +6,7 @@
 //! - feature `jobs`: [`DirectoryJobActorValidator`] bridge to forge-jobs
 //! - password hashing: Argon2id by default ([`plaintext_hasher`] for tests only)
 
+mod cookie;
 mod error;
 mod gateway;
 mod login_attempts;
@@ -29,6 +30,9 @@ mod job_actor;
 #[cfg(feature = "redis")]
 mod redis;
 
+pub use cookie::{
+    clear_session_cookie, session_token_from_cookie_header, set_session_cookie, SESSION_COOKIE_NAME,
+};
 pub use error::{AuthError, AuthResult};
 pub use gateway::{shared_auth, AuthFuture, AuthGateway, SharedAuth};
 pub use login_attempts::{
@@ -40,7 +44,8 @@ pub use password::{
 };
 pub use service::{AuthService, DEFAULT_SESSION_TTL};
 pub use session::{
-    expiry_from_ttl, new_session_id, unix_now, MemorySessionStore, SessionRecord, SessionStore,
+    expiry_from_ttl, hash_session_token, new_session_id, unix_now, MemorySessionStore,
+    SessionRecord, SessionStore,
 };
 pub use user::{MemoryUserDirectory, UserAccount, UserDirectory, UserStatus};
 

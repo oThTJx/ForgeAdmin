@@ -26,13 +26,13 @@ npm run dev
 ```
 
 浏览器打开 **http://127.0.0.1:5180**（不是 5173）  
-默认账号：`admin` / `admin123`（种子口令，可用 `FORGE_ADMIN_PASSWORD` 覆盖），入口 `admin`。Web 通过 `/api` 代理到 API。
+默认账号：用户名 `admin`，密码来自必填环境变量 `FORGE_ADMIN_PASSWORD`（≥8 位且含字母+数字；`admin123` 等弱口令会被拒绝），入口 `admin`。Web 通过 `/api` 代理到 API。
 
 > `:5173` 上的「Notes | Refine / alice」是旧演示切片 `examples/golden-path-ui`，不是本产品。
 
 > **持久化**：产品 host 使用 Postgres（`FORGE_DATABASE_URL` 必填）：用户、会话、角色、菜单、部门、字典、参数、登录日志、用户扩展、审计、任务队列均落库；启动时执行版本化迁移（`forge_migrations`）并幂等种子 admin。宿主启动 `JobWorker` 消费 `PgJobQueue`，并按 UTC cron 触发定时任务；定时任务持久化在 `forge_job_schedules`，可在任务页增删改（示范 `demo.echo` 每分钟），并查看已注册任务与死信。
 
-> **部署安全默认**：CORS 默认关闭，跨域需显式配置允许源；登录限流默认按连接对端地址计桶，放在反向代理后请设置 `FORGE_TRUST_FORWARDED=1`（且确保代理覆盖 `X-Forwarded-For`）；登录表单默认要求图形验证码（`GET /auth/captcha` 单次有效、5 分钟过期，挑战存 `forge_captchas`，多实例共享；`FORGE_CAPTCHA=off` 仅供机器调用）；同一账号连续 5 次登录失败锁定 15 分钟（`forge_login_attempts`，跨实例生效，成功登录清零）；上线前务必用 `FORGE_ADMIN_PASSWORD` 覆盖种子口令。
+> **部署安全默认**：`FORGE_ADMIN_PASSWORD` 必填且过策略校验；CORS 默认关闭；非回环绑定必须设置 `FORGE_METRICS_TOKEN`；`/docs` 默认仅在回环开启（`FORGE_EXPOSE_DOCS`）；登录限流默认按连接对端地址计桶，放在反向代理后请设置 `FORGE_TRUST_FORWARDED=1`；登录表单默认要求图形验证码；同一账号连续 5 次登录失败锁定 15 分钟；Redis/Pg 会话均哈希存储，列表只返回 opaque kick id。
 
 > **可观测**：默认输出 `tracing` 到 stderr。以 `cargo run -p forge-admin-server --features otel` 构建并设置 `FORGE_OTLP_ENDPOINT=http://127.0.0.1:4317` 即导出 OTLP（gRPC）；接入 Langfuse/Tempo/Jaeger 等外部系统。该构建同时启用 W3C 跨 HTTP 追踪：入站 `traceparent` 会作为 `http.request` span 的父上下文（响应回显 `x-trace-id` 便于排查），出站可调用 `forge_obs::inject_traceparent(&mut headers)` 继续链路；未带或非法 `traceparent` 时自建根 span。
 
@@ -92,9 +92,10 @@ powershell -File scripts/smoke-forge-admin.ps1
 
 1. 新建 `crates/forge-plugin-<name>`，依赖 `forge-plugin-api`、`forge-module`、按需 `forge-admin` / `forge-web` / `forge-auth`。
 2. 实现 `Module`；在 `register` 里调用 `merge_admin_bag`，往袋里 **append**：
-   - `push_permissions` / `push_menus` / `push_resource` / `merge_router` / `push_migration`
-3. Host：`Cargo.toml` 加依赖，`main` 里 `.module(YourPlugin)`。
+   - `push_permissions` / `push_menus` / `push_resource` / `merge_router` / `push_migration`（`version` 建议 ≥ 100，避免与 host 1–N 冲突）
+3. Host：`Cargo.toml` 加依赖，`main` 里 `.module(YourPlugin)`；host 会在组袋后执行 `migrations::run_plugin`。
 4. Web：在 `web/src/plugins/registry.tsx` 注册 `component_key` → 页面组件；菜单标题/路径以服务端 `MenuSeed` 为准。
+5. 浏览器会话：登录下发 HttpOnly `forge_session`（`credentials: "include"`）；M2M 仍可用响应体 `token` + Bearer。
 
 不要用代码生成器当扩展路径；直接写插件代码。
 
@@ -102,7 +103,7 @@ powershell -File scripts/smoke-forge-admin.ps1
 
 ## CI
 
-唯一权威门禁是 [`scripts/ci.sh`](../../scripts/ci.sh)：`cargo fmt --check` → `clippy --workspace --all-targets --all-features -D warnings` → `cargo test --workspace --all-features` → ADR 依赖边检查（有 pwsh 时）→ Web `npm ci && lint && build` → `docker compose config`（有 docker 时）→ 所有 shell 脚本语法检查。
+唯一权威门禁是 [`scripts/ci.sh`](../../scripts/ci.sh)：`cargo fmt --check` → `clippy … -D warnings` → `cargo test --workspace --all-features` → ADR 依赖边（pwsh/powershell 或 bash+jq）→ Web lint/build → `docker compose config` → **golden-path smoke** → shell 语法检查。
 
 三种接入方式（同一份脚本，避免门禁漂移）：
 
