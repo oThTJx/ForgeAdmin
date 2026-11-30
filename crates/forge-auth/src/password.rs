@@ -62,3 +62,35 @@ pub fn argon2_hasher() -> Arc<dyn PasswordHasher> {
 pub fn plaintext_hasher() -> Arc<dyn PasswordHasher> {
     Arc::new(PlaintextPasswordHasher)
 }
+
+/// Baseline password policy for product surfaces (create / change / reset).
+///
+/// 8–128 characters with at least one ASCII letter and one digit. This is the
+/// floor every admin surface must enforce; apps may layer stricter checks.
+pub fn validate_password(raw: &str) -> Result<(), String> {
+    let len = raw.chars().count();
+    if len < 8 {
+        return Err("password must be at least 8 characters".into());
+    }
+    if len > 128 {
+        return Err("password must be at most 128 characters".into());
+    }
+    if !raw.chars().any(|c| c.is_ascii_alphabetic()) || !raw.chars().any(|c| c.is_ascii_digit()) {
+        return Err("password must contain both letters and digits".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::validate_password;
+
+    #[test]
+    fn enforces_floor() {
+        assert!(validate_password("abcd1234").is_ok());
+        assert!(validate_password("short1").is_err());
+        assert!(validate_password("onlyletters").is_err());
+        assert!(validate_password("12345678").is_err());
+        assert!(validate_password(&"a1".repeat(200)).is_err());
+    }
+}

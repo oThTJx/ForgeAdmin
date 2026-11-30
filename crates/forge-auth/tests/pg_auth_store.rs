@@ -49,6 +49,7 @@ async fn postgres_login_authenticate_and_disable() {
             deleted: false,
             attrs: AttrMap::new().set("site", "pg"),
             allowed_entries: vec![],
+            locale: "zh-CN".into(),
         })
         .await
         .unwrap();

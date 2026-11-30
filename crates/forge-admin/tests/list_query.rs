@@ -68,3 +68,14 @@ async fn equality_filter() {
     assert_eq!(page.total, 1);
     assert_eq!(page.items[0].id.0, "n2");
 }
+
+#[tokio::test]
+async fn substring_filter_is_case_insensitive() {
+    let rt = seeded();
+    let alice = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
+    let mut q = UserQuery::new("notes");
+    q.like_filters.insert("title".into(), "ALP".into());
+    let page = rt.list(&alice, q).await.expect("like");
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].id.0, "n1");
+}

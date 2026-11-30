@@ -10,12 +10,8 @@ name = "forge-admin"
 path = "src/main.rs"
 
 [features]
-default = []
-postgres = [
-    "dep:forge-data-postgres",
-    "forge-auth/postgres",
-    "forge-admin/postgres",
-]
+# Build with OTLP export support; enable at runtime via FORGE_OTLP_ENDPOINT.
+otel = ["forge-obs/otel"]
 
 [dependencies]
 forge-core = { workspace = true }
@@ -24,17 +20,18 @@ forge-module = { workspace = true }
 forge-web = { workspace = true }
 forge-web-axum = { workspace = true }
 forge-data = { workspace = true }
-forge-data-postgres = { workspace = true, optional = true }
-forge-auth = { workspace = true, features = ["web"] }
-forge-admin = { workspace = true, features = ["web", "auth-web"] }
-forge-jobs = { workspace = true }
+forge-data-postgres = { workspace = true }
+forge-auth = { workspace = true, features = ["web", "postgres", "jobs"] }
+forge-admin = { workspace = true, features = ["web", "auth-web", "postgres"] }
+forge-jobs = { workspace = true, features = ["postgres"] }
 forge-obs = { workspace = true }
 forge-plugin-api = { workspace = true }
-forge-plugin-system = { workspace = true }
-forge-plugin-task = { workspace = true }
-forge-plugin-storage = { workspace = true }
+forge-plugin-system = { workspace = true, features = ["postgres"] }
+forge-plugin-task = { workspace = true, features = ["postgres"] }
+forge-plugin-storage = { workspace = true, features = ["postgres"] }
 forge-plugin-orders = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 http = { workspace = true }
+tracing = { workspace = true }

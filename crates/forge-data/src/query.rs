@@ -23,6 +23,11 @@ pub enum Condition {
         operator: CompareOperator,
         value: Value,
     },
+    /// Case-sensitive substring match: `column LIKE '%value%'` (value is escaped).
+    Like {
+        column: ColumnRef,
+        value: String,
+    },
     And(Vec<Condition>),
     Or(Vec<Condition>),
     Not(Box<Condition>),
@@ -184,6 +189,11 @@ fn compile_condition(cond: &Condition, params: &mut Vec<Value>) -> Option<String
             let idx = params.len();
             Some(format!("{} {} ${}", column.0, compare_op(*operator), idx))
         }
+        Condition::Like { column, value } => {
+            params.push(Value::String(like_pattern(value)));
+            let idx = params.len();
+            Some(format!("{} LIKE ${}", column.0, idx))
+        }
         Condition::And(parts) => {
             let compiled: Vec<String> = parts
                 .iter()
@@ -220,5 +230,44 @@ impl Condition {
             operator: CompareOperator::Eq,
             value,
         }
+    }
+
+    /// Substring match. `value` is escaped so `%`/`_`/`\` are literal.
+    pub fn like(column: impl Into<String>, value: impl Into<String>) -> Self {
+        Self::Like {
+            column: ColumnRef(column.into()),
+            value: value.into(),
+        }
+    }
+}
+
+/// Wrap `raw` in `%…%` and escape LIKE metacharacters (Postgres default `\`).
+fn like_pattern(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 2);
+    out.push('%');
+    for c in raw.chars() {
+        if matches!(c, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('%');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn like_compiles_with_escaped_parameter() {
+        let sql = SelectQuery::from("notes")
+            .filter(Condition::like("title", "50%_off\\"))
+            .compile();
+        assert!(sql.sql.contains("title LIKE $1"), "{}", sql.sql);
+        assert_eq!(
+            sql.parameters,
+            vec![Value::String("%50\\%\\_off\\\\%".into())]
+        );
     }
 }

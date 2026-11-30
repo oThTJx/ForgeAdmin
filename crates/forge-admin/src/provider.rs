@@ -1,14 +1,14 @@
 use crate::audit::{AuditEntry, AuditSink};
 use crate::error::{AdminError, AdminResult};
 use crate::policy::{
-    authorize_action, authorize_view, authorize_writable_fields, filter_find, merge_record_data,
-    project_list, secure_query, AdminPolicy, AdminPrincipal,
+    authorize_action, authorize_view, authorize_writable_fields, filter_find, is_safe_identifier,
+    merge_record_data, project_list, secure_query, AdminPolicy, AdminPrincipal,
 };
 use crate::resource::{
     ListPage, Record, RecordId, RecordScope, ResourceDefinition, SecuredQuery, SortDir, UserQuery,
 };
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -47,6 +47,10 @@ pub fn page_records(mut rows: Vec<Record>, query: &SecuredQuery) -> ListPage {
                 Some(other) => other.to_string().trim_matches('"') == *v,
                 None => false,
             })
+            && query
+                .like_filters()
+                .iter()
+                .all(|(k, v)| contains_text(r.data.get(k), v))
     });
 
     if let Some((field, dir)) = query.sort() {
@@ -205,15 +209,20 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         Ok(self.policy.project_record(principal, resource, record))
     }
 
-    /// Full replace of *writable* fields: starts from the unprojected stored row so
-    /// hidden columns the caller cannot write are preserved (no silent NULL wipe).
+    /// PUT semantics: replace the fields the caller is allowed to write.
+    ///
+    /// Writable fields absent from the body are cleared; fields the caller cannot
+    /// write (undeclared or field-permission denied) are preserved from the stored
+    /// unprojected row so a replace never wipes hidden columns. Fields that the
+    /// caller's record scope depends on are also preserved when omitted, otherwise
+    /// a legal replace would move the row out of the caller's own scope.
     pub async fn update(
         &self,
         principal: &AdminPrincipal,
         resource_id: &str,
         record: Record,
     ) -> AdminResult<Record> {
-        self.write_merged(principal, resource_id, &record.id, record.data)
+        self.write_replaced(principal, resource_id, &record.id, record.data)
             .await
     }
 
@@ -249,6 +258,75 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         let record = Record {
             id: id.clone(),
             data: merge_record_data(existing.data.clone(), patch),
+        };
+        authorize_view(&self.policy, principal, resource, &record)?;
+        let before = existing.data.clone();
+        provider.update(&record).await?;
+        self.emit_audit(
+            principal,
+            resource_id,
+            Some(record.id.0.clone()),
+            "update",
+            Some(before),
+            Some(record.data.clone()),
+        )
+        .await;
+        Ok(self.policy.project_record(principal, resource, record))
+    }
+
+    async fn write_replaced(
+        &self,
+        principal: &AdminPrincipal,
+        resource_id: &str,
+        id: &RecordId,
+        patch: Value,
+    ) -> AdminResult<Record> {
+        let resource = self.resource(resource_id)?;
+        let provider = self.provider(resource_id)?;
+        let existing = provider.find(id).await?.ok_or(AdminError::RecordNotFound)?;
+        authorize_action(&self.policy, principal, resource, "update", Some(&existing))?;
+
+        let patch = patch.get("data").cloned().unwrap_or(patch);
+        authorize_writable_fields(&self.policy, principal, resource, &patch)?;
+        let patch_obj = patch.as_object().cloned().unwrap_or_default();
+
+        // Columns the caller's record scope depends on must not be cleared by an
+        // omitted field, or the legal write would eject the row from its scope.
+        let mut scope_keys: BTreeSet<String> = match self.policy.record_scope(principal, resource) {
+            RecordScope::OwnerOnly { .. } => BTreeSet::new(),
+            RecordScope::AttrBound { key, .. } => [key].into_iter().collect(),
+            RecordScope::AttrsBound { attrs } => attrs.into_iter().map(|(k, _)| k).collect(),
+            _ => BTreeSet::new(),
+        };
+        // Ownership must survive a replace even when scope is All/attr-based.
+        scope_keys.insert(self.policy.owner_field().to_string());
+
+        let mut data = existing.data.as_object().cloned().unwrap_or_default();
+        for field in &resource.fields {
+            if field == "id" || !is_safe_identifier(field) {
+                continue;
+            }
+            let writable = matches!(
+                self.policy.authorize_field(principal, resource, field),
+                forge_core::AuthorizationDecision::Allow
+            );
+            if !writable {
+                continue;
+            }
+            match patch_obj.get(field) {
+                Some(value) => {
+                    data.insert(field.clone(), value.clone());
+                }
+                None if scope_keys.contains(field) => {}
+                None => {
+                    data.insert(field.clone(), Value::Null);
+                }
+            }
+        }
+
+        let record = Record {
+            id: id.clone(),
+            data: Value::Object(data),
         };
         authorize_view(&self.policy, principal, resource, &record)?;
         let before = existing.data.clone();
@@ -590,6 +668,18 @@ impl ResourceDataProvider for MemoryNotesStore {
     fn delete<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, ()> {
         self.inner.delete(id)
     }
+}
+
+/// Case-insensitive substring match on a JSON scalar (in-memory providers).
+fn contains_text(value: Option<&Value>, needle: &str) -> bool {
+    let hay = match value {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        Some(other) => other.to_string(),
+        None => return false,
+    };
+    hay.to_lowercase().contains(&needle.to_lowercase())
 }
 
 /// JSON object containing only keys whose values changed (or were added) from `before` → `after`.

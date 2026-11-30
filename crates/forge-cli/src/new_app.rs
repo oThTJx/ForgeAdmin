@@ -262,6 +262,7 @@ async fn main() {{
             deleted: false,
             attrs: AttrMap::new(),
             allowed_entries: vec![],
+            locale: "zh-CN".into(),
         }})
         .await
         .unwrap();

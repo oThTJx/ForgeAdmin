@@ -87,12 +87,13 @@ pub trait JobHandler: Send + Sync {
     fn invoke<'a>(&'a self, ctx: JobInvokeContext<'a>) -> JobFuture<'a>;
 }
 
+#[derive(Clone)]
 pub struct RegisteredJob {
     pub def: JobDefinition,
     pub handler: Arc<dyn JobHandler>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct JobRegistry {
     jobs: HashMap<String, RegisteredJob>,
 }
@@ -109,6 +110,13 @@ impl JobRegistry {
 
     pub fn get(&self, name: &str) -> Option<&RegisteredJob> {
         self.jobs.get(name)
+    }
+
+    /// Registered job definitions (sorted by name) for admin surfaces.
+    pub fn definitions(&self) -> Vec<JobDefinition> {
+        let mut defs: Vec<_> = self.jobs.values().map(|j| j.def.clone()).collect();
+        defs.sort_by(|a, b| a.name.cmp(&b.name));
+        defs
     }
 
     pub fn can_enqueue(&self, principal: &JobPrincipal, job_name: &str) -> AuthorizationDecision {

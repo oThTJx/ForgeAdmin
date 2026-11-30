@@ -1,11 +1,16 @@
 //! Hand-written sample business plugin — template for AI/human plugins.
+//!
+//! The host injects the data provider so the same plugin works against memory
+//! (tests) or Postgres (`TableResourceProvider`) without code changes.
 
-use forge_admin::{mount_resource_crud, MemoryJsonStore, PermissionPolicy, ResourceDefinition};
-use forge_module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult, ModuleShutdownContext,
+use forge_admin::{
+    mount_resource_crud, PermissionPolicy, ResourceDataProvider, ResourceDefinition,
 };
-use forge_plugin_api::{merge_admin_bag, MenuSeed};
-use serde_json::json;
+use forge_module::{
+    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    ModuleShutdownContext,
+};
+use forge_plugin_api::{i18n_map, merge_admin_bag, MenuSeed};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -23,23 +28,12 @@ fn orders_resource() -> ResourceDefinition {
 }
 
 pub struct OrdersPlugin {
-    store: Arc<MemoryJsonStore>,
-}
-
-impl Default for OrdersPlugin {
-    fn default() -> Self {
-        let store = Arc::new(MemoryJsonStore::new());
-        store.insert_json(
-            "o1",
-            json!({"id":"o1","title":"Sample order","qty":1,"owner_id":"admin","site":"hq"}),
-        );
-        Self { store }
-    }
+    provider: Arc<dyn ResourceDataProvider>,
 }
 
 impl OrdersPlugin {
-    pub fn new(store: Arc<MemoryJsonStore>) -> Self {
-        Self { store }
+    pub fn new(provider: Arc<dyn ResourceDataProvider>) -> Self {
+        Self { provider }
     }
 }
 
@@ -49,7 +43,7 @@ impl Module for OrdersPlugin {
     }
 
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        let store = self.store.clone();
+        let provider = self.provider.clone();
         merge_admin_bag(registrar, move |bag| {
             bag.push_permissions([
                 "orders.access",
@@ -62,6 +56,7 @@ impl Module for OrdersPlugin {
                 id: "biz.orders".into(),
                 parent_id: None,
                 title: "订单".into(),
+                title_i18n: i18n_map("订单", "Orders"),
                 path: Some("/biz/orders".into()),
                 component_key: Some("biz.orders".into()),
                 permission: Some("orders.access".into()),
@@ -69,7 +64,7 @@ impl Module for OrdersPlugin {
                 sort: 40,
                 plugin_id: PLUGIN_ID.into(),
             }]);
-            bag.push_resource(orders_resource(), store);
+            bag.push_resource(orders_resource(), provider);
             bag.merge_router(mount_resource_crud::<PermissionPolicy>(
                 "/admin/orders",
                 RESOURCE_ID,

@@ -1,36 +1,58 @@
-//! Optional task/jobs plugin.
+//! Optional task/jobs plugin: queue, registered jobs, cron schedules, dead letters.
+
+mod schedules;
+
+#[cfg(feature = "postgres")]
+mod pg_schedules;
+
+pub use schedules::{MemoryScheduleStore, ScheduleFuture, ScheduleResult, ScheduleStore};
+
+#[cfg(feature = "postgres")]
+pub use pg_schedules::PgScheduleStore;
 
 use forge_auth::CurrentUser;
-use forge_core::permissions_grant;
-use forge_jobs::{JobActor, JobEnvelope, JobQueue, MemoryJobQueue};
-use forge_module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult, ModuleShutdownContext,
+use forge_core::{permissions_grant, AuthorizationDecision};
+use forge_jobs::{
+    CronSchedule, JobActor, JobEnvelope, JobPrincipal, JobQueue, JobRegistry, ScheduleSpec,
 };
-use forge_plugin_api::{merge_admin_bag, MenuSeed};
-use forge_web::{HandlerFn, HandlerFnBody, Inject, Json, Router, WebError};
+use forge_module::{
+    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    ModuleShutdownContext,
+};
+use forge_plugin_api::{i18n_map, merge_admin_bag, MenuSeed};
+use forge_web::{HandlerFn, HandlerFnBody, Inject, Json, Path, Router, WebError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use uuid::Uuid;
 
 pub const PLUGIN_ID: &str = "forge.plugin.task";
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct JobAdminState {
-    queue: Arc<MemoryJobQueue>,
+    queue: Arc<dyn JobQueue>,
+    registry: Arc<JobRegistry>,
+    schedules: Arc<dyn ScheduleStore>,
     recent: Arc<Mutex<Vec<JobEnvelope>>>,
 }
 
 impl JobAdminState {
-    pub fn new(queue: Arc<MemoryJobQueue>) -> Self {
+    pub fn new(
+        queue: Arc<dyn JobQueue>,
+        registry: Arc<JobRegistry>,
+        schedules: Arc<dyn ScheduleStore>,
+    ) -> Self {
         Self {
             queue,
+            registry,
+            schedules,
             recent: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
-    pub fn queue(&self) -> Arc<MemoryJobQueue> {
+    pub fn queue(&self) -> Arc<dyn JobQueue> {
         self.queue.clone()
     }
 }
@@ -59,13 +81,33 @@ async fn list_jobs(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "task.access")?;
     let recent = admin.recent.lock().expect("poison").clone();
-    let dead = admin.queue.dead_letters();
+    let dead = admin
+        .queue
+        .dead_letters()
+        .await
+        .map_err(|e| WebError::Internal(e.to_string()))?;
+    let schedules = admin.schedules.list().await.map_err(WebError::Internal)?;
+    let definitions: Vec<Value> = admin
+        .registry
+        .definitions()
+        .into_iter()
+        .map(|d| {
+            json!({
+                "name": d.name,
+                "permission": d.permission,
+                "max_attempts": d.max_attempts,
+                "retryable": d.retryable,
+            })
+        })
+        .collect();
     Ok(Json(json!({
         "data": {
+            "definitions": definitions,
+            "schedules": schedules,
             "recent": recent,
-            "dead_letters": dead.iter().map(|(e, msg)| json!({
-                "envelope": e,
-                "message": msg,
+            "dead_letters": dead.iter().map(|d| json!({
+                "envelope": d.envelope,
+                "message": d.error,
             })).collect::<Vec<_>>(),
         }
     })))
@@ -77,21 +119,31 @@ async fn enqueue_job(
     Json(input): Json<EnqueueIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "task.enqueue")?;
+    // Reject unknown job names and per-job permission failures before enqueue.
+    let principal = JobPrincipal {
+        identity: user.identity.clone(),
+        permissions: user.user.permissions.clone(),
+    };
+    match admin.registry.can_enqueue(&principal, &input.name) {
+        AuthorizationDecision::Allow => {}
+        AuthorizationDecision::Deny { reason_code } => {
+            return Err(WebError::Forbidden(reason_code.into()));
+        }
+    }
     let attrs = user
         .identity
         .attrs
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
-    let envelope = JobEnvelope::new(input.name, input.payload.unwrap_or(json!({}))).with_actor(
-        JobActor {
+    let envelope =
+        JobEnvelope::new(input.name, input.payload.unwrap_or(json!({}))).with_actor(JobActor {
             user_id: Some(user.user.id.clone()),
             entry: user.identity.entry.as_ref().map(|e| e.0.clone()),
             permissions: user.user.permissions.clone(),
             perm_version: user.user.perm_version,
             attrs,
-        },
-    );
+        });
     admin
         .queue
         .enqueue(envelope.clone())
@@ -105,10 +157,103 @@ async fn enqueue_job(
     Ok(Json(json!({ "data": envelope })))
 }
 
+#[derive(Deserialize)]
+struct ScheduleWrite {
+    id: Option<String>,
+    job: String,
+    cron: String,
+    payload: Option<Value>,
+    enabled: Option<bool>,
+}
+
+fn build_schedule(
+    admin: &JobAdminState,
+    id: String,
+    input: ScheduleWrite,
+) -> Result<ScheduleSpec, WebError> {
+    if admin.registry.get(&input.job).is_none() {
+        return Err(WebError::BadRequest("unknown job".into()));
+    }
+    CronSchedule::parse(&input.cron).map_err(WebError::BadRequest)?;
+    Ok(ScheduleSpec {
+        id,
+        job: input.job,
+        cron: input.cron,
+        payload: input.payload.unwrap_or_else(|| json!({})),
+        enabled: input.enabled.unwrap_or(true),
+    })
+}
+
+async fn list_schedules(
+    user: CurrentUser,
+    Inject(admin): Inject<SharedJobAdmin>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "task.access")?;
+    let rows = admin.schedules.list().await.map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": rows, "total": rows.len() })))
+}
+
+async fn create_schedule(
+    user: CurrentUser,
+    Inject(admin): Inject<SharedJobAdmin>,
+    Json(input): Json<ScheduleWrite>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "task.schedule")?;
+    let id = input
+        .id
+        .clone()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    let spec = build_schedule(&admin, id, input)?;
+    admin
+        .schedules
+        .save(spec.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": spec })))
+}
+
+async fn update_schedule(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    Inject(admin): Inject<SharedJobAdmin>,
+    Json(input): Json<ScheduleWrite>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "task.schedule")?;
+    let spec = build_schedule(&admin, id, input)?;
+    admin
+        .schedules
+        .save(spec.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": spec })))
+}
+
+async fn delete_schedule(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    Inject(admin): Inject<SharedJobAdmin>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "task.schedule")?;
+    admin
+        .schedules
+        .delete(id)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 fn routes() -> Router {
     Router::new()
         .get("/admin/jobs", HandlerFn::new(list_jobs))
         .post("/admin/jobs", HandlerFnBody::new(enqueue_job))
+        .get("/admin/job-schedules", HandlerFn::new(list_schedules))
+        .post("/admin/job-schedules", HandlerFnBody::new(create_schedule))
+        .put(
+            "/admin/job-schedules/{id}",
+            HandlerFnBody::new(update_schedule),
+        )
+        .delete("/admin/job-schedules/{id}", HandlerFn::new(delete_schedule))
 }
 
 pub struct TaskPlugin;
@@ -120,31 +265,21 @@ impl Module for TaskPlugin {
 
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
         merge_admin_bag(registrar, |bag| {
-            bag.push_permissions(["task.access", "task.enqueue"]);
-            bag.push_menus([
-                MenuSeed {
-                    id: "ops".into(),
-                    parent_id: None,
-                    title: "运维".into(),
-                    path: None,
-                    component_key: None,
-                    permission: Some("task.access".into()),
-                    menu_type: "dir".into(),
-                    sort: 30,
-                    plugin_id: PLUGIN_ID.into(),
-                },
-                MenuSeed {
-                    id: "ops.jobs".into(),
-                    parent_id: Some("ops".into()),
-                    title: "定时任务".into(),
-                    path: Some("/ops/jobs".into()),
-                    component_key: Some("ops.jobs".into()),
-                    permission: Some("task.access".into()),
-                    menu_type: "menu".into(),
-                    sort: 31,
-                    plugin_id: PLUGIN_ID.into(),
-                },
-            ]);
+            bag.push_permissions(["task.access", "task.enqueue", "task.run", "task.schedule"]);
+            // Top-level, plugin-owned menu: a shared "ops" directory would collide
+            // across optional plugins that each define it with a different permission.
+            bag.push_menus([MenuSeed {
+                id: "ops.jobs".into(),
+                parent_id: None,
+                title: "任务队列".into(),
+                title_i18n: i18n_map("任务队列", "Jobs"),
+                path: Some("/ops/jobs".into()),
+                component_key: Some("ops.jobs".into()),
+                permission: Some("task.access".into()),
+                menu_type: "menu".into(),
+                sort: 30,
+                plugin_id: PLUGIN_ID.into(),
+            }]);
             bag.merge_router(routes());
         })
     }

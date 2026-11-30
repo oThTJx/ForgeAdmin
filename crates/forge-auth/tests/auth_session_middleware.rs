@@ -52,6 +52,7 @@ async fn optional_middleware_attaches_session_for_current_user() {
             deleted: false,
             attrs: AttrMap::new(),
             allowed_entries: vec![],
+            locale: "zh-CN".into(),
         })
         .await
         .unwrap();

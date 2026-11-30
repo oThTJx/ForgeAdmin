@@ -8,7 +8,16 @@ use forge_admin::{ResourceDataProvider, ResourceDefinition};
 use forge_module::{ModuleRegistrar, ModuleResult};
 use forge_web::Router;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::Arc;
+
+/// Build a per-locale title map (`zh-CN`, `en-US`).
+pub fn i18n_map(zh: impl Into<String>, en: impl Into<String>) -> BTreeMap<String, String> {
+    let mut m = BTreeMap::new();
+    m.insert("zh-CN".into(), zh.into());
+    m.insert("en-US".into(), en.into());
+    m
+}
 
 /// Menu / button seed contributed by a plugin (persisted by system plugin).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -16,6 +25,9 @@ pub struct MenuSeed {
     pub id: String,
     pub parent_id: Option<String>,
     pub title: String,
+    /// Per-locale titles; falls back to `title` when the locale is missing.
+    #[serde(default)]
+    pub title_i18n: BTreeMap<String, String>,
     /// Route path for menu items (optional for dirs/buttons).
     pub path: Option<String>,
     /// Frontend component registry key (authority for page wiring).
@@ -124,7 +136,10 @@ pub fn take_admin_bag(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_module::{Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext};
+    use forge_module::{
+        Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleResult,
+        ModuleShutdownContext,
+    };
     use std::future::Future;
     use std::pin::Pin;
 
@@ -183,6 +198,7 @@ mod tests {
                     id: "b".into(),
                     parent_id: None,
                     title: "B".into(),
+                    title_i18n: Default::default(),
                     path: Some("/b".into()),
                     component_key: Some("b".into()),
                     permission: Some("b.read".into()),
@@ -213,10 +229,7 @@ mod tests {
             .module(PluginB)
             .build()
             .expect("build");
-        let bag = app
-            .contributions()
-            .get::<AdminPluginBag>()
-            .expect("bag");
+        let bag = app.contributions().get::<AdminPluginBag>().expect("bag");
         assert!(bag.permission_codes.iter().any(|p| p == "a.read"));
         assert!(bag.permission_codes.iter().any(|p| p == "b.read"));
         assert_eq!(bag.menu_seeds.len(), 1);

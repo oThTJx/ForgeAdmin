@@ -42,6 +42,10 @@ pub struct OperationDoc {
     pub bearer_auth: bool,
     /// Extra response status → description (merged with defaults).
     pub responses: BTreeMap<String, String>,
+    /// Request body schema name (registered with [`OpenApiBuilder::with_schema`]).
+    pub request_schema: Option<String>,
+    /// Response status → JSON schema name (registered with [`OpenApiBuilder::with_schema`]).
+    pub response_schemas: BTreeMap<String, String>,
 }
 
 impl OperationDoc {
@@ -97,8 +101,19 @@ impl OperationDoc {
     }
 
     pub fn response(mut self, status: impl Into<String>, description: impl Into<String>) -> Self {
-        self.responses
-            .insert(status.into(), description.into());
+        self.responses.insert(status.into(), description.into());
+        self
+    }
+
+    /// Attach a JSON request body referencing a registered schema.
+    pub fn json_request(mut self, schema: impl Into<String>) -> Self {
+        self.request_schema = Some(schema.into());
+        self
+    }
+
+    /// Attach a JSON response body referencing a registered schema.
+    pub fn json_response(mut self, status: impl Into<String>, schema: impl Into<String>) -> Self {
+        self.response_schemas.insert(status.into(), schema.into());
         self
     }
 }
@@ -108,6 +123,7 @@ pub struct OpenApiBuilder {
     info: OpenApiInfo,
     /// key: "METHOD path" e.g. "GET /health"
     operations: BTreeMap<String, OperationDoc>,
+    schemas: BTreeMap<String, Value>,
     bearer_scheme: bool,
     error_component: bool,
 }
@@ -117,9 +133,16 @@ impl OpenApiBuilder {
         Self {
             info,
             operations: BTreeMap::new(),
+            schemas: BTreeMap::new(),
             bearer_scheme: false,
             error_component: false,
         }
+    }
+
+    /// Register a reusable `components.schemas.<name>` entry.
+    pub fn with_schema(mut self, name: impl Into<String>, schema: Value) -> Self {
+        self.schemas.insert(name.into(), schema);
+        self
     }
 
     /// Register `components.securitySchemes.bearerAuth` (HTTP Bearer).
@@ -188,12 +211,22 @@ impl OpenApiBuilder {
             if !params.is_empty() {
                 op.insert("parameters".into(), json!(params));
             }
+            if let Some(schema) = &meta.request_schema {
+                op.insert(
+                    "requestBody".into(),
+                    json!({
+                        "required": true,
+                        "content": {
+                            "application/json": {
+                                "schema": { "$ref": format!("#/components/schemas/{schema}") }
+                            }
+                        }
+                    }),
+                );
+            }
 
             let mut responses = Map::new();
-            responses.insert(
-                "200".into(),
-                json!({ "description": "OK" }),
-            );
+            responses.insert("200".into(), json!({ "description": "OK" }));
             if self.error_component {
                 for (status, desc) in [
                     ("400", "Bad request"),
@@ -220,6 +253,19 @@ impl OpenApiBuilder {
             }
             for (status, desc) in meta.responses {
                 responses.insert(status, json!({ "description": desc }));
+            }
+            for (status, schema) in meta.response_schemas {
+                responses.insert(
+                    status,
+                    json!({
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": { "$ref": format!("#/components/schemas/{schema}") }
+                            }
+                        }
+                    }),
+                );
             }
             op.insert("responses".into(), Value::Object(responses));
 
@@ -250,7 +296,28 @@ impl OpenApiBuilder {
             "paths": paths_obj,
         });
 
-        if self.bearer_scheme || self.error_component {
+        let mut schemas = Map::new();
+        if self.error_component {
+            schemas.insert(
+                "ErrorEnvelope".into(),
+                json!({
+                    "type": "object",
+                    "required": ["error", "code"],
+                    "properties": {
+                        "error": { "type": "string" },
+                        "code": {
+                            "type": "string",
+                            "description": "Stable machine code (ADR-020)"
+                        }
+                    }
+                }),
+            );
+        }
+        for (name, schema) in &self.schemas {
+            schemas.insert(name.clone(), schema.clone());
+        }
+
+        if self.bearer_scheme || !schemas.is_empty() {
             let mut components = Map::new();
             if self.bearer_scheme {
                 components.insert(
@@ -265,23 +332,8 @@ impl OpenApiBuilder {
                     }),
                 );
             }
-            if self.error_component {
-                components.insert(
-                    "schemas".into(),
-                    json!({
-                        "ErrorEnvelope": {
-                            "type": "object",
-                            "required": ["error", "code"],
-                            "properties": {
-                                "error": { "type": "string" },
-                                "code": {
-                                    "type": "string",
-                                    "description": "Stable machine code (ADR-020)"
-                                }
-                            }
-                        }
-                    }),
-                );
+            if !schemas.is_empty() {
+                components.insert("schemas".into(), Value::Object(schemas));
             }
             root.as_object_mut()
                 .unwrap()

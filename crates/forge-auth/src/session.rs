@@ -121,7 +121,7 @@ impl SessionStore for MemorySessionStore {
             let now = unix_now();
             guard.retain(|_, s| !s.is_expired(now));
             let mut out: Vec<_> = guard.values().cloned().collect();
-            out.sort_by(|a, b| b.created_at_unix.cmp(&a.created_at_unix));
+            out.sort_by_key(|s| std::cmp::Reverse(s.created_at_unix));
             Ok(out)
         })
     }

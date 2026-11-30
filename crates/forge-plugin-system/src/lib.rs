@@ -1,21 +1,31 @@
 //! System plugin: auth + org + menus + dicts + params + sessions + audit.
 
 mod catalog;
+mod paging;
 mod routes;
 
+#[cfg(feature = "postgres")]
+mod pg_catalog;
+
 pub use catalog::{
-    DeptRecord, DictItemRecord, DictTypeRecord, LoginLogRecord, MenuRecord, ParamRecord, RoleRecord,
-    SystemCatalog, UserProfileExtra,
+    CatalogFuture, CatalogResult, CatalogStore, DeptRecord, DictItemRecord, DictTypeRecord,
+    LoginLogRecord, MemoryCatalog, MenuRecord, ParamRecord, RoleRecord, UserProfileExtra,
 };
+
+#[cfg(feature = "postgres")]
+pub use pg_catalog::PgCatalog;
 pub use routes::{
-    protected_routes, public_routes, SharedCatalog, SharedHasher, SharedInvalidation, SharedSessions,
-    SharedUsers,
+    protected_routes, public_routes, SharedCatalog, SharedHasher, SharedInvalidation,
+    SharedSessions, SharedUsers,
 };
 
 use forge_module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult, ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    ModuleShutdownContext,
 };
-use forge_plugin_api::{merge_admin_bag, MenuSeed, MigrationFragment};
+use forge_plugin_api::{merge_admin_bag, MenuSeed};
+
+pub use forge_plugin_api::i18n_map;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -56,6 +66,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "dashboard".into(),
             parent_id: None,
             title: "工作台".into(),
+            title_i18n: i18n_map("工作台", "Dashboard"),
             // Avoid path "/" which confuses client routers / active keys.
             path: Some("/dashboard".into()),
             component_key: Some("dashboard".into()),
@@ -68,6 +79,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "system".into(),
             parent_id: None,
             title: "系统管理".into(),
+            title_i18n: i18n_map("系统管理", "System"),
             path: None,
             component_key: None,
             permission: Some("system.user.access".into()),
@@ -79,6 +91,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "system.users".into(),
             parent_id: Some("system".into()),
             title: "用户管理".into(),
+            title_i18n: i18n_map("用户管理", "Users"),
             path: Some("/system/users".into()),
             component_key: Some("system.users".into()),
             permission: Some("system.user.access".into()),
@@ -90,6 +103,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "system.roles".into(),
             parent_id: Some("system".into()),
             title: "角色管理".into(),
+            title_i18n: i18n_map("角色管理", "Roles"),
             path: Some("/system/roles".into()),
             component_key: Some("system.roles".into()),
             permission: Some("system.role.access".into()),
@@ -101,6 +115,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "system.menus".into(),
             parent_id: Some("system".into()),
             title: "菜单管理".into(),
+            title_i18n: i18n_map("菜单管理", "Menus"),
             path: Some("/system/menus".into()),
             component_key: Some("system.menus".into()),
             permission: Some("system.menu.access".into()),
@@ -112,6 +127,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "system.depts".into(),
             parent_id: Some("system".into()),
             title: "部门管理".into(),
+            title_i18n: i18n_map("部门管理", "Departments"),
             path: Some("/system/depts".into()),
             component_key: Some("system.depts".into()),
             permission: Some("system.dept.access".into()),
@@ -123,6 +139,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "system.dicts".into(),
             parent_id: Some("system".into()),
             title: "字典管理".into(),
+            title_i18n: i18n_map("字典管理", "Dictionaries"),
             path: Some("/system/dicts".into()),
             component_key: Some("system.dicts".into()),
             permission: Some("system.dict.access".into()),
@@ -134,6 +151,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "system.params".into(),
             parent_id: Some("system".into()),
             title: "系统参数".into(),
+            title_i18n: i18n_map("系统参数", "Parameters"),
             path: Some("/system/params".into()),
             component_key: Some("system.params".into()),
             permission: Some("system.param.access".into()),
@@ -145,6 +163,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "monitor".into(),
             parent_id: None,
             title: "监控".into(),
+            title_i18n: i18n_map("监控", "Monitoring"),
             path: None,
             component_key: None,
             permission: Some("system.session.access".into()),
@@ -156,6 +175,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "monitor.sessions".into(),
             parent_id: Some("monitor".into()),
             title: "在线会话".into(),
+            title_i18n: i18n_map("在线会话", "Sessions"),
             path: Some("/monitor/sessions".into()),
             component_key: Some("monitor.sessions".into()),
             permission: Some("system.session.access".into()),
@@ -167,6 +187,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "monitor.login_logs".into(),
             parent_id: Some("monitor".into()),
             title: "登录日志".into(),
+            title_i18n: i18n_map("登录日志", "Login logs"),
             path: Some("/monitor/login-logs".into()),
             component_key: Some("monitor.login_logs".into()),
             permission: Some("system.login_log.access".into()),
@@ -178,6 +199,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "monitor.audit".into(),
             parent_id: Some("monitor".into()),
             title: "操作审计".into(),
+            title_i18n: i18n_map("操作审计", "Audit"),
             path: Some("/monitor/audit".into()),
             component_key: Some("monitor.audit".into()),
             permission: Some("audit.read".into()),
@@ -189,6 +211,7 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
             id: "profile".into(),
             parent_id: None,
             title: "个人中心".into(),
+            title_i18n: i18n_map("个人中心", "Profile"),
             path: Some("/profile".into()),
             component_key: Some("profile".into()),
             permission: None,
@@ -199,22 +222,26 @@ pub fn default_menu_seeds() -> Vec<MenuSeed> {
     ]
 }
 
-/// Apply menu seeds into catalog (idempotent insert).
-pub fn apply_menu_seeds(catalog: &SystemCatalog, seeds: &[MenuSeed]) {
+/// Apply menu seeds into catalog (idempotent insert; existing rows win).
+pub async fn apply_menu_seeds(catalog: &dyn CatalogStore, seeds: &[MenuSeed]) -> CatalogResult<()> {
     for s in seeds {
-        catalog.upsert_menu_seed(MenuRecord {
-            id: s.id.clone(),
-            parent_id: s.parent_id.clone(),
-            title: s.title.clone(),
-            path: s.path.clone(),
-            component_key: s.component_key.clone(),
-            permission: s.permission.clone(),
-            menu_type: s.menu_type.clone(),
-            sort: s.sort,
-            visible: true,
-            plugin_id: Some(s.plugin_id.clone()),
-        });
+        catalog
+            .upsert_menu_seed(MenuRecord {
+                id: s.id.clone(),
+                parent_id: s.parent_id.clone(),
+                title: s.title.clone(),
+                title_i18n: s.title_i18n.clone(),
+                path: s.path.clone(),
+                component_key: s.component_key.clone(),
+                permission: s.permission.clone(),
+                menu_type: s.menu_type.clone(),
+                sort: s.sort,
+                visible: true,
+                plugin_id: Some(s.plugin_id.clone()),
+            })
+            .await?;
     }
+    Ok(())
 }
 
 pub struct SystemPlugin;
@@ -228,12 +255,6 @@ impl Module for SystemPlugin {
         merge_admin_bag(registrar, |bag| {
             bag.push_permissions(system_permission_codes());
             bag.push_menus(default_menu_seeds());
-            bag.push_migration(MigrationFragment {
-                plugin_id: PLUGIN_ID.into(),
-                version: 1,
-                name: "system_placeholder".into(),
-                sql: "-- system catalog is in-process for v1; users/sessions use forge-auth schema",
-            });
             // Routes are split public/protected; host merges with auth layers.
             // Bag carries protected routes; public login is mounted by host via public_routes().
             bag.merge_router(protected_routes());

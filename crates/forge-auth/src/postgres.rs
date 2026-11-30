@@ -33,7 +33,21 @@ CREATE INDEX IF NOT EXISTS forge_sessions_user_idx ON forge_sessions(user_id);
 ALTER TABLE forge_sessions ADD COLUMN IF NOT EXISTS created_at_unix BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE forge_sessions ADD COLUMN IF NOT EXISTS expires_at_unix BIGINT;
 ALTER TABLE forge_users ADD COLUMN IF NOT EXISTS allowed_entries JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE forge_users ADD COLUMN IF NOT EXISTS locale TEXT NOT NULL DEFAULT 'zh-CN';
 "#;
+
+type UserRow = (
+    String,
+    String,
+    String,
+    i32,
+    JsonValue,
+    i64,
+    bool,
+    JsonValue,
+    JsonValue,
+    String,
+);
 
 fn attrs_to_json(attrs: &AttrMap) -> JsonValue {
     let mut map = serde_json::Map::new();
@@ -97,21 +111,19 @@ impl PgUserDirectory {
         Ok(())
     }
 
-    fn row_to_user(
-        row: (
-            String,
-            String,
-            String,
-            i32,
-            JsonValue,
-            i64,
-            bool,
-            JsonValue,
-            JsonValue,
-        ),
-    ) -> AuthResult<UserAccount> {
-        let (id, username, password, status, permissions, perm_version, deleted, attrs, entries) =
-            row;
+    fn row_to_user(row: UserRow) -> AuthResult<UserAccount> {
+        let (
+            id,
+            username,
+            password,
+            status,
+            permissions,
+            perm_version,
+            deleted,
+            attrs,
+            entries,
+            locale,
+        ) = row;
         let permissions: Vec<String> =
             serde_json::from_value(permissions).map_err(|e| AuthError::Message(e.to_string()))?;
         let allowed_entries: Vec<String> =
@@ -126,6 +138,7 @@ impl PgUserDirectory {
             deleted,
             attrs: attrs_from_json(attrs),
             allowed_entries,
+            locale,
         })
     }
 }
@@ -134,22 +147,9 @@ impl UserDirectory for PgUserDirectory {
     fn find_by_username(&self, username: &str) -> UserDirectoryFuture<'_, Option<UserAccount>> {
         let username = username.to_string();
         Box::pin(async move {
-            let row = sqlx::query_as::<
-                _,
-                (
-                    String,
-                    String,
-                    String,
-                    i32,
-                    JsonValue,
-                    i64,
-                    bool,
-                    JsonValue,
-                    JsonValue,
-                ),
-            >(
+            let row = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries
+                        allowed_entries, locale
                  FROM forge_users WHERE username = $1",
             )
             .bind(&username)
@@ -166,22 +166,9 @@ impl UserDirectory for PgUserDirectory {
     fn find_by_id(&self, id: &str) -> UserDirectoryFuture<'_, Option<UserAccount>> {
         let id = id.to_string();
         Box::pin(async move {
-            let row = sqlx::query_as::<
-                _,
-                (
-                    String,
-                    String,
-                    String,
-                    i32,
-                    JsonValue,
-                    i64,
-                    bool,
-                    JsonValue,
-                    JsonValue,
-                ),
-            >(
+            let row = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries
+                        allowed_entries, locale
                  FROM forge_users WHERE id = $1",
             )
             .bind(&id)
@@ -203,8 +190,8 @@ impl UserDirectory for PgUserDirectory {
             sqlx::query(
                 "INSERT INTO forge_users
                     (id, username, password, status, permissions, perm_version, deleted, attrs,
-                     allowed_entries)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                     allowed_entries, locale)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
                  ON CONFLICT (id) DO UPDATE SET
                     username = EXCLUDED.username,
                     password = EXCLUDED.password,
@@ -213,7 +200,8 @@ impl UserDirectory for PgUserDirectory {
                     perm_version = EXCLUDED.perm_version,
                     deleted = EXCLUDED.deleted,
                     attrs = EXCLUDED.attrs,
-                    allowed_entries = EXCLUDED.allowed_entries",
+                    allowed_entries = EXCLUDED.allowed_entries,
+                    locale = EXCLUDED.locale",
             )
             .bind(&user.id)
             .bind(&user.username)
@@ -224,6 +212,7 @@ impl UserDirectory for PgUserDirectory {
             .bind(user.deleted)
             .bind(attrs)
             .bind(allowed_entries)
+            .bind(&user.locale)
             .execute(self.db.pool())
             .await
             .map_err(map_sqlx)?;
@@ -233,22 +222,9 @@ impl UserDirectory for PgUserDirectory {
 
     fn list(&self) -> UserDirectoryFuture<'_, Vec<UserAccount>> {
         Box::pin(async move {
-            let rows = sqlx::query_as::<
-                _,
-                (
-                    String,
-                    String,
-                    String,
-                    i32,
-                    JsonValue,
-                    i64,
-                    bool,
-                    JsonValue,
-                    JsonValue,
-                ),
-            >(
+            let rows = sqlx::query_as::<_, UserRow>(
                 "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
-                        allowed_entries
+                        allowed_entries, locale
                  FROM forge_users WHERE deleted = false ORDER BY username",
             )
             .fetch_all(self.db.pool())
@@ -259,6 +235,45 @@ impl UserDirectory for PgUserDirectory {
                 out.push(Self::row_to_user(r)?);
             }
             Ok(out)
+        })
+    }
+
+    fn list_page(
+        &self,
+        query: Option<String>,
+        offset: u64,
+        limit: u64,
+    ) -> UserDirectoryFuture<'_, (Vec<UserAccount>, u64)> {
+        Box::pin(async move {
+            let needle = query.unwrap_or_default().trim().to_string();
+            let (count,): (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM forge_users
+                 WHERE deleted = false
+                   AND ($1 = '' OR strpos(lower(username), lower($1)) > 0)",
+            )
+            .bind(&needle)
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            let rows = sqlx::query_as::<_, UserRow>(
+                "SELECT id, username, password, status, permissions, perm_version, deleted, attrs,
+                        allowed_entries, locale
+                 FROM forge_users
+                 WHERE deleted = false
+                   AND ($3 = '' OR strpos(lower(username), lower($3)) > 0)
+                 ORDER BY username LIMIT $1 OFFSET $2",
+            )
+            .bind(limit as i64)
+            .bind(offset as i64)
+            .bind(&needle)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            let mut out = Vec::with_capacity(rows.len());
+            for r in rows {
+                out.push(Self::row_to_user(r)?);
+            }
+            Ok((out, count as u64))
         })
     }
 }
@@ -381,12 +396,13 @@ impl SessionStore for PgSessionStore {
         Box::pin(async move {
             let hashed = hash_session(&token);
             // Accept raw bearer token (hash) or listed opaque kick id (stored digest).
-            let res = sqlx::query("DELETE FROM forge_sessions WHERE session_id = $1 OR session_id = $2")
-                .bind(&hashed)
-                .bind(&token)
-                .execute(self.db.pool())
-                .await
-                .map_err(map_sqlx)?;
+            let res =
+                sqlx::query("DELETE FROM forge_sessions WHERE session_id = $1 OR session_id = $2")
+                    .bind(&hashed)
+                    .bind(&token)
+                    .execute(self.db.pool())
+                    .await
+                    .map_err(map_sqlx)?;
             let _ = res;
             Ok(())
         })

@@ -28,6 +28,7 @@ async fn setup() -> (
             deleted: false,
             attrs: AttrMap::new().set("site", "a"),
             allowed_entries: vec!["ops-console".into()],
+            locale: "zh-CN".into(),
         })
         .await
         .unwrap();
@@ -132,6 +133,7 @@ async fn expired_session_is_rejected() {
             deleted: false,
             attrs: AttrMap::new(),
             allowed_entries: vec![],
+            locale: "zh-CN".into(),
         })
         .await
         .unwrap();

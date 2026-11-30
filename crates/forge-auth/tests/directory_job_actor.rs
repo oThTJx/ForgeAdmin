@@ -1,8 +1,6 @@
 #![cfg(feature = "jobs")]
 
-use forge_auth::{
-    DirectoryJobActorValidator, MemoryUserDirectory, UserAccount, UserStatus,
-};
+use forge_auth::{DirectoryJobActorValidator, MemoryUserDirectory, UserAccount, UserStatus};
 use forge_core::AttrMap;
 use forge_jobs::{JobActor, JobActorValidator};
 use std::sync::Arc;
@@ -18,6 +16,7 @@ fn alice(perm_version: u64, status: UserStatus) -> UserAccount {
         deleted: false,
         attrs: AttrMap::new(),
         allowed_entries: vec![],
+        locale: "zh-CN".into(),
     }
 }
 
@@ -46,10 +45,7 @@ async fn rejects_stale_perm_version_and_disabled() {
     };
     assert!(v.validate(&stale).await.is_err());
 
-    users
-        .upsert(alice(2, UserStatus::Disabled))
-        .await
-        .unwrap();
+    users.upsert(alice(2, UserStatus::Disabled)).await.unwrap();
     let current = JobActor {
         user_id: Some("alice".into()),
         perm_version: 2,

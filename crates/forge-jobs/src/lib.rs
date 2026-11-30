@@ -9,6 +9,7 @@ mod actor;
 mod error;
 mod job;
 mod queue;
+mod schedule;
 mod worker;
 
 #[cfg(feature = "postgres")]
@@ -24,6 +25,7 @@ pub use queue::{
     retry_backoff_secs, DeadLetter, FileJobQueue, JobEnvelope, JobOutcome, JobQueue,
     JobQueueFuture, MemoryJobQueue,
 };
+pub use schedule::{CronSchedule, ScheduleSpec};
 pub use worker::{FnJobActorValidator, JobActorValidator, JobWorker};
 
 #[cfg(feature = "postgres")]

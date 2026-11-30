@@ -114,6 +114,8 @@ pub struct UserQuery {
     pub sort_desc: bool,
     /// Equality filters `field -> value` (sanitized against allow-list).
     pub filters: BTreeMap<String, String>,
+    /// Substring filters `field -> value` (sanitized; compiled to LIKE).
+    pub like_filters: BTreeMap<String, String>,
 }
 
 impl UserQuery {
@@ -140,6 +142,7 @@ pub struct SecuredQuery {
     pub(crate) offset: Option<u64>,
     pub(crate) sort: Option<(String, SortDir)>,
     pub(crate) filters: BTreeMap<String, String>,
+    pub(crate) like_filters: BTreeMap<String, String>,
 }
 
 impl SecuredQuery {
@@ -165,6 +168,10 @@ impl SecuredQuery {
 
     pub fn filters(&self) -> &BTreeMap<String, String> {
         &self.filters
+    }
+
+    pub fn like_filters(&self) -> &BTreeMap<String, String> {
+        &self.like_filters
     }
 }
 
@@ -216,10 +223,10 @@ impl RecordScope {
     pub fn to_condition(&self) -> Option<forge_data::Condition> {
         match self {
             Self::All => None,
-            Self::None => Some(forge_data::Condition::eq(
-                "__impossible__",
-                forge_data::Value::Null,
-            )),
+            // Always-false predicate (`1 = 0`) that references no real column.
+            // Previously used a sentinel column name, which is invalid SQL if a
+            // provider ever compiles it instead of short-circuiting `None`.
+            Self::None => Some(forge_data::Condition::Or(Vec::new())),
             Self::OwnerOnly { user_id } => Some(forge_data::Condition::eq(
                 "owner_id",
                 forge_data::Value::String(user_id.clone()),

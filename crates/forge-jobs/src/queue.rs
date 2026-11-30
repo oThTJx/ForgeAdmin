@@ -159,6 +159,11 @@ pub trait JobQueue: Send + Sync {
             Ok(())
         })
     }
+
+    /// Durable dead-letter records (newest first). Default: none.
+    fn dead_letters(&self) -> JobQueueFuture<'_, Vec<DeadLetter>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// Durable record of a job that exhausted retries (or failed terminally).
@@ -294,6 +299,16 @@ impl JobQueue for MemoryJobQueue {
                     .push((envelope, error.to_string()));
             }
             Ok(())
+        })
+    }
+
+    fn dead_letters(&self) -> JobQueueFuture<'_, Vec<DeadLetter>> {
+        Box::pin(async move {
+            let dead = self.dead.lock().expect("dead").clone();
+            Ok(dead
+                .into_iter()
+                .map(|(envelope, error)| DeadLetter { envelope, error })
+                .collect())
         })
     }
 }
@@ -489,5 +504,10 @@ impl JobQueue for FileJobQueue {
                 .map_err(|e| JobError::Message(format!("write dead letter: {e}")))?;
             Ok(())
         })
+    }
+
+    fn dead_letters(&self) -> JobQueueFuture<'_, Vec<DeadLetter>> {
+        let result = FileJobQueue::dead_letters(self);
+        Box::pin(async move { result })
     }
 }

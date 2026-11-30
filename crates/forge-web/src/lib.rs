@@ -24,7 +24,7 @@ pub use inject::Inject;
 pub use listen::HttpListenConfig;
 pub use middleware::{
     AccessLogMiddleware, AccessLogRecord, AccessLogSink, CorsMiddleware, Middleware,
-    MiddlewareFuture, Next, RateLimitMiddleware, RequestId, RequestIdMiddleware,
+    MiddlewareFuture, Next, PeerAddr, RateLimitMiddleware, RequestId, RequestIdMiddleware,
     SecurityHeadersMiddleware, StderrAccessLog, TimeoutMiddleware, TracingAccessLog,
 };
 pub use openapi::{OpenApiBuilder, OpenApiInfo, OperationDoc};

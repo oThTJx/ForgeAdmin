@@ -44,6 +44,7 @@ async fn login_uses_hasher() {
             deleted: false,
             attrs: AttrMap::new(),
             allowed_entries: vec![],
+            locale: "zh-CN".into(),
         })
         .await
         .unwrap();

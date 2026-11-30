@@ -40,6 +40,15 @@ impl PgDatabase {
             open: AtomicBool::new(true),
         })
     }
+
+    /// Cheap liveness probe against the pool (`SELECT 1`).
+    pub async fn ping(&self) -> DataResult<()> {
+        sqlx::query("SELECT 1")
+            .execute(&self.pool)
+            .await
+            .map(|_| ())
+            .map_err(map_sqlx)
+    }
 }
 
 impl Executor for PgDatabase {

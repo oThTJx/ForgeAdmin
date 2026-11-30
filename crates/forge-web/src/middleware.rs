@@ -70,7 +70,8 @@ impl Middleware for RequestIdMiddleware {
                 .get(self.header)
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_string)
-                .unwrap_or_else(uuid_v4_lite);
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
             env.extensions.insert(RequestId(id.clone()));
             let mut response = next.run(env).await;
             if let Ok(value) = HeaderValue::from_str(&id) {
@@ -86,6 +87,9 @@ impl Middleware for RequestIdMiddleware {
 pub struct RequestId(pub String);
 
 /// Simple CORS layer (ADR-018). Handles `OPTIONS` preflight.
+///
+/// **Secure by default**: no origin is allowed until you call
+/// [`CorsMiddleware::allow_origin`]. An admin API should never ship `*`.
 pub struct CorsMiddleware {
     pub allow_origin: &'static str,
     pub allow_methods: &'static str,
@@ -96,7 +100,7 @@ pub struct CorsMiddleware {
 impl Default for CorsMiddleware {
     fn default() -> Self {
         Self {
-            allow_origin: "*",
+            allow_origin: "",
             allow_methods: "GET, POST, PUT, PATCH, DELETE, OPTIONS",
             allow_headers: "authorization, content-type, x-request-id",
             max_age_secs: 600,
@@ -115,6 +119,9 @@ impl CorsMiddleware {
     }
 
     fn apply_headers(&self, response: &mut WebResponse) {
+        if self.allow_origin.is_empty() {
+            return;
+        }
         if let Ok(v) = HeaderValue::from_str(self.allow_origin) {
             response
                 .headers
@@ -141,6 +148,10 @@ impl CorsMiddleware {
 impl Middleware for CorsMiddleware {
     fn call<'a>(&'a self, env: &'a mut RequestEnv, next: Next<'a>) -> MiddlewareFuture<'a> {
         Box::pin(async move {
+            // CORS disabled (no allowed origin): pass through untouched.
+            if self.allow_origin.is_empty() {
+                return next.run(env).await;
+            }
             if env.parts.method == Method::OPTIONS {
                 let mut response = WebResponse {
                     status: StatusCode::NO_CONTENT,
@@ -157,15 +168,23 @@ impl Middleware for CorsMiddleware {
     }
 }
 
-/// Fixed-window in-memory rate limiter keyed by client IP / forwarded header (ADR-018).
+/// Client socket address reported by the HTTP adapter. Trusted (not client input).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeerAddr(pub std::net::SocketAddr);
+
+/// Fixed-window in-memory rate limiter (ADR-018).
 ///
-/// The default key is `x-forwarded-for`; only mount it behind a proxy that
-/// overwrites that header, or set `key_header` to a trusted source.
+/// Default key is the **socket peer address** supplied by the adapter via
+/// [`PeerAddr`]. Forwarded headers are client-controlled, so they are only read
+/// when [`RateLimitMiddleware::trust_forwarded`] is enabled — and only behind a
+/// proxy that overwrites them. In-memory state is per process; use a shared
+/// backend for multi-instance deployments.
 pub struct RateLimitMiddleware {
     pub limit: u32,
     pub window: Duration,
     state: Mutex<HashMap<String, WindowCounter>>,
     pub key_header: &'static str,
+    pub trust_forwarded: bool,
 }
 
 struct WindowCounter {
@@ -180,25 +199,45 @@ impl RateLimitMiddleware {
             window,
             state: Mutex::new(HashMap::new()),
             key_header: "x-forwarded-for",
+            trust_forwarded: false,
         }
     }
 
-    fn client_key(&self, env: &RequestEnv) -> String {
-        env.parts
-            .headers
-            .get(self.key_header)
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.split(',').next().unwrap_or(s).trim().to_string())
-            .filter(|s| !s.is_empty())
-            .or_else(|| {
-                env.parts
-                    .headers
-                    .get("x-real-ip")
-                    .and_then(|v| v.to_str().ok())
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(|| "anonymous".into())
+    /// Read the client address from `key_header` / `x-real-ip` instead of the
+    /// socket peer. Only enable behind a proxy that rewrites these headers.
+    pub fn trust_forwarded(mut self, on: bool) -> Self {
+        self.trust_forwarded = on;
+        self
     }
+
+    fn client_key(&self, env: &RequestEnv) -> String {
+        if self.trust_forwarded {
+            if let Some(key) = forwarded_key(env, self.key_header) {
+                return key;
+            }
+        }
+        if let Some(peer) = env.extensions.get::<PeerAddr>() {
+            return peer.0.to_string();
+        }
+        "anonymous".into()
+    }
+}
+
+fn forwarded_key(env: &RequestEnv, header: &str) -> Option<String> {
+    env.parts
+        .headers
+        .get(header)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.split(',').next().unwrap_or(s).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            env.parts
+                .headers
+                .get("x-real-ip")
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
 }
 
 impl Middleware for RateLimitMiddleware {
@@ -425,14 +464,4 @@ impl Middleware for AccessLogMiddleware {
             response
         })
     }
-}
-
-fn uuid_v4_lite() -> String {
-    // Avoid adding uuid dep to forge-web; sufficient for middleware demos.
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("req-{nanos:x}")
 }

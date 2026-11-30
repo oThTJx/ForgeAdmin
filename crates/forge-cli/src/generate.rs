@@ -337,9 +337,7 @@ fn wire_into_main(out: &Path, spec: &ResourceSpec) -> Result<(), String> {
                 &format!("{WIRE_REGISTER}\n{WIRE_ROUTES}\n    // (move wire-routes into Router builder)\n\n    "),
             );
         } else {
-            src.push_str(&format!(
-                "\n{WIRE_REGISTER}\n{WIRE_ROUTES}\n"
-            ));
+            src.push_str(&format!("\n{WIRE_REGISTER}\n{WIRE_ROUTES}\n"));
         }
     }
 
@@ -549,12 +547,12 @@ mod tests {
         let spec = ResourceSpec::parse("Order", Some("title:text")).unwrap();
         let mut src = "fn main() {\n    // forge:wire-register\n    let admin = ();\n    // forge:wire-routes\n    .done()\n}\n"
             .to_string();
-        src = upsert_marked_block(&src, WIRE_REGISTER, &spec.register_block(), &spec.table)
-            .unwrap();
+        src =
+            upsert_marked_block(&src, WIRE_REGISTER, &spec.register_block(), &spec.table).unwrap();
         src = upsert_marked_block(&src, WIRE_ROUTES, &spec.route_block(), &spec.table).unwrap();
         assert!(src.contains("generated: orders"));
-        let again = upsert_marked_block(&src, WIRE_REGISTER, &spec.register_block(), &spec.table)
-            .unwrap();
+        let again =
+            upsert_marked_block(&src, WIRE_REGISTER, &spec.register_block(), &spec.table).unwrap();
         assert_eq!(
             again.matches("generated: orders").count(),
             src.matches("generated: orders").count()

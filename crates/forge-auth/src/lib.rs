@@ -28,8 +28,8 @@ mod job_actor;
 pub use error::{AuthError, AuthResult};
 pub use gateway::{shared_auth, AuthFuture, AuthGateway, SharedAuth};
 pub use password::{
-    argon2_hasher, default_hasher, plaintext_hasher, Argon2PasswordHasher, PasswordHasher,
-    PlaintextPasswordHasher,
+    argon2_hasher, default_hasher, plaintext_hasher, validate_password, Argon2PasswordHasher,
+    PasswordHasher, PlaintextPasswordHasher,
 };
 pub use service::{AuthService, DEFAULT_SESSION_TTL};
 pub use session::{

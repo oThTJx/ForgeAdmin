@@ -147,6 +147,7 @@ fn admin_account(password_hash: String) -> UserAccount {
         deleted: false,
         attrs: AttrMap::new(),
         allowed_entries: vec![],
+        locale: "zh-CN".into(),
     }
 }
 
@@ -240,9 +241,7 @@ async fn boot() -> Boot {
         let auth = shared_auth(auth_svc);
         println!("basic-api storage: postgres (data + auth)");
         Boot {
-            db: AppDb {
-                exec: Arc::new(pg),
-            },
+            db: AppDb { exec: Arc::new(pg) },
             auth,
         }
     }

@@ -155,6 +155,26 @@ impl JobWorker {
         out
     }
 
+    /// Poll forever until cancelled, discarding outcomes (long-lived worker).
+    ///
+    /// Prefer this over [`Self::run_loop`] in a server: `run_loop` retains every
+    /// outcome and would grow without bound.
+    pub async fn run_forever(&self, principal: &JobPrincipal, idle: Duration) {
+        loop {
+            if self.cancel.is_cancelled() {
+                break;
+            }
+            match self.run_once(principal).await {
+                Some(outcome) => {
+                    if matches!(outcome, JobOutcome::Cancelled) || self.cancel.is_cancelled() {
+                        break;
+                    }
+                }
+                None => tokio::time::sleep(idle).await,
+            }
+        }
+    }
+
     /// Poll the queue until cancelled (ADR-019). Sleeps `idle` when empty.
     pub async fn run_loop(&self, principal: &JobPrincipal, idle: Duration) -> Vec<JobOutcome> {
         let mut out = Vec::new();

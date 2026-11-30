@@ -602,6 +602,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -785,7 +786,6 @@ dependencies = [
  "forge-module",
  "forge-plugin-api",
  "forge-web",
- "serde_json",
 ]
 
 [[package]]
@@ -793,13 +793,18 @@ name = "forge-plugin-storage"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bytes",
  "forge-auth",
  "forge-core",
+ "forge-data-postgres",
  "forge-module",
  "forge-plugin-api",
  "forge-web",
+ "http",
  "serde",
  "serde_json",
+ "sha2",
+ "sqlx",
  "tokio",
  "uuid",
 ]
@@ -811,11 +816,14 @@ dependencies = [
  "forge-admin",
  "forge-auth",
  "forge-core",
+ "forge-data-postgres",
  "forge-module",
  "forge-plugin-api",
  "forge-web",
  "serde",
  "serde_json",
+ "sqlx",
+ "tokio",
  "tracing",
  "uuid",
 ]
@@ -826,12 +834,15 @@ version = "0.1.0"
 dependencies = [
  "forge-auth",
  "forge-core",
+ "forge-data-postgres",
  "forge-jobs",
  "forge-module",
  "forge-plugin-api",
  "forge-web",
  "serde",
  "serde_json",
+ "sqlx",
+ "tokio",
  "uuid",
 ]
 
@@ -849,6 +860,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

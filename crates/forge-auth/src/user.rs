@@ -25,6 +25,8 @@ pub struct UserAccount {
     pub attrs: AttrMap,
     /// Login-time entry allowlist. Empty = client may not choose an entry (must be `None`).
     pub allowed_entries: Vec<String>,
+    /// UI locale (`zh-CN` | `en-US`).
+    pub locale: String,
 }
 
 impl UserAccount {
@@ -45,6 +47,35 @@ pub trait UserDirectory: Send + Sync {
     /// All non-deleted users (admin listing). Default empty for exotic backends.
     fn list(&self) -> UserDirectoryFuture<'_, Vec<UserAccount>> {
         Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Paged listing (username asc) with optional case-insensitive username search.
+    /// Default slices [`Self::list`]; database backends should push down LIMIT/OFFSET.
+    fn list_page(
+        &self,
+        query: Option<String>,
+        offset: u64,
+        limit: u64,
+    ) -> UserDirectoryFuture<'_, (Vec<UserAccount>, u64)> {
+        Box::pin(async move {
+            let all = self.list().await?;
+            let filtered: Vec<UserAccount> = match query {
+                Some(q) if !q.trim().is_empty() => {
+                    let needle = q.to_lowercase();
+                    all.into_iter()
+                        .filter(|u| u.username.to_lowercase().contains(&needle))
+                        .collect()
+                }
+                _ => all,
+            };
+            let total = filtered.len() as u64;
+            let items = filtered
+                .into_iter()
+                .skip(offset as usize)
+                .take(limit as usize)
+                .collect();
+            Ok((items, total))
+        })
     }
 }
 
@@ -98,11 +129,7 @@ impl UserDirectory for MemoryUserDirectory {
     fn list(&self) -> UserDirectoryFuture<'_, Vec<UserAccount>> {
         Box::pin(async move {
             let users = self.inner.lock().expect("poison");
-            let mut out: Vec<_> = users
-                .values()
-                .filter(|u| !u.deleted)
-                .cloned()
-                .collect();
+            let mut out: Vec<_> = users.values().filter(|u| !u.deleted).cloned().collect();
             out.sort_by(|a, b| a.username.cmp(&b.username));
             Ok(out)
         })

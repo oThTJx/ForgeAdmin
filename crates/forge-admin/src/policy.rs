@@ -89,6 +89,12 @@ pub trait AdminPolicy: Send + Sync {
         field: &str,
     ) -> AuthorizationDecision;
 
+    /// Column linking a row to its owning principal. PUT replace never clears it.
+    /// Override to match a different schema; defaults to `owner_id`.
+    fn owner_field(&self) -> &str {
+        "owner_id"
+    }
+
     /// Strip fields the principal may not see (ADR-013).
     ///
     /// An empty field list is fail-closed: an undeclared resource exposes no
@@ -123,12 +129,15 @@ pub trait AdminPolicy: Send + Sync {
 ///
 /// Data scope: if principal has `{resource}.scope.all` → All;
 /// else if `scope_attr` is set and principal has that attr → AttrBound;
-/// else OwnerOnly / None.
+/// else attr-bound on `owner_field` / None.
 #[derive(Debug, Clone)]
 pub struct PermissionPolicy {
     pub scope_all_suffix: &'static str,
     /// Optional attr key used as default list filter (app-defined, e.g. `"tenant"`).
     pub scope_attr: Option<String>,
+    /// Column that ties a row to its owner when no attr/all scope applies.
+    /// App-defined: defaults to `owner_id`, override for a different schema.
+    pub owner_field: String,
     /// When `Some`, principal.entry must be in this set (ADR-010). `None` = any entry.
     pub allowed_entries: Option<Vec<String>>,
 }
@@ -144,8 +153,15 @@ impl PermissionPolicy {
         Self {
             scope_all_suffix: "scope.all",
             scope_attr: None,
+            owner_field: "owner_id".into(),
             allowed_entries: None,
         }
+    }
+
+    /// Configure the owner column used for owner-scoped rows (default `owner_id`).
+    pub fn owner_field(mut self, field: impl Into<String>) -> Self {
+        self.owner_field = field.into();
+        self
     }
 
     /// Configure which principal attr drives default record scope (app chooses the key).
@@ -237,8 +253,9 @@ impl AdminPolicy for PermissionPolicy {
             }
         }
         match principal.user_id() {
-            Some(uid) => RecordScope::OwnerOnly {
-                user_id: uid.to_string(),
+            Some(uid) => RecordScope::AttrBound {
+                key: self.owner_field.clone(),
+                value: uid.to_string(),
             },
             None => RecordScope::None,
         }
@@ -268,6 +285,10 @@ impl AdminPolicy for PermissionPolicy {
             Some(code) => Self::decide(principal.has_permission(code), "field_denied"),
             None => AuthorizationDecision::Allow,
         }
+    }
+
+    fn owner_field(&self) -> &str {
+        &self.owner_field
     }
 }
 
@@ -301,6 +322,13 @@ pub fn secure_query(
         }
     }
 
+    let mut like_filters = std::collections::BTreeMap::new();
+    for (k, v) in query.like_filters {
+        if field_ok(&k) {
+            like_filters.insert(k, v);
+        }
+    }
+
     let sort = query.sort.and_then(|field| {
         if field_ok(&field) {
             Some((
@@ -323,6 +351,7 @@ pub fn secure_query(
         offset: query.offset,
         sort,
         filters,
+        like_filters,
     })
 }
 

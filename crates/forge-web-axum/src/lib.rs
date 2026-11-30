@@ -9,8 +9,8 @@ use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use forge_di::Container;
 use forge_web::{
-    execute_request, request_env, ProbeGate, RequestParts, ResponseBody, Router, WebError,
-    WebResponse,
+    execute_request, request_env, PeerAddr, ProbeGate, RequestParts, ResponseBody, Router,
+    WebError, WebResponse,
 };
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -60,6 +60,12 @@ pub async fn forge_axum_handler(State(state): State<ForgeAxumState>, req: Reques
 }
 
 async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, String> {
+    // Socket peer from `into_make_service_with_connect_info`; absent under
+    // `oneshot` in tests, where rate limiting falls back to a shared bucket.
+    let peer = req
+        .extensions()
+        .get::<axum::extract::ConnectInfo<SocketAddr>>()
+        .map(|c| c.0);
     let (parts, body) = req.into_parts();
     let read = axum::body::to_bytes(body, state.max_body_bytes);
     let bytes = match tokio::time::timeout(state.body_read_timeout, read).await {
@@ -85,8 +91,11 @@ async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, Strin
         path_params: Default::default(),
     };
 
-    let env =
+    let mut env =
         request_env(state.container.clone(), forge_parts, bytes).map_err(|e| e.to_string())?;
+    if let Some(peer) = peer {
+        env.extensions.insert(PeerAddr(peer));
+    }
     let web_resp = execute_request(&state.container, &state.router, env).await;
     Ok(to_axum_response(web_resp))
 }
@@ -183,9 +192,12 @@ pub async fn serve_with_shutdown(
     let app = axum::Router::new()
         .fallback(forge_axum_handler)
         .with_state(state);
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown)
-        .await
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown)
+    .await
 }
 
 async fn shutdown_signal() {

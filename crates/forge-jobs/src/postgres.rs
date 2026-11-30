@@ -3,7 +3,7 @@
 
 use crate::actor::JobActor;
 use crate::error::{JobError, JobResult};
-use crate::queue::{retry_backoff_secs, JobEnvelope, JobQueue, JobQueueFuture};
+use crate::queue::{retry_backoff_secs, DeadLetter, JobEnvelope, JobQueue, JobQueueFuture};
 use forge_data_postgres::PgDatabase;
 use serde_json::Value as JsonValue;
 use std::time::Duration;
@@ -285,6 +285,35 @@ impl JobQueue for PgJobQueue {
             .map_err(map_sqlx)?;
             tx.commit().await.map_err(map_sqlx)?;
             Ok(())
+        })
+    }
+
+    fn dead_letters(&self) -> JobQueueFuture<'_, Vec<DeadLetter>> {
+        Box::pin(async move {
+            let rows =
+                sqlx::query_as::<_, (String, String, JsonValue, i32, Option<JsonValue>, String)>(
+                    "SELECT id, name, payload, attempt, enqueued_by, last_error
+                 FROM forge_jobs_dead ORDER BY failed_at DESC LIMIT 200",
+                )
+                .fetch_all(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+            Ok(rows
+                .into_iter()
+                .map(
+                    |(id, name, payload, attempt, enqueued_by, last_error)| DeadLetter {
+                        envelope: JobEnvelope {
+                            id,
+                            name,
+                            payload,
+                            attempt: attempt as u32,
+                            enqueued_by: enqueued_by
+                                .and_then(|v| serde_json::from_value::<JobActor>(v).ok()),
+                        },
+                        error: last_error,
+                    },
+                )
+                .collect())
         })
     }
 }

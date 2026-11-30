@@ -166,6 +166,7 @@ async fn seed_users(auth: &AuthService<MemoryUserDirectory, MemorySessionStore>)
                 deleted: false,
                 attrs,
                 allowed_entries: entries,
+                locale: "zh-CN".into(),
             })
             .await
             .unwrap();

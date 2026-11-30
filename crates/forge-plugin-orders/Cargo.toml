@@ -12,4 +12,3 @@ forge-module = { workspace = true }
 forge-plugin-api = { workspace = true }
 forge-admin = { workspace = true, features = ["web", "auth-web"] }
 forge-web = { workspace = true }
-serde_json = { workspace = true }

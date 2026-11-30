@@ -280,7 +280,15 @@ fn user_query_from_params(
         "_start", "_end", "_limit", "_sort", "_order", "offset", "limit", "sort", "order",
     ];
     for (k, v) in params {
-        if !RESERVED.iter().any(|r| r == k) {
+        if RESERVED.iter().any(|r| r == k) {
+            continue;
+        }
+        // `field_contains=value` → substring match; plain `field=value` → equality.
+        if let Some(field) = k.strip_suffix("_contains") {
+            if !field.is_empty() {
+                q.like_filters.insert(field.to_string(), v.clone());
+            }
+        } else {
             q.filters.insert(k.clone(), v.clone());
         }
     }
@@ -298,18 +306,11 @@ fn body_to_record(mut body: Value) -> Result<Record, WebError> {
         .get("id")
         .and_then(|v| v.as_str())
         .map(str::to_string)
-        .unwrap_or_else(|| format!("rec_{}", unique_suffix()));
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     obj.insert("id".into(), json!(id));
     Ok(Record {
         id: RecordId::new(id),
         data: Value::Object(obj.clone()),
     })
-}
-
-fn unique_suffix() -> u128 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0)
 }

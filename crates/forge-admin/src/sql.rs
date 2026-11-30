@@ -86,6 +86,9 @@ impl TableResourceProvider {
             let value = coerce_filter(v, self.column_types.get(k).copied());
             q = q.filter(Condition::eq(k.clone(), value));
         }
+        for (k, v) in query.like_filters() {
+            q = q.filter(Condition::like(k.clone(), v.clone()));
+        }
         if let Some((field, dir)) = query.sort() {
             let direction = match dir {
                 SortDir::Asc => SortDirection::Asc,
@@ -505,5 +508,28 @@ mod tests {
             .await
             .expect("scoped find");
         assert!(found.is_none());
+    }
+
+    #[test]
+    fn list_statement_emits_like_and_drops_unlisted_like_field() {
+        let db: Arc<dyn Executor> = Arc::new(forge_data::MemoryDatabase::new());
+        let provider = TableResourceProvider::new(db, "notes", "id", ["id", "owner_id", "title"]);
+        let policy = PermissionPolicy::new();
+        let principal = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
+        let resource = notes_resource();
+        let mut q = UserQuery::new("notes");
+        q.like_filters.insert("title".into(), "50%".into());
+        q.like_filters.insert("not_allowed".into(), "x".into());
+        let secured = secure_query(&policy, &principal, &resource, q).expect("secured");
+        let stmt = provider.list_statement(&secured);
+        assert!(stmt.sql.contains("title LIKE $"), "{}", stmt.sql);
+        assert!(!stmt.sql.contains("not_allowed"), "{}", stmt.sql);
+        assert!(
+            stmt.parameters
+                .iter()
+                .any(|p| matches!(p, DataValue::String(s) if s == "%50\\%%")),
+            "{:?}",
+            stmt.parameters
+        );
     }
 }
