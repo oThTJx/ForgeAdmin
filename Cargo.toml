@@ -1,29 +1,31 @@
-﻿[workspace]
+[workspace]
 resolver = "2"
 members = [
-    "crates/forge-core",
-    "crates/forge-di",
-    "crates/forge-lifecycle",
-    "crates/forge-module",
-    "crates/forge-config",
-    "crates/forge-context",
-    "crates/forge-web",
-    "crates/forge-web-axum",
-    "crates/forge-data",
-    "crates/forge-data-postgres",
-    "crates/forge-auth",
-    "crates/forge-admin",
-    "crates/forge-agent",
-    "crates/forge-jobs",
-    "crates/forge-obs",
-    "crates/forge",
-    "crates/forge-cli",
-    "crates/forge-plugin-api",
-    "crates/forge-plugin-system",
-    "crates/forge-plugin-task",
-    "crates/forge-plugin-storage",
-    "crates/forge-plugin-orders",
+    # Kernel (single crate)
+    "crates/kernel/forge-kernel",
+    # Runtime capabilities
+    "crates/runtime/forge-web",
+    "crates/runtime/forge-data",
+    "crates/runtime/forge-auth",
+    "crates/runtime/forge-admin-runtime",
+    "crates/runtime/forge-agent",
+    "crates/runtime/forge-jobs",
+    "crates/runtime/forge-obs",
+    # Adapters
+    "crates/adapters/forge-web-axum",
+    "crates/adapters/forge-data-postgres",
+    # Plugins
+    "crates/plugins/forge-plugin-api",
+    "crates/plugins/forge-plugin-system",
+    "crates/plugins/forge-plugin-task",
+    "crates/plugins/forge-plugin-storage",
+    "crates/plugins/forge-plugin-orders",
+    # Umbrella + tooling
+    "crates/umbrella/forge",
+    "crates/tools/forge-cli",
+    # Product host
     "apps/forge-admin/server",
+    # Capability examples (not the product)
     "examples/minimal-kernel",
     "examples/basic-api",
     "examples/agent-cli",
@@ -32,23 +34,18 @@ members = [
     "examples/golden-path",
 ]
 default-members = [
-    "crates/forge-core",
-    "crates/forge-di",
-    "crates/forge-lifecycle",
-    "crates/forge-module",
-    "crates/forge-config",
-    "crates/forge-context",
-    "crates/forge-web",
-    "crates/forge-data",
-    "crates/forge-data-postgres",
-    "crates/forge-auth",
-    "crates/forge-admin",
-    "crates/forge-agent",
-    "crates/forge-jobs",
-    "crates/forge-obs",
-    "crates/forge",
-    "crates/forge-plugin-api",
-    "crates/forge-plugin-system",
+    "crates/kernel/forge-kernel",
+    "crates/runtime/forge-web",
+    "crates/runtime/forge-data",
+    "crates/adapters/forge-data-postgres",
+    "crates/runtime/forge-auth",
+    "crates/runtime/forge-admin-runtime",
+    "crates/runtime/forge-agent",
+    "crates/runtime/forge-jobs",
+    "crates/runtime/forge-obs",
+    "crates/umbrella/forge",
+    "crates/plugins/forge-plugin-api",
+    "crates/plugins/forge-plugin-system",
 ]
 
 [workspace.package]
@@ -59,27 +56,22 @@ rust-version = "1.85"
 authors = ["base-admin"]
 
 [workspace.dependencies]
-forge-core = { path = "crates/forge-core" }
-forge-di = { path = "crates/forge-di" }
-forge-lifecycle = { path = "crates/forge-lifecycle" }
-forge-module = { path = "crates/forge-module" }
-forge-config = { path = "crates/forge-config" }
-forge-context = { path = "crates/forge-context" }
-forge-web = { path = "crates/forge-web" }
-forge-web-axum = { path = "crates/forge-web-axum" }
-forge-data = { path = "crates/forge-data" }
-forge-data-postgres = { path = "crates/forge-data-postgres" }
-forge-auth = { path = "crates/forge-auth" }
-forge-admin = { path = "crates/forge-admin" }
-forge-agent = { path = "crates/forge-agent" }
-forge-jobs = { path = "crates/forge-jobs" }
-forge-obs = { path = "crates/forge-obs" }
-forge-plugin-api = { path = "crates/forge-plugin-api" }
-forge-plugin-system = { path = "crates/forge-plugin-system" }
-forge-plugin-task = { path = "crates/forge-plugin-task" }
-forge-plugin-storage = { path = "crates/forge-plugin-storage" }
-forge-plugin-orders = { path = "crates/forge-plugin-orders" }
-forge = { path = "crates/forge", default-features = false }
+forge-kernel = { path = "crates/kernel/forge-kernel" }
+forge-web = { path = "crates/runtime/forge-web" }
+forge-web-axum = { path = "crates/adapters/forge-web-axum" }
+forge-data = { path = "crates/runtime/forge-data" }
+forge-data-postgres = { path = "crates/adapters/forge-data-postgres" }
+forge-auth = { path = "crates/runtime/forge-auth", default-features = false }
+forge-admin-runtime = { path = "crates/runtime/forge-admin-runtime", default-features = false }
+forge-agent = { path = "crates/runtime/forge-agent" }
+forge-jobs = { path = "crates/runtime/forge-jobs" }
+forge-obs = { path = "crates/runtime/forge-obs" }
+forge-plugin-api = { path = "crates/plugins/forge-plugin-api" }
+forge-plugin-system = { path = "crates/plugins/forge-plugin-system" }
+forge-plugin-task = { path = "crates/plugins/forge-plugin-task" }
+forge-plugin-storage = { path = "crates/plugins/forge-plugin-storage" }
+forge-plugin-orders = { path = "crates/plugins/forge-plugin-orders" }
+forge = { path = "crates/umbrella/forge", default-features = false }
 thiserror = "2"
 tracing = "0.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net", "signal"] }
@@ -92,4 +84,3 @@ http = "1"
 axum = { version = "0.8", features = ["macros"] }
 tower = "0.5"
 hyper = "1"
-

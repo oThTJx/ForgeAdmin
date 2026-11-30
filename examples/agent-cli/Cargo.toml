@@ -11,7 +11,7 @@ name = "agent-cli"
 path = "src/main.rs"
 
 [dependencies]
-forge-core = { workspace = true }
+forge-kernel = { workspace = true }
 forge-agent = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

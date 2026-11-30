@@ -1,0 +1,43 @@
+use crate::core::ModuleId;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ModuleError {
+    #[error("duplicate module id: {0}")]
+    DuplicateModule(ModuleId),
+
+    #[error("missing required module dependency: {module} -> {dependency}")]
+    MissingDependency {
+        module: ModuleId,
+        dependency: ModuleId,
+    },
+
+    #[error("module dependency cycle: {chain}")]
+    DependencyCycle { chain: String },
+
+    #[error("contribution type already registered: {0}")]
+    DuplicateContribution(&'static str),
+
+    #[error("module `{module}` register failed: {message}")]
+    Register { module: ModuleId, message: String },
+
+    #[error("module `{module}` initialize failed: {message}")]
+    Initialize { module: ModuleId, message: String },
+
+    #[error("module `{module}` shutdown failed: {message}")]
+    Shutdown { module: ModuleId, message: String },
+
+    #[error("registry is frozen")]
+    Frozen,
+
+    #[error(transparent)]
+    Di(#[from] crate::di::DiError),
+
+    #[error(transparent)]
+    Lifecycle(#[from] crate::lifecycle::LifecycleError),
+
+    #[error("{0}")]
+    Message(String),
+}
+
+pub type ModuleResult<T> = Result<T, ModuleError>;

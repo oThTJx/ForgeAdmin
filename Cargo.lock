@@ -13,7 +13,7 @@ name = "agent-cli"
 version = "0.1.0"
 dependencies = [
  "forge-agent",
- "forge-core",
+ "forge-kernel",
  "serde_json",
  "tokio",
 ]
@@ -317,10 +317,9 @@ version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
  "forge-auth",
- "forge-core",
  "forge-data",
  "forge-data-postgres",
- "forge-di",
+ "forge-kernel",
  "forge-web",
  "forge-web-axum",
  "http",
@@ -776,34 +775,29 @@ checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 name = "forge"
 version = "0.1.0"
 dependencies = [
- "forge-admin",
+ "forge-admin-runtime",
  "forge-agent",
  "forge-auth",
- "forge-config",
- "forge-context",
- "forge-core",
  "forge-data",
  "forge-data-postgres",
- "forge-di",
  "forge-jobs",
- "forge-lifecycle",
- "forge-module",
+ "forge-kernel",
  "forge-obs",
  "forge-web",
  "forge-web-axum",
 ]
 
 [[package]]
-name = "forge-admin"
+name = "forge-admin-runtime"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
  "calamine",
  "forge-auth",
- "forge-core",
  "forge-data",
  "forge-data-postgres",
+ "forge-kernel",
  "forge-web",
  "http",
  "rust_xlsxwriter",
@@ -821,14 +815,12 @@ name = "forge-admin-server"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "forge-admin",
+ "forge-admin-runtime",
  "forge-auth",
- "forge-core",
  "forge-data",
  "forge-data-postgres",
- "forge-di",
  "forge-jobs",
- "forge-module",
+ "forge-kernel",
  "forge-obs",
  "forge-plugin-api",
  "forge-plugin-orders",
@@ -848,7 +840,7 @@ dependencies = [
 name = "forge-agent"
 version = "0.1.0"
 dependencies = [
- "forge-core",
+ "forge-kernel",
  "serde",
  "serde_json",
  "thiserror",
@@ -874,11 +866,10 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "bytes",
- "forge-core",
  "forge-data",
  "forge-data-postgres",
- "forge-di",
  "forge-jobs",
+ "forge-kernel",
  "forge-web",
  "http",
  "rand_core 0.6.4",
@@ -897,36 +888,10 @@ name = "forge-cli"
 version = "0.1.0"
 
 [[package]]
-name = "forge-config"
-version = "0.1.0"
-dependencies = [
- "forge-core",
- "serde",
- "thiserror",
- "toml",
-]
-
-[[package]]
-name = "forge-context"
-version = "0.1.0"
-dependencies = [
- "forge-core",
- "uuid",
-]
-
-[[package]]
-name = "forge-core"
-version = "0.1.0"
-dependencies = [
- "thiserror",
- "tokio",
-]
-
-[[package]]
 name = "forge-data"
 version = "0.1.0"
 dependencies = [
- "forge-core",
+ "forge-kernel",
  "serde_json",
  "thiserror",
  "tokio",
@@ -947,21 +912,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "forge-di"
-version = "0.1.0"
-dependencies = [
- "thiserror",
- "tokio",
-]
-
-[[package]]
 name = "forge-jobs"
 version = "0.1.0"
 dependencies = [
- "forge-context",
- "forge-core",
  "forge-data",
  "forge-data-postgres",
+ "forge-kernel",
  "serde",
  "serde_json",
  "sqlx",
@@ -971,23 +927,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "forge-lifecycle"
+name = "forge-kernel"
 version = "0.1.0"
 dependencies = [
- "forge-core",
+ "serde",
  "thiserror",
  "tokio",
-]
-
-[[package]]
-name = "forge-module"
-version = "0.1.0"
-dependencies = [
- "forge-core",
- "forge-di",
- "forge-lifecycle",
- "thiserror",
- "tokio",
+ "toml",
+ "uuid",
 ]
 
 [[package]]
@@ -1008,11 +955,8 @@ dependencies = [
 name = "forge-plugin-api"
 version = "0.1.0"
 dependencies = [
- "forge-admin",
- "forge-core",
- "forge-di",
- "forge-lifecycle",
- "forge-module",
+ "forge-admin-runtime",
+ "forge-kernel",
  "forge-web",
  "serde",
  "serde_json",
@@ -1023,9 +967,8 @@ dependencies = [
 name = "forge-plugin-orders"
 version = "0.1.0"
 dependencies = [
- "forge-admin",
- "forge-core",
- "forge-module",
+ "forge-admin-runtime",
+ "forge-kernel",
  "forge-plugin-api",
  "forge-web",
 ]
@@ -1037,9 +980,8 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "forge-auth",
- "forge-core",
  "forge-data-postgres",
- "forge-module",
+ "forge-kernel",
  "forge-plugin-api",
  "forge-web",
  "http",
@@ -1056,11 +998,10 @@ name = "forge-plugin-system"
 version = "0.1.0"
 dependencies = [
  "captcha",
- "forge-admin",
+ "forge-admin-runtime",
  "forge-auth",
- "forge-core",
  "forge-data-postgres",
- "forge-module",
+ "forge-kernel",
  "forge-plugin-api",
  "forge-web",
  "http",
@@ -1079,10 +1020,9 @@ name = "forge-plugin-task"
 version = "0.1.0"
 dependencies = [
  "forge-auth",
- "forge-core",
  "forge-data-postgres",
  "forge-jobs",
- "forge-module",
+ "forge-kernel",
  "forge-plugin-api",
  "forge-web",
  "serde",
@@ -1097,9 +1037,7 @@ name = "forge-web"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "forge-context",
- "forge-core",
- "forge-di",
+ "forge-kernel",
  "http",
  "serde",
  "serde_json",
@@ -1115,7 +1053,7 @@ version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
  "bytes",
- "forge-di",
+ "forge-kernel",
  "forge-web",
  "http",
  "http-body",
@@ -1274,12 +1212,11 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 name = "golden-path"
 version = "0.1.0"
 dependencies = [
- "forge-admin",
+ "forge-admin-runtime",
  "forge-auth",
- "forge-core",
  "forge-data",
  "forge-data-postgres",
- "forge-di",
+ "forge-kernel",
  "forge-obs",
  "forge-web",
  "forge-web-axum",
@@ -1809,12 +1746,7 @@ checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
 name = "minimal-kernel"
 version = "0.1.0"
 dependencies = [
- "forge-config",
- "forge-context",
- "forge-core",
- "forge-di",
- "forge-lifecycle",
- "forge-module",
+ "forge-kernel",
  "serde",
  "tokio",
 ]

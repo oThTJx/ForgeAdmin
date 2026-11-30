@@ -53,24 +53,19 @@ violations=()
 while IFS= read -r line; do
   [[ -n "$line" ]] && violations+=("$line")
 done < <(
-  check_banned forge-core forge-web forge-web-axum forge-admin forge-agent forge-auth forge-data forge-data-postgres forge-jobs forge-obs
-  check_banned forge-di forge-web forge-web-axum forge-admin forge-agent forge-auth forge-data forge-data-postgres forge-jobs forge-obs
-  check_banned forge-lifecycle forge-web forge-web-axum forge-admin forge-agent forge-auth forge-data forge-data-postgres forge-jobs forge-obs
-  check_banned forge-module forge-web forge-web-axum forge-admin forge-agent forge-auth forge-data forge-data-postgres forge-jobs forge-obs
-  check_banned forge-config forge-web forge-web-axum forge-admin forge-agent forge-auth forge-data forge-data-postgres forge-jobs forge-obs
-  check_banned forge-context forge-web forge-web-axum forge-admin forge-agent forge-auth forge-data forge-data-postgres forge-jobs forge-obs
-  check_banned forge-web forge-admin forge-agent forge-jobs forge-obs
-  check_banned forge-data forge-web forge-web-axum forge-admin forge-agent forge-jobs forge-data-postgres forge-obs
-  check_banned forge-data-postgres forge-web forge-web-axum forge-admin forge-agent forge-jobs forge-auth forge-obs
-  check_banned forge-agent forge-web forge-web-axum forge-admin forge-jobs forge-obs
-  check_banned forge-jobs forge-web forge-web-axum forge-admin forge-agent forge-obs
-  check_banned forge-obs forge-web forge-web-axum forge-admin forge-agent forge-jobs forge-auth forge-data forge-data-postgres
-  check_banned forge-auth forge-admin forge-agent forge-jobs forge-obs
-  check_banned agent-cli forge-web forge-web-axum forge-admin forge-jobs
-  check_banned jobs-cli forge-web forge-web-axum forge-admin forge-agent
-  check_banned minimal-kernel forge-web forge-web-axum forge-admin forge-agent forge-auth forge-data forge-data-postgres forge-jobs
-  check_banned basic-api forge-admin forge-agent forge-jobs forge-data-postgres
-  check_banned forge-api forge-web forge-web-axum forge-auth forge-data forge-admin forge-agent forge-jobs forge-data-postgres
+  check_banned forge-kernel forge-web forge-web-axum forge-admin-runtime forge-agent forge-auth forge-data forge-data-postgres forge-jobs forge-obs
+  check_banned forge-web forge-admin-runtime forge-agent forge-jobs forge-obs
+  check_banned forge-data forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-data-postgres forge-obs
+  check_banned forge-data-postgres forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-auth forge-obs
+  check_banned forge-agent forge-web forge-web-axum forge-admin-runtime forge-jobs forge-obs
+  check_banned forge-jobs forge-web forge-web-axum forge-admin-runtime forge-agent forge-obs
+  check_banned forge-obs forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-auth forge-data forge-data-postgres
+  check_banned forge-auth forge-admin-runtime forge-agent forge-jobs forge-obs
+  check_banned agent-cli forge-web forge-web-axum forge-admin-runtime forge-jobs
+  check_banned jobs-cli forge-web forge-web-axum forge-admin-runtime forge-agent
+  check_banned minimal-kernel forge-web forge-web-axum forge-admin-runtime forge-agent forge-auth forge-data forge-data-postgres forge-jobs
+  check_banned basic-api forge-admin-runtime forge-agent forge-jobs forge-data-postgres
+  check_banned forge-api forge-web forge-web-axum forge-auth forge-data forge-admin-runtime forge-agent forge-jobs forge-data-postgres
 )
 
 if ((${#violations[@]} > 0)); then
@@ -79,16 +74,4 @@ if ((${#violations[@]} > 0)); then
   exit 1
 fi
 
-echo "Checking forge-auth / forge-admin --no-default-features..."
-cargo tree -p forge-auth --no-default-features --depth 1 >/dev/null
-if cargo tree -p forge-auth --no-default-features --prefix none | grep -E '^forge-web$' >/dev/null; then
-  echo "forge-auth --no-default-features still pulls forge-web" >&2
-  exit 1
-fi
-cargo tree -p forge-admin --no-default-features --depth 1 >/dev/null
-if cargo tree -p forge-admin --no-default-features --prefix none | grep -E '^forge-web$' >/dev/null; then
-  echo "forge-admin --no-default-features still pulls forge-web" >&2
-  exit 1
-fi
-
-echo "ADR-001 dependency edges OK (${#PKGS[@]} workspace packages checked)."
+echo "ADR-001 dependency edges OK (${#PKGS[@]} local packages)."

@@ -43,7 +43,7 @@ pub async fn seed_admin(
         .is_none()
     {
         let password = hasher.hash(seed_password).map_err(|e| e.to_string())?;
-        let attrs = forge_core::AttrMap::new()
+        let attrs = forge_kernel::core::AttrMap::new()
             .set(forge_plugin_system::dept_scope::DEPT_ATTR, "root")
             .set(forge_plugin_system::dept_scope::DEPT_SCOPE_ATTR, "root");
         users

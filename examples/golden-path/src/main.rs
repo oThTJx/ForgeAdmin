@@ -1,8 +1,8 @@
-//! Golden path: login → Refine-shaped CRUD → field/data scope → access check.
+//! Golden path: login   Refine-shaped CRUD   field/data scope   access check.
 //!
 //! ```text
 //! cargo run -p golden-path
-//! # optional Postgres (Scope → SQL):
+//! # optional Postgres (Scope   SQL):
 //! FORGE_DATABASE_URL=postgres://... cargo run -p golden-path --features postgres
 //! # generate more resources:
 //! cargo run -p forge-cli -- generate resource Product --out examples/golden-path
@@ -10,18 +10,18 @@
 
 mod resources;
 
-use forge_admin::{
+use forge_admin_runtime::{
     mount_access_check, mount_audit_log, mount_resource_crud, notes_resource, AdminRuntime,
     AuditSink, MemoryAuditLog, MemoryJsonStore, MemoryNotesStore, PermissionPolicy,
 };
 #[cfg(feature = "postgres")]
-use forge_admin::{ColumnType, PgAuditLog, TableResourceProvider};
+use forge_admin_runtime::{ColumnType, PgAuditLog, TableResourceProvider};
 use forge_auth::{
     shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, CurrentUser, MemorySessionStore,
     MemoryUserDirectory, UserAccount, UserStatus,
 };
-use forge_core::AttrMap;
-use forge_di::ContainerBuilder;
+use forge_kernel::core::AttrMap;
+use forge_kernel::di::ContainerBuilder;
 use forge_obs::install_fmt;
 use forge_web::{
     AccessLogMiddleware, CorsMiddleware, HandlerFn, HandlerFnBody, HttpListenConfig, Inject, Json,
@@ -173,7 +173,7 @@ async fn seed_users(auth: &AuthService<MemoryUserDirectory, MemorySessionStore>)
     }
 }
 
-async fn build_notes_provider() -> Arc<dyn forge_admin::ResourceDataProvider> {
+async fn build_notes_provider() -> Arc<dyn forge_admin_runtime::ResourceDataProvider> {
     #[cfg(feature = "postgres")]
     {
         if let Ok(url) = std::env::var("FORGE_DATABASE_URL") {
@@ -190,7 +190,7 @@ async fn build_notes_provider() -> Arc<dyn forge_admin::ResourceDataProvider> {
 }
 
 #[cfg(feature = "postgres")]
-async fn pg_notes_provider(url: &str) -> Arc<dyn forge_admin::ResourceDataProvider> {
+async fn pg_notes_provider(url: &str) -> Arc<dyn forge_admin_runtime::ResourceDataProvider> {
     use forge_data::{Executor, Migration, Migrator, Statement, Value};
     use forge_data_postgres::{PgDatabase, PgMigrationStore};
 
@@ -231,7 +231,7 @@ async fn pg_notes_provider(url: &str) -> Arc<dyn forge_admin::ResourceDataProvid
             .await;
     }
 
-    println!("golden-path: using Postgres TableResourceProvider (Scope → SQL)");
+    println!("golden-path: using Postgres TableResourceProvider (Scope   SQL)");
     let db: Arc<dyn Executor> = Arc::new(pg);
     Arc::new(
         TableResourceProvider::new(
@@ -342,7 +342,7 @@ async fn main() {
 
     let openapi_value = OpenApiBuilder::new(
         OpenApiInfo::new("golden-path", "0.1.0")
-            .description("Login → CRUD → access → audit (time-to-first-CRUD)"),
+            .description("Login   CRUD   access   audit (time-to-first-CRUD)"),
     )
     .with_bearer_auth()
     .with_error_envelope()
@@ -415,7 +415,7 @@ async fn main() {
     println!(
         "login: POST /auth/login {{\"username\":\"alice\",\"password\":\"alice\",\"entry\":\"console-a\"}}"
     );
-    println!("entry not on user allowlist (e.g. admin) → Forbidden entry_not_allowed");
+    println!("entry not on user allowlist (e.g. admin)   Forbidden entry_not_allowed");
     println!("Authorization: Bearer <token>");
     serve(addr, state).await.expect("serve");
 }

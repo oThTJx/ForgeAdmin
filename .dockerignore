@@ -1,9 +1,8 @@
 .git
 .github
+.workflow
 target
 data
-references
-research
 docs
 **/node_modules
 **/dist
@@ -11,3 +10,6 @@ docs
 .env
 .env.*
 !.env.example
+deploy/Jenkinsfile
+*.md
+!apps/forge-admin/README.md

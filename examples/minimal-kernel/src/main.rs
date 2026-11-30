@@ -1,10 +1,10 @@
-//! Smallest consumer app: Kernel only — no Web / Admin / Agent (ADR-004).
+//! Smallest consumer app: Kernel only   no Web / Admin / Agent (ADR-004).
 
-use forge_config::{load_from_str, ConfigError, Validate};
-use forge_context::ExecutionContext;
-use forge_core::ModuleId;
-use forge_lifecycle::ApplicationState;
-use forge_module::{
+use forge_kernel::config::{load_from_str, ConfigError, Validate};
+use forge_kernel::context::ExecutionContext;
+use forge_kernel::core::ModuleId;
+use forge_kernel::lifecycle::ApplicationState;
+use forge_kernel::module::{
     Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
     ModuleShutdownContext,
 };
@@ -23,7 +23,7 @@ struct AppSection {
 }
 
 impl Validate for AppConfig {
-    fn validate(&self) -> forge_config::ConfigResult<()> {
+    fn validate(&self) -> forge_kernel::config::ConfigResult<()> {
         if self.app.name.is_empty() {
             return Err(ConfigError::Validation("app.name empty".into()));
         }

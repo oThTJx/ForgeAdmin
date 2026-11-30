@@ -1,0 +1,51 @@
+[package]
+name = "forge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Umbrella re-exports with feature gates"
+
+[features]
+default = ["kernel"]
+kernel = ["dep:forge-kernel"]
+web = ["kernel", "dep:forge-web", "dep:forge-web-axum"]
+data = ["kernel", "dep:forge-data"]
+postgres = ["data", "dep:forge-data-postgres"]
+auth = ["kernel", "dep:forge-auth"]
+auth-web = ["auth", "forge-auth/web"]
+auth-postgres = ["auth", "postgres", "forge-auth/postgres"]
+auth-jobs = ["auth", "jobs", "forge-auth/jobs"]
+admin = ["auth", "data", "dep:forge-admin-runtime"]
+admin-web = ["admin", "auth-web", "forge-admin-runtime/web"]
+agent = ["kernel", "dep:forge-agent"]
+jobs = ["kernel", "dep:forge-jobs"]
+jobs-postgres = ["jobs", "postgres", "forge-jobs/postgres"]
+obs = ["dep:forge-obs"]
+obs-otel = ["obs", "forge-obs/otel"]
+admin-postgres = ["admin", "postgres", "forge-admin-runtime/postgres"]
+full = [
+    "web",
+    "data",
+    "postgres",
+    "auth-web",
+    "auth-postgres",
+    "auth-jobs",
+    "admin-web",
+    "admin-postgres",
+    "agent",
+    "jobs-postgres",
+    "obs",
+]
+
+[dependencies]
+forge-kernel = { workspace = true, optional = true }
+forge-web = { workspace = true, optional = true }
+forge-web-axum = { workspace = true, optional = true }
+forge-data = { workspace = true, optional = true }
+forge-data-postgres = { workspace = true, optional = true }
+forge-auth = { workspace = true, optional = true }
+forge-admin-runtime = { workspace = true, optional = true }
+forge-agent = { workspace = true, optional = true }
+forge-jobs = { workspace = true, optional = true }
+forge-obs = { workspace = true, optional = true }

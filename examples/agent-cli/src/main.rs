@@ -4,7 +4,7 @@ use forge_agent::{
     AgentPrincipal, AgentRunner, MemoryCheckpointer, MemoryTrace, PlannedStep, ScriptPlanner,
     ToolContext, ToolDefinition, ToolFuture, ToolHandler, ToolRegistry, TraceEvent,
 };
-use forge_core::Cancellation;
+use forge_kernel::core::Cancellation;
 use serde_json::{json, Value};
 use std::sync::Arc;
 

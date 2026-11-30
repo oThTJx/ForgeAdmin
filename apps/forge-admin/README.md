@@ -19,7 +19,7 @@ docker compose up -d
 FORGE_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/forge \
   cargo run -p forge-admin-server
 
-# 终端 2 — Web（固定 :5180，勿与 examples/golden-path-ui 的 :5173 混淆）
+# 终端 2 — Web（固定 :5180，勿与 examples/golden-path/ui 的 :5173 混淆）
 cd apps/forge-admin/web
 npm install
 npm run dev
@@ -28,7 +28,7 @@ npm run dev
 浏览器打开 **http://127.0.0.1:5180**（不是 5173）  
 默认账号：用户名 `admin`，密码来自必填环境变量 `FORGE_ADMIN_PASSWORD`（≥8 位且含字母+数字；`admin123` 等弱口令会被拒绝），入口 `admin`。Web 通过 `/api` 代理到 API。
 
-> `:5173` 上的「Notes | Refine / alice」是旧演示切片 `examples/golden-path-ui`，不是本产品。
+> `:5173` 上的「Notes | Refine / alice」是能力切片 `examples/golden-path/ui`，不是本产品。
 
 > **持久化**：产品 host 使用 Postgres（`FORGE_DATABASE_URL` 必填）：用户、会话、角色、菜单、部门、字典、参数、登录日志、用户扩展、审计、任务队列均落库；启动时执行版本化迁移（`forge_migrations`）并幂等种子 admin。宿主启动 `JobWorker` 消费 `PgJobQueue`，并按 UTC cron 触发定时任务；定时任务持久化在 `forge_job_schedules`，可在任务页增删改（示范 `demo.echo` 每分钟），并查看已注册任务与死信。
 
@@ -80,17 +80,17 @@ powershell -File scripts/smoke-forge-admin.ps1
 |------|------|
 | `apps/forge-admin/server` | Host：DI、中间件、`.module(...)` 组装 |
 | `apps/forge-admin/web` | 壳：登录布局；`componentKey → 页面` |
-| `crates/forge-plugin-api` | 插件契约：`AdminPluginBag` 合并袋 |
-| `crates/forge-plugin-system` | 必选：用户/角色/菜单/部门/字典/参数/会话/审计 |
-| `crates/forge-plugin-task` | 可选：Jobs |
-| `crates/forge-plugin-storage` | 可选：本地文件 |
-| `crates/forge-plugin-orders` | 示范业务插件（手写，非生成器） |
+| `crates/plugins/forge-plugin-api` | 插件契约：`AdminPluginBag` 合并袋 |
+| `crates/plugins/forge-plugin-system` | 必选：用户/角色/菜单/部门/字典/参数/会话/审计 |
+| `crates/plugins/forge-plugin-task` | 可选：Jobs |
+| `crates/plugins/forge-plugin-storage` | 可选：本地文件 |
+| `crates/plugins/forge-plugin-orders` | 示范业务插件（手写，非生成器） |
 
 裁剪：从 host [`server/src/main.rs`](server/src/main.rs) 去掉对应 `.module(...)` 与 `Cargo.toml` 依赖即可。
 
 ## 如何写一个业务插件（给人 / AI）
 
-1. 新建 `crates/forge-plugin-<name>`，依赖 `forge-plugin-api`、`forge-module`、按需 `forge-admin` / `forge-web` / `forge-auth`。
+1. 新建 `crates/plugins/forge-plugin-<name>`，依赖 `forge-plugin-api`、`forge-kernel`、按需 `forge-admin-runtime` / `forge-web` / `forge-auth`。
 2. 实现 `Module`；在 `register` 里调用 `merge_admin_bag`，往袋里 **append**：
    - `push_permissions` / `push_menus` / `push_resource` / `merge_router` / `push_migration`（`version` 建议 ≥ 100，避免与 host 1–N 冲突）
 3. Host：`Cargo.toml` 加依赖，`main` 里 `.module(YourPlugin)`；host 会在组袋后执行 `migrations::run_plugin`。
@@ -99,7 +99,7 @@ powershell -File scripts/smoke-forge-admin.ps1
 
 不要用代码生成器当扩展路径；直接写插件代码。
 
-参考样板：[`crates/forge-plugin-orders`](../../crates/forge-plugin-orders)。
+参考样板：[`crates/plugins/forge-plugin-orders`](../../crates/plugins/forge-plugin-orders)。
 
 ## CI
 
@@ -110,5 +110,5 @@ powershell -File scripts/smoke-forge-admin.ps1
 | 平台 | 文件 |
 |------|------|
 | Gitee Go | `.workflow/ci.yml` |
-| Jenkins（Gitee webhook / SCM 轮询） | `Jenkinsfile` |
+| Jenkins（Gitee webhook / SCM 轮询） | `deploy/Jenkinsfile`（根目录有镜像入口） |
 | GitHub Actions | `.github/workflows/ci.yml` |

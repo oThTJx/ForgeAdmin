@@ -14,15 +14,13 @@ path = "src/main.rs"
 otel = ["forge-obs/otel", "forge-web-axum/otel"]
 
 [dependencies]
-forge-core = { workspace = true }
-forge-di = { workspace = true }
-forge-module = { workspace = true }
+forge-kernel = { workspace = true }
 forge-web = { workspace = true }
 forge-web-axum = { workspace = true }
 forge-data = { workspace = true }
 forge-data-postgres = { workspace = true }
 forge-auth = { workspace = true, features = ["web", "postgres", "jobs", "redis"] }
-forge-admin = { workspace = true, features = ["web", "auth-web", "postgres"] }
+forge-admin-runtime = { workspace = true, features = ["web", "auth-web", "postgres"] }
 forge-jobs = { workspace = true, features = ["postgres"] }
 forge-obs = { workspace = true }
 forge-plugin-api = { workspace = true }

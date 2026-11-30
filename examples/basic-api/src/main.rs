@@ -5,9 +5,9 @@
 //! `--features postgres` + `FORGE_DATABASE_URL`: Pg data + Pg auth (ADR-012/014/015).
 
 use forge_auth::{shared_auth, AuthGateway, AuthService, CurrentUser, UserAccount, UserStatus};
-use forge_core::AttrMap;
+use forge_kernel::core::AttrMap;
 use forge_data::{Executor, Statement, Value};
-use forge_di::ContainerBuilder;
+use forge_kernel::di::ContainerBuilder;
 use forge_web::{HandlerFn, HandlerFnBody, HttpListenConfig, Inject, Json, Path, Router};
 use forge_web_axum::{serve, ForgeAxumState};
 use serde::{Deserialize, Serialize};

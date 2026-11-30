@@ -14,18 +14,17 @@ default = []
 postgres = [
     "dep:forge-data-postgres",
     "forge-auth/postgres",
-    "forge-admin/postgres",
+    "forge-admin-runtime/postgres",
 ]
 
 [dependencies]
-forge-core = { workspace = true }
-forge-di = { workspace = true }
+forge-kernel = { workspace = true }
 forge-web = { workspace = true }
 forge-web-axum = { workspace = true }
 forge-data = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }
-forge-auth = { workspace = true }
-forge-admin = { workspace = true }
+forge-auth = { workspace = true, features = ["web"] }
+forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-obs = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

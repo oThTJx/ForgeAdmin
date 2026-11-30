@@ -1,0 +1,517 @@
+use crate::error::{AdminError, AdminResult};
+use crate::resource::{Record, RecordScope, ResourceDefinition, SecuredQuery, UserQuery};
+use forge_kernel::core::{AttrMap, AuthorizationDecision, EntryId, Identity};
+
+/// Actor credentials used by Admin policies (decoupled from forge-auth storage).
+#[derive(Debug, Clone)]
+pub struct AdminPrincipal {
+    pub identity: Identity,
+    pub permissions: Vec<String>,
+}
+
+impl AdminPrincipal {
+    pub fn new(
+        user_id: impl Into<String>,
+        permissions: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        Self {
+            identity: Identity {
+                user_id: Some(user_id.into()),
+                entry: None,
+                attrs: AttrMap::new(),
+                perm_version: 0,
+            },
+            permissions: permissions.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    pub fn from_identity(
+        identity: Identity,
+        permissions: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        Self {
+            identity,
+            permissions: permissions.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    pub fn with_attrs(mut self, attrs: AttrMap) -> Self {
+        self.identity.attrs = attrs;
+        self
+    }
+
+    pub fn with_entry(mut self, entry: impl Into<EntryId>) -> Self {
+        self.identity.entry = Some(entry.into());
+        self
+    }
+
+    pub fn has_permission(&self, code: &str) -> bool {
+        forge_kernel::core::permissions_grant(self.permissions.iter().map(String::as_str), code)
+    }
+
+    pub fn user_id(&self) -> Option<&str> {
+        self.identity.user_id.as_deref()
+    }
+}
+
+/// Four-dimension hooks   named APIs, not a single `can_access` (ADR-002 / ADR-008 / ADR-013).
+pub trait AdminPolicy: Send + Sync {
+    fn can_access_resource(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+    ) -> AuthorizationDecision;
+
+    fn can_action(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+        action: &str,
+    ) -> AuthorizationDecision;
+
+    fn record_scope(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+    ) -> RecordScope;
+
+    fn authorize_record(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+        record: &Record,
+    ) -> AuthorizationDecision;
+
+    fn authorize_field(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+        field: &str,
+    ) -> AuthorizationDecision;
+
+    /// Column linking a row to its owning principal. PUT replace never clears it.
+    /// Override to match a different schema; defaults to `owner_id`.
+    fn owner_field(&self) -> &str {
+        "owner_id"
+    }
+
+    /// Strip fields the principal may not see (ADR-013).
+    ///
+    /// An empty field list is fail-closed: an undeclared resource exposes no
+    /// data columns (the record id remains on [`Record::id`]).
+    fn project_record(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+        mut record: Record,
+    ) -> Record {
+        let Some(obj) = record.data.as_object_mut() else {
+            return record;
+        };
+        let allowed: std::collections::BTreeSet<&str> =
+            resource.fields.iter().map(String::as_str).collect();
+        let keys: Vec<String> = obj.keys().cloned().collect();
+        for key in keys {
+            let in_allow = is_safe_identifier(&key) && allowed.contains(key.as_str());
+            let field_ok = matches!(
+                self.authorize_field(principal, resource, &key),
+                AuthorizationDecision::Allow
+            );
+            if !in_allow || !field_ok {
+                obj.remove(&key);
+            }
+        }
+        record
+    }
+}
+
+/// Permission-code Policy.
+///
+/// Data scope precedence:
+/// 1. `{resource}.scope.all`   All;
+/// 2. `{resource}.scope.dept` (when `dept_field` is configured and the resource
+///    declares that field)   rows whose column is in the principal's
+///    `dept_scope` attr (denormalized subtree, comma-separated);
+/// 3. `scope_attr` match   AttrBound;
+/// 4. attr-bound on `owner_field` / None.
+#[derive(Debug, Clone)]
+pub struct PermissionPolicy {
+    pub scope_all_suffix: &'static str,
+    /// Suffix enabling department-subtree scope (default `scope.dept`).
+    pub scope_dept_suffix: &'static str,
+    /// Optional attr key used as default list filter (app-defined, e.g. `"tenant"`).
+    pub scope_attr: Option<String>,
+    /// Row column holding the owning department; enables `scope.dept`.
+    pub dept_field: Option<String>,
+    /// Column that ties a row to its owner when no attr/all scope applies.
+    /// App-defined: defaults to `owner_id`, override for a different schema.
+    pub owner_field: String,
+    /// When `Some`, principal.entry must be in this set (ADR-010). `None` = any entry.
+    pub allowed_entries: Option<Vec<String>>,
+}
+
+impl Default for PermissionPolicy {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PermissionPolicy {
+    pub fn new() -> Self {
+        Self {
+            scope_all_suffix: "scope.all",
+            scope_dept_suffix: "scope.dept",
+            scope_attr: None,
+            dept_field: None,
+            owner_field: "owner_id".into(),
+            allowed_entries: None,
+        }
+    }
+
+    /// Enable department-subtree scope on `field` (e.g. `"dept_id"`).
+    ///
+    /// Only resources that declare the field are affected; subjects need the
+    /// `{resource}.scope.dept` permission and a `dept_scope` identity attr
+    /// (comma-separated subtree ids, maintained by the system plugin).
+    pub fn scope_by_dept(mut self, field: impl Into<String>) -> Self {
+        self.dept_field = Some(field.into());
+        self
+    }
+
+    /// Configure the owner column used for owner-scoped rows (default `owner_id`).
+    pub fn owner_field(mut self, field: impl Into<String>) -> Self {
+        self.owner_field = field.into();
+        self
+    }
+
+    /// Configure which principal attr drives default record scope (app chooses the key).
+    pub fn scope_by_attr(mut self, key: impl Into<String>) -> Self {
+        self.scope_attr = Some(key.into());
+        self
+    }
+
+    /// Global Entry allow-list for **every** resource under this policy.
+    ///
+    /// Prefer [`ResourceDefinition::entries`](crate::resource::ResourceDefinition::entries)
+    /// when only some resources are entry-gated; use this for a portal-wide gate.
+    pub fn require_entries(mut self, entries: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.allowed_entries = Some(entries.into_iter().map(Into::into).collect());
+        self
+    }
+
+    fn decide(allow: bool, reason: &'static str) -> AuthorizationDecision {
+        if allow {
+            AuthorizationDecision::Allow
+        } else {
+            AuthorizationDecision::Deny {
+                reason_code: reason,
+            }
+        }
+    }
+
+    fn entry_ok(&self, principal: &AdminPrincipal, resource: &ResourceDefinition) -> bool {
+        let entry = principal.identity.entry.as_ref().map(|e| e.as_str());
+        if let Some(allowed) = &self.allowed_entries {
+            let ok = match entry {
+                Some(e) => allowed.iter().any(|a| a == e),
+                None => false,
+            };
+            if !ok {
+                return false;
+            }
+        }
+        resource.entry_allowed(entry)
+    }
+}
+
+impl AdminPolicy for PermissionPolicy {
+    fn can_access_resource(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+    ) -> AuthorizationDecision {
+        if !self.entry_ok(principal, resource) {
+            return AuthorizationDecision::Deny {
+                reason_code: "entry_denied",
+            };
+        }
+        Self::decide(
+            principal.has_permission(&resource.access_permission),
+            "resource_access_denied",
+        )
+    }
+
+    fn can_action(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+        action: &str,
+    ) -> AuthorizationDecision {
+        let Some(perm) = resource.action_permission(action) else {
+            return AuthorizationDecision::Deny {
+                reason_code: "action_undeclared",
+            };
+        };
+        Self::decide(principal.has_permission(perm), "action_denied")
+    }
+
+    fn record_scope(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+    ) -> RecordScope {
+        let all_code = format!("{}.{}", resource.id, self.scope_all_suffix);
+        if principal.has_permission(&all_code) {
+            return RecordScope::All;
+        }
+        if let Some(field) = &self.dept_field {
+            let declared = resource.fields.iter().any(|f| f == field);
+            let dept_code = format!("{}.{}", resource.id, self.scope_dept_suffix);
+            if declared && principal.has_permission(&dept_code) {
+                // Fail closed: a dept-scoped subject without a subtree sees nothing.
+                let values = principal
+                    .identity
+                    .attrs
+                    .get("dept_scope")
+                    .map(|raw| {
+                        raw.split(',')
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                return RecordScope::DeptTree {
+                    key: field.clone(),
+                    values,
+                };
+            }
+        }
+        if let Some(key) = &self.scope_attr {
+            if let Some(value) = principal.identity.attrs.get(key) {
+                return RecordScope::AttrBound {
+                    key: key.clone(),
+                    value: value.to_string(),
+                };
+            }
+        }
+        match principal.user_id() {
+            Some(uid) => RecordScope::AttrBound {
+                key: self.owner_field.clone(),
+                value: uid.to_string(),
+            },
+            None => RecordScope::None,
+        }
+    }
+
+    fn authorize_record(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+        record: &Record,
+    ) -> AuthorizationDecision {
+        let access = self.can_access_resource(principal, resource);
+        if !access.allowed() {
+            return access;
+        }
+        let scope = self.record_scope(principal, resource);
+        Self::decide(scope.matches_record(&record.data), "record_out_of_scope")
+    }
+
+    fn authorize_field(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ResourceDefinition,
+        field: &str,
+    ) -> AuthorizationDecision {
+        match resource.field_permission_code(field) {
+            Some(code) => Self::decide(principal.has_permission(code), "field_denied"),
+            None => AuthorizationDecision::Allow,
+        }
+    }
+
+    fn owner_field(&self) -> &str {
+        &self.owner_field
+    }
+}
+
+pub fn secure_query(
+    policy: &dyn AdminPolicy,
+    principal: &AdminPrincipal,
+    resource: &ResourceDefinition,
+    query: UserQuery,
+) -> AdminResult<SecuredQuery> {
+    if query.resource_id != resource.id {
+        return Err(AdminError::ResourceNotFound(query.resource_id));
+    }
+    match policy.can_access_resource(principal, resource) {
+        AuthorizationDecision::Allow => {}
+        AuthorizationDecision::Deny { reason_code } => {
+            return Err(AdminError::Forbidden(reason_code));
+        }
+    }
+    let scope = policy.record_scope(principal, resource);
+    let allowed: std::collections::BTreeSet<&str> =
+        resource.fields.iter().map(String::as_str).collect();
+    // Fail closed: an empty field list allows no user-supplied filter/sort key,
+    // and only plain SQL identifiers may ever reach the query compiler.
+    let field_ok =
+        |name: &str| !allowed.is_empty() && allowed.contains(name) && is_safe_identifier(name);
+
+    let mut filters = std::collections::BTreeMap::new();
+    for (k, v) in query.filters {
+        if field_ok(&k) {
+            filters.insert(k, v);
+        }
+    }
+
+    let mut like_filters = std::collections::BTreeMap::new();
+    for (k, v) in query.like_filters {
+        if field_ok(&k) {
+            like_filters.insert(k, v);
+        }
+    }
+
+    let sort = query.sort.and_then(|field| {
+        if field_ok(&field) {
+            Some((
+                field,
+                if query.sort_desc {
+                    crate::resource::SortDir::Desc
+                } else {
+                    crate::resource::SortDir::Asc
+                },
+            ))
+        } else {
+            None
+        }
+    });
+
+    Ok(SecuredQuery {
+        resource_id: resource.id.clone(),
+        scope,
+        limit: query.limit,
+        offset: query.offset,
+        sort,
+        filters,
+        like_filters,
+    })
+}
+
+pub fn authorize_view(
+    policy: &dyn AdminPolicy,
+    principal: &AdminPrincipal,
+    resource: &ResourceDefinition,
+    record: &Record,
+) -> AdminResult<()> {
+    match policy.authorize_record(principal, resource, record) {
+        AuthorizationDecision::Allow => Ok(()),
+        AuthorizationDecision::Deny { reason_code } => Err(AdminError::Forbidden(reason_code)),
+    }
+}
+
+/// Reject mass-assignment of undeclared or field-permission-gated keys on write.
+pub fn authorize_writable_fields(
+    policy: &dyn AdminPolicy,
+    principal: &AdminPrincipal,
+    resource: &ResourceDefinition,
+    data: &serde_json::Value,
+) -> AdminResult<()> {
+    let Some(obj) = data.as_object() else {
+        return Ok(());
+    };
+    let declared: std::collections::BTreeSet<&str> =
+        resource.fields.iter().map(String::as_str).collect();
+    for key in obj.keys() {
+        if key == "id" {
+            continue;
+        }
+        if !is_safe_identifier(key) {
+            return Err(AdminError::Forbidden("invalid_identifier"));
+        }
+        // Fail closed: a resource must declare its fields before it accepts writes.
+        if !declared.contains(key.as_str()) {
+            return Err(AdminError::Forbidden("field_not_declared"));
+        }
+        match policy.authorize_field(principal, resource, key) {
+            AuthorizationDecision::Allow => {}
+            AuthorizationDecision::Deny { reason_code } => {
+                return Err(AdminError::Forbidden(reason_code));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Plain SQL identifier: ASCII letter/underscore first, then alphanumerics/underscore.
+///
+/// Filter, sort and write keys originate from clients; only identifiers matching
+/// this shape may reach the query compiler or a write statement.
+pub(crate) fn is_safe_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Overlay `patch` keys onto `base`, keeping fields not present in the patch.
+pub fn merge_record_data(base: serde_json::Value, patch: serde_json::Value) -> serde_json::Value {
+    let patch = patch.get("data").cloned().unwrap_or(patch);
+    match (base, patch) {
+        (serde_json::Value::Object(mut base_obj), serde_json::Value::Object(patch_obj)) => {
+            for (k, v) in patch_obj {
+                base_obj.insert(k, v);
+            }
+            serde_json::Value::Object(base_obj)
+        }
+        (_, patch) => patch,
+    }
+}
+
+pub fn authorize_action(
+    policy: &dyn AdminPolicy,
+    principal: &AdminPrincipal,
+    resource: &ResourceDefinition,
+    action: &str,
+    record: Option<&Record>,
+) -> AdminResult<()> {
+    match policy.can_action(principal, resource, action) {
+        AuthorizationDecision::Allow => {}
+        AuthorizationDecision::Deny { reason_code } => {
+            return Err(AdminError::Forbidden(reason_code));
+        }
+    }
+    if let Some(record) = record {
+        authorize_view(policy, principal, resource, record)?;
+    }
+    Ok(())
+}
+
+pub fn filter_find(
+    policy: &dyn AdminPolicy,
+    principal: &AdminPrincipal,
+    resource: &ResourceDefinition,
+    record: Option<Record>,
+) -> AdminResult<Option<Record>> {
+    let Some(record) = record else {
+        return Ok(None);
+    };
+    match authorize_view(policy, principal, resource, &record) {
+        Ok(()) => Ok(Some(policy.project_record(principal, resource, record))),
+        Err(AdminError::Forbidden(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn project_list(
+    policy: &dyn AdminPolicy,
+    principal: &AdminPrincipal,
+    resource: &ResourceDefinition,
+    rows: Vec<Record>,
+) -> Vec<Record> {
+    rows.into_iter()
+        .map(|r| policy.project_record(principal, resource, r))
+        .collect()
+}

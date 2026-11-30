@@ -1,4 +1,4 @@
-//! Forge Admin host — assembles compile-time plugins into one product API.
+//! Forge Admin host   assembles compile-time plugins into one product API.
 
 mod config;
 mod http_handlers;
@@ -6,7 +6,7 @@ mod migrations;
 mod obs;
 mod seed;
 
-use forge_admin::{
+use forge_admin_runtime::{
     AdminRuntime, AuditSink, ColumnType, PermissionPolicy, PgAuditLog, ResourceDataProvider,
     TableResourceProvider,
 };
@@ -16,15 +16,15 @@ use forge_auth::{
     PgSessionStore, PgUserDirectory, RedisLoginAttemptStore, RedisSessionStore, SessionStore,
     SharedAuth,
 };
-use forge_core::Cancellation;
+use forge_kernel::core::Cancellation;
 use forge_data::{Executor, Statement};
 use forge_data_postgres::PgDatabase;
-use forge_di::ContainerBuilder;
+use forge_kernel::di::ContainerBuilder;
 use forge_jobs::{
     JobDefinition, JobEnvelope, JobFuture, JobHandler, JobInvokeContext, JobPrincipal, JobQueue,
     JobRegistry, JobWorker, PgJobQueue, ScheduleSpec,
 };
-use forge_module::ModuleAppBuilder;
+use forge_kernel::module::ModuleAppBuilder;
 use forge_plugin_api::take_admin_bag;
 use forge_plugin_orders::OrdersPlugin;
 use forge_plugin_storage::{PgFileStore, SharedStorage, StoragePlugin, StorageState};

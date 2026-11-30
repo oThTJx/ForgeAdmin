@@ -1,0 +1,16 @@
+[package]
+name = "forge-data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Data Runtime contracts: executor, transaction, query AST"
+
+[dependencies]
+forge-kernel = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }

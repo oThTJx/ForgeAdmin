@@ -1,0 +1,26 @@
+// Jenkins (commonly wired to Gitee webhooks). Delegates to scripts/ci.sh so the
+// gate is identical to Gitee Go / GitHub Actions.
+// Prefer pointing the job at this file; a root Jenkinsfile mirrors the same gate.
+pipeline {
+    agent any
+    options {
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        timeout(time: 45, unit: 'MINUTES')
+    }
+    triggers {
+        pollSCM('H/15 * * * *')
+    }
+    stages {
+        stage('Gates') {
+            steps {
+                sh 'bash scripts/ci.sh'
+            }
+        }
+    }
+    post {
+        always {
+            deleteDir()
+        }
+    }
+}

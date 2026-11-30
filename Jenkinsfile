@@ -1,5 +1,5 @@
-// Jenkins (commonly wired to Gitee webhooks). Delegates to scripts/ci.sh so the
-// gate is identical to Gitee Go / GitHub Actions.
+// Thin pointer: canonical Jenkins pipeline lives under deploy/.
+// Keep a root Jenkinsfile so existing Gitee/Jenkins job paths keep working.
 pipeline {
     agent any
     options {
@@ -8,7 +8,6 @@ pipeline {
         timeout(time: 45, unit: 'MINUTES')
     }
     triggers {
-        // Wire the Gitee webhook in the job config; polling is a fallback.
         pollSCM('H/15 * * * *')
     }
     stages {

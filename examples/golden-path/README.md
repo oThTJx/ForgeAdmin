@@ -62,12 +62,12 @@ FORGE_DATABASE_URL=postgres://user:pass@localhost/forge \
 cargo run -p golden-path
 
 # 终端 2
-cd examples/golden-path-ui
+cd examples/golden-path/ui
 npm install
 npm run dev
 ```
 
-浏览器打开 http://127.0.0.1:5173 。详情见 [`../golden-path-ui/README.md`](../golden-path-ui/README.md)。
+浏览器打开 http://127.0.0.1:5173 。详情见 [`ui/README.md`](./ui/README.md)。产品 UI 在 `apps/forge-admin/web`（`:5180`），不要混用。
 
 Provider 样例仍见 [`refine-provider.ts`](./refine-provider.ts)（UI 内有增强版分页/排序）。
 

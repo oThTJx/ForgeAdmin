@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS orders (
 fn product_schema_sql() -> String {
     [
         forge_auth::PG_SCHEMA_SQL,
-        forge_admin::PG_AUDIT_SCHEMA_SQL,
+        forge_admin_runtime::PG_AUDIT_SCHEMA_SQL,
         forge_jobs::PG_JOBS_SCHEMA_SQL,
         forge_plugin_storage::PG_FILES_SCHEMA_SQL,
         forge_plugin_system::PG_CATALOG_SCHEMA_SQL,

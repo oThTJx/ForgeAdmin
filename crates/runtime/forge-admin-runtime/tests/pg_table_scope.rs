@@ -1,0 +1,194 @@
+//! Scope   SQL on Postgres. Ignored without `FORGE_DATABASE_URL`.
+//!
+//! `FORGE_DATABASE_URL=postgres://... cargo test -p forge-admin-runtime --test pg_table_scope -- --ignored`
+
+use forge_admin_runtime::{
+    notes_resource, secure_query, AdminPrincipal, AdminRuntime, ColumnType, PermissionPolicy,
+    Record, RecordId, TableResourceProvider, UserQuery,
+};
+use forge_kernel::core::AttrMap;
+use forge_data::{Executor, Statement, Value};
+use forge_data_postgres::PgDatabase;
+use serde_json::json;
+use std::sync::Arc;
+
+fn database_url() -> Option<String> {
+    std::env::var("FORGE_DATABASE_URL")
+        .ok()
+        .filter(|s| !s.is_empty())
+}
+
+#[tokio::test]
+#[ignore = "requires FORGE_DATABASE_URL"]
+async fn scope_filter_runs_in_sql_not_only_memory() {
+    let url = database_url().expect("FORGE_DATABASE_URL");
+    let db = Arc::new(PgDatabase::connect(&url).await.expect("connect"));
+
+    db.execute(Statement::new(
+        "DROP TABLE IF EXISTS forge_admin_notes_scope",
+        vec![],
+    ))
+    .await
+    .unwrap();
+    db.execute(Statement::new(
+        "CREATE TABLE forge_admin_notes_scope (
+            id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            published BOOLEAN NOT NULL DEFAULT false,
+            site TEXT NOT NULL,
+            internal_score INT NOT NULL DEFAULT 0
+        )",
+        vec![],
+    ))
+    .await
+    .unwrap();
+
+    for (id, owner, title, site) in [
+        ("n1", "alice", "East", "east"),
+        ("n2", "bob", "West", "west"),
+        ("n3", "x", "Central", "central"),
+    ] {
+        db.execute(Statement::new(
+            "INSERT INTO forge_admin_notes_scope
+             (id, owner_id, title, published, site, internal_score)
+             VALUES ($1, $2, $3, false, $4, 0)",
+            vec![
+                Value::String(id.into()),
+                Value::String(owner.into()),
+                Value::String(title.into()),
+                Value::String(site.into()),
+            ],
+        ))
+        .await
+        .unwrap();
+    }
+
+    let provider: Arc<dyn forge_admin_runtime::ResourceDataProvider> = Arc::new(
+        TableResourceProvider::new(
+            db.clone(),
+            "forge_admin_notes_scope",
+            "id",
+            [
+                "id",
+                "owner_id",
+                "title",
+                "published",
+                "site",
+                "internal_score",
+            ],
+        )
+        .with_column_types([
+            ("published", ColumnType::Bool),
+            ("internal_score", ColumnType::Int),
+        ]),
+    );
+
+    let mut runtime = AdminRuntime::new(PermissionPolicy::new().scope_by_attr("site"));
+    runtime.register(notes_resource(), provider);
+
+    let alice = AdminPrincipal::new(
+        "alice",
+        [
+            "notes.access",
+            "notes.create",
+            "notes.update",
+            "notes.delete",
+        ],
+    )
+    .with_attrs(AttrMap::new().set("site", "east"));
+
+    let page = runtime
+        .list(&alice, UserQuery::new("notes"))
+        .await
+        .expect("list");
+    assert_eq!(page.items.len(), 1, "west/central must not leak");
+    assert_eq!(page.items[0].id.0, "n1");
+
+    // View pushes scope into SQL via find_scoped.
+    assert!(
+        runtime
+            .view(&alice, "notes", &RecordId::new("n2"))
+            .await
+            .expect("view west")
+            .is_none(),
+        "out-of-scope view must not fetch a row"
+    );
+    assert!(
+        runtime
+            .view(&alice, "notes", &RecordId::new("n1"))
+            .await
+            .expect("view east")
+            .is_some(),
+        "in-scope view must fetch"
+    );
+
+    // BOOLEAN filters bind as bool, not TEXT (would be a PG type error).
+    let mut bool_q = UserQuery::new("notes");
+    bool_q.filters.insert("published".into(), "false".into());
+    let filtered = runtime.list(&alice, bool_q).await.expect("bool filter");
+    assert_eq!(filtered.items.len(), 1, "bool filter must run in SQL");
+    assert_eq!(filtered.items[0].id.0, "n1");
+
+    // Prove the SQL statement itself embeds the scope predicate.
+    let policy = PermissionPolicy::new().scope_by_attr("site");
+    let secured =
+        secure_query(&policy, &alice, &notes_resource(), UserQuery::new("notes")).unwrap();
+    let table = TableResourceProvider::new(
+        db.clone(),
+        "forge_admin_notes_scope",
+        "id",
+        [
+            "id",
+            "owner_id",
+            "title",
+            "published",
+            "site",
+            "internal_score",
+        ],
+    );
+    let stmt = table.list_statement(&secured);
+    assert!(stmt.sql.contains("site = $1"));
+    assert_eq!(stmt.parameters, vec![Value::String("east".into())]);
+
+    // Create inside scope + out of scope denial.
+    let created = runtime
+        .create(
+            &alice,
+            "notes",
+            Record {
+                id: RecordId::new("n-new"),
+                data: json!({
+                    "id": "n-new",
+                    "owner_id": "alice",
+                    "title": "fresh",
+                    "published": false,
+                    "site": "east",
+                    "internal_score": 0
+                }),
+            },
+        )
+        .await
+        .expect("create");
+    assert_eq!(created.data["title"], json!("fresh"));
+
+    let denied = runtime
+        .create(
+            &alice,
+            "notes",
+            Record {
+                id: RecordId::new("n-steal"),
+                data: json!({
+                    "id": "n-steal",
+                    "owner_id": "alice",
+                    "title": "nope",
+                    "published": false,
+                    "site": "west",
+                    "internal_score": 0
+                }),
+            },
+        )
+        .await
+        .expect_err("out of scope");
+    assert!(denied.to_string().contains("record_out_of_scope"));
+}

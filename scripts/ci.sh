@@ -41,7 +41,7 @@ if command -v docker >/dev/null 2>&1; then
   REDIS_PASSWORD=ci-redis-pass1 \
   FORGE_ADMIN_PASSWORD=ci-admin-pass1 \
   FORGE_METRICS_TOKEN=ci-metrics-token1 \
-  docker compose config >/dev/null
+  docker compose -f deploy/compose.yml config >/dev/null
 else
   echo "docker not found; skipping compose config"
 fi

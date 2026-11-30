@@ -1,12 +1,18 @@
 # Changelog
 
-格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本遵循 [SemVer](https://semver.org/)（见 [STABILITY.md](STABILITY.md)）。
+格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本遵循 [SemVer](https://semver.org/)（见 [docs/STABILITY.md](docs/STABILITY.md)）。
 
 ## [Unreleased]
 
+### Changed
+
+- Workspace layout: `crates/{kernel,runtime,adapters,plugins,umbrella,tools}`; product docs under `docs/`; research archived to `docs/archive/`; deploy assets under `deploy/`; golden-path UI nested at `examples/golden-path/ui`.
+- Merge six kernel crates into single `forge-kernel` (`core` / `di` / `lifecycle` / `module` / `config` / `context` modules); imports are `forge_kernel::*`.
+- Rename capability crate `forge-admin` → `forge-admin-runtime` (product host remains `apps/forge-admin`, package `forge-admin-server`).
+
 ### Added
 
-- `examples/golden-path-ui`：Refine 管理后台（登录 + Notes/Orders/Audit，对接 `:3010`）
+- `examples/golden-path/ui`：Refine 管理后台（登录 + Notes/Orders/Audit，对接 `:3010`）
 - `forge-auth/jobs`：`DirectoryJobActorValidator`（UserDirectory 重校验 JobActor）
 - OpenAPI：`with_bearer_auth` / `with_error_envelope` / `OperationDoc::bearer_auth`
 - CLI：`forge generate resource ... --wire`（按 `// forge:wire-*` 标记接线）
