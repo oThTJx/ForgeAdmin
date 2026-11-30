@@ -7,12 +7,14 @@ Rust 通用开发底座（Kernel）+ **开箱中后台产品** [Forge Admin](app
 ## 产品入口（推荐）
 
 ```bash
+docker compose up -d                     # 起 Postgres（:5432，库/用户/口令见 compose）
+export FORGE_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/forge
 cargo run -p forge-admin-server          # API → http://127.0.0.1:3020
 cd apps/forge-admin/web && npm install && npm run dev   # UI → :5180
 ```
 
 浏览器打开 **http://127.0.0.1:5180**（`:5173` 是旧 golden-path-ui 演示，不是产品）。  
-登录：`admin` / `admin123`，入口 `admin`。  
+登录：`admin` / `admin123`（种子口令，用 `FORGE_ADMIN_PASSWORD` 覆盖），入口 `admin`。  
 说明与「如何写插件」见 [`apps/forge-admin/README.md`](apps/forge-admin/README.md)。
 
 ## 插件形态

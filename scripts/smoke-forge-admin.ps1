@@ -1,5 +1,9 @@
 ﻿# Smoke: login → menus → dashboard → users → roles → jobs → orders
 $ErrorActionPreference = "Stop"
+# Product requires Postgres. Default to the docker-compose database if unset.
+if (-not $env:FORGE_DATABASE_URL) {
+  $env:FORGE_DATABASE_URL = "postgres://postgres:postgres@127.0.0.1:5432/forge"
+}
 $base = if ($env:FORGE_ADMIN_URL) { $env:FORGE_ADMIN_URL.TrimEnd('/') } else { "http://127.0.0.1:3020" }
 
 function Get-Json($method, $path, $token = $null, $body = $null) {

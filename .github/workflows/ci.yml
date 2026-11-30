@@ -43,6 +43,8 @@ jobs:
         run: cargo test --workspace --all-features
       - name: golden path smoke
         run: bash scripts/golden-path-smoke.sh
+      - name: forge admin smoke
+        run: bash scripts/smoke-forge-admin.sh
       - name: golden path postgres compile
         run: cargo check -p golden-path --features postgres
       - name: postgres integration
@@ -52,6 +54,7 @@ jobs:
           cargo test -p forge-auth --features postgres --test pg_auth_store -- --ignored --nocapture
           cargo test -p forge-jobs --features postgres --test pg_job_queue -- --ignored --nocapture
           cargo test -p forge-admin --features postgres --test pg_audit_log -- --ignored --nocapture
+          cargo test -p forge-plugin-system --features postgres --test pg_catalog -- --ignored --nocapture
       - name: obs check
         run: cargo check -p forge-obs --features fmt
       - name: auth-jobs check
@@ -64,3 +67,14 @@ jobs:
           test -f /tmp/wire-demo/migrations/0001_orders.sql
           grep -q 'generated: orders' /tmp/wire-demo/src/main.rs
           grep -q 'mod resources;' /tmp/wire-demo/src/main.rs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: apps/forge-admin/web/package-lock.json
+      - name: web lint + build
+        working-directory: apps/forge-admin/web
+        run: |
+          npm ci
+          npm run lint
+          npm run build
