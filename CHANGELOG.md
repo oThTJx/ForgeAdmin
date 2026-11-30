@@ -11,6 +11,8 @@
 - Job dead-letter `requeue` / `discard` (queue trait + task plugin routes + Jobs UI).
 - Optional PG integration gate: `scripts/ci-pg.sh` (honors `FORGE_DATABASE_URL`).
 - Welcome notification seed for admin bell.
+- `plugins/forge-plugin-crm`: 5-table CRM business plugin (customers/contacts/opportunities/activities/products) with plugin migrations, menus, UI, host feature `crm`.
+- Deeper OpenAPI catalog (`apps/forge-admin/server/src/openapi_catalog.rs`) with CRM/entity schemas and documented resource CRUD.
 
 ### Changed
 

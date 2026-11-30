@@ -33,7 +33,8 @@ $capability = @(
 )
 $plugins = @(
     "forge-plugin-api", "forge-plugin-system", "forge-plugin-task",
-    "forge-plugin-storage", "forge-plugin-orders", "forge-admin-server"
+    "forge-plugin-storage", "forge-plugin-orders", "forge-plugin-crm",
+    "forge-admin-server"
 )
 $frameworkNoPlugins = $capability + $plugins
 
@@ -47,12 +48,13 @@ $rules = @{
     "forge-obs"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres") + $plugins
     "forge-auth"          = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $plugins
     "forge-admin-runtime" = $plugins
-    "forge-plugin-api"    = @("forge-plugin-system", "forge-plugin-task", "forge-plugin-storage", "forge-plugin-orders", "forge-admin-server")
+    "forge-plugin-api"    = @("forge-plugin-system", "forge-plugin-task", "forge-plugin-storage", "forge-plugin-orders", "forge-plugin-crm", "forge-admin-server")
     # Product builtins must not depend on business samples.
-    "forge-plugin-system" = @("forge-plugin-orders", "forge-plugin-task", "forge-plugin-storage", "forge-admin-server")
-    "forge-plugin-task"   = @("forge-plugin-orders", "forge-plugin-system", "forge-plugin-storage", "forge-admin-server")
-    "forge-plugin-storage"= @("forge-plugin-orders", "forge-plugin-system", "forge-plugin-task", "forge-admin-server")
-    "forge-plugin-orders" = @("forge-plugin-system", "forge-plugin-task", "forge-plugin-storage", "forge-admin-server")
+    "forge-plugin-system" = @("forge-plugin-orders", "forge-plugin-crm", "forge-plugin-task", "forge-plugin-storage", "forge-admin-server")
+    "forge-plugin-task"   = @("forge-plugin-orders", "forge-plugin-crm", "forge-plugin-system", "forge-plugin-storage", "forge-admin-server")
+    "forge-plugin-storage"= @("forge-plugin-orders", "forge-plugin-crm", "forge-plugin-system", "forge-plugin-task", "forge-admin-server")
+    "forge-plugin-orders" = @("forge-plugin-system", "forge-plugin-task", "forge-plugin-storage", "forge-plugin-crm", "forge-admin-server")
+    "forge-plugin-crm"    = @("forge-plugin-system", "forge-plugin-task", "forge-plugin-storage", "forge-plugin-orders", "forge-admin-server")
     "agent-cli"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs") + $plugins
     "jobs-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent") + $plugins
     "minimal-kernel"      = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $plugins

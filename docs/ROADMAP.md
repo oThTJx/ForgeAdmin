@@ -10,8 +10,8 @@
 | S1 | 标准文档 + Cursor/Agent 规则 + `check-standards` | **完成** |
 | S2 | 系统模块发行化（审计筛选导出、死信重试/丢弃、通知种子） | **完成** |
 | S3 | 可选 PG 集成测（`scripts/ci-pg.sh`，`FORGE_DATABASE_URL`） | **完成** |
-| S4 | OpenAPI 深度（资源/错误 schema 对齐） | 应补齐 |
-| S5 | 用规范交付一个真实 3～5 表业务（产品验收，可另仓） | 未自动完成 |
+| S4 | OpenAPI 深度（资源/错误 schema 对齐） | **完成**（`openapi_catalog` + CRUD 文档） |
+| S5 | 用规范交付一个真实 3～5 表业务 | **完成**（`plugins/forge-plugin-crm`，feature `crm`） |
 
 ## 已完成底座（摘要）
 

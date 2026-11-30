@@ -32,6 +32,7 @@ foreach ($p in @(
         "apps/forge-admin/plugins/forge-plugin-task",
         "apps/forge-admin/plugins/forge-plugin-storage",
         "plugins/forge-plugin-orders",
+        "plugins/forge-plugin-crm",
         "docs/STANDARDS.md",
         "AGENTS.md"
     )) {
@@ -45,6 +46,7 @@ $root = Get-Content "Cargo.toml" -Raw
 foreach ($needle in @(
         'apps/forge-admin/plugins/forge-plugin-system',
         'plugins/forge-plugin-orders',
+        'plugins/forge-plugin-crm',
         'crates/plugins/forge-plugin-api'
     )) {
     if ($root -notmatch [regex]::Escape($needle)) {

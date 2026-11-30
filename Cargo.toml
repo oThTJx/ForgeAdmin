@@ -26,6 +26,7 @@ members = [
     "apps/forge-admin/plugins/forge-plugin-storage",
     # Business / sample plugins (not framework)
     "plugins/forge-plugin-orders",
+    "plugins/forge-plugin-crm",
     # Capability examples (not the product)
     "examples/minimal-kernel",
     "examples/basic-api",
@@ -72,6 +73,7 @@ forge-plugin-system = { path = "apps/forge-admin/plugins/forge-plugin-system" }
 forge-plugin-task = { path = "apps/forge-admin/plugins/forge-plugin-task" }
 forge-plugin-storage = { path = "apps/forge-admin/plugins/forge-plugin-storage" }
 forge-plugin-orders = { path = "plugins/forge-plugin-orders" }
+forge-plugin-crm = { path = "plugins/forge-plugin-crm" }
 forge = { path = "crates/umbrella/forge", default-features = false }
 thiserror = "2"
 tracing = "0.1"

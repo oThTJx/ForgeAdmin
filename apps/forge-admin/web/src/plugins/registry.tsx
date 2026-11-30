@@ -5,8 +5,8 @@ import { lazy, type ComponentType } from "react";
  * bundle only ships the shell; each admin page is fetched on first open.
  *
  * Builtin keys (system/ops) pair with `apps/forge-admin/plugins/*`.
- * Business sample keys (`biz.orders*`) pair with repo-root `plugins/forge-plugin-orders`
- * and the host Cargo feature `orders` — menus vanish when that feature is off.
+ * Business keys: `biz.orders*` → `plugins/forge-plugin-orders` (feature `orders`);
+ * `biz.crm.*` → `plugins/forge-plugin-crm` (feature `crm`).
  */
 export const componentRegistry: Record<string, ComponentType> = {
   dashboard: lazy(() =>
@@ -59,6 +59,21 @@ export const componentRegistry: Record<string, ComponentType> = {
   ),
   "biz.orders.show": lazy(() =>
     import("../pages/orders").then((m) => ({ default: m.OrderShow })),
+  ),
+  "biz.crm.customers": lazy(() =>
+    import("../pages/crm").then((m) => ({ default: m.CrmCustomersPage })),
+  ),
+  "biz.crm.contacts": lazy(() =>
+    import("../pages/crm").then((m) => ({ default: m.CrmContactsPage })),
+  ),
+  "biz.crm.opportunities": lazy(() =>
+    import("../pages/crm").then((m) => ({ default: m.CrmOpportunitiesPage })),
+  ),
+  "biz.crm.activities": lazy(() =>
+    import("../pages/crm").then((m) => ({ default: m.CrmActivitiesPage })),
+  ),
+  "biz.crm.products": lazy(() =>
+    import("../pages/crm").then((m) => ({ default: m.CrmProductsPage })),
   ),
   profile: lazy(() =>
     import("../pages/profile").then((m) => ({ default: m.ProfilePage })),

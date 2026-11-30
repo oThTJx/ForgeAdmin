@@ -4,6 +4,7 @@ mod config;
 mod http_handlers;
 mod migrations;
 mod obs;
+mod openapi_catalog;
 mod seed;
 
 use forge_admin_runtime::{AdminRuntime, AuditSink, PermissionPolicy, PgAuditLog};
@@ -235,8 +236,8 @@ async fn main() {
     let storage = Arc::new(StorageState::new(config.storage.clone(), file_store));
     let max_body = config.max_body_bytes();
 
-    // Product builtins always; sample business plugin is feature-gated (`orders`).
-    #[cfg_attr(not(feature = "orders"), allow(unused_mut))]
+    // Product builtins always; business plugins are feature-gated (`orders`, `crm`).
+    #[cfg_attr(not(any(feature = "orders", feature = "crm")), allow(unused_mut))]
     let mut module_builder = ModuleAppBuilder::new()
         .module(SystemPlugin)
         .module(TaskPlugin)
@@ -269,6 +270,14 @@ async fn main() {
         module_builder = module_builder.module(OrdersPlugin::new(orders_provider));
     }
 
+    #[cfg(feature = "crm")]
+    {
+        use forge_data::Executor;
+        use forge_plugin_crm::{providers_from_db, CrmPlugin};
+        let crm_db: Arc<dyn Executor> = Arc::new(db.clone());
+        module_builder = module_builder.module(CrmPlugin::new(providers_from_db(crm_db)));
+    }
+
     let mut module_app = module_builder.build().expect("assemble plugins");
     module_app.start().await.expect("start plugins");
 
@@ -276,6 +285,17 @@ async fn main() {
     migrations::run_plugin(&db, &bag)
         .await
         .expect("plugin migrations");
+
+    #[cfg(feature = "crm")]
+    {
+        use forge_data::Executor;
+        use forge_plugin_crm::seed_sample;
+        let crm_db: Arc<dyn Executor> = Arc::new(db.clone());
+        seed_sample(crm_db.as_ref())
+            .await
+            .expect("crm sample seed");
+    }
+
     apply_menu_seeds(catalog.as_ref(), &bag.menu_seeds)
         .await
         .expect("seed menus");
@@ -356,80 +376,14 @@ async fn main() {
     }
     let api = api.nest("", login_routes).nest("", protected);
 
-    let list_envelope = serde_json::json!({
-        "type": "object",
-        "required": ["data", "total"],
-        "properties": {
-            "data": { "type": "array", "items": {} },
-            "total": { "type": "integer" }
-        }
-    });
-    #[cfg_attr(not(feature = "orders"), allow(unused_mut))]
-    let mut openapi_docs = OpenApiBuilder::new(
-        OpenApiInfo::new("forge-admin", "0.1.0")
-            .description("Forge Admin product host (plugin-assembled)"),
-    )
-    .with_bearer_auth()
-    .with_error_envelope()
-    .with_schema(
-        "LoginRequest",
-        serde_json::json!({
-            "type": "object",
-            "required": ["username", "password"],
-            "properties": {
-                "username": { "type": "string" },
-                "password": { "type": "string" },
-                "entry": { "type": "string" },
-                "captcha_id": { "type": "string" },
-                "captcha_code": { "type": "string" }
-            }
-        }),
-    )
-    .with_schema(
-        "LoginResponse",
-        serde_json::json!({
-            "type": "object",
-            "properties": {
-                "token": { "type": "string" },
-                "expires_at": { "type": "integer", "nullable": true }
-            }
-        }),
-    )
-    .with_schema("ListEnvelope", list_envelope)
-    .with_schema(
-        "RecordEnvelope",
-        serde_json::json!({
-            "type": "object",
-            "required": ["data"],
-            "properties": { "data": { "type": "object" } }
-        }),
-    )
-    .with_schema(
-        "MenuTree",
-        serde_json::json!({
-            "type": "object",
-            "required": ["data"],
-            "properties": { "data": { "type": "array", "items": {} } }
-        }),
-    )
-    .with_schema(
-        "FileUploadRequest",
-        serde_json::json!({
-            "type": "object",
-            "required": ["filename", "content_base64"],
-            "properties": {
-                "filename": { "type": "string" },
-                "content_base64": { "type": "string" }
-            }
-        }),
-    )
-    .with_schema(
-        "XlsxImportRequest",
-        serde_json::json!({
-            "type": "object",
-            "required": ["content_base64"],
-            "properties": { "content_base64": { "type": "string" } }
-        }),
+    #[cfg_attr(not(any(feature = "orders", feature = "crm")), allow(unused_mut))]
+    let mut openapi_docs = openapi_catalog::with_product_schemas(
+        OpenApiBuilder::new(
+            OpenApiInfo::new("forge-admin", "0.1.0")
+                .description("Forge Admin product host (plugin-assembled)"),
+        )
+        .with_bearer_auth()
+        .with_error_envelope(),
     )
     .operation(
         Method::GET,
@@ -525,10 +479,36 @@ async fn main() {
         Method::GET,
         "/admin/audit",
         OperationDoc::new()
-            .summary("Write audit log (filter: resource_id, action, actor_user_id, limit)")
+            .summary("Write audit log")
+            .description("Filters: resource_id, action, actor_user_id, limit")
             .tag("system")
             .bearer_auth()
-            .json_response("200", "ListEnvelope"),
+            .query_param("resource_id", "Filter by resource id")
+            .query_param("action", "Filter by action")
+            .query_param("actor_user_id", "Filter by actor")
+            .query_param("limit", "Max rows (1-500)")
+            .json_response("200", "AuditListEnvelope"),
+    )
+    .operation(
+        Method::GET,
+        "/admin/access",
+        OperationDoc::new()
+            .summary("Authorize resource action for current user")
+            .tag("system")
+            .bearer_auth()
+            .query_param("resource", "Resource id")
+            .query_param("action", "create|update|delete|list|…")
+            .json_response("200", "AccessResponse"),
+    )
+    .operation(
+        Method::POST,
+        "/admin/jobs",
+        OperationDoc::new()
+            .summary("Enqueue a registered job")
+            .tag("ops")
+            .bearer_auth()
+            .json_request("JobEnqueueRequest")
+            .json_response("200", "RecordEnvelope"),
     )
     .operation(
         Method::POST,
@@ -536,7 +516,8 @@ async fn main() {
         OperationDoc::new()
             .summary("Requeue a dead letter")
             .tag("ops")
-            .bearer_auth(),
+            .bearer_auth()
+            .json_response("200", "RecordEnvelope"),
     )
     .operation(
         Method::DELETE,
@@ -544,7 +525,18 @@ async fn main() {
         OperationDoc::new()
             .summary("Discard a dead letter")
             .tag("ops")
-            .bearer_auth(),
+            .bearer_auth()
+            .json_response("200", "OkEnvelope"),
+    )
+    .operation(
+        Method::POST,
+        "/admin/job-schedules",
+        OperationDoc::new()
+            .summary("Create job schedule")
+            .tag("ops")
+            .bearer_auth()
+            .json_request("JobSchedule")
+            .json_response("200", "RecordEnvelope"),
     )
     .operation(
         Method::GET,
@@ -577,25 +569,38 @@ async fn main() {
 
     #[cfg(feature = "orders")]
     {
-        openapi_docs = openapi_docs
-            .operation(
-                Method::GET,
-                "/admin/orders/export.xlsx",
-                OperationDoc::new()
-                    .summary("Export resource rows as XLSX")
-                    .tag("orders")
-                    .bearer_auth(),
-            )
-            .operation(
-                Method::POST,
-                "/admin/orders/import",
-                OperationDoc::new()
-                    .summary("Import rows from XLSX (base64)")
-                    .tag("orders")
-                    .bearer_auth()
-                    .json_request("XlsxImportRequest")
-                    .json_response("200", "RecordEnvelope"),
-            );
+        openapi_docs =
+            openapi_catalog::document_resource_crud(openapi_docs, "orders", "orders", "RecordEnvelope");
+    }
+
+    #[cfg(feature = "crm")]
+    {
+        openapi_docs = openapi_catalog::document_resource_crud(
+            openapi_docs,
+            "customers",
+            "crm",
+            "CrmCustomer",
+        );
+        openapi_docs = openapi_catalog::document_resource_crud(
+            openapi_docs,
+            "contacts",
+            "crm",
+            "CrmContact",
+        );
+        openapi_docs = openapi_catalog::document_resource_crud(
+            openapi_docs,
+            "opportunities",
+            "crm",
+            "CrmOpportunity",
+        );
+        openapi_docs = openapi_catalog::document_resource_crud(
+            openapi_docs,
+            "activities",
+            "crm",
+            "CrmActivity",
+        );
+        openapi_docs =
+            openapi_catalog::document_resource_crud(openapi_docs, "products", "crm", "CrmProduct");
     }
 
     let openapi_value = openapi_docs.build(&api);

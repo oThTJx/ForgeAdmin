@@ -5,6 +5,7 @@ Extensions that are **not** part of the Forge framework and **not** required pro
 | Crate | Role |
 |-------|------|
 | `forge-plugin-orders` | Sample business plugin (safe to delete / disable) |
+| `forge-plugin-crm` | Internal CRM (5 tables) — STANDARDS acceptance slice |
 
 ## Rules
 

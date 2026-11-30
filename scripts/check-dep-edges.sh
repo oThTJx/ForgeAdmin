@@ -49,7 +49,7 @@ check_banned() {
   done
 }
 
-PLUGINS=(forge-plugin-api forge-plugin-system forge-plugin-task forge-plugin-storage forge-plugin-orders forge-admin-server)
+PLUGINS=(forge-plugin-api forge-plugin-system forge-plugin-task forge-plugin-storage forge-plugin-orders forge-plugin-crm forge-admin-server)
 
 violations=()
 while IFS= read -r line; do
@@ -64,11 +64,12 @@ done < <(
   check_banned forge-obs forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-auth forge-data forge-data-postgres "${PLUGINS[@]}"
   check_banned forge-auth forge-admin-runtime forge-agent forge-jobs forge-obs "${PLUGINS[@]}"
   check_banned forge-admin-runtime "${PLUGINS[@]}"
-  check_banned forge-plugin-api forge-plugin-system forge-plugin-task forge-plugin-storage forge-plugin-orders forge-admin-server
-  check_banned forge-plugin-system forge-plugin-orders forge-plugin-task forge-plugin-storage forge-admin-server
-  check_banned forge-plugin-task forge-plugin-orders forge-plugin-system forge-plugin-storage forge-admin-server
-  check_banned forge-plugin-storage forge-plugin-orders forge-plugin-system forge-plugin-task forge-admin-server
-  check_banned forge-plugin-orders forge-plugin-system forge-plugin-task forge-plugin-storage forge-admin-server
+  check_banned forge-plugin-api forge-plugin-system forge-plugin-task forge-plugin-storage forge-plugin-orders forge-plugin-crm forge-admin-server
+  check_banned forge-plugin-system forge-plugin-orders forge-plugin-crm forge-plugin-task forge-plugin-storage forge-admin-server
+  check_banned forge-plugin-task forge-plugin-orders forge-plugin-crm forge-plugin-system forge-plugin-storage forge-admin-server
+  check_banned forge-plugin-storage forge-plugin-orders forge-plugin-crm forge-plugin-system forge-plugin-task forge-admin-server
+  check_banned forge-plugin-orders forge-plugin-system forge-plugin-task forge-plugin-storage forge-plugin-crm forge-admin-server
+  check_banned forge-plugin-crm forge-plugin-system forge-plugin-task forge-plugin-storage forge-plugin-orders forge-admin-server
   check_banned agent-cli forge-web forge-web-axum forge-admin-runtime forge-jobs "${PLUGINS[@]}"
   check_banned jobs-cli forge-web forge-web-axum forge-admin-runtime forge-agent "${PLUGINS[@]}"
   check_banned minimal-kernel forge-web forge-web-axum forge-admin-runtime forge-agent forge-auth forge-data forge-data-postgres forge-jobs "${PLUGINS[@]}"

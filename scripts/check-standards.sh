@@ -28,6 +28,7 @@ for p in \
   apps/forge-admin/plugins/forge-plugin-task \
   apps/forge-admin/plugins/forge-plugin-storage \
   plugins/forge-plugin-orders \
+  plugins/forge-plugin-crm \
   docs/STANDARDS.md \
   AGENTS.md
 do
@@ -38,15 +39,18 @@ root="$(cat Cargo.toml)"
 for needle in \
   apps/forge-admin/plugins/forge-plugin-system \
   plugins/forge-plugin-orders \
+  plugins/forge-plugin-crm \
   crates/plugins/forge-plugin-api
 do
   echo "$root" | grep -Fq "$needle" || add "Cargo.toml members/deps missing path mention: $needle"
 done
-echo "$root" | grep -Eq 'crates/plugins/forge-plugin-(orders|system)' && \
+echo "$root" | grep -Eq 'crates/plugins/forge-plugin-(orders|system|crm)' && \
   add "Cargo.toml still points business/builtin plugins under crates/plugins" || true
 
 grep -q 'biz\.orders' apps/forge-admin/web/src/plugins/registry.tsx || \
   add "web registry missing biz.orders keys (sample plugin contract)"
+grep -q 'biz\.crm\.customers' apps/forge-admin/web/src/plugins/registry.tsx || \
+  add "web registry missing biz.crm.customers keys (CRM plugin contract)"
 
 if ((${#violations[@]} > 0)); then
   echo "STANDARDS violations:" >&2

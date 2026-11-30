@@ -823,6 +823,7 @@ dependencies = [
  "forge-kernel",
  "forge-obs",
  "forge-plugin-api",
+ "forge-plugin-crm",
  "forge-plugin-orders",
  "forge-plugin-storage",
  "forge-plugin-system",
@@ -961,6 +962,17 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "forge-plugin-crm"
+version = "0.1.0"
+dependencies = [
+ "forge-admin-runtime",
+ "forge-data",
+ "forge-kernel",
+ "forge-plugin-api",
+ "forge-web",
 ]
 
 [[package]]

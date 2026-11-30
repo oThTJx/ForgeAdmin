@@ -84,10 +84,11 @@ powershell -File scripts/smoke-forge-admin.ps1
 | `apps/forge-admin/plugins/forge-plugin-system` | 产品内置：用户/角色/菜单/部门/字典/参数/会话/审计 |
 | `apps/forge-admin/plugins/forge-plugin-task` | 产品内置：Jobs |
 | `apps/forge-admin/plugins/forge-plugin-storage` | 产品内置：本地文件 |
-| `plugins/forge-plugin-orders` | 业务样板（默认 feature `orders`；可关） |
+| `plugins/forge-plugin-orders` | 业务样板（feature `orders`） |
+| `plugins/forge-plugin-crm` | 真实 5 表 CRM（feature `crm`，STANDARDS 验收） |
 
 裁剪内置：从 host [`server/src/main.rs`](server/src/main.rs) 去掉对应 `.module(...)` 与 `Cargo.toml` 依赖。  
-关掉样板订单：`cargo run -p forge-admin-server --no-default-features`（或去掉 `orders` feature）。
+关掉业务插件：`cargo run -p forge-admin-server --no-default-features`（或按需去掉 `orders` / `crm`）。
 
 ## 规范（给人 / AI）
 
