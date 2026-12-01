@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     # Kernel (single crate)
     "crates/kernel/forge-kernel",
+    # Stable public contracts
+    "crates/contracts/forge-contracts",
     # Runtime capabilities
     "crates/runtime/forge-web",
     "crates/runtime/forge-data",
@@ -35,6 +37,7 @@ members = [
 ]
 default-members = [
     "crates/kernel/forge-kernel",
+    "crates/contracts/forge-contracts",
     "crates/runtime/forge-web",
     "crates/runtime/forge-data",
     "crates/adapters/forge-data-postgres",
@@ -57,6 +60,7 @@ authors = ["base-admin"]
 
 [workspace.dependencies]
 forge-kernel = { path = "crates/kernel/forge-kernel" }
+forge-contracts = { path = "crates/contracts/forge-contracts" }
 forge-web = { path = "crates/runtime/forge-web" }
 forge-web-axum = { path = "crates/adapters/forge-web-axum" }
 forge-data = { path = "crates/runtime/forge-data" }

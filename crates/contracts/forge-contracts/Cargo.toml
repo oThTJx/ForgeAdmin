@@ -1,0 +1,15 @@
+[package]
+name = "forge-contracts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Stable public platform contracts (versioned DTOs and traits)"
+
+[dependencies]
+forge-kernel = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
