@@ -141,6 +141,15 @@ pub struct MemoryTransaction {
     begin_generation: u64,
 }
 
+impl Drop for MemoryTransaction {
+    fn drop(&mut self) {
+        // Discard staged writes if the caller forgot commit/rollback (incl. panic).
+        if let Ok(mut open) = self.open.lock() {
+            *open = false;
+        }
+    }
+}
+
 impl Executor for MemoryTransaction {
     fn execute<'a>(
         &'a self,

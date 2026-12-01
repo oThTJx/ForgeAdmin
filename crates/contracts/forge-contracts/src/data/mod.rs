@@ -3,6 +3,7 @@
 mod error;
 mod executor;
 mod filter;
+mod outbox;
 mod query;
 mod query_plan;
 mod value;
@@ -10,6 +11,7 @@ mod value;
 pub use error::{DataError, DataResult};
 pub use executor::{ExecutionResult, Executor, Transaction};
 pub use filter::{FilterExpr, FilterOperator};
+pub use outbox::{OutboxAppender, OutboxFuture, PendingEvent};
 pub use query::{
     compile_condition, contains_pattern, ends_with_pattern, escape_like_metacharacters,
     starts_with_pattern, ColumnRef, CompareOperator, Condition, OrderBy, SelectQuery,

@@ -7,6 +7,10 @@ use crate::policy::{
 use crate::resource::{
     ListPage, Record, RecordId, RecordScope, ResourceDefinition, SecuredQuery, SortDir, UserQuery,
 };
+use forge_data::{
+    Executor, MemoryDatabase, OutboxAppender, PendingEvent, Statement, Transaction,
+    Value as DataValue,
+};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
@@ -100,6 +104,56 @@ pub trait ResourceDataProvider: Send + Sync {
     }
 
     fn delete<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, ()>;
+
+    /// Transaction-aware create. Default: not supported.
+    fn create_in<'a>(
+        &'a self,
+        _tx: &'a dyn Transaction,
+        _record: Record,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async {
+            Err(AdminError::Message(
+                "provider does not support transactional create".into(),
+            ))
+        })
+    }
+
+    /// Transaction-aware update. Default: not supported.
+    fn update_in<'a>(
+        &'a self,
+        _tx: &'a dyn Transaction,
+        _record: &'a Record,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async {
+            Err(AdminError::Message(
+                "provider does not support transactional update".into(),
+            ))
+        })
+    }
+
+    /// Transaction-aware delete. Default: not supported.
+    fn delete_in<'a>(
+        &'a self,
+        _tx: &'a dyn Transaction,
+        _id: &'a RecordId,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async {
+            Err(AdminError::Message(
+                "provider does not support transactional delete".into(),
+            ))
+        })
+    }
+
+    /// Transaction-aware compare-and-set update. Default: delegates to [`Self::update_in`].
+    fn update_if_in<'a>(
+        &'a self,
+        tx: &'a dyn Transaction,
+        record: &'a Record,
+        guard: Option<(&'a str, &'a Value)>,
+    ) -> AdminProviderFuture<'a, ()> {
+        let _ = guard;
+        self.update_in(tx, record)
+    }
 }
 
 /// Shared in-memory list pipeline: scope   filters   sort   total   offset/limit.
@@ -142,12 +196,15 @@ pub fn page_records(mut rows: Vec<Record>, query: &SecuredQuery) -> ListPage {
     ListPage { items: rows, total }
 }
 
-/// Facade: Policy   SecuredQuery   Provider (+ optional audit).
+/// Facade: Policy   SecuredQuery   Provider (+ optional audit / unit of work).
 pub struct AdminRuntime<P: AdminPolicy> {
     policy: P,
     resources: HashMap<String, ResourceDefinition>,
     providers: HashMap<String, Arc<dyn ResourceDataProvider>>,
     audit: Option<Arc<dyn AuditSink>>,
+    /// Shared memory database used as the transactional unit of work.
+    uow: Option<MemoryDatabase>,
+    outbox: Option<Arc<dyn OutboxAppender>>,
 }
 
 impl<P: AdminPolicy> AdminRuntime<P> {
@@ -157,6 +214,8 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             resources: HashMap::new(),
             providers: HashMap::new(),
             audit: None,
+            uow: None,
+            outbox: None,
         }
     }
 
@@ -165,8 +224,22 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         self
     }
 
+    pub fn with_unit_of_work(mut self, db: MemoryDatabase) -> Self {
+        self.uow = Some(db);
+        self
+    }
+
+    pub fn with_outbox(mut self, outbox: Arc<dyn OutboxAppender>) -> Self {
+        self.outbox = Some(outbox);
+        self
+    }
+
     pub fn audit(&self) -> Option<&Arc<dyn AuditSink>> {
         self.audit.as_ref()
+    }
+
+    pub fn unit_of_work(&self) -> Option<&MemoryDatabase> {
+        self.uow.as_ref()
     }
 
     async fn emit_audit(
@@ -177,9 +250,9 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         action: &str,
         before: Option<Value>,
         after: Option<Value>,
-    ) {
+    ) -> AdminResult<()> {
         let Some(sink) = &self.audit else {
-            return;
+            return Ok(());
         };
         sink.append(AuditEntry::new(
             principal.user_id().map(str::to_string),
@@ -189,7 +262,43 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             before,
             after,
         ))
-        .await;
+        .await
+        .map_err(|e| AdminError::Message(format!("audit append failed: {e}")))
+    }
+
+    async fn emit_audit_in(
+        &self,
+        tx: &dyn Transaction,
+        principal: &AdminPrincipal,
+        resource_id: &str,
+        record_id: Option<String>,
+        action: &str,
+        before: Option<Value>,
+        after: Option<Value>,
+    ) -> AdminResult<()> {
+        let Some(sink) = &self.audit else {
+            return Ok(());
+        };
+        sink.append_in(
+            tx,
+            AuditEntry::new(
+                principal.user_id().map(str::to_string),
+                resource_id,
+                record_id,
+                action,
+                before,
+                after,
+            ),
+        )
+        .await
+        .map_err(|e| AdminError::Message(format!("audit append failed: {e}")))
+    }
+
+    fn begin_uow(&self) -> AdminResult<forge_data::MemoryTransaction> {
+        self.uow
+            .as_ref()
+            .map(MemoryDatabase::begin)
+            .ok_or_else(|| AdminError::Message("unit of work is not configured".into()))
     }
 
     pub fn register(&mut self, def: ResourceDefinition, provider: Arc<dyn ResourceDataProvider>) {
@@ -304,16 +413,55 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         authorize_action(&self.policy, principal, resource, "create", None)?;
         authorize_writable_fields(&self.policy, principal, resource, &record.data)?;
         authorize_view(&self.policy, principal, resource, &record)?;
-        self.provider(resource_id)?.create(record.clone()).await?;
-        self.emit_audit(
-            principal,
-            resource_id,
-            Some(record.id.0.clone()),
-            "create",
-            None,
-            Some(record.data.clone()),
-        )
-        .await;
+        let provider = self.provider(resource_id)?.clone();
+        if self.uow.is_some() {
+            let mut tx = self.begin_uow()?;
+            if let Err(e) = provider.create_in(&tx, record.clone()).await {
+                let _ = tx.rollback().await;
+                return Err(e);
+            }
+            if let Err(e) = self
+                .emit_audit_in(
+                    &tx,
+                    principal,
+                    resource_id,
+                    Some(record.id.0.clone()),
+                    "create",
+                    None,
+                    Some(record.data.clone()),
+                )
+                .await
+            {
+                let _ = tx.rollback().await;
+                return Err(e);
+            }
+            if let Some(outbox) = &self.outbox {
+                if let Err(e) = outbox
+                    .append_in(
+                        &tx,
+                        PendingEvent::new(format!("{resource_id}.created"), record.data.clone()),
+                    )
+                    .await
+                {
+                    let _ = tx.rollback().await;
+                    return Err(AdminError::Message(e.to_string()));
+                }
+            }
+            tx.commit()
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+        } else {
+            provider.create(record.clone()).await?;
+            self.emit_audit(
+                principal,
+                resource_id,
+                Some(record.id.0.clone()),
+                "create",
+                None,
+                Some(record.data.clone()),
+            )
+            .await?;
+        }
         Ok(self.policy.project_record(principal, resource, record))
     }
 
@@ -407,21 +555,64 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         }
         authorize_view(&self.policy, principal, resource, &record)?;
         let before = existing.data.clone();
-        let guard_stored = version.as_ref().map(|(_, stored)| json!(*stored));
-        let guard: Option<(&str, &Value)> = version
+        let guard_owned: Option<(String, Value)> = version
             .as_ref()
-            .zip(guard_stored.as_ref())
-            .map(|((field, _), value)| (field.as_str(), value));
-        provider.update_if(&record, guard).await?;
-        self.emit_audit(
-            principal,
-            resource_id,
-            Some(record.id.0.clone()),
-            "update",
-            Some(before),
-            Some(record.data.clone()),
-        )
-        .await;
+            .map(|(field, stored)| (field.clone(), json!(*stored)));
+        let provider = provider.clone();
+        if self.uow.is_some() {
+            let mut tx = self.begin_uow()?;
+            let guard = guard_owned
+                .as_ref()
+                .map(|(field, value)| (field.as_str(), value));
+            if let Err(e) = provider.update_if_in(&tx, &record, guard).await {
+                let _ = tx.rollback().await;
+                return Err(e);
+            }
+            if let Err(e) = self
+                .emit_audit_in(
+                    &tx,
+                    principal,
+                    resource_id,
+                    Some(record.id.0.clone()),
+                    "update",
+                    Some(before),
+                    Some(record.data.clone()),
+                )
+                .await
+            {
+                let _ = tx.rollback().await;
+                return Err(e);
+            }
+            if let Some(outbox) = &self.outbox {
+                if let Err(e) = outbox
+                    .append_in(
+                        &tx,
+                        PendingEvent::new(format!("{resource_id}.updated"), record.data.clone()),
+                    )
+                    .await
+                {
+                    let _ = tx.rollback().await;
+                    return Err(AdminError::Message(e.to_string()));
+                }
+            }
+            tx.commit()
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+        } else {
+            let guard = guard_owned
+                .as_ref()
+                .map(|(field, value)| (field.as_str(), value));
+            provider.update_if(&record, guard).await?;
+            self.emit_audit(
+                principal,
+                resource_id,
+                Some(record.id.0.clone()),
+                "update",
+                Some(before),
+                Some(record.data.clone()),
+            )
+            .await?;
+        }
         Ok(self.policy.project_record(principal, resource, record))
     }
 
@@ -498,21 +689,64 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         }
         authorize_view(&self.policy, principal, resource, &record)?;
         let before = existing.data.clone();
-        let guard_stored = version.as_ref().map(|(_, stored)| json!(*stored));
-        let guard: Option<(&str, &Value)> = version
+        let guard_owned: Option<(String, Value)> = version
             .as_ref()
-            .zip(guard_stored.as_ref())
-            .map(|((field, _), value)| (field.as_str(), value));
-        provider.update_if(&record, guard).await?;
-        self.emit_audit(
-            principal,
-            resource_id,
-            Some(record.id.0.clone()),
-            "update",
-            Some(before),
-            Some(record.data.clone()),
-        )
-        .await;
+            .map(|(field, stored)| (field.clone(), json!(*stored)));
+        let provider = provider.clone();
+        if self.uow.is_some() {
+            let mut tx = self.begin_uow()?;
+            let guard = guard_owned
+                .as_ref()
+                .map(|(field, value)| (field.as_str(), value));
+            if let Err(e) = provider.update_if_in(&tx, &record, guard).await {
+                let _ = tx.rollback().await;
+                return Err(e);
+            }
+            if let Err(e) = self
+                .emit_audit_in(
+                    &tx,
+                    principal,
+                    resource_id,
+                    Some(record.id.0.clone()),
+                    "update",
+                    Some(before),
+                    Some(record.data.clone()),
+                )
+                .await
+            {
+                let _ = tx.rollback().await;
+                return Err(e);
+            }
+            if let Some(outbox) = &self.outbox {
+                if let Err(e) = outbox
+                    .append_in(
+                        &tx,
+                        PendingEvent::new(format!("{resource_id}.updated"), record.data.clone()),
+                    )
+                    .await
+                {
+                    let _ = tx.rollback().await;
+                    return Err(AdminError::Message(e.to_string()));
+                }
+            }
+            tx.commit()
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+        } else {
+            let guard = guard_owned
+                .as_ref()
+                .map(|(field, value)| (field.as_str(), value));
+            provider.update_if(&record, guard).await?;
+            self.emit_audit(
+                principal,
+                resource_id,
+                Some(record.id.0.clone()),
+                "update",
+                Some(before),
+                Some(record.data.clone()),
+            )
+            .await?;
+        }
         Ok(self.policy.project_record(principal, resource, record))
     }
 
@@ -530,7 +764,62 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         }
         authorize_action(&self.policy, principal, resource, "delete", Some(&existing))?;
         let before = existing.data.clone();
-        if let Some(field) = resource.soft_delete_field.clone() {
+        let soft_field = resource.soft_delete_field.clone();
+        let provider = provider.clone();
+        if self.uow.is_some() {
+            let mut tx = self.begin_uow()?;
+            let after = if let Some(field) = soft_field {
+                let mut data = existing.data;
+                if let Some(obj) = data.as_object_mut() {
+                    obj.insert(field, serde_json::json!(true));
+                }
+                let record = Record {
+                    id: id.clone(),
+                    data,
+                };
+                if let Err(e) = provider.update_in(&tx, &record).await {
+                    let _ = tx.rollback().await;
+                    return Err(e);
+                }
+                Some(record.data)
+            } else if let Err(e) = provider.delete_in(&tx, id).await {
+                let _ = tx.rollback().await;
+                return Err(e);
+            } else {
+                None
+            };
+            if let Err(e) = self
+                .emit_audit_in(
+                    &tx,
+                    principal,
+                    resource_id,
+                    Some(id.0.clone()),
+                    "delete",
+                    Some(before),
+                    after.clone(),
+                )
+                .await
+            {
+                let _ = tx.rollback().await;
+                return Err(e);
+            }
+            if let Some(outbox) = &self.outbox {
+                let payload = after.clone().unwrap_or_else(|| json!({ "id": id.0 }));
+                if let Err(e) = outbox
+                    .append_in(
+                        &tx,
+                        PendingEvent::new(format!("{resource_id}.deleted"), payload),
+                    )
+                    .await
+                {
+                    let _ = tx.rollback().await;
+                    return Err(AdminError::Message(e.to_string()));
+                }
+            }
+            tx.commit()
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+        } else if let Some(field) = soft_field {
             let mut data = existing.data;
             if let Some(obj) = data.as_object_mut() {
                 obj.insert(field, serde_json::json!(true));
@@ -548,7 +837,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 Some(before),
                 Some(record.data.clone()),
             )
-            .await;
+            .await?;
         } else {
             provider.delete(id).await?;
             self.emit_audit(
@@ -559,7 +848,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 Some(before),
                 None,
             )
-            .await;
+            .await?;
         }
         Ok(())
     }
@@ -656,7 +945,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             Some(before),
             Some(record.data.clone()),
         )
-        .await;
+        .await?;
         Ok(())
     }
 
@@ -686,7 +975,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             Some(before),
             None,
         )
-        .await;
+        .await?;
         Ok(())
     }
 
@@ -723,7 +1012,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             Some(before),
             Some(record.data.clone()),
         )
-        .await;
+        .await?;
         Ok(self.policy.project_record(principal, resource, record))
     }
 
@@ -943,6 +1232,233 @@ impl ResourceDataProvider for MemoryJsonStore {
                 return Err(AdminError::RecordNotFound);
             }
             Ok(())
+        })
+    }
+}
+
+/// MemoryDatabase-backed provider for transactional unit-of-work tests.
+#[derive(Clone)]
+pub struct MemoryKvProvider {
+    db: MemoryDatabase,
+}
+
+impl MemoryKvProvider {
+    pub fn new(db: MemoryDatabase) -> Self {
+        Self { db }
+    }
+
+    fn row_to_record(id: String, row: forge_data::Row) -> Record {
+        let mut map = serde_json::Map::new();
+        for (k, v) in &row.columns {
+            if k == "id" {
+                continue;
+            }
+            map.insert(k.clone(), data_value_to_json(v.clone()));
+        }
+        map.insert("id".into(), json!(id.clone()));
+        Record {
+            id: RecordId::new(id),
+            data: Value::Object(map),
+        }
+    }
+}
+
+fn data_value_to_json(value: DataValue) -> Value {
+    match value {
+        DataValue::Null => Value::Null,
+        DataValue::Bool(b) => Value::Bool(b),
+        DataValue::I64(n) => json!(n),
+        DataValue::F64(f) => json!(f),
+        DataValue::String(s) => Value::String(s),
+        DataValue::Json(j) => j,
+    }
+}
+
+fn is_domain_key(key: &str) -> bool {
+    !key.starts_with("audit:") && !key.starts_with("outbox:")
+}
+
+impl ResourceDataProvider for MemoryKvProvider {
+    fn list<'a>(&'a self, query: &'a SecuredQuery) -> AdminProviderFuture<'a, ListPage> {
+        Box::pin(async move {
+            if matches!(query.scope(), RecordScope::None) {
+                return Ok(ListPage {
+                    items: vec![],
+                    total: 0,
+                });
+            }
+            let rows = self
+                .db
+                .fetch_all(Statement::new("SELECT", vec![]))
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            let out: Vec<Record> = rows
+                .into_iter()
+                .filter_map(|row| {
+                    let id = row.get("id").and_then(|v| match v {
+                        DataValue::String(s) if is_domain_key(s) => Some(s.clone()),
+                        _ => None,
+                    })?;
+                    Some(MemoryKvProvider::row_to_record(id, row))
+                })
+                .collect();
+            Ok(page_records(out, query))
+        })
+    }
+
+    fn find<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, Option<Record>> {
+        Box::pin(async move {
+            let row = self
+                .db
+                .fetch_one(Statement::new(
+                    "GET",
+                    vec![DataValue::String(id.0.clone())],
+                ))
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            Ok(row.map(|r| MemoryKvProvider::row_to_record(id.0.clone(), r)))
+        })
+    }
+
+    fn create(&self, record: Record) -> AdminProviderFuture<'_, ()> {
+        Box::pin(async move {
+            self.db
+                .execute(Statement::new(
+                    "INSERT",
+                    vec![
+                        DataValue::String(record.id.0.clone()),
+                        DataValue::Json(record.data),
+                    ],
+                ))
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn create_in<'a>(
+        &'a self,
+        tx: &'a dyn Transaction,
+        record: Record,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            tx.execute(Statement::new(
+                "INSERT",
+                vec![
+                    DataValue::String(record.id.0.clone()),
+                    DataValue::Json(record.data),
+                ],
+            ))
+            .await
+            .map_err(|e| AdminError::Message(e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn update<'a>(&'a self, record: &'a Record) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            // MemoryDatabase has no UPDATE; delete+insert.
+            self.db
+                .execute(Statement::new(
+                    "DELETE",
+                    vec![DataValue::String(record.id.0.clone())],
+                ))
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            self.db
+                .execute(Statement::new(
+                    "INSERT",
+                    vec![
+                        DataValue::String(record.id.0.clone()),
+                        DataValue::Json(record.data.clone()),
+                    ],
+                ))
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn update_in<'a>(
+        &'a self,
+        tx: &'a dyn Transaction,
+        record: &'a Record,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            tx.execute(Statement::new(
+                "DELETE",
+                vec![DataValue::String(record.id.0.clone())],
+            ))
+            .await
+            .map_err(|e| AdminError::Message(e.to_string()))?;
+            tx.execute(Statement::new(
+                "INSERT",
+                vec![
+                    DataValue::String(record.id.0.clone()),
+                    DataValue::Json(record.data.clone()),
+                ],
+            ))
+            .await
+            .map_err(|e| AdminError::Message(e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn delete<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            self.db
+                .execute(Statement::new(
+                    "DELETE",
+                    vec![DataValue::String(id.0.clone())],
+                ))
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn delete_in<'a>(
+        &'a self,
+        tx: &'a dyn Transaction,
+        id: &'a RecordId,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            tx.execute(Statement::new(
+                "DELETE",
+                vec![DataValue::String(id.0.clone())],
+            ))
+            .await
+            .map_err(|e| AdminError::Message(e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn update_if_in<'a>(
+        &'a self,
+        tx: &'a dyn Transaction,
+        record: &'a Record,
+        guard: Option<(&'a str, &'a Value)>,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            if let Some((field, expected)) = guard {
+                let current = tx
+                    .fetch_one(Statement::new(
+                        "GET",
+                        vec![DataValue::String(record.id.0.clone())],
+                    ))
+                    .await
+                    .map_err(|e| AdminError::Message(e.to_string()))?
+                    .ok_or(AdminError::RecordNotFound)?;
+                let matches = current
+                    .get(field)
+                    .map(|v| data_value_to_json(v.clone()))
+                    .as_ref()
+                    == Some(expected);
+                if !matches {
+                    return Err(AdminError::Conflict("version mismatch".into()));
+                }
+            }
+            self.update_in(tx, record).await
         })
     }
 }

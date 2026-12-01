@@ -1,5 +1,8 @@
 use crate::convert::{bind_statement, map_sqlx, row_from_pg};
-use forge_data::{DataError, DataResult, ExecutionResult, Executor, Row, Statement, Transaction};
+use forge_data::{
+    run_in_transaction, DataError, DataResult, ExecutionResult, Executor, Row, Statement,
+    Transaction, UnitOfWork, UowFuture,
+};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Postgres, Transaction as SqlxTransaction};
@@ -110,6 +113,15 @@ impl PgDatabase {
             inner: Mutex::new(Some(tx)),
             open: AtomicBool::new(true),
         })
+    }
+
+    /// Begin → run `work` → commit on `Ok` / rollback on `Err`.
+    pub async fn transaction<T, F>(&self, work: F) -> DataResult<T>
+    where
+        F: for<'a> AsyncFnOnce(&'a PgTransaction) -> DataResult<T>,
+    {
+        let tx = self.begin().await?;
+        run_in_transaction(tx, work).await
     }
 
     /// Cheap liveness probe against the pool (`SELECT 1`).
@@ -250,5 +262,25 @@ impl Transaction for PgTransaction {
             self.open.store(false, Ordering::Release);
             Ok(())
         })
+    }
+}
+
+impl UnitOfWork for PgDatabase {
+    type Tx = PgTransaction;
+
+    fn begin<'a>(&'a self) -> UowFuture<'a, Self::Tx> {
+        Box::pin(async move { self.begin().await })
+    }
+}
+
+impl Drop for PgTransaction {
+    fn drop(&mut self) {
+        if self.open.load(Ordering::Acquire) {
+            if let Some(tx) = self.inner.get_mut().take() {
+                // Dropping sqlx::Transaction rolls back when not committed.
+                drop(tx);
+            }
+            self.open.store(false, Ordering::Release);
+        }
     }
 }

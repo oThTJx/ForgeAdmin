@@ -1,7 +1,8 @@
 //! Postgres-backed audit log (ADR-001 adapter — not Kernel).
 #![cfg(feature = "postgres")]
 
-use crate::audit::{AuditEntry, AuditFuture, AuditSink};
+use crate::audit::{AuditEntry, AuditFuture, AuditResult, AuditSink};
+use forge_data::{Executor, Statement, Transaction, Value as DataValue};
 use forge_data_postgres::PgDatabase;
 use serde_json::Value as JsonValue;
 
@@ -39,27 +40,57 @@ impl PgAuditLog {
     }
 }
 
+fn insert_statement(entry: &AuditEntry) -> Statement {
+    Statement::new(
+        "INSERT INTO forge_audit
+         (id, at_unix, actor_user_id, resource_id, record_id, action, before, after)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        vec![
+            DataValue::String(entry.id.clone()),
+            DataValue::I64(entry.at_unix as i64),
+            match &entry.actor_user_id {
+                Some(s) => DataValue::String(s.clone()),
+                None => DataValue::Null,
+            },
+            DataValue::String(entry.resource_id.clone()),
+            match &entry.record_id {
+                Some(s) => DataValue::String(s.clone()),
+                None => DataValue::Null,
+            },
+            DataValue::String(entry.action.clone()),
+            match &entry.before {
+                Some(v) => DataValue::Json(v.clone()),
+                None => DataValue::Null,
+            },
+            match &entry.after {
+                Some(v) => DataValue::Json(v.clone()),
+                None => DataValue::Null,
+            },
+        ],
+    )
+}
+
 impl AuditSink for PgAuditLog {
-    fn append(&self, entry: AuditEntry) -> AuditFuture<'_, ()> {
+    fn append(&self, entry: AuditEntry) -> AuditFuture<'_, AuditResult<()>> {
         Box::pin(async move {
-            let result = sqlx::query(
-                "INSERT INTO forge_audit
-                 (id, at_unix, actor_user_id, resource_id, record_id, action, before, after)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-            )
-            .bind(&entry.id)
-            .bind(entry.at_unix as i64)
-            .bind(&entry.actor_user_id)
-            .bind(&entry.resource_id)
-            .bind(&entry.record_id)
-            .bind(&entry.action)
-            .bind(&entry.before)
-            .bind(&entry.after)
-            .execute(self.db.pool())
-            .await;
-            if let Err(e) = result {
-                tracing::error!(error = %e, "forge_audit append failed");
-            }
+            self.db
+                .execute(insert_statement(&entry))
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    fn append_in<'a>(
+        &'a self,
+        tx: &'a dyn Transaction,
+        entry: AuditEntry,
+    ) -> AuditFuture<'a, AuditResult<()>> {
+        Box::pin(async move {
+            tx.execute(insert_statement(&entry))
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
         })
     }
 

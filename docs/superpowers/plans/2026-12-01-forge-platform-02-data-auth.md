@@ -305,7 +305,7 @@ git commit -m "feat: secure typed admin queries"
   - `OutboxAppender::append_in(&dyn Transaction, PendingEvent)`
   - `AdminRuntime::with_unit_of_work(...)`.
 
-- [ ] **Step 1: Write atomicity tests**
+- [x] **Step 1: Write atomicity tests**
 
 Memory test: insert a row, append audit, return error after audit; commit must
 not occur.
@@ -313,7 +313,7 @@ not occur.
 PostgreSQL ignored integration test: force audit statement failure and assert
 the business row is absent.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run:
 
@@ -324,16 +324,16 @@ cargo test -p forge-data-postgres --test pg_uow
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the transaction helper**
+- [x] **Step 3: Implement the transaction helper**
 
 Commit only when the closure returns `Ok`; always rollback on `Err` or panic by
 dropping the transaction. Do not expose a committed transaction.
 
-- [ ] **Step 4: Add transactional audit**
+- [x] **Step 4: Add transactional audit**
 
 Add `append_in` to `AuditSink`; implement it for memory and PostgreSQL.
 
-- [ ] **Step 5: Connect generated CRUD to UnitOfWork**
+- [x] **Step 5: Connect generated CRUD to UnitOfWork**
 
 Add transaction-aware provider mutations and make `AdminRuntime` run generated
 create/update/delete plus mandatory audit, idempotency completion, and outbox
@@ -342,7 +342,7 @@ memory adapter; production providers must not silently fall back to
 non-transactional audit. Add a `RecordingOutbox` test double; Plan 05 supplies
 the production PostgreSQL outbox implementation.
 
-- [ ] **Step 6: Run tests**
+- [x] **Step 6: Run tests**
 
 Run the focused tests and, when `FORGE_DATABASE_URL` is present,
 `cargo test -p forge-data-postgres --test pg_uow -- --ignored`. Also run
@@ -350,7 +350,7 @@ Run the focused tests and, when `FORGE_DATABASE_URL` is present,
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/runtime/forge-data crates/adapters/forge-data-postgres crates/runtime/forge-admin-runtime/src

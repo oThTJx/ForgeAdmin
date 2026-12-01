@@ -9,6 +9,7 @@
 mod audit;
 mod error;
 mod field_value;
+mod outbox;
 mod policy;
 mod provider;
 mod query_params;
@@ -28,6 +29,7 @@ pub use xlsx::{export_bytes, import_rows};
 pub use audit::{AuditEntry, AuditFuture, AuditSink, MemoryAuditLog};
 pub use error::{AdminError, AdminResult};
 pub use field_value::FieldValueParser;
+pub use outbox::RecordingOutbox;
 #[cfg(feature = "postgres")]
 pub use pg_audit::{PgAuditLog, SCHEMA_SQL as PG_AUDIT_SCHEMA_SQL};
 pub use policy::{
@@ -36,8 +38,8 @@ pub use policy::{
     PermissionPolicy,
 };
 pub use provider::{
-    notes_resource, AdminProviderFuture, AdminRuntime, MemoryJsonStore, MemoryNotesStore,
-    ResourceDataProvider, BATCH_LIMIT,
+    notes_resource, AdminProviderFuture, AdminRuntime, MemoryJsonStore, MemoryKvProvider,
+    MemoryNotesStore, ResourceDataProvider, BATCH_LIMIT,
 };
 pub use query_params::{parse_refine_query, QueryParseError, UnsecuredQueryRequest};
 pub use resource::{

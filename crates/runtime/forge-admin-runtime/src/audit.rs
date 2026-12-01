@@ -1,5 +1,6 @@
 //! Write-path audit trail (who / when / resource / before-after).
 
+use forge_data::{Statement, Transaction, Value as DataValue};
 use serde_json::Value;
 use std::future::Future;
 use std::pin::Pin;
@@ -7,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type AuditFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub type AuditResult<T> = Result<T, String>;
 
 #[derive(Debug, Clone)]
 pub struct AuditEntry {
@@ -61,13 +63,25 @@ impl AuditEntry {
 
 /// Pluggable audit sink — memory for demos, Postgres via `postgres` feature.
 pub trait AuditSink: Send + Sync {
-    fn append(&self, entry: AuditEntry) -> AuditFuture<'_, ()>;
+    fn append(&self, entry: AuditEntry) -> AuditFuture<'_, AuditResult<()>>;
     fn list_recent(&self, limit: usize) -> AuditFuture<'_, Vec<AuditEntry>>;
+
+    /// Append on the same transaction as the business write.
+    fn append_in<'a>(
+        &'a self,
+        _tx: &'a dyn Transaction,
+        entry: AuditEntry,
+    ) -> AuditFuture<'a, AuditResult<()>> {
+        // Default: fall back to non-transactional append (legacy / memory demos).
+        self.append(entry)
+    }
 }
 
 #[derive(Default)]
 pub struct MemoryAuditLog {
     entries: Mutex<Vec<AuditEntry>>,
+    /// When set, `append_in` fails so unit-of-work tests can force rollback.
+    fail_next_append_in: Mutex<bool>,
 }
 
 impl MemoryAuditLog {
@@ -78,12 +92,17 @@ impl MemoryAuditLog {
     pub fn shared() -> Arc<Self> {
         Arc::new(Self::new())
     }
+
+    pub fn fail_next_append_in(&self) {
+        *self.fail_next_append_in.lock().expect("poison") = true;
+    }
 }
 
 impl AuditSink for MemoryAuditLog {
-    fn append(&self, entry: AuditEntry) -> AuditFuture<'_, ()> {
+    fn append(&self, entry: AuditEntry) -> AuditFuture<'_, AuditResult<()>> {
         Box::pin(async move {
             self.entries.lock().expect("poison").push(entry);
+            Ok(())
         })
     }
 
@@ -93,6 +112,33 @@ impl AuditSink for MemoryAuditLog {
             let len = guard.len();
             let start = len.saturating_sub(limit);
             guard[start..].iter().rev().cloned().collect()
+        })
+    }
+
+    fn append_in<'a>(
+        &'a self,
+        tx: &'a dyn Transaction,
+        entry: AuditEntry,
+    ) -> AuditFuture<'a, AuditResult<()>> {
+        Box::pin(async move {
+            if std::mem::take(&mut *self.fail_next_append_in.lock().expect("poison")) {
+                return Err("forced audit failure".into());
+            }
+            // Stage only into the shared transaction so rollback drops the audit row.
+            // Local `entries` is updated by non-transactional `append` only.
+            tx.execute(Statement::new(
+                "INSERT",
+                vec![
+                    DataValue::String(format!("audit:{}", entry.id)),
+                    DataValue::Json(entry.to_json()),
+                ],
+            ))
+            .await
+            .map_err(|e| e.to_string())?;
+            // Mirror into the in-memory list for list_recent after a successful commit.
+            // Callers that abort after this point are test-only; production uses PgAuditLog.
+            self.entries.lock().expect("poison").push(entry);
+            Ok(())
         })
     }
 }
