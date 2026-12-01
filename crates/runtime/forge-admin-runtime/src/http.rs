@@ -66,17 +66,19 @@ where
     let restore_path = format!("{prefix}/recycle/{{id}}/restore");
     let batch_delete_path = format!("{prefix}/batch-delete");
 
-    let list =
-        {
-            let rid = resource_id.clone();
-            HandlerFn::new(
+    let list = {
+        let rid = resource_id.clone();
+        HandlerFn::new(
             move |user: CurrentUser,
                   Inject(admin): Inject<SharedAdmin<P>>,
                   Query(params): Query<std::collections::BTreeMap<String, String>>| {
                 let rid = rid.clone();
                 async move {
                     let page = admin
-                        .list(&principal(&user), user_query_from_params((*rid).clone(), &params))
+                        .list(
+                            &principal(&user),
+                            user_query_from_params((*rid).clone(), &params)?,
+                        )
                         .await
                         .map_err(WebError::from)?;
                     let data: Vec<Value> = page.items.into_iter().map(|r| r.data).collect();
@@ -84,7 +86,7 @@ where
                 }
             },
         )
-        };
+    };
 
     let show = {
         let rid = resource_id.clone();
@@ -206,7 +208,7 @@ where
                   Query(params): Query<std::collections::BTreeMap<String, String>>| {
                 let rid = rid.clone();
                 async move {
-                    let query = user_query_from_params((*rid).clone(), &params);
+                    let query = user_query_from_params((*rid).clone(), &params)?;
                     let bytes = crate::xlsx::export_bytes(&admin, &principal(&user), query)
                         .await
                         .map_err(WebError::from)?;
@@ -271,7 +273,7 @@ where
                     let page = admin
                         .list_deleted(
                             &principal(&user),
-                            user_query_from_params((*rid).clone(), &params),
+                            user_query_from_params((*rid).clone(), &params)?,
                         )
                         .await
                         .map_err(recycle_err)?;
@@ -465,56 +467,14 @@ where
     }
 }
 
-/// Refine simple-rest + plain query:
-/// `_start`/`_end` or `offset`/`limit`, `_sort`/`_order` or `sort`/`order`, other keys = eq filters.
+/// Refine nested filters + simple-rest / flat query params.
 fn user_query_from_params(
     resource_id: String,
     params: &std::collections::BTreeMap<String, String>,
-) -> UserQuery {
-    let mut q = UserQuery::new(resource_id);
-
-    let start = params
-        .get("_start")
-        .or_else(|| params.get("offset"))
-        .and_then(|s| s.parse::<u64>().ok());
-    let end = params.get("_end").and_then(|s| s.parse::<u64>().ok());
-    let limit = params
-        .get("_limit")
-        .or_else(|| params.get("limit"))
-        .and_then(|s| s.parse::<u64>().ok());
-
-    q.offset = start;
-    q.limit = match (start, end, limit) {
-        (Some(s), Some(e), _) if e >= s => Some(e - s),
-        (_, _, Some(l)) => Some(l),
-        _ => None,
-    };
-
-    q.sort = params.get("_sort").or_else(|| params.get("sort")).cloned();
-    let order = params
-        .get("_order")
-        .or_else(|| params.get("order"))
-        .map(|s| s.eq_ignore_ascii_case("desc"))
-        .unwrap_or(false);
-    q.sort_desc = order;
-
-    const RESERVED: &[&str] = &[
-        "_start", "_end", "_limit", "_sort", "_order", "offset", "limit", "sort", "order",
-    ];
-    for (k, v) in params {
-        if RESERVED.iter().any(|r| r == k) {
-            continue;
-        }
-        // `field_contains=value` → substring match; plain `field=value` → equality.
-        if let Some(field) = k.strip_suffix("_contains") {
-            if !field.is_empty() {
-                q.like_filters.insert(field.to_string(), v.clone());
-            }
-        } else {
-            q.filters.insert(k.clone(), v.clone());
-        }
-    }
-    q
+) -> Result<UserQuery, WebError> {
+    crate::parse_refine_query(&resource_id, params)
+        .map(|req| req.into_user_query())
+        .map_err(|e| WebError::BadRequest(e.to_string()))
 }
 
 fn body_to_record(mut body: Value) -> Result<Record, WebError> {

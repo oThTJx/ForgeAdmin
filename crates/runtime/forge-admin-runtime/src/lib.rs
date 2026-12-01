@@ -10,6 +10,7 @@ mod audit;
 mod error;
 mod policy;
 mod provider;
+mod query_params;
 mod resource;
 mod sql;
 
@@ -35,6 +36,7 @@ pub use provider::{
     notes_resource, AdminProviderFuture, AdminRuntime, MemoryJsonStore, MemoryNotesStore,
     ResourceDataProvider, BATCH_LIMIT,
 };
+pub use query_params::{parse_refine_query, QueryParseError, UnsecuredQueryRequest};
 pub use resource::{
     ActionDef, ListPage, Record, RecordId, RecordScope, ResourceDefinition, SecuredQuery, SortDir,
     UserQuery,

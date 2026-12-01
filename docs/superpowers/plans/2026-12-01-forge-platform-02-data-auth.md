@@ -142,7 +142,7 @@ git commit -m "feat: add typed data query plans"
   - `parse_refine_query(resource_id: &str, params: &BTreeMap<String, String>) -> Result<UnsecuredQueryRequest, QueryParseError>`
   - `QueryParseError { UnknownOperator, InvalidIndex, InvalidValue, ConflictingPagination }`
 
-- [ ] **Step 1: Write query parsing tests**
+- [x] **Step 1: Write query parsing tests**
 
 ```rust
 #[test]
@@ -177,13 +177,13 @@ fn unknown_operator_is_an_error() {
 }
 ```
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test refine_query`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement parsing**
+- [x] **Step 3: Implement parsing**
 
 Support:
 
@@ -195,13 +195,13 @@ Support:
 
 Reject malformed indexes and conflicting pagination modes.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cargo test -p forge-admin-runtime --test refine_query`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime/src crates/runtime/forge-admin-runtime/tests/refine_query.rs
