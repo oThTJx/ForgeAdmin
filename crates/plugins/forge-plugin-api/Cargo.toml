@@ -8,10 +8,14 @@ description = "Admin plugin contribution bag + merge helpers (compile-time plugi
 
 [dependencies]
 forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-web = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+semver = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
+forge-contracts = { workspace = true }

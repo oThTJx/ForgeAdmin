@@ -4,12 +4,45 @@
 //! [`AdminPluginBag`] via [`merge_admin_bag`] so multiple modules never hit
 //! `DuplicateContribution` on the same TypeId.
 
-use forge_admin_runtime::{ResourceDataProvider, ResourceDefinition};
+pub mod manifest;
+
+use forge_admin_runtime::ResourceDataProvider;
 use forge_kernel::module::{ModuleRegistrar, ModuleResult};
-use forge_web::Router;
+use forge_web::{Router, WebError};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+
+pub use forge_admin_runtime::{AuditEntry, AuditFilter, AuditSink, ResourceDefinition};
+pub use manifest::{
+    ApiVersionRange, ManifestError, PluginDependency, PluginId, PluginKind, PluginManifest,
+    PLUGIN_MANIFEST_SCHEMA_VERSION,
+};
+
+/// Audit sink bound in host DI so plugin write routes can record entries.
+pub type SharedAudit = Arc<dyn AuditSink>;
+
+/// Append one audit row from a plugin route; a failure fails the request.
+pub async fn append_audit(
+    sink: &dyn AuditSink,
+    actor_user_id: Option<&str>,
+    resource_id: &str,
+    record_id: Option<&str>,
+    action: &str,
+    before: Option<serde_json::Value>,
+    after: Option<serde_json::Value>,
+) -> Result<(), WebError> {
+    sink.append(AuditEntry::new(
+        actor_user_id.map(str::to_string),
+        resource_id,
+        record_id.map(str::to_string),
+        action,
+        before,
+        after,
+    ))
+    .await
+    .map_err(WebError::Internal)
+}
 
 /// Build a per-locale title map (`zh-CN`, `en-US`).
 pub fn i18n_map(zh: impl Into<String>, en: impl Into<String>) -> BTreeMap<String, String> {
@@ -59,6 +92,8 @@ pub struct ResourceContribution {
 pub struct AdminPluginBag {
     pub routes: Router,
     pub resources: Vec<ResourceContribution>,
+    /// Definitions for routes that are audited but not served by AdminRuntime.
+    pub audit_resources: Vec<ResourceDefinition>,
     pub permission_codes: Vec<String>,
     pub menu_seeds: Vec<MenuSeed>,
     pub migrations: Vec<MigrationFragment>,
@@ -79,6 +114,10 @@ impl AdminPluginBag {
             definition,
             provider,
         });
+    }
+
+    pub fn push_audit_resource(&mut self, definition: ResourceDefinition) {
+        self.audit_resources.push(definition);
     }
 
     pub fn push_permissions(&mut self, codes: impl IntoIterator<Item = impl Into<String>>) {
