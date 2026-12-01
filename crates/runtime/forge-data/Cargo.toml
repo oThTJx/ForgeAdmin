@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Data Runtime contracts: executor, transaction, query AST"
 
 [dependencies]
+forge-contracts = { workspace = true }
 forge-kernel = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

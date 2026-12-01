@@ -1,4 +1,4 @@
-//! Data Runtime contracts (ADR-006 / ADR-012). No SQL driver in this crate.
+//! Data Runtime: memory helpers and query compilation over `forge-contracts::data`.
 
 mod error;
 mod executor;
@@ -12,6 +12,11 @@ pub use executor::{ExecutionResult, Executor, Transaction};
 pub use memory::MemoryDatabase;
 pub use migration::{MemoryMigrationStore, Migration, MigrationStore, Migrator};
 pub use query::{
-    ColumnRef, CompareOperator, Condition, OrderBy, SelectQuery, SortDirection, TableRef,
+    compile_condition, compile_query_plan, escape_like_metacharacters, ColumnRef, CompareOperator,
+    Condition, OrderBy, SelectQuery, SortDirection, TableRef,
 };
 pub use value::{Row, Statement, Value};
+
+pub use forge_contracts::data::{
+    FilterExpr, FilterOperator, Pagination, Projection, QueryPlan, SortSpec,
+};
