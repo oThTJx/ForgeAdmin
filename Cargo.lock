@@ -872,6 +872,17 @@ name = "forge-cli"
 version = "0.1.0"
 
 [[package]]
+name = "forge-config"
+version = "0.1.0"
+dependencies = [
+ "forge-kernel",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "forge-contracts"
 version = "0.1.0"
 dependencies = [

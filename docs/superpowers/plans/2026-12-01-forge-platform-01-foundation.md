@@ -534,34 +534,34 @@ git commit -m "feat: generate verified openapi from route metadata"
   - `ConfigSnapshot`
   - `ConfigSnapshot::validate_against(schema)`.
 
-- [ ] **Step 1: Write configuration tests**
+- [x] **Step 1: Write configuration tests**
 
 Test source precedence, unknown critical fields, secret redaction, plugin config
 validation, and restart-required changes.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-config --test config`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement typed configuration loading**
+- [x] **Step 3: Implement typed configuration loading**
 
 Merge defaults, TOML, environment variables, secret provider, and development
 CLI overrides in that order.
 
-- [ ] **Step 4: Implement secret safety**
+- [x] **Step 4: Implement secret safety**
 
 `SecretString` must not implement `Debug`, `Display`, or `Serialize` in a way
 that reveals its value. Expose an explicit `reveal()` method to trusted code.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `cargo test -p forge-config`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml crates/kernel/forge-kernel/src/config crates/runtime/forge-config
