@@ -10,7 +10,7 @@ fn runtime_with_entries() -> AdminRuntime<PermissionPolicy> {
     let store = Arc::new(MemoryNotesStore::new());
     store.insert("n1", "alice", "note", false);
     let mut rt = AdminRuntime::new(PermissionPolicy::new());
-    rt.register(notes_resource().entries(["console-a", "admin"]), store);
+    rt.register(notes_resource().entries(["console-a", "admin"]), store).expect("register");
     rt
 }
 
@@ -48,7 +48,7 @@ async fn policy_require_entries_applies_globally() {
     let store = Arc::new(MemoryNotesStore::new());
     store.insert("n1", "alice", "note", false);
     let mut rt = AdminRuntime::new(PermissionPolicy::new().require_entries(["ops-portal"]));
-    rt.register(notes_resource(), store);
+    rt.register(notes_resource(), store).expect("register");
 
     let ok = AdminPrincipal::new("alice", ["notes.access"]).with_entry("ops-portal");
     assert!(rt.list(&ok, UserQuery::new("notes"),).await.is_ok());

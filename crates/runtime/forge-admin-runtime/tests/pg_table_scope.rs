@@ -85,7 +85,7 @@ async fn scope_filter_runs_in_sql_not_only_memory() {
     );
 
     let mut runtime = AdminRuntime::new(PermissionPolicy::new().scope_by_attr("site"));
-    runtime.register(notes_resource(), provider);
+    runtime.register(notes_resource(), provider).expect("register");
 
     let alice = AdminPrincipal::new(
         "alice",

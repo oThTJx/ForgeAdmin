@@ -24,7 +24,7 @@ fn runtime(db: MemoryDatabase, audit: Arc<MemoryAuditLog>, outbox: Arc<Recording
         .with_audit(audit)
         .with_unit_of_work(db)
         .with_outbox(outbox);
-    runtime.register(notes_resource(), provider);
+    runtime.register(notes_resource(), provider).expect("register");
     runtime
 }
 

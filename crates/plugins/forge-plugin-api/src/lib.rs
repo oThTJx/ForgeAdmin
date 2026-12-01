@@ -21,7 +21,7 @@ pub use builder::{
     PluginModule,
 };
 pub use contribution::{normalize_route_path, ContributionDescriptor, ContributionKind};
-pub use forge_admin_runtime::{AuditEntry, AuditFilter, AuditSink, ResourceDefinition};
+pub use forge_admin_runtime::{AuditEntry, AuditSink, ResourceDefinition};
 pub use manifest::{
     ApiVersionRange, ManifestError, PluginDependency, PluginId, PluginKind, PluginManifest,
     PLUGIN_MANIFEST_SCHEMA_VERSION,

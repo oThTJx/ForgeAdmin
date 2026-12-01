@@ -301,10 +301,33 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             .ok_or_else(|| AdminError::Message("unit of work is not configured".into()))
     }
 
-    pub fn register(&mut self, def: ResourceDefinition, provider: Arc<dyn ResourceDataProvider>) {
+    pub fn register(
+        &mut self,
+        def: ResourceDefinition,
+        provider: Arc<dyn ResourceDataProvider>,
+    ) -> AdminResult<()> {
         let id = def.id.clone();
+        if self.resources.contains_key(&id) || self.providers.contains_key(&id) {
+            return Err(AdminError::Message(format!(
+                "duplicate resource registration: {id}"
+            )));
+        }
         self.resources.insert(id.clone(), def);
         self.providers.insert(id, provider);
+        Ok(())
+    }
+
+    /// Register definition-only metadata for audited routes that are not served
+    /// by AdminRuntime CRUD (e.g. system.users). Used by audit projection.
+    pub fn register_audit_resource(&mut self, def: ResourceDefinition) -> AdminResult<()> {
+        let id = def.id.clone();
+        if self.resources.contains_key(&id) {
+            return Err(AdminError::Message(format!(
+                "duplicate audit resource registration: {id}"
+            )));
+        }
+        self.resources.insert(id, def);
+        Ok(())
     }
 
     pub fn resource(&self, id: &str) -> AdminResult<&ResourceDefinition> {

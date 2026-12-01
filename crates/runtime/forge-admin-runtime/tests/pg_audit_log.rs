@@ -27,7 +27,7 @@ async fn pg_audit_persists_writes() {
     let store = Arc::new(MemoryNotesStore::new());
     let mut runtime =
         AdminRuntime::new(forge_admin_runtime::PermissionPolicy::new()).with_audit(audit);
-    runtime.register(notes_resource(), store);
+    runtime.register(notes_resource(), store).expect("register");
 
     let bob = AdminPrincipal::new(
         "bob",

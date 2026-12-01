@@ -22,7 +22,7 @@ fn runtime() -> AdminRuntime<PermissionPolicy> {
         }),
     });
     let mut rt = AdminRuntime::new(PermissionPolicy::new().scope_by_attr("site"));
-    rt.register(notes_resource(), store);
+    rt.register(notes_resource(), store).expect("register");
     rt
 }
 

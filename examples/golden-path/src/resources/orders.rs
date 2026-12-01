@@ -23,7 +23,7 @@ pub fn register(
     runtime: &mut forge_admin_runtime::AdminRuntime<forge_admin_runtime::PermissionPolicy>,
     provider: Arc<dyn ResourceDataProvider>,
 ) {
-    runtime.register(resource_def(), provider);
+    runtime.register(resource_def(), provider).expect("register");
 }
 
 /// Columns for [`forge_admin_runtime::TableResourceProvider`] (Postgres path).

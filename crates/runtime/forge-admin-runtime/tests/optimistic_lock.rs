@@ -15,7 +15,7 @@ fn versioned() -> ResourceDefinition {
 fn runtime() -> AdminRuntime<PermissionPolicy> {
     let store = Arc::new(MemoryNotesStore::new());
     let mut rt = AdminRuntime::new(PermissionPolicy::new());
-    rt.register(versioned(), store);
+    rt.register(versioned(), store).expect("register");
     rt
 }
 
@@ -165,7 +165,7 @@ async fn unversioned_resources_are_unaffected() {
     let store = Arc::new(MemoryNotesStore::new());
     store.insert("n1", "alice", "A", false);
     let mut rt = AdminRuntime::new(PermissionPolicy::new());
-    rt.register(forge_admin_runtime::notes_resource(), store);
+    rt.register(forge_admin_runtime::notes_resource(), store).expect("register");
 
     let updated = rt
         .update(

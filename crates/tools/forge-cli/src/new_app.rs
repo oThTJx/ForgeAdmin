@@ -272,7 +272,7 @@ async fn main() {{
     notes.insert("n1", "admin", "Hello", false);
     let mut admin_rt = AdminRuntime::new(PermissionPolicy::new())
         .with_audit(MemoryAuditLog::shared());
-    admin_rt.register(notes_resource(), notes);
+    admin_rt.register(notes_resource(), notes).expect("register");
     let admin: AppAdmin = Arc::new(admin_rt);
 
     let mut b = ContainerBuilder::new();

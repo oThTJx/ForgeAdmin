@@ -8,5 +8,5 @@ mod migration;
 mod pool;
 
 pub use error::{PgAdaptError, PgAdaptResult};
-pub use migration::PgMigrationStore;
+pub use migration::{PgMigrationStore, PgPluginMigrationStore};
 pub use pool::{PgDatabase, PgPoolConfig, PgTransaction};

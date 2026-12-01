@@ -37,7 +37,7 @@ async fn writes_emit_audit_entries() {
     let store = Arc::new(MemoryNotesStore::new());
     let mut runtime =
         AdminRuntime::new(forge_admin_runtime::PermissionPolicy::new()).with_audit(audit);
-    runtime.register(notes_resource(), store);
+    runtime.register(notes_resource(), store).expect("register");
 
     let bob = AdminPrincipal::new(
         "bob",

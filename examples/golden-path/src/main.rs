@@ -286,7 +286,7 @@ async fn main() {
     let mut admin_rt =
         AdminRuntime::new(PermissionPolicy::new().scope_by_attr("site")).with_audit(audit);
     // Entry gate (ADR-010): notes only on console-a / admin (ops uses admin).
-    admin_rt.register(notes_resource().entries(["console-a", "admin"]), notes);
+    admin_rt.register(notes_resource().entries(["console-a", "admin"]), notes).expect("register");
 
     let orders = Arc::new(MemoryJsonStore::new());
     orders.insert_json(

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 fn runtime(store: Arc<MemoryNotesStore>) -> AdminRuntime<PermissionPolicy> {
     let mut rt = AdminRuntime::new(PermissionPolicy::new());
-    rt.register(notes_resource(), store);
+    rt.register(notes_resource(), store).expect("register");
     rt
 }
 

@@ -374,7 +374,7 @@ git commit -m "feat: add transactional unit of work"
   - `MigrationStore::applied_registry()`
   - `Migrator::check(&store)` separate from `Migrator::up(&store)`.
 
-- [ ] **Step 1: Write checksum tests**
+- [x] **Step 1: Write checksum tests**
 
 Assert:
 
@@ -384,7 +384,7 @@ Assert:
 - missing historical checksum rows fail verification until backfilled.
 - plugin ledger tables store checksums independently.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run:
 
@@ -395,24 +395,24 @@ cargo test -p forge-data-postgres --test pg_migration_checksum
 
 Expected: FAIL.
 
-- [ ] **Step 3: Extend the migration contract**
+- [x] **Step 3: Extend the migration contract**
 
 Compute checksums when planning migrations. Persist version, name, checksum, and
 application metadata. Never update an applied checksum automatically.
 
-- [ ] **Step 4: Add `check` to the migrator and plugin ledger**
+- [x] **Step 4: Add `check` to the migrator and plugin ledger**
 
 `check` runs without applying SQL. Production verify-only startup and
 `forge migrate check` use this path.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run the focused tests and the ignored PostgreSQL test when a database URL is
 available.
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/runtime/forge-data crates/adapters/forge-data-postgres

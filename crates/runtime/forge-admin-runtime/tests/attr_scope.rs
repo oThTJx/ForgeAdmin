@@ -12,7 +12,7 @@ fn runtime() -> AdminRuntime<PermissionPolicy> {
     store.insert_with_attrs("n-b", "u2", "Site B", false, &[("site", "b")]);
     store.insert_with_attrs("n-a2", "u3", "Site A again", false, &[("site", "a")]);
     let mut rt = AdminRuntime::new(PermissionPolicy::new().scope_by_attr("site"));
-    rt.register(notes_resource(), store);
+    rt.register(notes_resource(), store).expect("register");
     rt
 }
 

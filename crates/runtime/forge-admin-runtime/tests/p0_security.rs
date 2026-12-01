@@ -26,7 +26,7 @@ fn runtime_with_audit() -> AdminRuntime<forge_admin_runtime::PermissionPolicy> {
     let mut runtime =
         AdminRuntime::new(forge_admin_runtime::PermissionPolicy::new().scope_by_attr("site"))
             .with_audit(MemoryAuditLog::shared());
-    runtime.register(notes_resource(), store);
+    runtime.register(notes_resource(), store).expect("register");
     runtime
 }
 

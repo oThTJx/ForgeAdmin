@@ -10,7 +10,7 @@ fn seeded() -> AdminRuntime<PermissionPolicy> {
     store.insert("n3", "alice", "Gamma", false);
     let mut rt = AdminRuntime::new(PermissionPolicy::new());
     // scope.all so list sees all alice-owned... actually OwnerOnly for alice sees all three.
-    rt.register(notes_resource(), store);
+    rt.register(notes_resource(), store).expect("register");
     // Give scope.all to simplify.
     rt
 }
