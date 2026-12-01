@@ -14,6 +14,8 @@ members = [
     "crates/runtime/forge-agent",
     "crates/runtime/forge-jobs",
     "crates/runtime/forge-obs",
+    # Testing
+    "crates/testing/forge-testkit",
     # Adapters
     "crates/adapters/forge-web-axum",
     "crates/adapters/forge-data-postgres",
@@ -48,6 +50,7 @@ default-members = [
     "crates/runtime/forge-agent",
     "crates/runtime/forge-jobs",
     "crates/runtime/forge-obs",
+    "crates/testing/forge-testkit",
     "crates/umbrella/forge",
     "crates/plugins/forge-plugin-api",
     "crates/plugins/forge-plugin-system",
@@ -73,6 +76,7 @@ forge-admin-runtime = { path = "crates/runtime/forge-admin-runtime", default-fea
 forge-agent = { path = "crates/runtime/forge-agent" }
 forge-jobs = { path = "crates/runtime/forge-jobs" }
 forge-obs = { path = "crates/runtime/forge-obs" }
+forge-testkit = { path = "crates/testing/forge-testkit" }
 forge-plugin-api = { path = "crates/plugins/forge-plugin-api" }
 forge-plugin-system = { path = "crates/plugins/forge-plugin-system" }
 forge-plugin-task = { path = "crates/plugins/forge-plugin-task" }

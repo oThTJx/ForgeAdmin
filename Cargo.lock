@@ -1053,6 +1053,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-testkit"
+version = "0.1.0"
+dependencies = [
+ "forge-agent",
+ "forge-auth",
+ "forge-data",
+ "forge-kernel",
+ "forge-web",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "forge-web"
 version = "0.1.0"
 dependencies = [

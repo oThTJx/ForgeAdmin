@@ -589,29 +589,29 @@ git commit -m "feat: add typed config and secret contracts"
   - `TestClock::advance(Duration)`
   - `TestTrace::events()`
 
-- [ ] **Step 1: Write a failing minimal-app test**
+- [x] **Step 1: Write a failing minimal-app test**
 
 Build a test module that records initialization and assert `TestApp::start`
 returns a running app and `TestTrace` retains startup events.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-testkit --test testkit`
 
 Expected: FAIL because the crate does not exist.
 
-- [ ] **Step 3: Implement the minimal testkit**
+- [x] **Step 3: Implement the minimal testkit**
 
 Do not duplicate test frameworks. Re-export existing in-memory providers from
 runtime crates behind features.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cargo test -p forge-testkit`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Cargo.toml crates/testing/forge-testkit
