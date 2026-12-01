@@ -4,6 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+echo "== platform baseline =="
+bash scripts/check-platform-baseline.sh
+
 echo "== cargo fmt =="
 cargo fmt --all --check
 
