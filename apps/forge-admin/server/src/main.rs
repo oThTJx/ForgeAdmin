@@ -5,22 +5,22 @@ mod http_handlers;
 mod migrations;
 mod obs;
 mod openapi_catalog;
+mod runtime;
 mod seed;
 
 use forge_admin_runtime::{AdminRuntime, AuditSink, PermissionPolicy, PgAuditLog};
 use forge_auth::{
     default_hasher, shared_auth, AuthGateway, AuthService, AuthSessionMiddleware,
-    DirectoryJobActorValidator, LoginAttemptStore, PasswordHasher, PgLoginAttemptStore,
-    PgSessionStore, PgUserDirectory, RedisLoginAttemptStore, RedisSessionStore, SessionStore,
-    SharedAuth,
+    LoginAttemptStore, PasswordHasher, PgLoginAttemptStore, PgSessionStore, PgUserDirectory,
+    RedisLoginAttemptStore, RedisSessionStore, SessionStore, SharedAuth,
 };
 use forge_data_postgres::PgDatabase;
 use forge_jobs::{
-    JobDefinition, JobEnvelope, JobFuture, JobHandler, JobInvokeContext, JobPrincipal, JobQueue,
-    JobRegistry, JobWorker, PgJobQueue, ScheduleSpec,
+    JobDefinition, JobFuture, JobHandler, JobInvokeContext, JobQueue, JobRegistry, PgJobQueue,
+    ScheduleSpec,
 };
-use forge_kernel::core::Cancellation;
 use forge_kernel::di::ContainerBuilder;
+use forge_kernel::runtime::RuntimeRolePlan;
 use forge_plugin_api::{take_admin_bag, ModuleAppBuilder, SharedAudit};
 use forge_plugin_storage::{PgFileStore, SharedStorage, StoragePlugin, StorageState};
 use forge_plugin_system::{
@@ -37,7 +37,7 @@ use forge_web::{
     OperationDoc, RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware,
     TimeoutMiddleware, TracingAccessLog,
 };
-use forge_web_axum::{serve_with_shutdown, ForgeAxumState};
+use forge_web_axum::ForgeAxumState;
 use http_handlers::{
     docs, health, metrics as metrics_handler, openapi, ready, DbPing, MetricsDoc, OpenApiDoc,
 };
@@ -87,7 +87,9 @@ async fn main() {
         eprintln!("config error: {e}");
         std::process::exit(1);
     });
+    let role_plan = RuntimeRolePlan::for_role(config.process_role);
     install_observability(&config);
+    tracing::info!(role = %config.process_role, ?role_plan, "process role plan");
 
     let db = PgDatabase::connect(&config.database_url)
         .await
@@ -148,25 +150,14 @@ async fn main() {
     );
     let registry = Arc::new(registry);
 
-    // One in-process worker; PgJobQueue makes it safe across multiple instances.
-    // Envelopes without an actor (scheduled) run under the system principal.
-    let worker = JobWorker::new((*registry).clone(), job_queue.clone())
-        .with_actor_validator(DirectoryJobActorValidator::shared(users.clone()));
-    let worker_cancel = worker.cancellation().clone();
-    tokio::spawn(async move {
-        let system = JobPrincipal {
-            permissions: vec!["*".into()],
-            ..Default::default()
-        };
-        worker.run_forever(&system, Duration::from_secs(1)).await;
-    });
-
     let schedule_store = Arc::new(PgScheduleStore::new(db.clone()));
-    if schedule_store
-        .list()
-        .await
-        .map(|v| v.is_empty())
-        .unwrap_or(false)
+    // Seed demo schedule only when this process owns the scheduler role.
+    if role_plan.scheduler
+        && schedule_store
+            .list()
+            .await
+            .map(|v| v.is_empty())
+            .unwrap_or(false)
     {
         let _ = schedule_store
             .save(ScheduleSpec {
@@ -179,56 +170,20 @@ async fn main() {
             .await;
     }
 
-    // Cron scheduler (UTC): reload schedules each minute; enqueue due jobs without
-    // an actor (system authority). Fire ledger claims prevent multi-instance dupes.
-    let sched_store = schedule_store.clone();
-    let sched_queue = job_queue.clone();
-    let sched_cancel = Cancellation::new();
-    let sched_cancel_loop = sched_cancel.clone();
-    tokio::spawn(async move {
-        let mut last_minute: Option<u64> = None;
-        loop {
-            if sched_cancel_loop.is_cancelled() {
-                break;
-            }
-            let now = forge_auth::unix_now();
-            let minute = now / 60;
-            if last_minute != Some(minute) {
-                last_minute = Some(minute);
-                for spec in sched_store.list().await.unwrap_or_default() {
-                    if !spec.enabled {
-                        continue;
-                    }
-                    if let Ok(cron) = forge_jobs::CronSchedule::parse(&spec.cron) {
-                        if cron.matches_unix(now) {
-                            match sched_store.try_claim_fire(&spec.id, minute).await {
-                                Ok(true) => {
-                                    let _ = sched_queue
-                                        .enqueue(JobEnvelope::new(
-                                            spec.job.clone(),
-                                            spec.payload.clone(),
-                                        ))
-                                        .await;
-                                }
-                                Ok(false) => {}
-                                Err(e) => {
-                                    tracing::warn!(
-                                        schedule = %spec.id,
-                                        error = %e,
-                                        "cron fire claim failed"
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(15)) => {}
-                _ = sched_cancel_loop.cancelled() => break,
-            }
-        }
-    });
+    let mut role_runtime = runtime::RoleRuntime::default();
+    runtime::start_worker(
+        &role_plan,
+        registry.clone(),
+        job_queue.clone(),
+        users.clone(),
+        &mut role_runtime,
+    );
+    runtime::start_scheduler(
+        &role_plan,
+        schedule_store.clone(),
+        job_queue.clone(),
+        &mut role_runtime,
+    );
 
     let job_admin = Arc::new(JobAdminState::new(job_queue, registry, schedule_store));
     let file_store = Arc::new(PgFileStore::new(db.clone()));
@@ -663,29 +618,25 @@ async fn main() {
 
     let state = ForgeAxumState::new(container, router).max_body_bytes(max_body);
     let addr = config.listen.socket_addr().expect("listen addr");
-    println!("Forge Admin on http://{addr}");
-    if config.expose_docs {
-        println!("OpenAPI: http://{addr}/openapi.json");
-    }
-    println!("login: POST /auth/login (username=admin; password from FORGE_ADMIN_PASSWORD)");
-    let shutdown = async move {
-        shutdown_signal().await;
-        tracing::info!("shutdown signal received");
-        worker_cancel.cancel();
-        sched_cancel.cancel();
-        match module_app
-            .shutdown_with_timeout(Duration::from_secs(10))
-            .await
-        {
-            Ok(report) => tracing::info!(
-                released = report.released_resources,
-                failed = ?report.failed_resources,
-                "shutdown complete"
-            ),
-            Err(e) => tracing::error!(error = %e, "shutdown failed"),
+    if role_plan.http {
+        println!("Forge Admin on http://{addr} (role={})", config.process_role);
+        if config.expose_docs {
+            println!("OpenAPI: http://{addr}/openapi.json");
         }
-    };
-    serve_with_shutdown(addr, state, shutdown)
-        .await
-        .expect("serve");
+        println!("login: POST /auth/login (username=admin; password from FORGE_ADMIN_PASSWORD)");
+    } else {
+        println!(
+            "Forge Admin role={} (HTTP disabled; workers={} scheduler={})",
+            config.process_role, role_plan.workers, role_plan.scheduler
+        );
+    }
+    runtime::serve_http_or_idle(
+        &role_plan,
+        addr,
+        state,
+        module_app,
+        role_runtime,
+        shutdown_signal(),
+    )
+    .await;
 }

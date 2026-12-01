@@ -1,8 +1,10 @@
 //! Typed application config — the single place that reads `FORGE_*` env vars.
 
 use forge_auth::validate_password;
+use forge_kernel::runtime::ProcessRole;
 use forge_plugin_storage::StorageConfig;
 use forge_web::HttpListenConfig;
+use std::str::FromStr;
 use std::time::Duration;
 
 const WEAK_ADMIN_PASSWORDS: &[&str] = &[
@@ -29,6 +31,8 @@ pub struct AppConfig {
     pub metrics_token: Option<String>,
     /// Serve `/docs` + `/openapi.json` (default: on for loopback, off otherwise).
     pub expose_docs: bool,
+    /// Process role: which of HTTP / workers / scheduler this process starts.
+    pub process_role: ProcessRole,
 }
 
 impl AppConfig {
@@ -115,6 +119,12 @@ impl AppConfig {
             Err(_) => loopback,
         };
 
+        let process_role = match std::env::var("FORGE_PROCESS_ROLE") {
+            Ok(raw) if !raw.trim().is_empty() => ProcessRole::from_str(raw.trim())
+                .map_err(|e| e.to_string())?,
+            _ => ProcessRole::All,
+        };
+
         Ok(Self {
             database_url,
             listen,
@@ -127,6 +137,7 @@ impl AppConfig {
             redis_url,
             metrics_token,
             expose_docs,
+            process_role,
         })
     }
 
@@ -163,6 +174,7 @@ mod tests {
             redis_url: None,
             metrics_token: None,
             expose_docs: true,
+            process_role: ProcessRole::All,
         };
         assert_eq!(cfg.max_body_bytes(), 100 * 2 + 256 * 1024);
     }
