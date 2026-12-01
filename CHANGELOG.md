@@ -6,6 +6,8 @@
 
 ### Added
 
+- Platform foundation contracts: `forge-contracts`, versioned plugin manifest + preflight (`forge-plugin-api`), process roles, verified OpenAPI from route metadata, `forge-config` (typed multi-source config + `SecretString`), and `forge-testkit` (`TestApp` / `TestClock` / `TestTrace`).
+- `docs/PLATFORM-CONTRACTS.md` — contract levels, plugin API compatibility, and CI dependency policy; `scripts/check-dep-edges.*` extended for contracts/kernel/plugin-api bans.
 - Five interchangeable, self-contained frontends on one API: Ant Design Pro (`apps/forge-admin/web`), shadcn-admin, vue-vben-admin, soybean-admin, TailAdmin (`:5180-:5184`), all covering login/captcha, dynamic menus, RBAC, i18n, system pages, orders/CRM, XLSX, recycle bin, batch delete, optimistic lock, notifications, tabs and themes.
 - Each shell is self-contained: `src/admin-core` (API client, auth, menus, i18n, resource definitions, permission prefixes, list views, formatting, file/Excel helpers); Vue shells also carry `src/admin-vue` (store + CRUD controller). No shared frontend workspace package.
 - `pnpm` workspace + `pnpm-lock.yaml`; root `dev:*`/`lint`/`typecheck`/`build` scripts.

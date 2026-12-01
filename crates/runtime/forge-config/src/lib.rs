@@ -252,9 +252,9 @@ fn get_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
 }
 
 fn validate_schema(value: &Value, schema: &Value, path: &str) -> Result<(), ConfigError> {
-    let schema_obj = schema.as_object().ok_or_else(|| {
-        ConfigError::Validation("schema root must be an object".into())
-    })?;
+    let schema_obj = schema
+        .as_object()
+        .ok_or_else(|| ConfigError::Validation("schema root must be an object".into()))?;
 
     if let Some(expected) = schema_obj.get("type").and_then(Value::as_str) {
         let ok = match expected {
@@ -311,9 +311,9 @@ fn validate_schema(value: &Value, schema: &Value, path: &str) -> Result<(), Conf
         .and_then(Value::as_bool)
         .unwrap_or(true);
     if !additional {
-        let obj = value.as_object().ok_or_else(|| {
-            ConfigError::Validation(format!("`{path}` must be an object"))
-        })?;
+        let obj = value
+            .as_object()
+            .ok_or_else(|| ConfigError::Validation(format!("`{path}` must be an object")))?;
         let allowed = schema_obj
             .get("properties")
             .and_then(Value::as_object)

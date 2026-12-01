@@ -13,10 +13,15 @@ cargo fmt --all --check
 echo "== cargo clippy =="
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+echo "== foundation crates =="
+cargo test -p forge-contracts -p forge-plugin-api -p forge-kernel -p forge-config -p forge-testkit
+cargo check -p forge-admin-server
+
 echo "== cargo test =="
 cargo test --workspace --all-features
 
 echo "== dependency edges =="
+# Enforces PLATFORM-CONTRACTS.md edges (contracts / kernel / plugin-api bans).
 # Prefer PowerShell when present (Windows agents); otherwise bash+jq twin for Linux CI.
 if command -v pwsh >/dev/null 2>&1; then
   pwsh -NoProfile -File scripts/check-dep-edges.ps1

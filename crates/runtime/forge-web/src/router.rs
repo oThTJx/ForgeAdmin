@@ -58,11 +58,7 @@ impl Router {
     }
 
     /// Register a route together with its [`RouteDoc`] metadata.
-    pub fn documented_route(
-        mut self,
-        doc: RouteDoc,
-        handler: Arc<dyn ErasedHandler>,
-    ) -> Self {
+    pub fn documented_route(mut self, doc: RouteDoc, handler: Arc<dyn ErasedHandler>) -> Self {
         let method = Method::from_bytes(doc.method.as_bytes()).unwrap_or(Method::GET);
         let pattern = doc.path.clone();
         self.route_docs.insert(doc.key(), doc);

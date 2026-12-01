@@ -31,7 +31,11 @@ pub struct RouteDoc {
 
 impl RouteDoc {
     pub fn key(&self) -> String {
-        format!("{} {}", self.method.to_ascii_uppercase(), normalize_path(&self.path))
+        format!(
+            "{} {}",
+            self.method.to_ascii_uppercase(),
+            normalize_path(&self.path)
+        )
     }
 }
 
@@ -111,8 +115,7 @@ impl RouteDocBuilder {
     }
 
     pub fn response_schema(mut self, status: impl Into<String>, schema: impl Into<String>) -> Self {
-        self.response_schemas
-            .insert(status.into(), schema.into());
+        self.response_schemas.insert(status.into(), schema.into());
         self
     }
 

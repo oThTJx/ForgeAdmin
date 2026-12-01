@@ -1,7 +1,5 @@
 use forge_contracts::PlatformVersion;
-use forge_plugin_api::manifest::{
-    ApiVersionRange, ManifestError, PluginId, PluginManifest,
-};
+use forge_plugin_api::manifest::{ApiVersionRange, ManifestError, PluginId, PluginManifest};
 
 #[test]
 fn plugin_ids_are_reverse_dns_and_stable() {
@@ -30,11 +28,8 @@ fn manifest_json_round_trips_with_explicit_schema_version() {
 
 #[test]
 fn manifest_deserialization_rejects_invalid_plugin_id() {
-    let mut json = serde_json::to_value(PluginManifest::native(
-        "forge.plugin.orders",
-        "0.1.0",
-    ))
-    .unwrap();
+    let mut json =
+        serde_json::to_value(PluginManifest::native("forge.plugin.orders", "0.1.0")).unwrap();
     json["id"] = serde_json::json!("Orders");
     assert!(serde_json::from_value::<PluginManifest>(json).is_err());
 }

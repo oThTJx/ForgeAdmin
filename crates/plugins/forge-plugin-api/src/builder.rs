@@ -5,7 +5,9 @@ use crate::manifest::PluginManifest;
 use crate::preflight::{PluginPreflight, PreflightError};
 use crate::AdminPluginBag;
 use forge_contracts::{PlatformVersion, PLATFORM_API_VERSION};
-use forge_kernel::module::{Module, ModuleApp, ModuleAppBuilder as KernelModuleAppBuilder, ModuleError, ModuleResult};
+use forge_kernel::module::{
+    Module, ModuleApp, ModuleAppBuilder as KernelModuleAppBuilder, ModuleError, ModuleResult,
+};
 use std::sync::Arc;
 use thiserror::Error;
 
@@ -95,8 +97,7 @@ impl ModuleAppBuilder {
         let manifest = plugin.manifest();
         let descriptors = plugin.descriptors();
         let module: Arc<dyn Module> = Arc::new(plugin);
-        self.catalog
-            .push(manifest, descriptors, module.clone());
+        self.catalog.push(manifest, descriptors, module.clone());
         self.modules.push(module);
         self
     }

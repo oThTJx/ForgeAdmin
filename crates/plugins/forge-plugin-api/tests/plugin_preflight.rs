@@ -111,12 +111,8 @@ fn duplicate_menu_fails_before_register() {
     REG_A.store(false, Ordering::SeqCst);
     REG_B.store(false, Ordering::SeqCst);
     let err = match ModuleAppBuilder::new()
-        .plugin(DupMenuA {
-            registered: &REG_A,
-        })
-        .plugin(DupMenuB {
-            registered: &REG_B,
-        })
+        .plugin(DupMenuA { registered: &REG_A })
+        .plugin(DupMenuB { registered: &REG_B })
         .build()
     {
         Err(e) => e,
@@ -143,7 +139,9 @@ impl Module for MismatchPlugin {
         self.registered.store(true, Ordering::SeqCst);
         let owner = PluginId::new("forge.plugin.mismatch").unwrap();
         merge_admin_bag(registrar, |bag| {
-            bag.push_contribution(ContributionDescriptor::route("GET", "/one").with_owner(owner.clone()));
+            bag.push_contribution(
+                ContributionDescriptor::route("GET", "/one").with_owner(owner.clone()),
+            );
             bag.push_contribution(ContributionDescriptor::route("GET", "/two").with_owner(owner));
         })
     }
@@ -168,9 +166,8 @@ impl PluginModule for MismatchPlugin {
         m
     }
     fn descriptors(&self) -> Vec<ContributionDescriptor> {
-        vec![ContributionDescriptor::route("GET", "/one").with_owner(
-            PluginId::new("forge.plugin.mismatch").unwrap(),
-        )]
+        vec![ContributionDescriptor::route("GET", "/one")
+            .with_owner(PluginId::new("forge.plugin.mismatch").unwrap())]
     }
 }
 

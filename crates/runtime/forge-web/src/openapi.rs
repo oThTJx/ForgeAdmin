@@ -263,7 +263,12 @@ impl OpenApiBuilder {
             {
                 return Err(OpenApiError::MissingOperationId { method, path });
             }
-            if meta.bearer_auth && meta.permission.as_ref().map(|s| s.trim().is_empty()).unwrap_or(true)
+            if meta.bearer_auth
+                && meta
+                    .permission
+                    .as_ref()
+                    .map(|s| s.trim().is_empty())
+                    .unwrap_or(true)
             {
                 return Err(OpenApiError::MissingPermission { method, path });
             }
@@ -499,7 +504,11 @@ impl OpenApiBuilder {
 }
 
 fn op_key(method: &Method, path: &str) -> String {
-    format!("{} {}", method_name(method).to_uppercase(), openapi_path(path))
+    format!(
+        "{} {}",
+        method_name(method).to_uppercase(),
+        openapi_path(path)
+    )
 }
 
 fn split_op_key(key: &str) -> (String, String) {

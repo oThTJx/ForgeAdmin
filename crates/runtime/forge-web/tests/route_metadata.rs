@@ -42,16 +42,12 @@ fn orphan_operation_docs_fail() {
         .operation(
             Method::GET,
             "/health",
-            OperationDoc::new()
-                .operation_id("health")
-                .summary("Health"),
+            OperationDoc::new().operation_id("health").summary("Health"),
         )
         .operation(
             Method::GET,
             "/missing",
-            OperationDoc::new()
-                .operation_id("missing")
-                .summary("Gone"),
+            OperationDoc::new().operation_id("missing").summary("Gone"),
         )
         .build_checked(&router)
         .expect_err("orphan op");
@@ -149,7 +145,10 @@ fn checked_build_accepts_complete_catalog() {
         )
         .build_checked(&router)
         .expect("ok");
-    assert_eq!(doc["paths"]["/admin/notes"]["get"]["operationId"], "listNotes");
+    assert_eq!(
+        doc["paths"]["/admin/notes"]["get"]["operationId"],
+        "listNotes"
+    );
     let _keep: RouteDoc = RouteDocBuilder::new("GET", "/health")
         .operation_id("health")
         .build()

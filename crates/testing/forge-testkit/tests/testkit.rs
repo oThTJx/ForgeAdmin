@@ -71,10 +71,7 @@ async fn minimal_app_starts_and_retains_trace() {
     assert!(names.iter().any(|n| n == "app.started"));
 
     clock.advance(Duration::from_secs(5));
-    assert_eq!(
-        app.clock().now(),
-        UNIX_EPOCH + Duration::from_secs(105)
-    );
+    assert_eq!(app.clock().now(), UNIX_EPOCH + Duration::from_secs(105));
 
     app.shutdown().await.expect("shutdown");
     assert_eq!(app.state(), ApplicationState::Stopped);

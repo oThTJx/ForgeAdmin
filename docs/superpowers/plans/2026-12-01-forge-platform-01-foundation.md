@@ -631,7 +631,7 @@ git commit -m "feat: add forge platform testkit"
 - Consumes: all previous foundation tasks.
 - Produces: documented contract policy and dependency gates.
 
-- [ ] **Step 1: Add dependency checks**
+- [x] **Step 1: Add dependency checks**
 
 Reject:
 
@@ -641,12 +641,12 @@ Reject:
 - `forge-plugin-api` depending on `forge-admin-runtime`, `forge-data`,
   `forge-jobs`, `forge-agent`, or any application crate.
 
-- [ ] **Step 2: Document contract levels and plugin API compatibility**
+- [x] **Step 2: Document contract levels and plugin API compatibility**
 
 Copy exact stable/beta/experimental/internal rules from the design spec and link
 to the manifest implementation.
 
-- [ ] **Step 3: Run all foundation gates**
+- [x] **Step 3: Run all foundation gates**
 
 Run:
 
@@ -659,7 +659,7 @@ powershell -File scripts/check-dep-edges.ps1
 
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/PLATFORM-CONTRACTS.md CHANGELOG.md scripts

@@ -20,6 +20,7 @@ mod validate;
 pub use error::{WebError, WebResult};
 pub use extensions::Extensions;
 pub use extract::{FromRequest, FromRequestParts, Headers, Json, Path, Query};
+pub use forge_contracts::web::{RouteDoc, RouteDocBuilder, RouteDocError};
 pub use handler::{ErasedHandler, HandlerFn, HandlerFnBody};
 pub use health::{HealthCheck, HealthReport, HealthStatus, ProbeGate, ReadyReport};
 pub use idempotency::{
@@ -35,7 +36,6 @@ pub use middleware::{
     SecurityHeadersMiddleware, StderrAccessLog, TimeoutMiddleware, TracingAccessLog,
 };
 pub use openapi::{OpenApiBuilder, OpenApiError, OpenApiInfo, OperationDoc};
-pub use forge_contracts::web::{RouteDoc, RouteDocBuilder, RouteDocError};
 pub use request::{Method, RequestParts, WebRequest};
 pub use response::{IntoResponse, ResponseBody, WebResponse};
 pub use router::{Route, Router};

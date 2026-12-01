@@ -120,8 +120,9 @@ impl AppConfig {
         };
 
         let process_role = match std::env::var("FORGE_PROCESS_ROLE") {
-            Ok(raw) if !raw.trim().is_empty() => ProcessRole::from_str(raw.trim())
-                .map_err(|e| e.to_string())?,
+            Ok(raw) if !raw.trim().is_empty() => {
+                ProcessRole::from_str(raw.trim()).map_err(|e| e.to_string())?
+            }
             _ => ProcessRole::All,
         };
 

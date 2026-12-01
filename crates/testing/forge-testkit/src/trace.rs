@@ -45,10 +45,7 @@ impl TestTrace {
     }
 
     pub fn names(&self) -> Vec<String> {
-        self.events()
-            .into_iter()
-            .map(|e| e.name)
-            .collect()
+        self.events().into_iter().map(|e| e.name).collect()
     }
 
     pub fn clear(&self) {
@@ -56,8 +53,6 @@ impl TestTrace {
     }
 
     pub fn contains(&self, name: &str) -> bool {
-        self.events()
-            .iter()
-            .any(|e| e.name == name)
+        self.events().iter().any(|e| e.name == name)
     }
 }

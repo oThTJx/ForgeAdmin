@@ -34,8 +34,8 @@ use forge_plugin_task::{
 };
 use forge_web::{
     AccessLogMiddleware, CorsMiddleware, HandlerFn, OpenApiBuilder, OpenApiInfo,
-    RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware,
-    TimeoutMiddleware, TracingAccessLog,
+    RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware, TimeoutMiddleware,
+    TracingAccessLog,
 };
 use forge_web_axum::ForgeAxumState;
 use http_handlers::{
@@ -444,7 +444,10 @@ async fn main() {
     let state = ForgeAxumState::new(container, router).max_body_bytes(max_body);
     let addr = config.listen.socket_addr().expect("listen addr");
     if role_plan.http {
-        println!("Forge Admin on http://{addr} (role={})", config.process_role);
+        println!(
+            "Forge Admin on http://{addr} (role={})",
+            config.process_role
+        );
         if config.expose_docs {
             println!("OpenAPI: http://{addr}/openapi.json");
         }

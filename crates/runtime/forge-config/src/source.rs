@@ -95,8 +95,8 @@ impl ConfigSource for TomlSource {
     }
 
     fn apply(&self, snap: &mut ConfigSnapshot) -> Result<(), ConfigError> {
-        let toml_value: toml::Value = toml::from_str(&self.document)
-            .map_err(|e| ConfigError::Parse(format!("toml: {e}")))?;
+        let toml_value: toml::Value =
+            toml::from_str(&self.document).map_err(|e| ConfigError::Parse(format!("toml: {e}")))?;
         let json = toml_to_json(toml_value)?;
         ensure_object(&json)?;
         deep_merge(snap.values_mut(), &json);
@@ -114,7 +114,9 @@ pub struct EnvSource {
 }
 
 impl EnvSource {
-    pub fn from_pairs(pairs: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> Self {
+    pub fn from_pairs(
+        pairs: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> Self {
         Self {
             name: "env".into(),
             prefix: "FORGE_".into(),
@@ -188,7 +190,9 @@ pub struct MapSource {
 }
 
 impl MapSource {
-    pub fn env_like(pairs: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> EnvSource {
+    pub fn env_like(
+        pairs: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> EnvSource {
         EnvSource::from_pairs(pairs)
     }
 
@@ -200,10 +204,7 @@ impl MapSource {
         Self {
             name: name.into(),
             kind,
-            pairs: pairs
-                .into_iter()
-                .map(|(k, v)| (k.into(), v))
-                .collect(),
+            pairs: pairs.into_iter().map(|(k, v)| (k.into(), v)).collect(),
         }
     }
 }
@@ -235,10 +236,7 @@ pub struct CliOverrides {
 impl CliOverrides {
     pub fn from_pairs(pairs: impl IntoIterator<Item = (impl Into<String>, Value)>) -> Self {
         Self {
-            pairs: pairs
-                .into_iter()
-                .map(|(k, v)| (k.into(), v))
-                .collect(),
+            pairs: pairs.into_iter().map(|(k, v)| (k.into(), v)).collect(),
         }
     }
 }

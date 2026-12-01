@@ -48,8 +48,7 @@ impl TestAppBuilder {
 
     pub fn build(self) -> ModuleResult<TestApp> {
         let app = self.inner.build()?;
-        self.trace
-            .record_now(&self.clock, "app.built");
+        self.trace.record_now(&self.clock, "app.built");
         Ok(TestApp {
             app,
             clock: self.clock,

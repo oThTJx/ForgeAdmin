@@ -342,15 +342,25 @@ pub fn document_resource_crud(
         .operation(
             Method::GET,
             &base,
-            protected(format!("list{pascal}"), format!("List {resource}"), tag, &access)
-                .refine_list_query()
-                .json_response("200", "ListEnvelope"),
+            protected(
+                format!("list{pascal}"),
+                format!("List {resource}"),
+                tag,
+                &access,
+            )
+            .refine_list_query()
+            .json_response("200", "ListEnvelope"),
         )
         .operation(
             Method::GET,
             &item,
-            protected(format!("get{pascal}"), format!("Get {resource}"), tag, &access)
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                format!("get{pascal}"),
+                format!("Get {resource}"),
+                tag,
+                &access,
+            )
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::POST,
@@ -476,12 +486,20 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         .operation(
             Method::GET,
             "/auth/login-config",
-            public_op("authLoginConfig", "Login form requirements (captcha)", "auth"),
+            public_op(
+                "authLoginConfig",
+                "Login form requirements (captcha)",
+                "auth",
+            ),
         )
         .operation(
             Method::GET,
             "/auth/captcha",
-            public_op("authCaptcha", "Issue a captcha challenge (PNG base64, single use)", "auth"),
+            public_op(
+                "authCaptcha",
+                "Issue a captcha challenge (PNG base64, single use)",
+                "auth",
+            ),
         )
         .operation(
             Method::POST,
@@ -633,9 +651,14 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         .operation(
             Method::GET,
             "/admin/menus",
-            protected("listMenus", "List menus (admin)", "system", "system.menu.access")
-                .refine_list_query()
-                .json_response("200", "ListEnvelope"),
+            protected(
+                "listMenus",
+                "List menus (admin)",
+                "system",
+                "system.menu.access",
+            )
+            .refine_list_query()
+            .json_response("200", "ListEnvelope"),
         )
         .operation(
             Method::POST,
@@ -660,141 +683,246 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         .operation(
             Method::GET,
             "/admin/depts",
-            protected("listDepts", "List departments", "system", "system.dept.access")
-                .refine_list_query()
-                .json_response("200", "ListEnvelope"),
+            protected(
+                "listDepts",
+                "List departments",
+                "system",
+                "system.dept.access",
+            )
+            .refine_list_query()
+            .json_response("200", "ListEnvelope"),
         )
         .operation(
             Method::POST,
             "/admin/depts",
-            protected("createDept", "Create department", "system", "system.dept.update")
-                .json_request("RecordEnvelope")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "createDept",
+                "Create department",
+                "system",
+                "system.dept.update",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::PUT,
             "/admin/depts/{id}",
-            protected("updateDept", "Update department", "system", "system.dept.update")
-                .json_request("RecordEnvelope")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "updateDept",
+                "Update department",
+                "system",
+                "system.dept.update",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::DELETE,
             "/admin/depts/{id}",
-            protected("deleteDept", "Delete department", "system", "system.dept.delete")
-                .json_response("200", "OkEnvelope"),
+            protected(
+                "deleteDept",
+                "Delete department",
+                "system",
+                "system.dept.delete",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::GET,
             "/admin/dict-types",
-            protected("listDictTypes", "List dict types", "system", "system.dict.access")
-                .refine_list_query()
-                .json_response("200", "ListEnvelope"),
+            protected(
+                "listDictTypes",
+                "List dict types",
+                "system",
+                "system.dict.access",
+            )
+            .refine_list_query()
+            .json_response("200", "ListEnvelope"),
         )
         .operation(
             Method::POST,
             "/admin/dict-types",
-            protected("createDictType", "Create dict type", "system", "system.dict.update")
-                .json_request("RecordEnvelope")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "createDictType",
+                "Create dict type",
+                "system",
+                "system.dict.update",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::PUT,
             "/admin/dict-types/{id}",
-            protected("updateDictType", "Update dict type", "system", "system.dict.update")
-                .json_request("RecordEnvelope")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "updateDictType",
+                "Update dict type",
+                "system",
+                "system.dict.update",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::DELETE,
             "/admin/dict-types/{id}",
-            protected("deleteDictType", "Delete dict type", "system", "system.dict.delete")
-                .json_response("200", "OkEnvelope"),
+            protected(
+                "deleteDictType",
+                "Delete dict type",
+                "system",
+                "system.dict.delete",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::GET,
             "/admin/dict-items",
-            protected("listDictItems", "List dict items", "system", "system.dict.access")
-                .refine_list_query()
-                .json_response("200", "ListEnvelope"),
+            protected(
+                "listDictItems",
+                "List dict items",
+                "system",
+                "system.dict.access",
+            )
+            .refine_list_query()
+            .json_response("200", "ListEnvelope"),
         )
         .operation(
             Method::POST,
             "/admin/dict-items",
-            protected("createDictItem", "Create dict item", "system", "system.dict.update")
-                .json_request("RecordEnvelope")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "createDictItem",
+                "Create dict item",
+                "system",
+                "system.dict.update",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::PUT,
             "/admin/dict-items/{id}",
-            protected("updateDictItem", "Update dict item", "system", "system.dict.update")
-                .json_request("RecordEnvelope")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "updateDictItem",
+                "Update dict item",
+                "system",
+                "system.dict.update",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::DELETE,
             "/admin/dict-items/{id}",
-            protected("deleteDictItem", "Delete dict item", "system", "system.dict.delete")
-                .json_response("200", "OkEnvelope"),
+            protected(
+                "deleteDictItem",
+                "Delete dict item",
+                "system",
+                "system.dict.delete",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::GET,
             "/admin/params",
-            protected("listParams", "List system params", "system", "system.param.access")
-                .refine_list_query()
-                .json_response("200", "ListEnvelope"),
+            protected(
+                "listParams",
+                "List system params",
+                "system",
+                "system.param.access",
+            )
+            .refine_list_query()
+            .json_response("200", "ListEnvelope"),
         )
         .operation(
             Method::POST,
             "/admin/params",
-            protected("createParam", "Create system param", "system", "system.param.update")
-                .json_request("RecordEnvelope")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "createParam",
+                "Create system param",
+                "system",
+                "system.param.update",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::PUT,
             "/admin/params/{id}",
-            protected("updateParam", "Update system param", "system", "system.param.update")
-                .json_request("RecordEnvelope")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "updateParam",
+                "Update system param",
+                "system",
+                "system.param.update",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::DELETE,
             "/admin/params/{id}",
-            protected("deleteParam", "Delete system param", "system", "system.param.delete")
-                .json_response("200", "OkEnvelope"),
+            protected(
+                "deleteParam",
+                "Delete system param",
+                "system",
+                "system.param.delete",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::GET,
             "/admin/login-logs",
-            protected("listLoginLogs", "Login logs", "system", "system.login_log.access")
-                .refine_list_query()
-                .json_response("200", "ListEnvelope"),
+            protected(
+                "listLoginLogs",
+                "Login logs",
+                "system",
+                "system.login_log.access",
+            )
+            .refine_list_query()
+            .json_response("200", "ListEnvelope"),
         )
         .operation(
             Method::GET,
             "/admin/sessions",
-            protected("listSessions", "List sessions", "system", "system.session.access")
-                .json_response("200", "ListEnvelope"),
+            protected(
+                "listSessions",
+                "List sessions",
+                "system",
+                "system.session.access",
+            )
+            .json_response("200", "ListEnvelope"),
         )
         .operation(
             Method::DELETE,
             "/admin/sessions/{id}",
-            protected("kickSession", "Kick session", "system", "system.session.kick")
-                .json_response("200", "OkEnvelope"),
+            protected(
+                "kickSession",
+                "Kick session",
+                "system",
+                "system.session.kick",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::GET,
             "/admin/notifications",
-            protected("listNotifications", "List notifications", "system", "session")
-                .json_response("200", "ListEnvelope"),
+            protected(
+                "listNotifications",
+                "List notifications",
+                "system",
+                "session",
+            )
+            .json_response("200", "ListEnvelope"),
         )
         .operation(
             Method::POST,
             "/admin/notifications/read",
-            protected("markNotificationsRead", "Mark notifications read", "system", "session")
-                .json_response("200", "OkEnvelope"),
+            protected(
+                "markNotificationsRead",
+                "Mark notifications read",
+                "system",
+                "session",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::POST,
@@ -831,47 +959,82 @@ pub fn document_task_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         .operation(
             Method::POST,
             "/admin/jobs",
-            protected("enqueueJob", "Enqueue a registered job", "ops", "task.enqueue")
-                .json_request("JobEnqueueRequest")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "enqueueJob",
+                "Enqueue a registered job",
+                "ops",
+                "task.enqueue",
+            )
+            .json_request("JobEnqueueRequest")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::POST,
             "/admin/jobs/dead/{id}/requeue",
-            protected("requeueDeadJob", "Requeue a dead letter", "ops", "task.enqueue")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "requeueDeadJob",
+                "Requeue a dead letter",
+                "ops",
+                "task.enqueue",
+            )
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::DELETE,
             "/admin/jobs/dead/{id}",
-            protected("discardDeadJob", "Discard a dead letter", "ops", "task.enqueue")
-                .json_response("200", "OkEnvelope"),
+            protected(
+                "discardDeadJob",
+                "Discard a dead letter",
+                "ops",
+                "task.enqueue",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::GET,
             "/admin/job-schedules",
-            protected("listJobSchedules", "List job schedules", "ops", "task.access")
-                .json_response("200", "ListEnvelope"),
+            protected(
+                "listJobSchedules",
+                "List job schedules",
+                "ops",
+                "task.access",
+            )
+            .json_response("200", "ListEnvelope"),
         )
         .operation(
             Method::POST,
             "/admin/job-schedules",
-            protected("createJobSchedule", "Create job schedule", "ops", "task.schedule")
-                .json_request("JobSchedule")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "createJobSchedule",
+                "Create job schedule",
+                "ops",
+                "task.schedule",
+            )
+            .json_request("JobSchedule")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::PUT,
             "/admin/job-schedules/{id}",
-            protected("updateJobSchedule", "Update job schedule", "ops", "task.schedule")
-                .json_request("JobSchedule")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "updateJobSchedule",
+                "Update job schedule",
+                "ops",
+                "task.schedule",
+            )
+            .json_request("JobSchedule")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::DELETE,
             "/admin/job-schedules/{id}",
-            protected("deleteJobSchedule", "Delete job schedule", "ops", "task.schedule")
-                .json_response("200", "OkEnvelope"),
+            protected(
+                "deleteJobSchedule",
+                "Delete job schedule",
+                "ops",
+                "task.schedule",
+            )
+            .json_response("200", "OkEnvelope"),
         )
 }
 
@@ -887,9 +1050,14 @@ pub fn document_storage_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         .operation(
             Method::POST,
             "/admin/files",
-            protected("uploadFile", "Upload file (base64)", "ops", "storage.upload")
-                .json_request("FileUploadRequest")
-                .json_response("200", "RecordEnvelope"),
+            protected(
+                "uploadFile",
+                "Upload file (base64)",
+                "ops",
+                "storage.upload",
+            )
+            .json_request("FileUploadRequest")
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::GET,

@@ -35,15 +35,7 @@ fn source_precedence_later_wins() {
     assert_eq!(snap.get("http.port"), Some(&json!(8080)));
     assert_eq!(snap.get("http.host"), Some(&json!("0.0.0.0")));
     assert_eq!(snap.get("app.name"), Some(&json!("cli")));
-    assert_eq!(
-        snap.source_trace(),
-        &[
-            "defaults",
-            "toml",
-            "env",
-            "cli",
-        ]
-    );
+    assert_eq!(snap.source_trace(), &["defaults", "toml", "env", "cli",]);
 }
 
 #[test]
@@ -125,7 +117,10 @@ fn secret_provider_injects_opaque_values() {
         snap.get("database.url"),
         Some(&json!("postgres://localhost/forge"))
     );
-    assert_eq!(snap.secret("database.password").map(SecretString::reveal), Some("p@ss"));
+    assert_eq!(
+        snap.secret("database.password").map(SecretString::reveal),
+        Some("p@ss")
+    );
     let redacted = snap.redacted_json();
     assert_eq!(redacted["database"]["password"], json!("[REDACTED]"));
     assert!(!serde_json::to_string(&redacted).unwrap().contains("p@ss"));
@@ -150,8 +145,7 @@ fn plugin_config_validates_against_manifest_schema() {
         }))
         .load()
         .unwrap();
-    snap.validate_plugin("orders", &schema)
-        .expect("plugin ok");
+    snap.validate_plugin("orders", &schema).expect("plugin ok");
 
     let bad = ConfigBuilder::new()
         .defaults(json!({

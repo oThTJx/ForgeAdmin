@@ -30,10 +30,7 @@ fn undeclared_capability_is_rejected() {
     manifest.capabilities = vec!["health".into()];
     let mut check = PluginPreflight::new(PlatformVersion::new(1, 0, 0));
     assert!(matches!(
-        check.register(
-            manifest,
-            vec![ContributionDescriptor::resource("orders")]
-        ),
+        check.register(manifest, vec![ContributionDescriptor::resource("orders")]),
         Err(PreflightError::UndeclaredCapability { .. })
     ));
 }
