@@ -4,7 +4,9 @@
 //! [`AdminPluginBag`] via [`merge_admin_bag`] so multiple modules never hit
 //! `DuplicateContribution` on the same TypeId.
 
+pub mod contribution;
 pub mod manifest;
+pub mod preflight;
 
 use forge_admin_runtime::ResourceDataProvider;
 use forge_kernel::module::{ModuleRegistrar, ModuleResult};
@@ -13,11 +15,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+pub use contribution::{normalize_route_path, ContributionDescriptor, ContributionKind};
 pub use forge_admin_runtime::{AuditEntry, AuditFilter, AuditSink, ResourceDefinition};
 pub use manifest::{
     ApiVersionRange, ManifestError, PluginDependency, PluginId, PluginKind, PluginManifest,
     PLUGIN_MANIFEST_SCHEMA_VERSION,
 };
+pub use preflight::{PluginPreflight, PreflightError, PreflightReport};
 
 /// Audit sink bound in host DI so plugin write routes can record entries.
 pub type SharedAudit = Arc<dyn AuditSink>;
