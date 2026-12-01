@@ -2,11 +2,14 @@
 //!
 //! Generates path skeletons from registered routes; optional operation metadata
 //! can be attached. Includes Bearer security + shared error envelope components.
+//! Production hosts should use [`OpenApiBuilder::build_checked`].
 
 use crate::request::Method;
 use crate::router::Router;
+use forge_contracts::web::RouteDoc;
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use thiserror::Error;
 
 #[derive(Debug, Clone)]
 pub struct OpenApiInfo {
@@ -36,6 +39,8 @@ pub struct OperationDoc {
     pub description: Option<String>,
     pub tags: Vec<String>,
     pub operation_id: Option<String>,
+    /// Required permission when [`Self::bearer_auth`] is set.
+    pub permission: Option<String>,
     /// Extra OpenAPI parameter objects (typically `in: query`).
     pub parameters: Vec<Value>,
     /// When true, attach `security: [{ bearerAuth: [] }]`.
@@ -46,6 +51,26 @@ pub struct OperationDoc {
     pub request_schema: Option<String>,
     /// Response status → JSON schema name (registered with [`OpenApiBuilder::with_schema`]).
     pub response_schemas: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Error, PartialEq, Eq)]
+pub enum OpenApiError {
+    #[error("duplicate route registration: {method} {path}")]
+    DuplicateRoute { method: String, path: String },
+    #[error("route missing operation metadata: {method} {path}")]
+    MissingOperation { method: String, path: String },
+    #[error("operation documentation without route: {method} {path}")]
+    OrphanOperation { method: String, path: String },
+    #[error("operation {method} {path} is missing operation_id")]
+    MissingOperationId { method: String, path: String },
+    #[error("operation {method} {path} references unregistered schema `{schema}`")]
+    UnregisteredSchema {
+        method: String,
+        path: String,
+        schema: String,
+    },
+    #[error("bearer-auth operation {method} {path} requires a permission declaration")]
+    MissingPermission { method: String, path: String },
 }
 
 impl OperationDoc {
@@ -70,6 +95,11 @@ impl OperationDoc {
 
     pub fn operation_id(mut self, id: impl Into<String>) -> Self {
         self.operation_id = Some(id.into());
+        self
+    }
+
+    pub fn permission(mut self, code: impl Into<String>) -> Self {
+        self.permission = Some(code.into());
         self
     }
 
@@ -115,6 +145,32 @@ impl OperationDoc {
     pub fn json_response(mut self, status: impl Into<String>, schema: impl Into<String>) -> Self {
         self.response_schemas.insert(status.into(), schema.into());
         self
+    }
+
+    pub fn from_route_doc(doc: &RouteDoc) -> Self {
+        let mut op = Self::new().operation_id(doc.operation_id.clone());
+        if let Some(s) = &doc.summary {
+            op = op.summary(s.clone());
+        }
+        if let Some(d) = &doc.description {
+            op = op.description(d.clone());
+        }
+        for tag in &doc.tags {
+            op = op.tag(tag.clone());
+        }
+        if let Some(p) = &doc.permission {
+            op = op.permission(p.clone());
+        }
+        if doc.bearer_auth {
+            op = op.bearer_auth();
+        }
+        if let Some(schema) = &doc.request_schema {
+            op = op.json_request(schema.clone());
+        }
+        for (status, schema) in &doc.response_schemas {
+            op = op.json_response(status.clone(), schema.clone());
+        }
+        op
     }
 }
 
@@ -163,8 +219,106 @@ impl OpenApiBuilder {
         self
     }
 
+    pub fn route_doc(self, doc: RouteDoc) -> Self {
+        let method = Method::from_bytes(doc.method.as_bytes()).unwrap_or(Method::GET);
+        let op = OperationDoc::from_route_doc(&doc);
+        self.operation(method, doc.path, op)
+    }
+
+    /// Verified production path: route set and documentation set must match.
+    pub fn build_checked(&self, router: &Router) -> Result<Value, OpenApiError> {
+        let mut route_keys = BTreeSet::new();
+        for route in router.routes() {
+            let key = op_key(&route.method, route.pattern.as_ref());
+            if !route_keys.insert(key.clone()) {
+                return Err(OpenApiError::DuplicateRoute {
+                    method: method_name(&route.method).to_ascii_uppercase(),
+                    path: openapi_path(route.pattern.as_ref()),
+                });
+            }
+        }
+
+        let mut ops = self.merged_operations(router);
+        for key in &route_keys {
+            if !ops.contains_key(key) {
+                let (method, path) = split_op_key(key);
+                return Err(OpenApiError::MissingOperation { method, path });
+            }
+        }
+        for key in ops.keys() {
+            if !route_keys.contains(key) {
+                let (method, path) = split_op_key(key);
+                return Err(OpenApiError::OrphanOperation { method, path });
+            }
+        }
+
+        let known_schemas = self.known_schema_names();
+        for (key, meta) in &ops {
+            let (method, path) = split_op_key(key);
+            if meta
+                .operation_id
+                .as_ref()
+                .map(|s| s.trim().is_empty())
+                .unwrap_or(true)
+            {
+                return Err(OpenApiError::MissingOperationId { method, path });
+            }
+            if meta.bearer_auth && meta.permission.as_ref().map(|s| s.trim().is_empty()).unwrap_or(true)
+            {
+                return Err(OpenApiError::MissingPermission { method, path });
+            }
+            if let Some(schema) = &meta.request_schema {
+                if !known_schemas.contains(schema.as_str()) {
+                    return Err(OpenApiError::UnregisteredSchema {
+                        method,
+                        path,
+                        schema: schema.clone(),
+                    });
+                }
+            }
+            for schema in meta.response_schemas.values() {
+                if !known_schemas.contains(schema.as_str()) {
+                    let (method, path) = split_op_key(key);
+                    return Err(OpenApiError::UnregisteredSchema {
+                        method,
+                        path,
+                        schema: schema.clone(),
+                    });
+                }
+            }
+        }
+
+        // Silence unused_mut if we later mutate; keep ops for build path.
+        let _ = &mut ops;
+        Ok(self.build_with_ops(router, &ops))
+    }
+
+    fn merged_operations(&self, router: &Router) -> BTreeMap<String, OperationDoc> {
+        let mut ops = self.operations.clone();
+        for (key, doc) in router.route_docs() {
+            ops.entry(key.clone())
+                .or_insert_with(|| OperationDoc::from_route_doc(doc));
+        }
+        ops
+    }
+
+    fn known_schema_names(&self) -> BTreeSet<&str> {
+        let mut names: BTreeSet<&str> = self.schemas.keys().map(|s| s.as_str()).collect();
+        if self.error_component {
+            names.insert("ErrorEnvelope");
+        }
+        names
+    }
+
     /// Build OpenAPI 3.0.3 JSON from router routes + optional metadata.
+    ///
+    /// Prefer [`Self::build_checked`] for production hosts.
     pub fn build(&self, router: &Router) -> Value {
+        let ops = self.merged_operations(router);
+        self.build_with_ops(router, &ops)
+    }
+
+    fn build_with_ops(&self, router: &Router, ops: &BTreeMap<String, OperationDoc>) -> Value {
         let mut paths: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
 
         for route in router.routes() {
@@ -172,7 +326,7 @@ impl OpenApiBuilder {
             let path = openapi_path(pattern);
             let method = method_name(&route.method);
             let key = op_key(&route.method, pattern);
-            let meta = self.operations.get(&key).cloned().unwrap_or_default();
+            let meta = ops.get(&key).cloned().unwrap_or_default();
 
             let mut op = Map::new();
             if let Some(s) = meta.summary {
@@ -345,7 +499,14 @@ impl OpenApiBuilder {
 }
 
 fn op_key(method: &Method, path: &str) -> String {
-    format!("{} {}", method_name(method).to_uppercase(), path)
+    format!("{} {}", method_name(method).to_uppercase(), openapi_path(path))
+}
+
+fn split_op_key(key: &str) -> (String, String) {
+    match key.split_once(' ') {
+        Some((method, path)) => (method.to_string(), path.to_string()),
+        None => (key.to_string(), String::new()),
+    }
 }
 
 fn method_name(method: &Method) -> String {

@@ -93,6 +93,11 @@ impl ContributionDescriptor {
         Self::new(owner, ContributionKind::Permission, code.to_string())
     }
 
+    pub fn openapi(operation_id: &str) -> Self {
+        let owner = PluginId::new("forge.plugin.placeholder").expect("placeholder");
+        Self::new(owner, ContributionKind::OpenApi, operation_id.to_string())
+    }
+
     pub fn migration(plugin_id: &str, version: i64) -> Self {
         let owner = PluginId::new("forge.plugin.placeholder").expect("placeholder");
         Self::new(

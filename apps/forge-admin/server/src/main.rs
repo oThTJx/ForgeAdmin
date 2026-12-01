@@ -33,8 +33,8 @@ use forge_plugin_task::{
     JobAdminState, PgScheduleStore, ScheduleStore, SharedJobAdmin, TaskPlugin,
 };
 use forge_web::{
-    AccessLogMiddleware, CorsMiddleware, HandlerFn, Method, OpenApiBuilder, OpenApiInfo,
-    OperationDoc, RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware,
+    AccessLogMiddleware, CorsMiddleware, HandlerFn, OpenApiBuilder, OpenApiInfo,
+    RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware,
     TimeoutMiddleware, TracingAccessLog,
 };
 use forge_web_axum::ForgeAxumState;
@@ -342,188 +342,11 @@ async fn main() {
         )
         .with_bearer_auth()
         .with_error_envelope(),
-    )
-    .operation(
-        Method::GET,
-        "/health",
-        OperationDoc::new().summary("Liveness").tag("ops"),
-    )
-    .operation(
-        Method::GET,
-        "/ready",
-        OperationDoc::new()
-            .summary("Readiness (DB ping)")
-            .tag("ops"),
-    )
-    .operation(
-        Method::GET,
-        "/docs",
-        OperationDoc::new().summary("Swagger UI").tag("ops"),
-    )
-    .operation(
-        Method::GET,
-        "/metrics",
-        OperationDoc::new().summary("Prometheus metrics").tag("ops"),
-    )
-    .operation(
-        Method::GET,
-        "/auth/login-config",
-        OperationDoc::new()
-            .summary("Login form requirements (captcha)")
-            .tag("auth"),
-    )
-    .operation(
-        Method::GET,
-        "/auth/captcha",
-        OperationDoc::new()
-            .summary("Issue a captcha challenge (PNG base64, single use)")
-            .tag("auth"),
-    )
-    .operation(
-        Method::POST,
-        "/auth/login",
-        OperationDoc::new()
-            .summary("Login")
-            .tag("auth")
-            .json_request("LoginRequest")
-            .json_response("200", "LoginResponse"),
-    )
-    .operation(
-        Method::POST,
-        "/auth/locale",
-        OperationDoc::new()
-            .summary("Set UI locale")
-            .tag("auth")
-            .bearer_auth(),
-    )
-    .operation(
-        Method::GET,
-        "/admin/menus/tree",
-        OperationDoc::new()
-            .summary("Visible menu tree")
-            .tag("system")
-            .bearer_auth()
-            .json_response("200", "MenuTree"),
-    )
-    .operation(
-        Method::GET,
-        "/admin/system/monitor",
-        OperationDoc::new()
-            .summary("Host and process telemetry")
-            .tag("system")
-            .bearer_auth(),
-    )
-    .operation(
-        Method::GET,
-        "/admin/users",
-        OperationDoc::new()
-            .summary("List users")
-            .tag("system")
-            .bearer_auth()
-            .refine_list_query()
-            .json_response("200", "ListEnvelope"),
-    )
-    .operation(
-        Method::GET,
-        "/admin/login-logs",
-        OperationDoc::new()
-            .summary("Login logs")
-            .tag("system")
-            .bearer_auth()
-            .refine_list_query()
-            .json_response("200", "ListEnvelope"),
-    )
-    .operation(
-        Method::GET,
-        "/admin/audit",
-        OperationDoc::new()
-            .summary("Write audit log")
-            .description("Filters: resource_id, action, actor_user_id, limit")
-            .tag("system")
-            .bearer_auth()
-            .query_param("resource_id", "Filter by resource id")
-            .query_param("action", "Filter by action")
-            .query_param("actor_user_id", "Filter by actor")
-            .query_param("limit", "Max rows (1-500)")
-            .json_response("200", "AuditListEnvelope"),
-    )
-    .operation(
-        Method::GET,
-        "/admin/access",
-        OperationDoc::new()
-            .summary("Authorize resource action for current user")
-            .tag("system")
-            .bearer_auth()
-            .query_param("resource", "Resource id")
-            .query_param("action", "create|update|delete|list|…")
-            .json_response("200", "AccessResponse"),
-    )
-    .operation(
-        Method::POST,
-        "/admin/jobs",
-        OperationDoc::new()
-            .summary("Enqueue a registered job")
-            .tag("ops")
-            .bearer_auth()
-            .json_request("JobEnqueueRequest")
-            .json_response("200", "RecordEnvelope"),
-    )
-    .operation(
-        Method::POST,
-        "/admin/jobs/dead/{id}/requeue",
-        OperationDoc::new()
-            .summary("Requeue a dead letter")
-            .tag("ops")
-            .bearer_auth()
-            .json_response("200", "RecordEnvelope"),
-    )
-    .operation(
-        Method::DELETE,
-        "/admin/jobs/dead/{id}",
-        OperationDoc::new()
-            .summary("Discard a dead letter")
-            .tag("ops")
-            .bearer_auth()
-            .json_response("200", "OkEnvelope"),
-    )
-    .operation(
-        Method::POST,
-        "/admin/job-schedules",
-        OperationDoc::new()
-            .summary("Create job schedule")
-            .tag("ops")
-            .bearer_auth()
-            .json_request("JobSchedule")
-            .json_response("200", "RecordEnvelope"),
-    )
-    .operation(
-        Method::GET,
-        "/admin/files",
-        OperationDoc::new()
-            .summary("List files")
-            .tag("ops")
-            .bearer_auth()
-            .json_response("200", "ListEnvelope"),
-    )
-    .operation(
-        Method::POST,
-        "/admin/files",
-        OperationDoc::new()
-            .summary("Upload file (base64)")
-            .tag("ops")
-            .bearer_auth()
-            .json_request("FileUploadRequest")
-            .json_response("200", "RecordEnvelope"),
-    )
-    .operation(
-        Method::GET,
-        "/admin/job-schedules",
-        OperationDoc::new()
-            .summary("List job schedules")
-            .tag("ops")
-            .bearer_auth()
-            .json_response("200", "ListEnvelope"),
     );
+    openapi_docs = openapi_catalog::document_host_ops(openapi_docs, config.expose_docs);
+    openapi_docs = openapi_catalog::document_system_routes(openapi_docs);
+    openapi_docs = openapi_catalog::document_task_routes(openapi_docs);
+    openapi_docs = openapi_catalog::document_storage_routes(openapi_docs);
 
     #[cfg(feature = "orders")]
     {
@@ -561,7 +384,9 @@ async fn main() {
             openapi_catalog::document_resource_crud(openapi_docs, "products", "crm", "CrmProduct");
     }
 
-    let openapi_value = openapi_docs.build(&api);
+    let openapi_value = openapi_docs
+        .build_checked(&api)
+        .expect("openapi verified against assembled routes");
 
     let router = if config.expose_docs {
         api.get("/openapi.json", HandlerFn::new(openapi))

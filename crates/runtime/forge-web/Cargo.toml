@@ -8,6 +8,7 @@ description = "HTTP-agnostic Web Runtime: router, handler, extractors, inject"
 
 [dependencies]
 forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
 bytes = { workspace = true }
 http = { workspace = true }
 serde = { workspace = true }

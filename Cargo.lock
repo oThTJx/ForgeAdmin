@@ -1046,6 +1046,7 @@ name = "forge-web"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "forge-contracts",
  "forge-kernel",
  "http",
  "serde",

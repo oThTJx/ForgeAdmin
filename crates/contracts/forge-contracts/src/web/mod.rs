@@ -1,1 +1,5 @@
-//! HTTP route documentation contracts (filled by later foundation plans).
+//! HTTP route documentation contracts.
+
+mod route_doc;
+
+pub use route_doc::{RouteDoc, RouteDocBuilder, RouteDocError};

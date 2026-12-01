@@ -354,7 +354,8 @@ async fn discard_dead(
     Ok(Json(json!({ "ok": true })))
 }
 
-fn routes() -> Router {
+/// HTTP routes contributed by the task plugin (also used by host OpenAPI checks).
+pub fn routes() -> Router {
     Router::new()
         .get("/admin/jobs", HandlerFn::new(list_jobs))
         .post("/admin/jobs", HandlerFnBody::new(enqueue_job))

@@ -34,7 +34,8 @@ pub use middleware::{
     MiddlewareFuture, Next, PeerAddr, RateLimitMiddleware, RequestId, RequestIdMiddleware,
     SecurityHeadersMiddleware, StderrAccessLog, TimeoutMiddleware, TracingAccessLog,
 };
-pub use openapi::{OpenApiBuilder, OpenApiInfo, OperationDoc};
+pub use openapi::{OpenApiBuilder, OpenApiError, OpenApiInfo, OperationDoc};
+pub use forge_contracts::web::{RouteDoc, RouteDocBuilder, RouteDocError};
 pub use request::{Method, RequestParts, WebRequest};
 pub use response::{IntoResponse, ResponseBody, WebResponse};
 pub use router::{Route, Router};

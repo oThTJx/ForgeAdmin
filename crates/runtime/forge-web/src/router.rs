@@ -5,8 +5,9 @@ use crate::request::Method;
 use crate::response::{ResponseBody, WebResponse};
 use crate::RequestEnv;
 use crate::WebError;
+use forge_contracts::web::RouteDoc;
 use http::{HeaderValue, StatusCode};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -23,6 +24,8 @@ pub struct Route {
 #[derive(Default, Clone)]
 pub struct Router {
     routes: Vec<Route>,
+    /// Operation docs attached via [`Router::documented_route`], keyed by `METHOD path`.
+    route_docs: BTreeMap<String, RouteDoc>,
     middleware: Vec<Arc<dyn Middleware>>,
     /// When set, every dispatch (including 404/405) is recorded.
     metrics: Option<Arc<Metrics>>,
@@ -54,6 +57,22 @@ impl Router {
         self
     }
 
+    /// Register a route together with its [`RouteDoc`] metadata.
+    pub fn documented_route(
+        mut self,
+        doc: RouteDoc,
+        handler: Arc<dyn ErasedHandler>,
+    ) -> Self {
+        let method = Method::from_bytes(doc.method.as_bytes()).unwrap_or(Method::GET);
+        let pattern = doc.path.clone();
+        self.route_docs.insert(doc.key(), doc);
+        self.route(method, pattern, handler)
+    }
+
+    pub fn route_docs(&self) -> &BTreeMap<String, RouteDoc> {
+        &self.route_docs
+    }
+
     pub fn get(self, pattern: impl AsRef<str>, handler: Arc<dyn ErasedHandler>) -> Self {
         self.route(Method::GET, pattern, handler)
     }
@@ -76,6 +95,9 @@ impl Router {
 
     pub fn merge(mut self, other: Router) -> Self {
         self.routes.extend(other.routes);
+        for (k, v) in other.route_docs {
+            self.route_docs.insert(k, v);
+        }
         self.middleware.extend(other.middleware);
         self
     }
@@ -101,6 +123,10 @@ impl Router {
                 pattern,
                 handler,
             });
+        }
+        for (_key, mut doc) in child.route_docs {
+            doc.path = join_path(prefix.as_ref(), &doc.path).to_string();
+            self.route_docs.insert(doc.key(), doc);
         }
         self
     }
