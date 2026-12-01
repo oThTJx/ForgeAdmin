@@ -1,96 +1,93 @@
 import {
+  DeleteOutlined,
+  EditOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  RocketOutlined,
+} from "@ant-design/icons";
+import type { JobSchedule, JobsSnapshot, JobEnvelope } from "@admin-core";
+import { PageContainer } from "@ant-design/pro-components";
+import {
+  App,
   Button,
+  Card,
   Form,
   Input,
   Modal,
-  Popconfirm,
   Select,
   Space,
   Switch,
   Table,
+  Tabs,
   Tag,
-  message,
 } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api } from "../api";
+import { adminApi } from "../forge-client";
 
-type JobDefinition = {
-  name: string;
-  permission?: string | null;
-  max_attempts: number;
-  retryable: boolean;
-};
-
-type ScheduleView = {
-  id: string;
-  job: string;
-  cron: string;
-  payload?: unknown;
-  enabled: boolean;
-};
+type EnqueueForm = { name: string; payload?: string };
+type ScheduleForm = { job: string; cron: string; payload?: string; enabled?: boolean };
 
 export function JobsPage() {
   const { t } = useTranslation();
-  const [recent, setRecent] = useState<Record<string, unknown>[]>([]);
-  const [dead, setDead] = useState<Record<string, unknown>[]>([]);
-  const [defs, setDefs] = useState<JobDefinition[]>([]);
-  const [schedules, setSchedules] = useState<ScheduleView[]>([]);
-  const [open, setOpen] = useState(false);
-  const [form] = Form.useForm();
-
-  const [schedOpen, setSchedOpen] = useState(false);
-  const [editing, setEditing] = useState<ScheduleView | null>(null);
-  const [sform] = Form.useForm();
+  const { message, modal } = App.useApp();
+  const [snapshot, setSnapshot] = useState<JobsSnapshot>({
+    definitions: [],
+    schedules: [],
+    recent: [],
+    dead_letters: [],
+  });
+  const [loading, setLoading] = useState(false);
+  const [enqueueOpen, setEnqueueOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [editing, setEditing] = useState<JobSchedule | null>(null);
+  const [enqueueForm] = Form.useForm<EnqueueForm>();
+  const [scheduleForm] = Form.useForm<ScheduleForm>();
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
-      const body = await api<{
-        data: {
-          definitions: JobDefinition[];
-          schedules: ScheduleView[];
-          recent: Record<string, unknown>[];
-          dead_letters: unknown[];
-        };
-      }>("/admin/jobs");
-      setDefs(body.data?.definitions ?? []);
-      setSchedules(body.data?.schedules ?? []);
-      setRecent(body.data?.recent ?? []);
-      setDead((body.data?.dead_letters as Record<string, unknown>[]) ?? []);
-    } catch (e) {
-      message.error((e as Error).message);
+      const body = await adminApi.jobs();
+      setSnapshot(body.data);
+    } catch (error) {
+      message.error((error as Error).message);
+    } finally {
+      setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const enqueue = async () => {
-    const values = await form.validateFields();
-    let payload = {};
+  const parsePayload = (value?: string): unknown | null => {
+    if (!value?.trim()) return {};
     try {
-      payload = values.payload ? JSON.parse(values.payload) : {};
+      return JSON.parse(value);
     } catch {
       message.error(t("jobs.payloadInvalid"));
-      return;
-    }
-    try {
-      await api("/admin/jobs", {
-        method: "POST",
-        body: JSON.stringify({ name: values.name, payload }),
-      });
-      message.success(t("jobs.enqueued"));
-      setOpen(false);
-      await load();
-    } catch (e) {
-      message.error((e as Error).message);
+      return null;
     }
   };
 
-  const openSchedule = (row?: ScheduleView) => {
+  const enqueue = async () => {
+    const values = await enqueueForm.validateFields();
+    const payload = parsePayload(values.payload);
+    if (payload === null) return;
+    try {
+      await adminApi.enqueueJob(values.name, payload);
+      message.success(t("jobs.enqueued"));
+      setEnqueueOpen(false);
+      enqueueForm.resetFields();
+      await load();
+    } catch (error) {
+      message.error((error as Error).message);
+    }
+  };
+
+  const openSchedule = (row?: JobSchedule) => {
     setEditing(row ?? null);
-    sform.setFieldsValue(
+    scheduleForm.setFieldsValue(
       row
         ? {
             job: row.job,
@@ -98,20 +95,15 @@ export function JobsPage() {
             payload: JSON.stringify(row.payload ?? {}),
             enabled: row.enabled,
           }
-        : { cron: "* * * * *", payload: "{}", enabled: true },
+        : { job: undefined, cron: "* * * * *", payload: "{}", enabled: true },
     );
-    setSchedOpen(true);
+    setScheduleOpen(true);
   };
 
   const saveSchedule = async () => {
-    const values = await sform.validateFields();
-    let payload = {};
-    try {
-      payload = values.payload ? JSON.parse(values.payload) : {};
-    } catch {
-      message.error(t("jobs.payloadInvalid"));
-      return;
-    }
+    const values = await scheduleForm.validateFields();
+    const payload = parsePayload(values.payload);
+    if (payload === null) return;
     const body = {
       job: values.job,
       cron: values.cron,
@@ -119,200 +111,233 @@ export function JobsPage() {
       enabled: Boolean(values.enabled),
     };
     try {
-      if (editing) {
-        await api(`/admin/job-schedules/${editing.id}`, {
-          method: "PUT",
-          body: JSON.stringify(body),
-        });
-      } else {
-        await api("/admin/job-schedules", {
-          method: "POST",
-          body: JSON.stringify(body),
-        });
-      }
+      if (editing) await adminApi.updateSchedule(editing.id, body);
+      else await adminApi.createSchedule(body);
       message.success(t("common.saved"));
-      setSchedOpen(false);
+      setScheduleOpen(false);
       await load();
-    } catch (e) {
-      message.error((e as Error).message);
+    } catch (error) {
+      message.error((error as Error).message);
     }
   };
 
-  const deleteSchedule = async (id: string) => {
-    try {
-      await api(`/admin/job-schedules/${id}`, { method: "DELETE" });
-      message.success(t("common.deleted"));
-      await load();
-    } catch (e) {
-      message.error((e as Error).message);
-    }
-  };
+  const jobOptions = snapshot.definitions.map((definition) => ({
+    label: definition.name,
+    value: definition.name,
+  }));
+
+  const tabs = [
+    {
+      key: "schedules",
+      label: t("jobs.schedules"),
+      children: (
+        <Card
+          variant="borderless"
+          className="fa-card"
+          extra={
+            <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => openSchedule()}>
+              {t("jobs.newSchedule")}
+            </Button>
+          }
+        >
+          <Table<JobSchedule>
+            rowKey="id"
+            loading={loading}
+            dataSource={snapshot.schedules}
+            pagination={false}
+            locale={{ emptyText: t("jobs.scheduleEmpty") }}
+            columns={[
+              { title: t("jobs.job"), dataIndex: "job" },
+              { title: t("jobs.cron"), dataIndex: "cron", render: (value: string) => <Tag>{value}</Tag> },
+              {
+                title: t("jobs.enabled"),
+                dataIndex: "enabled",
+                width: 110,
+                render: (value: boolean) =>
+                  value ? <Tag color="success">{t("common.enabled")}</Tag> : <Tag>{t("common.disabled")}</Tag>,
+              },
+              {
+                title: t("jobs.payload"),
+                render: (_, row) => <code className="fa-code">{JSON.stringify(row.payload ?? {})}</code>,
+              },
+              {
+                title: t("common.operations"),
+                width: 160,
+                render: (_, row) => (
+                  <Space>
+                    <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openSchedule(row)}>
+                      {t("common.edit")}
+                    </Button>
+                    <Button
+                      size="small"
+                      type="link"
+                      danger
+                      icon={<DeleteOutlined />}
+                      onClick={() =>
+                        modal.confirm({
+                          title: t("common.confirmDelete"),
+                          okButtonProps: { danger: true },
+                          onOk: () =>
+                            adminApi
+                              .deleteSchedule(row.id)
+                              .then(() => {
+                                message.success(t("common.deleted"));
+                                void load();
+                              })
+                              .catch((error: Error) => message.error(error.message)),
+                        })
+                      }
+                    >
+                      {t("common.delete")}
+                    </Button>
+                  </Space>
+                ),
+              },
+            ]}
+          />
+        </Card>
+      ),
+    },
+    {
+      key: "definitions",
+      label: t("jobs.registered"),
+      children: (
+        <Card variant="borderless" className="fa-card">
+          <Table
+            rowKey="name"
+            dataSource={snapshot.definitions}
+            pagination={false}
+            columns={[
+              { title: t("common.name"), dataIndex: "name" },
+              { title: t("jobs.permission"), dataIndex: "permission", render: (value?: string) => value ?? "-" },
+              { title: t("jobs.maxAttempts"), dataIndex: "max_attempts", width: 140 },
+              {
+                title: t("jobs.retryable"),
+                dataIndex: "retryable",
+                width: 120,
+                render: (value: boolean) =>
+                  value ? <Tag color="success">{t("common.yes")}</Tag> : <Tag>{t("common.no")}</Tag>,
+              },
+            ]}
+          />
+        </Card>
+      ),
+    },
+    {
+      key: "recent",
+      label: t("jobs.recent"),
+      children: (
+        <Card variant="borderless" className="fa-card">
+          <Table<JobEnvelope>
+            rowKey={(row) => String(row.id ?? JSON.stringify(row))}
+            dataSource={snapshot.recent}
+            pagination={{ pageSize: 10 }}
+            columns={[
+              { title: "ID", dataIndex: "id", ellipsis: true },
+              { title: t("jobs.job"), dataIndex: "name" },
+              { title: t("jobs.attempt"), dataIndex: "attempt", width: 120 },
+            ]}
+          />
+        </Card>
+      ),
+    },
+    {
+      key: "dead",
+      label: t("jobs.deadLetters"),
+      children: (
+        <Card variant="borderless" className="fa-card">
+          <Table
+            rowKey={(row) => String(row.envelope?.id ?? JSON.stringify(row))}
+            dataSource={snapshot.dead_letters}
+            pagination={false}
+            locale={{ emptyText: t("jobs.deadEmpty") }}
+            columns={[
+              { title: "ID", render: (_, row) => row.envelope?.id ?? "-" },
+              { title: t("jobs.job"), render: (_, row) => row.envelope?.name ?? "-" },
+              { title: t("common.message"), render: (_, row) => row.message ?? "-" },
+              {
+                title: t("common.operations"),
+                width: 220,
+                render: (_, row) => {
+                  const id = row.envelope?.id;
+                  if (!id) return null;
+                  return (
+                    <Space>
+                      <Button
+                        size="small"
+                        type="link"
+                        icon={<RocketOutlined />}
+                        onClick={() =>
+                          adminApi
+                            .requeueDead(id)
+                            .then(() => {
+                              message.success(t("jobs.requeued"));
+                              void load();
+                            })
+                            .catch((error: Error) => message.error(error.message))
+                        }
+                      >
+                        {t("jobs.requeue")}
+                      </Button>
+                      <Button
+                        size="small"
+                        type="link"
+                        danger
+                        icon={<DeleteOutlined />}
+                        onClick={() =>
+                          modal.confirm({
+                            title: t("jobs.discardConfirm"),
+                            okButtonProps: { danger: true },
+                            onOk: () =>
+                              adminApi
+                                .discardDead(id)
+                                .then(() => {
+                                  message.success(t("jobs.discarded"));
+                                  void load();
+                                })
+                                .catch((error: Error) => message.error(error.message)),
+                          })
+                        }
+                      >
+                        {t("jobs.discard")}
+                      </Button>
+                    </Space>
+                  );
+                },
+              },
+            ]}
+          />
+        </Card>
+      ),
+    },
+  ];
 
   return (
-    <div>
-      <Space style={{ marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>{t("jobs.title")}</h2>
-        <Button type="primary" onClick={() => setOpen(true)}>
-          {t("jobs.enqueue")}
-        </Button>
-        <Button onClick={() => void load()}>{t("common.refresh")}</Button>
-      </Space>
-
-      <Space style={{ marginBottom: 8 }}>
-        <h3 style={{ margin: 0 }}>{t("jobs.schedules")}</h3>
-        <Button size="small" onClick={() => openSchedule()}>
-          {t("jobs.newSchedule")}
-        </Button>
-      </Space>
-      <Table
-        rowKey="id"
-        dataSource={schedules}
-        pagination={false}
-        style={{ marginBottom: 24 }}
-        columns={[
-          { title: "ID", dataIndex: "id" },
-          { title: t("jobs.job"), dataIndex: "job" },
-          { title: t("jobs.cron"), dataIndex: "cron" },
-          {
-            title: t("jobs.enabled"),
-            dataIndex: "enabled",
-            render: (v: boolean) =>
-              v ? (
-                <Tag color="green">{t("common.enabled")}</Tag>
-              ) : (
-                <Tag>{t("common.disabled")}</Tag>
-              ),
-          },
-          {
-            title: t("jobs.payload"),
-            render: (_, r) => JSON.stringify(r.payload ?? {}),
-          },
-          {
-            title: t("common.operations"),
-            render: (_, row) => (
-              <Space>
-                <a onClick={() => openSchedule(row)}>{t("common.edit")}</a>
-                <Popconfirm
-                  title={t("common.confirmDelete")}
-                  onConfirm={() => void deleteSchedule(row.id)}
-                >
-                  <a style={{ color: "#cf1322" }}>{t("common.delete")}</a>
-                </Popconfirm>
-              </Space>
-            ),
-          },
-        ]}
-      />
-
-      <h3>{t("jobs.registered")}</h3>
-      <Table
-        rowKey="name"
-        dataSource={defs}
-        pagination={false}
-        style={{ marginBottom: 24 }}
-        columns={[
-          { title: t("common.name"), dataIndex: "name" },
-          { title: t("jobs.permission"), dataIndex: "permission" },
-          { title: t("jobs.maxAttempts"), dataIndex: "max_attempts" },
-          {
-            title: t("jobs.retryable"),
-            dataIndex: "retryable",
-            render: (v: boolean) => (v ? t("common.yes") : t("common.no")),
-          },
-        ]}
-      />
-      <h3>{t("jobs.recent")}</h3>
-      <Table
-        rowKey={(r) => String(r.id ?? JSON.stringify(r))}
-        dataSource={recent}
-        columns={[
-          { title: "ID", dataIndex: "id" },
-          { title: t("common.name"), dataIndex: "name" },
-          { title: t("jobs.attempt"), dataIndex: "attempt" },
-        ]}
-        pagination={false}
-        style={{ marginBottom: 24 }}
-      />
-      <h3>{t("jobs.deadLetters")}</h3>
-      <Table
-        rowKey={(r) =>
-          String((r.envelope as { id?: string } | undefined)?.id ?? JSON.stringify(r))
-        }
-        dataSource={dead}
-        columns={[
-          {
-            title: "ID",
-            render: (_, r) =>
-              String((r.envelope as { id?: string } | undefined)?.id ?? ""),
-          },
-          {
-            title: t("jobs.job"),
-            render: (_, r) =>
-              String((r.envelope as { name?: string } | undefined)?.name ?? ""),
-          },
-          { title: t("common.message"), dataIndex: "message" },
-          {
-            title: t("common.operations"),
-            render: (_, r) => {
-              const id = (r.envelope as { id?: string } | undefined)?.id;
-              if (!id) return null;
-              return (
-                <Space>
-                  <a
-                    onClick={() => {
-                      void (async () => {
-                        try {
-                          await api(`/admin/jobs/dead/${encodeURIComponent(id)}/requeue`, {
-                            method: "POST",
-                          });
-                          message.success(t("jobs.requeued"));
-                          await load();
-                        } catch (e) {
-                          message.error((e as Error).message);
-                        }
-                      })();
-                    }}
-                  >
-                    {t("jobs.requeue")}
-                  </a>
-                  <Popconfirm
-                    title={t("jobs.discardConfirm")}
-                    onConfirm={() => {
-                      void (async () => {
-                        try {
-                          await api(`/admin/jobs/dead/${encodeURIComponent(id)}`, {
-                            method: "DELETE",
-                          });
-                          message.success(t("jobs.discarded"));
-                          await load();
-                        } catch (e) {
-                          message.error((e as Error).message);
-                        }
-                      })();
-                    }}
-                  >
-                    <a style={{ color: "#cf1322" }}>{t("jobs.discard")}</a>
-                  </Popconfirm>
-                </Space>
-              );
-            },
-          },
-        ]}
-        pagination={false}
-      />
+    <PageContainer
+      header={{
+        title: t("jobs.title"),
+        extra: [
+          <Button key="refresh" icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+            {t("common.refresh")}
+          </Button>,
+          <Button key="enqueue" type="primary" icon={<RocketOutlined />} onClick={() => setEnqueueOpen(true)}>
+            {t("jobs.enqueue")}
+          </Button>,
+        ],
+      }}
+    >
+      <Tabs items={tabs} />
 
       <Modal
         title={t("jobs.enqueueTitle")}
-        open={open}
+        open={enqueueOpen}
+        onCancel={() => setEnqueueOpen(false)}
         onOk={() => void enqueue()}
-        onCancel={() => setOpen(false)}
+        okText={t("jobs.enqueue")}
       >
-        <Form form={form} layout="vertical">
+        <Form form={enqueueForm} layout="vertical">
           <Form.Item name="name" label={t("jobs.job")} rules={[{ required: true }]}>
-            <Select
-              placeholder={t("jobs.selectJob")}
-              options={defs.map((d) => ({ label: d.name, value: d.name }))}
-            />
+            <Select options={jobOptions} placeholder={t("jobs.selectJob")} />
           </Form.Item>
           <Form.Item name="payload" label="Payload JSON">
             <Input.TextArea rows={4} placeholder="{}" />
@@ -322,22 +347,15 @@ export function JobsPage() {
 
       <Modal
         title={editing ? t("jobs.scheduleTitleEdit") : t("jobs.scheduleTitleNew")}
-        open={schedOpen}
+        open={scheduleOpen}
+        onCancel={() => setScheduleOpen(false)}
         onOk={() => void saveSchedule()}
-        onCancel={() => setSchedOpen(false)}
       >
-        <Form form={sform} layout="vertical">
+        <Form form={scheduleForm} layout="vertical">
           <Form.Item name="job" label={t("jobs.job")} rules={[{ required: true }]}>
-            <Select
-              placeholder={t("jobs.selectJob")}
-              options={defs.map((d) => ({ label: d.name, value: d.name }))}
-            />
+            <Select options={jobOptions} placeholder={t("jobs.selectJob")} />
           </Form.Item>
-          <Form.Item
-            name="cron"
-            label={t("jobs.cronLabel")}
-            rules={[{ required: true }]}
-          >
+          <Form.Item name="cron" label={t("jobs.cronLabel")} rules={[{ required: true }]}>
             <Input placeholder="*/5 * * * *" />
           </Form.Item>
           <Form.Item name="payload" label="Payload JSON">
@@ -348,6 +366,6 @@ export function JobsPage() {
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </PageContainer>
   );
 }

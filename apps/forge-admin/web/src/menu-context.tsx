@@ -1,5 +1,15 @@
 /* eslint-disable react-refresh/only-export-components */
 import {
+  fetchMenuTree,
+  flattenMenus,
+  toNavTree,
+  type Locale,
+  type MenuItem,
+  type MenuNode,
+  type NavNode,
+} from "@admin-core";
+import { useGetIdentity } from "@refinedev/core";
+import {
   createContext,
   useCallback,
   useContext,
@@ -8,85 +18,62 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useGetIdentity } from "@refinedev/core";
-import { api, type MenuNode } from "./api";
+import { useTranslation } from "react-i18next";
+import { client } from "./forge-client";
 import { componentRegistry } from "./plugins/registry";
 
-export type FlatMenu = {
-  path: string;
-  title: string;
-  title_i18n?: Record<string, string> | null;
-  component_key: string;
-};
+export type FlatMenu = MenuItem;
 
 type MenuCtx = {
   tree: MenuNode[];
+  nav: NavNode[];
   flat: FlatMenu[] | null;
   reload: () => Promise<void>;
 };
 
 const Ctx = createContext<MenuCtx>({
   tree: [],
+  nav: [],
   flat: null,
   reload: async () => {},
 });
 
-export function flattenMenus(
-  nodes: MenuNode[],
-  out: FlatMenu[] = [],
-): FlatMenu[] {
-  for (const n of nodes) {
-    if (
-      n.menu_type === "menu" &&
-      n.path &&
-      n.component_key &&
-      componentRegistry[n.component_key]
-    ) {
-      out.push({
-        path: n.path.startsWith("/") ? n.path : `/${n.path}`,
-        title: n.title,
-        title_i18n: n.title_i18n ?? undefined,
-        component_key: n.component_key,
-      });
-    }
-    if (n.children?.length) flattenMenus(n.children, out);
-  }
-  return out;
-}
+const isKnown = (componentKey: string) => Boolean(componentRegistry[componentKey]);
 
 export function MenuProvider({ children }: { children: ReactNode }) {
   const [tree, setTree] = useState<MenuNode[]>([]);
   const [flat, setFlat] = useState<FlatMenu[] | null>(null);
   const { data: identity } = useGetIdentity<{ id?: string }>();
+  const { i18n } = useTranslation();
+  const locale = i18n.language as Locale;
 
   const reload = useCallback(async () => {
-    // Cookie session: probe via menus/tree (401 → empty).
     try {
-      const body = await api<{ data: MenuNode[] }>("/admin/menus/tree");
-      const nodes = body.data ?? [];
-      setTree(nodes);
-      setFlat(flattenMenus(nodes));
+      setTree(await fetchMenuTree(client));
     } catch {
       setTree([]);
       setFlat([]);
     }
   }, []);
 
-  // Single owner of menus/tree. GET coalescing in api() collapses StrictMode remount.
   useEffect(() => {
     let cancelled = false;
-    void reload().catch(() => {
-      if (!cancelled) setFlat((prev) => prev ?? []);
+    void reload().then(() => {
+      if (cancelled) return;
+      // tree state settles on the next render; flat is derived below
     });
     return () => {
       cancelled = true;
     };
   }, [identity?.id, reload]);
 
-  const value = useMemo(
-    () => ({ tree, flat, reload }),
-    [tree, flat, reload],
-  );
+  useEffect(() => {
+    setFlat(flattenMenus(tree, { locale, isKnown }));
+  }, [tree, locale]);
+
+  const nav = useMemo(() => toNavTree(tree, locale, isKnown), [tree, locale]);
+
+  const value = useMemo(() => ({ tree, nav, flat, reload }), [tree, nav, flat, reload]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

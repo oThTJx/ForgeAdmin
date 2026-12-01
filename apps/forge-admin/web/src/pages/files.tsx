@@ -1,161 +1,175 @@
-import { Button, Form, Modal, Popconfirm, Space, Table, Upload, message } from "antd";
+import { DeleteOutlined, DownloadOutlined, InboxOutlined, ReloadOutlined, UploadOutlined } from "@ant-design/icons";
+import {
+  downloadBlob,
+  fileToBase64,
+  formatBytes,
+  formatDateTime,
+  type FileRow,
+} from "@admin-core";
+import { PageContainer } from "@ant-design/pro-components";
+import {
+  App,
+  Button,
+  Card,
+  Modal,
+  Space,
+  Table,
+  Typography,
+  Upload,
+} from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, apiBlob } from "../api";
-
-type FileRow = {
-  id: string;
-  name: string;
-  size: number;
-  content_type?: string | null;
-  uploaded_by?: string | null;
-  created_at_unix?: number;
-};
-
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? "");
-      const i = result.indexOf(",");
-      resolve(i >= 0 ? result.slice(i + 1) : result);
-    };
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
-
-function humanSize(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatTime(unix?: number): string {
-  return unix ? new Date(unix * 1000).toLocaleString() : "-";
-}
+import { adminApi } from "../forge-client";
 
 export function FilesPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { message, modal } = App.useApp();
   const [rows, setRows] = useState<FileRow[]>([]);
-  const [open, setOpen] = useState(false);
-  const [form] = Form.useForm();
+  const [loading, setLoading] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
-      const body = await api<{ data: FileRow[] }>("/admin/files");
+      const body = await adminApi.files();
       setRows(body.data ?? []);
-    } catch (e) {
-      message.error((e as Error).message);
+    } catch (error) {
+      message.error((error as Error).message);
+    } finally {
+      setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const upload = async () => {
-    const values = await form.validateFields();
-    const file = values.file as File;
-    const content_base64 = await fileToBase64(file);
+    if (!file) return;
+    setUploading(true);
     try {
-      await api("/admin/files", {
-        method: "POST",
-        body: JSON.stringify({ filename: file.name, content_base64 }),
-      });
+      const content = await fileToBase64(file);
+      await adminApi.uploadFile(file.name, content);
       message.success(t("common.uploaded"));
-      setOpen(false);
+      setUploadOpen(false);
+      setFile(null);
       await load();
-    } catch (e) {
-      message.error((e as Error).message);
+    } catch (error) {
+      message.error((error as Error).message);
+    } finally {
+      setUploading(false);
     }
   };
 
   const download = async (row: FileRow) => {
     try {
-      const blob = await apiBlob(`/admin/files/${row.id}/download`);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = row.name;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (e) {
-      message.error((e as Error).message);
+      downloadBlob(await adminApi.downloadFile(row.id), row.name);
+    } catch (error) {
+      message.error((error as Error).message);
     }
   };
 
-  const remove = async (id: string) => {
-    try {
-      await api(`/admin/files/${id}`, { method: "DELETE" });
-      message.success(t("common.deleted"));
-      await load();
-    } catch (e) {
-      message.error((e as Error).message);
-    }
-  };
+  const remove = (row: FileRow) =>
+    modal.confirm({
+      title: t("common.confirmDelete"),
+      okButtonProps: { danger: true },
+      onOk: () =>
+        adminApi
+          .deleteFile(row.id)
+          .then(() => {
+            message.success(t("common.deleted"));
+            void load();
+          })
+          .catch((error: Error) => message.error(error.message)),
+    });
 
   return (
-    <div>
-      <Space style={{ marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>{t("files.title")}</h2>
-        <Button type="primary" onClick={() => setOpen(true)}>
-          {t("common.upload")}
-        </Button>
-        <Button onClick={() => void load()}>{t("common.refresh")}</Button>
-      </Space>
-      <Table
-        rowKey="id"
-        dataSource={rows}
-        columns={[
-          { title: t("files.fileName"), dataIndex: "name", ellipsis: true },
-          {
-            title: t("files.size"),
-            dataIndex: "size",
-            render: (v: number) => humanSize(v),
-          },
-          { title: t("files.type"), dataIndex: "content_type" },
-          { title: t("files.uploader"), dataIndex: "uploaded_by" },
-          {
-            title: t("common.time"),
-            dataIndex: "created_at_unix",
-            render: (v?: number) => formatTime(v),
-          },
-          {
-            title: t("common.operations"),
-            render: (_, row) => (
-              <Space>
-                <a onClick={() => void download(row)}>{t("files.download")}</a>
-                <Popconfirm
-                  title={t("common.confirmDelete")}
-                  onConfirm={() => void remove(row.id)}
-                >
-                  <a style={{ color: "#cf1322" }}>{t("common.delete")}</a>
-                </Popconfirm>
-              </Space>
-            ),
-          },
-        ]}
-      />
+    <PageContainer
+      header={{
+        title: t("files.title"),
+        subTitle: t("files.uploadHint"),
+        extra: [
+          <Button key="refresh" icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+            {t("common.refresh")}
+          </Button>,
+          <Button key="upload" type="primary" icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>
+            {t("common.upload")}
+          </Button>,
+        ],
+      }}
+    >
+      <Card variant="borderless" className="fa-card">
+        <Table<FileRow>
+          rowKey="id"
+          loading={loading}
+          dataSource={rows}
+          scroll={{ x: 820 }}
+          locale={{ emptyText: t("files.empty") }}
+          columns={[
+            {
+              title: t("files.fileName"),
+              dataIndex: "name",
+              ellipsis: true,
+              render: (value: string) => <Typography.Text strong>{value}</Typography.Text>,
+            },
+            { title: t("files.size"), dataIndex: "size", width: 120, render: (value: number) => formatBytes(value) },
+            { title: t("files.type"), dataIndex: "content_type", width: 200, ellipsis: true },
+            { title: t("files.uploader"), dataIndex: "uploaded_by", width: 180, ellipsis: true },
+            {
+              title: t("common.time"),
+              dataIndex: "created_at_unix",
+              width: 190,
+              render: (value?: number) => formatDateTime(value, i18n.language as "zh-CN" | "en-US"),
+            },
+            {
+              title: t("common.operations"),
+              width: 200,
+              render: (_, row) => (
+                <Space>
+                  <Button size="small" type="link" icon={<DownloadOutlined />} onClick={() => void download(row)}>
+                    {t("files.download")}
+                  </Button>
+                  <Button size="small" type="link" danger icon={<DeleteOutlined />} onClick={() => remove(row)}>
+                    {t("common.delete")}
+                  </Button>
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </Card>
+
       <Modal
         title={t("files.uploadTitle")}
-        open={open}
+        open={uploadOpen}
+        confirmLoading={uploading}
+        okButtonProps={{ disabled: !file }}
         onOk={() => void upload()}
-        onCancel={() => setOpen(false)}
+        onCancel={() => {
+          setUploadOpen(false);
+          setFile(null);
+        }}
+        okText={t("common.upload")}
       >
-        <Form form={form} layout="vertical">
-          <Form.Item
-            name="file"
-            label={t("files.file")}
-            rules={[{ required: true }]}
-            getValueFromEvent={(e) => e?.fileList?.[0]?.originFileObj}
-          >
-            <Upload beforeUpload={() => false} maxCount={1}>
-              <Button>{t("files.chooseFile")}</Button>
-            </Upload>
-          </Form.Item>
-        </Form>
+        <Upload.Dragger
+          accept="*"
+          maxCount={1}
+          beforeUpload={(next) => {
+            setFile(next);
+            return false;
+          }}
+          onRemove={() => setFile(null)}
+          fileList={file ? [{ uid: file.name, name: file.name, size: file.size }] : []}
+        >
+          <p className="ant-upload-drag-icon">
+            <InboxOutlined />
+          </p>
+          <p className="ant-upload-text">{t("files.dropHint")}</p>
+          <p className="ant-upload-hint">{t("files.uploadHint")}</p>
+        </Upload.Dragger>
       </Modal>
-    </div>
+    </PageContainer>
   );
 }

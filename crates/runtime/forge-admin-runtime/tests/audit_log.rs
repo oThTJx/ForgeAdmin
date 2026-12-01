@@ -35,7 +35,8 @@ fn audit_ids_are_unique_uuids() {
 async fn writes_emit_audit_entries() {
     let audit = MemoryAuditLog::shared();
     let store = Arc::new(MemoryNotesStore::new());
-    let mut runtime = AdminRuntime::new(forge_admin_runtime::PermissionPolicy::new()).with_audit(audit);
+    let mut runtime =
+        AdminRuntime::new(forge_admin_runtime::PermissionPolicy::new()).with_audit(audit);
     runtime.register(notes_resource(), store);
 
     let bob = AdminPrincipal::new(

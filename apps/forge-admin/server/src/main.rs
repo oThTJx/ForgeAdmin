@@ -14,13 +14,13 @@ use forge_auth::{
     PgSessionStore, PgUserDirectory, RedisLoginAttemptStore, RedisSessionStore, SessionStore,
     SharedAuth,
 };
-use forge_kernel::core::Cancellation;
 use forge_data_postgres::PgDatabase;
-use forge_kernel::di::ContainerBuilder;
 use forge_jobs::{
     JobDefinition, JobEnvelope, JobFuture, JobHandler, JobInvokeContext, JobPrincipal, JobQueue,
     JobRegistry, JobWorker, PgJobQueue, ScheduleSpec,
 };
+use forge_kernel::core::Cancellation;
+use forge_kernel::di::ContainerBuilder;
 use forge_kernel::module::ModuleAppBuilder;
 use forge_plugin_api::take_admin_bag;
 use forge_plugin_storage::{PgFileStore, SharedStorage, StoragePlugin, StorageState};
@@ -255,17 +255,12 @@ async fn main() {
             .await
             .expect("orders sample seed");
         let orders_provider = Arc::new(
-            TableResourceProvider::new(
-                orders_db,
-                "orders",
-                "id",
-                ORDERS_COLUMNS.iter().copied(),
-            )
-            .with_column_types([
-                ("qty", ColumnType::Int),
-                ("deleted", ColumnType::Bool),
-                ("version", ColumnType::Int),
-            ]),
+            TableResourceProvider::new(orders_db, "orders", "id", ORDERS_COLUMNS.iter().copied())
+                .with_column_types([
+                    ("qty", ColumnType::Int),
+                    ("deleted", ColumnType::Bool),
+                    ("version", ColumnType::Int),
+                ]),
         );
         module_builder = module_builder.module(OrdersPlugin::new(orders_provider));
     }
@@ -291,9 +286,7 @@ async fn main() {
         use forge_data::Executor;
         use forge_plugin_crm::seed_sample;
         let crm_db: Arc<dyn Executor> = Arc::new(db.clone());
-        seed_sample(crm_db.as_ref())
-            .await
-            .expect("crm sample seed");
+        seed_sample(crm_db.as_ref()).await.expect("crm sample seed");
     }
 
     apply_menu_seeds(catalog.as_ref(), &bag.menu_seeds)
@@ -569,8 +562,12 @@ async fn main() {
 
     #[cfg(feature = "orders")]
     {
-        openapi_docs =
-            openapi_catalog::document_resource_crud(openapi_docs, "orders", "orders", "RecordEnvelope");
+        openapi_docs = openapi_catalog::document_resource_crud(
+            openapi_docs,
+            "orders",
+            "orders",
+            "RecordEnvelope",
+        );
     }
 
     #[cfg(feature = "crm")]
@@ -581,12 +578,8 @@ async fn main() {
             "crm",
             "CrmCustomer",
         );
-        openapi_docs = openapi_catalog::document_resource_crud(
-            openapi_docs,
-            "contacts",
-            "crm",
-            "CrmContact",
-        );
+        openapi_docs =
+            openapi_catalog::document_resource_crud(openapi_docs, "contacts", "crm", "CrmContact");
         openapi_docs = openapi_catalog::document_resource_crud(
             openapi_docs,
             "opportunities",

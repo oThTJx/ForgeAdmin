@@ -10,20 +10,21 @@
 
 | 放这里 | 放什么 |
 |--------|--------|
-| `crates/` | 框架：kernel / runtime / adapters / `forge-plugin-api` / umbrella / tools |
-| `apps/forge-admin/plugins/` | 产品内置插件（system / task / storage） |
-| `plugins/` | 业务与样板插件（如 orders） |
+| `crates/` | 框架：kernel / runtime / adapters / umbrella / tools |
+| `crates/plugins/` | 契约 `forge-plugin-api` + 第一方核心插件（system / task / storage，白名单） |
+| `apps/forge-admin/plugins/` | 宿主业务/样板插件（orders / crm） |
 | `apps/forge-admin/server` | **唯一**组装点（`.module(...)`、DI、中间件） |
-| `apps/forge-admin/web` | Refine 壳；`componentKey → 页面` |
+| `apps/forge-admin/web*` | 五套自包含 Shell；`src/admin-core`（Vue 另 `src/admin-vue`）+ `componentKey → 页面` |
 | `examples/` | 能力切片，不是产品 |
 | `docs/archive/` | 历史研究，不指导现行实现 |
 
 **禁边**
 
-- `crates/**` 不得依赖 `apps/**` 或根 `plugins/**`
-- 业务插件不得依赖 `forge-admin-server`
-- 产品内置插件不得依赖业务样板（`forge-plugin-orders`）
-- 校验：`scripts/check-dep-edges.ps1` + `scripts/check-standards.ps1`
+- `crates/**` 不得依赖 `apps/**`
+- 核心插件不得依赖业务插件；业务插件不得依赖 `forge-admin-server`
+- 根 `plugins/` 禁止存在；业务插件只能放 `apps/<host>/plugins/` 或客户独立仓库
+- 前端 app 不得跨 app 导入、不得依赖共享 workspace 包
+- 校验：`scripts/check-dep-edges.ps1` + `scripts/check-standards.ps1` + `scripts/check-frontend-isolation.sh`
 
 ---
 
@@ -34,11 +35,11 @@
    - `push_permissions` / `push_menus` / `push_resource` / `merge_router` / `push_migration`
 3. `plugin_id` 稳定、反向域名风格：`forge.plugin.<name>`。
 4. 迁移 `version` ≥ **100**（host 冻结 1–N）。
-5. 菜单：`component_key` 与前端 `registry.tsx` **同名**；`title_i18n` 用 `i18n_map(zh, en)`。
+5. 菜单：`component_key` 与**每个** Shell 的 registry **同名**；`title_i18n` 用 `i18n_map(zh, en)`。
 6. 权限码：`{resource}.{action}`；数据范围 `{resource}.scope.dept` / `{resource}.scope.all`；审计读 `audit.read`。
 7. Host 显式依赖 + `.module(...)`；可选能力用 Cargo feature（参考 `orders`）。
 
-样板：[`plugins/forge-plugin-orders`](../plugins/forge-plugin-orders)、[`plugins/forge-plugin-crm`](../plugins/forge-plugin-crm)。列表页优先复用 `CrudTable`（含软删/Excel/批量可选能力），不要再为单资源手写 Refine create/edit/show 多路由。
+样板：[`apps/forge-admin/plugins/forge-plugin-orders`](../apps/forge-admin/plugins/forge-plugin-orders)、[`apps/forge-admin/plugins/forge-plugin-crm`](../apps/forge-admin/plugins/forge-plugin-crm)。列表页优先复用 `CrudTable`（含软删/Excel/批量可选能力），不要再为单资源手写 Refine create/edit/show 多路由。
 
 ---
 
@@ -65,11 +66,14 @@
 
 ## 4. 前端约定
 
-1. 新页：`apps/forge-admin/web/src/pages/<name>.tsx` + `plugins/registry.tsx` 注册。
-2. 列表优先复用 `crud-table.tsx` / Refine `useTable`；权限用 Access Provider（`useCan`）。
-3. 文案进 `i18n/locales/{zh-CN,en-US}.ts`，禁止硬编码用户可见中文（菜单标题除外：服务端 `title_i18n` 权威）。
-4. API：`credentials: "include"`；错误读 envelope `code`/`message`。
-5. 路由 path 与菜单 `path` 一致；详情/编辑可用 `tab-context` 特殊 key。
+1. **每套 Shell 自包含**：`<app>/src/admin-core`（Vue 另 `src/admin-vue`）是该模板自己的副本；允许重复，不得跨 app 导入，不得建立共享运行时包。
+2. **资源定义随模板**：新增/修改字段、编辑器、能力（softDelete/excel/optimisticLock/resetPassword）改该模板的 `src/admin-core/resources.ts`；需要多套一致时按套同步。
+3. **registry 对齐**：服务端 `component_key` 必须在每个 Shell 的 registry 中存在；新增页面按需补对应模板的 registry。
+4. 文案进该模板的 `src/admin-core/i18n/{zh-CN,en-US}.ts`，禁止硬编码用户可见中文（菜单标题除外：服务端 `title_i18n` 权威）。
+5. API：`credentials: "include"`；错误读 envelope `code`/`message`；401 由本地客户端的 `onUnauthorized` 统一回登录。
+6. 路由 path 与菜单 `path` 一致；多标签应支持直接 URL 打开（菜单加载前不要提前重定向）。
+7. 权限按钮用显式权限码（`resourcePermissionPrefix` + `hasPermission`）；系统资源不要走 `resource/action` 探测。
+8. 修改 Shell 后跑：`pnpm --filter <pkg> lint typecheck build`、`scripts/check-frontend-isolation.sh`，并做 `ui-check` 冒烟。
 
 ---
 
@@ -95,14 +99,14 @@
 
 实现新业务资源时，按清单一次性交付（可并行写多文件）：
 
-1. `plugins/forge-plugin-<name>/`（Module + Resource + menus + permissions + router）
+1. `apps/forge-admin/plugins/forge-plugin-<name>/`（Module + Resource + menus + permissions + router）
 2. 根 `Cargo.toml` members + workspace.dependency
 3. Host feature / `.module(...)` / provider 注入
-4. Web page + `registry.tsx` + i18n keys
+4. 各 Shell 的 `src/admin-core` 资源/i18n 定义 + registry + 页面（需要几套就改几套）
 5. 如需表结构：plugin migration **或**（仅首次产品表）与发布流程对齐的 host 迁移
-6. 跑：`cargo check -p forge-admin-server`、相关 test、`scripts/check-standards.ps1`
+6. 跑：`cargo check -p forge-admin-server`、相关 test、`scripts/check-standards.ps1`、`pnpm build`、`scripts/check-frontend-isolation.sh`
 
-**不要**：在 `crates/` 下新建业务插件；不要自研第二套 Admin SPA（含 `examples/` 下第二套）；不要引入第二 HTTP 框架 / 迷你 ORM；不要恢复 codegen / `--wire` 主路径。
+**不要**：在 `crates/` 下新建业务插件（核心插件白名单见 `crates/plugins/README.md`）；不要在 `examples/` 自研 SPA；不要引入第二 HTTP 框架 / 迷你 ORM；不要恢复 codegen / `--wire` 主路径。模板 Shell 放 `apps/forge-admin/web-*`，各自自包含（见 `docs/FRONTENDS.md`）。
 
 ---
 

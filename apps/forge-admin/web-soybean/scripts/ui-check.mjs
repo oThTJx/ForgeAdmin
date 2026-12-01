@@ -1,0 +1,92 @@
+import { chromium } from "playwright-core";
+import fs from "node:fs/promises";
+import path from "node:path";
+
+const BASE = "http://127.0.0.1:5183";
+const OUT = "D:/wwwroot/base-admin/.dev/shots-soybean";
+const ROUTES = [
+  ["dashboard", "/dashboard"],
+  ["users", "/system/users"],
+  ["roles", "/system/roles"],
+  ["menus", "/system/menus"],
+  ["depts", "/system/depts"],
+  ["dicts", "/system/dicts"],
+  ["params", "/system/params"],
+  ["sessions", "/monitor/sessions"],
+  ["login-logs", "/monitor/login-logs"],
+  ["audit", "/monitor/audit"],
+  ["server", "/monitor/server"],
+  ["jobs", "/ops/jobs"],
+  ["files", "/ops/files"],
+  ["orders", "/biz/orders"],
+  ["crm-customers", "/biz/crm/customers"],
+  ["crm-contacts", "/biz/crm/contacts"],
+  ["crm-opportunities", "/biz/crm/opportunities"],
+  ["crm-activities", "/biz/crm/activities"],
+  ["crm-products", "/biz/crm/products"],
+  ["profile", "/profile"],
+];
+
+await fs.mkdir(OUT, { recursive: true });
+const browser = await chromium.launch({
+  executablePath: process.env.UI_EDGE ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  headless: true,
+});
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+const issues = [];
+page.on("console", (message) => {
+  const text = message.text();
+  if (message.type() !== "error") return;
+  if (text.includes("401") || text.includes("unauthorized") || text.includes("未登录")) return;
+  if (text.includes("findDOMNode") || text.includes("StrictMode") || text.includes("deprecated")) return;
+  issues.push(`[console] ${text.slice(0, 180)}`);
+});
+page.on("pageerror", (error) => issues.push(`[pageerror] ${error.message}`));
+page.on("requestfailed", (request) => {
+  const reason = request.failure()?.errorText ?? "";
+  if (reason.includes("ERR_ABORTED")) return;
+  issues.push(`[requestfailed] ${request.method()} ${request.url()} ${reason}`);
+});
+page.on("response", (response) => {
+  if (response.status() >= 500) issues.push(`[http ${response.status()}] ${response.url()}`);
+});
+
+await page.goto(`${BASE}/login`, { waitUntil: "networkidle" });
+await page.screenshot({ path: path.join(OUT, "login.png"), fullPage: true });
+const inputs = page.locator("form input");
+await inputs.nth(0).fill("admin");
+await inputs.nth(1).fill("Admin12345");
+await page.locator('form button[type="submit"]').click();
+await page.waitForURL((url) => !url.pathname.includes("/login"), { timeout: 20000 });
+await page.waitForTimeout(1200);
+
+for (const [name, route] of ROUTES) {
+  await page.goto(`${BASE}${route}`, { waitUntil: "networkidle" });
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true });
+  if (name === "dashboard") await page.screenshot({ path: path.join(OUT, "dashboard-viewport.png") });
+}
+
+await page.evaluate(() => {
+  localStorage.setItem("forge_theme_vue", "dark");
+});
+await page.goto(`${BASE}/dashboard`, { waitUntil: "networkidle" });
+await page.waitForTimeout(900);
+await page.screenshot({ path: path.join(OUT, "dashboard-dark.png"), fullPage: true });
+await page.evaluate(() => localStorage.setItem("forge_theme_vue", "light"));
+
+const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "zh-CN" });
+const mobilePage = await mobile.newPage();
+await mobilePage.goto(`${BASE}/login`, { waitUntil: "networkidle" });
+await mobilePage.screenshot({ path: path.join(OUT, "login-mobile.png"), fullPage: true });
+
+await browser.close();
+console.log(`shots: ${OUT}`);
+const unique = [...new Set(issues)];
+if (unique.length) {
+  console.log(`issues (${unique.length}):`);
+  for (const issue of unique.slice(0, 30)) console.log(`- ${issue}`);
+  process.exitCode = 1;
+} else {
+  console.log("no console/network issues");
+}

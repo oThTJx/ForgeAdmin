@@ -4,6 +4,31 @@
 
 ## [Unreleased]
 
+### Added
+
+- Five interchangeable, self-contained frontends on one API: Ant Design Pro (`apps/forge-admin/web`), shadcn-admin, vue-vben-admin, soybean-admin, TailAdmin (`:5180-:5184`), all covering login/captcha, dynamic menus, RBAC, i18n, system pages, orders/CRM, XLSX, recycle bin, batch delete, optimistic lock, notifications, tabs and themes.
+- Each shell is self-contained: `src/admin-core` (API client, auth, menus, i18n, resource definitions, permission prefixes, list views, formatting, file/Excel helpers); Vue shells also carry `src/admin-vue` (store + CRUD controller). No shared frontend workspace package.
+- `pnpm` workspace + `pnpm-lock.yaml`; root `dev:*`/`lint`/`typecheck`/`build` scripts.
+- Shared deploy image `deploy/Dockerfile.web` + `deploy/nginx-spa.conf`; compose services `web-shadcn`/`web-vben`/`web-soybean`/`web-tailadmin`.
+- `scripts/dev-admin-stack.sh` (disposable Postgres + API + 5 dev servers), `scripts/e2e-admin.sh` (visual + CRUD smoke per shell) and `scripts/check-frontend-isolation.sh`.
+- `docs/FRONTENDS.md` matrix and conventions.
+
+### Changed
+
+- Ant Design Pro shell rebuilt: light/dark + compact themes, theme drawer, command palette, breadcrumb topbar, multi-tabs, charts dashboard, config-driven CRUD, tree menus/depts, role→menu assignment, user password reset.
+- CI frontend gate switched from `npm ci` to workspace `pnpm install --frozen-lockfile` + lint/build for all shells.
+- Template shells under `apps/forge-admin/web-*` are self-contained forks (deliberate duplication); `scripts/check-frontend-isolation.sh` forbids cross-app imports.
+- Plugin ownership clarified: `crates/plugins/` = contract + core capabilities (system/task/storage allowlist); `apps/forge-admin/plugins/` = host business/sample plugins (orders/crm); root `plugins/` removed.
+
+### Fixed
+
+- CRM soft-delete list bound `deleted` as TEXT → Postgres `boolean = text` 500; providers now type `deleted`/`version`.
+- Duplicate usernames returned 500; now 409 conflict with a localized message.
+- System resources hid all create/edit/delete buttons because `resource/action` access checks 404; shells now evaluate explicit permission codes.
+- Direct URL loads raced back to the dashboard before menus resolved (TabKeepAlive/TabProvider).
+- Monitor CPU progress text overflow, menu tree column squeeze, duplicate list-view buttons, favicon 404, antd/vue deprecated prop warnings.
+
+
 ### Removed
 
 - `forge generate` / `--wire` codegen path (extension = STANDARDS + plugins only; `forge new app` remains).
@@ -23,7 +48,7 @@
 - Job dead-letter `requeue` / `discard` (queue trait + task plugin routes + Jobs UI).
 - Optional PG integration gate: `scripts/ci-pg.sh` (honors `FORGE_DATABASE_URL`).
 - Welcome notification seed for admin bell.
-- `plugins/forge-plugin-crm`: 5-table CRM business plugin (customers/contacts/opportunities/activities/products) with plugin migrations, menus, UI, host feature `crm`.
+- `apps/forge-admin/plugins/forge-plugin-crm`: 5-table CRM business plugin (customers/contacts/opportunities/activities/products) with plugin migrations, menus, UI, host feature `crm`.
 - Deeper OpenAPI catalog (`apps/forge-admin/server/src/openapi_catalog.rs`) with CRM/entity schemas and documented resource CRUD.
 
 ### Changed

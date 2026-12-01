@@ -391,14 +391,12 @@ where
                   Query(q): Query<AuditQuery>| async move {
                 let limit = q.limit.unwrap_or(50).clamp(1, 500) as usize;
                 // Over-fetch then filter so clients can narrow without a dedicated index API.
-                let fetch = if q.resource_id.is_some()
-                    || q.action.is_some()
-                    || q.actor_user_id.is_some()
-                {
-                    (limit.saturating_mul(4)).clamp(limit, 500)
-                } else {
-                    limit
-                };
+                let fetch =
+                    if q.resource_id.is_some() || q.action.is_some() || q.actor_user_id.is_some() {
+                        (limit.saturating_mul(4)).clamp(limit, 500)
+                    } else {
+                        limit
+                    };
                 let data: Vec<_> = admin
                     .list_audit_authorized(&principal(&user), fetch)
                     .await
@@ -409,10 +407,7 @@ where
                             .as_ref()
                             .map(|r| e.resource_id == *r)
                             .unwrap_or(true)
-                            && q.action
-                                .as_ref()
-                                .map(|a| e.action == *a)
-                                .unwrap_or(true)
+                            && q.action.as_ref().map(|a| e.action == *a).unwrap_or(true)
                             && q.actor_user_id
                                 .as_ref()
                                 .map(|a| e.actor_user_id.as_deref() == Some(a.as_str()))

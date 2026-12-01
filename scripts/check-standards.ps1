@@ -5,34 +5,36 @@ $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
 
 $violations = @()
-
 function Add-Violation([string]$msg) {
     $script:violations += $msg
 }
 
-# 1) crates/plugins must only contain forge-plugin-api (+ README)
+$corePlugins = @("forge-plugin-api", "forge-plugin-system", "forge-plugin-task", "forge-plugin-storage")
+
+# 1) crates/plugins = contract + core allowlist only (no business plugins)
 $cratePlugins = Get-ChildItem "crates/plugins" -Directory -ErrorAction SilentlyContinue
 foreach ($d in $cratePlugins) {
-    if ($d.Name -ne "forge-plugin-api") {
-        Add-Violation "crates/plugins/$($d.Name) — only forge-plugin-api allowed under crates/plugins"
+    if ($corePlugins -notcontains $d.Name) {
+        Add-Violation "crates/plugins/$($d.Name) — only api/system/task/storage allowed (business plugins belong to a host)"
     }
 }
 
-# 2) Business-looking plugins must not live under crates/
+# 2) Any forge-plugin-* crate under crates/ must be in the core allowlist
 Get-ChildItem "crates" -Recurse -Directory -Filter "forge-plugin-*" -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -notmatch '\\crates\\plugins\\forge-plugin-api' } |
     ForEach-Object {
-        Add-Violation "unexpected plugin crate path: $($_.FullName.Substring((Get-Location).Path.Length + 1))"
+        if ($corePlugins -notcontains $_.Name) {
+            Add-Violation "unexpected plugin crate path: $($_.FullName.Substring((Get-Location).Path.Length + 1))"
+        }
     }
 
-# 3) Required ownership directories
+# 3) Required ownership paths; root plugins/ is forbidden
 foreach ($p in @(
         "crates/plugins/forge-plugin-api",
-        "apps/forge-admin/plugins/forge-plugin-system",
-        "apps/forge-admin/plugins/forge-plugin-task",
-        "apps/forge-admin/plugins/forge-plugin-storage",
-        "plugins/forge-plugin-orders",
-        "plugins/forge-plugin-crm",
+        "crates/plugins/forge-plugin-system",
+        "crates/plugins/forge-plugin-task",
+        "crates/plugins/forge-plugin-storage",
+        "apps/forge-admin/plugins/forge-plugin-orders",
+        "apps/forge-admin/plugins/forge-plugin-crm",
         "docs/STANDARDS.md",
         "AGENTS.md"
     )) {
@@ -40,27 +42,48 @@ foreach ($p in @(
         Add-Violation "missing required path: $p"
     }
 }
+if (Test-Path "plugins") {
+    Add-Violation "root plugins/ is forbidden; core plugins live in crates/plugins, business plugins in apps/<host>/plugins"
+}
 
-# 4) Root Cargo.toml members must reference new plugin paths
+# 4) Root Cargo.toml must reference the canonical layout
 $root = Get-Content "Cargo.toml" -Raw
 foreach ($needle in @(
-        'apps/forge-admin/plugins/forge-plugin-system',
-        'plugins/forge-plugin-orders',
-        'plugins/forge-plugin-crm',
-        'crates/plugins/forge-plugin-api'
+        'crates/plugins/forge-plugin-api',
+        'crates/plugins/forge-plugin-system',
+        'crates/plugins/forge-plugin-task',
+        'crates/plugins/forge-plugin-storage',
+        'apps/forge-admin/plugins/forge-plugin-orders',
+        'apps/forge-admin/plugins/forge-plugin-crm'
     )) {
     if ($root -notmatch [regex]::Escape($needle)) {
         Add-Violation "Cargo.toml members/deps missing path mention: $needle"
     }
 }
-if ($root -match 'crates/plugins/forge-plugin-orders' -or $root -match 'crates/plugins/forge-plugin-system') {
-    Add-Violation "Cargo.toml still points business/builtin plugins under crates/plugins"
+if ($root -match 'apps/forge-admin/plugins/forge-plugin-(system|task|storage)') {
+    Add-Violation "Cargo.toml still points core plugins under apps/forge-admin/plugins"
 }
 
-# 5) Frontend registry must exist for orders sample keys (when sample present)
-$registry = Get-Content "apps/forge-admin/web/src/plugins/registry.tsx" -Raw
-if ($registry -notmatch 'biz\.orders') {
-    Add-Violation "web registry missing biz.orders keys (sample plugin contract)"
+# 5) Every shipped shell must register the business plugin pages
+$registries = @(
+    "apps/forge-admin/web/src/plugins/registry.tsx",
+    "apps/forge-admin/web-shadcn/src/registry.tsx",
+    "apps/forge-admin/web-vben/src/registry.ts",
+    "apps/forge-admin/web-soybean/src/registry.ts",
+    "apps/forge-admin/web-tailadmin/src/registry.tsx"
+)
+foreach ($registryPath in $registries) {
+    if (-not (Test-Path $registryPath)) {
+        Add-Violation "missing frontend registry: $registryPath"
+        continue
+    }
+    $registry = Get-Content $registryPath -Raw
+    if ($registry -notmatch 'biz\.orders') {
+        Add-Violation "$registryPath missing biz.orders (sample plugin contract)"
+    }
+    if ($registry -notmatch 'biz\.crm\.customers') {
+        Add-Violation "$registryPath missing biz.crm.customers (CRM plugin contract)"
+    }
 }
 
 if ($violations.Count -gt 0) {

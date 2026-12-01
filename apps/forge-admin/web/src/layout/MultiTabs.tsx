@@ -1,3 +1,4 @@
+import { HomeOutlined } from "@ant-design/icons";
 import { Dropdown, Tabs } from "antd";
 import type { MenuProps } from "antd";
 import { useTranslation } from "react-i18next";
@@ -6,7 +7,7 @@ import { useTabs } from "../tab-context";
 
 export function MultiTabs() {
   const { tabs, active, openTab, closeTab, closeOthers, closeAll } = useTabs();
-  const { t } = useTranslation(); // re-render on language change
+  const { t } = useTranslation();
 
   if (!tabs.length) return null;
 
@@ -21,7 +22,7 @@ export function MultiTabs() {
         onEdit={(key, action) => {
           if (action === "remove" && typeof key === "string") closeTab(key);
         }}
-        items={tabs.map((tab) => ({
+        items={tabs.map((tab, index) => ({
           key: tab.path,
           label: (
             <Dropdown
@@ -47,7 +48,10 @@ export function MultiTabs() {
                 ] satisfies MenuProps["items"],
               }}
             >
-              <span>{resolveI18n(tab.title_i18n, tab.title)}</span>
+              <span className="fa-tab-label">
+                {index === 0 ? <HomeOutlined /> : null}
+                {resolveI18n(tab.title_i18n, tab.title)}
+              </span>
             </Dropdown>
           ),
           closable: tab.closable,

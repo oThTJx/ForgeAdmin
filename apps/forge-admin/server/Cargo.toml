@@ -11,7 +11,7 @@ path = "src/main.rs"
 
 [features]
 default = ["orders", "crm"]
-# Sample business plugin from repo-root `plugins/forge-plugin-orders`.
+# Host-owned sample business plugin: apps/forge-admin/plugins/forge-plugin-orders.
 orders = ["dep:forge-plugin-orders"]
 # Internal CRM (5 tables) — STANDARDS acceptance business plugin.
 crm = ["dep:forge-plugin-crm"]

@@ -2,6 +2,7 @@
 
 | Path | Content |
 |------|---------|
+| [FRONTENDS.md](FRONTENDS.md) | Five shells, shared core, ports, e2e |
 | [STANDARDS.md](STANDARDS.md) | **Norms for AI + humans** (layout, plugins, authz, frontend) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | One-page architecture |
 | [ROADMAP.md](ROADMAP.md) | Priority matrix |

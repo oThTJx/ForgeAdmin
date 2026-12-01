@@ -31,3 +31,6 @@ Thumbs.db
 !/references/docs/
 
 # Research reports stay tracked (do not ignore /research/)
+
+# --- Local dev stack (disposable) ---
+/.dev/

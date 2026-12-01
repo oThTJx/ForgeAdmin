@@ -33,13 +33,13 @@ echo "== optional PG integration =="
 # Set FORGE_DATABASE_URL (and preferably a disposable DB) to exercise #[ignore] suites.
 bash scripts/ci-pg.sh
 
-echo "== web lint + build =="
-(
-  cd apps/forge-admin/web
-  npm ci --no-audit --no-fund
-  npm run lint
-  npm run build
-)
+echo "== frontend lint + build =="
+corepack enable
+corepack prepare pnpm@11.22.0 --activate
+pnpm install --frozen-lockfile
+pnpm --filter "./apps/forge-admin/**" run lint
+pnpm --filter "./apps/forge-admin/**" run build
+bash scripts/check-frontend-isolation.sh
 
 echo "== compose config =="
 if command -v docker >/dev/null 2>&1; then

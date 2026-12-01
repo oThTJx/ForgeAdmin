@@ -76,14 +76,70 @@ services:
       - forge_files:/app/data/files
     restart: unless-stopped
 
+  # Five alternative frontends share one API. The Ant Design Pro shell is the default.
   web:
     build:
-      context: ../apps/forge-admin/web
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args:
+        APP: forge-admin-web
+        APP_DIR: web
     depends_on:
       - api
     ports:
       - "5180:80"
+    restart: unless-stopped
+
+  web-shadcn:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args:
+        APP: forge-admin-web-shadcn
+        APP_DIR: web-shadcn
+    depends_on:
+      - api
+    ports:
+      - "5181:80"
+    restart: unless-stopped
+
+  web-vben:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args:
+        APP: forge-admin-web-vben
+        APP_DIR: web-vben
+    depends_on:
+      - api
+    ports:
+      - "5182:80"
+    restart: unless-stopped
+
+  web-soybean:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args:
+        APP: forge-admin-web-soybean
+        APP_DIR: web-soybean
+    depends_on:
+      - api
+    ports:
+      - "5183:80"
+    restart: unless-stopped
+
+  web-tailadmin:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args:
+        APP: forge-admin-web-tailadmin
+        APP_DIR: web-tailadmin
+    depends_on:
+      - api
+    ports:
+      - "5184:80"
     restart: unless-stopped
 
 volumes:

@@ -1,51 +1,75 @@
 import {
-  AuditOutlined,
   ApartmentOutlined,
   AppstoreOutlined,
+  AuditOutlined,
   BookOutlined,
   CloudServerOutlined,
+  ContactsOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   FileOutlined,
   FolderOutlined,
-  LogoutOutlined,
+  FundOutlined,
   MenuOutlined,
   SettingOutlined,
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
+import { menuTrail, type Locale, type NavNode } from "@admin-core";
 import { ProLayout } from "@ant-design/pro-components";
-import { useGetIdentity, useLogout } from "@refinedev/core";
-import { Dropdown, theme } from "antd";
-import { useMemo, type ReactNode } from "react";
+import { Breadcrumb, theme } from "antd";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { resolveI18n } from "../i18n";
 import { useLocation, useNavigate } from "react-router";
-import type { MenuNode } from "../api";
-import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
-import { NotificationBell } from "./NotificationBell";
 import { useMenus } from "../menu-context";
+import { useTabs } from "../tab-context";
+import { useThemeSettings } from "../theme-context";
+import { CommandPalette } from "./CommandPalette";
+import { HeaderActions } from "./HeaderActions";
 import { MultiTabs } from "./MultiTabs";
+import { SettingsDrawer } from "./SettingsDrawer";
 import { TabKeepAlive } from "./TabKeepAlive";
 
-const iconFor = (key?: string | null, path?: string | null): ReactNode => {
-  const k = `${key || ""} ${path || ""}`;
-  if (k.includes("dashboard") || path === "/dashboard") return <DashboardOutlined />;
-  if (k.includes("user")) return <UserOutlined />;
-  if (k.includes("role")) return <TeamOutlined />;
-  if (k.includes("menu")) return <MenuOutlined />;
-  if (k.includes("dept")) return <ApartmentOutlined />;
-  if (k.includes("dict")) return <BookOutlined />;
-  if (k.includes("param")) return <SettingOutlined />;
-  if (k.includes("session")) return <CloudServerOutlined />;
-  if (k.includes("login")) return <AuditOutlined />;
-  if (k.includes("audit")) return <AuditOutlined />;
-  if (k.includes("job")) return <DatabaseOutlined />;
-  if (k.includes("file")) return <FileOutlined />;
-  if (k.includes("order")) return <AppstoreOutlined />;
-  if (k.includes("profile")) return <UserOutlined />;
-  return <FolderOutlined />;
-};
+const COLLAPSE_KEY = "forge_sider_collapsed";
+
+function navIcon(key: string): ReactNode {
+  switch (key) {
+    case "dashboard":
+      return <DashboardOutlined />;
+    case "users":
+      return <UserOutlined />;
+    case "roles":
+      return <TeamOutlined />;
+    case "menus":
+      return <MenuOutlined />;
+    case "depts":
+      return <ApartmentOutlined />;
+    case "dicts":
+      return <BookOutlined />;
+    case "params":
+      return <SettingOutlined />;
+    case "sessions":
+      return <CloudServerOutlined />;
+    case "login-logs":
+      return <AuditOutlined />;
+    case "audit":
+      return <AuditOutlined />;
+    case "monitor":
+      return <FundOutlined />;
+    case "jobs":
+      return <DatabaseOutlined />;
+    case "files":
+      return <FileOutlined />;
+    case "orders":
+      return <AppstoreOutlined />;
+    case "crm":
+      return <ContactsOutlined />;
+    case "profile":
+      return <UserOutlined />;
+    default:
+      return <FolderOutlined />;
+  }
+}
 
 type ProRoute = {
   path?: string;
@@ -54,94 +78,184 @@ type ProRoute = {
   routes?: ProRoute[];
 };
 
-function toProRoutes(nodes: MenuNode[]): ProRoute[] {
-  return nodes
-    .filter((n) => n.menu_type !== "button")
-    .map((n) => ({
-      path: n.path || undefined,
-      name: resolveI18n(n.title_i18n, n.title),
-      icon: iconFor(n.component_key, n.path),
-      routes: n.children?.length ? toProRoutes(n.children) : undefined,
-    }));
+function toProRoutes(nodes: NavNode[]): ProRoute[] {
+  return nodes.map((node) => ({
+    // Group nodes need a stable key for ProLayout; `dir:` paths are not navigable.
+    path: node.path ?? node.key,
+    name: node.title,
+    icon: navIcon(node.iconKey),
+    routes: node.children?.length ? toProRoutes(node.children) : undefined,
+  }));
+}
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSE_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 export function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { mutate: logout } = useLogout();
-  const { data: identity } = useGetIdentity<{ name?: string; id?: string }>();
-  const { tree } = useMenus();
+  const { nav, flat, tree } = useMenus();
+  const { tabs } = useTabs();
+  const { settings, effectiveDark } = useThemeSettings();
   const { token } = theme.useToken();
   const { t, i18n } = useTranslation();
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const isSide = settings.nav === "side";
+  const locale = i18n.language as Locale;
 
-  const route = useMemo(() => {
-    void i18n.language; // recompute titles when the language changes
-    return { path: "/", routes: toProRoutes(tree) };
-  }, [tree, i18n.language]);
+  const route = useMemo(() => ({ path: "/", routes: toProRoutes(nav) }), [nav]);
+
+  const home = flat?.[0]?.path || "/dashboard";
+
+  const trail = useMemo(() => {
+    const items = menuTrail(tree, location.pathname, locale);
+    if (items.length) return items;
+    if (location.pathname === "/profile") return [t("layout.profile")];
+    return [];
+  }, [tree, location.pathname, locale, t]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const onCollapse = (value: boolean) => {
+    setCollapsed(value);
+    try {
+      localStorage.setItem(COLLAPSE_KEY, value ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+  };
 
   return (
-    <div style={{ height: "100vh", overflow: "auto" }}>
+    <div className="fa-shell">
       <ProLayout
         title="Forge Admin"
-        layout="mix"
+        logo={
+          <span className="fa-logo" aria-hidden>
+            F
+          </span>
+        }
+        layout={settings.nav}
+        navTheme={effectiveDark ? "realDark" : "light"}
         fixSiderbar
         fixedHeader
+        siderWidth={236}
+        collapsed={collapsed}
+        onCollapse={onCollapse}
         location={{ pathname: location.pathname }}
         route={route}
         token={{
-          header: {
-            colorBgHeader: token.colorBgContainer,
-            colorHeaderTitle: token.colorText,
-          },
+          bgLayout: "transparent",
           sider: {
-            colorMenuBackground: "#001529",
-            colorTextMenu: "rgba(255,255,255,0.75)",
-            colorTextMenuSelected: "#fff",
-            colorBgMenuItemSelected: token.colorPrimary,
+            colorMenuBackground: "var(--fa-sider-bg)",
+            colorTextMenu: "var(--fa-menu-text)",
+            colorTextMenuSelected: settings.primary,
+            colorBgMenuItemSelected: "var(--fa-menu-selected-bg)",
+            colorTextMenuTitle: "var(--fa-menu-text)",
+            colorTextMenuItemHover: settings.primary,
+            colorMenuItemDivider: "var(--fa-border)",
+          },
+          header: {
+            colorBgHeader: "var(--fa-header-bg)",
+            colorHeaderTitle: token.colorText,
+            colorTextMenu: token.colorTextSecondary,
+            colorTextMenuSelected: settings.primary,
+          },
+          pageContainer: {
+            colorBgPageContainer: "transparent",
+            paddingInlinePageContainerContent: 0,
+            paddingBlockPageContainerContent: 0,
           },
         }}
-        actionsRender={() => [
-          <NotificationBell key="notifications" />,
-          <LanguageSwitcher key="lang" />,
-          <Dropdown
-            key="user"
-            menu={{
-              items: [
-                {
-                  key: "profile",
-                  icon: <UserOutlined />,
-                  label: t("layout.profile"),
-                  onClick: () => navigate("/profile"),
-                },
-                {
-                  key: "logout",
-                  icon: <LogoutOutlined />,
-                  label: t("auth.logout"),
-                  onClick: () => logout(),
-                },
-              ],
-            }}
-          >
-            <span style={{ cursor: "pointer", paddingInline: 8 }}>
-              {identity?.name || "user"}
-            </span>
-          </Dropdown>,
-        ]}
         menuItemRender={(item, dom) => (
           <a
-            onClick={(e) => {
-              e.preventDefault();
-              if (item.path) navigate(item.path);
+            onClick={(event) => {
+              event.preventDefault();
+              if (item.path && !item.path.startsWith("dir:")) navigate(item.path);
             }}
           >
             {dom}
           </a>
         )}
-        onMenuHeaderClick={() => navigate("/dashboard")}
+        actionsRender={
+          isSide
+            ? undefined
+            : () => [
+                <HeaderActions
+                  key="actions"
+                  onOpenCommand={() => setCommandOpen(true)}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                />,
+              ]
+        }
+        menuFooterRender={(props) =>
+          props?.collapsed ? null : (
+            <div className="fa-sider-footer">
+              <span>Forge Admin</span>
+              <span>v0.1</span>
+            </div>
+          )
+        }
+        onMenuHeaderClick={() => navigate(home)}
+        contentStyle={{ padding: 0 }}
       >
-        <MultiTabs />
-        <TabKeepAlive />
+        <div className="fa-content">
+          {isSide ? (
+            <div className="fa-topbar">
+              <Breadcrumb
+                className="fa-topbar-breadcrumb"
+                items={[
+                  {
+                    title: (
+                      <a
+                        onClick={(event) => {
+                          event.preventDefault();
+                          navigate(home);
+                        }}
+                      >
+                        {t("layout.home")}
+                      </a>
+                    ),
+                  },
+                  ...trail.map((title, index) => ({
+                    title:
+                      index === trail.length - 1 ? (
+                        <span className="fa-crumb-current">{title}</span>
+                      ) : (
+                        title
+                      ),
+                  })),
+                ]}
+              />
+              <HeaderActions
+                onOpenCommand={() => setCommandOpen(true)}
+                onOpenSettings={() => setSettingsOpen(true)}
+              />
+            </div>
+          ) : null}
+          {tabs.length ? <MultiTabs /> : null}
+          <div className="fa-page-body">
+            <TabKeepAlive />
+          </div>
+        </div>
       </ProLayout>
+      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} />
     </div>
   );
 }

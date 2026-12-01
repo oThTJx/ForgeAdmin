@@ -69,6 +69,7 @@ export default function App() {
           options={{
             syncWithLocation: true,
             warnWhenUnsavedChanges: true,
+            disableTelemetry: true,
             title: { text: "Forge Admin" },
           }}
         >

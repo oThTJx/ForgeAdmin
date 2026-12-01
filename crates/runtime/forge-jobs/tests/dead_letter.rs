@@ -85,10 +85,7 @@ async fn memory_requeue_and_discard_dead_letter() {
     let _ = worker.run_once(&principal).await.expect("run");
     assert_eq!(queue.dead_letters().len(), 1);
 
-    let again = queue
-        .requeue_dead_letter(&env.id)
-        .await
-        .expect("requeue");
+    let again = queue.requeue_dead_letter(&env.id).await.expect("requeue");
     assert_eq!(again.id, env.id);
     assert_eq!(again.attempt, 0);
     assert!(queue.dead_letters().is_empty());
@@ -96,9 +93,6 @@ async fn memory_requeue_and_discard_dead_letter() {
 
     let _ = worker.run_once(&principal).await.expect("run again");
     assert_eq!(queue.dead_letters().len(), 1);
-    queue
-        .discard_dead_letter(&env.id)
-        .await
-        .expect("discard");
+    queue.discard_dead_letter(&env.id).await.expect("discard");
     assert!(queue.dead_letters().is_empty());
 }

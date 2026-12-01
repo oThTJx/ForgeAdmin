@@ -1,12 +1,13 @@
 # Forge Admin
 
-开箱中后台产品：**Kernel crates + 编译期插件 + Ant Design Pro（ProLayout/ProTable）壳**。  
-数据层仍用 Refine Provider 对接 Forge API；UI 壳不再自研布局。
+开箱中后台产品：**Kernel crates + 编译期插件 + 五套可替换前端壳**（Ant Design Pro / shadcn-admin / vue-vben-admin / soybean-admin / TailAdmin）。  
+每套壳自带 `src/admin-core`（Vue 另 `src/admin-vue`），自包含、可单独复制构建，不依赖其他 app；各自只做布局与 `componentKey → 页面` 映射。详见 [docs/FRONTENDS.md](../../docs/FRONTENDS.md)。
 
 ## 5 分钟启动
 
-```powershell
-powershell -File scripts/start-forge-admin.ps1
+```bash
+# Postgres(55432) + API(3020) + 五套前端(5180-5184)
+PG_BIN=/d/software/PostgreSQL/bin bash scripts/dev-admin-stack.sh
 ```
 
 或手动：
@@ -19,10 +20,13 @@ docker compose up -d
 FORGE_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/forge \
   cargo run -p forge-admin-server
 
-# 终端 2 — Web（固定 :5180）
-cd apps/forge-admin/web
-npm install
-npm run dev
+# 终端 2 — 前端（仓库根目录）
+pnpm install
+pnpm dev              # Ant Design Pro :5180
+pnpm dev:shadcn       # :5181
+pnpm dev:vben         # :5182
+pnpm dev:soybean      # :5183
+pnpm dev:tailadmin    # :5184
 ```
 
 浏览器打开 **http://127.0.0.1:5180**  
@@ -56,7 +60,7 @@ npm run dev
 
 > **乐观锁**：资源声明 `.optimistic_lock("version")` 后，新建行 `version=1`；PUT/PATCH 必须携带当前版本（body 的 `version` 或 `If-Match: "N"`），不一致或缺失返回 409，成功后服务端自增。SQL 层用 `UPDATE ... WHERE id=$ AND version=$` 原子校验（内存 Provider 同样在锁内比较），避免读改写竞态；订单资源已启用，编辑表单自动携带隐藏版本字段。
 
-接口类型：API 运行后执行 `npm run types:api`（读取 `http://127.0.0.1:3020/openapi.json`）生成 `src/api-types.ts`。
+接口类型：API 运行后执行 `pnpm --filter forge-admin-web types:api`（读取 `http://127.0.0.1:3020/openapi.json`）生成 `src/api-types.ts`。
 
 Docker：`docker compose up -d --build` 一键起 Postgres + Redis + API + Web（nginx，`/api` 反代到 API）。
 
@@ -79,11 +83,11 @@ powershell -File scripts/smoke-forge-admin.ps1
 | `apps/forge-admin/server` | Host：DI、中间件、`.module(...)` 组装 |
 | `apps/forge-admin/web` | 壳：登录布局；`componentKey → 页面` |
 | `crates/plugins/forge-plugin-api` | 插件契约：`AdminPluginBag`（框架层） |
-| `apps/forge-admin/plugins/forge-plugin-system` | 产品内置：用户/角色/菜单/部门/字典/参数/会话/审计 |
-| `apps/forge-admin/plugins/forge-plugin-task` | 产品内置：Jobs |
-| `apps/forge-admin/plugins/forge-plugin-storage` | 产品内置：本地文件 |
-| `plugins/forge-plugin-orders` | 业务样板（feature `orders`） |
-| `plugins/forge-plugin-crm` | 真实 5 表 CRM（feature `crm`，STANDARDS 验收） |
+| `crates/plugins/forge-plugin-system` | 第一方核心：用户/角色/菜单/部门/字典/参数/会话/审计 |
+| `crates/plugins/forge-plugin-task` | 第一方核心：Jobs |
+| `crates/plugins/forge-plugin-storage` | 第一方核心：本地文件 |
+| `apps/forge-admin/plugins/forge-plugin-orders` | 宿主业务样板（feature `orders`） |
+| `apps/forge-admin/plugins/forge-plugin-crm` | 宿主 CRM（feature `crm`，STANDARDS 验收） |
 
 裁剪内置：从 host [`server/src/main.rs`](server/src/main.rs) 去掉对应 `.module(...)` 与 `Cargo.toml` 依赖。  
 关掉业务插件：`cargo run -p forge-admin-server --no-default-features`（或按需去掉 `orders` / `crm`）。
@@ -94,20 +98,20 @@ powershell -File scripts/smoke-forge-admin.ps1
 
 ## 如何写一个业务插件
 
-1. 新建 **`plugins/forge-plugin-<name>`**（不要放进 `crates/`），依赖 `forge-plugin-api`、`forge-kernel`、按需 `forge-admin-runtime` / `forge-web` / `forge-auth`。
+1. 新建 **`apps/forge-admin/plugins/forge-plugin-<name>`**（业务插件不要放进 `crates/plugins/` 白名单），依赖 `forge-plugin-api`、`forge-kernel`、按需 `forge-admin-runtime` / `forge-web` / `forge-auth`。
 2. 实现 `Module`；在 `register` 里调用 `merge_admin_bag`，往袋里 **append**：
    - `push_permissions` / `push_menus` / `push_resource` / `merge_router` / `push_migration`（`version` 建议 ≥ 100，避免与 host 1–N 冲突）
 3. 根 `Cargo.toml` 加入 workspace member + `[workspace.dependencies]` path。
 4. Host：`Cargo.toml` 加依赖（建议 optional + feature），`main` 里 `.module(YourPlugin)`；host 会在组袋后执行 `migrations::run_plugin`。
-5. Web：在 `web/src/plugins/registry.tsx` 注册 `component_key` → 页面组件；菜单标题/路径以服务端 `MenuSeed` 为准。
+5. Web：在你要交付的每个 Shell 的 registry 注册 `component_key` → 页面组件；菜单标题/路径以服务端 `MenuSeed` 为准。
 6. 浏览器会话：登录下发 HttpOnly `forge_session`（`credentials: "include"`）；M2M 仍可用响应体 `token` + Bearer。
 
 不要用代码生成器当扩展路径；直接写插件代码。  
-产品内置插件放 [`plugins/`](plugins/README.md)；业务样板参考 [`../../plugins/forge-plugin-orders`](../../plugins/forge-plugin-orders)。
+核心插件放 [`crates/plugins/`](../../crates/plugins/README.md)；业务样板参考 [`plugins/forge-plugin-orders`](plugins/forge-plugin-orders)。
 
 ## CI
 
-唯一权威门禁是 [`scripts/ci.sh`](../../scripts/ci.sh)：`cargo fmt --check` → `clippy … -D warnings` → `cargo test --workspace --all-features` → ADR 依赖边（pwsh/powershell 或 bash+jq）→ Web lint/build → `docker compose config` → **golden-path smoke** → shell 语法检查。
+唯一权威门禁是 [`scripts/ci.sh`](../../scripts/ci.sh)：`cargo fmt --check` → `clippy … -D warnings` → `cargo test --workspace --all-features` → ADR 依赖边（pwsh/powershell 或 bash+jq）→ 前端 lint/typecheck/build + isolation → `docker compose config` → **golden-path smoke** → shell 语法检查。
 
 三种接入方式（同一份脚本，避免门禁漂移）：
 

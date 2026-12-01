@@ -1,58 +1,37 @@
+import {
+  addSavedView,
+  applySavedView,
+  deleteSavedView,
+  loadListViews,
+  saveListViews,
+  toggleColumn,
+  type ListViewColumn,
+  type ListViewsState,
+  type SavedListView,
+} from "@admin-core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-export type ListViewColumn = { key: string; label: string };
-
-type SavedView = { id: string; name: string; visible: string[] };
-type Stored = { visible: string[]; views: SavedView[] };
-
-function storageKey(key: string): string {
-  return `forge.list_views.${key}`;
-}
-
-function load(key: string, defaults: string[]): Stored {
-  try {
-    const raw = localStorage.getItem(storageKey(key));
-    if (!raw) return { visible: defaults, views: [] };
-    const parsed = JSON.parse(raw) as Partial<Stored>;
-    const known = new Set(defaults);
-    const visible = (parsed.visible ?? []).filter((k) => known.has(k));
-    const views = (parsed.views ?? [])
-      .filter((v) => v && typeof v.name === "string" && Array.isArray(v.visible))
-      .map((v) => ({
-        id: String(v.id ?? v.name),
-        name: String(v.name),
-        visible: v.visible.filter((k) => known.has(k)),
-      }));
-    return { visible: visible.length ? visible : defaults, views };
-  } catch {
-    return { visible: defaults, views: [] };
-  }
-}
+export type { ListViewColumn, SavedListView };
 
 /**
  * Per-browser column visibility + named saved views for a list page.
- * `storageKey` should be stable per resource (and user when available).
+ * Persistence and validation live in `@admin-core`.
  */
 export function useListViews(key: string, columns: ListViewColumn[]) {
-  const keys = useMemo(() => columns.map((c) => c.key), [columns]);
-  const signature = keys.join("|");
-  const [visible, setVisibleState] = useState<string[]>(keys);
-  const [views, setViews] = useState<SavedView[]>([]);
+  const defaults = useMemo(() => columns.map((column) => column.key), [columns]);
+  const signature = defaults.join("|");
+  const [state, setState] = useState<ListViewsState>(() => loadListViews(key, defaults));
 
   useEffect(() => {
-    const stored = load(key, keys);
-    setVisibleState(stored.visible);
-    setViews(stored.views);
+    setState(loadListViews(key, defaults));
     // signature covers column set changes; key covers user/resource switches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, signature]);
 
   const persist = useCallback(
-    (nextVisible: string[], nextViews: SavedView[]) => {
-      localStorage.setItem(
-        storageKey(key),
-        JSON.stringify({ visible: nextVisible, views: nextViews } satisfies Stored),
-      );
+    (next: ListViewsState) => {
+      setState(next);
+      saveListViews(key, next);
     },
     [key],
   );
@@ -60,49 +39,45 @@ export function useListViews(key: string, columns: ListViewColumn[]) {
   const setVisible = useCallback(
     (next: string[]) => {
       if (!next.length) return;
-      setVisibleState(next);
-      persist(next, views);
+      persist({ ...state, visible: next });
     },
-    [persist, views],
+    [persist, state],
   );
 
   const saveView = useCallback(
-    (name: string) => {
-      const trimmed = name.trim();
-      if (!trimmed) return;
-      const next = [
-        ...views.filter((v) => v.name !== trimmed),
-        { id: `${Date.now()}`, name: trimmed, visible },
-      ];
-      setViews(next);
-      persist(visible, next);
-    },
-    [persist, views, visible],
+    (name: string) => persist(addSavedView(state, name)),
+    [persist, state],
   );
 
   const applyView = useCallback(
-    (view: SavedView) => {
-      const next = view.visible.length ? view.visible : keys;
-      setVisibleState(next);
-      persist(next, views);
-    },
-    [keys, persist, views],
+    (view: SavedListView) => persist(applySavedView(state, view, defaults)),
+    [defaults, persist, state],
   );
 
   const deleteView = useCallback(
-    (id: string) => {
-      const next = views.filter((v) => v.id !== id);
-      setViews(next);
-      persist(visible, next);
-    },
-    [persist, views, visible],
+    (id: string) => persist(deleteSavedView(state, id)),
+    [persist, state],
   );
 
-  const reset = useCallback(() => {
-    setVisibleState(keys);
-    persist(keys, views);
-  }, [keys, persist, views]);
+  const reset = useCallback(() => persist({ ...state, visible: defaults }), [defaults, persist, state]);
 
-  return { columns, visible, setVisible, views, saveView, applyView, deleteView, reset };
+  const toggle = useCallback(
+    (columnKey: string) => {
+      const next = toggleColumn(state.visible, columnKey, defaults);
+      if (next.length) persist({ ...state, visible: next });
+    },
+    [defaults, persist, state],
+  );
+
+  return {
+    columns,
+    visible: state.visible,
+    views: state.views,
+    setVisible,
+    toggle,
+    saveView,
+    applyView,
+    deleteView,
+    reset,
+  };
 }
-

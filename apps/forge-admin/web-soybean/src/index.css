@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-app-bg: var(--sb-bg);
+  --color-app-card: var(--sb-card);
+  --color-app-border: var(--sb-border);
+  --color-app-text: var(--sb-text);
+  --color-app-muted: var(--sb-muted);
+  --color-brand: var(--sb-brand);
+}
+
+:root {
+  --sb-bg: #f4f7f5;
+  --sb-card: #ffffff;
+  --sb-text: #1f2937;
+  --sb-muted: #6b7280;
+  --sb-border: #e5e9e6;
+  --sb-brand: #18a058;
+}
+
+.dark {
+  --sb-bg: #101014;
+  --sb-card: #18181c;
+  --sb-text: #e5e7eb;
+  --sb-muted: #9ca3af;
+  --sb-border: #2b2b30;
+  --sb-brand: #63e2b7;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--sb-bg);
+    color: var(--sb-text);
+    font-family: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}

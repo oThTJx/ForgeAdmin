@@ -11,20 +11,21 @@
 | S2 | 系统模块发行化（审计筛选导出、死信重试/丢弃、通知种子） | **完成** |
 | S3 | 可选 PG 集成测（`scripts/ci-pg.sh`，`FORGE_DATABASE_URL`） | **完成** |
 | S4 | OpenAPI 深度（资源/错误 schema 对齐） | **完成**（`openapi_catalog` + CRUD 文档） |
-| S5 | 用规范交付一个真实 3～5 表业务 | **完成**（`plugins/forge-plugin-crm`，feature `crm`） |
+| S5 | 用规范交付一个真实 3～5 表业务 | **完成**（`apps/forge-admin/plugins/forge-plugin-crm`，feature `crm`） |
 | S6 | 清扫传统路径（codegen / 双 SPA / Refine 多路由特例） | **完成** |
+| S7 | 五套自包含模板前端（Ant Design Pro / shadcn / vben / soybean / TailAdmin） | **完成** |
 
 ## 已完成底座（摘要）
 
 P0–P2 历史项（Auth、Admin CRUD、Scope→SQL、字段权限、审计、多入口、Jobs PG、OpenAPI、分页过滤、obs、Agent Tool、ADR-028 冻结）均已落地，细节见 git 历史与 CHANGELOG。
 
-扩展 = 按 STANDARDS 写 `plugins/forge-plugin-*`（AI 或人类）。`forge new app` 仅可选宿主脚手架；**已移除** `forge generate` / `--wire`。
+扩展 = 按 STANDARDS 写 `apps/forge-admin/plugins/forge-plugin-*` 或客户独立仓库（AI 或人类）。`forge new app` 仅可选宿主脚手架；**已移除** `forge generate` / `--wire`。
 
 ## 约束
 
 | 项 | 裁决 |
 |----|------|
-| 自研 Admin SPA / 迷你 ORM / Temporal History / 迷你 Langfuse | **冻结**（ADR-028） |
+| 自研 Admin SPA / 迷你 ORM / Temporal History / 迷你 Langfuse | **冻结**（ADR-028）；模板 Shell 位于 `apps/forge-admin/web-*`，各自自包含 |
 | Filament Form DSL / 在线低代码向导 / codegen 主路径 | **不做**（规范 + AI 生成替代） |
 | examples 下第二套产品 SPA | **不做**（仅保留 HTTP smoke） |
 | 审计与业务同事务 / 哈希链 | 仍推迟（P3） |

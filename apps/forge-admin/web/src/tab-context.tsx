@@ -48,8 +48,8 @@ function resolveTab(
     return {
       path: exact.path,
       title: exact.title,
-      title_i18n: exact.title_i18n,
-      component_key: exact.component_key,
+      title_i18n: exact.titleI18n,
+      component_key: exact.componentKey,
       closable: exact.path !== "/dashboard",
     };
   }
@@ -66,7 +66,9 @@ export function TabProvider({ children }: { children: ReactNode }) {
 
   // Sync URL → tabs (open / activate).
   useEffect(() => {
-    if (flat === null) return;
+    // Menus load asynchronously (and may retry after identity resolves).
+    // Redirecting on an empty menu would race direct URL loads back home.
+    if (flat === null || flat.length === 0) return;
     if (location.pathname === "/login") return;
     const next = resolveTab(location.pathname, flat);
     if (!next) {

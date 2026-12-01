@@ -1,0 +1,199 @@
+export type Locale = "zh-CN" | "en-US";
+
+export const LOCALES: readonly Locale[] = ["zh-CN", "en-US"] as const;
+
+export function isLocale(value: unknown): value is Locale {
+  return value === "zh-CN" || value === "en-US";
+}
+
+/** Menu tree node returned by `GET /admin/menus/tree`. */
+export type MenuNode = {
+  id: string;
+  parent_id?: string | null;
+  title: string;
+  title_i18n?: Record<string, string> | null;
+  path?: string | null;
+  component_key?: string | null;
+  permission?: string | null;
+  menu_type: "dir" | "menu" | "button" | string;
+  sort: number;
+  visible?: boolean;
+  plugin_id?: string | null;
+  children?: MenuNode[];
+};
+
+export type MenuItem = {
+  path: string;
+  title: string;
+  titleI18n?: Record<string, string> | null;
+  componentKey: string;
+  iconKey: string;
+  parentPath?: string;
+  sort: number;
+};
+
+/** `GET /auth/me` plus session-derived fields. */
+export type Identity = {
+  id?: string;
+  username?: string;
+  status?: "active" | "disabled" | string;
+  permissions?: string[];
+  perm_version?: number;
+  attrs?: Record<string, string>;
+  allowed_entries?: string[];
+  locale?: string;
+  role_ids?: string[];
+  dept_id?: string | null;
+  [key: string]: unknown;
+};
+
+export type LoginVars = {
+  username: string;
+  password: string;
+  entry?: string;
+  captcha_id?: string;
+  captcha_code?: string;
+};
+
+export type LoginResponse = {
+  token?: string;
+  expires_at?: number;
+};
+
+export type CaptchaChallenge = {
+  id: string;
+  image_base64: string;
+  expires_at?: number;
+};
+
+export type ListEnvelope<T = Record<string, unknown>> = {
+  data: T[];
+  total: number;
+  unread?: number;
+};
+
+export type RecordEnvelope<T = Record<string, unknown>> = { data: T };
+
+export type ErrorEnvelope = {
+  error?: string;
+  code?: string;
+  message?: string;
+};
+
+export type NotificationRow = {
+  id: string;
+  user_id?: string;
+  title: string;
+  body: string;
+  level?: "info" | "warning" | "success" | string;
+  link?: string | null;
+  read_at_unix?: number | null;
+  created_at_unix?: number;
+};
+
+export type MonitorSnapshot = {
+  host: {
+    name?: string | null;
+    os?: string | null;
+    kernel?: string | null;
+    arch: string;
+    uptime_secs: number;
+  };
+  cpu: { cores: number; brand?: string | null; usage_percent: number };
+  memory: { total: number; used: number; available: number };
+  disks: Array<{
+    name: string;
+    mount: string;
+    file_system: string;
+    total: number;
+    available: number;
+  }>;
+  process: { rss_bytes: number; cpu_percent: number; threads: number };
+};
+
+export type JobDefinition = {
+  name: string;
+  permission?: string | null;
+  max_attempts: number;
+  retryable: boolean;
+};
+
+export type JobSchedule = {
+  id: string;
+  job: string;
+  cron: string;
+  payload?: unknown;
+  enabled: boolean;
+};
+
+export type JobEnvelope = {
+  id?: string;
+  name?: string;
+  attempt?: number;
+  [key: string]: unknown;
+};
+
+export type JobsSnapshot = {
+  definitions: JobDefinition[];
+  schedules: JobSchedule[];
+  recent: JobEnvelope[];
+  dead_letters: Array<{ envelope?: JobEnvelope; message?: string }>;
+};
+
+export type SessionRow = {
+  id: string;
+  user_id: string;
+  entry_id?: string | null;
+  perm_version?: number;
+  created_at_unix?: number;
+  expires_at_unix?: number;
+};
+
+export type LoginLogRow = {
+  id: string;
+  username: string;
+  user_id?: string | null;
+  success: boolean;
+  message?: string | null;
+  at_unix?: number;
+  entry?: string | null;
+};
+
+export type AuditRow = {
+  id: string;
+  at?: string | number;
+  actor_user_id?: string | null;
+  resource_id: string;
+  record_id?: string | null;
+  action: string;
+  before?: unknown;
+  after?: unknown;
+};
+
+export type FileRow = {
+  id: string;
+  name: string;
+  size: number;
+  content_type?: string | null;
+  uploaded_by?: string | null;
+  created_at_unix?: number;
+};
+
+export type ListQuery = {
+  start?: number;
+  limit?: number;
+  q?: string;
+  sort?: string;
+  order?: "asc" | "desc";
+  filters?: Record<string, string | number | boolean | undefined | null>;
+};
+
+export type ImportResult = {
+  created: number;
+  failed: Array<{ row: number; error: string }>;
+};
+
+export type BatchDeleteResult = {
+  deleted: number;
+  failed: Array<{ id: string; error: string }>;
+};

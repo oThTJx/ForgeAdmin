@@ -1,28 +1,8 @@
-import { api, clearApiInflight } from "./api";
+import { authApi } from "./forge-client";
 
-/** Short TTL identity cache on top of GET in-flight coalescing. */
-type Me = {
-  id?: string;
-  username?: string;
-  permissions?: string[];
-  [key: string]: unknown;
-};
+/** Identity cache + GET coalescing live in the shared auth client. */
+export const invalidateMeCache = authApi.invalidateMe;
 
-let cached: Me | null = null;
-let cachedAt = 0;
-const TTL_MS = 3_000;
-
-export function invalidateMeCache() {
-  cached = null;
-  cachedAt = 0;
-  clearApiInflight();
-}
-
-export async function fetchMe(): Promise<Me> {
-  const now = Date.now();
-  if (cached && now - cachedAt < TTL_MS) return cached;
-  const me = await api<Me>("/auth/me");
-  cached = me;
-  cachedAt = Date.now();
-  return me;
+export function fetchMe() {
+  return authApi.me();
 }

@@ -162,7 +162,10 @@ mod tests {
         fn descriptor(&self) -> ModuleDescriptor {
             ModuleDescriptor::new("plugin.a")
         }
-        fn register(&self, registrar: &mut forge_kernel::module::ModuleRegistrar<'_>) -> ModuleResult<()> {
+        fn register(
+            &self,
+            registrar: &mut forge_kernel::module::ModuleRegistrar<'_>,
+        ) -> ModuleResult<()> {
             merge_admin_bag(registrar, |bag| {
                 bag.push_permissions(["a.read"]);
                 bag.merge_router(Router::new().get(
@@ -191,7 +194,10 @@ mod tests {
         fn descriptor(&self) -> ModuleDescriptor {
             ModuleDescriptor::new("plugin.b")
         }
-        fn register(&self, registrar: &mut forge_kernel::module::ModuleRegistrar<'_>) -> ModuleResult<()> {
+        fn register(
+            &self,
+            registrar: &mut forge_kernel::module::ModuleRegistrar<'_>,
+        ) -> ModuleResult<()> {
             merge_admin_bag(registrar, |bag| {
                 bag.push_permissions(["b.read"]);
                 bag.push_menus([MenuSeed {

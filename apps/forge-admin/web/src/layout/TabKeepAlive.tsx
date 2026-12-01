@@ -1,7 +1,6 @@
 import { Spin } from "antd";
 import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate } from "react-router";
 import { useMenus } from "../menu-context";
 import { componentRegistry } from "../plugins/registry";
 import { useTabs } from "../tab-context";
@@ -14,14 +13,21 @@ export function TabKeepAlive() {
 
   if (flat === null) {
     return (
-      <div style={{ padding: 48 }}>
-        <Spin tip={t("common.loadMenu")} />
+      <div style={{ padding: 48, textAlign: "center" }}>
+        <Spin size="large" />
+        <div style={{ marginTop: 12, color: "rgba(0,0,0,0.45)" }}>{t("common.loadMenu")}</div>
       </div>
     );
   }
 
+  // The tab provider adds the current location after menus resolve; redirecting
+  // here would race direct URL loads back to the home tab.
   if (!tabs.length) {
-    return <Navigate to={flat[0]?.path || "/dashboard"} replace />;
+    return (
+      <div style={{ padding: 48, textAlign: "center" }}>
+        <Spin size="large" />
+      </div>
+    );
   }
 
   return (
@@ -48,8 +54,9 @@ export function TabKeepAlive() {
             {/* Per-pane Suspense so a pending lazy page never unmounts other tabs. */}
             <Suspense
               fallback={
-                <div style={{ padding: 48 }}>
-                  <Spin tip={t("common.loadPage")} />
+                <div style={{ padding: 48, textAlign: "center" }}>
+                  <Spin size="large" />
+                  <div style={{ marginTop: 12, color: "rgba(0,0,0,0.45)" }}>{t("common.loadPage")}</div>
                 </div>
               }
             >

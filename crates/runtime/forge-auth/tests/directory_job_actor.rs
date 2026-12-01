@@ -1,8 +1,8 @@
 #![cfg(feature = "jobs")]
 
 use forge_auth::{DirectoryJobActorValidator, MemoryUserDirectory, UserAccount, UserStatus};
-use forge_kernel::core::AttrMap;
 use forge_jobs::{JobActor, JobActorValidator};
+use forge_kernel::core::AttrMap;
 use std::sync::Arc;
 
 fn alice(perm_version: u64, status: UserStatus) -> UserAccount {

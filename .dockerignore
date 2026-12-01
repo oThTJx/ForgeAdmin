@@ -13,3 +13,6 @@ docs
 deploy/Jenkinsfile
 *.md
 !apps/forge-admin/README.md
+/.dev
+/references
+/apps/forge-admin/**/dist

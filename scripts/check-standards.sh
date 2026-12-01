@@ -6,51 +6,70 @@ cd "$(dirname "$0")/.."
 violations=()
 add() { violations+=("$1"); }
 
+core_plugins=" forge-plugin-api forge-plugin-system forge-plugin-task forge-plugin-storage "
+
 for d in crates/plugins/*/; do
   [ -d "$d" ] || continue
   name="$(basename "$d")"
-  if [ "$name" != "forge-plugin-api" ]; then
-    add "crates/plugins/$name — only forge-plugin-api allowed under crates/plugins"
-  fi
+  case "$core_plugins" in
+    *" $name "*) ;;
+    *) add "crates/plugins/$name — only api/system/task/storage allowed under crates/plugins" ;;
+  esac
 done
 
 while IFS= read -r -d '' p; do
-  rel="${p#./}"
-  case "$rel" in
-    crates/plugins/forge-plugin-api|crates/plugins/forge-plugin-api/*) ;;
-    *) add "unexpected plugin crate path: $rel" ;;
+  name="$(basename "$p")"
+  case "$core_plugins" in
+    *" $name "*) ;;
+    *) add "unexpected plugin crate path: ${p#./}" ;;
   esac
 done < <(find crates -type d -name 'forge-plugin-*' -print0 2>/dev/null || true)
 
 for p in \
   crates/plugins/forge-plugin-api \
-  apps/forge-admin/plugins/forge-plugin-system \
-  apps/forge-admin/plugins/forge-plugin-task \
-  apps/forge-admin/plugins/forge-plugin-storage \
-  plugins/forge-plugin-orders \
-  plugins/forge-plugin-crm \
+  crates/plugins/forge-plugin-system \
+  crates/plugins/forge-plugin-task \
+  crates/plugins/forge-plugin-storage \
+  apps/forge-admin/plugins/forge-plugin-orders \
+  apps/forge-admin/plugins/forge-plugin-crm \
   docs/STANDARDS.md \
   AGENTS.md
 do
   [ -e "$p" ] || add "missing required path: $p"
 done
 
+if [ -e plugins ]; then
+  add "root plugins/ is forbidden; core plugins live in crates/plugins, business plugins in apps/<host>/plugins"
+fi
+
 root="$(cat Cargo.toml)"
 for needle in \
-  apps/forge-admin/plugins/forge-plugin-system \
-  plugins/forge-plugin-orders \
-  plugins/forge-plugin-crm \
-  crates/plugins/forge-plugin-api
+  crates/plugins/forge-plugin-api \
+  crates/plugins/forge-plugin-system \
+  crates/plugins/forge-plugin-task \
+  crates/plugins/forge-plugin-storage \
+  apps/forge-admin/plugins/forge-plugin-orders \
+  apps/forge-admin/plugins/forge-plugin-crm
 do
   echo "$root" | grep -Fq "$needle" || add "Cargo.toml members/deps missing path mention: $needle"
 done
-echo "$root" | grep -Eq 'crates/plugins/forge-plugin-(orders|system|crm)' && \
-  add "Cargo.toml still points business/builtin plugins under crates/plugins" || true
+echo "$root" | grep -Eq 'apps/forge-admin/plugins/forge-plugin-(system|task|storage)' && \
+  add "Cargo.toml still points core plugins under apps/forge-admin/plugins" || true
 
-grep -q 'biz\.orders' apps/forge-admin/web/src/plugins/registry.tsx || \
-  add "web registry missing biz.orders keys (sample plugin contract)"
-grep -q 'biz\.crm\.customers' apps/forge-admin/web/src/plugins/registry.tsx || \
-  add "web registry missing biz.crm.customers keys (CRM plugin contract)"
+for registry in \
+  apps/forge-admin/web/src/plugins/registry.tsx \
+  apps/forge-admin/web-shadcn/src/registry.tsx \
+  apps/forge-admin/web-vben/src/registry.ts \
+  apps/forge-admin/web-soybean/src/registry.ts \
+  apps/forge-admin/web-tailadmin/src/registry.tsx
+do
+  if [ ! -e "$registry" ]; then
+    add "missing frontend registry: $registry"
+    continue
+  fi
+  grep -q 'biz\.orders' "$registry" || add "$registry missing biz.orders (sample plugin contract)"
+  grep -q 'biz\.crm\.customers' "$registry" || add "$registry missing biz.crm.customers (CRM plugin contract)"
+done
 
 if ((${#violations[@]} > 0)); then
   echo "STANDARDS violations:" >&2

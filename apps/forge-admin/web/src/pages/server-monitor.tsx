@@ -1,70 +1,57 @@
-import { PageContainer, ProCard } from "@ant-design/pro-components";
 import { ReloadOutlined } from "@ant-design/icons";
-import { Button, Card, Descriptions, Progress, Space, Table, Tag, message } from "antd";
+import {
+  formatBytes,
+  formatDateTime,
+  formatUptime,
+  percentUsed,
+  type MonitorSnapshot,
+} from "@admin-core";
+import { PageContainer } from "@ant-design/pro-components";
+import {
+  App,
+  Button,
+  Card,
+  Col,
+  Descriptions,
+  Progress,
+  Row,
+  Space,
+  Statistic,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api } from "../api";
+import { adminApi } from "../forge-client";
 
-type Snapshot = {
-  host: {
-    name?: string | null;
-    os?: string | null;
-    kernel?: string | null;
-    arch: string;
-    uptime_secs: number;
-  };
-  cpu: { cores: number; brand?: string | null; usage_percent: number };
-  memory: { total: number; used: number; available: number };
-  disks: Array<{
-    name: string;
-    mount: string;
-    file_system: string;
-    total: number;
-    available: number;
-  }>;
-  process: { rss_bytes: number; cpu_percent: number; threads: number };
-};
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
-  return `${(bytes / 1024 ** i).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
-}
-
-function formatUptime(secs: number): string {
-  const d = Math.floor(secs / 86400);
-  const h = Math.floor((secs % 86400) / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  return d > 0 ? `${d}d ${h}h ${m}m` : `${h}h ${m}m`;
-}
-
-function percent(used: number, total: number): number {
-  return total > 0 ? Math.min(100, Math.round((used / total) * 1000) / 10) : 0;
-}
+type DiskRow = MonitorSnapshot["disks"][number];
 
 export function ServerMonitorPage() {
-  const { t } = useTranslation();
-  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const { t, i18n } = useTranslation();
+  const { message } = App.useApp();
+  const [snapshot, setSnapshot] = useState<MonitorSnapshot | null>(null);
   const [dbOk, setDbOk] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshedAt, setRefreshedAt] = useState<number>(0);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setSnap(await api<Snapshot>("/admin/system/monitor"));
-    } catch (e) {
-      message.error((e as Error).message);
+      setSnapshot(await adminApi.monitor());
+      setRefreshedAt(Date.now());
+    } catch (error) {
+      message.error((error as Error).message || t("server.loadFailed"));
     } finally {
       setLoading(false);
     }
     try {
-      await api("/ready");
+      await adminApi.ready();
       setDbOk(true);
     } catch {
       setDbOk(false);
     }
-  }, []);
+  }, [message, t]);
 
   useEffect(() => {
     void load();
@@ -72,98 +59,124 @@ export function ServerMonitorPage() {
     return () => window.clearInterval(timer);
   }, [load]);
 
-  const memPercent = snap ? percent(snap.memory.used, snap.memory.total) : 0;
+  const cpu = snapshot?.cpu.usage_percent ?? 0;
+  const memory = snapshot ? percentUsed(snapshot.memory.used, snapshot.memory.total) : 0;
+  const locale = i18n.language as "zh-CN" | "en-US";
 
   return (
     <PageContainer
       header={{
         title: t("server.title"),
-        subTitle: t("server.subtitle"),
+        subTitle: t("server.autoRefresh"),
         extra: [
-          <Button
-            key="refresh"
-            icon={<ReloadOutlined />}
-            loading={loading}
-            onClick={() => void load()}
-          >
+          <Button key="refresh" icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
             {t("common.refresh")}
           </Button>,
         ],
       }}
     >
-      <Space direction="vertical" size={16} style={{ width: "100%" }}>
-        <ProCard title={t("server.host")} bordered>
-          <Descriptions column={{ xs: 1, sm: 2, md: 3 }}>
-            <Descriptions.Item label={t("server.hostname")}>{snap?.host.name ?? "-"}</Descriptions.Item>
-            <Descriptions.Item label={t("server.os")}>{snap?.host.os ?? "-"}</Descriptions.Item>
-            <Descriptions.Item label={t("server.kernel")}>{snap?.host.kernel ?? "-"}</Descriptions.Item>
-            <Descriptions.Item label={t("server.arch")}>{snap?.host.arch ?? "-"}</Descriptions.Item>
-            <Descriptions.Item label={t("server.uptime")}>
-              {snap ? formatUptime(snap.host.uptime_secs) : "-"}
-            </Descriptions.Item>
-            <Descriptions.Item label={t("server.db")}>
-              {dbOk === null ? "-" : dbOk ? <Tag color="green">{t("server.dbOk")}</Tag> : <Tag color="red">{t("server.dbDown")}</Tag>}
-            </Descriptions.Item>
-          </Descriptions>
-        </ProCard>
-
-        <ProCard gutter={16} split="vertical" bordered>
-          <ProCard title={t("server.cpu")}>
-            <Progress percent={snap?.cpu.usage_percent ?? 0} status="active" />
-            <div style={{ marginTop: 8, color: "rgba(0,0,0,0.45)" }}>
-              {t("server.cores")}: {snap?.cpu.cores ?? "-"} · {snap?.cpu.brand || "-"}
+      <Row gutter={[16, 16]}>
+        <Col xs={24} md={8}>
+          <Card variant="borderless" className="fa-card fa-metric-card">
+            <Progress type="circle" percent={cpu} size={96} status={cpu > 85 ? "exception" : "normal"} format={(value) => `${Number(value ?? 0).toFixed(0)}%`} />
+            <div>
+              <Statistic title={t("server.cpu")} value={cpu} precision={1} suffix="%" />
+              <Typography.Text type="secondary">
+                {t("server.cores")}: {snapshot?.cpu.cores ?? "-"} · {snapshot?.cpu.brand || "-"}
+              </Typography.Text>
             </div>
-          </ProCard>
-          <ProCard title={t("server.memory")}>
-            <Progress percent={memPercent} status={memPercent > 85 ? "exception" : "active"} />
-            <div style={{ marginTop: 8, color: "rgba(0,0,0,0.45)" }}>
-              {snap ? `${formatBytes(snap.memory.used)} / ${formatBytes(snap.memory.total)}` : "-"}
+          </Card>
+        </Col>
+        <Col xs={24} md={8}>
+          <Card variant="borderless" className="fa-card fa-metric-card">
+            <Progress type="circle" percent={memory} size={96} status={memory > 85 ? "exception" : "normal"} format={(value) => `${Number(value ?? 0).toFixed(0)}%`} />
+            <div>
+              <Statistic
+                title={t("server.memory")}
+                value={snapshot ? formatBytes(snapshot.memory.used) : "-"}
+              />
+              <Typography.Text type="secondary">
+                {snapshot ? `${formatBytes(snapshot.memory.used)} / ${formatBytes(snapshot.memory.total)}` : "-"}
+              </Typography.Text>
             </div>
-          </ProCard>
-          <ProCard title={t("server.process")}>
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label={t("server.rss")}>
-                {snap ? formatBytes(snap.process.rss_bytes) : "-"}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("server.cpuUsage")}>
-                {snap ? `${snap.process.cpu_percent.toFixed(1)}%` : "-"}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("server.threads")}>
-                {snap?.process.threads ?? "-"}
-              </Descriptions.Item>
-            </Descriptions>
-          </ProCard>
-        </ProCard>
+          </Card>
+        </Col>
+        <Col xs={24} md={8}>
+          <Card variant="borderless" className="fa-card fa-metric-card">
+            <div className="fa-metric-icon">RSS</div>
+            <div>
+              <Statistic title={t("server.rss")} value={snapshot ? formatBytes(snapshot.process.rss_bytes) : "-"} />
+              <Typography.Text type="secondary">
+                {t("server.cpuUsage")}: {snapshot ? `${snapshot.process.cpu_percent.toFixed(1)}%` : "-"} ·{" "}
+                {t("server.threads")}: {snapshot?.process.threads ?? "-"}
+              </Typography.Text>
+            </div>
+          </Card>
+        </Col>
+      </Row>
 
-        <Card title={t("server.disks")} size="small">
-          <Table
-            rowKey="mount"
-            size="small"
-            pagination={false}
-            dataSource={snap?.disks ?? []}
-            locale={{ emptyText: t("server.noDisks") }}
-          >
-            <Table.Column dataIndex="mount" title={t("server.mount")} />
-            <Table.Column dataIndex="file_system" title={t("server.fs")} />
-            <Table.Column dataIndex="total" title={t("server.total")} render={(v: number) => formatBytes(v)} />
-            <Table.Column
-              dataIndex="available"
-              title={t("server.available")}
-              render={(v: number) => formatBytes(v)}
-            />
-            <Table.Column
-              title={t("server.usage")}
-              render={(_, row: Snapshot["disks"][number]) => (
-                <Progress
-                  percent={percent(row.total - row.available, row.total)}
-                  size="small"
-                  style={{ width: 140, marginBottom: 0 }}
-                />
-              )}
-            />
-          </Table>
-        </Card>
-      </Space>
+      <Card
+        variant="borderless"
+        className="fa-card"
+        style={{ marginTop: 16 }}
+        title={t("server.host")}
+        extra={
+          <Space size={12}>
+            <Typography.Text type="secondary">
+              {t("server.refreshedAt", { time: formatDateTime(refreshedAt, locale) })}
+            </Typography.Text>
+            {dbOk === null ? null : dbOk ? (
+              <Tag color="success">{t("server.dbOk")}</Tag>
+            ) : (
+              <Tag color="error">{t("server.dbDown")}</Tag>
+            )}
+          </Space>
+        }
+      >
+        <Descriptions column={{ xs: 1, sm: 2, md: 3 }}>
+          <Descriptions.Item label={t("server.hostname")}>{snapshot?.host.name ?? "-"}</Descriptions.Item>
+          <Descriptions.Item label={t("server.os")}>{snapshot?.host.os ?? "-"}</Descriptions.Item>
+          <Descriptions.Item label={t("server.kernel")}>{snapshot?.host.kernel ?? "-"}</Descriptions.Item>
+          <Descriptions.Item label={t("server.arch")}>{snapshot?.host.arch ?? "-"}</Descriptions.Item>
+          <Descriptions.Item label={t("server.uptime")}>
+            {snapshot ? formatUptime(snapshot.host.uptime_secs) : "-"}
+          </Descriptions.Item>
+          <Descriptions.Item label={t("server.db")}>
+            {dbOk === null ? "-" : dbOk ? t("server.dbOk") : t("server.dbDown")}
+          </Descriptions.Item>
+        </Descriptions>
+      </Card>
+
+      <Card variant="borderless" className="fa-card" style={{ marginTop: 16 }} title={t("server.disks")}>
+        <Table<DiskRow>
+          rowKey="mount"
+          size="small"
+          pagination={false}
+          dataSource={snapshot?.disks ?? []}
+          locale={{ emptyText: t("server.noDisks") }}
+          columns={[
+            { title: t("server.mount"), dataIndex: "mount" },
+            { title: t("server.fs"), dataIndex: "file_system" },
+            { title: t("server.total"), dataIndex: "total", render: (value: number) => formatBytes(value) },
+            { title: t("server.available"), dataIndex: "available", render: (value: number) => formatBytes(value) },
+            {
+              title: t("server.usage"),
+              width: 240,
+              render: (_, row) => {
+                const used = percentUsed(row.total - row.available, row.total);
+                return (
+                  <Progress
+                    percent={used}
+                    size="small"
+                    status={used > 85 ? "exception" : "normal"}
+                    format={(value) => t("server.percentUsed", { percent: value ?? 0 })}
+                  />
+                );
+              },
+            },
+          ]}
+        />
+      </Card>
     </PageContainer>
   );
 }

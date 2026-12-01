@@ -1,25 +1,27 @@
+import {
+  detectLocale as detectCoreLocale,
+  dictionaries,
+  isLocale,
+  persistLocale,
+  resolveI18n as resolveCoreI18n,
+  type Locale,
+} from "@admin-core";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import en from "./locales/en-US";
-import zh from "./locales/zh-CN";
 
 export const SUPPORTED = ["zh-CN", "en-US"] as const;
-export type Locale = (typeof SUPPORTED)[number];
-
-export function isLocale(value: unknown): value is Locale {
-  return value === "zh-CN" || value === "en-US";
-}
+export type { Locale };
+export { isLocale };
 
 export function detectLocale(): Locale {
-  const stored = localStorage.getItem("forge_locale");
-  if (isLocale(stored)) return stored;
-  return (navigator.language || "").toLowerCase().startsWith("zh")
-    ? "zh-CN"
-    : "en-US";
+  return detectCoreLocale(localStorage);
 }
 
 void i18n.use(initReactI18next).init({
-  resources: { "zh-CN": { translation: zh }, "en-US": { translation: en } },
+  resources: {
+    "zh-CN": { translation: dictionaries["zh-CN"] },
+    "en-US": { translation: dictionaries["en-US"] },
+  },
   lng: detectLocale(),
   fallbackLng: "zh-CN",
   interpolation: { escapeValue: false },
@@ -30,12 +32,11 @@ export function resolveI18n(
   map: Record<string, string> | null | undefined,
   fallback: string,
 ): string {
-  if (!map) return fallback;
-  return map[i18n.language] ?? map["zh-CN"] ?? fallback;
+  return resolveCoreI18n(map, fallback, i18n.language as Locale);
 }
 
 export async function applyLocale(locale: Locale, persist = true) {
-  if (persist) localStorage.setItem("forge_locale", locale);
+  if (persist) persistLocale(locale, localStorage);
   await i18n.changeLanguage(locale);
 }
 

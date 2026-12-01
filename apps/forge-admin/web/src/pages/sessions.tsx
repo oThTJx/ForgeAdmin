@@ -1,26 +1,28 @@
-import { Button, Space, Table, message } from "antd";
+import { LogoutOutlined, ReloadOutlined } from "@ant-design/icons";
+import { formatDateTime, type SessionRow } from "@admin-core";
+import { PageContainer } from "@ant-design/pro-components";
+import { App, Button, Card, Popconfirm, Table, Tag, Tooltip, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api } from "../api";
+import { adminApi } from "../forge-client";
 
 export function SessionsPage() {
-  const { t } = useTranslation();
-  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  const { t, i18n } = useTranslation();
+  const { message } = App.useApp();
+  const [rows, setRows] = useState<SessionRow[]>([]);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const body = await api<{ data: Record<string, unknown>[] }>(
-        "/admin/sessions",
-      );
+      const body = await adminApi.sessions();
       setRows(body.data ?? []);
-    } catch (e) {
-      message.error((e as Error).message);
+    } catch (error) {
+      message.error((error as Error).message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     void load();
@@ -28,39 +30,78 @@ export function SessionsPage() {
 
   const kick = async (id: string) => {
     try {
-      await api(`/admin/sessions/${id}`, { method: "DELETE" });
+      await adminApi.kickSession(id);
       message.success(t("common.kicked"));
       await load();
-    } catch (e) {
-      message.error((e as Error).message);
+    } catch (error) {
+      message.error((error as Error).message);
     }
   };
 
   return (
-    <div>
-      <Space style={{ marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>{t("sessions.title")}</h2>
-        <Button onClick={() => void load()}>{t("common.refresh")}</Button>
-      </Space>
-      <Table
-        rowKey={(r) => String(r.id)}
-        loading={loading}
-        dataSource={rows}
-        columns={[
-          { title: t("sessions.session"), dataIndex: "id" },
-          { title: t("sessions.user"), dataIndex: "user_id" },
-          { title: t("sessions.entry"), dataIndex: "entry_id" },
-          { title: "perm_version", dataIndex: "perm_version" },
-          {
-            title: t("common.operations"),
-            render: (_, row) => (
-              <Button danger size="small" onClick={() => void kick(String(row.id))}>
-                {t("sessions.kick")}
-              </Button>
-            ),
-          },
-        ]}
-      />
-    </div>
+    <PageContainer
+      header={{
+        title: t("sessions.title"),
+        subTitle: t("sessions.created") + " / " + t("sessions.expires"),
+        extra: [
+          <Button key="refresh" icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+            {t("common.refresh")}
+          </Button>,
+        ],
+      }}
+    >
+      <Card variant="borderless" className="fa-card">
+        <Table<SessionRow>
+          rowKey="id"
+          loading={loading}
+          dataSource={rows}
+          pagination={false}
+          scroll={{ x: 820 }}
+          columns={[
+            {
+              title: t("sessions.session"),
+              dataIndex: "id",
+              render: (value: string) => (
+                <Tooltip title={value}>
+                  <Typography.Text code>{String(value).slice(0, 8)}…</Typography.Text>
+                </Tooltip>
+              ),
+            },
+            { title: t("sessions.user"), dataIndex: "user_id", ellipsis: true },
+            {
+              title: t("sessions.entry"),
+              dataIndex: "entry_id",
+              render: (value?: string) => (value ? <Tag>{value}</Tag> : "-"),
+            },
+            { title: "perm_version", dataIndex: "perm_version", width: 120 },
+            {
+              title: t("sessions.created"),
+              dataIndex: "created_at_unix",
+              render: (value?: number) => formatDateTime(value, i18n.language as "zh-CN" | "en-US"),
+            },
+            {
+              title: t("sessions.expires"),
+              dataIndex: "expires_at_unix",
+              render: (value?: number) => formatDateTime(value, i18n.language as "zh-CN" | "en-US"),
+            },
+            {
+              title: t("common.operations"),
+              width: 140,
+              render: (_, row) => (
+                <Popconfirm
+                  title={t("sessions.kick") + "?"}
+                  onConfirm={() => void kick(String(row.id))}
+                >
+                  <Button danger size="small" icon={<LogoutOutlined />}>
+                    {t("sessions.kick")}
+                  </Button>
+                </Popconfirm>
+              ),
+            },
+          ]}
+          locale={{ emptyText: t("common.noData") }}
+        />
+      </Card>
+    </PageContainer>
   );
 }

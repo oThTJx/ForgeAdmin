@@ -1,0 +1,19 @@
+{
+  "name": "forge-admin-frontends",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.22.0",
+  "scripts": {
+    "dev": "pnpm --filter forge-admin-web dev",
+    "dev:pro": "pnpm --filter forge-admin-web dev",
+    "dev:shadcn": "pnpm --filter forge-admin-web-shadcn dev",
+    "dev:vben": "pnpm --filter forge-admin-web-vben dev",
+    "dev:soybean": "pnpm --filter forge-admin-web-soybean dev",
+    "build": "pnpm --filter \"./apps/forge-admin/**\" run build",
+    "lint": "pnpm --filter \"./apps/forge-admin/**\" run lint",
+    "typecheck": "pnpm --filter \"./apps/forge-admin/**\" run typecheck",
+    "types:api": "pnpm --filter forge-admin-web types:api",
+    "dev:tailadmin": "pnpm --filter forge-admin-web-tailadmin dev",
+    "dev:all": "pnpm --parallel --filter \"./apps/forge-admin/**\" run dev"
+  }
+}

@@ -1,9 +1,14 @@
-import { api, API_URL } from "./api";
-import type { ListEnvelope, LoginResponse, RecordEnvelope } from "./api-types";
+import {
+  checkAccess,
+  checkPermission,
+  type Identity,
+  type ListEnvelope,
+  type LoginVars,
+  type RecordEnvelope,
+} from "@admin-core";
+import { client } from "./forge-client";
 import { applyLocale, isLocale } from "./i18n";
-import { fetchMe, invalidateMeCache } from "./session";
-
-type HttpError = Error & { statusCode?: number; message: string };
+import { authApi } from "./forge-client";
 
 type ListParams = {
   resource: string;
@@ -28,37 +33,31 @@ function listQuery(params: ListParams): string {
     q.set("_sort", sorter.field);
     q.set("_order", sorter.order);
   }
-  for (const f of params.filters ?? []) {
+  for (const filter of params.filters ?? []) {
     if (
-      f.value !== undefined &&
-      f.value !== null &&
-      f.value !== "" &&
-      (f.operator === "eq" || f.operator === "contains")
+      filter.value !== undefined &&
+      filter.value !== null &&
+      filter.value !== "" &&
+      (filter.operator === "eq" || filter.operator === "contains")
     ) {
-      const key = f.operator === "contains" ? `${f.field}_contains` : f.field;
-      q.set(key, String(f.value));
+      const key = filter.operator === "contains" ? `${filter.field}_contains` : filter.field;
+      q.set(key, String(filter.value));
     }
   }
-  const s = q.toString();
-  return s ? `?${s}` : "";
+  const text = q.toString();
+  return text ? `?${text}` : "";
 }
 
 export function forgeDataProvider() {
   return {
     getList: async (params: ListParams) => {
-      const body = await api<ListEnvelope>(
+      const body = await client.get<ListEnvelope>(
         `${resourcePath(params.resource)}${listQuery(params)}`,
       );
       return { data: body.data as never[], total: body.total };
     },
-    getOne: async ({
-      resource,
-      id,
-    }: {
-      resource: string;
-      id: string | number;
-    }) => {
-      const body = await api<RecordEnvelope>(`${resourcePath(resource)}/${id}`);
+    getOne: async ({ resource, id }: { resource: string; id: string | number }) => {
+      const body = await client.get<RecordEnvelope>(`${resourcePath(resource)}/${id}`);
       return { data: body.data as never };
     },
     create: async ({
@@ -68,10 +67,7 @@ export function forgeDataProvider() {
       resource: string;
       variables: Record<string, unknown>;
     }) => {
-      const body = await api<RecordEnvelope>(resourcePath(resource), {
-        method: "POST",
-        body: JSON.stringify({ data: variables }),
-      });
+      const body = await client.post<RecordEnvelope>(resourcePath(resource), { data: variables });
       return { data: body.data as never };
     },
     update: async ({
@@ -83,90 +79,55 @@ export function forgeDataProvider() {
       id: string | number;
       variables: Record<string, unknown>;
     }) => {
-      const body = await api<RecordEnvelope>(`${resourcePath(resource)}/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ data: variables }),
+      const body = await client.patch<RecordEnvelope>(`${resourcePath(resource)}/${id}`, {
+        data: variables,
       });
       return { data: body.data as never };
     },
-    deleteOne: async ({
-      resource,
-      id,
-    }: {
-      resource: string;
-      id: string | number;
-    }) => {
-      const body = await api<RecordEnvelope>(`${resourcePath(resource)}/${id}`, {
-        method: "DELETE",
-      });
+    deleteOne: async ({ resource, id }: { resource: string; id: string | number }) => {
+      const body = await client.del<RecordEnvelope>(`${resourcePath(resource)}/${id}`);
       return { data: body.data as never };
     },
-    getApiUrl: () => API_URL,
+    getApiUrl: () => client.baseUrl,
   };
+}
+
+async function syncLocale(me: Identity) {
+  if (isLocale(me.locale)) await applyLocale(me.locale, false);
 }
 
 export function forgeAuthProvider() {
   return {
-    login: async ({
-      username,
-      password,
-      entry,
-      captcha_id,
-      captcha_code,
-    }: {
-      username: string;
-      password: string;
-      entry?: string;
-      captcha_id?: string;
-      captcha_code?: string;
-    }) => {
-      await api<LoginResponse>("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({
-          username,
-          password,
-          entry: entry || undefined,
-          captcha_id,
-          captcha_code,
-        }),
-      });
-      // Session lives in HttpOnly `forge_session` cookie from Set-Cookie.
-      if (entry) localStorage.setItem("forge_entry", entry);
-      invalidateMeCache();
-      const me = await fetchMe().catch(() => null);
-      if (me && isLocale(me.locale)) await applyLocale(me.locale, false);
+    login: async (vars: LoginVars) => {
+      await authApi.login(vars);
+      const me = await authApi.me().catch(() => null);
+      if (me) await syncLocale(me);
       return { success: true, redirectTo: "/dashboard" };
     },
     logout: async () => {
-      try {
-        await api("/auth/logout", { method: "POST" });
-      } catch {
-        /* ignore */
-      }
-      localStorage.removeItem("forge_entry");
-      invalidateMeCache();
+      await authApi.logout();
       return { success: true, redirectTo: "/login" };
     },
     check: async () => {
       try {
-        const me = await fetchMe();
-        if (isLocale(me.locale)) await applyLocale(me.locale, false);
+        const me = await authApi.me();
+        await syncLocale(me);
         return { authenticated: true };
       } catch {
-        invalidateMeCache();
+        authApi.invalidateMe();
         return { authenticated: false, redirectTo: "/login" };
       }
     },
     getIdentity: async () => {
-      const me = await fetchMe();
+      const me = await authApi.me();
       return {
         id: me.id ?? "me",
         name: me.username ?? "user",
         permissions: me.permissions ?? [],
       };
     },
-    onError: async (error: HttpError) => {
-      if (error.statusCode === 401) {
+    onError: async (error: Error & { status?: number; statusCode?: number }) => {
+      if (error.status === 401 || error.statusCode === 401) {
         return { logout: true, redirectTo: "/login" };
       }
       return { error };
@@ -176,39 +137,12 @@ export function forgeAuthProvider() {
 
 export function forgeAccessProvider() {
   return {
-    can: async ({
-      resource,
-      action,
-    }: {
-      resource?: string;
-      action: string;
-    }) => {
+    can: async ({ resource, action }: { resource?: string; action: string }) => {
       if (!resource) return { can: true };
       if (resource === "audit") {
-        try {
-          const me = await fetchMe();
-          const perms = me.permissions ?? [];
-          return {
-            can: perms.includes("audit.read") || perms.includes("*"),
-          };
-        } catch {
-          return { can: false };
-        }
+        return { can: await checkPermission(client, "audit.read") };
       }
-      const mapped =
-        action === "edit"
-          ? "update"
-          : action === "list" || action === "show"
-            ? action
-            : action;
-      try {
-        const body = await api<{ can: boolean }>(
-          `/admin/access?resource=${encodeURIComponent(resource)}&action=${encodeURIComponent(mapped)}`,
-        );
-        return { can: body.can };
-      } catch {
-        return { can: false };
-      }
+      return { can: await checkAccess(client, resource, action) };
     },
   };
 }

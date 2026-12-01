@@ -6,7 +6,11 @@ async fn ok() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "ok": true }))
 }
 
-fn env(container: &forge_kernel::di::Container, method: Method, path: &str) -> forge_web::RequestEnv {
+fn env(
+    container: &forge_kernel::di::Container,
+    method: Method,
+    path: &str,
+) -> forge_web::RequestEnv {
     let scope = container.create_scope().unwrap();
     forge_web::RequestEnv::new(
         RequestParts {

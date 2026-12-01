@@ -9,17 +9,18 @@ Follow `docs/STANDARDS.md` and `AGENTS.md`.
 
 ## Layout
 
-- Framework only under `crates/` (kernel, runtime, adapters, `forge-plugin-api`, umbrella, tools).
-- Product builtins: `apps/forge-admin/plugins/{system,task,storage}`.
-- Business/sample plugins: repo-root `plugins/` (never under `crates/`).
+- Framework under `crates/` (kernel, runtime, adapters, umbrella, tools).
+- Core plugins: `crates/plugins/{forge-plugin-api,forge-plugin-system,forge-plugin-task,forge-plugin-storage}` (allowlist; no business plugins).
+- Host business/sample plugins: `apps/forge-admin/plugins/` (orders/crm). Root `plugins/` is forbidden.
 - Wire modules only from `apps/forge-admin/server`.
+- Frontends: five self-contained shells under `apps/forge-admin/web*`; each owns `src/admin-core` (Vue also `src/admin-vue`).
 
 ## Plugins
 
 - Implement `Module`; contribute via `merge_admin_bag` only.
 - Stable `forge.plugin.*` ids; migration versions ≥ 100.
 - Permissions `{resource}.{action}`; scopes `{resource}.scope.dept|all`.
-- Menus need `component_key` + `title_i18n`; register the same key in `web/src/plugins/registry.tsx`.
+- Menus need `component_key` + `title_i18n`; register the same key in **every** shell you ship (`apps/forge-admin/web*/src/.../registry.*`).
 
 ## Authz / CRUD runtime
 
@@ -29,11 +30,13 @@ Follow `docs/STANDARDS.md` and `AGENTS.md`.
 
 ## Frontend
 
-- Pages under `web/src/pages/`; prefer `CrudTable` for resource lists; copy in i18n locales; use Access Provider.
-- No second admin SPA (including under `examples/`); stick to Refine + Ant Design shell.
+- Each shell is standalone: no cross-app imports, no shared frontend workspace package. Deliberate duplication is allowed; run `scripts/check-frontend-isolation.sh`.
+- Per app: pages under `src/pages|views/`; resource definitions and i18n in its `src/admin-core`; registry in its own `src`.
+- Do not build a homegrown admin SPA; use the existing template shells.
 
 ## Do not
 
 - Put business plugins in `crates/`
-- Depend from framework crates onto `apps/` or root `plugins/`
+- Recreate root `plugins/` or depend from framework crates onto `apps/`
+- Reintroduce `packages/` for template internals
 - Revive `forge generate` / `--wire` / Filament Form DSL / mini ORM / Temporal embed / mini Langfuse as product features

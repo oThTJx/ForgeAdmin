@@ -4,8 +4,8 @@
 use crate::error::{AuthError, AuthResult};
 use crate::session::{SessionRecord, SessionStore, SessionStoreFuture};
 use crate::user::{UserAccount, UserDirectory, UserDirectoryFuture, UserStatus};
-use forge_kernel::core::AttrMap;
 use forge_data_postgres::PgDatabase;
+use forge_kernel::core::AttrMap;
 use serde_json::{json, Value as JsonValue};
 
 pub const SCHEMA_SQL: &str = r#"
