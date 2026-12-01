@@ -45,11 +45,15 @@ pub use routes::{
     SharedInvalidation, SharedNotifications, SharedSessions, SharedUsers,
 };
 
+use forge_admin_runtime::ResourceDefinition;
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
     ModuleShutdownContext,
 };
-use forge_plugin_api::{merge_admin_bag, MenuSeed};
+use forge_plugin_api::{
+    merge_admin_bag, ContributionDescriptor, ContributionKind, MenuSeed, PluginManifest,
+    PluginModule,
+};
 
 pub use forge_plugin_api::i18n_map;
 use std::future::Future;
@@ -283,7 +287,139 @@ pub async fn apply_menu_seeds(catalog: &dyn CatalogStore, seeds: &[MenuSeed]) ->
     Ok(())
 }
 
+/// Audit metadata for routes that write system config directly (no AdminRuntime
+/// resource). Reads are authorized by the entity's own access permission.
+fn system_audit_resources() -> Vec<ResourceDefinition> {
+    let def = |id: &str, access: &str, fields: &[&str]| {
+        ResourceDefinition::new(id, access).fields(fields.iter().copied())
+    };
+    vec![
+        def(
+            "system.users",
+            "system.user.access",
+            &[
+                "id",
+                "username",
+                "status",
+                "permissions",
+                "perm_version",
+                "attrs",
+                "allowed_entries",
+                "role_ids",
+                "dept_id",
+                "locale",
+            ],
+        ),
+        def(
+            "system.roles",
+            "system.role.access",
+            &["id", "name", "permissions", "menu_ids", "remark"],
+        ),
+        def(
+            "system.menus",
+            "system.menu.access",
+            &[
+                "id",
+                "parent_id",
+                "title",
+                "title_i18n",
+                "path",
+                "component_key",
+                "permission",
+                "menu_type",
+                "sort",
+                "visible",
+                "plugin_id",
+            ],
+        ),
+        def(
+            "system.depts",
+            "system.dept.access",
+            &["id", "parent_id", "name", "sort", "status"],
+        ),
+        def(
+            "system.dict_types",
+            "system.dict.access",
+            &["id", "code", "name"],
+        ),
+        def(
+            "system.dict_items",
+            "system.dict.access",
+            &["id", "type_code", "label", "label_i18n", "value", "sort"],
+        ),
+        def(
+            "system.params",
+            "system.param.access",
+            &["id", "key", "value", "remark"],
+        ),
+        def(
+            "system.sessions",
+            "system.session.access",
+            &[
+                "id",
+                "user_id",
+                "entry_id",
+                "perm_version",
+                "created_at_unix",
+                "expires_at_unix",
+            ],
+        ),
+    ]
+}
+
 pub struct SystemPlugin;
+
+fn system_descriptors() -> Vec<ContributionDescriptor> {
+    let mut out = Vec::new();
+    for menu in default_menu_seeds() {
+        out.push(ContributionDescriptor::owned(
+            PLUGIN_ID,
+            ContributionKind::Menu,
+            menu.id,
+        ));
+    }
+    for code in system_permission_codes() {
+        out.push(ContributionDescriptor::owned(
+            PLUGIN_ID,
+            ContributionKind::Permission,
+            code,
+        ));
+    }
+    for def in system_audit_resources() {
+        out.push(ContributionDescriptor::owned(
+            PLUGIN_ID,
+            ContributionKind::Resource,
+            def.id.clone(),
+        ));
+    }
+    out.push(ContributionDescriptor::owned(
+        PLUGIN_ID,
+        ContributionKind::Route,
+        "GET /admin/system/*",
+    ));
+    out
+}
+
+fn system_manifest() -> PluginManifest {
+    let mut m = PluginManifest::native(PLUGIN_ID, env!("CARGO_PKG_VERSION"));
+    m.capabilities = vec![
+        "menu".into(),
+        "permission".into(),
+        "resource".into(),
+        "route".into(),
+    ];
+    m
+}
+
+impl PluginModule for SystemPlugin {
+    fn manifest(&self) -> PluginManifest {
+        system_manifest()
+    }
+
+    fn descriptors(&self) -> Vec<ContributionDescriptor> {
+        system_descriptors()
+    }
+}
 
 impl Module for SystemPlugin {
     fn descriptor(&self) -> ModuleDescriptor {
@@ -292,8 +428,12 @@ impl Module for SystemPlugin {
 
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
         merge_admin_bag(registrar, |bag| {
+            bag.record_contributions(system_descriptors());
             bag.push_permissions(system_permission_codes());
             bag.push_menus(default_menu_seeds());
+            for def in system_audit_resources() {
+                bag.push_audit_resource(def);
+            }
             // Routes are split public/protected; host merges with auth layers.
             // Bag carries protected routes; public login is mounted by host via public_routes().
             bag.merge_router(protected_routes());

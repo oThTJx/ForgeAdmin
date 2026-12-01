@@ -14,7 +14,10 @@ use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
     ModuleShutdownContext,
 };
-use forge_plugin_api::{i18n_map, merge_admin_bag, MenuSeed};
+use forge_plugin_api::{
+    i18n_map, merge_admin_bag, ContributionDescriptor, ContributionKind, MenuSeed, PluginManifest,
+    PluginModule,
+};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -61,6 +64,50 @@ pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
     Ok(())
 }
 
+fn orders_descriptors() -> Vec<ContributionDescriptor> {
+    let mut out = vec![
+        ContributionDescriptor::owned(PLUGIN_ID, ContributionKind::Menu, "biz.orders"),
+        ContributionDescriptor::owned(PLUGIN_ID, ContributionKind::Resource, RESOURCE_ID),
+        ContributionDescriptor::owned(PLUGIN_ID, ContributionKind::Route, "GET /admin/orders"),
+    ];
+    for code in [
+        "orders.access",
+        "orders.create",
+        "orders.update",
+        "orders.delete",
+        "orders.scope.all",
+        "orders.scope.dept",
+    ] {
+        out.push(ContributionDescriptor::owned(
+            PLUGIN_ID,
+            ContributionKind::Permission,
+            code,
+        ));
+    }
+    out
+}
+
+fn orders_manifest() -> PluginManifest {
+    let mut m = PluginManifest::native(PLUGIN_ID, env!("CARGO_PKG_VERSION"));
+    m.capabilities = vec![
+        "menu".into(),
+        "permission".into(),
+        "resource".into(),
+        "route".into(),
+    ];
+    m
+}
+
+impl PluginModule for OrdersPlugin {
+    fn manifest(&self) -> PluginManifest {
+        orders_manifest()
+    }
+
+    fn descriptors(&self) -> Vec<ContributionDescriptor> {
+        orders_descriptors()
+    }
+}
+
 impl Module for OrdersPlugin {
     fn descriptor(&self) -> ModuleDescriptor {
         ModuleDescriptor::new(PLUGIN_ID)
@@ -69,6 +116,7 @@ impl Module for OrdersPlugin {
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
         let provider = self.provider.clone();
         merge_admin_bag(registrar, move |bag| {
+            bag.record_contributions(orders_descriptors());
             bag.push_permissions([
                 "orders.access",
                 "orders.create",

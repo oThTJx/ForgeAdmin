@@ -21,8 +21,7 @@ use forge_jobs::{
 };
 use forge_kernel::core::Cancellation;
 use forge_kernel::di::ContainerBuilder;
-use forge_kernel::module::ModuleAppBuilder;
-use forge_plugin_api::take_admin_bag;
+use forge_plugin_api::{take_admin_bag, ModuleAppBuilder, SharedAudit};
 use forge_plugin_storage::{PgFileStore, SharedStorage, StoragePlugin, StorageState};
 use forge_plugin_system::{
     apply_menu_seeds, public_routes, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog,
@@ -239,9 +238,9 @@ async fn main() {
     // Product builtins always; business plugins are feature-gated (`orders`, `crm`).
     #[cfg_attr(not(any(feature = "orders", feature = "crm")), allow(unused_mut))]
     let mut module_builder = ModuleAppBuilder::new()
-        .module(SystemPlugin)
-        .module(TaskPlugin)
-        .module(StoragePlugin);
+        .plugin(SystemPlugin)
+        .plugin(TaskPlugin)
+        .plugin(StoragePlugin);
 
     #[cfg(feature = "orders")]
     {
@@ -262,7 +261,7 @@ async fn main() {
                     ("version", ColumnType::Int),
                 ]),
         );
-        module_builder = module_builder.module(OrdersPlugin::new(orders_provider));
+        module_builder = module_builder.plugin(OrdersPlugin::new(orders_provider));
     }
 
     #[cfg(feature = "crm")]
@@ -270,16 +269,20 @@ async fn main() {
         use forge_data::Executor;
         use forge_plugin_crm::{providers_from_db, CrmPlugin};
         let crm_db: Arc<dyn Executor> = Arc::new(db.clone());
-        module_builder = module_builder.module(CrmPlugin::new(providers_from_db(crm_db)));
+        module_builder = module_builder.plugin(CrmPlugin::new(providers_from_db(crm_db)));
     }
 
-    let mut module_app = module_builder.build().expect("assemble plugins");
-    module_app.start().await.expect("start plugins");
+    let mut module_app = module_builder
+        .build()
+        .expect("assemble plugins (preflight + register)");
 
+    // Plugin migrations run before `initialize`: a plugin may need its own
+    // tables (pools, reads) as soon as it starts.
     let mut bag = take_admin_bag(module_app.contributions_mut()).expect("AdminPluginBag");
     migrations::run_plugin(&db, &bag)
         .await
         .expect("plugin migrations");
+    module_app.start().await.expect("start plugins");
 
     #[cfg(feature = "crm")]
     {
@@ -299,10 +302,17 @@ async fn main() {
     }
     let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
     let audit: Arc<dyn AuditSink> = pg_audit;
-    let mut admin_rt =
-        AdminRuntime::new(PermissionPolicy::new().scope_by_dept("dept_id")).with_audit(audit);
+    let mut admin_rt = AdminRuntime::new(PermissionPolicy::new().scope_by_dept("dept_id"))
+        .with_audit(audit.clone());
     for contrib in bag.resources.drain(..) {
-        admin_rt.register(contrib.definition, contrib.provider);
+        admin_rt
+            .register(contrib.definition, contrib.provider)
+            .expect("register admin resource");
+    }
+    for def in bag.audit_resources.drain(..) {
+        admin_rt
+            .register_audit_resource(def)
+            .expect("register audit resource");
     }
     let admin: AppAdmin = Arc::new(admin_rt);
 
@@ -625,6 +635,8 @@ async fn main() {
     b.singleton::<SharedNotifications>(move || Ok(notifications.clone()))
         .unwrap();
     b.singleton::<SharedInvalidation>(move || Ok(invalidation.clone()))
+        .unwrap();
+    b.singleton::<SharedAudit>(move || Ok(audit.clone()))
         .unwrap();
     b.singleton::<AppAdmin>(move || Ok(admin.clone())).unwrap();
     b.singleton::<Arc<Vec<String>>>(move || Ok(permission_codes.clone()))

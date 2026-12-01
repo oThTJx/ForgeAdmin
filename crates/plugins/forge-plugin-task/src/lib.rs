@@ -22,7 +22,10 @@ use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
     ModuleShutdownContext,
 };
-use forge_plugin_api::{i18n_map, merge_admin_bag, MenuSeed};
+use forge_plugin_api::{
+    append_audit, i18n_map, merge_admin_bag, ContributionDescriptor, ContributionKind, MenuSeed,
+    PluginManifest, PluginModule, ResourceDefinition, SharedAudit,
+};
 use forge_web::{HandlerFn, HandlerFnBody, Inject, Json, Path, Router, WebError};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -119,6 +122,7 @@ async fn list_jobs(
 async fn enqueue_job(
     user: CurrentUser,
     Inject(admin): Inject<SharedJobAdmin>,
+    Inject(audit): Inject<SharedAudit>,
     Json(input): Json<EnqueueIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "task.enqueue")?;
@@ -147,6 +151,16 @@ async fn enqueue_job(
             perm_version: user.user.perm_version,
             attrs,
         });
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "task.jobs",
+        Some(&envelope.id),
+        "enqueue",
+        None,
+        None,
+    )
+    .await?;
     admin
         .queue
         .enqueue(envelope.clone())
@@ -199,6 +213,7 @@ async fn list_schedules(
 async fn create_schedule(
     user: CurrentUser,
     Inject(admin): Inject<SharedJobAdmin>,
+    Inject(audit): Inject<SharedAudit>,
     Json(input): Json<ScheduleWrite>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "task.schedule")?;
@@ -208,6 +223,16 @@ async fn create_schedule(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| Uuid::new_v4().to_string());
     let spec = build_schedule(&admin, id, input)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "task.schedules",
+        Some(&spec.id),
+        "save",
+        None,
+        serde_json::to_value(&spec).ok(),
+    )
+    .await?;
     admin
         .schedules
         .save(spec.clone())
@@ -220,10 +245,21 @@ async fn update_schedule(
     user: CurrentUser,
     Path(id): Path<String>,
     Inject(admin): Inject<SharedJobAdmin>,
+    Inject(audit): Inject<SharedAudit>,
     Json(input): Json<ScheduleWrite>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "task.schedule")?;
     let spec = build_schedule(&admin, id, input)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "task.schedules",
+        Some(&spec.id),
+        "save",
+        None,
+        serde_json::to_value(&spec).ok(),
+    )
+    .await?;
     admin
         .schedules
         .save(spec.clone())
@@ -236,8 +272,19 @@ async fn delete_schedule(
     user: CurrentUser,
     Path(id): Path<String>,
     Inject(admin): Inject<SharedJobAdmin>,
+    Inject(audit): Inject<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "task.schedule")?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "task.schedules",
+        Some(&id),
+        "delete",
+        None,
+        None,
+    )
+    .await?;
     admin
         .schedules
         .delete(id)
@@ -250,6 +297,7 @@ async fn requeue_dead(
     user: CurrentUser,
     Path(id): Path<String>,
     Inject(admin): Inject<SharedJobAdmin>,
+    Inject(audit): Inject<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "task.enqueue")?;
     let envelope = admin
@@ -260,6 +308,16 @@ async fn requeue_dead(
             forge_jobs::JobError::Denied(code) => WebError::Forbidden(code.into()),
             other => WebError::BadRequest(other.to_string()),
         })?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "task.jobs",
+        Some(&envelope.id),
+        "requeue",
+        None,
+        None,
+    )
+    .await?;
     {
         let mut g = admin.recent.lock().expect("poison");
         g.insert(0, envelope.clone());
@@ -272,6 +330,7 @@ async fn discard_dead(
     user: CurrentUser,
     Path(id): Path<String>,
     Inject(admin): Inject<SharedJobAdmin>,
+    Inject(audit): Inject<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "task.enqueue")?;
     admin
@@ -282,6 +341,16 @@ async fn discard_dead(
             forge_jobs::JobError::Denied(code) => WebError::Forbidden(code.into()),
             other => WebError::BadRequest(other.to_string()),
         })?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "task.jobs",
+        Some(&id),
+        "discard",
+        None,
+        None,
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -305,6 +374,44 @@ fn routes() -> Router {
 
 pub struct TaskPlugin;
 
+fn task_descriptors() -> Vec<ContributionDescriptor> {
+    let mut out = vec![
+        ContributionDescriptor::owned(PLUGIN_ID, ContributionKind::Menu, "ops.jobs"),
+        ContributionDescriptor::owned(PLUGIN_ID, ContributionKind::Resource, "task.jobs"),
+        ContributionDescriptor::owned(PLUGIN_ID, ContributionKind::Resource, "task.schedules"),
+        ContributionDescriptor::owned(PLUGIN_ID, ContributionKind::Route, "GET /admin/jobs"),
+    ];
+    for code in ["task.access", "task.enqueue", "task.run", "task.schedule"] {
+        out.push(ContributionDescriptor::owned(
+            PLUGIN_ID,
+            ContributionKind::Permission,
+            code,
+        ));
+    }
+    out
+}
+
+fn task_manifest() -> PluginManifest {
+    let mut m = PluginManifest::native(PLUGIN_ID, env!("CARGO_PKG_VERSION"));
+    m.capabilities = vec![
+        "menu".into(),
+        "permission".into(),
+        "resource".into(),
+        "route".into(),
+    ];
+    m
+}
+
+impl PluginModule for TaskPlugin {
+    fn manifest(&self) -> PluginManifest {
+        task_manifest()
+    }
+
+    fn descriptors(&self) -> Vec<ContributionDescriptor> {
+        task_descriptors()
+    }
+}
+
 impl Module for TaskPlugin {
     fn descriptor(&self) -> ModuleDescriptor {
         ModuleDescriptor::new(PLUGIN_ID)
@@ -312,7 +419,18 @@ impl Module for TaskPlugin {
 
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
         merge_admin_bag(registrar, |bag| {
+            bag.record_contributions(task_descriptors());
             bag.push_permissions(["task.access", "task.enqueue", "task.run", "task.schedule"]);
+            bag.push_audit_resource(ResourceDefinition::new("task.jobs", "task.access").fields([
+                "id",
+                "name",
+                "attempt",
+                "enqueued_by",
+            ]));
+            bag.push_audit_resource(
+                ResourceDefinition::new("task.schedules", "task.access")
+                    .fields(["id", "job", "cron", "payload", "enabled"]),
+            );
             // Top-level, plugin-owned menu: a shared "ops" directory would collide
             // across optional plugins that each define it with a different permission.
             bag.push_menus([MenuSeed {

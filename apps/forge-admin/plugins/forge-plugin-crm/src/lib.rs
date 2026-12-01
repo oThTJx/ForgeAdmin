@@ -15,7 +15,10 @@ use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
     ModuleShutdownContext,
 };
-use forge_plugin_api::{i18n_map, merge_admin_bag, MenuSeed, MigrationFragment};
+use forge_plugin_api::{
+    i18n_map, merge_admin_bag, ContributionDescriptor, ContributionKind, MenuSeed,
+    MigrationFragment, PluginManifest, PluginModule,
+};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -78,6 +81,19 @@ CREATE TABLE IF NOT EXISTS crm_products (
 CREATE UNIQUE INDEX IF NOT EXISTS crm_products_sku_uidx ON crm_products(sku) WHERE deleted = FALSE;
 "#;
 
+/// Contacts/products need the scope columns every CRM row is filtered by.
+pub const SCOPE_COLUMNS_SQL: &str = r#"
+ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS owner_id TEXT;
+ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS dept_id TEXT;
+UPDATE crm_contacts c
+   SET owner_id = cu.owner_id,
+       dept_id = cu.dept_id
+  FROM crm_customers cu
+ WHERE c.owner_id IS NULL AND cu.id = c.customer_id;
+ALTER TABLE crm_products ADD COLUMN IF NOT EXISTS owner_id TEXT;
+ALTER TABLE crm_products ADD COLUMN IF NOT EXISTS dept_id TEXT;
+"#;
+
 fn resource(id: &str, fields: &[&str], soft: bool) -> ResourceDefinition {
     let mut def = ResourceDefinition::new(id, format!("{id}.access"))
         .action("create", format!("{id}.create"))
@@ -138,6 +154,8 @@ pub fn providers_from_db(db: Arc<dyn Executor>) -> CrmProviders {
                 "name",
                 "phone",
                 "email",
+                "owner_id",
+                "dept_id",
                 "deleted",
                 "version",
             ],
@@ -178,7 +196,9 @@ pub fn providers_from_db(db: Arc<dyn Executor>) -> CrmProviders {
         products: provider(
             db,
             "crm_products",
-            &["id", "sku", "name", "price", "unit", "deleted", "version"],
+            &[
+                "id", "sku", "name", "price", "unit", "owner_id", "dept_id", "deleted", "version",
+            ],
             &[("price", ColumnType::Int)],
         ),
     }
@@ -208,8 +228,8 @@ pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
         "INSERT INTO crm_customers (id, name, industry, owner_id, dept_id, status)
          VALUES ('c1', 'Acme Manufacturing', 'manufacturing', 'admin', 'root', 'active')
          ON CONFLICT (id) DO NOTHING",
-        "INSERT INTO crm_contacts (id, customer_id, name, phone, email)
-         VALUES ('ct1', 'c1', 'Alice Chen', '13800000000', 'alice@acme.example')
+        "INSERT INTO crm_contacts (id, customer_id, name, phone, email, owner_id, dept_id)
+         VALUES ('ct1', 'c1', 'Alice Chen', '13800000000', 'alice@acme.example', 'admin', 'root')
          ON CONFLICT (id) DO NOTHING",
         "INSERT INTO crm_opportunities (id, customer_id, title, amount, stage, owner_id, dept_id)
          VALUES ('o1', 'c1', 'Annual maintenance', 120000, 'propose', 'admin', 'root')
@@ -217,8 +237,8 @@ pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
         "INSERT INTO crm_activities (id, customer_id, opportunity_id, kind, subject, due_at, owner_id)
          VALUES ('a1', 'c1', 'o1', 'meeting', 'Kickoff call', '2026-12-01', 'admin')
          ON CONFLICT (id) DO NOTHING",
-        "INSERT INTO crm_products (id, sku, name, price, unit)
-         VALUES ('p1', 'SVC-YEAR', 'Yearly support', 50000, 'yr')
+        "INSERT INTO crm_products (id, sku, name, price, unit, owner_id, dept_id)
+         VALUES ('p1', 'SVC-YEAR', 'Yearly support', 50000, 'yr', 'admin', 'root')
          ON CONFLICT (id) DO NOTHING",
     ];
     for sql in stmts {
@@ -227,6 +247,89 @@ pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn crm_descriptors() -> Vec<ContributionDescriptor> {
+    let mut out = Vec::new();
+    for menu in [
+        "biz.crm",
+        "biz.crm.customers",
+        "biz.crm.contacts",
+        "biz.crm.opportunities",
+        "biz.crm.activities",
+        "biz.crm.products",
+    ] {
+        out.push(ContributionDescriptor::owned(
+            PLUGIN_ID,
+            ContributionKind::Menu,
+            menu,
+        ));
+    }
+    for resource in [
+        "customers",
+        "contacts",
+        "opportunities",
+        "activities",
+        "products",
+    ] {
+        out.push(ContributionDescriptor::owned(
+            PLUGIN_ID,
+            ContributionKind::Resource,
+            resource,
+        ));
+        for action in [
+            "access",
+            "create",
+            "update",
+            "delete",
+            "scope.all",
+            "scope.dept",
+        ] {
+            out.push(ContributionDescriptor::owned(
+                PLUGIN_ID,
+                ContributionKind::Permission,
+                format!("{resource}.{action}"),
+            ));
+        }
+        out.push(ContributionDescriptor::owned(
+            PLUGIN_ID,
+            ContributionKind::Route,
+            format!("GET /admin/{resource}"),
+        ));
+    }
+    out.push(ContributionDescriptor::owned(
+        PLUGIN_ID,
+        ContributionKind::Migration,
+        format!("{PLUGIN_ID}:100"),
+    ));
+    out.push(ContributionDescriptor::owned(
+        PLUGIN_ID,
+        ContributionKind::Migration,
+        format!("{PLUGIN_ID}:101"),
+    ));
+    out
+}
+
+fn crm_manifest() -> PluginManifest {
+    let mut m = PluginManifest::native(PLUGIN_ID, env!("CARGO_PKG_VERSION"));
+    m.capabilities = vec![
+        "menu".into(),
+        "permission".into(),
+        "resource".into(),
+        "route".into(),
+        "migration".into(),
+    ];
+    m
+}
+
+impl PluginModule for CrmPlugin {
+    fn manifest(&self) -> PluginManifest {
+        crm_manifest()
+    }
+
+    fn descriptors(&self) -> Vec<ContributionDescriptor> {
+        crm_descriptors()
+    }
 }
 
 impl Module for CrmPlugin {
@@ -243,11 +346,18 @@ impl Module for CrmPlugin {
         let products = p.products.clone();
 
         merge_admin_bag(registrar, move |bag| {
+            bag.record_contributions(crm_descriptors());
             bag.push_migration(MigrationFragment {
                 plugin_id: PLUGIN_ID.into(),
                 version: 100,
                 name: "crm-init".into(),
                 sql: SCHEMA_SQL,
+            });
+            bag.push_migration(MigrationFragment {
+                plugin_id: PLUGIN_ID.into(),
+                version: 101,
+                name: "crm-scope-columns".into(),
+                sql: SCOPE_COLUMNS_SQL,
             });
 
             let perms = [
@@ -365,6 +475,8 @@ impl Module for CrmPlugin {
                         "name",
                         "phone",
                         "email",
+                        "owner_id",
+                        "dept_id",
                         "deleted",
                         "version",
                     ],
@@ -411,7 +523,10 @@ impl Module for CrmPlugin {
             bag.push_resource(
                 resource(
                     "products",
-                    &["id", "sku", "name", "price", "unit", "deleted", "version"],
+                    &[
+                        "id", "sku", "name", "price", "unit", "owner_id", "dept_id", "deleted",
+                        "version",
+                    ],
                     true,
                 ),
                 products,

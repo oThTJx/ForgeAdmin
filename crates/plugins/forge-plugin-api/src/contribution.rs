@@ -83,9 +83,33 @@ impl ContributionDescriptor {
         Self::new(owner, ContributionKind::Resource, id.to_string())
     }
 
+    pub fn menu(id: &str) -> Self {
+        let owner = PluginId::new("forge.plugin.placeholder").expect("placeholder");
+        Self::new(owner, ContributionKind::Menu, id.to_string())
+    }
+
+    pub fn permission(code: &str) -> Self {
+        let owner = PluginId::new("forge.plugin.placeholder").expect("placeholder");
+        Self::new(owner, ContributionKind::Permission, code.to_string())
+    }
+
+    pub fn migration(plugin_id: &str, version: i64) -> Self {
+        let owner = PluginId::new("forge.plugin.placeholder").expect("placeholder");
+        Self::new(
+            owner,
+            ContributionKind::Migration,
+            format!("{plugin_id}:{version}"),
+        )
+    }
+
     pub fn with_owner(mut self, owner: PluginId) -> Self {
         self.owner = owner;
         self
+    }
+
+    pub fn owned(plugin_id: &str, kind: ContributionKind, key: impl Into<String>) -> Self {
+        let owner = PluginId::new(plugin_id).expect("valid plugin id");
+        Self::new(owner, kind, key)
     }
 
     pub fn conflict_key(&self) -> String {

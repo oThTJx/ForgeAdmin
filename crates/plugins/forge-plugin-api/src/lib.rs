@@ -4,6 +4,7 @@
 //! [`AdminPluginBag`] via [`merge_admin_bag`] so multiple modules never hit
 //! `DuplicateContribution` on the same TypeId.
 
+pub mod builder;
 pub mod contribution;
 pub mod manifest;
 pub mod preflight;
@@ -15,6 +16,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+pub use builder::{
+    into_module_result, ModuleAppBuilder, PluginBuildError, PluginBuildResult, PluginCatalog,
+    PluginModule,
+};
 pub use contribution::{normalize_route_path, ContributionDescriptor, ContributionKind};
 pub use forge_admin_runtime::{AuditEntry, AuditFilter, AuditSink, ResourceDefinition};
 pub use manifest::{
@@ -101,6 +106,8 @@ pub struct AdminPluginBag {
     pub permission_codes: Vec<String>,
     pub menu_seeds: Vec<MenuSeed>,
     pub migrations: Vec<MigrationFragment>,
+    /// Explicit contribution descriptors recorded during `register` for mismatch checks.
+    contributions: Vec<ContributionDescriptor>,
 }
 
 impl AdminPluginBag {
@@ -139,6 +146,21 @@ impl AdminPluginBag {
 
     pub fn push_migration(&mut self, frag: MigrationFragment) {
         self.migrations.push(frag);
+    }
+
+    pub fn push_contribution(&mut self, descriptor: ContributionDescriptor) {
+        self.contributions.push(descriptor);
+    }
+
+    pub fn record_contributions(
+        &mut self,
+        descriptors: impl IntoIterator<Item = ContributionDescriptor>,
+    ) {
+        self.contributions.extend(descriptors);
+    }
+
+    pub fn contribution_descriptors(&self) -> Vec<ContributionDescriptor> {
+        self.contributions.clone()
     }
 
     /// Stable order: by plugin_id then version.
