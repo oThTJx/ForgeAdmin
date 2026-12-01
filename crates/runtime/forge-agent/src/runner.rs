@@ -162,16 +162,14 @@ impl AgentRunner {
                         tool: name.clone(),
                     });
 
-                    match self.tools.can_invoke(principal, &name) {
-                        forge_kernel::core::AuthorizationDecision::Allow => {}
-                        forge_kernel::core::AuthorizationDecision::Deny { reason_code } => {
-                            self.trace.emit(TraceEvent::ToolDenied {
-                                run_id: run_id.to_string(),
-                                tool: name,
-                                reason: reason_code,
-                            });
-                            return Err(AgentError::ToolDenied(reason_code));
-                        }
+                    let decision = self.tools.can_invoke(principal, &name);
+                    if !decision.allowed() {
+                        self.trace.emit(TraceEvent::ToolDenied {
+                            run_id: run_id.to_string(),
+                            tool: name,
+                            reason: decision.reason_code,
+                        });
+                        return Err(AgentError::ToolDenied(decision.reason_code));
                     }
 
                     let invoke = self

@@ -163,6 +163,38 @@ impl SessionStore for RedisSessionStore {
         })
     }
 
+    fn revoke_user_except(
+        &self,
+        user_id: &str,
+        keep_session_id: Option<&str>,
+    ) -> SessionStoreFuture<'_, usize> {
+        let user_id = user_id.to_string();
+        let keep_hashed = keep_session_id.map(hash_session_token);
+        Box::pin(async move {
+            let mut conn = self.conn.clone();
+            let ukey = self.user_key(&user_id);
+            let ids: Vec<String> = conn.smembers(&ukey).await.map_err(map_err)?;
+            if ids.is_empty() {
+                return Ok(0);
+            }
+            let mut removed = 0usize;
+            for id in ids {
+                if keep_hashed.as_ref().is_some_and(|k| k == &id) {
+                    continue;
+                }
+                let skey = self.session_key(&id);
+                let _: i64 = conn.del(&skey).await.map_err(map_err)?;
+                let _: i64 = conn.srem(&ukey, &id).await.map_err(map_err)?;
+                removed += 1;
+            }
+            let remaining: i64 = conn.scard(&ukey).await.map_err(map_err)?;
+            if remaining == 0 {
+                let _: i64 = conn.del(&ukey).await.map_err(map_err)?;
+            }
+            Ok(removed)
+        })
+    }
+
     fn list_sessions(&self) -> SessionStoreFuture<'_, Vec<SessionRecord>> {
         Box::pin(async move {
             let mut conn = self.conn.clone();

@@ -59,7 +59,7 @@
     `Transaction` contracts in `forge-contracts::data`.
   - `forge_data::compile_query_plan(table: &str, plan: &QueryPlan) -> DataResult<SelectQuery>`
 
-- [x] **Step 1: Write filter compilation tests**
+- [ ] **Step 1: Write filter compilation tests**
 
 ```rust
 #[test]
@@ -83,13 +83,13 @@ fn empty_or_is_always_false() {
 }
 ```
 
-- [x] **Step 2: Run and verify failure**
+- [ ] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-contracts --test query_plan`
 
 Expected: FAIL because filter/query-plan types do not exist.
 
-- [x] **Step 3: Implement the typed AST**
+- [ ] **Step 3: Implement the typed AST**
 
 Support operators:
 
@@ -109,18 +109,18 @@ Value, Row, Executor, Transaction, error, filter, and query DTOs to
 `forge-contracts::data`; `forge-data` re-exports them and supplies memory/runtime
 helpers and query compilation.
 
-- [x] **Step 4: Extend `Condition` compilation**
+- [ ] **Step 4: Extend `Condition` compilation**
 
 Add the missing SQL forms for `IN`, `NOT IN`, null checks, prefix/suffix
 contains, between, and date ranges. Escape LIKE metacharacters consistently.
 
-- [x] **Step 5: Run tests**
+- [ ] **Step 5: Run tests**
 
 Run: `cargo test -p forge-data`
 
 Expected: PASS.
 
-- [x] **Step 6: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add crates/runtime/forge-data
@@ -142,7 +142,7 @@ git commit -m "feat: add typed data query plans"
   - `parse_refine_query(resource_id: &str, params: &BTreeMap<String, String>) -> Result<UnsecuredQueryRequest, QueryParseError>`
   - `QueryParseError { UnknownOperator, InvalidIndex, InvalidValue, ConflictingPagination }`
 
-- [x] **Step 1: Write query parsing tests**
+- [ ] **Step 1: Write query parsing tests**
 
 ```rust
 #[test]
@@ -177,13 +177,13 @@ fn unknown_operator_is_an_error() {
 }
 ```
 
-- [x] **Step 2: Run and verify failure**
+- [ ] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test refine_query`
 
 Expected: FAIL.
 
-- [x] **Step 3: Implement parsing**
+- [ ] **Step 3: Implement parsing**
 
 Support:
 
@@ -195,13 +195,13 @@ Support:
 
 Reject malformed indexes and conflicting pagination modes.
 
-- [x] **Step 4: Run tests**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test -p forge-admin-runtime --test refine_query`
 
 Expected: PASS.
 
-- [x] **Step 5: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime/src crates/runtime/forge-admin-runtime/tests/refine_query.rs
@@ -225,7 +225,7 @@ git commit -m "feat: parse refine admin query contract"
   - `secure_query(..., request: UnsecuredQueryRequest) -> AdminResult<SecuredQuery>`
   - providers execute the secured plan without reinterpreting untrusted strings.
 
-- [x] **Step 1: Write security/operator tests**
+- [ ] **Step 1: Write security/operator tests**
 
 Test:
 
@@ -235,30 +235,30 @@ Test:
 - sort on hidden field is rejected.
 - row scope is attached to every aggregate and list query.
 
-- [x] **Step 2: Run and verify failure**
+- [ ] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test query_operators`
 
 Expected: FAIL.
 
-- [x] **Step 3: Implement field-type-aware coercion**
+- [ ] **Step 3: Implement field-type-aware coercion**
 
 Create `FieldValueParser` in Admin runtime. Parse integer, float, boolean,
 string, timestamp, date, and JSON values from query strings. Operators not
 supported by a field kind return `QueryParseError`.
 
-- [x] **Step 4: Add row/field obligations to query compilation**
+- [ ] **Step 4: Add row/field obligations to query compilation**
 
 Compile the policy scope into the top-level AND condition. Reject unauthorized
 field filters instead of silently dropping them when the client explicitly
 names a field.
 
-- [x] **Step 5: Update providers**
+- [ ] **Step 5: Update providers**
 
 Update memory and table providers to execute `QueryPlan`; the PostgreSQL table
 provider must use one query shape for data and count so the same scope applies.
 
-- [x] **Step 6: Run tests**
+- [ ] **Step 6: Run tests**
 
 Run:
 
@@ -270,7 +270,7 @@ cargo test -p forge-admin-runtime --test list_query
 
 Expected: PASS.
 
-- [x] **Step 7: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime
@@ -305,7 +305,7 @@ git commit -m "feat: secure typed admin queries"
   - `OutboxAppender::append_in(&dyn Transaction, PendingEvent)`
   - `AdminRuntime::with_unit_of_work(...)`.
 
-- [x] **Step 1: Write atomicity tests**
+- [ ] **Step 1: Write atomicity tests**
 
 Memory test: insert a row, append audit, return error after audit; commit must
 not occur.
@@ -313,7 +313,7 @@ not occur.
 PostgreSQL ignored integration test: force audit statement failure and assert
 the business row is absent.
 
-- [x] **Step 2: Run and verify failure**
+- [ ] **Step 2: Run and verify failure**
 
 Run:
 
@@ -324,16 +324,16 @@ cargo test -p forge-data-postgres --test pg_uow
 
 Expected: FAIL.
 
-- [x] **Step 3: Implement the transaction helper**
+- [ ] **Step 3: Implement the transaction helper**
 
 Commit only when the closure returns `Ok`; always rollback on `Err` or panic by
 dropping the transaction. Do not expose a committed transaction.
 
-- [x] **Step 4: Add transactional audit**
+- [ ] **Step 4: Add transactional audit**
 
 Add `append_in` to `AuditSink`; implement it for memory and PostgreSQL.
 
-- [x] **Step 5: Connect generated CRUD to UnitOfWork**
+- [ ] **Step 5: Connect generated CRUD to UnitOfWork**
 
 Add transaction-aware provider mutations and make `AdminRuntime` run generated
 create/update/delete plus mandatory audit, idempotency completion, and outbox
@@ -342,7 +342,7 @@ memory adapter; production providers must not silently fall back to
 non-transactional audit. Add a `RecordingOutbox` test double; Plan 05 supplies
 the production PostgreSQL outbox implementation.
 
-- [x] **Step 6: Run tests**
+- [ ] **Step 6: Run tests**
 
 Run the focused tests and, when `FORGE_DATABASE_URL` is present,
 `cargo test -p forge-data-postgres --test pg_uow -- --ignored`. Also run
@@ -350,7 +350,7 @@ Run the focused tests and, when `FORGE_DATABASE_URL` is present,
 
 Expected: PASS.
 
-- [x] **Step 7: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
 git add crates/runtime/forge-data crates/adapters/forge-data-postgres crates/runtime/forge-admin-runtime/src
@@ -374,7 +374,7 @@ git commit -m "feat: add transactional unit of work"
   - `MigrationStore::applied_registry()`
   - `Migrator::check(&store)` separate from `Migrator::up(&store)`.
 
-- [x] **Step 1: Write checksum tests**
+- [ ] **Step 1: Write checksum tests**
 
 Assert:
 
@@ -382,9 +382,9 @@ Assert:
 - unchanged SQL passes `check`.
 - changed SQL for an applied version returns `ChecksumMismatch`.
 - missing historical checksum rows fail verification until backfilled.
-- plugin ledger tables store checksums independently.
+- extension ledger tables store checksums independently.
 
-- [x] **Step 2: Run and verify failure**
+- [ ] **Step 2: Run and verify failure**
 
 Run:
 
@@ -395,24 +395,24 @@ cargo test -p forge-data-postgres --test pg_migration_checksum
 
 Expected: FAIL.
 
-- [x] **Step 3: Extend the migration contract**
+- [ ] **Step 3: Extend the migration contract**
 
 Compute checksums when planning migrations. Persist version, name, checksum, and
 application metadata. Never update an applied checksum automatically.
 
-- [x] **Step 4: Add `check` to the migrator and plugin ledger**
+- [ ] **Step 4: Add `check` to the migrator and extension ledger**
 
 `check` runs without applying SQL. Production verify-only startup and
 `forge migrate check` use this path.
 
-- [x] **Step 5: Run tests**
+- [ ] **Step 5: Run tests**
 
 Run the focused tests and the ignored PostgreSQL test when a database URL is
 available.
 
 Expected: PASS.
 
-- [x] **Step 6: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add crates/runtime/forge-data crates/adapters/forge-data-postgres
@@ -488,8 +488,8 @@ git commit -m "feat: return explicit authorization obligations"
 - Modify: `crates/runtime/forge-auth/src/session.rs`
 - Modify: `crates/runtime/forge-auth/src/postgres.rs`
 - Modify: `crates/runtime/forge-auth/src/redis.rs`
-- Modify: `crates/plugins/forge-plugin-system/src/routes/users.rs`
-- Modify: `crates/plugins/forge-plugin-system/src/routes/system.rs`
+- Modify: `crates/capabilities/forge-admin-system/src/routes/users.rs`
+- Modify: `crates/capabilities/forge-admin-system/src/routes/system.rs`
 - Create: `crates/runtime/forge-auth/tests/authoritative_invalidation.rs`
 
 **Interfaces:**
@@ -532,7 +532,7 @@ Run:
 
 ```bash
 cargo test -p forge-auth
-cargo test -p forge-plugin-system
+cargo test -p forge-admin-system
 ```
 
 Expected: PASS.
@@ -540,7 +540,7 @@ Expected: PASS.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add crates/runtime/forge-auth crates/plugins/forge-plugin-system/src/routes
+git add crates/runtime/forge-auth crates/capabilities/forge-admin-system/src/routes
 git commit -m "fix: make session invalidation authoritative"
 ```
 

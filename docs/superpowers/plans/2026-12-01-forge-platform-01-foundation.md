@@ -1,12 +1,12 @@
-# Forge Platform 01: Foundation, Plugins, and Process Roles Implementation Plan
+# Forge Platform 01: Foundation, Core Modules, and Extensions Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Introduce stable platform contracts, a versioned plugin manifest, pre-side-effect validation, process roles, and the first platform testkit.
+**Goal:** Introduce stable platform contracts, core capability modules, an optional extension system, pre-side-effect validation, process roles, and the first platform testkit.
 
-**Architecture:** Add a dependency-light `forge-contracts` crate, extend `forge-plugin-api` with manifests and a preflight registry, extend `forge-kernel` with process roles, and refactor the Forge Admin host startup into role-aware orchestration.
+**Architecture:** Keep Kernel module-only, move built-in capabilities to `crates/capabilities`, add an optional extension host for application business extensions, extend Kernel with process roles, and refactor the Forge Admin host startup into role-aware orchestration.
 
-**Tech Stack:** Rust 1.85+, Tokio, semver, thiserror, serde, existing Forge Kernel and plugin crates.
+**Tech Stack:** Rust 1.85+, Tokio, semver, thiserror, serde, existing Forge Kernel and extension crates.
 
 **Spec:** [Forge Platform Foundation Design](../specs/2026-12-01-forge-platform-foundation-design.md)
 
@@ -14,18 +14,18 @@
 
 - Public platform contracts are semver-versioned and classified Stable/Beta/Experimental/Internal.
 - Unknown or undeclared authorization actions are denied.
-- Plugin, route, menu, permission, migration, job, and schema conflicts fail before side effects.
+- Extension, route, menu, permission, migration, job, and schema conflicts fail before side effects.
 - Temporal and Langfuse remain external systems behind adapters.
 - Forge Admin must build and run after every task.
 - Structural changes run `powershell -File scripts/check-standards.ps1` and `powershell -File scripts/check-dep-edges.ps1`; update those checks when a superseded rule conflicts with this plan.
 
 ## Review Focus
 
-- Two route contributions `/users/{id}` and `/users/{uid}` from different plugins must conflict.
-- A manifest dependencies cycle must fail before plugin initialization.
-- A plugin that declares only `route` capability cannot register a `resource`.
+- Two route contributions `/users/{id}` and `/users/{uid}` from different extensions must conflict.
+- A manifest dependencies cycle must fail before extension initialization.
+- An extension that declares only `route` capability cannot register a `resource`.
 - API-only mode must not start a worker heartbeat or scheduler loop.
-- A failed preflight must not apply a plugin migration or write a menu seed.
+- A failed preflight must not apply an extension migration or write a menu seed.
 
 ---
 
@@ -57,7 +57,7 @@
   - Stable domain modules `admin`, `agent`, `auth`, `data`, `events`, `jobs`,
     `obs`, `web`, `workflow`.
 
-- [x] **Step 1: Write the failing public API test**
+- [ ] **Step 1: Write the failing public API test**
 
 ```rust
 use forge_contracts::{CompatibilityLevel, PlatformVersion, PLATFORM_API_VERSION};
@@ -69,13 +69,13 @@ fn contract_crate_exposes_platform_version_and_compatibility_levels() {
 }
 ```
 
-- [x] **Step 2: Run the test and verify it fails**
+- [ ] **Step 2: Run the test and verify it fails**
 
 Run: `cargo test -p forge-contracts --test public_api`
 
 Expected: FAIL because package `forge-contracts` does not exist.
 
-- [x] **Step 3: Add the crate and minimal implementation**
+- [ ] **Step 3: Add the crate and minimal implementation**
 
 Add workspace member and workspace dependency. Implement `PlatformVersion` with
 `Display`, `Ord`, and `is_compatible_with(&self, required: &Self) -> bool`.
@@ -85,51 +85,51 @@ Runtime crates re-export those types but do not redefine them.
 `forge-contracts` may depend on `forge-kernel`; it must not depend on Web, Data,
 Auth, Admin, Jobs, Agent, or application runtimes.
 
-- [x] **Step 4: Run the test and verify it passes**
+- [ ] **Step 4: Run the test and verify it passes**
 
 Run: `cargo test -p forge-contracts --test public_api`
 
 Expected: PASS.
 
-- [x] **Step 5: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add Cargo.toml crates/contracts/forge-contracts
 git commit -m "feat: add stable platform contracts crate"
 ```
 
-### Task 2: Add Plugin Manifest Types And Validation
+### Task 2: Add Extension Manifest Types And Validation
 
 **Files:**
-- Modify: `crates/plugins/forge-plugin-api/Cargo.toml`
-- Modify: `crates/plugins/forge-plugin-api/src/lib.rs`
-- Create: `crates/plugins/forge-plugin-api/src/manifest.rs`
-- Create: `crates/plugins/forge-plugin-api/tests/manifest.rs`
+- Modify: `crates/extensions/forge-extension-api/Cargo.toml`
+- Modify: `crates/extensions/forge-extension-api/src/lib.rs`
+- Create: `crates/extensions/forge-extension-api/src/manifest.rs`
+- Create: `crates/extensions/forge-extension-api/tests/manifest.rs`
 
 **Interfaces:**
 - Consumes: `PlatformVersion`.
 - Produces:
-  - `PluginId::new(&str) -> Result<PluginId, ManifestError>`
-  - `PluginManifest`
-  - `PluginDependency`
-  - `PluginKind { Native, Remote }`
+  - `ExtensionId::new(&str) -> Result<ExtensionId, ManifestError>`
+  - `ExtensionManifest`
+  - `ExtensionDependency`
+  - `ExtensionKind { Compiled, Remote }`
   - `ApiVersionRange { minimum: PlatformVersion, maximum_exclusive: Option<PlatformVersion> }`
   - `ApiVersionRange::accepts(&PlatformVersion) -> bool`
 
-- [x] **Step 1: Write manifest validation tests**
+- [ ] **Step 1: Write manifest validation tests**
 
 ```rust
-use forge_plugin_api::manifest::{
-    ApiVersionRange, ManifestError, PluginId, PluginManifest,
+use forge_extension_api::manifest::{
+    ApiVersionRange, ManifestError, ExtensionId, ExtensionManifest,
 };
 use forge_contracts::PlatformVersion;
 
 #[test]
-fn plugin_ids_are_reverse_dns_and_stable() {
-    assert!(PluginId::new("forge.plugin.orders").is_ok());
+fn extension_ids_are_reverse_dns_and_stable() {
+    assert!(ExtensionId::new("forge.extension.orders").is_ok());
     assert!(matches!(
-        PluginId::new("Orders"),
-        Err(ManifestError::InvalidPluginId(_))
+        ExtensionId::new("Orders"),
+        Err(ManifestError::InvalidExtensionId(_))
     ));
 }
 
@@ -142,89 +142,89 @@ fn api_range_rejects_incompatible_major_version() {
 
 #[test]
 fn manifest_json_round_trips_with_explicit_schema_version() {
-    let manifest = PluginManifest::native("forge.plugin.orders", "0.1.0");
+    let manifest = ExtensionManifest::compiled("forge.extension.orders", "0.1.0");
     let json = serde_json::to_value(&manifest).expect("serialize");
-    assert_eq!(json["schema_version"], "forge.plugin/v1");
-    let decoded: PluginManifest = serde_json::from_value(json).expect("deserialize");
-    assert_eq!(decoded.id.as_str(), "forge.plugin.orders");
+    assert_eq!(json["schema_version"], "forge.extension/v1");
+    let decoded: ExtensionManifest = serde_json::from_value(json).expect("deserialize");
+    assert_eq!(decoded.id.as_str(), "forge.extension.orders");
 }
 
 #[test]
-fn manifest_deserialization_rejects_invalid_plugin_id() {
-    let mut json = serde_json::to_value(PluginManifest::native(
-        "forge.plugin.orders",
+fn manifest_deserialization_rejects_invalid_extension_id() {
+    let mut json = serde_json::to_value(ExtensionManifest::compiled(
+        "forge.extension.orders",
         "0.1.0",
     ))
     .unwrap();
     json["id"] = serde_json::json!("Orders");
-    assert!(serde_json::from_value::<PluginManifest>(json).is_err());
+    assert!(serde_json::from_value::<ExtensionManifest>(json).is_err());
 }
 ```
 
-- [x] **Step 2: Run the tests and verify they fail**
+- [ ] **Step 2: Run the tests and verify they fail**
 
-Run: `cargo test -p forge-plugin-api --test manifest`
+Run: `cargo test -p forge-extension-api --test manifest`
 
 Expected: FAIL because the manifest module and types do not exist.
 
-- [x] **Step 3: Implement manifest types**
+- [ ] **Step 3: Implement manifest types**
 
-Use the `semver` crate for plugin version and dependency constraints. Use
+Use the `semver` crate for extension version and dependency constraints. Use
 `#[serde(deny_unknown_fields)]` for the manifest envelope. Validate:
 
-- Plugin ID has at least three dot-separated components.
-- Plugin ID components contain only lowercase ASCII letters, digits, and `-`.
-- Plugin version is valid semver.
-- Deserialization revalidates plugin IDs and versions rather than trusting JSON.
+- Extension ID has at least three dot-separated components.
+- Extension ID components contain only lowercase ASCII letters, digits, and `-`.
+- Extension version is valid semver.
+- Deserialization revalidates extension IDs and versions rather than trusting JSON.
 - API range is non-empty.
-- Native manifests have no endpoint.
+- Compiled manifests have no endpoint.
 - Remote manifests require an endpoint.
 
-- [x] **Step 4: Run the tests and verify they pass**
+- [ ] **Step 4: Run the tests and verify they pass**
 
-Run: `cargo test -p forge-plugin-api --test manifest`
+Run: `cargo test -p forge-extension-api --test manifest`
 
 Expected: PASS.
 
-- [x] **Step 5: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git add crates/plugins/forge-plugin-api/Cargo.toml crates/plugins/forge-plugin-api/src crates/plugins/forge-plugin-api/tests/manifest.rs
-git commit -m "feat: add versioned plugin manifest"
+git add crates/extensions/forge-extension-api/Cargo.toml crates/extensions/forge-extension-api/src crates/extensions/forge-extension-api/tests/manifest.rs
+git commit -m "feat: add versioned extension manifest"
 ```
 
 ### Task 3: Add Contribution Descriptors And Preflight Validation
 
 **Files:**
-- Create: `crates/plugins/forge-plugin-api/src/contribution.rs`
-- Create: `crates/plugins/forge-plugin-api/src/preflight.rs`
-- Modify: `crates/plugins/forge-plugin-api/src/lib.rs`
-- Create: `crates/plugins/forge-plugin-api/tests/preflight.rs`
+- Create: `crates/extensions/forge-extension-api/src/contribution.rs`
+- Create: `crates/extensions/forge-extension-api/src/preflight.rs`
+- Modify: `crates/extensions/forge-extension-api/src/lib.rs`
+- Create: `crates/extensions/forge-extension-api/tests/preflight.rs`
 
 **Interfaces:**
-- Consumes: `PluginManifest`, `PluginId`.
+- Consumes: `ExtensionManifest`, `ExtensionId`.
 - Produces:
   - `ContributionKind { Route, Resource, Permission, Menu, Migration, Job, Event, HealthCheck, OpenApi, Cli }`
-  - `ContributionDescriptor { owner: PluginId, kind: ContributionKind, key: String, schema_version: u32 }`
-  - `PluginPreflight::new(platform_version: PlatformVersion)`
-  - `PluginPreflight::register(&mut self, manifest: PluginManifest, contributions: Vec<ContributionDescriptor>) -> Result<(), PreflightError>`
-  - `PluginPreflight::validate(&self) -> Result<PreflightReport, PreflightError>`
+  - `ContributionDescriptor { owner: ExtensionId, kind: ContributionKind, key: String, schema_version: u32 }`
+  - `ExtensionPreflight::new(platform_version: PlatformVersion)`
+  - `ExtensionPreflight::register(&mut self, manifest: ExtensionManifest, contributions: Vec<ContributionDescriptor>) -> Result<(), PreflightError>`
+  - `ExtensionPreflight::validate(&self) -> Result<PreflightReport, PreflightError>`
 
-- [x] **Step 1: Write conflict tests**
+- [ ] **Step 1: Write conflict tests**
 
 ```rust
 #[test]
 fn normalized_route_params_conflict() {
-    let mut check = PluginPreflight::new(PlatformVersion::new(1, 0, 0));
+    let mut check = ExtensionPreflight::new(PlatformVersion::new(1, 0, 0));
     check
         .register(
-            PluginManifest::native("forge.plugin.a", "0.1.0"),
+            ExtensionManifest::compiled("forge.extension.a", "0.1.0"),
             vec![ContributionDescriptor::route("GET", "/users/{id}")],
         )
         .unwrap();
     check
         .register(
-            PluginManifest::native("forge.plugin.b", "0.1.0"),
+            ExtensionManifest::compiled("forge.extension.b", "0.1.0"),
             vec![ContributionDescriptor::route("GET", "/users/{uid}")],
         )
         .unwrap();
@@ -236,9 +236,9 @@ fn normalized_route_params_conflict() {
 
 #[test]
 fn undeclared_capability_is_rejected() {
-    let mut manifest = PluginManifest::native("forge.plugin.a", "0.1.0");
+    let mut manifest = ExtensionManifest::compiled("forge.extension.a", "0.1.0");
     manifest.capabilities = vec!["health".into()];
-    let mut check = PluginPreflight::new(PlatformVersion::new(1, 0, 0));
+    let mut check = ExtensionPreflight::new(PlatformVersion::new(1, 0, 0));
     assert!(matches!(
         check.register(
             manifest,
@@ -249,115 +249,150 @@ fn undeclared_capability_is_rejected() {
 }
 ```
 
-- [x] **Step 2: Run tests and verify failure**
+- [ ] **Step 2: Run tests and verify failure**
 
-Run: `cargo test -p forge-plugin-api --test preflight`
+Run: `cargo test -p forge-extension-api --test preflight`
 
 Expected: FAIL because preflight types do not exist.
 
-- [x] **Step 3: Implement deterministic validation**
+- [ ] **Step 3: Implement deterministic validation**
 
 Use `BTreeMap`/`BTreeSet` for stable diagnostics. Normalize route parameters to
-`{}`. Validate duplicate plugin IDs, dependency cycles, missing required
+`{}`. Validate duplicate extension IDs, dependency cycles, missing required
 dependencies, incompatible API versions, duplicate contribution kind/key,
 duplicate permission/menu/migration/job keys, and undeclared capabilities.
 
-`PreflightReport` contains sorted warnings and a sorted `validated_plugins`
+`PreflightReport` contains sorted warnings and a sorted `validated_extensions`
 vector.
 
-- [x] **Step 4: Run tests and verify pass**
+- [ ] **Step 4: Run tests and verify pass**
 
-Run: `cargo test -p forge-plugin-api --test preflight`
+Run: `cargo test -p forge-extension-api --test preflight`
 
 Expected: PASS.
 
-- [x] **Step 5: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git add crates/plugins/forge-plugin-api/src crates/plugins/forge-plugin-api/tests/preflight.rs
-git commit -m "feat: validate plugin contributions before startup"
+git add crates/extensions/forge-extension-api/src crates/extensions/forge-extension-api/tests/preflight.rs
+git commit -m "feat: validate extension contributions before startup"
 ```
 
-### Task 4: Integrate PluginCatalog Preflight Before Registration
+### Task 4: Separate Core Modules From Optional Extensions
 
 **Files:**
-- Modify: `crates/plugins/forge-plugin-api/src/lib.rs`
-- Modify: `crates/plugins/forge-plugin-system/src/lib.rs`
-- Modify: `crates/plugins/forge-plugin-task/src/lib.rs`
-- Modify: `crates/plugins/forge-plugin-storage/src/lib.rs`
-- Modify: `apps/forge-admin/plugins/forge-plugin-orders/src/lib.rs`
-- Modify: `apps/forge-admin/plugins/forge-plugin-crm/src/lib.rs`
+- Move: `crates/plugins/forge-plugin-system` → `crates/capabilities/forge-admin-system`
+- Move: `crates/plugins/forge-plugin-task` → `crates/capabilities/forge-admin-task`
+- Move: `crates/plugins/forge-plugin-storage` → `crates/capabilities/forge-admin-storage`
+- Move: `crates/plugins/forge-plugin-api` → `crates/extensions/forge-extension-api`
+- Move: `apps/forge-admin/plugins/forge-plugin-orders` → `apps/forge-admin/modules/forge-admin-orders`
+- Move: `apps/forge-admin/plugins/forge-plugin-crm` → `apps/forge-admin/modules/forge-admin-crm`
+- Create: `crates/extensions/forge-extension-host/Cargo.toml`
+- Create: `crates/extensions/forge-extension-host/src/lib.rs`
+- Create: `crates/extensions/forge-extension-host/src/catalog.rs`
+- Create: `crates/extensions/forge-extension-host/tests/extension_host.rs`
+- Create: `crates/runtime/forge-admin-runtime/src/contribution.rs`
+- Modify: `crates/runtime/forge-admin-runtime/src/lib.rs`
+- Create: `crates/capabilities/README.md`
+- Create: `crates/extensions/README.md`
+- Create: `apps/forge-admin/modules/README.md`
+- Modify: `crates/README.md`
+- Delete: `crates/plugins/README.md`
+- Modify: `crates/capabilities/forge-admin-system/src/lib.rs`
+- Modify: `crates/capabilities/forge-admin-task/src/lib.rs`
+- Modify: `crates/capabilities/forge-admin-storage/src/lib.rs`
+- Modify: `apps/forge-admin/modules/forge-admin-orders/src/lib.rs`
+- Modify: `apps/forge-admin/modules/forge-admin-crm/src/lib.rs`
 - Modify: `apps/forge-admin/server/src/main.rs`
-- Create: `crates/plugins/forge-plugin-api/tests/plugin_preflight.rs`
+- Modify: `Cargo.toml`
 
 **Interfaces:**
-- Consumes: `PluginPreflight`, Kernel `Module`.
+- Consumes: `ExtensionPreflight`, Kernel `Module`.
 - Produces:
-  - `trait PluginModule: Module { fn manifest(&self) -> PluginManifest; fn descriptors(&self) -> Vec<ContributionDescriptor>; }`
-  - `ModuleAppBuilder::plugin(plugin: impl PluginModule)`
-  - `PluginCatalog`
-  - `AdminPluginBag::push_contribution(ContributionDescriptor)`
-  - `AdminPluginBag::contribution_descriptors() -> Vec<ContributionDescriptor>`
+  - `trait Extension: Module { fn manifest(&self) -> ExtensionManifest; fn descriptors(&self) -> Vec<ContributionDescriptor>; }`
+  - `ExtensionHost::new(platform_version: PlatformVersion)`
+  - `ExtensionHost::register(extension: Arc<dyn Extension>)`
+  - `ExtensionHost::preflight() -> Result<ExtensionCatalog, PreflightError>`
+  - `ExtensionCatalog::into_modules() -> Vec<Arc<dyn Module>>`
+  - `forge_admin_runtime::AdminContributionBag::push_contribution(ContributionDescriptor)`
+  - `forge_admin_runtime::AdminContributionBag::contribution_descriptors() -> Vec<ContributionDescriptor>`
 
-- [x] **Step 1: Write the failing bag integration test**
+- [ ] **Step 1: Write module/extension boundary tests**
 
-Use two `PluginModule` test implementations that declare duplicate menu ID
-`"shared"` and assert `ModuleAppBuilder::build()` returns
-`DuplicateContribution` before either module's `register` method is called.
+Assert:
 
-Add a second test where the manifest declares one route but `register` supplies
-two; assert `ContributionMismatch` and no initialization.
+- `forge-kernel` has no reference to `Extension`, `ExtensionManifest`, or
+  `forge-extension-api`.
+- System, Task, and Storage compile and run as ordinary `Module` values.
+- Orders and CRM implement `Extension` and are accepted only through
+  `ExtensionHost`.
+- An application with extension support disabled can assemble core modules
+  without compiling Orders, CRM, or the extension host.
 
-- [x] **Step 2: Run and verify failure**
+- [ ] **Step 2: Run and verify failure**
 
-Run: `cargo test -p forge-plugin-api --test plugin_preflight`
+Run: `cargo test -p forge-extension-host --test extension_host`
 
-Expected: FAIL.
+Expected: FAIL because the extension host and moved crates do not exist.
 
-- [x] **Step 3: Implement plugin catalog and descriptor projection**
+- [ ] **Step 3: Move capability and extension crates**
 
-Store manifests in a `PluginCatalog` owned by `ModuleAppBuilder`. Validate the
-catalog before `Module::register` can run. `PluginModule::descriptors` is a pure
-metadata method; `register` must match those declarations and may not perform
-network, database, filesystem, migration, or menu-seeding side effects.
-After registration, compare actual `AdminPluginBag` descriptors with the
-declared set and fail on missing or extra contributions.
+Perform the directory moves and update all `Cargo.toml` workspace members,
+workspace dependencies, package names, source imports, descriptions, and scripts.
+Core capability modules must not depend on `forge-extension-api`.
 
-- [x] **Step 4: Register manifests in all core and sample plugins**
+- [ ] **Step 4: Implement the optional extension host**
 
-Use stable IDs:
+`ExtensionHost` owns manifest preflight and returns validated extensions as
+ordinary modules for host composition. The Kernel remains unaware of the host.
+Move `AdminContributionBag` into `forge-admin-runtime`, where both core
+capabilities and trusted compiled extensions can contribute. Before extension
+registration, require declared descriptors; after registration, the Host
+compares the actual bag contributors with all declared extension descriptors
+and fails on missing or extra contributions.
 
-- `forge.plugin.system`
-- `forge.plugin.task`
-- `forge.plugin.storage`
-- `forge.plugin.orders`
-- `forge.plugin.crm`
+- [ ] **Step 5: Convert core capabilities to ordinary Modules**
 
-Each manifest declares exactly the capabilities its contributions use.
+Rename `SystemPlugin` → `SystemModule`, `TaskPlugin` → `TaskModule`, and
+`StoragePlugin` → `StorageModule`. Register them with
+`ModuleAppBuilder::module(...)`. Their IDs become `forge.module.system`,
+`forge.module.task`, and `forge.module.storage`.
 
-- [x] **Step 5: Move all plugin modules to `PluginModule`**
+Preserve legacy migration ledger namespaces so existing databases do not
+reapply migrations. Add `legacy_ledger_namespace` metadata to migration
+contributions where needed.
 
-Convert System, Task, Storage, Orders, and CRM to `PluginModule` and register
-them with `.plugin(...)`. `ModuleAppBuilder::build()` runs manifest and
-descriptor preflight before `register_all`. The host then continues with
-migrations and initialization only after a successful preflight report.
+- [ ] **Step 6: Convert Orders and CRM to application extensions**
 
-- [x] **Step 6: Run tests and reference build**
+Rename the crates to `forge-admin-orders` and `forge-admin-crm`, implement
+`Extension`, and register them through `ExtensionHost`. Their IDs are
+`forge.extension.orders` and `forge.extension.crm`.
+
+- [ ] **Step 7: Update Host composition**
+
+Assemble core capability modules with `.module(...)`. Create `ExtensionHost`
+only when the Host feature enables business extensions; preflight it, add its
+returned modules to the builder, then continue with migrations and
+initialization. Fold everything under one combined contribution validation to
+detect cross-source route/resource/menu conflicts.
+
+- [ ] **Step 8: Run tests and reference build**
 
 Run:
 
 ```bash
-cargo test -p forge-plugin-api
+cargo test -p forge-extension-api -p forge-extension-host
+cargo test -p forge-admin-system -p forge-admin-task -p forge-admin-storage
 cargo check -p forge-admin-server
 ```
 
 Expected: PASS.
 
-- [x] **Step 7: Commit**
+- [ ] **Step 9: Commit**
 
 ```bash
-git add crates/plugins apps/forge-admin/plugins apps/forge-admin/server/src/main.rs
-git commit -m "feat: preflight plugin manifests before host side effects"
+git add Cargo.toml crates apps/forge-admin docs
+git commit -m "refactor: separate capabilities modules from extensions"
 ```
 
 ### Task 5: Add Process Roles
@@ -381,7 +416,7 @@ git commit -m "feat: preflight plugin manifests before host side effects"
   - `ProcessRole::starts_scheduler() -> bool`
   - `RuntimeRolePlan { http: bool, workers: bool, scheduler: bool }`
 
-- [x] **Step 1: Write role behavior tests**
+- [ ] **Step 1: Write role behavior tests**
 
 ```rust
 #[test]
@@ -401,18 +436,18 @@ fn worker_scheduler_role_starts_no_http() {
 }
 ```
 
-- [x] **Step 2: Run and verify failure**
+- [ ] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-kernel --test process_roles`
 
 Expected: FAIL.
 
-- [x] **Step 3: Implement role parsing and plan**
+- [ ] **Step 3: Implement role parsing and plan**
 
 Accept canonical strings `api`, `worker`, `scheduler`, `api+worker`,
 `worker+scheduler`, `all`. Reject unknown strings with a list of valid values.
 
-- [x] **Step 4: Extract host role orchestration**
+- [ ] **Step 4: Extract host role orchestration**
 
 Move worker spawn, scheduler spawn, HTTP server spawn, cancellation, and
 readiness ownership from `main.rs` into `runtime.rs`. `main.rs` parses
@@ -422,7 +457,7 @@ When HTTP is disabled, do not bind a port. When workers are disabled, do not
 create a worker heartbeat. When scheduler is disabled, do not enumerate
 schedules.
 
-- [x] **Step 5: Run focused tests and build**
+- [ ] **Step 5: Run focused tests and build**
 
 Run:
 
@@ -433,7 +468,7 @@ cargo check -p forge-admin-server
 
 Expected: PASS.
 
-- [x] **Step 6: Add operational smoke commands**
+- [ ] **Step 6: Add operational smoke commands**
 
 Document and verify:
 
@@ -444,7 +479,7 @@ FORGE_PROCESS_ROLE=worker cargo run -p forge-admin-server
 
 Expected: API binds the configured address; Worker does not.
 
-- [x] **Step 7: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
 git add crates/kernel/forge-kernel apps/forge-admin/server/src
@@ -459,7 +494,7 @@ git commit -m "feat: support api worker and scheduler process roles"
 - Create: `crates/contracts/forge-contracts/src/web/route_doc.rs`
 - Modify: `crates/contracts/forge-contracts/src/web/mod.rs`
 - Create: `crates/runtime/forge-web/tests/route_metadata.rs`
-- Modify: `crates/plugins/forge-plugin-api/src/contribution.rs`
+- Modify: `crates/extensions/forge-extension-api/src/contribution.rs`
 - Modify: `apps/forge-admin/server/src/main.rs`
 
 **Interfaces:**
@@ -470,33 +505,33 @@ git commit -m "feat: support api worker and scheduler process roles"
   - `Router::documented_route(doc, handler)`
   - `OpenApiBuilder::build_checked(&Router) -> Result<Value, OpenApiError>`.
 
-- [x] **Step 1: Write route metadata tests**
+- [ ] **Step 1: Write route metadata tests**
 
 Test duplicate route paths, missing operation metadata, operation docs without
 routes, unregistered response schemas, and required permission declarations.
 
-- [x] **Step 2: Run and verify failure**
+- [ ] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-web --test route_metadata`
 
 Expected: FAIL.
 
-- [x] **Step 3: Add route documentation to the Web contract**
+- [ ] **Step 3: Add route documentation to the Web contract**
 
 Document method, normalized path, operation ID, tags, summary, request schema,
 response schemas, security, idempotency, and middleware requirements.
 
-- [x] **Step 4: Make verified OpenAPI generation the only production path**
+- [ ] **Step 4: Make verified OpenAPI generation the only production path**
 
 `build_checked` returns an error when route and documentation sets differ.
-Provider/plugin routes must contribute docs alongside route registration.
+Provider/extension routes must contribute docs alongside route registration.
 
-- [x] **Step 5: Replace hardcoded sample documentation**
+- [ ] **Step 5: Replace hardcoded sample documentation**
 
 Keep system operations in host code only when they are actually host-owned.
-Move plugin operations into plugin contributions.
+Move extension operations into extension contributions.
 
-- [x] **Step 6: Run tests**
+- [ ] **Step 6: Run tests**
 
 Run:
 
@@ -507,10 +542,10 @@ cargo check -p forge-admin-server
 
 Expected: PASS.
 
-- [x] **Step 7: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add crates/runtime/forge-web crates/plugins/forge-plugin-api apps/forge-admin/server/src/main.rs
+git add crates/runtime/forge-web crates/extensions/forge-extension-api apps/forge-admin/server/src/main.rs
 git commit -m "feat: generate verified openapi from route metadata"
 ```
 
@@ -534,34 +569,34 @@ git commit -m "feat: generate verified openapi from route metadata"
   - `ConfigSnapshot`
   - `ConfigSnapshot::validate_against(schema)`.
 
-- [x] **Step 1: Write configuration tests**
+- [ ] **Step 1: Write configuration tests**
 
-Test source precedence, unknown critical fields, secret redaction, plugin config
+Test source precedence, unknown critical fields, secret redaction, extension config
 validation, and restart-required changes.
 
-- [x] **Step 2: Run and verify failure**
+- [ ] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-config --test config`
 
 Expected: FAIL.
 
-- [x] **Step 3: Implement typed configuration loading**
+- [ ] **Step 3: Implement typed configuration loading**
 
 Merge defaults, TOML, environment variables, secret provider, and development
 CLI overrides in that order.
 
-- [x] **Step 4: Implement secret safety**
+- [ ] **Step 4: Implement secret safety**
 
 `SecretString` must not implement `Debug`, `Display`, or `Serialize` in a way
 that reveals its value. Expose an explicit `reveal()` method to trusted code.
 
-- [x] **Step 5: Run tests**
+- [ ] **Step 5: Run tests**
 
 Run: `cargo test -p forge-config`
 
 Expected: PASS.
 
-- [x] **Step 6: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml crates/kernel/forge-kernel/src/config crates/runtime/forge-config
@@ -589,29 +624,29 @@ git commit -m "feat: add typed config and secret contracts"
   - `TestClock::advance(Duration)`
   - `TestTrace::events()`
 
-- [x] **Step 1: Write a failing minimal-app test**
+- [ ] **Step 1: Write a failing minimal-app test**
 
 Build a test module that records initialization and assert `TestApp::start`
 returns a running app and `TestTrace` retains startup events.
 
-- [x] **Step 2: Run and verify failure**
+- [ ] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-testkit --test testkit`
 
 Expected: FAIL because the crate does not exist.
 
-- [x] **Step 3: Implement the minimal testkit**
+- [ ] **Step 3: Implement the minimal testkit**
 
 Do not duplicate test frameworks. Re-export existing in-memory providers from
 runtime crates behind features.
 
-- [x] **Step 4: Run tests**
+- [ ] **Step 4: Run tests**
 
 Run: `cargo test -p forge-testkit`
 
 Expected: PASS.
 
-- [x] **Step 5: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add Cargo.toml crates/testing/forge-testkit
@@ -631,35 +666,35 @@ git commit -m "feat: add forge platform testkit"
 - Consumes: all previous foundation tasks.
 - Produces: documented contract policy and dependency gates.
 
-- [x] **Step 1: Add dependency checks**
+- [ ] **Step 1: Add dependency checks**
 
 Reject:
 
 - `forge-contracts` depending on any Forge runtime/application crate.
 - `forge-kernel` depending on adapters or applications.
 - Contracts depending on database drivers or UI frameworks.
-- `forge-plugin-api` depending on `forge-admin-runtime`, `forge-data`,
+- `forge-extension-api` depending on `forge-admin-runtime`, `forge-data`,
   `forge-jobs`, `forge-agent`, or any application crate.
 
-- [x] **Step 2: Document contract levels and plugin API compatibility**
+- [ ] **Step 2: Document contract levels and extension API compatibility**
 
 Copy exact stable/beta/experimental/internal rules from the design spec and link
 to the manifest implementation.
 
-- [x] **Step 3: Run all foundation gates**
+- [ ] **Step 3: Run all foundation gates**
 
 Run:
 
 ```bash
 cargo fmt --check
-cargo test -p forge-contracts -p forge-plugin-api -p forge-kernel -p forge-testkit
+cargo test -p forge-contracts -p forge-extension-api -p forge-kernel -p forge-testkit
 cargo check -p forge-admin-server
 powershell -File scripts/check-dep-edges.ps1
 ```
 
 Expected: PASS.
 
-- [x] **Step 4: Commit**
+- [ ] **Step 4: Commit**
 
 ```bash
 git add docs/PLATFORM-CONTRACTS.md CHANGELOG.md scripts

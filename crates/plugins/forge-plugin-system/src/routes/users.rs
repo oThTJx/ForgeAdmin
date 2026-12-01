@@ -152,10 +152,14 @@ pub(super) async fn update_user(
         }
     }
     account.username = input.username;
+    let mut revoke_sessions = false;
+    let previous_status = account.status;
+    let previous_entries = account.allowed_entries.clone();
     if let Some(pw) = input.password {
         if !pw.is_empty() {
             forge_auth::validate_password(&pw).map_err(WebError::BadRequest)?;
             account.password = hasher.hash(&pw).map_err(WebError::from)?;
+            revoke_sessions = true;
         }
     }
     if let Some(status) = input.status {
@@ -164,6 +168,11 @@ pub(super) async fn update_user(
         } else {
             UserStatus::Active
         };
+        if account.status == UserStatus::Disabled
+            && previous_status != UserStatus::Disabled
+        {
+            revoke_sessions = true;
+        }
     }
     let mut extra = catalog
         .get_user_extra(id.clone())
@@ -180,13 +189,16 @@ pub(super) async fn update_user(
         account.permissions = new_permissions;
         if changed {
             account.perm_version = account.perm_version.saturating_add(1);
-            let _ = inv.revoke_user_sessions(&id).await;
+            revoke_sessions = true;
         }
     }
     if let Some(dept) = input.dept_id {
         extra.dept_id = (!dept.trim().is_empty()).then_some(dept);
     }
     if let Some(entries) = input.allowed_entries {
+        if entries != previous_entries {
+            revoke_sessions = true;
+        }
         account.allowed_entries = entries;
     }
     if let Some(loc) = input.locale.as_deref() {
@@ -208,9 +220,12 @@ pub(super) async fn update_user(
     sync_dept_scope(&mut account.attrs, &**catalog, extra.dept_id.as_deref()).await?;
     users.save(account.clone()).await.map_err(WebError::from)?;
     catalog
-        .set_user_extra(id, extra.clone())
+        .set_user_extra(id.clone(), extra.clone())
         .await
         .map_err(WebError::Internal)?;
+    if revoke_sessions {
+        let _ = inv.revoke_user_sessions(&id).await;
+    }
     Ok(Json(json!({ "data": public_user(&account, &extra) })))
 }
 

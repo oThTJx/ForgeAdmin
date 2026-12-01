@@ -51,6 +51,32 @@ pub trait SessionStore: Send + Sync {
     fn get(&self, session_id: &str) -> SessionStoreFuture<'_, Option<SessionRecord>>;
     fn delete(&self, session_id: &str) -> SessionStoreFuture<'_, ()>;
     fn revoke_user(&self, user_id: &str) -> SessionStoreFuture<'_, usize>;
+    /// Revoke every session for `user_id` except an optional keep-alive id
+    /// (self-service password change / reset flows).
+    fn revoke_user_except(
+        &self,
+        user_id: &str,
+        keep_session_id: Option<&str>,
+    ) -> SessionStoreFuture<'_, usize> {
+        match keep_session_id {
+            None => self.revoke_user(user_id),
+            Some(keep) => {
+                let user_id = user_id.to_string();
+                let keep = keep.to_string();
+                Box::pin(async move {
+                    let sessions = self.list_sessions().await?;
+                    let mut n = 0usize;
+                    for s in sessions {
+                        if s.user_id == user_id && s.session_id != keep {
+                            self.delete(&s.session_id).await?;
+                            n += 1;
+                        }
+                    }
+                    Ok(n)
+                })
+            }
+        }
+    }
     /// Active sessions for admin online-user views. Ids are opaque kick handles.
     fn list_sessions(&self) -> SessionStoreFuture<'_, Vec<SessionRecord>> {
         Box::pin(async { Ok(Vec::new()) })
@@ -125,6 +151,29 @@ impl SessionStore for MemorySessionStore {
             let mut guard = self.by_id.lock().expect("poison");
             let before = guard.len();
             guard.retain(|_, s| s.user_id != user_id);
+            Ok(before - guard.len())
+        })
+    }
+
+    fn revoke_user_except(
+        &self,
+        user_id: &str,
+        keep_session_id: Option<&str>,
+    ) -> SessionStoreFuture<'_, usize> {
+        let user_id = user_id.to_string();
+        let keep = keep_session_id.map(str::to_string);
+        Box::pin(async move {
+            let mut guard = self.by_id.lock().expect("poison");
+            let before = guard.len();
+            guard.retain(|_, s| {
+                if s.user_id != user_id {
+                    return true;
+                }
+                match &keep {
+                    Some(k) => s.session_id == *k,
+                    None => false,
+                }
+            });
             Ok(before - guard.len())
         })
     }

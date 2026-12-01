@@ -242,6 +242,18 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         self.uow.as_ref()
     }
 
+    fn enforce_write_obligations(
+        &self,
+        decision: &forge_kernel::core::AuthorizationDecision,
+    ) -> AdminResult<()> {
+        if decision.requires_audit() && self.audit.is_none() {
+            return Err(AdminError::Message(
+                "RequireAudit obligation but no audit sink configured".into(),
+            ));
+        }
+        Ok(())
+    }
+
     async fn emit_audit(
         &self,
         principal: &AdminPrincipal,
@@ -396,11 +408,9 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         id: &RecordId,
     ) -> AdminResult<Option<Record>> {
         let resource = self.resource(resource_id)?;
-        match self.policy.can_access_resource(principal, resource) {
-            forge_kernel::core::AuthorizationDecision::Allow => {}
-            forge_kernel::core::AuthorizationDecision::Deny { reason_code } => {
-                return Err(AdminError::Forbidden(reason_code));
-            }
+        let access = self.policy.can_access_resource(principal, resource);
+        if !access.allowed() {
+            return Err(AdminError::Forbidden(access.reason_code));
         }
         let found = {
             let scope = self.policy.record_scope(principal, resource);
@@ -433,7 +443,8 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         ) {
             obj.insert(field.to_string(), serde_json::json!(1));
         }
-        authorize_action(&self.policy, principal, resource, "create", None)?;
+        let decision = authorize_action(&self.policy, principal, resource, "create", None)?;
+        self.enforce_write_obligations(&decision)?;
         authorize_writable_fields(&self.policy, principal, resource, &record.data)?;
         authorize_view(&self.policy, principal, resource, &record)?;
         let provider = self.provider(resource_id)?.clone();
@@ -556,7 +567,9 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         if is_soft_deleted(resource, &existing) {
             return Err(AdminError::RecordNotFound);
         }
-        authorize_action(&self.policy, principal, resource, "update", Some(&existing))?;
+        let decision =
+            authorize_action(&self.policy, principal, resource, "update", Some(&existing))?;
+        self.enforce_write_obligations(&decision)?;
 
         let mut patch = patch.get("data").cloned().unwrap_or(patch);
         strip_soft_field(resource, &mut patch);
@@ -653,7 +666,9 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         if is_soft_deleted(resource, &existing) {
             return Err(AdminError::RecordNotFound);
         }
-        authorize_action(&self.policy, principal, resource, "update", Some(&existing))?;
+        let decision =
+            authorize_action(&self.policy, principal, resource, "update", Some(&existing))?;
+        self.enforce_write_obligations(&decision)?;
 
         let mut patch = patch.get("data").cloned().unwrap_or(patch);
         strip_soft_field(resource, &mut patch);
@@ -683,10 +698,10 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             if Some(field.as_str()) == version.as_ref().map(|(f, _)| f.as_str()) {
                 continue;
             }
-            let writable = matches!(
-                self.policy.authorize_field(principal, resource, field),
-                forge_kernel::core::AuthorizationDecision::Allow
-            );
+            let writable = self
+                .policy
+                .authorize_field(principal, resource, field)
+                .allowed();
             if !writable {
                 continue;
             }
@@ -785,7 +800,9 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         if is_soft_deleted(resource, &existing) {
             return Err(AdminError::RecordNotFound);
         }
-        authorize_action(&self.policy, principal, resource, "delete", Some(&existing))?;
+        let decision =
+            authorize_action(&self.policy, principal, resource, "delete", Some(&existing))?;
+        self.enforce_write_obligations(&decision)?;
         let before = existing.data.clone();
         let soft_field = resource.soft_delete_field.clone();
         let provider = provider.clone();
@@ -921,11 +938,9 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 "soft delete is not enabled for this resource".into(),
             ));
         };
-        match self.policy.can_action(principal, resource, "delete") {
-            forge_kernel::core::AuthorizationDecision::Allow => {}
-            forge_kernel::core::AuthorizationDecision::Deny { reason_code } => {
-                return Err(AdminError::Forbidden(reason_code));
-            }
+        let action = self.policy.can_action(principal, resource, "delete");
+        if !action.allowed() {
+            return Err(AdminError::Forbidden(action.reason_code));
         }
         let mut secured = secure_query(&self.policy, principal, resource, query)?;
         secured.push_eq_filter(field, forge_data::Value::Bool(true));
@@ -949,7 +964,9 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         };
         let provider = self.provider(resource_id)?;
         let existing = provider.find(id).await?.ok_or(AdminError::RecordNotFound)?;
-        authorize_action(&self.policy, principal, resource, "delete", Some(&existing))?;
+        let decision =
+            authorize_action(&self.policy, principal, resource, "delete", Some(&existing))?;
+        self.enforce_write_obligations(&decision)?;
         let before = existing.data.clone();
         let mut data = existing.data;
         if let Some(obj) = data.as_object_mut() {
@@ -987,7 +1004,9 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         }
         let provider = self.provider(resource_id)?;
         let existing = provider.find(id).await?.ok_or(AdminError::RecordNotFound)?;
-        authorize_action(&self.policy, principal, resource, "delete", Some(&existing))?;
+        let decision =
+            authorize_action(&self.policy, principal, resource, "delete", Some(&existing))?;
+        self.enforce_write_obligations(&decision)?;
         let before = existing.data.clone();
         provider.delete(id).await?;
         self.emit_audit(
@@ -1016,7 +1035,9 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         if is_soft_deleted(resource, &record) {
             return Err(AdminError::RecordNotFound);
         }
-        authorize_action(&self.policy, principal, resource, action, Some(&record))?;
+        let decision =
+            authorize_action(&self.policy, principal, resource, action, Some(&record))?;
+        self.enforce_write_obligations(&decision)?;
         let before = record.data.clone();
         mutator(&mut record)?;
         authorize_writable_fields(

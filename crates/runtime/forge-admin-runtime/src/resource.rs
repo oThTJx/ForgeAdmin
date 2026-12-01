@@ -37,6 +37,10 @@ pub struct ResourceDefinition {
     /// Integer column for optimistic locking. When set, updates must carry the
     /// current value (`data.<field>` or `If-Match`) and the server increments it.
     pub version_field: Option<String>,
+    /// When true, successful write authorizations include `RequireAudit`.
+    pub require_audit: bool,
+    /// When true, successful write authorizations include `RequireIdempotency`.
+    pub require_idempotency: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -57,12 +61,26 @@ impl ResourceDefinition {
             allowed_entries: Vec::new(),
             soft_delete_field: None,
             version_field: None,
+            require_audit: false,
+            require_idempotency: false,
         }
     }
 
     /// Enable optimistic locking on an integer column (e.g. `"version"`).
     pub fn optimistic_lock(mut self, field: impl Into<String>) -> Self {
         self.version_field = Some(field.into());
+        self
+    }
+
+    /// Mark writes as requiring a durable audit append in the same transaction.
+    pub fn require_audit(mut self) -> Self {
+        self.require_audit = true;
+        self
+    }
+
+    /// Mark writes as requiring an idempotency key.
+    pub fn require_idempotency(mut self) -> Self {
+        self.require_idempotency = true;
         self
     }
 

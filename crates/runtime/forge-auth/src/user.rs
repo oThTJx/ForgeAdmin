@@ -145,3 +145,54 @@ pub fn require_active(user: &UserAccount) -> AuthResult<()> {
     }
     Ok(())
 }
+
+/// Authoritative directory snapshot used when validating a session cache.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrincipalState {
+    pub user_id: String,
+    pub active: bool,
+    pub perm_version: u64,
+    pub entry_allowlist: Vec<String>,
+}
+
+impl PrincipalState {
+    pub fn from_user(user: &UserAccount) -> Self {
+        Self {
+            user_id: user.id.clone(),
+            active: !user.deleted && user.status == UserStatus::Active,
+            perm_version: user.perm_version,
+            entry_allowlist: user.allowed_entries.clone(),
+        }
+    }
+
+    pub fn entry_allowed(&self, entry_id: Option<&str>) -> bool {
+        match entry_id {
+            None => true,
+            Some(entry) => self.entry_allowlist.iter().any(|e| e == entry),
+        }
+    }
+}
+
+/// Compare a session snapshot to authoritative [`PrincipalState`].
+pub struct SessionValidator;
+
+impl SessionValidator {
+    pub fn validate_principal(
+        session: &crate::session::SessionRecord,
+        state: &PrincipalState,
+    ) -> AuthResult<()> {
+        if session.user_id != state.user_id {
+            return Err(AuthError::Unauthorized("session user mismatch"));
+        }
+        if !state.active {
+            return Err(AuthError::Unauthorized("user disabled"));
+        }
+        if session.perm_version != state.perm_version {
+            return Err(AuthError::Unauthorized("permission version stale"));
+        }
+        if !state.entry_allowed(session.entry_id.as_deref()) {
+            return Err(AuthError::Unauthorized("entry_not_allowed"));
+        }
+        Ok(())
+    }
+}

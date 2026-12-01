@@ -101,16 +101,12 @@ impl ToolRegistry {
 
     pub fn can_invoke(&self, principal: &AgentPrincipal, tool_name: &str) -> AuthorizationDecision {
         let Some(tool) = self.tools.get(tool_name) else {
-            return AuthorizationDecision::Deny {
-                reason_code: "tool_unknown",
-            };
+            return AuthorizationDecision::deny("tool_unknown");
         };
         if principal.has_permission(&tool.def.permission) {
-            AuthorizationDecision::Allow
+            AuthorizationDecision::allow()
         } else {
-            AuthorizationDecision::Deny {
-                reason_code: "tool_permission_denied",
-            }
+            AuthorizationDecision::deny("tool_permission_denied")
         }
     }
 
@@ -124,11 +120,9 @@ impl ToolRegistry {
         if cancel.is_cancelled() {
             return Err(AgentError::Cancelled);
         }
-        match self.can_invoke(principal, tool_name) {
-            AuthorizationDecision::Allow => {}
-            AuthorizationDecision::Deny { reason_code } => {
-                return Err(AgentError::ToolDenied(reason_code));
-            }
+        let decision = self.can_invoke(principal, tool_name);
+        if !decision.allowed() {
+            return Err(AgentError::ToolDenied(decision.reason_code));
         }
         let tool = self
             .tools

@@ -1,0 +1,113 @@
+use forge_admin_runtime::{
+    authorize_list_scope, decide_action, notes_resource, AdminPolicy, AdminPrincipal,
+    AuthorizationDecision, FieldMask, PermissionPolicy, PolicyObligation, Record, RecordId,
+    ResourceDefinition, RowConstraint,
+};
+use serde_json::json;
+
+#[test]
+fn undeclared_action_returns_deny_with_action_undeclared() {
+    let policy = PermissionPolicy::new();
+    let principal = AdminPrincipal::new("alice", ["notes.access", "notes.create"]);
+    let decision = decide_action(&policy, &principal, &notes_resource(), "explode");
+    assert!(!decision.allowed());
+    assert_eq!(decision.reason_code, "action_undeclared");
+}
+
+#[test]
+fn dept_scope_without_subtree_is_never_true_row_constraint() {
+    let policy = PermissionPolicy::new().scope_by_dept("dept_id");
+    let resource = ResourceDefinition::new("orders", "orders.access").fields(["id", "dept_id"]);
+    let principal = AdminPrincipal::new("alice", ["orders.access", "orders.scope.dept"]);
+    // No dept_scope attr → empty subtree.
+    let decision = authorize_list_scope(&policy, &principal, &resource);
+    assert!(
+        decision.allowed(),
+        "empty dept subtree stays allow with never-true constraint"
+    );
+    assert!(
+        decision
+            .row_constraints()
+            .any(|c| c.key == "dept_id" && c.is_never_true()),
+        "expected never-true dept_id constraint, got {decision:?}"
+    );
+}
+
+#[test]
+fn field_denial_includes_hidden_field_in_field_mask() {
+    let policy = PermissionPolicy::new();
+    let principal = AdminPrincipal::new("alice", ["notes.access"]);
+    let decision = policy.authorize_field(&principal, &notes_resource(), "internal_score");
+    assert!(!decision.allowed());
+    assert_eq!(decision.reason_code, "field_denied");
+    let mask = decision.field_mask().expect("FieldMask obligation");
+    assert!(mask.contains("internal_score"), "{mask:?}");
+    assert_eq!(
+        mask,
+        &FieldMask::hidden(["internal_score"])
+    );
+}
+
+#[test]
+fn mandatory_audit_resources_include_require_audit() {
+    let policy = PermissionPolicy::new();
+    let principal = AdminPrincipal::new("alice", ["notes.access", "notes.create"]);
+    let resource = notes_resource().require_audit();
+    let decision = decide_action(&policy, &principal, &resource, "create");
+    assert!(decision.allowed());
+    assert!(decision.requires_audit());
+    assert!(decision
+        .obligations
+        .iter()
+        .any(|o| matches!(o, PolicyObligation::RequireAudit)));
+}
+
+#[test]
+fn decision_builders_expose_effect_and_safe_message() {
+    let deny = AuthorizationDecision::deny("action_undeclared")
+        .with_safe_message("This action is not available.");
+    assert_eq!(deny.effect, forge_admin_runtime::DecisionEffect::Deny);
+    assert_eq!(deny.safe_message, Some("This action is not available."));
+
+    let allow = AuthorizationDecision::allow()
+        .with_obligation(PolicyObligation::RowConstraint(RowConstraint::never_true(
+            "dept_id",
+        )))
+        .with_obligation(PolicyObligation::RequireIdempotency);
+    assert!(allow.allowed());
+    assert!(allow.requires_idempotency());
+}
+
+#[tokio::test]
+async fn require_audit_without_sink_rejects_write() {
+    use forge_admin_runtime::{AdminError, AdminRuntime, MemoryNotesStore};
+    use std::sync::Arc;
+
+    let store = Arc::new(MemoryNotesStore::new());
+    let mut runtime = AdminRuntime::new(PermissionPolicy::new());
+    runtime
+        .register(notes_resource().require_audit(), store)
+        .expect("register");
+
+    let alice = AdminPrincipal::new("alice", ["notes.access", "notes.create"]);
+    let err = runtime
+        .create(
+            &alice,
+            "notes",
+            Record {
+                id: RecordId::new("n-audit"),
+                data: json!({
+                    "owner_id": "alice",
+                    "title": "needs audit",
+                    "published": false,
+                    "internal_score": 0,
+                }),
+            },
+        )
+        .await
+        .expect_err("must require audit sink");
+    assert!(
+        matches!(err, AdminError::Message(ref m) if m.contains("RequireAudit")),
+        "{err:?}"
+    );
+}

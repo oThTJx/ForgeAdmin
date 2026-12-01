@@ -2,7 +2,9 @@ use crate::error::{AuthError, AuthResult};
 use crate::login_attempts::LoginAttemptStore;
 use crate::password::{default_hasher, PasswordHasher};
 use crate::session::{expiry_from_ttl, new_session_id, unix_now, SessionRecord, SessionStore};
-use crate::user::{require_active, UserAccount, UserDirectory, UserStatus};
+use crate::user::{
+    require_active, PrincipalState, SessionValidator, UserAccount, UserDirectory, UserStatus,
+};
 use forge_kernel::core::{permissions_grant, EntryId, Identity, SessionInvalidation};
 use std::future::Future;
 use std::pin::Pin;
@@ -192,11 +194,10 @@ where
             .await?
             .ok_or(AuthError::Unauthorized("user missing"))?;
 
-        require_active(&user)?;
-
-        if session.perm_version != user.perm_version {
-            return Err(AuthError::Unauthorized("permission version stale"));
-        }
+        // Session cache is not authoritative: active flag, perm_version, and
+        // entry allow-list always come from the directory.
+        let state = PrincipalState::from_user(&user);
+        SessionValidator::validate_principal(&session, &state)?;
 
         let identity = Identity {
             user_id: Some(user.id.clone()),
@@ -248,6 +249,46 @@ where
         let version = user.perm_version;
         self.users.save(user).await?;
         Ok(version)
+    }
+
+    /// Replace the entry allow-list and revoke existing sessions (entry changes
+    /// are security-sensitive; stale entry bindings must not survive).
+    pub async fn set_allowed_entries(
+        &self,
+        user_id: &str,
+        entries: Vec<String>,
+    ) -> AuthResult<()> {
+        let mut user = self
+            .users
+            .find_by_id(user_id)
+            .await?
+            .ok_or(AuthError::UserNotFound)?;
+        user.allowed_entries = entries;
+        self.users.save(user).await?;
+        self.sessions.revoke_user(user_id).await?;
+        Ok(())
+    }
+
+    /// Reset password and revoke sessions. Pass `keep_session_id` to preserve the
+    /// active self-service reset/change session; admin resets pass `None`.
+    pub async fn reset_password(
+        &self,
+        user_id: &str,
+        new_password: &str,
+        keep_session_id: Option<&str>,
+    ) -> AuthResult<()> {
+        crate::password::validate_password(new_password).map_err(AuthError::Message)?;
+        let mut user = self
+            .users
+            .find_by_id(user_id)
+            .await?
+            .ok_or(AuthError::UserNotFound)?;
+        user.password = self.hasher.hash(new_password)?;
+        self.users.save(user).await?;
+        self.sessions
+            .revoke_user_except(user_id, keep_session_id)
+            .await?;
+        Ok(())
     }
 
     pub async fn logout(&self, session_id: &str) -> AuthResult<()> {

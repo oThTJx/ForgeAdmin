@@ -121,16 +121,12 @@ impl JobRegistry {
 
     pub fn can_enqueue(&self, principal: &JobPrincipal, job_name: &str) -> AuthorizationDecision {
         let Some(job) = self.jobs.get(job_name) else {
-            return AuthorizationDecision::Deny {
-                reason_code: "job_unknown",
-            };
+            return AuthorizationDecision::deny("job_unknown");
         };
         match &job.def.permission {
-            None => AuthorizationDecision::Allow,
-            Some(code) if principal.has_permission(code) => AuthorizationDecision::Allow,
-            Some(_) => AuthorizationDecision::Deny {
-                reason_code: "job_permission_denied",
-            },
+            None => AuthorizationDecision::allow(),
+            Some(code) if principal.has_permission(code) => AuthorizationDecision::allow(),
+            Some(_) => AuthorizationDecision::deny("job_permission_denied"),
         }
     }
 }

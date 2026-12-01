@@ -3,7 +3,7 @@ use crate::error::JobError;
 use crate::job::{JobInvokeContext, JobPrincipal, JobRegistry};
 use crate::queue::{JobEnvelope, JobOutcome, JobQueue};
 use forge_kernel::context::{ExecutionContext, JobContext};
-use forge_kernel::core::{AuthorizationDecision, Cancellation};
+use forge_kernel::core::Cancellation;
 use serde_json::Value;
 use std::future::Future;
 use std::pin::Pin;
@@ -109,11 +109,9 @@ impl JobWorker {
         payload: Value,
     ) -> Result<JobEnvelope, JobError> {
         let name = name.into();
-        match self.registry.can_enqueue(principal, &name) {
-            AuthorizationDecision::Allow => {}
-            AuthorizationDecision::Deny { reason_code } => {
-                return Err(JobError::Denied(reason_code));
-            }
+        let decision = self.registry.can_enqueue(principal, &name);
+        if !decision.allowed() {
+            return Err(JobError::Denied(decision.reason_code));
         }
         let envelope =
             JobEnvelope::new(name, payload).with_actor(JobActor::from_principal(principal));
@@ -226,14 +224,15 @@ impl JobWorker {
             .unwrap_or_else(|| worker_principal.clone());
         let actor = &actor_owned;
 
-        match self.registry.can_enqueue(actor, &envelope.name) {
-            AuthorizationDecision::Allow => {}
-            AuthorizationDecision::Deny { reason_code } => {
-                let _ = self.queue.abandon(envelope, false, reason_code).await;
-                return JobOutcome::Denied {
-                    reason: reason_code,
-                };
-            }
+        let decision = self.registry.can_enqueue(actor, &envelope.name);
+        if !decision.allowed() {
+            let _ = self
+                .queue
+                .abandon(envelope, false, decision.reason_code)
+                .await;
+            return JobOutcome::Denied {
+                reason: decision.reason_code,
+            };
         }
 
         let Some(registered) = self.registry.get(&envelope.name) else {

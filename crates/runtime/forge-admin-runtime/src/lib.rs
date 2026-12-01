@@ -33,9 +33,12 @@ pub use outbox::RecordingOutbox;
 #[cfg(feature = "postgres")]
 pub use pg_audit::{PgAuditLog, SCHEMA_SQL as PG_AUDIT_SCHEMA_SQL};
 pub use policy::{
-    authorize_action, authorize_view, authorize_writable_fields, filter_find, merge_record_data,
-    project_list, secure_query, secure_unsecured_query, AdminPolicy, AdminPrincipal,
-    PermissionPolicy,
+    authorize_action, authorize_list_scope, authorize_view, authorize_writable_fields, decide_action,
+    filter_find, merge_record_data, project_list, secure_query, secure_unsecured_query, AdminPolicy,
+    AdminPrincipal, PermissionPolicy,
+};
+pub use forge_kernel::core::{
+    AuthorizationDecision, DecisionEffect, FieldMask, PolicyObligation, RowConstraint,
 };
 pub use provider::{
     notes_resource, AdminProviderFuture, AdminRuntime, MemoryJsonStore, MemoryKvProvider,

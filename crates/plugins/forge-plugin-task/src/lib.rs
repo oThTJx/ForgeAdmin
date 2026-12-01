@@ -17,7 +17,7 @@ use forge_auth::CurrentUser;
 use forge_jobs::{
     CronSchedule, JobActor, JobEnvelope, JobPrincipal, JobQueue, JobRegistry, ScheduleSpec,
 };
-use forge_kernel::core::{permissions_grant, AuthorizationDecision};
+use forge_kernel::core::permissions_grant;
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
     ModuleShutdownContext,
@@ -131,11 +131,9 @@ async fn enqueue_job(
         identity: user.identity.clone(),
         permissions: user.user.permissions.clone(),
     };
-    match admin.registry.can_enqueue(&principal, &input.name) {
-        AuthorizationDecision::Allow => {}
-        AuthorizationDecision::Deny { reason_code } => {
-            return Err(WebError::Forbidden(reason_code.into()));
-        }
+    let decision = admin.registry.can_enqueue(&principal, &input.name);
+    if !decision.allowed() {
+        return Err(WebError::Forbidden(decision.reason_code.into()));
     }
     let attrs = user
         .identity

@@ -47,7 +47,9 @@ pub use session::{
     expiry_from_ttl, hash_session_token, new_session_id, unix_now, MemorySessionStore,
     SessionRecord, SessionStore,
 };
-pub use user::{MemoryUserDirectory, UserAccount, UserDirectory, UserStatus};
+pub use user::{
+    MemoryUserDirectory, PrincipalState, SessionValidator, UserAccount, UserDirectory, UserStatus,
+};
 
 #[cfg(feature = "web")]
 pub use extract::{memory_auth, BearerToken, CurrentUser, DefaultAuthService};

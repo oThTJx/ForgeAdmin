@@ -1,6 +1,6 @@
 //! Deeper OpenAPI schemas + shared operation helpers (STANDARDS / ROADMAP S4).
 
-use forge_web::{Method, OpenApiBuilder, OpenApiInfo, OperationDoc};
+use forge_web::{Method, OpenApiBuilder, OperationDoc};
 use serde_json::json;
 
 /// Register reusable component schemas used across the product host.

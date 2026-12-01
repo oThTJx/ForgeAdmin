@@ -411,6 +411,43 @@ impl SessionStore for PgSessionStore {
         })
     }
 
+    fn revoke_user_except(
+        &self,
+        user_id: &str,
+        keep_session_id: Option<&str>,
+    ) -> SessionStoreFuture<'_, usize> {
+        let user_id = user_id.to_string();
+        let keep = keep_session_id.map(|raw| {
+            let hashed = hash_session(raw);
+            (hashed, raw.to_string())
+        });
+        Box::pin(async move {
+            let result = match keep {
+                None => {
+                    sqlx::query("DELETE FROM forge_sessions WHERE user_id = $1")
+                        .bind(&user_id)
+                        .execute(self.db.pool())
+                        .await
+                }
+                Some((hashed, raw)) => {
+                    sqlx::query(
+                        "DELETE FROM forge_sessions
+                         WHERE user_id = $1
+                           AND session_id <> $2
+                           AND session_id <> $3",
+                    )
+                    .bind(&user_id)
+                    .bind(&hashed)
+                    .bind(&raw)
+                    .execute(self.db.pool())
+                    .await
+                }
+            }
+            .map_err(map_sqlx)?;
+            Ok(result.rows_affected() as usize)
+        })
+    }
+
     fn list_sessions(&self) -> SessionStoreFuture<'_, Vec<SessionRecord>> {
         Box::pin(async move {
             let now = crate::session::unix_now() as i64;

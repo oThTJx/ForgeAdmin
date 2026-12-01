@@ -5,7 +5,9 @@ use crate::resource::{Record, RecordScope, ResourceDefinition, SecuredQuery, Use
 use forge_data::{
     FilterExpr, FilterOperator, Pagination, Projection, QueryPlan, SortDirection, SortSpec, Value,
 };
-use forge_kernel::core::{AttrMap, AuthorizationDecision, EntryId, Identity};
+use forge_kernel::core::{
+    AttrMap, AuthorizationDecision, EntryId, FieldMask, Identity, PolicyObligation, RowConstraint,
+};
 
 /// Actor credentials used by Admin policies (decoupled from forge-auth storage).
 #[derive(Debug, Clone)]
@@ -118,10 +120,9 @@ pub trait AdminPolicy: Send + Sync {
         let keys: Vec<String> = obj.keys().cloned().collect();
         for key in keys {
             let in_allow = is_safe_identifier(&key) && allowed.contains(key.as_str());
-            let field_ok = matches!(
-                self.authorize_field(principal, resource, &key),
-                AuthorizationDecision::Allow
-            );
+            let field_ok = self
+                .authorize_field(principal, resource, &key)
+                .allowed();
             if !in_allow || !field_ok {
                 obj.remove(&key);
             }
@@ -206,11 +207,9 @@ impl PermissionPolicy {
 
     fn decide(allow: bool, reason: &'static str) -> AuthorizationDecision {
         if allow {
-            AuthorizationDecision::Allow
+            AuthorizationDecision::allow()
         } else {
-            AuthorizationDecision::Deny {
-                reason_code: reason,
-            }
+            AuthorizationDecision::deny(reason)
         }
     }
 
@@ -236,9 +235,7 @@ impl AdminPolicy for PermissionPolicy {
         resource: &ResourceDefinition,
     ) -> AuthorizationDecision {
         if !self.entry_ok(principal, resource) {
-            return AuthorizationDecision::Deny {
-                reason_code: "entry_denied",
-            };
+            return AuthorizationDecision::deny("entry_denied");
         }
         Self::decide(
             principal.has_permission(&resource.access_permission),
@@ -253,9 +250,7 @@ impl AdminPolicy for PermissionPolicy {
         action: &str,
     ) -> AuthorizationDecision {
         let Some(perm) = resource.action_permission(action) else {
-            return AuthorizationDecision::Deny {
-                reason_code: "action_undeclared",
-            };
+            return AuthorizationDecision::deny("action_undeclared");
         };
         Self::decide(principal.has_permission(perm), "action_denied")
     }
@@ -330,8 +325,11 @@ impl AdminPolicy for PermissionPolicy {
         field: &str,
     ) -> AuthorizationDecision {
         match resource.field_permission_code(field) {
-            Some(code) => Self::decide(principal.has_permission(code), "field_denied"),
-            None => AuthorizationDecision::Allow,
+            Some(code) if principal.has_permission(code) => AuthorizationDecision::allow(),
+            Some(_) => AuthorizationDecision::deny("field_denied").with_obligation(
+                PolicyObligation::FieldMask(FieldMask::hidden([field])),
+            ),
+            None => AuthorizationDecision::allow(),
         }
     }
 
@@ -363,11 +361,9 @@ pub fn secure_unsecured_query(
     if request.resource_id != resource.id {
         return Err(AdminError::ResourceNotFound(request.resource_id));
     }
-    match policy.can_access_resource(principal, resource) {
-        AuthorizationDecision::Allow => {}
-        AuthorizationDecision::Deny { reason_code } => {
-            return Err(AdminError::Forbidden(reason_code));
-        }
+    let access = policy.can_access_resource(principal, resource);
+    if !access.allowed() {
+        return Err(AdminError::Forbidden(access.reason_code));
     }
 
     let scope = policy.record_scope(principal, resource);
@@ -381,9 +377,11 @@ pub fn secure_unsecured_query(
         if allowed.is_empty() || !allowed.contains(name) {
             return Err(AdminError::Forbidden("field_not_declared"));
         }
-        match policy.authorize_field(principal, resource, name) {
-            AuthorizationDecision::Allow => Ok(()),
-            AuthorizationDecision::Deny { reason_code } => Err(AdminError::Forbidden(reason_code)),
+        let decision = policy.authorize_field(principal, resource, name);
+        if decision.allowed() {
+            Ok(())
+        } else {
+            Err(AdminError::Forbidden(decision.reason_code))
         }
     };
 
@@ -407,10 +405,9 @@ pub fn secure_unsecured_query(
             .iter()
             .filter(|f| {
                 is_safe_identifier(f)
-                    && matches!(
-                        policy.authorize_field(principal, resource, f),
-                        AuthorizationDecision::Allow
-                    )
+                    && policy
+                        .authorize_field(principal, resource, f)
+                        .allowed()
             })
             .cloned()
             .collect(),
@@ -512,9 +509,11 @@ pub fn authorize_view(
     resource: &ResourceDefinition,
     record: &Record,
 ) -> AdminResult<()> {
-    match policy.authorize_record(principal, resource, record) {
-        AuthorizationDecision::Allow => Ok(()),
-        AuthorizationDecision::Deny { reason_code } => Err(AdminError::Forbidden(reason_code)),
+    let decision = policy.authorize_record(principal, resource, record);
+    if decision.allowed() {
+        Ok(())
+    } else {
+        Err(AdminError::Forbidden(decision.reason_code))
     }
 }
 
@@ -541,11 +540,9 @@ pub fn authorize_writable_fields(
         if !declared.contains(key.as_str()) {
             return Err(AdminError::Forbidden("field_not_declared"));
         }
-        match policy.authorize_field(principal, resource, key) {
-            AuthorizationDecision::Allow => {}
-            AuthorizationDecision::Deny { reason_code } => {
-                return Err(AdminError::Forbidden(reason_code));
-            }
+        let decision = policy.authorize_field(principal, resource, key);
+        if !decision.allowed() {
+            return Err(AdminError::Forbidden(decision.reason_code));
         }
     }
     Ok(())
@@ -578,23 +575,79 @@ pub fn merge_record_data(base: serde_json::Value, patch: serde_json::Value) -> s
     }
 }
 
+/// Build an explainable action decision, attaching write obligations declared on
+/// the resource (`RequireAudit` / `RequireIdempotency`).
+pub fn decide_action(
+    policy: &dyn AdminPolicy,
+    principal: &AdminPrincipal,
+    resource: &ResourceDefinition,
+    action: &str,
+) -> AuthorizationDecision {
+    let mut decision = policy.can_action(principal, resource, action);
+    if !decision.allowed() {
+        return decision;
+    }
+    if resource.require_audit {
+        decision = decision.with_obligation(PolicyObligation::RequireAudit);
+    }
+    if resource.require_idempotency {
+        decision = decision.with_obligation(PolicyObligation::RequireIdempotency);
+    }
+    decision
+}
+
+/// Explain list/query scope as obligations. Empty dept subtrees become a
+/// never-true [`RowConstraint`] (fail closed without leaking rows).
+pub fn authorize_list_scope(
+    policy: &dyn AdminPolicy,
+    principal: &AdminPrincipal,
+    resource: &ResourceDefinition,
+) -> AuthorizationDecision {
+    match policy.record_scope(principal, resource) {
+        RecordScope::All => AuthorizationDecision::allow(),
+        RecordScope::None => AuthorizationDecision::deny("scope_none").with_obligation(
+            PolicyObligation::RowConstraint(RowConstraint::never_true("_")),
+        ),
+        RecordScope::DeptTree { key, values } if values.is_empty() => AuthorizationDecision::allow()
+            .with_obligation(PolicyObligation::RowConstraint(RowConstraint::never_true(
+                key,
+            ))),
+        RecordScope::DeptTree { key, values } => AuthorizationDecision::allow().with_obligation(
+            PolicyObligation::RowConstraint(RowConstraint::new(key, values)),
+        ),
+        RecordScope::AttrBound { key, value } => AuthorizationDecision::allow().with_obligation(
+            PolicyObligation::RowConstraint(RowConstraint::new(key, [value])),
+        ),
+        RecordScope::AttrsBound { attrs } => {
+            let mut decision = AuthorizationDecision::allow();
+            for (key, value) in attrs {
+                decision = decision.with_obligation(PolicyObligation::RowConstraint(
+                    RowConstraint::new(key, [value]),
+                ));
+            }
+            decision
+        }
+        RecordScope::OwnerOnly { user_id } => AuthorizationDecision::allow().with_obligation(
+            PolicyObligation::RowConstraint(RowConstraint::new("owner_id", [user_id])),
+        ),
+    }
+}
+
 pub fn authorize_action(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,
     resource: &ResourceDefinition,
     action: &str,
     record: Option<&Record>,
-) -> AdminResult<()> {
-    match policy.can_action(principal, resource, action) {
-        AuthorizationDecision::Allow => {}
-        AuthorizationDecision::Deny { reason_code } => {
-            return Err(AdminError::Forbidden(reason_code));
-        }
+) -> AdminResult<AuthorizationDecision> {
+    let decision = decide_action(policy, principal, resource, action);
+    if !decision.allowed() {
+        return Err(AdminError::Forbidden(decision.reason_code));
     }
     if let Some(record) = record {
         authorize_view(policy, principal, resource, record)?;
     }
-    Ok(())
+    Ok(decision)
 }
 
 pub fn filter_find(

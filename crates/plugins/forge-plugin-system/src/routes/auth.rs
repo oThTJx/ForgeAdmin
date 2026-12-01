@@ -1,7 +1,7 @@
 //! Auth routes: login, me, logout, change password, locale.
 
 use super::{
-    public_user, SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedUsers,
+    public_user, SharedCaptchas, SharedCatalog, SharedHasher, SharedSessions, SharedUsers,
 };
 use crate::captcha::{CaptchaChallenge, CAPTCHA_TTL_SECS};
 use crate::catalog::LoginLogRecord;
@@ -170,7 +170,7 @@ pub(super) async fn change_password(
     user: CurrentUser,
     Inject(users): Inject<SharedUsers>,
     Inject(hasher): Inject<SharedHasher>,
-    Inject(inv): Inject<SharedInvalidation>,
+    Inject(sessions): Inject<SharedSessions>,
     Json(input): Json<ChangePasswordIn>,
 ) -> Result<Json<Value>, WebError> {
     let mut account = users
@@ -187,7 +187,10 @@ pub(super) async fn change_password(
     forge_auth::validate_password(&input.new_password).map_err(WebError::BadRequest)?;
     account.password = hasher.hash(&input.new_password).map_err(WebError::from)?;
     users.save(account).await.map_err(WebError::from)?;
-    let _ = inv.revoke_user_sessions(&user.user.id).await;
+    // Keep the active change-password session; drop every other one.
+    let _ = sessions
+        .revoke_user_except(&user.user.id, Some(&user.session_id))
+        .await;
     Ok(Json(json!({ "ok": true })))
 }
 
