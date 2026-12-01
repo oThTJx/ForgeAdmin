@@ -75,9 +75,10 @@ where
                 let rid = rid.clone();
                 async move {
                     let page = admin
-                        .list(
+                        .list_request(
                             &principal(&user),
-                            user_query_from_params((*rid).clone(), &params)?,
+                            crate::parse_refine_query(&rid, &params)
+                                .map_err(|e| WebError::BadRequest(e.to_string()))?,
                         )
                         .await
                         .map_err(WebError::from)?;

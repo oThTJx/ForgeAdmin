@@ -1,5 +1,20 @@
+use forge_data::{
+    FilterExpr, FilterOperator, Pagination, QueryPlan, SortDirection, Value as DataValue,
+};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Declared scalar kind used when coercing query filter values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    Text,
+    Int,
+    Float,
+    Bool,
+    Timestamp,
+    Date,
+    Json,
+}
 
 /// Declares a managed resource — metadata only, no I/O.
 #[derive(Debug, Clone)]
@@ -13,6 +28,8 @@ pub struct ResourceDefinition {
     pub fields: Vec<String>,
     /// Field → permission code; listed fields require the code to remain visible.
     pub field_permissions: BTreeMap<String, String>,
+    /// Optional field kinds for typed filter coercion (default [`FieldKind::Text`]).
+    pub field_types: BTreeMap<String, FieldKind>,
     /// When non-empty, only these EntryIds may access (ADR-010). Empty = any entry.
     pub allowed_entries: Vec<String>,
     /// Boolean column marking soft-deleted rows. `None` = hard delete.
@@ -36,6 +53,7 @@ impl ResourceDefinition {
             actions: BTreeSet::new(),
             fields: Vec::new(),
             field_permissions: BTreeMap::new(),
+            field_types: BTreeMap::new(),
             allowed_entries: Vec::new(),
             soft_delete_field: None,
             version_field: None,
@@ -95,6 +113,11 @@ impl ResourceDefinition {
         self
     }
 
+    pub fn field_type(mut self, field: impl Into<String>, kind: FieldKind) -> Self {
+        self.field_types.insert(field.into(), kind);
+        self
+    }
+
     pub fn action_permission(&self, action: &str) -> Option<&str> {
         self.actions
             .iter()
@@ -104,6 +127,13 @@ impl ResourceDefinition {
 
     pub fn field_permission_code(&self, field: &str) -> Option<&str> {
         self.field_permissions.get(field).map(String::as_str)
+    }
+
+    pub fn field_kind(&self, field: &str) -> FieldKind {
+        self.field_types
+            .get(field)
+            .copied()
+            .unwrap_or(FieldKind::Text)
     }
 }
 
@@ -157,18 +187,17 @@ pub enum SortDir {
 /// Query that has passed Resource Access + Record Scope attachment.
 #[derive(Debug, Clone)]
 pub struct SecuredQuery {
-    pub(crate) resource_id: String,
     pub(crate) scope: RecordScope,
-    pub(crate) limit: Option<u64>,
-    pub(crate) offset: Option<u64>,
-    pub(crate) sort: Option<(String, SortDir)>,
-    pub(crate) filters: BTreeMap<String, String>,
-    pub(crate) like_filters: BTreeMap<String, String>,
+    pub(crate) plan: QueryPlan,
 }
 
 impl SecuredQuery {
+    pub fn plan(&self) -> &QueryPlan {
+        &self.plan
+    }
+
     pub fn resource_id(&self) -> &str {
-        &self.resource_id
+        &self.plan.resource_id
     }
 
     pub fn scope(&self) -> &RecordScope {
@@ -176,23 +205,83 @@ impl SecuredQuery {
     }
 
     pub fn limit(&self) -> Option<u64> {
-        self.limit
+        match self.plan.pagination {
+            Some(Pagination::Offset { limit, .. }) | Some(Pagination::Cursor { limit, .. })
+                if limit > 0 =>
+            {
+                Some(limit)
+            }
+            _ => None,
+        }
     }
 
     pub fn offset(&self) -> Option<u64> {
-        self.offset
+        match self.plan.pagination {
+            Some(Pagination::Offset { start, .. }) => Some(start),
+            _ => None,
+        }
     }
 
     pub fn sort(&self) -> Option<(&str, SortDir)> {
-        self.sort.as_ref().map(|(f, d)| (f.as_str(), *d))
+        self.plan.sort.first().map(|s| {
+            (
+                s.field.as_str(),
+                match s.direction {
+                    SortDirection::Asc => SortDir::Asc,
+                    SortDirection::Desc => SortDir::Desc,
+                },
+            )
+        })
     }
 
-    pub fn filters(&self) -> &BTreeMap<String, String> {
-        &self.filters
+    /// Equality filters derived from the secured plan (legacy memory helpers / tests).
+    pub fn filters(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        for expr in &self.plan.filters {
+            if let FilterExpr::Compare {
+                field,
+                op: FilterOperator::Eq,
+                value,
+            } = expr
+            {
+                out.insert(field.clone(), data_value_display(value));
+            }
+        }
+        out
     }
 
-    pub fn like_filters(&self) -> &BTreeMap<String, String> {
-        &self.like_filters
+    /// Substring filters derived from the secured plan.
+    pub fn like_filters(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        for expr in &self.plan.filters {
+            if let FilterExpr::Compare {
+                field,
+                op: FilterOperator::Contains,
+                value: DataValue::String(v),
+            } = expr
+            {
+                out.insert(field.clone(), v.clone());
+            }
+        }
+        out
+    }
+
+    /// System-owned equality filter (soft-delete flags, etc.).
+    pub fn push_eq_filter(&mut self, field: impl Into<String>, value: DataValue) {
+        self.plan
+            .filters
+            .push(FilterExpr::compare(field, FilterOperator::Eq, value));
+    }
+}
+
+fn data_value_display(value: &DataValue) -> String {
+    match value {
+        DataValue::String(s) => s.clone(),
+        DataValue::I64(n) => n.to_string(),
+        DataValue::F64(n) => n.to_string(),
+        DataValue::Bool(b) => b.to_string(),
+        DataValue::Null => String::new(),
+        DataValue::Json(v) => v.to_string(),
     }
 }
 

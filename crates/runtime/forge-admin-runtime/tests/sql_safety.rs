@@ -17,45 +17,42 @@ fn principal() -> AdminPrincipal {
 }
 
 #[test]
-fn empty_field_list_drops_filters_and_sort() {
+fn empty_field_list_rejects_explicit_filters_and_sort() {
     let mut q = UserQuery::new("x");
     q.filters.insert("evil".into(), "1".into());
     q.sort = Some("evil".into());
 
-    let secured = secure_query(&PermissionPolicy::new(), &principal(), &no_fields(), q)
-        .expect("secured query");
-
-    assert!(
-        secured.filters().is_empty(),
-        "empty field list must not pass user filters through"
-    );
-    assert!(
-        secured.sort().is_none(),
-        "empty field list must not pass user sort through"
-    );
+    let err = secure_query(&PermissionPolicy::new(), &principal(), &no_fields(), q)
+        .expect_err("explicit filter must fail closed");
+    assert_eq!(err, AdminError::Forbidden("field_not_declared"));
 }
 
 #[test]
-fn undeclared_and_unsafe_identifiers_are_dropped() {
+fn undeclared_and_unsafe_identifiers_are_rejected() {
     let resource = ResourceDefinition::new("x", "x.access").fields(["ok", "title;DROP"]);
     let mut q = UserQuery::new("x");
     q.filters.insert("ok".into(), "1".into());
     q.filters.insert("evil".into(), "1".into());
-    q.filters.insert("title;DROP".into(), "1".into());
-    q.sort = Some("ok".into());
 
+    let err = secure_query(&PermissionPolicy::new(), &principal(), &resource, q)
+        .expect_err("undeclared field");
+    assert_eq!(err, AdminError::Forbidden("field_not_declared"));
+
+    let mut q2 = UserQuery::new("x");
+    q2.filters.insert("ok".into(), "1".into());
+    q2.filters.insert("title;DROP".into(), "1".into());
+    let err2 = secure_query(&PermissionPolicy::new(), &principal(), &resource, q2)
+        .expect_err("unsafe identifier");
+    assert_eq!(err2, AdminError::Forbidden("invalid_identifier"));
+
+    let mut q3 = UserQuery::new("x");
+    q3.filters.insert("ok".into(), "1".into());
+    q3.sort = Some("ok".into());
     let secured =
-        secure_query(&PermissionPolicy::new(), &principal(), &resource, q).expect("secured query");
-
+        secure_query(&PermissionPolicy::new(), &principal(), &resource, q3).expect("secured");
     assert_eq!(secured.filters().len(), 1);
     assert!(secured.filters().contains_key("ok"));
     assert_eq!(secured.sort().map(|(f, _)| f), Some("ok"));
-
-    let mut q2 = UserQuery::new("x");
-    q2.sort = Some("title;DROP".into());
-    let secured2 =
-        secure_query(&PermissionPolicy::new(), &principal(), &resource, q2).expect("secured query");
-    assert!(secured2.sort().is_none());
 }
 
 #[test]
@@ -98,12 +95,17 @@ fn injected_filter_never_reaches_sql() {
     let resource = ResourceDefinition::new("x", "x.access").fields(["a"]);
     let mut q = UserQuery::new("x");
     q.filters.insert("a; DROP TABLE x".into(), "1".into());
-    q.sort = Some("a; DROP TABLE x".into());
+    let err = secure_query(&PermissionPolicy::new(), &principal(), &resource, q)
+        .expect_err("injection must not secure");
+    assert_eq!(err, AdminError::Forbidden("invalid_identifier"));
+
+    let mut q2 = UserQuery::new("x");
+    q2.filters.insert("a".into(), "1".into());
     let secured =
-        secure_query(&PermissionPolicy::new(), &principal(), &resource, q).expect("secured");
+        secure_query(&PermissionPolicy::new(), &principal(), &resource, q2).expect("secured");
     let db: Arc<dyn Executor> = Arc::new(MemoryDatabase::new());
     let provider = TableResourceProvider::new(db, "x", "id", ["id", "a"]);
     let stmt = provider.list_statement(&secured);
     assert!(!stmt.sql.contains("DROP"), "sql was: {}", stmt.sql);
-    assert!(!stmt.sql.contains(";"), "sql was: {}", stmt.sql);
+    assert!(!stmt.sql.contains(';'), "sql was: {}", stmt.sql);
 }

@@ -225,7 +225,7 @@ git commit -m "feat: parse refine admin query contract"
   - `secure_query(..., request: UnsecuredQueryRequest) -> AdminResult<SecuredQuery>`
   - providers execute the secured plan without reinterpreting untrusted strings.
 
-- [ ] **Step 1: Write security/operator tests**
+- [x] **Step 1: Write security/operator tests**
 
 Test:
 
@@ -235,30 +235,30 @@ Test:
 - sort on hidden field is rejected.
 - row scope is attached to every aggregate and list query.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test query_operators`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement field-type-aware coercion**
+- [x] **Step 3: Implement field-type-aware coercion**
 
 Create `FieldValueParser` in Admin runtime. Parse integer, float, boolean,
 string, timestamp, date, and JSON values from query strings. Operators not
 supported by a field kind return `QueryParseError`.
 
-- [ ] **Step 4: Add row/field obligations to query compilation**
+- [x] **Step 4: Add row/field obligations to query compilation**
 
 Compile the policy scope into the top-level AND condition. Reject unauthorized
 field filters instead of silently dropping them when the client explicitly
 names a field.
 
-- [ ] **Step 5: Update providers**
+- [x] **Step 5: Update providers**
 
 Update memory and table providers to execute `QueryPlan`; the PostgreSQL table
 provider must use one query shape for data and count so the same scope applies.
 
-- [ ] **Step 6: Run tests**
+- [x] **Step 6: Run tests**
 
 Run:
 
@@ -270,7 +270,7 @@ cargo test -p forge-admin-runtime --test list_query
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime

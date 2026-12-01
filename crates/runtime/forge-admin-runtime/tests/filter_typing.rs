@@ -1,7 +1,7 @@
 //! Typed filter binding and NULL writes for the SQL Admin provider.
 
 use forge_admin_runtime::{
-    secure_query, AdminPrincipal, ColumnType, PermissionPolicy, Record, RecordId,
+    secure_query, AdminPrincipal, ColumnType, FieldKind, PermissionPolicy, Record, RecordId,
     ResourceDefinition, TableResourceProvider, UserQuery,
 };
 use forge_data::{Executor, MemoryDatabase, Value};
@@ -19,7 +19,11 @@ fn provider() -> TableResourceProvider {
 }
 
 fn resource() -> ResourceDefinition {
-    ResourceDefinition::new("notes", "notes.access").fields(["id", "title", "published", "qty"])
+    ResourceDefinition::new("notes", "notes.access")
+        .fields(["id", "title", "published", "qty"])
+        .field_type("published", FieldKind::Bool)
+        .field_type("qty", FieldKind::Int)
+        .field_type("title", FieldKind::Text)
 }
 
 fn principal() -> AdminPrincipal {

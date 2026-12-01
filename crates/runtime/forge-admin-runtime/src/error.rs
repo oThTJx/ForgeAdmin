@@ -17,6 +17,9 @@ pub enum AdminError {
     #[error("unknown action: {0}")]
     UnknownAction(String),
 
+    #[error("bad request: {0}")]
+    BadRequest(String),
+
     #[error("{0}")]
     Message(String),
 }
@@ -32,7 +35,9 @@ impl From<AdminError> for forge_web::WebError {
                 forge_web::WebError::NotFound
             }
             AdminError::Conflict(m) => forge_web::WebError::Conflict(m),
-            AdminError::UnknownAction(a) => forge_web::WebError::BadRequest(a),
+            AdminError::UnknownAction(a) | AdminError::BadRequest(a) => {
+                forge_web::WebError::BadRequest(a)
+            }
             AdminError::Message(m) => forge_web::WebError::Internal(m),
         }
     }

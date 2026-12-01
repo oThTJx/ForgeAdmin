@@ -106,17 +106,11 @@ pub trait ResourceDataProvider: Send + Sync {
 pub fn page_records(mut rows: Vec<Record>, query: &SecuredQuery) -> ListPage {
     rows.retain(|r| {
         query.scope().matches_record(&r.data)
-            && query.filters().iter().all(|(k, v)| match r.data.get(k) {
-                Some(Value::String(s)) => s == v,
-                Some(Value::Bool(b)) => (*b && v == "true") || (!*b && v == "false"),
-                Some(Value::Number(n)) => n.to_string() == *v,
-                Some(other) => other.to_string().trim_matches('"') == *v,
-                None => false,
-            })
             && query
-                .like_filters()
+                .plan()
+                .filters
                 .iter()
-                .all(|(k, v)| contains_text(r.data.get(k), v))
+                .all(|expr| crate::field_value::record_matches_filter(&r.data, expr))
     });
 
     if let Some((field, dir)) = query.sort() {
@@ -225,11 +219,38 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         principal: &AdminPrincipal,
         query: UserQuery,
     ) -> AdminResult<ListPage> {
-        let resource = self.resource(&query.resource_id)?;
-        let mut secured = secure_query(&self.policy, principal, resource, query)?;
+        self.list_secured(
+            principal,
+            secure_query(
+                &self.policy,
+                principal,
+                self.resource(&query.resource_id)?,
+                query,
+            )?,
+        )
+        .await
+    }
+
+    /// List using a Refine / typed unsecured request (preserves operators).
+    pub async fn list_request(
+        &self,
+        principal: &AdminPrincipal,
+        request: crate::UnsecuredQueryRequest,
+    ) -> AdminResult<ListPage> {
+        let resource = self.resource(&request.resource_id)?;
+        let secured = crate::secure_unsecured_query(&self.policy, principal, resource, request)?;
+        self.list_secured(principal, secured).await
+    }
+
+    async fn list_secured(
+        &self,
+        principal: &AdminPrincipal,
+        mut secured: SecuredQuery,
+    ) -> AdminResult<ListPage> {
+        let resource = self.resource(secured.resource_id())?;
         // Soft-deleted rows are only reachable through the recycle endpoints.
         if let Some(field) = resource.soft_delete_field.as_deref() {
-            secured.filters.insert(field.to_string(), "false".into());
+            secured.push_eq_filter(field, forge_data::Value::Bool(false));
         }
         let mut page = self.provider(secured.resource_id())?.list(&secured).await?;
         page.items = project_list(&self.policy, principal, resource, page.items);
@@ -595,7 +616,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             }
         }
         let mut secured = secure_query(&self.policy, principal, resource, query)?;
-        secured.filters.insert(field, "true".into());
+        secured.push_eq_filter(field, forge_data::Value::Bool(true));
         let mut page = self.provider(secured.resource_id())?.list(&secured).await?;
         page.items = project_list(&self.policy, principal, resource, page.items);
         Ok(page)
@@ -1000,6 +1021,7 @@ impl ResourceDataProvider for MemoryNotesStore {
 }
 
 /// Case-insensitive substring match on a JSON scalar (in-memory providers).
+#[allow(dead_code)]
 fn contains_text(value: Option<&Value>, needle: &str) -> bool {
     let hay = match value {
         Some(Value::String(s)) => s.clone(),

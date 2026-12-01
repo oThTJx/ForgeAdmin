@@ -8,6 +8,7 @@
 
 mod audit;
 mod error;
+mod field_value;
 mod policy;
 mod provider;
 mod query_params;
@@ -26,11 +27,13 @@ pub use xlsx::{export_bytes, import_rows};
 
 pub use audit::{AuditEntry, AuditFuture, AuditSink, MemoryAuditLog};
 pub use error::{AdminError, AdminResult};
+pub use field_value::FieldValueParser;
 #[cfg(feature = "postgres")]
 pub use pg_audit::{PgAuditLog, SCHEMA_SQL as PG_AUDIT_SCHEMA_SQL};
 pub use policy::{
     authorize_action, authorize_view, authorize_writable_fields, filter_find, merge_record_data,
-    project_list, secure_query, AdminPolicy, AdminPrincipal, PermissionPolicy,
+    project_list, secure_query, secure_unsecured_query, AdminPolicy, AdminPrincipal,
+    PermissionPolicy,
 };
 pub use provider::{
     notes_resource, AdminProviderFuture, AdminRuntime, MemoryJsonStore, MemoryNotesStore,
@@ -38,8 +41,8 @@ pub use provider::{
 };
 pub use query_params::{parse_refine_query, QueryParseError, UnsecuredQueryRequest};
 pub use resource::{
-    ActionDef, ListPage, Record, RecordId, RecordScope, ResourceDefinition, SecuredQuery, SortDir,
-    UserQuery,
+    ActionDef, FieldKind, ListPage, Record, RecordId, RecordScope, ResourceDefinition,
+    SecuredQuery, SortDir, UserQuery,
 };
 pub use sql::{ColumnType, TableResourceProvider};
 

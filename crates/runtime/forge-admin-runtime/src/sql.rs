@@ -2,8 +2,10 @@
 
 use crate::error::{AdminError, AdminResult};
 use crate::provider::{AdminProviderFuture, ResourceDataProvider};
-use crate::resource::{ListPage, Record, RecordId, RecordScope, SecuredQuery, SortDir};
-use forge_data::{Condition, Executor, SelectQuery, SortDirection, Statement, Value as DataValue};
+use crate::resource::{ListPage, Record, RecordId, RecordScope, SecuredQuery};
+use forge_data::{
+    compile_query_plan, Condition, Executor, QueryPlan, SelectQuery, Statement, Value as DataValue,
+};
 use serde_json::{Map, Value as JsonValue};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -77,42 +79,40 @@ impl TableResourceProvider {
         self
     }
 
+    fn plan_for_sql(&self, query: &SecuredQuery) -> QueryPlan {
+        let mut plan = query.plan().clone();
+        // Prefer provider column projection when the secured plan still says All.
+        if matches!(plan.projection, forge_data::Projection::All)
+            || matches!(&plan.projection, forge_data::Projection::Fields(f) if f.is_empty())
+        {
+            plan.projection = forge_data::Projection::Fields(self.columns.clone());
+        }
+        plan
+    }
+
     fn base_select(&self, query: &SecuredQuery) -> SelectQuery {
-        let mut q = SelectQuery::from(self.table.clone()).columns(self.columns.clone());
+        let plan = self.plan_for_sql(query);
+        let mut q = compile_query_plan(&self.table, &plan).unwrap_or_else(|_| {
+            SelectQuery::from(self.table.clone()).columns(self.columns.clone())
+        });
+        // Same scope predicate for list and count.
         if let Some(cond) = query.scope().to_condition() {
             q = q.filter(cond);
-        }
-        for (k, v) in query.filters() {
-            let value = coerce_filter(v, self.column_types.get(k).copied());
-            q = q.filter(Condition::eq(k.clone(), value));
-        }
-        for (k, v) in query.like_filters() {
-            q = q.filter(Condition::like(k.clone(), v.clone()));
-        }
-        if let Some((field, dir)) = query.sort() {
-            let direction = match dir {
-                SortDir::Asc => SortDirection::Asc,
-                SortDir::Desc => SortDirection::Desc,
-            };
-            q = q.order_by(field, direction);
         }
         q
     }
 
     /// Statement used by list   exposed for unit tests without a live DB.
     pub fn list_statement(&self, query: &SecuredQuery) -> Statement {
-        let mut q = self.base_select(query);
-        if let Some(limit) = query.limit() {
-            q = q.limit(limit);
-        }
-        if let Some(offset) = query.offset() {
-            q = q.offset(offset);
-        }
-        q.compile()
+        self.base_select(query).compile()
     }
 
     pub fn count_statement(&self, query: &SecuredQuery) -> Statement {
-        self.base_select(query).compile_count()
+        // Strip offset/limit so aggregates use the same filter/scope shape as list.
+        let mut q = self.base_select(query);
+        q.limit = None;
+        q.offset = None;
+        q.compile_count()
     }
 
     pub fn find_statement(&self, id: &RecordId, scope: &RecordScope) -> Statement {
@@ -549,19 +549,27 @@ mod tests {
     }
 
     #[test]
-    fn list_statement_emits_like_and_drops_unlisted_like_field() {
+    fn list_statement_emits_like_and_rejects_unlisted_like_field() {
         let db: Arc<dyn Executor> = Arc::new(forge_data::MemoryDatabase::new());
         let provider = TableResourceProvider::new(db, "notes", "id", ["id", "owner_id", "title"]);
         let policy = PermissionPolicy::new();
         let principal = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
         let resource = notes_resource();
+
+        let mut bad = UserQuery::new("notes");
+        bad.like_filters.insert("title".into(), "50%".into());
+        bad.like_filters.insert("not_allowed".into(), "x".into());
+        let err = secure_query(&policy, &principal, &resource, bad).expect_err("undeclared");
+        assert_eq!(
+            err,
+            crate::error::AdminError::Forbidden("field_not_declared")
+        );
+
         let mut q = UserQuery::new("notes");
         q.like_filters.insert("title".into(), "50%".into());
-        q.like_filters.insert("not_allowed".into(), "x".into());
         let secured = secure_query(&policy, &principal, &resource, q).expect("secured");
         let stmt = provider.list_statement(&secured);
         assert!(stmt.sql.contains("title LIKE $"), "{}", stmt.sql);
-        assert!(!stmt.sql.contains("not_allowed"), "{}", stmt.sql);
         assert!(
             stmt.parameters
                 .iter()

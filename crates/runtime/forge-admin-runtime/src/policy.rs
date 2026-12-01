@@ -1,5 +1,10 @@
 use crate::error::{AdminError, AdminResult};
+use crate::field_value::FieldValueParser;
+use crate::query_params::UnsecuredQueryRequest;
 use crate::resource::{Record, RecordScope, ResourceDefinition, SecuredQuery, UserQuery};
+use forge_data::{
+    FilterExpr, FilterOperator, Pagination, Projection, QueryPlan, SortDirection, SortSpec, Value,
+};
 use forge_kernel::core::{AttrMap, AuthorizationDecision, EntryId, Identity};
 
 /// Actor credentials used by Admin policies (decoupled from forge-auth storage).
@@ -335,14 +340,28 @@ impl AdminPolicy for PermissionPolicy {
     }
 }
 
+/// Secure a legacy flat [`UserQuery`] by converting it to [`UnsecuredQueryRequest`].
 pub fn secure_query(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,
     resource: &ResourceDefinition,
     query: UserQuery,
 ) -> AdminResult<SecuredQuery> {
-    if query.resource_id != resource.id {
-        return Err(AdminError::ResourceNotFound(query.resource_id));
+    secure_unsecured_query(policy, principal, resource, user_query_to_request(query))
+}
+
+/// Authorize, coerce, and compile an untrusted request into a [`SecuredQuery`].
+///
+/// Explicitly named fields that are undeclared, unsafe, or hidden are rejected
+/// (fail closed) instead of being silently dropped.
+pub fn secure_unsecured_query(
+    policy: &dyn AdminPolicy,
+    principal: &AdminPrincipal,
+    resource: &ResourceDefinition,
+    request: UnsecuredQueryRequest,
+) -> AdminResult<SecuredQuery> {
+    if request.resource_id != resource.id {
+        return Err(AdminError::ResourceNotFound(request.resource_id));
     }
     match policy.can_access_resource(principal, resource) {
         AuthorizationDecision::Allow => {}
@@ -350,52 +369,141 @@ pub fn secure_query(
             return Err(AdminError::Forbidden(reason_code));
         }
     }
+
     let scope = policy.record_scope(principal, resource);
     let allowed: std::collections::BTreeSet<&str> =
         resource.fields.iter().map(String::as_str).collect();
-    // Fail closed: an empty field list allows no user-supplied filter/sort key,
-    // and only plain SQL identifiers may ever reach the query compiler.
-    let field_ok =
-        |name: &str| !allowed.is_empty() && allowed.contains(name) && is_safe_identifier(name);
 
-    let mut filters = std::collections::BTreeMap::new();
-    for (k, v) in query.filters {
-        if field_ok(&k) {
-            filters.insert(k, v);
+    let authorize_named_field = |name: &str| -> AdminResult<()> {
+        if !is_safe_identifier(name) {
+            return Err(AdminError::Forbidden("invalid_identifier"));
         }
+        if allowed.is_empty() || !allowed.contains(name) {
+            return Err(AdminError::Forbidden("field_not_declared"));
+        }
+        match policy.authorize_field(principal, resource, name) {
+            AuthorizationDecision::Allow => Ok(()),
+            AuthorizationDecision::Deny { reason_code } => Err(AdminError::Forbidden(reason_code)),
+        }
+    };
+
+    let mut filters = Vec::new();
+    for expr in request.filters {
+        authorize_filter_fields(&expr, &authorize_named_field)?;
+        let coerced = FieldValueParser::coerce_leaf(&|f| resource.field_kind(f), expr)
+            .map_err(|e| AdminError::BadRequest(e.to_string()))?;
+        filters.push(coerced);
     }
 
-    let mut like_filters = std::collections::BTreeMap::new();
-    for (k, v) in query.like_filters {
-        if field_ok(&k) {
-            like_filters.insert(k, v);
-        }
+    let mut sorts = Vec::new();
+    for sort in request.sorts {
+        authorize_named_field(&sort.field)?;
+        sorts.push(sort);
     }
 
-    let sort = query.sort.and_then(|field| {
-        if field_ok(&field) {
-            Some((
-                field,
-                if query.sort_desc {
-                    crate::resource::SortDir::Desc
-                } else {
-                    crate::resource::SortDir::Asc
-                },
-            ))
-        } else {
-            None
-        }
-    });
+    let projection = Projection::Fields(
+        resource
+            .fields
+            .iter()
+            .filter(|f| {
+                is_safe_identifier(f)
+                    && matches!(
+                        policy.authorize_field(principal, resource, f),
+                        AuthorizationDecision::Allow
+                    )
+            })
+            .cloned()
+            .collect(),
+    );
 
-    Ok(SecuredQuery {
+    let mut plan = QueryPlan {
         resource_id: resource.id.clone(),
-        scope,
-        limit: query.limit,
-        offset: query.offset,
-        sort,
         filters,
-        like_filters,
-    })
+        sort: sorts,
+        projection,
+        pagination: request.pagination,
+    };
+
+    if let Some(search) = request
+        .search
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        let fields: Vec<FilterExpr> = resource
+            .fields
+            .iter()
+            .filter(|f| {
+                authorize_named_field(f).is_ok()
+                    && matches!(resource.field_kind(f), crate::resource::FieldKind::Text)
+            })
+            .map(|f| FilterExpr::contains(f.clone(), search.clone()))
+            .collect();
+        if !fields.is_empty() {
+            plan.filters.push(FilterExpr::Or(fields));
+        }
+    }
+
+    Ok(SecuredQuery { scope, plan })
+}
+
+fn user_query_to_request(query: UserQuery) -> UnsecuredQueryRequest {
+    let mut filters = Vec::new();
+    for (field, value) in query.filters {
+        filters.push(FilterExpr::compare(
+            field,
+            FilterOperator::Eq,
+            Value::String(value),
+        ));
+    }
+    for (field, value) in query.like_filters {
+        filters.push(FilterExpr::contains(field, value));
+    }
+
+    let mut sorts = Vec::new();
+    if let Some(field) = query.sort {
+        sorts.push(SortSpec {
+            field,
+            direction: if query.sort_desc {
+                SortDirection::Desc
+            } else {
+                SortDirection::Asc
+            },
+        });
+    }
+
+    let pagination = match (query.offset, query.limit) {
+        (None, None) => None,
+        (start, limit) => Some(Pagination::Offset {
+            start: start.unwrap_or(0),
+            limit: limit.unwrap_or(0),
+        }),
+    };
+
+    UnsecuredQueryRequest {
+        resource_id: query.resource_id,
+        filters,
+        sorts,
+        pagination,
+        search: None,
+    }
+}
+
+fn authorize_filter_fields(
+    expr: &FilterExpr,
+    authorize: &dyn Fn(&str) -> AdminResult<()>,
+) -> AdminResult<()> {
+    match expr {
+        FilterExpr::Compare { field, .. } | FilterExpr::CompareMany { field, .. } => {
+            authorize(field)
+        }
+        FilterExpr::And(parts) | FilterExpr::Or(parts) => {
+            for part in parts {
+                authorize_filter_fields(part, authorize)?;
+            }
+            Ok(())
+        }
+        FilterExpr::Not(inner) => authorize_filter_fields(inner, authorize),
+    }
 }
 
 pub fn authorize_view(
