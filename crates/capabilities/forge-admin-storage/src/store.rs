@@ -153,13 +153,19 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 pub struct StorageState {
     config: Arc<StorageConfig>,
     store: Arc<dyn FileStore>,
+    objects: Arc<dyn forge_contracts::storage::ObjectStore>,
 }
 
 impl StorageState {
-    pub fn new(config: StorageConfig, store: Arc<dyn FileStore>) -> Self {
+    pub fn new(
+        config: StorageConfig,
+        metadata: Arc<dyn FileStore>,
+        objects: Arc<dyn forge_contracts::storage::ObjectStore>,
+    ) -> Self {
         Self {
             config: Arc::new(config),
-            store,
+            store: metadata,
+            objects,
         }
     }
 
@@ -169,6 +175,10 @@ impl StorageState {
 
     pub fn store(&self) -> &Arc<dyn FileStore> {
         &self.store
+    }
+
+    pub fn object_store(&self) -> &Arc<dyn forge_contracts::storage::ObjectStore> {
+        &self.objects
     }
 }
 
