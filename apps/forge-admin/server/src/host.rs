@@ -13,9 +13,7 @@ use forge_admin_runtime::{
 use forge_cache::{Cache, MemoryCacheStore};
 use forge_cache_redis::RedisCacheStore;
 use forge_contracts::cache::CacheStore;
-use forge_events::{
-    EventDispatcher, EventHandler, EventEnvelope, OutboxAppenderAdapter, OutboxRelay, PgOutboxStore,
-};
+use forge_events::{EventDispatcher, OutboxAppenderAdapter, OutboxRelay, PgOutboxStore};
 use forge_admin_storage::{PgFileStore, SharedStorage, StorageModule, StorageState};
 use forge_admin_system::{
     public_routes, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgIdempotencyStore,
@@ -200,27 +198,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     );
 
     let outbox_store = Arc::new(PgOutboxStore::new(&db));
-    struct TracingEventHandler;
-    impl EventHandler for TracingEventHandler {
-        fn handle<'a>(
-            &'a self,
-            event: &'a EventEnvelope,
-        ) -> forge_events::EventFuture<'a, ()> {
-            Box::pin(async move {
-                tracing::info!(
-                    event_id = %event.id,
-                    topic = %event.name,
-                    "outbox event delivered"
-                );
-                Ok(())
-            })
-        }
-    }
-    let tracing_handler: Arc<dyn EventHandler> = Arc::new(TracingEventHandler);
     let mut dispatcher = EventDispatcher::new();
-    for topic in ["orders.created", "orders.updated", "orders.deleted"] {
-        dispatcher.subscribe(topic, tracing_handler.clone());
-    }
+    crate::listeners::register_default(&mut dispatcher);
     let relay = OutboxRelay::new((*outbox_store).clone(), dispatcher);
     runtime::start_outbox_relay(
         &role_plan,
