@@ -81,3 +81,13 @@ pub mod jobs {
 pub mod obs {
     pub use forge_obs::*;
 }
+
+#[cfg(feature = "cache")]
+pub mod cache {
+    pub use forge_cache::*;
+}
+
+#[cfg(feature = "cache-redis")]
+pub mod cache_redis {
+    pub use forge_cache_redis::*;
+}

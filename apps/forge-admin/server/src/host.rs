@@ -1,10 +1,13 @@
 //! Testable host assembly — builds AdminRuntime / router / container without binding TCP.
 
-use crate::config::AppConfig;
+use crate::config::{AppConfig, CacheDriver};
 use crate::http_handlers::{DbPing, MetricsDoc, OpenApiDoc};
 use crate::openapi_catalog;
 use crate::runtime;
 use crate::seed::seed_admin;
+use forge_cache::{Cache, MemoryCacheStore};
+use forge_cache_redis::RedisCacheStore;
+use forge_contracts::cache::CacheStore;
 use forge_admin_runtime::{
     AdminRuntime, AuditSink, MenuSeed, PermissionPolicy, PgAuditLog, SharedAudit,
 };
@@ -504,6 +507,38 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let urls_for_di = urls.clone();
     b.singleton::<Arc<UrlGenerator>>(move || Ok(urls_for_di.clone()))
         .unwrap();
+
+    // Optional application cache — never authority for auth/session/permissions.
+    // Redis adapter uses a fixed infrastructure prefix; `Cache` owns FORGE_CACHE_NAMESPACE.
+    let optional_cache: Option<Arc<Cache>> = match config.cache_driver {
+        CacheDriver::None => None,
+        CacheDriver::Memory => {
+            let store: Arc<dyn CacheStore> = Arc::new(MemoryCacheStore::new());
+            Some(Arc::new(
+                Cache::new(config.cache_namespace.clone(), store)
+                    .map_err(|e| format!("cache namespace: {e}"))?,
+            ))
+        }
+        CacheDriver::Redis => {
+            let url = config
+                .redis_url
+                .as_deref()
+                .ok_or_else(|| "FORGE_CACHE_DRIVER=redis requires FORGE_REDIS_URL".to_string())?;
+            let store = RedisCacheStore::connect(url, "forge-cache")
+                .await
+                .map_err(|e| format!("cache redis: {e}"))?;
+            let store: Arc<dyn CacheStore> = Arc::new(store);
+            Some(Arc::new(
+                Cache::new(config.cache_namespace.clone(), store)
+                    .map_err(|e| format!("cache namespace: {e}"))?,
+            ))
+        }
+    };
+    if let Some(cache) = optional_cache {
+        b.singleton::<Arc<Cache>>(move || Ok(cache.clone()))
+            .unwrap();
+    }
+
     let container = b.build().unwrap();
 
     Ok(BuiltHost {

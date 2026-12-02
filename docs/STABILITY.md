@@ -87,3 +87,14 @@ polyfill removed fields.
 CI regenerates the schema and fails when
 `packages/admin-spec/admin-schema.json` differs from the committed file.
 Checksum updates ship in the same change that alters the artifact.
+
+## Optional cache (experimental)
+
+| Surface | Level | Notes |
+|---------|-------|-------|
+| `forge-contracts::cache` (`CacheKey` / `CacheTtl` / `CacheStore` / `CacheError`) | **Stable-intent** | Opaque bytes; missing/expired → `None`; backend errors never look like misses |
+| `forge-cache` memory store + namespaced `Cache` facade | **Experimental** | Umbrella feature `cache` |
+| `forge-cache-redis` adapter | **Adapter** | Umbrella feature `cache-redis`; optional Redis SDK |
+| Host `FORGE_CACHE_DRIVER=none\|memory\|redis` | **Experimental** | Default `none` (no DI binding); Redis driver requires `FORGE_REDIS_URL` |
+
+Cache is never authority for identity, permissions, user status, or sessions.

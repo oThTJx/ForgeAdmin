@@ -24,6 +24,8 @@ jobs-postgres = ["jobs", "postgres", "forge-jobs/postgres"]
 obs = ["dep:forge-obs"]
 obs-otel = ["obs", "forge-obs/otel"]
 admin-postgres = ["admin", "postgres", "forge-admin-runtime/postgres"]
+cache = ["dep:forge-cache"]
+cache-redis = ["cache", "dep:forge-cache-redis"]
 full = [
     "web",
     "data",
@@ -36,6 +38,7 @@ full = [
     "agent",
     "jobs-postgres",
     "obs",
+    "cache",
 ]
 
 [dependencies]
@@ -49,3 +52,9 @@ forge-admin-runtime = { workspace = true, optional = true }
 forge-agent = { workspace = true, optional = true }
 forge-jobs = { workspace = true, optional = true }
 forge-obs = { workspace = true, optional = true }
+forge-cache = { workspace = true, optional = true }
+forge-cache-redis = { workspace = true, optional = true }
+
+[[test]]
+name = "cache_features"
+required-features = ["cache"]

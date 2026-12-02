@@ -23,6 +23,14 @@ const WEAK_ADMIN_PASSWORDS: &[&str] = &[
 /// Never use this value via `from_env` product startup.
 pub const TEST_ADMIN_PASSWORD: &str = "ForgeHarness-Test-Only-9f3a!";
 
+/// Optional application cache driver (`FORGE_CACHE_DRIVER`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheDriver {
+    None,
+    Memory,
+    Redis,
+}
+
 pub struct AppConfig {
     pub database_url: String,
     pub listen: HttpListenConfig,
@@ -42,6 +50,10 @@ pub struct AppConfig {
     pub process_role: ProcessRole,
     /// Optional public base URL for absolute reverse links (`FORGE_PUBLIC_URL`).
     pub public_url: Option<String>,
+    /// Optional cache binding; default `none` (no DI singleton).
+    pub cache_driver: CacheDriver,
+    /// Namespace prefix for `forge_cache::Cache` (`FORGE_CACHE_NAMESPACE`, default `forge`).
+    pub cache_namespace: String,
 }
 
 impl AppConfig {
@@ -148,6 +160,14 @@ impl AppConfig {
             Err(_) => None,
         };
 
+        let cache_driver_raw = std::env::var("FORGE_CACHE_DRIVER").ok();
+        let cache_namespace_raw = std::env::var("FORGE_CACHE_NAMESPACE").ok();
+        let (cache_driver, cache_namespace) = parse_cache_driver(
+            cache_driver_raw.as_deref(),
+            redis_url.as_deref(),
+            cache_namespace_raw.as_deref(),
+        )?;
+
         Ok(Self {
             database_url,
             listen,
@@ -162,6 +182,8 @@ impl AppConfig {
             expose_docs,
             process_role,
             public_url,
+            cache_driver,
+            cache_namespace,
         })
     }
 
@@ -188,6 +210,8 @@ impl AppConfig {
             expose_docs: false,
             process_role: ProcessRole::Api,
             public_url: None,
+            cache_driver: CacheDriver::None,
+            cache_namespace: "forge".into(),
         }
     }
 
@@ -200,6 +224,41 @@ impl AppConfig {
 fn is_loopback_host(host: &str) -> bool {
     let h = host.trim().trim_matches(|c| c == '[' || c == ']');
     matches!(h, "127.0.0.1" | "::1" | "localhost")
+}
+
+/// Parse `FORGE_CACHE_DRIVER` / `FORGE_CACHE_NAMESPACE`.
+///
+/// `redis` requires a non-empty Redis URL. Default driver is `none`.
+pub fn parse_cache_driver(
+    driver: Option<&str>,
+    redis_url: Option<&str>,
+    namespace: Option<&str>,
+) -> Result<(CacheDriver, String), String> {
+    let ns = namespace
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("forge")
+        .to_string();
+    let raw = driver.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("none");
+    let driver = match raw.to_ascii_lowercase().as_str() {
+        "none" | "off" | "0" => CacheDriver::None,
+        "memory" | "mem" => CacheDriver::Memory,
+        "redis" => {
+            if redis_url.map(str::trim).filter(|s| !s.is_empty()).is_none() {
+                return Err(
+                    "FORGE_CACHE_DRIVER=redis requires FORGE_REDIS_URL (cache is optional; Redis is not mandatory)"
+                        .into(),
+                );
+            }
+            CacheDriver::Redis
+        }
+        other => {
+            return Err(format!(
+                "FORGE_CACHE_DRIVER must be none|memory|redis, got {other}"
+            ));
+        }
+    };
+    Ok((driver, ns))
 }
 
 /// Validate `FORGE_PUBLIC_URL`: require scheme + authority (same rules as `UrlGenerator::with_base`).
@@ -239,6 +298,8 @@ mod tests {
             expose_docs: true,
             process_role: ProcessRole::All,
             public_url: None,
+            cache_driver: CacheDriver::None,
+            cache_namespace: "forge".into(),
         };
         assert_eq!(cfg.max_body_bytes(), 100 * 2 + 256 * 1024);
     }
@@ -303,5 +364,25 @@ mod tests {
         assert!(validate_public_url("not a url").is_err());
         assert!(validate_public_url("/relative").is_err());
         assert!(validate_public_url("https://example.com").is_ok());
+    }
+
+    #[test]
+    fn cache_driver_none_accepted_without_redis() {
+        let (driver, ns) = parse_cache_driver(None, None, None).unwrap();
+        assert_eq!(driver, CacheDriver::None);
+        assert_eq!(ns, "forge");
+    }
+
+    #[test]
+    fn cache_driver_redis_requires_redis_url() {
+        let err = parse_cache_driver(Some("redis"), None, None).unwrap_err();
+        assert!(err.contains("FORGE_REDIS_URL"), "{err}");
+    }
+
+    #[test]
+    fn cache_driver_memory_accepted() {
+        let (driver, ns) = parse_cache_driver(Some("memory"), None, Some("app")).unwrap();
+        assert_eq!(driver, CacheDriver::Memory);
+        assert_eq!(ns, "app");
     }
 }
