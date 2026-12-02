@@ -45,6 +45,21 @@ over silent dual-read when a major format is unknown.
 - Redirects, notifications, and emails should call `UrlGenerator` instead of concatenating
   path strings.
 
+## Object storage and S3
+
+- Default driver: `FORGE_STORAGE_DRIVER=local` (bytes under `FORGE_STORAGE_DIR`
+  via `LocalObjectStore`). Direct-upload intents are disabled for local.
+- S3: build with `--features storage-s3`, set `FORGE_STORAGE_DRIVER=s3` and
+  `FORGE_S3_BUCKET` (plus optional region/endpoint/prefix/public base). Use the
+  AWS credential chain only — do not put access keys in Forge env vars.
+- Presigned PUT/GET TTL: `FORGE_UPLOAD_INTENT_TTL_SECS` (default `900`).
+- New routes: `POST /admin/files/upload-url` and
+  `POST /admin/files/{intent_id}/complete`. Completion verifies size with
+  `head` before hashing; oversized/mismatched objects are deleted best-effort.
+- Host migration `14-file-upload-intents` adds `forge_file_upload_intents`.
+- Browser direct uploads need S3 bucket CORS allowing the Admin origin for PUT.
+- Base64 `POST /admin/files` remains for compatibility and small files.
+
 ## Realtime (SSE / WebSocket)
 
 - `ResponseBody` gained `Stream` and `Upgrade` variants. Idempotency middleware refuses

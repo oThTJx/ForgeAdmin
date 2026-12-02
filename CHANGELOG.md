@@ -6,6 +6,12 @@
 
 ### Added
 
+- Object storage path: Admin files use `Arc<dyn ObjectStore>` for bytes with
+  Postgres metadata; `FORGE_STORAGE_DRIVER=local|s3`, host feature `storage-s3`
+  (live AWS SDK presign), upload intents (`POST /admin/files/upload-url` +
+  `POST /admin/files/{intent_id}/complete`), and migration `14-file-upload-intents`.
+  Credentials come only from the AWS credential chain; unsigned URLs are never
+  labeled presigned. Completion verifies object size via `head` before hashing.
 - Realtime transport: SSE (`ResponseBody::Stream` / `WebResponse::sse`) and WebSocket
   upgrades (`ResponseBody::Upgrade`) via `forge-web` + `forge-web-axum` (compression
   excluded for event-stream/upgrades; graceful shutdown closes active sockets). Host

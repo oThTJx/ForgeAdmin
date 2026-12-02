@@ -45,10 +45,18 @@ and primary mitigations already owned by platform contracts.
 ## File upload and content type
 
 - **Asset:** object storage and download endpoints.
-- **Threats:** polyglot uploads, path traversal, content-type sniffing XSS.
-- **Mitigations:** declared MIME allow-list; stored object keys never echo raw
-  filenames into paths; `X-Content-Type-Options: nosniff`; size limits on
-  nginx/`client_max_body_size` and storage module.
+- **Threats:** polyglot uploads, path traversal, content-type sniffing XSS,
+  client-chosen object keys, stolen/cross-owner upload intents, oversized
+  objects left downloadable, credential leakage via app config.
+- **Mitigations:** declared MIME/extension allow-list; server-generated object
+  keys; `X-Content-Type-Options: nosniff`; size limits on
+  nginx/`client_max_body_size` and storage module; upload intents are
+  owner-bound, expiring, and single-use; completion calls `head` and rejects
+  oversized objects before `get_bytes`/hashing (best-effort delete on failure);
+  S3 credentials come only from the AWS credential chain (never
+  `FORGE_*` secrets); unsigned URLs are never labeled presigned; private
+  downloads re-check authz before proxy or signed GET; browser PUT to S3
+  requires bucket CORS for the Admin origin.
 
 ## Remote extension isolation
 

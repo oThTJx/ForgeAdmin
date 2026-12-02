@@ -42,6 +42,18 @@ PG_BIN=/d/software/PostgreSQL/bin bash scripts/dev-admin-stack.sh
 
 Login: username `admin`, password = `FORGE_ADMIN_PASSWORD`. Entry `admin`.
 
+### Object storage
+
+- Default: `FORGE_STORAGE_DRIVER=local` (files under `FORGE_STORAGE_DIR`).
+- S3: `cargo run -p forge-admin-server --features storage-s3` with
+  `FORGE_STORAGE_DRIVER=s3` + `FORGE_S3_BUCKET`. Credentials come from the AWS
+  credential chain only. Direct upload uses `POST /admin/files/upload-url` then
+  `POST /admin/files/{intent_id}/complete` (presign TTL:
+  `FORGE_UPLOAD_INTENT_TTL_SECS`, default 900). Completion verifies size before
+  hashing. Configure bucket CORS for browser PUT. See
+  [`docs/UPGRADING.md`](docs/UPGRADING.md) and
+  [`docs/security/THREAT-MODEL.md`](docs/security/THREAT-MODEL.md).
+
 Details: [`apps/forge-admin/README.md`](apps/forge-admin/README.md).
 
 ## Examples & templates (not production)
