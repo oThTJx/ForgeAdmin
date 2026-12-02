@@ -83,12 +83,21 @@ over silent dual-read when a major format is unknown.
 - Production **WSS**: terminate TLS at the edge; Forge still validates Origin. See
   `deploy/README.md` and `docs/ARCHITECTURE.md` for proxy upgrade / SSE buffering notes.
 
+## Application layout
+
+- Hosts and `templates/admin-app` follow [APPLICATION-LAYOUT.md](APPLICATION-LAYOUT.md):
+  `src/app.rs` for assembly, optional `http/` / `jobs/` / `events/` / `listeners/`,
+  and `database/migrations.rs` + `database/seeders/` when those surfaces exist.
+- Moving host modules must not change migration SQL text or checksums.
+- Do not introduce Laravel Rust `models/`, Inertia `resources/`, or SSR directories.
+- Business extensions stay under `apps/<host>/extensions/`.
+
 ## Templates
 
 | Template | Use |
 |----------|-----|
 | `templates/minimal-api` | Kernel + Web only |
-| `templates/admin-app` | Thin AdminRuntime host |
+| `templates/admin-app` | Thin AdminRuntime host with application layout |
 | `templates/worker-service` | Jobs worker, no HTTP |
 
 Copy a template, adjust path deps or publish versions, then `cargo check`.
