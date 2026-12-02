@@ -114,6 +114,8 @@
 - 跨站 Cookie 场景未做双提交 CSRF → 不要擅自改成宽松 CORS。
 - 管理写操作必须进审计（`AuditSink`）；读审计要 `audit.read` + scope/字段投影。
 - `/health` `/ready` `/metrics`（metrics 需 token）保持可用。
+- 具名路由用 `resource.action`；反查 URL 走 `UrlGenerator`（`relative` / `absolute`），不要手写拼接。
+- 绝对链接配置 `FORGE_PUBLIC_URL`（需 scheme + authority）；缺失时仅相对路径可用，非法值启动失败。
 
 ---
 

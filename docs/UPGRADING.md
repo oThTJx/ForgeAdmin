@@ -32,6 +32,19 @@ over silent dual-read when a major format is unknown.
 - Applied SQL checksums are immutable; `forge migrate check` rejects edits.
 - Host applies extension migrations; remote extensions never receive `PgPool`.
 
+## Named routes and URL generation
+
+- Register reverse-friendly routes with `Router::named(name, method, pattern, handler)`.
+- Name format: `resource.action` (product host seeds `host.health` / `host.ready` /
+  `host.metrics`).
+- Build `UrlGenerator::try_from_router` after assembly; duplicate names fail startup.
+- `relative` / `absolute` require exact parameter sets (missing and unused are errors);
+  path values are percent-encoded. Patterns must not contain `?`.
+- Optional `FORGE_PUBLIC_URL` (scheme + authority) enables absolute URLs; invalid values
+  fail config load.
+- Redirects, notifications, and emails should call `UrlGenerator` instead of concatenating
+  path strings.
+
 ## Templates
 
 | Template | Use |
