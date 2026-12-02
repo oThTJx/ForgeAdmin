@@ -41,12 +41,15 @@ polyfill removed fields.
 
 | Surface | Stable contract |
 |---------|-----------------|
-| Fields | `key`, `kind`, visibility (`list`/`form`/`detail`), filter/sort/search/export/import flags, optional read/write permissions |
+| Fields | `key`, `kind`, visibility (`list`/`form`/`detail`), filter/sort/search/export/import flags, optional read/write permissions, optional `FieldValidation` / `default` / `nullable` |
+| Field validation | Declared `FieldValidation` constraints are enforced at runtime for create / PATCH / PUT / import; issue codes and HTTP `validation_failed` envelope are **stable-intent** |
 | Views | Explicit field lists for list / create / edit / detail; empty list = all non-hidden fields |
 | Filters | Stable `key` + `field` references into declared fields |
 | Relations | `name`, `kind`, local/remote keys, target resource id, readable/writable |
 | Actions | `name`, `kind`, permission, selection, `visible`, audit/idempotency/transactional flags |
 | Capabilities | soft-delete, optimistic lock, audit, idempotency markers on the resource |
+
+**0.1 compatibility note:** previously declared but unenforced field constraints are now enforced. Clients that sent values violating metadata should expect `400` / `validation_failed` instead of silent persistence. Existing `error` / `code` / `message` envelope keys remain; `details.validation` is additive.
 
 ### Evolution rules
 

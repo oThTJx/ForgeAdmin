@@ -70,6 +70,16 @@
 - `.optimistic_lock("version")` → `If-Match`
 - `mount_resource_crud` 自带 `export.xlsx` / `import`
 
+字段校验（`FieldValidation`，声明即强制）：
+
+- 十种 `FieldKind`（text/int/float/decimal/bool/timestamp/date/uuid/enum/json）在 create/update/import 写路径上执行同一套校验；未声明字段与只读字段仍先走 mass-assignment 拒绝。
+- create：先补默认值，再校验；缺必填失败。
+- **PATCH**：只校验提交字段；缺省必填字段保留原值；对不可空字段显式 `null` 失败。
+- **PUT**：按替换后的可写记录校验；省略必填可写字段失败。
+- XLSX import 走同一 create 校验路径。
+- 失败返回 HTTP 400，envelope `code` = `validation_failed`，`details.validation[]` 含 `{field,code,message}`；内部 regex/配置错误不得回传客户端。
+- OpenAPI 从 `FieldSpec` 派生 `minLength`/`maxLength`/`pattern`/`minimum`/`maximum`/`enum`/`default`/`required`；运行时校验仍是权威。
+
 会话：缓存可有，**权威**以 `perm_version` / 用户状态校验为准；禁用用户必须立即失效会话。
 
 ---

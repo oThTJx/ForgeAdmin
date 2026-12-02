@@ -6,6 +6,8 @@
 
 ### Added
 
+- Admin field validation enforcement: declared `FieldValidation` on `FieldSpec` is compiled at registration and applied on create / PATCH / PUT / XLSX import before persistence; failures return HTTP `400` with envelope code `validation_failed` and additive `details.validation[]` (`field` / `code` / `message`). OpenAPI record schemas emit matching `minLength` / `maxLength` / `pattern` / `minimum` / `maximum` / `enum` / `default` / `required`.
+- Host test harness: library-visible `forge-admin-server::{app,host,config}` with `app::run`, `host::build`, and `AppConfig::for_test` for integration tests without binding a public port.
 - Agent/background foundation (Plan 05): wrap-Rig-with-ledger adapter (`forge-agent-rig`), Langfuse via OTLP (`forge-obs-langfuse`), and reusable conformance suites (`forge-conformance` jobs/agent/observability) wired into `scripts/ci.sh`.
 - **Admin resource specification Stable v1** (`AdminResourceSpec` / `ADMIN_SPEC_VERSION`): fields, views, filters, relations, actions; authorized metadata (`GET /admin/meta*`); saved views; deterministic schema export to `packages/admin-spec/admin-schema.json` with CI drift gate. Evolution policy in `docs/STABILITY.md`.
 - Shared Admin SDK packages: `@forge/admin-spec`, `@forge/admin-core`, `@forge/admin-react`, `@forge/admin-vue`; shells import them directly with `src/shell/manifest.ts` schema checksum wiring.
