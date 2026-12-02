@@ -18,4 +18,4 @@ pub use runner::{
 };
 
 #[cfg(feature = "postgres")]
-pub use postgres::PgSeedStore;
+pub use postgres::{PgSeedStore, DEFAULT_SEED_LOCK_KEY, SCHEMA_SQL as PG_SEED_SCHEMA_SQL};

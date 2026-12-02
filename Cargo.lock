@@ -2304,6 +2304,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-seed"
+version = "0.1.0"
+dependencies = [
+ "forge-data-postgres",
+ "forge-kernel",
+ "sqlx",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "forge-storage"
 version = "0.1.0"
 dependencies = [
