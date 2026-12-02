@@ -31,13 +31,11 @@ impl PgOutboxStore {
 impl OutboxStore for PgOutboxStore {
     fn append_in<'a>(
         &'a self,
-        _tx: &'a dyn Transaction,
+        tx: &'a dyn Transaction,
         event: EventEnvelope,
     ) -> OutboxFutureResult<'a, ()> {
-        // Generic Transaction cannot expose sqlx::Transaction; append on its own
-        // short transaction. Prefer `append_in_tx` when composing with Pg UoW.
         Box::pin(async move {
-            forge_data_postgres::append_event_via_pool(&self.inner, event)
+            forge_data_postgres::append_event_in(tx, &event)
                 .await
                 .map_err(Into::into)
         })

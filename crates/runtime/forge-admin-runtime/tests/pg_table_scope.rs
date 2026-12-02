@@ -4,9 +4,9 @@
 
 use forge_admin_runtime::{
     notes_resource, secure_query, AdminPrincipal, AdminRuntime, ColumnType, PermissionPolicy,
-    Record, RecordId, TableResourceProvider, UserQuery,
+    Record, RecordId, ResourceDataProvider, TableResourceProvider, UserQuery,
 };
-use forge_data::{Executor, Statement, Value};
+use forge_data::{Executor, Statement, Transaction, Value};
 use forge_data_postgres::PgDatabase;
 use forge_kernel::core::AttrMap;
 use serde_json::json;
@@ -199,4 +199,88 @@ async fn scope_filter_runs_in_sql_not_only_memory() {
         .await
         .expect_err("out of scope");
     assert!(denied.to_string().contains("record_out_of_scope"));
+}
+
+#[tokio::test]
+async fn transactional_table_writes_roll_back_or_skip() {
+    let Some(url) = database_url() else {
+        eprintln!("FORGE_DATABASE_URL unset — explicit Postgres skip");
+        return;
+    };
+    let db = Arc::new(PgDatabase::connect(&url).await.expect("connect"));
+    db.execute(Statement::new(
+        "DROP TABLE IF EXISTS forge_admin_notes_tx",
+        vec![],
+    ))
+    .await
+    .unwrap();
+    db.execute(Statement::new(
+        "CREATE TABLE forge_admin_notes_tx (
+            id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            published BOOLEAN NOT NULL DEFAULT false
+        )",
+        vec![],
+    ))
+    .await
+    .unwrap();
+
+    let provider = TableResourceProvider::new(
+        db.clone(),
+        "forge_admin_notes_tx",
+        "id",
+        ["id", "owner_id", "title", "published"],
+    );
+    let record = Record {
+        id: RecordId::new("tx1"),
+        data: json!({
+            "id": "tx1",
+            "owner_id": "bob",
+            "title": "temp",
+            "published": false
+        }),
+    };
+
+    let mut tx = db.begin().await.expect("begin");
+    provider
+        .create_in(&tx, record.clone())
+        .await
+        .expect("create_in");
+    provider
+        .update_in(
+            &tx,
+            &Record {
+                id: RecordId::new("tx1"),
+                data: json!({
+                    "id": "tx1",
+                    "owner_id": "bob",
+                    "title": "updated",
+                    "published": true
+                }),
+            },
+        )
+        .await
+        .expect("update_in");
+    tx.rollback().await.expect("rollback");
+
+    let found = provider.find(&RecordId::new("tx1")).await.expect("find");
+    assert!(found.is_none(), "rolled-back create_in must leave no row");
+
+    // Commit path: create then delete_in inside one transaction.
+    let mut tx = db.begin().await.expect("begin2");
+    provider
+        .create_in(&tx, record)
+        .await
+        .expect("create_in commit");
+    tx.commit().await.expect("commit");
+    assert!(provider.find(&RecordId::new("tx1")).await.unwrap().is_some());
+
+    let mut tx = db.begin().await.expect("begin3");
+    provider
+        .delete_in(&tx, &RecordId::new("tx1"))
+        .await
+        .expect("delete_in");
+    tx.commit().await.expect("commit delete");
+    assert!(provider.find(&RecordId::new("tx1")).await.unwrap().is_none());
 }

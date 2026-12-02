@@ -4,7 +4,8 @@ use crate::error::{AdminError, AdminResult};
 use crate::provider::{AdminProviderFuture, ResourceDataProvider};
 use crate::resource::{ListPage, Record, RecordId, RecordScope, SecuredQuery};
 use forge_data::{
-    compile_query_plan, Condition, Executor, QueryPlan, SelectQuery, Statement, Value as DataValue,
+    compile_query_plan, Condition, Executor, QueryPlan, SelectQuery, Statement, Transaction,
+    Value as DataValue,
 };
 use serde_json::{Map, Value as JsonValue};
 use std::collections::HashMap;
@@ -347,11 +348,43 @@ impl ResourceDataProvider for TableResourceProvider {
         })
     }
 
+    fn create_in<'a>(
+        &'a self,
+        tx: &'a dyn Transaction,
+        record: Record,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            let stmt = self.insert_statement(&record)?;
+            tx.execute(stmt)
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            Ok(())
+        })
+    }
+
     fn update<'a>(&'a self, record: &'a Record) -> AdminProviderFuture<'a, ()> {
         Box::pin(async move {
             let stmt = self.update_statement(record)?;
             let result = self
                 .db
+                .execute(stmt)
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            if result.rows_affected == 0 {
+                return Err(AdminError::RecordNotFound);
+            }
+            Ok(())
+        })
+    }
+
+    fn update_in<'a>(
+        &'a self,
+        tx: &'a dyn Transaction,
+        record: &'a Record,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            let stmt = self.update_statement(record)?;
+            let result = tx
                 .execute(stmt)
                 .await
                 .map_err(|e| AdminError::Message(e.to_string()))?;
@@ -384,11 +417,51 @@ impl ResourceDataProvider for TableResourceProvider {
         })
     }
 
+    fn update_if_in<'a>(
+        &'a self,
+        tx: &'a dyn Transaction,
+        record: &'a Record,
+        guard: Option<(&'a str, &'a JsonValue)>,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            let Some((field, expected)) = guard else {
+                return self.update_in(tx, record).await;
+            };
+            let stmt = self.update_guarded_statement(record, field, expected)?;
+            let result = tx
+                .execute(stmt)
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            if result.rows_affected == 0 {
+                return Err(AdminError::Conflict("version mismatch".into()));
+            }
+            Ok(())
+        })
+    }
+
     fn delete<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, ()> {
         Box::pin(async move {
             let sql = format!("DELETE FROM {} WHERE {} = $1", self.table, self.id_column);
             let result = self
                 .db
+                .execute(Statement::new(sql, vec![self.id_value(&id.0)]))
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            if result.rows_affected == 0 {
+                return Err(AdminError::RecordNotFound);
+            }
+            Ok(())
+        })
+    }
+
+    fn delete_in<'a>(
+        &'a self,
+        tx: &'a dyn Transaction,
+        id: &'a RecordId,
+    ) -> AdminProviderFuture<'a, ()> {
+        Box::pin(async move {
+            let sql = format!("DELETE FROM {} WHERE {} = $1", self.table, self.id_column);
+            let result = tx
                 .execute(Statement::new(sql, vec![self.id_value(&id.0)]))
                 .await
                 .map_err(|e| AdminError::Message(e.to_string()))?;

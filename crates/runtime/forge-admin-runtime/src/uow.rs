@@ -45,3 +45,17 @@ pub(crate) fn missing_uow() -> AdminError {
 pub(crate) fn outbox_requires_uow() -> AdminError {
     AdminError::Message("with_outbox requires a transaction factory".into())
 }
+
+#[cfg(feature = "postgres")]
+impl AdminUnitOfWork for forge_data_postgres::PgDatabase {
+    fn begin(&self) -> AdminUnitFuture<Box<dyn Transaction>> {
+        let db = self.clone();
+        Box::pin(async move {
+            let tx = db
+                .begin()
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            Ok(Box::new(tx) as Box<dyn Transaction>)
+        })
+    }
+}

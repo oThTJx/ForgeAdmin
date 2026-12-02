@@ -160,7 +160,14 @@ impl AdminResourceSpec {
     }
 
     pub fn optimistic_lock(mut self, field: impl Into<String>) -> Self {
-        self.version_field = Some(field.into());
+        let key = field.into();
+        // Optimistic lock versions are compared as integers.
+        if let Some(existing) = self.fields.iter_mut().find(|f| f.key == key) {
+            existing.kind = FieldKind::Int;
+        } else {
+            self.fields.push(FieldSpec::int(&key));
+        }
+        self.version_field = Some(key);
         self.capabilities.optimistic_lock = true;
         self
     }

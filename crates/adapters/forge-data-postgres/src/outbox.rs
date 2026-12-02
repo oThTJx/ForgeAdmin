@@ -2,7 +2,7 @@
 
 use crate::pool::PgDatabase;
 use forge_contracts::events::EventEnvelope;
-use forge_data::{DataError, DataResult};
+use forge_data::{DataError, DataResult, Statement, Transaction, Value};
 use serde_json::Value as JsonValue;
 use sqlx::PgPool;
 
@@ -165,8 +165,34 @@ impl PgOutboxStore {
     }
 }
 
-/// Bridge for the generic `Transaction` trait used by Admin (KV-style statements).
-/// Prefer [`PgOutboxStore::append_in_tx`] inside real Postgres units of work.
+/// Append an outbox row through a generic [`Transaction`] (same UoW as business writes).
+pub async fn append_event_in(tx: &dyn Transaction, event: &EventEnvelope) -> DataResult<()> {
+    let trace = serde_json::to_value(&event.trace_context)
+        .map_err(|e| DataError::Message(e.to_string()))?;
+    tx.execute(Statement::new(
+        "INSERT INTO forge_outbox
+            (id, name, version, occurred_at_ms, actor, trace_context, payload, attempt, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
+         ON CONFLICT (id) DO NOTHING",
+        vec![
+            Value::String(event.id.clone()),
+            Value::String(event.name.clone()),
+            Value::I64(event.version as i64),
+            Value::I64(event.occurred_at_ms as i64),
+            match &event.actor {
+                Some(a) => Value::String(a.clone()),
+                None => Value::Null,
+            },
+            Value::Json(trace),
+            Value::Json(event.payload.clone()),
+            Value::I64(event.attempt as i64),
+        ],
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Bridge for callers that do not already hold a transaction.
 pub async fn append_event_via_pool(store: &PgOutboxStore, event: EventEnvelope) -> DataResult<()> {
     let mut tx = store.pool.begin().await.map_err(map_err)?;
     store.append_in_tx(&mut tx, &event).await?;

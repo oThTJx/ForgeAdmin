@@ -502,6 +502,10 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         record: Record,
     ) -> AdminResult<Record> {
         let mut record = record;
+        let resource = self.resource(resource_id)?;
+        // Soft-delete + version are server-owned on create; strip before validation.
+        strip_soft_field(resource, &mut record.data);
+        strip_named_field(&mut record.data, resource.version_field.as_deref());
         let create_spec = self.specs.get(resource_id).cloned();
         if let Some(spec) = &create_spec {
             let empty = BTreeMap::new();
@@ -511,9 +515,6 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 .unwrap_or(&empty);
             record.data = validate_create_record(spec, validators, principal, &record.data)?;
         }
-        let resource = self.resource(resource_id)?;
-        // The soft-delete flag is server-owned: new rows are always alive.
-        strip_soft_field(resource, &mut record.data);
         if let (Some(field), Some(obj)) = (
             resource.soft_delete_field.as_deref(),
             record.data.as_object_mut(),
