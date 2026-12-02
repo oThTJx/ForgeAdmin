@@ -2313,6 +2313,7 @@ dependencies = [
  "forge-contracts",
  "forge-kernel",
  "http 1.5.0",
+ "percent-encoding",
  "serde",
  "serde_json",
  "thiserror",

@@ -16,6 +16,7 @@ mod request_context;
 mod response;
 mod router;
 mod server;
+mod url;
 mod validate;
 
 pub use error::{WebError, WebResult};
@@ -42,6 +43,7 @@ pub use request_context::{HttpRequestContext, RequestTraceContext};
 pub use response::{IntoResponse, ResponseBody, WebResponse};
 pub use router::{Route, Router};
 pub use server::{execute_request, request_env};
+pub use url::{UrlError, UrlGenerator};
 pub use validate::{rules, RequestValidate, ValidatedJson, ValidationError};
 
 use forge_kernel::context::RequestContext;

@@ -131,6 +131,7 @@ uuid = { version = "1", features = ["v4"] }
 regex = "1"
 bytes = "1"
 http = "1"
+percent-encoding = "2"
 axum = { version = "0.8", features = ["macros"] }
 tower = "0.5"
 hyper = "1"
