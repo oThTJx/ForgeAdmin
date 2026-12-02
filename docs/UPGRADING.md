@@ -45,6 +45,19 @@ over silent dual-read when a major format is unknown.
 - Redirects, notifications, and emails should call `UrlGenerator` instead of concatenating
   path strings.
 
+## Named seeders
+
+- Host migration `13-seed-history` adds `forge_seed_history`.
+- Product default: `FORGE_RUN_SEEDS=1` runs pending seeders after migrations /
+  module startup. Set `0` to skip entirely.
+- `FORGE_SEED_FORCE=1` re-runs when a seeder checksum changes under the same
+  version; without force, checksum drift fails closed.
+- Stable IDs: `forge.host.admin`, `forge.module.system.menus`,
+  `forge.extension.orders.sample`, `forge.extension.crm.sample`.
+- Seeds must be idempotent. The ledger records success only after `Ok`; partial
+  writes are author-owned — the advisory lock serializes hosts but does not
+  wrap seed body SQL on other connections.
+
 ## Object storage and S3
 
 - Default driver: `FORGE_STORAGE_DRIVER=local` (bytes under `FORGE_STORAGE_DIR`

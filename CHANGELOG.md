@@ -6,6 +6,10 @@
 
 ### Added
 
+- Named seeder runtime (`forge-seed`): ordered checksummed seeders, memory +
+  Postgres ledger (advisory lock), host flags `FORGE_RUN_SEEDS` /
+  `FORGE_SEED_FORCE`, migration `13-seed-history`, and product seeds
+  (`forge.host.admin`, menus, orders/crm samples). Umbrella feature `seed`.
 - Object storage path: Admin files use `Arc<dyn ObjectStore>` for bytes with
   Postgres metadata; `FORGE_STORAGE_DRIVER=local|s3`, host feature `storage-s3`
   (live AWS SDK presign), upload intents (`POST /admin/files/upload-url` +

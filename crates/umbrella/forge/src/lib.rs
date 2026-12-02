@@ -91,3 +91,8 @@ pub mod cache {
 pub mod cache_redis {
     pub use forge_cache_redis::*;
 }
+
+#[cfg(feature = "seed")]
+pub mod seed {
+    pub use forge_seed::*;
+}

@@ -26,6 +26,7 @@ obs-otel = ["obs", "forge-obs/otel"]
 admin-postgres = ["admin", "postgres", "forge-admin-runtime/postgres"]
 cache = ["dep:forge-cache"]
 cache-redis = ["cache", "dep:forge-cache-redis"]
+seed = ["dep:forge-seed"]
 full = [
     "web",
     "data",
@@ -39,6 +40,7 @@ full = [
     "jobs-postgres",
     "obs",
     "cache",
+    "seed",
 ]
 
 [dependencies]
@@ -54,7 +56,12 @@ forge-jobs = { workspace = true, optional = true }
 forge-obs = { workspace = true, optional = true }
 forge-cache = { workspace = true, optional = true }
 forge-cache-redis = { workspace = true, optional = true }
+forge-seed = { workspace = true, optional = true }
 
 [[test]]
 name = "cache_features"
 required-features = ["cache"]
+
+[[test]]
+name = "seed_feature"
+required-features = ["seed"]

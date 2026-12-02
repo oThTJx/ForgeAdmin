@@ -109,3 +109,13 @@ Cache is never authority for identity, permissions, user status, or sessions.
 | Admin file routes + upload intents | **Experimental** | Metadata in Postgres; bytes via `ObjectStore`; direct upload only when driver is `s3` |
 
 `FORGE_STORAGE_DRIVER=s3` requires `--features storage-s3` and `FORGE_S3_BUCKET`. Intent TTL defaults to `FORGE_UPLOAD_INTENT_TTL_SECS=900`.
+
+## Named seeders (experimental)
+
+| Surface | Level | Notes |
+|---------|-------|-------|
+| `forge-seed` (`Seeder` / `SeedRegistry` / `SeedRunner` / `SeedLedger`) | **Experimental** | Umbrella feature `seed` |
+| Postgres ledger + advisory lock | **Experimental** | Host migration `13-seed-history` |
+| Host `FORGE_RUN_SEEDS` / `FORGE_SEED_FORCE` | **Experimental** | Default run on, force off |
+
+Seed IDs are stable (`forge.host.admin`, `forge.module.system.menus`, extension samples). A changed checksum under the same version requires force. The ledger prevents repeat success; authors must keep seed writes idempotent — the advisory lock does not make arbitrary pool writes transactional.

@@ -1801,6 +1801,7 @@ dependencies = [
  "forge-jobs",
  "forge-kernel",
  "forge-obs",
+ "forge-seed",
  "forge-web",
  "forge-web-axum",
 ]
