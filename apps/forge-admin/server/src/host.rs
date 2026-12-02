@@ -4,7 +4,8 @@ use crate::config::{AppConfig, CacheDriver};
 use crate::http_handlers::{DbPing, MetricsDoc, OpenApiDoc};
 use crate::openapi_catalog;
 use crate::runtime;
-use crate::seed::seed_admin;
+use crate::database::seeders::{product_seed_registry, ProductSeedInput};
+use forge_seed::{context, SeedRunner, DEFAULT_SEED_LOCK_KEY, PgSeedStore};
 use forge_admin_runtime::{
     AdminRuntime, AdminUnitOfWork, AuditSink, MenuSeed, PermissionPolicy, PgAuditLog, SharedAudit,
 };
@@ -16,10 +17,10 @@ use forge_events::{
 };
 use forge_admin_storage::{PgFileStore, SharedStorage, StorageModule, StorageState};
 use forge_admin_system::{
-    apply_menu_seeds, public_routes, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog,
-    PgIdempotencyStore, PgNotificationStore, PgSavedViewStore, RedisCaptchaStore, SharedCaptchas,
-    SharedCatalog, SharedHasher, SharedInvalidation, SharedNotifications, SharedSavedViews,
-    SharedSessions, SharedUsers, SystemModule,
+    public_routes, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgIdempotencyStore,
+    PgNotificationStore, PgSavedViewStore, RedisCaptchaStore, SharedCaptchas, SharedCatalog,
+    SharedHasher, SharedInvalidation, SharedNotifications, SharedSavedViews, SharedSessions,
+    SharedUsers, SystemModule,
 };
 use forge_admin_task::{JobAdminState, PgScheduleStore, ScheduleStore, SharedJobAdmin, TaskModule};
 use forge_auth::{
@@ -296,15 +297,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(feature = "orders")]
     {
         use forge_admin_orders::{
-            seed_sample, OrdersExtension, ORDERS_COLUMNS, RESOURCE_ID as ORDERS_RESOURCE,
+            OrdersExtension, ORDERS_COLUMNS, RESOURCE_ID as ORDERS_RESOURCE,
         };
         use forge_admin_runtime::{ColumnType, TableResourceProvider};
         use forge_data::Executor;
 
         let orders_db: Arc<dyn Executor> = Arc::new(db.clone());
-        seed_sample(orders_db.as_ref())
-            .await
-            .expect("orders sample seed");
         let orders_provider = Arc::new(
             TableResourceProvider::new(orders_db, "orders", "id", ORDERS_COLUMNS.iter().copied())
                 .with_column_types([
@@ -332,11 +330,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
 
     #[cfg(feature = "crm")]
     {
-        use forge_admin_crm::{providers_from_db, seed_sample, CrmExtension};
+        use forge_admin_crm::{providers_from_db, CrmExtension};
         use forge_data::Executor;
 
         let crm_db: Arc<dyn Executor> = Arc::new(db.clone());
-        seed_sample(crm_db.as_ref()).await.expect("crm sample seed");
         let providers = providers_from_db(crm_db);
         let defs = forge_admin_crm::resource_definitions();
         let pairs = [
@@ -368,15 +365,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let mut module_app = module_builder.build().expect("assemble modules (register)");
     module_app.start().await.expect("start modules");
 
-    apply_menu_seeds(catalog.as_ref(), &menus)
-        .await
-        .expect("seed menus");
-    for seed in &menus {
-        let _ = catalog
-            .backfill_menu_i18n(seed.id.clone(), seed.title_i18n.clone())
-            .await;
-    }
-
     let admin: AppAdmin = Arc::new(admin_rt);
     let permission_codes = Arc::new(permission_codes);
     let users_dyn: SharedUsers = users.clone();
@@ -394,15 +382,34 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let notifications: SharedNotifications = Arc::new(PgNotificationStore::new(db.clone()));
     let saved_views: SharedSavedViews = Arc::new(PgSavedViewStore::new(db.clone()));
 
-    seed_admin(
-        users.as_ref(),
-        catalog.as_ref(),
-        hasher.as_ref(),
-        &config.admin_password,
-        Some(notifications.as_ref()),
-    )
-    .await
-    .expect("seed admin");
+    if config.run_seeds {
+        let seed_store = PgSeedStore::new(db.clone());
+        seed_store
+            .ensure_schema()
+            .await
+            .expect("seed ledger schema");
+        let registry = product_seed_registry(ProductSeedInput {
+            admin_password: config.admin_password.clone(),
+            catalog: catalog.clone(),
+            users: users.clone(),
+            hasher: hasher.clone(),
+            notifications: notifications.clone(),
+            menus: menus.clone(),
+            db: Arc::new(db.clone()),
+        })
+        .expect("product seed registry");
+        let force = config.seed_force;
+        let runner_ctx = context(forge_kernel::di::ContainerBuilder::new().build().unwrap());
+        let ledger = Arc::new(seed_store.clone());
+        seed_store
+            .run_locked(DEFAULT_SEED_LOCK_KEY, async move |_db| {
+                SeedRunner::new(registry, ledger, runner_ctx)
+                    .run_pending(force)
+                    .await
+            })
+            .await
+            .expect("run product seeds");
+    }
 
     // Behind a reverse proxy every request shares the proxy's socket address, so
     // the login limiter would collapse to one bucket. Opt in to forwarded headers

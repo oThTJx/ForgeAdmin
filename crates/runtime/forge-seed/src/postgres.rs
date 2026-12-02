@@ -46,6 +46,16 @@ impl PgSeedStore {
         Ok(())
     }
 
+    /// Remove a ledger row (test / operator repair helper).
+    pub async fn delete(&self, id: &str) -> SeedResult<()> {
+        sqlx::query("DELETE FROM forge_seed_history WHERE seed_id = $1")
+            .bind(id)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| SeedError::Ledger(e.to_string()))?;
+        Ok(())
+    }
+
     /// Hold `pg_advisory_xact_lock` for the duration of `work`.
     ///
     /// Seed body writes that use other pool connections are serialized only for

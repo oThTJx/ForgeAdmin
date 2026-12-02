@@ -1,0 +1,58 @@
+//! Product named seeders assembled for host startup.
+
+mod admin;
+mod menus;
+mod samples;
+
+use forge_admin_runtime::MenuSeed;
+use forge_admin_system::{
+    CatalogStore, NotificationStore, SharedCatalog, SharedNotifications,
+};
+use forge_auth::{PasswordHasher, UserDirectory};
+use forge_data::Executor;
+use forge_seed::{SeedError, SeedRegistry};
+use std::sync::Arc;
+
+pub use admin::AdminSeeder;
+pub use menus::MenusSeeder;
+pub use samples::{CrmSampleSeeder, OrdersSampleSeeder};
+
+/// Inputs required to build the product seeder registry.
+pub struct ProductSeedInput {
+    pub admin_password: String,
+    pub catalog: SharedCatalog,
+    pub users: Arc<dyn UserDirectory>,
+    pub hasher: Arc<dyn PasswordHasher>,
+    pub notifications: SharedNotifications,
+    pub menus: Vec<MenuSeed>,
+    pub db: Arc<dyn Executor>,
+}
+
+/// Stable product seed registry shared by `app` and integration tests.
+pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, SeedError> {
+    let mut registry = SeedRegistry::new();
+    registry.register(Arc::new(MenusSeeder {
+        catalog: input.catalog.clone(),
+        menus: input.menus,
+    }))?;
+    registry.register(Arc::new(AdminSeeder {
+        password: input.admin_password,
+        users: input.users,
+        catalog: input.catalog,
+        hasher: input.hasher,
+        notifications: input.notifications,
+    }))?;
+    #[cfg(feature = "orders")]
+    registry.register(Arc::new(OrdersSampleSeeder {
+        db: input.db.clone(),
+    }))?;
+    #[cfg(feature = "crm")]
+    registry.register(Arc::new(CrmSampleSeeder { db: input.db }))?;
+    #[cfg(not(any(feature = "orders", feature = "crm")))]
+    let _ = input.db;
+    Ok(registry)
+}
+
+/// Trait objects used by seeders (re-export convenience).
+pub type DynCatalog = dyn CatalogStore;
+pub type DynNotifications = dyn NotificationStore;

@@ -4,6 +4,7 @@
 
 pub mod app;
 pub mod config;
+pub mod database;
 pub mod host;
 pub mod http_handlers;
 pub mod migrations;
