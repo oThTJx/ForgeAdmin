@@ -6,6 +6,9 @@ use forge_data::{DataError, DataResult, Statement, Transaction, Value};
 use serde_json::Value as JsonValue;
 use sqlx::PgPool;
 
+/// Default claim lease used when reclaiming outbox rows.
+pub const DEFAULT_CLAIM_LEASE_SECS: i64 = 60;
+
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_outbox (
     id TEXT PRIMARY KEY,
@@ -19,11 +22,18 @@ CREATE TABLE IF NOT EXISTS forge_outbox (
     status TEXT NOT NULL DEFAULT 'pending',
     last_error TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    published_at TIMESTAMPTZ
+    published_at TIMESTAMPTZ,
+    claimed_at TIMESTAMPTZ,
+    claim_expires_at TIMESTAMPTZ
 );
+ALTER TABLE forge_outbox ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
+ALTER TABLE forge_outbox ADD COLUMN IF NOT EXISTS claim_expires_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS forge_outbox_claim_idx
     ON forge_outbox (created_at)
     WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS forge_outbox_claim_expire_idx
+    ON forge_outbox (claim_expires_at)
+    WHERE status = 'claimed';
 "#;
 
 fn map_err(err: sqlx::Error) -> DataError {
@@ -78,8 +88,18 @@ impl PgOutboxStore {
         Ok(())
     }
 
-    /// Claim pending rows with `FOR UPDATE SKIP LOCKED`.
+    /// Claim pending or expired-claim rows with `FOR UPDATE SKIP LOCKED`.
     pub async fn claim_batch(&self, limit: usize) -> DataResult<Vec<EventEnvelope>> {
+        self.claim_batch_with_lease(limit, DEFAULT_CLAIM_LEASE_SECS)
+            .await
+    }
+
+    pub async fn claim_batch_with_lease(
+        &self,
+        limit: usize,
+        lease_secs: i64,
+    ) -> DataResult<Vec<EventEnvelope>> {
+        let lease_secs = lease_secs.max(1);
         let mut tx = self.pool.begin().await.map_err(map_err)?;
         let rows = sqlx::query_as::<
             _,
@@ -97,18 +117,24 @@ impl PgOutboxStore {
             "WITH candidate AS (
                 SELECT id FROM forge_outbox
                 WHERE status = 'pending'
+                   OR (status = 'claimed' AND claim_expires_at IS NOT NULL
+                       AND claim_expires_at <= NOW())
                 ORDER BY created_at ASC
                 FOR UPDATE SKIP LOCKED
                 LIMIT $1
              )
              UPDATE forge_outbox o
-             SET status = 'claimed', attempt = o.attempt + 1
+             SET status = 'claimed',
+                 attempt = o.attempt + 1,
+                 claimed_at = NOW(),
+                 claim_expires_at = NOW() + make_interval(secs => $2)
              FROM candidate c
              WHERE o.id = c.id
              RETURNING o.id, o.name, o.version, o.occurred_at_ms, o.actor,
                        o.trace_context, o.payload, o.attempt",
         )
         .bind(limit as i64)
+        .bind(lease_secs as f64)
         .fetch_all(&mut *tx)
         .await
         .map_err(map_err)?;
