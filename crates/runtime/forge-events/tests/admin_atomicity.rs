@@ -29,7 +29,8 @@ async fn admin_crud_commits_audit_and_outbox_together() {
     let mut runtime = AdminRuntime::new(PermissionPolicy::new())
         .with_audit(audit.clone())
         .with_unit_of_work(db.clone())
-        .with_outbox(appender);
+        .with_outbox(appender)
+        .expect("outbox requires factory");
     runtime
         .register(notes_resource(), provider)
         .expect("register");
@@ -74,7 +75,8 @@ async fn admin_audit_failure_rolls_back_outbox() {
     let mut runtime = AdminRuntime::new(PermissionPolicy::new())
         .with_audit(audit.clone())
         .with_unit_of_work(db.clone())
-        .with_outbox(appender);
+        .with_outbox(appender)
+        .expect("outbox requires factory");
     runtime
         .register(notes_resource(), provider)
         .expect("register");

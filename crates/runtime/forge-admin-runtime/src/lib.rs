@@ -22,6 +22,7 @@ mod resource;
 mod saved_view;
 mod schema_export;
 mod sql;
+mod uow;
 mod validation;
 
 #[cfg(feature = "postgres")]
@@ -66,6 +67,7 @@ pub use meta::{
     AdminMetaRelation, AdminMetaResource, AdminMetaViews,
 };
 pub use outbox::RecordingOutbox;
+pub use uow::{memory_unit_of_work, AdminUnitFuture, AdminUnitOfWork, MemoryAdminUnitOfWork};
 #[cfg(feature = "postgres")]
 pub use pg_audit::{PgAuditLog, SCHEMA_SQL as PG_AUDIT_SCHEMA_SQL};
 pub use policy::{

@@ -402,7 +402,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         }
 
         if action.transactional {
-            let mut tx = self.begin_uow()?;
+            let mut tx = self.begin_uow().await?;
             let ctx = ActionContext {
                 principal,
                 resource_id,
@@ -410,7 +410,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 record,
                 records,
                 input,
-                tx: Some(&tx),
+                tx: Some(tx.as_ref()),
             };
             let outcome = match handler.invoke(ctx).await {
                 Ok(o) => o,
@@ -422,7 +422,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             if action.require_audit {
                 if let Err(e) = self
                     .emit_audit_in(
-                        &tx,
+                        tx.as_ref(),
                         principal,
                         resource_id,
                         audit_record_id.map(str::to_string),

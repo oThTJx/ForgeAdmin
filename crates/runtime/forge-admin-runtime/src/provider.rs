@@ -8,6 +8,7 @@ use crate::resource::{
     ListPage, Record, RecordId, RecordScope, ExecutionResource, SecuredQuery, SortDir, UserQuery,
 };
 use crate::field_validation::CompiledFieldValidator;
+use crate::uow::{missing_uow, outbox_requires_uow, AdminUnitOfWork, MemoryAdminUnitOfWork};
 use crate::validation::{validate_create_record, validate_update_record};
 use std::collections::BTreeMap;
 use forge_contracts::admin::{AdminResourceSpec, FieldKind};
@@ -229,8 +230,8 @@ pub struct AdminRuntime<P: AdminPolicy> {
     resources: HashMap<String, ExecutionResource>,
     providers: HashMap<String, Arc<dyn ResourceDataProvider>>,
     audit: Option<Arc<dyn AuditSink>>,
-    /// Shared memory database used as the transactional unit of work.
-    uow: Option<MemoryDatabase>,
+    /// Object-safe transaction factory for write + audit + outbox atomicity.
+    uow: Option<Arc<dyn AdminUnitOfWork>>,
     outbox: Option<Arc<dyn OutboxAppender>>,
     pub(crate) actions: crate::action::ActionRegistry,
 }
@@ -256,20 +257,28 @@ impl<P: AdminPolicy> AdminRuntime<P> {
     }
 
     pub fn with_unit_of_work(mut self, db: MemoryDatabase) -> Self {
-        self.uow = Some(db);
+        self.uow = Some(Arc::new(MemoryAdminUnitOfWork::new(db)));
         self
     }
 
-    pub fn with_outbox(mut self, outbox: Arc<dyn OutboxAppender>) -> Self {
-        self.outbox = Some(outbox);
+    pub fn with_transaction_factory(mut self, uow: Arc<dyn AdminUnitOfWork>) -> Self {
+        self.uow = Some(uow);
         self
+    }
+
+    pub fn with_outbox(mut self, outbox: Arc<dyn OutboxAppender>) -> AdminResult<Self> {
+        if self.uow.is_none() {
+            return Err(outbox_requires_uow());
+        }
+        self.outbox = Some(outbox);
+        Ok(self)
     }
 
     pub fn audit(&self) -> Option<&Arc<dyn AuditSink>> {
         self.audit.as_ref()
     }
 
-    pub fn unit_of_work(&self) -> Option<&MemoryDatabase> {
+    pub fn transaction_factory(&self) -> Option<&Arc<dyn AdminUnitOfWork>> {
         self.uow.as_ref()
     }
 
@@ -337,11 +346,11 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         .map_err(|e| AdminError::Message(format!("audit append failed: {e}")))
     }
 
-    pub(crate) fn begin_uow(&self) -> AdminResult<forge_data::MemoryTransaction> {
-        self.uow
-            .as_ref()
-            .map(MemoryDatabase::begin)
-            .ok_or_else(|| AdminError::Message("unit of work is not configured".into()))
+    pub(crate) async fn begin_uow(&self) -> AdminResult<Box<dyn Transaction>> {
+        match &self.uow {
+            Some(factory) => factory.begin().await,
+            None => Err(missing_uow()),
+        }
     }
 
     pub fn register(
@@ -524,14 +533,14 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         authorize_view(&self.policy, principal, resource, &record)?;
         let provider = self.provider(resource_id)?.clone();
         if self.uow.is_some() {
-            let mut tx = self.begin_uow()?;
-            if let Err(e) = provider.create_in(&tx, record.clone()).await {
+            let mut tx = self.begin_uow().await?;
+            if let Err(e) = provider.create_in(tx.as_ref(), record.clone()).await {
                 let _ = tx.rollback().await;
                 return Err(e);
             }
             if let Err(e) = self
                 .emit_audit_in(
-                    &tx,
+                    tx.as_ref(),
                     principal,
                     resource_id,
                     Some(record.id.0.clone()),
@@ -547,7 +556,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             if let Some(outbox) = &self.outbox {
                 if let Err(e) = outbox
                     .append_in(
-                        &tx,
+                        tx.as_ref(),
                         PendingEvent::new(format!("{resource_id}.created"), record.data.clone()),
                     )
                     .await
@@ -683,17 +692,17 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             .map(|(field, stored)| (field.clone(), json!(*stored)));
         let provider = provider.clone();
         if self.uow.is_some() {
-            let mut tx = self.begin_uow()?;
+            let mut tx = self.begin_uow().await?;
             let guard = guard_owned
                 .as_ref()
                 .map(|(field, value)| (field.as_str(), value));
-            if let Err(e) = provider.update_if_in(&tx, &record, guard).await {
+            if let Err(e) = provider.update_if_in(tx.as_ref(), &record, guard).await {
                 let _ = tx.rollback().await;
                 return Err(e);
             }
             if let Err(e) = self
                 .emit_audit_in(
-                    &tx,
+                    tx.as_ref(),
                     principal,
                     resource_id,
                     Some(record.id.0.clone()),
@@ -709,7 +718,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             if let Some(outbox) = &self.outbox {
                 if let Err(e) = outbox
                     .append_in(
-                        &tx,
+                        tx.as_ref(),
                         PendingEvent::new(format!("{resource_id}.updated"), record.data.clone()),
                     )
                     .await
@@ -835,17 +844,17 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             .map(|(field, stored)| (field.clone(), json!(*stored)));
         let provider = provider.clone();
         if self.uow.is_some() {
-            let mut tx = self.begin_uow()?;
+            let mut tx = self.begin_uow().await?;
             let guard = guard_owned
                 .as_ref()
                 .map(|(field, value)| (field.as_str(), value));
-            if let Err(e) = provider.update_if_in(&tx, &record, guard).await {
+            if let Err(e) = provider.update_if_in(tx.as_ref(), &record, guard).await {
                 let _ = tx.rollback().await;
                 return Err(e);
             }
             if let Err(e) = self
                 .emit_audit_in(
-                    &tx,
+                    tx.as_ref(),
                     principal,
                     resource_id,
                     Some(record.id.0.clone()),
@@ -861,7 +870,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             if let Some(outbox) = &self.outbox {
                 if let Err(e) = outbox
                     .append_in(
-                        &tx,
+                        tx.as_ref(),
                         PendingEvent::new(format!("{resource_id}.updated"), record.data.clone()),
                     )
                     .await
@@ -910,7 +919,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         let soft_field = resource.soft_delete_field.clone();
         let provider = provider.clone();
         if self.uow.is_some() {
-            let mut tx = self.begin_uow()?;
+            let mut tx = self.begin_uow().await?;
             let after = if let Some(field) = soft_field {
                 let mut data = existing.data;
                 if let Some(obj) = data.as_object_mut() {
@@ -920,12 +929,12 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                     id: id.clone(),
                     data,
                 };
-                if let Err(e) = provider.update_in(&tx, &record).await {
+                if let Err(e) = provider.update_in(tx.as_ref(), &record).await {
                     let _ = tx.rollback().await;
                     return Err(e);
                 }
                 Some(record.data)
-            } else if let Err(e) = provider.delete_in(&tx, id).await {
+            } else if let Err(e) = provider.delete_in(tx.as_ref(), id).await {
                 let _ = tx.rollback().await;
                 return Err(e);
             } else {
@@ -933,7 +942,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             };
             if let Err(e) = self
                 .emit_audit_in(
-                    &tx,
+                    tx.as_ref(),
                     principal,
                     resource_id,
                     Some(id.0.clone()),
@@ -950,7 +959,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 let payload = after.clone().unwrap_or_else(|| json!({ "id": id.0 }));
                 if let Err(e) = outbox
                     .append_in(
-                        &tx,
+                        tx.as_ref(),
                         PendingEvent::new(format!("{resource_id}.deleted"), payload),
                     )
                     .await

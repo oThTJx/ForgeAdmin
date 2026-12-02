@@ -27,7 +27,8 @@ fn runtime(
     let mut runtime = AdminRuntime::new(PermissionPolicy::new())
         .with_audit(audit)
         .with_unit_of_work(db)
-        .with_outbox(outbox);
+        .with_outbox(outbox)
+        .expect("outbox requires factory");
     runtime
         .register(notes_resource(), provider)
         .expect("register");
@@ -165,4 +166,64 @@ async fn update_and_delete_share_the_same_transaction() {
     assert!(row.is_some(), "failed delete must leave the row");
     let title = row.unwrap().get("title").cloned();
     assert_eq!(title, Some(Value::String("after".into())));
+}
+
+#[tokio::test]
+async fn outbox_failure_rolls_back_business_row() {
+    let db = MemoryDatabase::new();
+    let audit = MemoryAuditLog::shared();
+    let outbox = RecordingOutbox::shared();
+    outbox.fail_next_append_in();
+    let runtime = runtime(db.clone(), audit.clone(), outbox.clone());
+
+    let err = runtime
+        .create(
+            &bob(),
+            "notes",
+            Record {
+                id: RecordId::new("n4"),
+                data: json!({
+                    "id": "n4",
+                    "owner_id": "bob",
+                    "title": "temp",
+                    "published": false,
+                }),
+            },
+        )
+        .await
+        .expect_err("outbox failure must abort create");
+    assert!(err.to_string().contains("forced outbox failure"), "{err}");
+
+    let row = db
+        .fetch_one(Statement::new("GET", vec![Value::String("n4".into())]))
+        .await
+        .unwrap();
+    assert!(row.is_none(), "business row must roll back with outbox");
+    // MemoryAuditLog may mirror before commit; durable absence is the row/outbox check.
+    assert!(outbox.events().is_empty());
+    let _ = audit;
+}
+
+#[test]
+fn with_outbox_requires_transaction_factory() {
+    let err = match AdminRuntime::new(PermissionPolicy::new())
+        .with_outbox(RecordingOutbox::shared())
+    {
+        Ok(_) => panic!("outbox without factory must fail"),
+        Err(e) => e,
+    };
+    assert!(
+        err.to_string().contains("transaction factory"),
+        "{err}"
+    );
+}
+
+#[test]
+fn with_outbox_ok_when_factory_present() {
+    let db = MemoryDatabase::new();
+    let runtime = AdminRuntime::new(PermissionPolicy::new())
+        .with_unit_of_work(db)
+        .with_outbox(RecordingOutbox::shared())
+        .expect("factory present");
+    assert!(runtime.transaction_factory().is_some());
 }

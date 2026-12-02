@@ -7,6 +7,7 @@ use std::sync::Mutex;
 #[derive(Default)]
 pub struct RecordingOutbox {
     events: Mutex<Vec<PendingEvent>>,
+    fail_next: Mutex<bool>,
 }
 
 impl RecordingOutbox {
@@ -21,6 +22,11 @@ impl RecordingOutbox {
     pub fn events(&self) -> Vec<PendingEvent> {
         self.events.lock().expect("poison").clone()
     }
+
+    /// Force the next `append_in` to fail (for rollback tests).
+    pub fn fail_next_append_in(&self) {
+        *self.fail_next.lock().expect("poison") = true;
+    }
 }
 
 impl OutboxAppender for RecordingOutbox {
@@ -30,6 +36,11 @@ impl OutboxAppender for RecordingOutbox {
         event: PendingEvent,
     ) -> forge_data::OutboxFuture<'a, ()> {
         Box::pin(async move {
+            if std::mem::take(&mut *self.fail_next.lock().expect("poison")) {
+                return Err(forge_data::DataError::Message(
+                    "forced outbox failure".into(),
+                ));
+            }
             // Stage a durable marker in the same transaction so rollback drops it.
             tx.execute(Statement::new(
                 "INSERT",
