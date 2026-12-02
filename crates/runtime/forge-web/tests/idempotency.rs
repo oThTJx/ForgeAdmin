@@ -35,6 +35,9 @@ fn body_of(response: &forge_web::WebResponse) -> Vec<u8> {
     match &response.body {
         ResponseBody::Bytes(b) => b.to_vec(),
         ResponseBody::Empty => Vec::new(),
+        ResponseBody::Stream(_) | ResponseBody::Upgrade(_) => {
+            panic!("idempotency tests expect replayable bodies")
+        }
     }
 }
 

@@ -2342,6 +2342,7 @@ dependencies = [
  "bytes",
  "forge-contracts",
  "forge-kernel",
+ "futures-util",
  "http 1.5.0",
  "percent-encoding",
  "serde",

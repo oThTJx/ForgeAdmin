@@ -16,6 +16,8 @@ mod request_context;
 mod response;
 mod router;
 mod server;
+mod sse;
+mod stream;
 mod url;
 mod validate;
 
@@ -41,6 +43,8 @@ pub use openapi::{OpenApiBuilder, OpenApiError, OpenApiInfo, OperationDoc};
 pub use request::{Method, RequestParts, WebRequest};
 pub use request_context::{HttpRequestContext, RequestTraceContext};
 pub use response::{IntoResponse, ResponseBody, WebResponse};
+pub use sse::SseEvent;
+pub use stream::{ByteStream, WebUpgrade};
 pub use router::{Route, Router};
 pub use server::{execute_request, request_env};
 pub use url::{UrlError, UrlGenerator};

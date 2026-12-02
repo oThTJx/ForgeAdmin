@@ -126,7 +126,10 @@ fn scope(method: &http::Method, path: &str, key: &str) -> String {
     format!("{method}:{path}:{key}")
 }
 
-fn stored_from(response: &WebResponse) -> StoredResponse {
+fn stored_from(response: &WebResponse) -> Option<StoredResponse> {
+    if !response.body.is_replayable() {
+        return None;
+    }
     let content_type = response
         .headers
         .get(http::header::CONTENT_TYPE)
@@ -135,12 +138,13 @@ fn stored_from(response: &WebResponse) -> StoredResponse {
     let body = match &response.body {
         ResponseBody::Empty => Vec::new(),
         ResponseBody::Bytes(b) => b.to_vec(),
+        ResponseBody::Stream(_) | ResponseBody::Upgrade(_) => return None,
     };
-    StoredResponse {
+    Some(StoredResponse {
         status: response.status.as_u16(),
         content_type,
         body,
-    }
+    })
 }
 
 fn replay(stored: StoredResponse) -> WebResponse {
@@ -191,8 +195,11 @@ impl Middleware for IdempotencyMiddleware {
             let response = next.run(env).await;
             if response.status.is_server_error() {
                 let _ = self.store.release(&scoped).await;
+            } else if let Some(stored) = stored_from(&response) {
+                let _ = self.store.complete(&scoped, stored).await;
             } else {
-                let _ = self.store.complete(&scoped, stored_from(&response)).await;
+                // Stream/Upgrade cannot be replayed — release the claim.
+                let _ = self.store.release(&scoped).await;
             }
             response
         })

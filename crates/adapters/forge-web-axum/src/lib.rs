@@ -116,6 +116,13 @@ fn to_axum_response(resp: WebResponse) -> Response {
     let body = match resp.body {
         ResponseBody::Empty => Body::empty(),
         ResponseBody::Bytes(b) => Body::from(b),
+        // Plan 05 Task 3 converts these; until then refuse rather than silently drop.
+        ResponseBody::Stream(_) | ResponseBody::Upgrade(_) => {
+            return Response::builder()
+                .status(http::StatusCode::NOT_IMPLEMENTED)
+                .body(Body::from("streaming/upgrade transport not enabled"))
+                .unwrap_or_else(|_| Response::new(Body::empty()));
+        }
     };
     let mut builder = Response::builder().status(resp.status);
     for (k, v) in resp.headers.iter() {

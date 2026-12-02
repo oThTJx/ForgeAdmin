@@ -1,14 +1,37 @@
 use crate::error::WebError;
+use crate::sse::{encode_sse_stream, SseEvent};
+use crate::stream::{ByteStream, WebUpgrade};
 use bytes::Bytes;
-use http::{HeaderMap, StatusCode};
+use futures_util::Stream;
+use http::{HeaderMap, HeaderValue, StatusCode};
+use std::pin::Pin;
 
-#[derive(Clone, Debug)]
 pub enum ResponseBody {
     Empty,
     Bytes(Bytes),
+    Stream(ByteStream),
+    Upgrade(WebUpgrade),
 }
 
-#[derive(Clone, Debug)]
+impl ResponseBody {
+    /// Idempotency may only store empty/bytes bodies.
+    pub fn is_replayable(&self) -> bool {
+        matches!(self, Self::Empty | Self::Bytes(_))
+    }
+}
+
+impl std::fmt::Debug for ResponseBody {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty => f.write_str("Empty"),
+            Self::Bytes(b) => f.debug_tuple("Bytes").field(&b.len()).finish(),
+            Self::Stream(_) => f.write_str("Stream(..)"),
+            Self::Upgrade(u) => f.debug_tuple("Upgrade").field(u).finish(),
+        }
+    }
+}
+
+#[derive(Debug)]
 pub struct WebResponse {
     pub status: StatusCode,
     pub headers: HeaderMap,
@@ -29,13 +52,44 @@ impl WebResponse {
         let mut headers = HeaderMap::new();
         headers.insert(
             http::header::CONTENT_TYPE,
-            http::HeaderValue::from_static("application/json"),
+            HeaderValue::from_static("application/json"),
         );
         Ok(Self {
             status,
             headers,
             body: ResponseBody::Bytes(Bytes::from(bytes)),
         })
+    }
+
+    pub fn stream(stream: ByteStream) -> Self {
+        Self {
+            status: StatusCode::OK,
+            headers: HeaderMap::new(),
+            body: ResponseBody::Stream(stream),
+        }
+    }
+
+    pub fn sse(
+        events: Pin<Box<dyn Stream<Item = Result<SseEvent, WebError>> + Send + 'static>>,
+    ) -> Self {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            http::header::CONTENT_TYPE,
+            HeaderValue::from_static("text/event-stream"),
+        );
+        headers.insert(
+            http::header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        );
+        headers.insert(
+            http::HeaderName::from_static("x-accel-buffering"),
+            HeaderValue::from_static("no"),
+        );
+        Self {
+            status: StatusCode::OK,
+            headers,
+            body: ResponseBody::Stream(encode_sse_stream(events)),
+        }
     }
 
     pub fn from_error(err: &WebError) -> Self {
