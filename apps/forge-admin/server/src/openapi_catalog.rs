@@ -1,7 +1,7 @@
 //! Deeper OpenAPI schemas + shared operation helpers (STANDARDS / ROADMAP S4).
 
 use forge_admin_runtime::AdminResourceSpec;
-use forge_contracts::admin::FieldKind;
+use forge_contracts::admin::{FieldKind, FieldSpec};
 use forge_web::{Method, OpenApiBuilder, OperationDoc};
 use serde_json::{json, Value};
 
@@ -183,8 +183,8 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
     resources
 }
 
-fn field_json_schema(kind: FieldKind, nullable: bool) -> Value {
-    let mut schema = match kind {
+fn field_json_schema(field: &FieldSpec) -> Value {
+    let mut schema = match field.kind {
         FieldKind::Int => json!({ "type": "integer" }),
         FieldKind::Float | FieldKind::Decimal => json!({ "type": "number" }),
         FieldKind::Bool => json!({ "type": "boolean" }),
@@ -195,8 +195,40 @@ fn field_json_schema(kind: FieldKind, nullable: bool) -> Value {
         | FieldKind::Timestamp
         | FieldKind::Date => json!({ "type": "string" }),
     };
-    if nullable {
+    if field.nullable {
         schema["nullable"] = Value::Bool(true);
+    }
+    if let Some(default) = &field.default {
+        schema["default"] = default.clone();
+    }
+
+    let v = &field.validation;
+    match field.kind {
+        FieldKind::Text => {
+            if let Some(min) = v.min_length {
+                schema["minLength"] = json!(min);
+            }
+            if let Some(max) = v.max_length {
+                schema["maxLength"] = json!(max);
+            }
+            if let Some(pattern) = &v.pattern {
+                schema["pattern"] = json!(pattern);
+            }
+        }
+        FieldKind::Int | FieldKind::Float | FieldKind::Decimal => {
+            if let Some(min) = v.min {
+                schema["minimum"] = json!(min);
+            }
+            if let Some(max) = v.max {
+                schema["maximum"] = json!(max);
+            }
+        }
+        FieldKind::Enum => {
+            if !v.enum_values.is_empty() {
+                schema["enum"] = json!(v.enum_values);
+            }
+        }
+        _ => {}
     }
     schema
 }
@@ -209,10 +241,7 @@ pub fn record_schema_from_spec(spec: &AdminResourceSpec) -> Value {
         if !field.nullable {
             required.push(field.key.clone());
         }
-        properties.insert(
-            field.key.clone(),
-            field_json_schema(field.kind, field.nullable),
-        );
+        properties.insert(field.key.clone(), field_json_schema(field));
     }
     json!({
         "type": "object",

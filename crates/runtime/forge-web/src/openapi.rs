@@ -461,12 +461,31 @@ impl OpenApiBuilder {
                 "ErrorEnvelope".into(),
                 json!({
                     "type": "object",
-                    "required": ["error", "code"],
+                    "required": ["error", "code", "message"],
                     "properties": {
                         "error": { "type": "string" },
                         "code": {
                             "type": "string",
-                            "description": "Stable machine code (ADR-020)"
+                            "description": "Stable machine code (ADR-020); validation failures use validation_failed"
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                            "type": "object",
+                            "description": "Present for validation_failed with a validation issue array",
+                            "properties": {
+                                "validation": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "required": ["field", "code", "message"],
+                                        "properties": {
+                                            "field": { "type": "string" },
+                                            "code": { "type": "string" },
+                                            "message": { "type": "string" }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }),

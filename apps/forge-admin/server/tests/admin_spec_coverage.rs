@@ -1,7 +1,10 @@
 //! Host-wide AdminResourceSpec coverage for built-in capabilities + extensions.
 
 use forge_admin_server::{collect_host_admin_resources, record_schema_from_spec};
-use forge_contracts::admin::{FieldKind, FieldVisibility};
+use forge_contracts::admin::{
+    AdminResourceSpec, FieldKind, FieldSpec, FieldValidation, FieldVisibility,
+};
+use serde_json::json;
 use std::collections::BTreeSet;
 
 fn expected_resource_ids() -> BTreeSet<&'static str> {
@@ -117,6 +120,61 @@ fn every_host_resource_has_complete_admin_spec() {
             spec.id
         );
     }
+}
+
+#[test]
+fn openapi_record_schema_emits_field_validation_constraints() {
+    let spec = AdminResourceSpec::new("demo.items", "demo.items.access")
+        .field(
+            FieldSpec::text("title")
+                .required()
+                .with_validation(FieldValidation {
+                    min_length: Some(2),
+                    max_length: Some(40),
+                    pattern: Some(r"^[A-Za-z0-9 _-]+$".into()),
+                    ..Default::default()
+                }),
+        )
+        .field(
+            FieldSpec::int("qty").with_validation(FieldValidation {
+                min: Some(1.0),
+                max: Some(99.0),
+                ..Default::default()
+            }),
+        )
+        .field(
+            FieldSpec::new("status", FieldKind::Enum)
+                .required()
+                .with_validation(FieldValidation {
+                    enum_values: vec!["open".into(), "closed".into()],
+                    ..Default::default()
+                }),
+        )
+        .field({
+            let mut note = FieldSpec::text("note");
+            note.default = Some(json!("n/a"));
+            note
+        });
+
+    let schema = record_schema_from_spec(&spec);
+    let required = schema["required"].as_array().expect("required");
+    assert!(required.iter().any(|v| v == "title"));
+    assert!(required.iter().any(|v| v == "status"));
+    assert!(!required.iter().any(|v| v == "note"));
+
+    assert_eq!(schema["properties"]["title"]["minLength"], json!(2));
+    assert_eq!(schema["properties"]["title"]["maxLength"], json!(40));
+    assert_eq!(
+        schema["properties"]["title"]["pattern"],
+        json!(r"^[A-Za-z0-9 _-]+$")
+    );
+    assert_eq!(schema["properties"]["qty"]["minimum"], json!(1.0));
+    assert_eq!(schema["properties"]["qty"]["maximum"], json!(99.0));
+    assert_eq!(
+        schema["properties"]["status"]["enum"],
+        json!(["open", "closed"])
+    );
+    assert_eq!(schema["properties"]["note"]["default"], json!("n/a"));
 }
 
 #[test]
