@@ -7,6 +7,7 @@
 pub mod admin;
 pub mod agent;
 pub mod auth;
+pub mod cache;
 pub mod data;
 pub mod events;
 pub mod jobs;
