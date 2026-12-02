@@ -1,4 +1,6 @@
 //! Tracing installation and shutdown signal.
+//!
+//! Part of the library harness surface (`forge_admin_server::obs`).
 
 use crate::config::AppConfig;
 
