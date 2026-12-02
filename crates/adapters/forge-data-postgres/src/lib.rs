@@ -5,8 +5,12 @@
 mod convert;
 mod error;
 mod migration;
+mod outbox;
 mod pool;
 
 pub use error::{PgAdaptError, PgAdaptResult};
 pub use migration::{PgMigrationStore, PgPluginMigrationStore};
+pub use outbox::{
+    append_event_via_pool, PgOutboxStore, SCHEMA_SQL as PG_OUTBOX_SCHEMA_SQL,
+};
 pub use pool::{PgDatabase, PgPoolConfig, PgTransaction};

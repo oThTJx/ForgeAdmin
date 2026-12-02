@@ -1,7 +1,9 @@
 //! Deeper OpenAPI schemas + shared operation helpers (STANDARDS / ROADMAP S4).
 
+use forge_admin_runtime::AdminResourceSpec;
+use forge_contracts::admin::FieldKind;
 use forge_web::{Method, OpenApiBuilder, OperationDoc};
-use serde_json::json;
+use serde_json::{json, Value};
 
 /// Register reusable component schemas used across the product host.
 pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
@@ -165,95 +167,90 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
                 }
             }),
         )
-        .with_schema(
-            "CrmCustomer",
-            json!({
-                "type": "object",
-                "required": ["id", "name"],
-                "properties": {
-                    "id": { "type": "string" },
-                    "name": { "type": "string" },
-                    "industry": { "type": "string", "nullable": true },
-                    "owner_id": { "type": "string", "nullable": true },
-                    "dept_id": { "type": "string", "nullable": true },
-                    "status": { "type": "string" },
-                    "deleted": { "type": "boolean" },
-                    "version": { "type": "integer" }
-                }
-            }),
-        )
-        .with_schema(
-            "CrmContact",
-            json!({
-                "type": "object",
-                "required": ["id", "customer_id", "name"],
-                "properties": {
-                    "id": { "type": "string" },
-                    "customer_id": { "type": "string" },
-                    "name": { "type": "string" },
-                    "phone": { "type": "string", "nullable": true },
-                    "email": { "type": "string", "nullable": true },
-                    "owner_id": { "type": "string", "nullable": true },
-                    "dept_id": { "type": "string", "nullable": true },
-                    "deleted": { "type": "boolean" },
-                    "version": { "type": "integer" }
-                }
-            }),
-        )
-        .with_schema(
-            "CrmOpportunity",
-            json!({
-                "type": "object",
-                "required": ["id", "customer_id", "title"],
-                "properties": {
-                    "id": { "type": "string" },
-                    "customer_id": { "type": "string" },
-                    "title": { "type": "string" },
-                    "amount": { "type": "integer" },
-                    "stage": { "type": "string" },
-                    "owner_id": { "type": "string", "nullable": true },
-                    "dept_id": { "type": "string", "nullable": true },
-                    "deleted": { "type": "boolean" },
-                    "version": { "type": "integer" }
-                }
-            }),
-        )
-        .with_schema(
-            "CrmActivity",
-            json!({
-                "type": "object",
-                "required": ["id", "subject"],
-                "properties": {
-                    "id": { "type": "string" },
-                    "customer_id": { "type": "string", "nullable": true },
-                    "opportunity_id": { "type": "string", "nullable": true },
-                    "kind": { "type": "string" },
-                    "subject": { "type": "string" },
-                    "due_at": { "type": "string", "nullable": true },
-                    "owner_id": { "type": "string", "nullable": true },
-                    "deleted": { "type": "boolean" },
-                    "version": { "type": "integer" }
-                }
-            }),
-        )
-        .with_schema(
-            "CrmProduct",
-            json!({
-                "type": "object",
-                "required": ["id", "sku", "name"],
-                "properties": {
-                    "id": { "type": "string" },
-                    "sku": { "type": "string" },
-                    "name": { "type": "string" },
-                    "price": { "type": "integer" },
-                    "unit": { "type": "string" },
-                    "owner_id": { "type": "string", "nullable": true },
-                    "dept_id": { "type": "string", "nullable": true },
-                    "deleted": { "type": "boolean" },
-                    "version": { "type": "integer" }
-                }
-            }),
-        )
+}
+
+/// Collect Admin specs registered by the product host (capabilities + extensions).
+#[allow(dead_code)] // public for lib / export-admin-schema; host bin embeds this module too
+pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
+    let mut resources = Vec::new();
+    resources.extend(forge_admin_system::audit_resources());
+    resources.extend(forge_admin_task::audit_resources());
+    resources.extend(forge_admin_storage::audit_resources());
+    #[cfg(feature = "orders")]
+    resources.push(forge_admin_orders::resource_definition());
+    #[cfg(feature = "crm")]
+    resources.extend(forge_admin_crm::resource_definitions());
+    resources
+}
+
+fn field_json_schema(kind: FieldKind, nullable: bool) -> Value {
+    let mut schema = match kind {
+        FieldKind::Int => json!({ "type": "integer" }),
+        FieldKind::Float | FieldKind::Decimal => json!({ "type": "number" }),
+        FieldKind::Bool => json!({ "type": "boolean" }),
+        FieldKind::Json => json!({ "type": "object" }),
+        FieldKind::Text
+        | FieldKind::Uuid
+        | FieldKind::Enum
+        | FieldKind::Timestamp
+        | FieldKind::Date => json!({ "type": "string" }),
+    };
+    if nullable {
+        schema["nullable"] = Value::Bool(true);
+    }
+    schema
+}
+
+/// JSON Schema object derived from an [`AdminResourceSpec`].
+pub fn record_schema_from_spec(spec: &AdminResourceSpec) -> Value {
+    let mut required = Vec::new();
+    let mut properties = serde_json::Map::new();
+    for field in &spec.fields {
+        if !field.nullable {
+            required.push(field.key.clone());
+        }
+        properties.insert(
+            field.key.clone(),
+            field_json_schema(field.kind, field.nullable),
+        );
+    }
+    json!({
+        "type": "object",
+        "required": required,
+        "properties": properties,
+    })
+}
+
+fn schema_name_for(spec: &AdminResourceSpec) -> String {
+    format!("{}Record", pascal_case(&spec.id))
+}
+
+fn tag_for(spec: &AdminResourceSpec) -> &'static str {
+    // Prefer owner_id / id prefixes — avoid hard-coded business resource id lists.
+    if spec.owner_id.contains("orders") || spec.id == "orders" || spec.id.starts_with("orders.") {
+        "orders"
+    } else if spec.owner_id.contains("crm") || spec.id.starts_with("crm.") {
+        "crm"
+    } else if spec.id.starts_with("task.") {
+        "task"
+    } else if spec.id.starts_with("storage.") {
+        "storage"
+    } else {
+        "system"
+    }
+}
+
+/// Document Refine CRUD + component schemas from Admin specs (no hard-coded business ids).
+pub fn document_admin_specs_crud(
+    mut builder: OpenApiBuilder,
+    specs: &[AdminResourceSpec],
+) -> OpenApiBuilder {
+    for spec in specs {
+        let schema_name = schema_name_for(spec);
+        builder = builder.with_schema(&schema_name, record_schema_from_spec(spec));
+        builder = document_resource_crud(builder, &spec.id, tag_for(spec), &schema_name);
+    }
+    builder
 }
 
 fn pascal_case(resource: &str) -> String {
@@ -323,7 +320,7 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
     builder
 }
 
-/// Document Refine-style CRUD under `/admin/{resource}` (all 12 mount_resource_crud routes).
+/// Document Refine-style CRUD under `/admin/{resource}` (mount_resource_crud + relations + actions).
 pub fn document_resource_crud(
     builder: OpenApiBuilder,
     resource: &str,
@@ -332,6 +329,8 @@ pub fn document_resource_crud(
 ) -> OpenApiBuilder {
     let base = format!("/admin/{resource}");
     let item = format!("/admin/{resource}/{{id}}");
+    let relation_collection = format!("/admin/{resource}/{{id}}/{{relation}}");
+    let relation_item = format!("/admin/{resource}/{{id}}/{{relation}}/{{related_id}}");
     let pascal = pascal_case(resource);
     let access = format!("{resource}.access");
     let create_perm = format!("{resource}.create");
@@ -476,6 +475,85 @@ pub fn document_resource_crud(
                 &create_perm,
             )
             .json_request("XlsxImportRequest")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            &relation_collection,
+            protected(
+                format!("list{pascal}Relation"),
+                format!("List {resource} relation"),
+                tag,
+                &access,
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            &relation_collection,
+            protected(
+                format!("create{pascal}Relation"),
+                format!("Create {resource} related record"),
+                tag,
+                &update_perm,
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::PATCH,
+            &relation_item,
+            protected(
+                format!("patch{pascal}Relation"),
+                format!("Patch {resource} related record"),
+                tag,
+                &update_perm,
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::DELETE,
+            &relation_item,
+            protected(
+                format!("delete{pascal}Relation"),
+                format!("Delete {resource} related record"),
+                tag,
+                &update_perm,
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            format!("{base}/{{id}}/actions/{{action}}"),
+            protected(
+                format!("recordAction{pascal}"),
+                format!("Invoke {resource} record action"),
+                tag,
+                &access,
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            format!("{base}/actions/{{action}}"),
+            protected(
+                format!("pageAction{pascal}"),
+                format!("Invoke {resource} page action"),
+                tag,
+                &access,
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            format!("{base}/bulk-actions/{{action}}"),
+            protected(
+                format!("bulkAction{pascal}"),
+                format!("Invoke {resource} bulk action"),
+                tag,
+                &access,
+            )
             .json_response("200", "RecordEnvelope"),
         )
 }
@@ -945,6 +1023,84 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 .query_param("limit", "Max rows (1-500)")
                 .json_response("200", "AuditListEnvelope"),
         )
+        .operation(
+            Method::GET,
+            "/admin/meta",
+            protected(
+                "adminMetaDocument",
+                "Authorized Admin metadata document",
+                "system",
+                "session",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/meta/resources",
+            protected(
+                "adminMetaResources",
+                "Authorized Admin resource metadata list",
+                "system",
+                "session",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/meta/resources/{id}",
+            protected(
+                "adminMetaResource",
+                "Authorized Admin resource metadata",
+                "system",
+                "session",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/saved-views",
+            protected(
+                "listSavedViews",
+                "List saved views for a resource",
+                "system",
+                "session",
+            )
+            .query_param("resource", "Resource id")
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/saved-views",
+            protected(
+                "createSavedView",
+                "Create a saved view",
+                "system",
+                "session",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::PATCH,
+            "/admin/saved-views/{id}",
+            protected(
+                "patchSavedView",
+                "Patch a saved view",
+                "system",
+                "session",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::DELETE,
+            "/admin/saved-views/{id}",
+            protected(
+                "deleteSavedView",
+                "Delete a saved view",
+                "system",
+                "session",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
 }
 
 /// Task plugin queue + schedule routes.
@@ -1076,8 +1232,8 @@ pub fn document_storage_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
 mod tests {
     use super::*;
     use forge_admin_runtime::{mount_resource_crud, PermissionPolicy};
-    use forge_plugin_system::{protected_routes, public_routes};
-    use forge_web::{HandlerFn, Json, Router};
+    use forge_admin_system::{protected_routes, public_routes};
+    use forge_web::{HandlerFn, Json, OpenApiInfo, Router};
     use serde_json::json;
 
     async fn ok() -> Json<serde_json::Value> {
@@ -1099,8 +1255,8 @@ mod tests {
         let mut api = host_ops(expose_docs)
             .nest("", public_routes())
             .nest("", protected_routes())
-            .merge(forge_plugin_task::routes())
-            .merge(forge_plugin_storage::routes());
+            .merge(forge_admin_task::routes())
+            .merge(forge_admin_storage::routes());
         #[cfg(feature = "orders")]
         {
             api = api.merge(mount_resource_crud::<PermissionPolicy>(
@@ -1145,19 +1301,12 @@ mod tests {
         docs = document_system_routes(docs);
         docs = document_task_routes(docs);
         docs = document_storage_routes(docs);
+        let mut business = Vec::new();
         #[cfg(feature = "orders")]
-        {
-            docs = document_resource_crud(docs, "orders", "orders", "RecordEnvelope");
-        }
+        business.push(forge_admin_orders::resource_definition());
         #[cfg(feature = "crm")]
-        {
-            docs = document_resource_crud(docs, "customers", "crm", "CrmCustomer");
-            docs = document_resource_crud(docs, "contacts", "crm", "CrmContact");
-            docs = document_resource_crud(docs, "opportunities", "crm", "CrmOpportunity");
-            docs = document_resource_crud(docs, "activities", "crm", "CrmActivity");
-            docs = document_resource_crud(docs, "products", "crm", "CrmProduct");
-        }
-        docs
+        business.extend(forge_admin_crm::resource_definitions());
+        document_admin_specs_crud(docs, &business)
     }
 
     #[test]

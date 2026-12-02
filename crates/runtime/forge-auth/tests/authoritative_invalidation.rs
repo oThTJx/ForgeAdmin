@@ -1,8 +1,8 @@
 //! Plan 02 Task 7 — authoritative principal state vs session snapshots.
 
 use forge_auth::{
-    AuthError, AuthService, MemorySessionStore, MemoryUserDirectory, PrincipalState,
-    SessionStore, SessionValidator, UserAccount, UserDirectory, UserStatus,
+    AuthError, AuthService, MemorySessionStore, MemoryUserDirectory, PrincipalState, SessionStore,
+    SessionValidator, UserAccount, UserDirectory, UserStatus,
 };
 use forge_kernel::core::{AttrMap, SessionInvalidation};
 use std::sync::Arc;

@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { prefersDark } from "@admin-core";
+import { prefersDark } from "@forge/admin-core";
 import {
   createContext,
   useCallback,

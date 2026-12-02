@@ -5,7 +5,7 @@ import {
   formatUptime,
   percentUsed,
   type MonitorSnapshot,
-} from "@admin-core";
+} from "@forge/admin-core";
 import { PageContainer } from "@ant-design/pro-components";
 import {
   App,

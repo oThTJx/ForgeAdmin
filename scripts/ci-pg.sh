@@ -14,6 +14,6 @@ cargo test -p forge-admin-runtime --features postgres -- --ignored
 cargo test -p forge-auth --features postgres -- --ignored
 cargo test -p forge-data-postgres -- --ignored
 cargo test -p forge-jobs --features postgres -- --ignored
-cargo test -p forge-plugin-system --features postgres -- --ignored
+cargo test -p forge-admin-system --features postgres -- --ignored
 
 echo "PG integration OK"

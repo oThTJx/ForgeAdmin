@@ -1,0 +1,18 @@
+[package]
+name = "forge-extension-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Stable extension manifest, contribution descriptors, and preflight validation"
+
+[dependencies]
+forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+semver = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

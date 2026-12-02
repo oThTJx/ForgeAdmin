@@ -52,7 +52,7 @@ pnpm dev:tailadmin    # :5184
 
 > **服务器监控**：`GET /admin/system/monitor`（需 `system.monitor.access`）返回主机名/系统/内核/架构/运行时长、整机 CPU 与核心、内存、进程 RSS/CPU/线程、磁盘列表；基于 `sysinfo`，页面每 10 秒刷新并显示数据库就绪状态。菜单「监控 → 服务器监控」。
 
-> **可选 Redis**：设置 `FORGE_REDIS_URL` 后，**会话、验证码挑战、登录锁定**改由 Redis 承担（JSON 会话 + TTL、`GETDEL` 单次验证码、`INCR`+锁键），Postgres 仍是用户/业务数据的事实来源；不设置则全部走 Postgres。`docker compose` 默认带 Redis（`redis:7-alpine`）。启用的是编译期 feature（`forge-auth/redis`、`forge-plugin-system/redis`），host 已默认开启。
+> **可选 Redis**：设置 `FORGE_REDIS_URL` 后，**会话、验证码挑战、登录锁定**改由 Redis 承担（JSON 会话 + TTL、`GETDEL` 单次验证码、`INCR`+锁键），Postgres 仍是用户/业务数据的事实来源；不设置则全部走 Postgres。`docker compose` 默认带 Redis（`redis:7-alpine`）。启用的是编译期 feature（`forge-auth/redis`、`forge-admin-system/redis`），host 已默认开启。
 
 > **Prometheus 指标**：`GET /metrics` 输出 0.0.4 文本格式——`forge_http_requests_total{method,route,status}`、`forge_http_request_duration_seconds` 直方图（含 `+Inf`）、`forge_http_requests_in_flight`、`forge_process_uptime_seconds`；路由标签用路由模板（如 `/admin/users/{id}`），404/405 记为 `(unmatched)`，基数受控。设置 `FORGE_METRICS_TOKEN` 后需带 `?token=`。
 
@@ -80,34 +80,34 @@ powershell -File scripts/smoke-forge-admin.ps1
 
 | 路径 | 角色 |
 |------|------|
-| `apps/forge-admin/server` | Host：DI、中间件、`.module(...)` 组装 |
+| `apps/forge-admin/server` | Host：DI、中间件、`.module(...)` + `ExtensionHost` 组装 |
 | `apps/forge-admin/web` | 壳：登录布局；`componentKey → 页面` |
-| `crates/plugins/forge-plugin-api` | 插件契约：`AdminPluginBag`（框架层） |
-| `crates/plugins/forge-plugin-system` | 第一方核心：用户/角色/菜单/部门/字典/参数/会话/审计 |
-| `crates/plugins/forge-plugin-task` | 第一方核心：Jobs |
-| `crates/plugins/forge-plugin-storage` | 第一方核心：本地文件 |
-| `apps/forge-admin/plugins/forge-plugin-orders` | 宿主业务样板（feature `orders`） |
-| `apps/forge-admin/plugins/forge-plugin-crm` | 宿主 CRM（feature `crm`，STANDARDS 验收） |
+| `crates/extensions/forge-extension-api` | 扩展契约：`Extension` / manifest / preflight |
+| `crates/extensions/forge-extension-host` | 可选扩展宿主：preflight → modules |
+| `crates/capabilities/forge-admin-system` | 第一方核心：用户/角色/菜单/部门/字典/参数/会话/审计 |
+| `crates/capabilities/forge-admin-task` | 第一方核心：Jobs |
+| `crates/capabilities/forge-admin-storage` | 第一方核心：本地文件 |
+| `apps/forge-admin/extensions/forge-admin-orders` | 宿主业务样板（feature `orders`） |
+| `apps/forge-admin/extensions/forge-admin-crm` | 宿主 CRM（feature `crm`，STANDARDS 验收） |
 
 裁剪内置：从 host [`server/src/main.rs`](server/src/main.rs) 去掉对应 `.module(...)` 与 `Cargo.toml` 依赖。  
-关掉业务插件：`cargo run -p forge-admin-server --no-default-features`（或按需去掉 `orders` / `crm`）。
+关掉业务扩展：`cargo run -p forge-admin-server --no-default-features`（或按需去掉 `orders` / `crm`）。
 
 ## 规范（给人 / AI）
 
 扩展前先读仓库根目录 [`AGENTS.md`](../../AGENTS.md) 与 [`docs/STANDARDS.md`](../../docs/STANDARDS.md)。CRUD 以运行时约定为准，不依赖向导生成器。
 
-## 如何写一个业务插件
+## 如何写一个业务扩展
 
-1. 新建 **`apps/forge-admin/plugins/forge-plugin-<name>`**（业务插件不要放进 `crates/plugins/` 白名单），依赖 `forge-plugin-api`、`forge-kernel`、按需 `forge-admin-runtime` / `forge-web` / `forge-auth`。
-2. 实现 `Module`；在 `register` 里调用 `merge_admin_bag`，往袋里 **append**：
-   - `push_permissions` / `push_menus` / `push_resource` / `merge_router` / `push_migration`（`version` 建议 ≥ 100，避免与 host 1–N 冲突）
+1. 新建 **`apps/forge-admin/extensions/forge-admin-<name>`**（业务扩展不要放进 `crates/capabilities/`），依赖 `forge-extension-api`、`forge-kernel`、按需 `forge-admin-runtime` / `forge-web` / `forge-auth`。
+2. 实现 `Extension`（也是 `Module`）：提供 `manifest()` + `descriptors()`，并在 `register` 中挂接服务。
 3. 根 `Cargo.toml` 加入 workspace member + `[workspace.dependencies]` path。
-4. Host：`Cargo.toml` 加依赖（建议 optional + feature），`main` 里 `.module(YourPlugin)`；host 会在组袋后执行 `migrations::run_plugin`。
+4. Host：`Cargo.toml` 加依赖（建议 optional + feature），`main` 里经 `ExtensionHost::register` → `preflight` → `.module(...)`；schema 由 host migrations 拥有。
 5. Web：在你要交付的每个 Shell 的 registry 注册 `component_key` → 页面组件；菜单标题/路径以服务端 `MenuSeed` 为准。
 6. 浏览器会话：登录下发 HttpOnly `forge_session`（`credentials: "include"`）；M2M 仍可用响应体 `token` + Bearer。
 
-不要用代码生成器当扩展路径；直接写插件代码。  
-核心插件放 [`crates/plugins/`](../../crates/plugins/README.md)；业务样板参考 [`plugins/forge-plugin-orders`](plugins/forge-plugin-orders)。
+不要用代码生成器当扩展路径；直接写扩展代码。  
+核心能力放 [`crates/capabilities/`](../../crates/capabilities/README.md)；业务样板参考 [`extensions/forge-admin-orders`](extensions/forge-admin-orders)。
 
 ## CI
 

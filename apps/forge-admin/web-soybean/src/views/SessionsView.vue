@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { formatDateTime, type SessionRow } from "@admin-core";
-import { adminApi, store, tr } from "@admin-vue";
+import { formatDateTime, type SessionRow } from "@forge/admin-core";
+import { adminApi } from "../forge-client"
+import { store, tr } from "../forge-store";
 import { RefreshCw } from "lucide-vue-next";
 import { NButton, NCard, NDataTable, NSpace, NTag, useMessage, type DataTableColumns } from "naive-ui";
 import { computed, h, onMounted, ref } from "vue";

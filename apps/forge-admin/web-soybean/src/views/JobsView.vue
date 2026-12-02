@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { JobsSnapshot, JobSchedule } from "@admin-core";
-import { adminApi, tr } from "@admin-vue";
+import type { JobsSnapshot, JobSchedule } from "@forge/admin-core";
+import { adminApi } from "../forge-client"
+import { tr } from "../forge-store";
 import { Plus, RefreshCw, Rocket } from "lucide-vue-next";
 import {
   NButton,

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { downloadBlob, fileToBase64, formatBytes, formatDateTime, type FileRow } from "@admin-core";
-import { adminApi, store, tr } from "@admin-vue";
+import { downloadBlob, fileToBase64, formatBytes, formatDateTime, type FileRow } from "@forge/admin-core";
+import { adminApi } from "../forge-client"
+import { store, tr } from "../forge-store";
 import { Download, FolderOpen, RefreshCw, Trash2, Upload } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import { toast } from "vue-sonner";

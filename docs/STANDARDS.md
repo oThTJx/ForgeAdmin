@@ -10,36 +10,46 @@
 
 | 放这里 | 放什么 |
 |--------|--------|
-| `crates/` | 框架：kernel / runtime / adapters / umbrella / tools |
-| `crates/plugins/` | 契约 `forge-plugin-api` + 第一方核心插件（system / task / storage，白名单） |
-| `apps/forge-admin/plugins/` | 宿主业务/样板插件（orders / crm） |
-| `apps/forge-admin/server` | **唯一**组装点（`.module(...)`、DI、中间件） |
-| `apps/forge-admin/web*` | 五套自包含 Shell；`src/admin-core`（Vue 另 `src/admin-vue`）+ `componentKey → 页面` |
+| `crates/` | 框架：kernel / contracts / runtime / adapters / umbrella / tools |
+| `crates/capabilities/` | 第一方核心能力模块（system / task / storage，白名单）；**不是**扩展 |
+| `crates/extensions/` | 可选扩展基础设施（`forge-extension-api` / `forge-extension-host` / `forge-extension-remote`） |
+| `crates/runtime/forge-storage` + `forge-storage-s3` | 对象存储契约编排与 S3 适配器 |
+| `apps/forge-admin/extensions/` | 宿主业务/样板扩展（orders / crm） |
+| `apps/forge-admin/server` | **唯一**组装点（`.module(...)`、`ExtensionHost`、DI、中间件） |
+| `packages/admin-*` | 共享 Admin SDK（`admin-spec` / `admin-core` / `admin-react` / `admin-vue`） |
+| `apps/forge-admin/web*` | 五套独立构建 Shell；视觉/布局/registry + 直接依赖共享 SDK |
 | `examples/` | 能力切片，不是产品 |
 | `docs/archive/` | 历史研究，不指导现行实现 |
 
 **禁边**
 
 - `crates/**` 不得依赖 `apps/**`
-- 核心插件不得依赖业务插件；业务插件不得依赖 `forge-admin-server`
-- 根 `plugins/` 禁止存在；业务插件只能放 `apps/<host>/plugins/` 或客户独立仓库
-- 前端 app 不得跨 app 导入、不得依赖共享 workspace 包
-- 校验：`scripts/check-dep-edges.ps1` + `scripts/check-standards.ps1` + `scripts/check-frontend-isolation.sh`
+- 核心能力模块不得依赖扩展基础设施或业务扩展；业务扩展不得依赖 `forge-admin-server`
+- 根 `plugins/`、`crates/plugins/`、`apps/*/plugins/` 禁止存在
+- 前端 Shell 不得跨 app 导入；Admin 运行时必须依赖 `packages/admin-*`，禁止本地 `src/admin-core` / `src/admin-vue` 副本
+- 校验：`scripts/check-dep-edges.ps1` + `scripts/check-standards.ps1` + `node scripts/check-admin-frontends.mjs` + `scripts/check-frontend-isolation.sh`
 
 ---
 
-## 2. 插件契约（必须遵守）
+## 2. 能力模块与扩展契约（必须遵守）
 
-1. 实现 `forge_kernel::module::Module`。
-2. 在 `register` 里只用 `forge_plugin_api::merge_admin_bag` 往袋里 **append**：
-   - `push_permissions` / `push_menus` / `push_resource` / `merge_router` / `push_migration`
-3. `plugin_id` 稳定、反向域名风格：`forge.plugin.<name>`。
-4. 迁移 `version` ≥ **100**（host 冻结 1–N）。
-5. 菜单：`component_key` 与**每个** Shell 的 registry **同名**；`title_i18n` 用 `i18n_map(zh, en)`。
-6. 权限码：`{resource}.{action}`；数据范围 `{resource}.scope.dept` / `{resource}.scope.all`；审计读 `audit.read`。
-7. Host 显式依赖 + `.module(...)`；可选能力用 Cargo feature（参考 `orders`）。
+### 核心能力模块（`crates/capabilities/`）
 
-样板：[`apps/forge-admin/plugins/forge-plugin-orders`](../apps/forge-admin/plugins/forge-plugin-orders)、[`apps/forge-admin/plugins/forge-plugin-crm`](../apps/forge-admin/plugins/forge-plugin-crm)。列表页优先复用 `CrudTable`（含软删/Excel/批量可选能力），不要再为单资源手写 Refine create/edit/show 多路由。
+1. 实现 `forge_kernel::module::Module`；ID 为 `forge.module.<name>`。
+2. **不得**依赖 `forge-extension-api` / `forge-extension-host`。
+3. 通过公开函数导出 `menu_seeds` / `permission_codes` / `routes` / `audit_resources`；由 host 组装。
+4. 菜单 `owner_id` = 模块 ID。
+
+### 业务扩展（`apps/<host>/extensions/`）
+
+1. 实现 `forge_extension_api::Extension`（含 `Module`）+ 声明式 `ExtensionManifest`。
+2. 稳定 ID：`forge.extension.<name>`（反向域名，≥3 段）。
+3. 贡献必须在 manifest `contributions` 中声明；`ExtensionHost::preflight` 在副作用前校验冲突与声明匹配。
+4. 权限码：`{resource}.{action}`；数据范围 `{resource}.scope.dept` / `{resource}.scope.all`；审计读 `audit.read`。
+5. 菜单：`component_key` 与**每个** Shell 的 registry **同名**；`title_i18n` 用 `i18n_map(zh, en)`；`owner_id` = 扩展 ID。
+6. Host 显式依赖 + `ExtensionHost::register`；可选能力用 Cargo feature（参考 `orders` / `crm`）。
+
+样板：[`apps/forge-admin/extensions/forge-admin-orders`](../apps/forge-admin/extensions/forge-admin-orders)、[`apps/forge-admin/extensions/forge-admin-crm`](../apps/forge-admin/extensions/forge-admin-crm)。列表页优先复用 `CrudTable`（含软删/Excel/批量可选能力），不要再为单资源手写 Refine create/edit/show 多路由。
 
 ---
 
@@ -66,21 +76,23 @@
 
 ## 4. 前端约定
 
-1. **每套 Shell 自包含**：`<app>/src/admin-core`（Vue 另 `src/admin-vue`）是该模板自己的副本；允许重复，不得跨 app 导入，不得建立共享运行时包。
-2. **资源定义随模板**：新增/修改字段、编辑器、能力（softDelete/excel/optimisticLock/resetPassword）改该模板的 `src/admin-core/resources.ts`；需要多套一致时按套同步。
-3. **registry 对齐**：服务端 `component_key` 必须在每个 Shell 的 registry 中存在；新增页面按需补对应模板的 registry。
-4. 文案进该模板的 `src/admin-core/i18n/{zh-CN,en-US}.ts`，禁止硬编码用户可见中文（菜单标题除外：服务端 `title_i18n` 权威）。
-5. API：`credentials: "include"`；错误读 envelope `code`/`message`；401 由本地客户端的 `onUnauthorized` 统一回登录。
+1. **共享 SDK + 独立 Shell**：Admin 契约实现在 `packages/admin-spec|admin-core|admin-react|admin-vue`；Shell 只保留布局、主题、registry 与页面组件。禁止跨 app 导入，禁止本地 `src/admin-core` / `src/admin-vue` 或兼容 re-export。
+2. **资源定义在共享包**：字段、编辑器、能力（softDelete/excel/optimisticLock/resetPassword）改 `packages/admin-core`；Shell 不再维护并行 `resources.ts`。
+3. **registry 对齐**：服务端 `component_key` 必须在每个 Shell 的 registry 中存在；新增页面按需补对应模板的 registry，并由 `check-admin-frontends` 校验。
+4. 文案进 `packages/admin-core/src/shell/i18n/{zh-CN,en-US}.ts`，EN/ZH 键必须对齐；禁止硬编码用户可见中文（菜单标题除外：服务端 `title_i18n` 权威）。
+5. API：`credentials: "include"`；错误读 envelope `code`/`message`；401 由 `@forge/admin-core` 客户端的 `onUnauthorized` 统一回登录。
 6. 路由 path 与菜单 `path` 一致；多标签应支持直接 URL 打开（菜单加载前不要提前重定向）。
 7. 权限按钮用显式权限码（`resourcePermissionPrefix` + `hasPermission`）；系统资源不要走 `resource/action` 探测。
-8. 修改 Shell 后跑：`pnpm --filter <pkg> lint typecheck build`、`scripts/check-frontend-isolation.sh`，并做 `ui-check` 冒烟。
+8. 每个 Shell 导出 `src/shell/manifest.ts`（`schemaChecksum: ADMIN_SCHEMA_CHECKSUM` + `componentKeys`）。
+9. 修改后跑：`pnpm --filter <pkg> lint typecheck build`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`，并做 `ui-check` 冒烟。
 
 ---
 
 ## 5. 数据与迁移
 
 - 产品 schema：host `migrations.rs` **1–N 冻结**，已发布版本禁止改 SQL 文本。
-- 插件增量：`push_migration`，幂等 `IF NOT EXISTS`。
+- 业务扩展表结构由 host 迁移拥有（历史插件碎片版本号如 100/101 保持线性历史）；幂等 `IF NOT EXISTS`。
+- 菜单归属字段仅为 `owner_id`（`forge.module.*` / `forge.extension.*`）；无 `plugin_id` 双写或别名。
 - Postgres 是产品事实来源；Redis 仅会话/验证码/锁定（可选）。
 
 ---
@@ -99,14 +111,14 @@
 
 实现新业务资源时，按清单一次性交付（可并行写多文件）：
 
-1. `apps/forge-admin/plugins/forge-plugin-<name>/`（Module + Resource + menus + permissions + router）
+1. `apps/forge-admin/extensions/forge-admin-<name>/`（`Extension` + Resource + menus + permissions + router）
 2. 根 `Cargo.toml` members + workspace.dependency
-3. Host feature / `.module(...)` / provider 注入
-4. 各 Shell 的 `src/admin-core` 资源/i18n 定义 + registry + 页面（需要几套就改几套）
-5. 如需表结构：plugin migration **或**（仅首次产品表）与发布流程对齐的 host 迁移
-6. 跑：`cargo check -p forge-admin-server`、相关 test、`scripts/check-standards.ps1`、`pnpm build`、`scripts/check-frontend-isolation.sh`
+3. Host feature / `ExtensionHost::register` / provider 注入
+4. 共享包资源/i18n（`packages/admin-core`）+ 各 Shell registry/页面（需要几套就改几套 registry）
+5. 如需表结构：与发布流程对齐的 host 迁移（≥100 若延续历史版本约定）
+6. 跑：`cargo check -p forge-admin-server`、相关 test、`scripts/check-standards.ps1`、`pnpm build`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`
 
-**不要**：在 `crates/` 下新建业务插件（核心插件白名单见 `crates/plugins/README.md`）；不要在 `examples/` 自研 SPA；不要引入第二 HTTP 框架 / 迷你 ORM；不要恢复 codegen / `--wire` 主路径。模板 Shell 放 `apps/forge-admin/web-*`，各自自包含（见 `docs/FRONTENDS.md`）。
+**不要**：在 `crates/capabilities/` 下新建业务扩展；不要重建 `plugins/`；不要在 `examples/` 自研 SPA；不要引入第二 HTTP 框架 / 迷你 ORM；不要恢复 codegen / `--wire` 主路径。模板 Shell 放 `apps/forge-admin/web-*`，依赖共享 Admin SDK（见 `docs/FRONTENDS.md`）。
 
 ---
 

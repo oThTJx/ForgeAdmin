@@ -4,6 +4,7 @@ use crate::error::{AdminError, AdminResult};
 use crate::policy::{AdminPolicy, AdminPrincipal};
 use crate::provider::AdminRuntime;
 use crate::resource::{Record, RecordId, UserQuery};
+use crate::validation::{export_fields, import_fields};
 use calamine::{Data, Reader, Xlsx};
 use rust_xlsxwriter::Workbook;
 use serde_json::{json, Map, Value};
@@ -24,7 +25,10 @@ pub async fn export_bytes<P: AdminPolicy>(
     principal: &AdminPrincipal,
     mut query: UserQuery,
 ) -> AdminResult<Vec<u8>> {
-    let fields = admin.resource(&query.resource_id)?.fields.clone();
+    let fields = match admin.spec(&query.resource_id) {
+        Ok(spec) => export_fields(spec, principal),
+        Err(_) => admin.resource(&query.resource_id)?.fields.clone(),
+    };
     query.limit = Some(query.limit.unwrap_or(EXPORT_LIMIT).min(EXPORT_LIMIT));
     query.offset = None;
     let page = admin.list(principal, query).await?;
@@ -105,8 +109,16 @@ pub async fn import_rows<P: AdminPolicy>(
     resource_id: &str,
     bytes: &[u8],
 ) -> AdminResult<(usize, Vec<Value>)> {
-    let resource = admin.resource(resource_id)?;
-    let fields: HashSet<&str> = resource.fields.iter().map(String::as_str).collect();
+    let allowed: HashSet<String> = match admin.spec(resource_id) {
+        Ok(spec) => import_fields(spec, principal).into_iter().collect(),
+        Err(_) => admin
+            .resource(resource_id)?
+            .fields
+            .iter()
+            .cloned()
+            .collect(),
+    };
+    let _ = admin.resource(resource_id)?;
 
     let mut workbook: Xlsx<_> =
         Xlsx::new(Cursor::new(bytes.to_vec())).map_err(|e| xlsx_err(e.to_string()))?;
@@ -124,7 +136,7 @@ pub async fn import_rows<P: AdminPolicy>(
         if h.is_empty() || h == "id" {
             continue;
         }
-        if !fields.contains(h.as_str()) {
+        if !allowed.contains(h) {
             return Err(AdminError::Message(format!("unknown column: {h}")));
         }
     }

@@ -15,6 +15,7 @@ postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 
 [dependencies]
 forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
 forge-data = { workspace = true }
 forge-web = { workspace = true, optional = true }
 forge-auth = { workspace = true, optional = true }

@@ -11,6 +11,7 @@ pub mod data;
 pub mod events;
 pub mod jobs;
 pub mod obs;
+pub mod storage;
 pub mod version;
 pub mod web;
 pub mod workflow;

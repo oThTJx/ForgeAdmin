@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from "@admin-vue";
+import { tr } from "../forge-store";
 import { confirmState, resolveConfirm } from "../lib/confirm";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";

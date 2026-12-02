@@ -10,7 +10,8 @@ fn runtime_with_entries() -> AdminRuntime<PermissionPolicy> {
     let store = Arc::new(MemoryNotesStore::new());
     store.insert("n1", "alice", "note", false);
     let mut rt = AdminRuntime::new(PermissionPolicy::new());
-    rt.register(notes_resource().entries(["console-a", "admin"]), store).expect("register");
+    rt.register(notes_resource().entries(["console-a", "admin"]), store)
+        .expect("register");
     rt
 }
 

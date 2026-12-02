@@ -4,7 +4,7 @@ import {
   crmCustomersResource,
   crmOpportunitiesResource,
   crmProductsResource,
-} from "@admin-core";
+} from "@forge/admin-core";
 import { CrudPage } from "./crud-page";
 
 export function CrmCustomersPage() {

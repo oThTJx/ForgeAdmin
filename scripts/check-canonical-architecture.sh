@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Canonical architecture invariant gate (Plan 06 Task 9).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail=0
+violate() { echo " - $*" >&2; fail=1; }
+
+for p in crates/plugins apps/forge-admin/plugins plugins; do
+  if [[ -d "$p" ]]; then
+    violate "forbidden path exists: $p"
+  fi
+done
+
+shopt -s nullglob
+for shell in apps/forge-admin/web*; do
+  [[ -d "$shell" ]] || continue
+  for dup in src/admin-core src/admin-vue; do
+    if [[ -e "$shell/$dup" ]]; then
+      violate "local Admin SDK duplicate: $shell/$dup"
+    fi
+  done
+done
+
+for cap in forge-admin-system forge-admin-task forge-admin-storage; do
+  toml="crates/capabilities/$cap/Cargo.toml"
+  if [[ -f "$toml" ]] && grep -Eq 'forge-extension-(api|host|remote)' "$toml"; then
+    violate "$cap must not depend on extension infrastructure"
+  fi
+done
+
+banned=(
+  AdminContributionBag
+  AdminPluginBag
+  PluginManifest
+  PluginModule
+  PluginCapability
+  PluginPreflight
+  PluginBuilder
+  SystemPlugin
+  TaskPlugin
+  StoragePlugin
+  forge.plugin.
+)
+
+while IFS= read -r -d '' file; do
+  base="$(basename "$file")"
+  case "$base" in
+    check-canonical-architecture.sh|check-canonical-architecture.ps1|migration.rs|migrations.rs) continue ;;
+  esac
+  case "$file" in
+    *pg_migration*|*migrate*) continue ;;
+  esac
+  for pattern in "${banned[@]}"; do
+    if grep -Fq "$pattern" "$file"; then
+      violate "banned symbol \`$pattern\` in $file"
+    fi
+  done
+done < <(find apps crates packages \
+  \( -path '*/target/*' -o -path '*/node_modules/*' -o -path '*/dist/*' \
+     -o -path '*/migrations/*' -o -path '*/fixtures/*' -o -path '*/archive/*' \) -prune -o \
+  -type f \( -name '*.rs' -o -name '*.ts' -o -name '*.tsx' -o -name '*.vue' \
+             -o -name '*.js' -o -name '*.mjs' -o -name '*.toml' \) -print0 \
+  2>/dev/null)
+
+if [[ "$fail" -ne 0 ]]; then
+  echo "check-canonical-architecture failed" >&2
+  exit 1
+fi
+echo "check-canonical-architecture OK"

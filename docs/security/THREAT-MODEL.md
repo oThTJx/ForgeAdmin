@@ -1,0 +1,83 @@
+# Forge platform threat model
+
+Living document for Plan 06 security gates. Each section names assets, threats,
+and primary mitigations already owned by platform contracts.
+
+## Session invalidation
+
+- **Asset:** bearer/session cookies, refresh tokens, WebAuthn credentials.
+- **Threats:** stolen session after password reset, admin kick, permission
+  version bump, or TOTP enrollment change.
+- **Mitigations:** `perm_version` / user status checks on session cache; explicit
+  session revoke APIs; invitation and API-key rotation invalidate prior grants.
+
+## CSRF
+
+- **Asset:** cookie-authenticated browser sessions mutating Admin state.
+- **Threats:** cross-site form posts or `fetch` with credentials.
+- **Mitigations:** Prefer Authorization bearer tokens for SPA shells; SameSite
+  cookies where cookies are used; nginx CSP `form-action 'self'`; no wildcard
+  production CORS.
+
+## Tenant / row scope
+
+- **Asset:** multi-tenant row data behind Admin resources.
+- **Threats:** IDOR across departments or tenants via list/get/update.
+- **Mitigations:** deny-by-default `RecordScope`; empty dept subtrees fail closed;
+  secured queries attach row constraints before provider I/O.
+
+## Field masking
+
+- **Asset:** sensitive columns (`internal_score`, secrets, PII).
+- **Threats:** over-fetch in list/detail/export; client reconstructing hidden
+  fields from metadata.
+- **Mitigations:** per-field read/write permissions; view-aware projection;
+  Admin metadata omits unauthorized fields; export/import field allow-lists.
+
+## SSRF / outbound URL policy
+
+- **Asset:** host process network reachability (metadata endpoints, cloud IMDS).
+- **Threats:** user-controlled webhook/OIDC/discovery URLs targeting internal
+  networks.
+- **Mitigations:** outbound URL allow-lists for OIDC/SAML discovery and webhooks;
+  block link-local / metadata IP ranges; timeouts on all egress HTTP.
+
+## File upload and content type
+
+- **Asset:** object storage and download endpoints.
+- **Threats:** polyglot uploads, path traversal, content-type sniffing XSS.
+- **Mitigations:** declared MIME allow-list; stored object keys never echo raw
+  filenames into paths; `X-Content-Type-Options: nosniff`; size limits on
+  nginx/`client_max_body_size` and storage module.
+
+## Remote extension isolation
+
+- **Asset:** host database credentials, broad Admin capabilities.
+- **Threats:** remote extension reading `DATABASE_URL` / `PgPool`; capability
+  escalation; replayed mutations; unsigned production plugins.
+- **Mitigations:** scoped `CapabilityToken` (HMAC); mTLS or signed tokens;
+  signed manifest checksum; replay nonces; bounded deadlines; unsigned mode
+  requires explicit `allow_unsigned`; payloads rejecting database URLs
+  (`forge-extension-remote`).
+
+## Agent prompt / tool secret leakage
+
+- **Asset:** API keys, tool credentials, customer content in Agent runs.
+- **Threats:** prompts or tool results echoing secrets into traces/logs.
+- **Mitigations:** redacting `TraceSink` / OTel exporters; tool ledger claims;
+  guardrails on outbound tool args; Langfuse via OTLP only (no embedded DB).
+
+## Queue lease duplication
+
+- **Asset:** background job exactly-once / at-least-once semantics.
+- **Threats:** double execution from overlapping leases after crash.
+- **Mitigations:** unique job keys; lease tokens; delayed/priority indexes;
+  worker heartbeat + reclaim; idempotency keys on Admin writes.
+
+## Migration checksum
+
+- **Asset:** applied schema history.
+- **Threats:** edited historical SQL silently diverging from checksum.
+- **Mitigations:** `forge migrate check` rejects changed applied checksums;
+  extension packaging embeds migration digests; host applies remote extension
+  migrations (never the extension process).

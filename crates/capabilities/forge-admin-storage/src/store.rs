@@ -1,0 +1,250 @@
+//! File metadata contract, storage config, and validation helpers.
+//!
+//! Object bytes may be backed by [`forge_contracts::storage::ObjectStore`]
+//! (`forge-storage` / `forge-storage-s3`). This module remains the Admin
+//! metadata catalog and upload policy surface used by capability routes.
+
+use serde::{Deserialize, Serialize};
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileRecord {
+    pub id: String,
+    /// Original filename supplied by the uploader.
+    pub name: String,
+    /// Unique on-disk name (`<uuid>.<ext>`); never derived from user input.
+    pub stored_name: String,
+    pub size: u64,
+    pub content_type: Option<String>,
+    pub sha256: String,
+    pub uploaded_by: Option<String>,
+    pub created_at_unix: u64,
+}
+
+pub type FileResult<T> = Result<T, String>;
+pub type FileFuture<'a, T> = Pin<Box<dyn Future<Output = FileResult<T>> + Send + 'a>>;
+
+pub trait FileStore: Send + Sync {
+    fn list(&self) -> FileFuture<'_, Vec<FileRecord>>;
+    fn insert(&self, record: FileRecord) -> FileFuture<'_, ()>;
+    fn get(&self, id: String) -> FileFuture<'_, Option<FileRecord>>;
+    fn delete(&self, id: String) -> FileFuture<'_, ()>;
+}
+
+#[derive(Debug, Clone)]
+pub struct StorageConfig {
+    pub root: PathBuf,
+    pub max_bytes: usize,
+    pub allowed_exts: Vec<String>,
+}
+
+impl StorageConfig {
+    pub fn from_env() -> Self {
+        let root = std::env::var("FORGE_STORAGE_DIR")
+            .unwrap_or_else(|_| "./data/files".into())
+            .into();
+        let max_bytes = std::env::var("FORGE_MAX_UPLOAD_BYTES")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(10 * 1024 * 1024);
+        let allowed_exts = std::env::var("FORGE_UPLOAD_EXTS")
+            .ok()
+            .map(|s| {
+                s.split(',')
+                    .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+                    .filter(|e| !e.is_empty())
+                    .collect()
+            })
+            .unwrap_or_else(default_exts);
+        Self {
+            root,
+            max_bytes,
+            allowed_exts,
+        }
+    }
+}
+
+fn default_exts() -> Vec<String> {
+    [
+        "png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "csv", "json", "zip", "doc", "docx",
+        "xls", "xlsx", "ppt", "pptx",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// Validate an upload and return the normalized extension.
+pub fn validate_upload(
+    name: &str,
+    size: usize,
+    allowed_exts: &[String],
+    max_bytes: usize,
+) -> Result<String, String> {
+    if size == 0 {
+        return Err("empty file".into());
+    }
+    if size > max_bytes {
+        return Err(format!("file exceeds {max_bytes} bytes"));
+    }
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .ok_or_else(|| "file has no extension".to_string())?;
+    if !allowed_exts.iter().any(|a| a == &ext) {
+        return Err(format!("extension .{ext} is not allowed"));
+    }
+    Ok(ext)
+}
+
+pub fn guess_content_type(ext: &str) -> &'static str {
+    match ext {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "pdf" => "application/pdf",
+        "txt" => "text/plain",
+        "csv" => "text/csv",
+        "json" => "application/json",
+        "zip" => "application/zip",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => "application/octet-stream",
+    }
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+#[derive(Clone)]
+pub struct StorageState {
+    config: Arc<StorageConfig>,
+    store: Arc<dyn FileStore>,
+}
+
+impl StorageState {
+    pub fn new(config: StorageConfig, store: Arc<dyn FileStore>) -> Self {
+        Self {
+            config: Arc::new(config),
+            store,
+        }
+    }
+
+    pub fn config(&self) -> &StorageConfig {
+        &self.config
+    }
+
+    pub fn store(&self) -> &Arc<dyn FileStore> {
+        &self.store
+    }
+}
+
+/// In-process metadata store for examples / unit tests (not durable).
+#[derive(Clone, Default)]
+pub struct MemoryFileStore {
+    inner: Arc<Mutex<Vec<FileRecord>>>,
+}
+
+impl MemoryFileStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn shared() -> Arc<Self> {
+        Arc::new(Self::new())
+    }
+}
+
+impl FileStore for MemoryFileStore {
+    fn list(&self) -> FileFuture<'_, Vec<FileRecord>> {
+        Box::pin(async move { Ok(self.inner.lock().expect("poison").clone()) })
+    }
+
+    fn insert(&self, record: FileRecord) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            self.inner.lock().expect("poison").push(record);
+            Ok(())
+        })
+    }
+
+    fn get(&self, id: String) -> FileFuture<'_, Option<FileRecord>> {
+        Box::pin(async move {
+            Ok(self
+                .inner
+                .lock()
+                .expect("poison")
+                .iter()
+                .find(|r| r.id == id)
+                .cloned())
+        })
+    }
+
+    fn delete(&self, id: String) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            self.inner.lock().expect("poison").retain(|r| r.id != id);
+            Ok(())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn exts() -> Vec<String> {
+        vec!["png".into(), "pdf".into()]
+    }
+
+    #[test]
+    fn validates_extension_and_size() {
+        assert_eq!(validate_upload("a.PNG", 10, &exts(), 100).unwrap(), "png");
+        assert!(validate_upload("a.exe", 10, &exts(), 100).is_err());
+        assert!(validate_upload("noext", 10, &exts(), 100).is_err());
+        assert!(validate_upload("a.png", 0, &exts(), 100).is_err());
+        assert!(validate_upload("a.png", 101, &exts(), 100).is_err());
+    }
+
+    #[test]
+    fn hash_is_stable_hex() {
+        let h = sha256_hex(b"abc");
+        assert_eq!(h.len(), 64);
+        assert_eq!(h, sha256_hex(b"abc"));
+        assert_ne!(h, sha256_hex(b"abd"));
+    }
+
+    #[tokio::test]
+    async fn memory_store_roundtrip() {
+        let store = MemoryFileStore::new();
+        let rec = FileRecord {
+            id: "f1".into(),
+            name: "a.png".into(),
+            stored_name: "u.png".into(),
+            size: 3,
+            content_type: Some("image/png".into()),
+            sha256: sha256_hex(b"abc"),
+            uploaded_by: Some("alice".into()),
+            created_at_unix: 1,
+        };
+        store.insert(rec.clone()).await.unwrap();
+        assert_eq!(store.get("f1".into()).await.unwrap().unwrap().name, "a.png");
+        store.delete("f1".into()).await.unwrap();
+        assert!(store.get("f1".into()).await.unwrap().is_none());
+    }
+}

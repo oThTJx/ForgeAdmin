@@ -5,7 +5,7 @@ import {
   formatBytes,
   formatDateTime,
   type FileRow,
-} from "@admin-core";
+} from "@forge/admin-core";
 import { PageContainer } from "@ant-design/pro-components";
 import {
   App,

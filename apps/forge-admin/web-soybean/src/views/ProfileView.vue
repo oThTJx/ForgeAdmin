@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { Identity } from "@admin-core";
-import { authApi, client, store, tr } from "@admin-vue";
+import type { Identity } from "@forge/admin-core";
+import { authApi, client } from "../forge-client"
+import { store, tr } from "../forge-store";
 import { NAvatar, NButton, NCard, NDescriptions, NDescriptionsItem, NForm, NFormItem, NInput, NTag, useMessage } from "naive-ui";
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";

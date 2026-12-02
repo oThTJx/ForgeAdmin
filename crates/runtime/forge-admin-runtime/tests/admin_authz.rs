@@ -15,7 +15,9 @@ fn seeded_runtime() -> (
     store.insert("n3", "alice", "Alice draft", false);
 
     let mut runtime = AdminRuntime::new(forge_admin_runtime::PermissionPolicy::new());
-    runtime.register(notes_resource(), store.clone()).expect("register");
+    runtime
+        .register(notes_resource(), store.clone())
+        .expect("register");
     (runtime, store)
 }
 

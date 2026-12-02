@@ -1,4 +1,4 @@
-import { rolesResource } from "@admin-core";
+import { rolesResource } from "@forge/admin-core";
 import { CrudPage } from "./crud-page";
 
 export function RolesPage() {

@@ -1,8 +1,6 @@
 use crate::convert::map_sqlx;
 use crate::pool::PgDatabase;
-use forge_data::{
-    AppliedMigration, DataError, DataResult, MigrationChecksum, MigrationStore,
-};
+use forge_data::{AppliedMigration, DataError, DataResult, MigrationChecksum, MigrationStore};
 use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use std::future::Future;

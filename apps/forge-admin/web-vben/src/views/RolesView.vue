@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { rolesResource } from "@admin-core";
+import { rolesResource } from "@forge/admin-core";
 import CrudPage from "./CrudPage.vue";
 </script>
 

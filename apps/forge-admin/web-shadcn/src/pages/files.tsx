@@ -1,4 +1,4 @@
-import { downloadBlob, fileToBase64, formatBytes, formatDateTime, type FileRow } from "@admin-core";
+import { downloadBlob, fileToBase64, formatBytes, formatDateTime, type FileRow } from "@forge/admin-core";
 import { Download, FolderOpen, RefreshCw, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { toast } from "sonner";

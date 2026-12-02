@@ -4,7 +4,7 @@ import {
   formatUptime,
   percentUsed,
   type MonitorSnapshot,
-} from "@admin-core";
+} from "@forge/admin-core";
 import { Cpu, Gauge, HardDrive, MemoryStick, RefreshCw, Server } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";

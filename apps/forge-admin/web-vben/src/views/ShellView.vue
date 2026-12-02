@@ -1,11 +1,7 @@
 <script setup lang="ts">
-import {
-  adminApi,
-  store,
-  tr,
-  type ThemeMode,
-} from "@admin-vue";
-import { menuTrail, timeAgo, type NotificationRow } from "@admin-core";
+import { adminApi } from "../forge-client"
+import { store, tr, type ThemeMode } from "../forge-store";
+import { menuTrail, timeAgo, type NotificationRow } from "@forge/admin-core";
 import {
   Bell,
   ChevronDown,

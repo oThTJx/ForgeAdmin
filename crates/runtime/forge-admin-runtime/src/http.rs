@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 type SharedAdmin<P> = Arc<AdminRuntime<P>>;
 
-fn principal(user: &CurrentUser) -> AdminPrincipal {
+pub(crate) fn principal(user: &CurrentUser) -> AdminPrincipal {
     AdminPrincipal::from_identity(user.identity.clone(), user.user.permissions.clone())
 }
 
@@ -351,12 +351,25 @@ where
         .post(import_path, import)
         .post(restore_path, restore)
         .post(batch_delete_path, batch_delete)
-        .post(prefix, create)
+        .post(prefix.clone(), create)
         .put(item_path.clone(), update)
         .patch(item_path.clone(), patch)
         .delete(recycle_item_path, purge)
         .delete(item_path, delete)
+        .merge(crate::relation_http::mount_resource_relations::<P>(
+            &prefix,
+            resource_id.as_ref().clone(),
+        ))
+        .merge(crate::action_http::mount_resource_actions::<P>(
+            prefix,
+            resource_id.as_ref().clone(),
+        ))
 }
+
+/// Re-export Admin metadata mounts (`/admin/meta*`).
+pub use crate::meta_http::mount_admin_meta;
+/// Re-export saved-view mounts (`/admin/saved-views`).
+pub use crate::saved_view_http::mount_saved_views;
 
 /// `GET /admin/access?resource=notes&action=list` — Refine Access Control Provider.
 pub fn mount_access_check<P>() -> Router
@@ -478,7 +491,7 @@ fn user_query_from_params(
         .map_err(|e| WebError::BadRequest(e.to_string()))
 }
 
-fn body_to_record(mut body: Value) -> Result<Record, WebError> {
+pub(crate) fn body_to_record(mut body: Value) -> Result<Record, WebError> {
     if let Some(data) = body.get("data").cloned() {
         body = data;
     }

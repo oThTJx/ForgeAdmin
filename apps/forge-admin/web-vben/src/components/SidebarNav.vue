@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { NavNode } from "@admin-core";
+import type { NavNode } from "@forge/admin-core";
 import {
   Activity,
   BookOpen,

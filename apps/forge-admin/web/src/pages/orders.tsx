@@ -1,4 +1,4 @@
-import { ordersResource } from "@admin-core";
+import { ordersResource } from "@forge/admin-core";
 import { CrudPage } from "./crud-page";
 
 export function OrderList() {

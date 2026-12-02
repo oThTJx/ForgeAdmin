@@ -6,24 +6,27 @@
 //! // HTTP: .merge(mount_resource_crud::<PermissionPolicy>("/admin/orders", "orders"))
 //! ```
 
-use forge_admin_runtime::{ResourceDataProvider, ResourceDefinition};
+use forge_admin_runtime::{AdminResourceSpec, ResourceDataProvider, ResourceDefinition};
 use std::sync::Arc;
 
 pub const RESOURCE_ID: &str = "orders";
 
-pub fn resource_def() -> ResourceDefinition {
+pub fn resource_def() -> AdminResourceSpec {
     ResourceDefinition::new("orders", "orders.access")
         .action("create", "orders.create")
         .action("update", "orders.update")
         .action("delete", "orders.delete")
         .fields(["id", "title", "qty", "owner_id", "site"])
+        .into_admin_spec()
 }
 
 pub fn register(
     runtime: &mut forge_admin_runtime::AdminRuntime<forge_admin_runtime::PermissionPolicy>,
     provider: Arc<dyn ResourceDataProvider>,
 ) {
-    runtime.register(resource_def(), provider).expect("register");
+    runtime
+        .register(resource_def(), provider)
+        .expect("register");
 }
 
 /// Columns for [`forge_admin_runtime::TableResourceProvider`] (Postgres path).

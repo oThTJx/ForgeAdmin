@@ -5,7 +5,31 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "== platform baseline =="
-bash scripts/check-platform-baseline.sh
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File scripts/check-platform-baseline.ps1
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -File scripts/check-platform-baseline.ps1
+else
+  bash scripts/check-platform-baseline.sh
+fi
+
+echo "== supported versions =="
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File scripts/check-supported-versions.ps1
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -File scripts/check-supported-versions.ps1
+else
+  bash scripts/check-supported-versions.sh
+fi
+
+echo "== canonical architecture =="
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File scripts/check-canonical-architecture.ps1
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -File scripts/check-canonical-architecture.ps1
+else
+  bash scripts/check-canonical-architecture.sh
+fi
 
 echo "== cargo fmt =="
 cargo fmt --all --check
@@ -14,8 +38,56 @@ echo "== cargo clippy =="
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 echo "== foundation crates =="
-cargo test -p forge-contracts -p forge-plugin-api -p forge-kernel -p forge-config -p forge-testkit
+cargo test -p forge-contracts -p forge-extension-api -p forge-extension-host -p forge-extension-remote -p forge-kernel -p forge-config -p forge-testkit
 cargo check -p forge-admin-server
+
+echo "== security audit =="
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File scripts/security-audit.ps1
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -File scripts/security-audit.ps1
+else
+  bash scripts/security-audit.sh
+fi
+
+echo "== performance / reliability baselines =="
+cargo bench -p forge-bench --no-run
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File scripts/load-admin.ps1 -DryRun
+  pwsh -NoProfile -File scripts/check-multi-instance.ps1
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -File scripts/load-admin.ps1 -DryRun
+  powershell -NoProfile -File scripts/check-multi-instance.ps1
+else
+  bash scripts/load-admin.sh --dry-run
+  bash scripts/check-multi-instance.sh
+fi
+
+echo "== data/auth conformance =="
+cargo test -p forge-data -p forge-auth -p forge-admin-runtime -p forge-auth-oidc -p forge-auth-saml
+cargo test -p forge-auth --test api_key --test totp --test webauthn --test invitation --test session_invalidation
+cargo test -p forge-admin-runtime --test p0_security --test sql_safety
+cargo check -p forge-admin-server
+
+echo "== agent/background conformance =="
+cargo test -p forge-agent-rig --test adapter --test fit
+cargo test -p forge-obs-langfuse --test export
+cargo test -p forge-conformance --test jobs --test agent --test observability
+# PostgreSQL job/agent suites stay #[ignore] unless FORGE_DATABASE_URL is set (ci-pg.sh).
+
+echo "== admin schema drift =="
+# Fail when regenerated Admin Stable v1 artifact differs from the committed file.
+next_schema="packages/admin-spec/admin-schema.next.json"
+committed_schema="packages/admin-spec/admin-schema.json"
+cargo run -p forge-admin-server --bin export-admin-schema --features orders,crm -- "$next_schema"
+if ! cmp -s "$next_schema" "$committed_schema"; then
+  echo "admin-schema.json drift detected; regenerate and commit with checksum update:" >&2
+  echo "  cargo run -p forge-admin-server --bin export-admin-schema -- $committed_schema" >&2
+  diff -u "$committed_schema" "$next_schema" || true
+  rm -f "$next_schema"
+  exit 1
+fi
+rm -f "$next_schema"
 
 echo "== cargo test =="
 cargo test --workspace --all-features
@@ -46,8 +118,16 @@ corepack enable
 corepack prepare pnpm@11.22.0 --activate
 pnpm install --frozen-lockfile
 pnpm --filter "./apps/forge-admin/**" run lint
+pnpm --filter "./apps/forge-admin/**" run typecheck
 pnpm --filter "./apps/forge-admin/**" run build
-bash scripts/check-frontend-isolation.sh
+node scripts/check-admin-frontends.mjs
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File scripts/check-frontend-isolation.ps1
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -File scripts/check-frontend-isolation.ps1
+else
+  bash scripts/check-frontend-isolation.sh
+fi
 
 echo "== compose config =="
 if command -v docker >/dev/null 2>&1; then
@@ -67,6 +147,15 @@ if command -v curl >/dev/null 2>&1; then
 else
   echo "curl not found; skipping golden-path smoke" >&2
   exit 1
+fi
+
+echo "== foundation acceptance (focused) =="
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File scripts/e2e-platform-foundation.ps1
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -File scripts/e2e-platform-foundation.ps1
+else
+  bash scripts/e2e-platform-foundation.sh
 fi
 
 echo "== shell syntax =="

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { ColumnDef } from "@admin-core";
-import { formatBytes, formatDateTime, formatNumber } from "@admin-core";
-import { tr } from "@admin-vue";
+import type { ColumnDef } from "@forge/admin-core";
+import { formatBytes, formatDateTime, formatNumber } from "@forge/admin-core";
+import { tr } from "../../forge-store";
 import { computed } from "vue";
 import UiBadge from "../ui/UiBadge.vue";
 

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import type { ColumnDef, SelectOption } from "@admin-core";
-import { client, loadOptions, store, tr } from "@admin-vue";
+import type { ColumnDef, SelectOption } from "@forge/admin-core";
+import { client } from "../../forge-client"
+import { store, tr } from "../../forge-store"
+import { loadOptions } from "../../forge-options";
 import { computed, onMounted, ref, watch } from "vue";
 import UiInput from "../ui/UiInput.vue";
 import UiMultiSelect from "../ui/UiMultiSelect.vue";

@@ -59,7 +59,7 @@
     `Transaction` contracts in `forge-contracts::data`.
   - `forge_data::compile_query_plan(table: &str, plan: &QueryPlan) -> DataResult<SelectQuery>`
 
-- [ ] **Step 1: Write filter compilation tests**
+- [x] **Step 1: Write filter compilation tests**
 
 ```rust
 #[test]
@@ -83,13 +83,13 @@ fn empty_or_is_always_false() {
 }
 ```
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-contracts --test query_plan`
 
 Expected: FAIL because filter/query-plan types do not exist.
 
-- [ ] **Step 3: Implement the typed AST**
+- [x] **Step 3: Implement the typed AST**
 
 Support operators:
 
@@ -109,18 +109,18 @@ Value, Row, Executor, Transaction, error, filter, and query DTOs to
 `forge-contracts::data`; `forge-data` re-exports them and supplies memory/runtime
 helpers and query compilation.
 
-- [ ] **Step 4: Extend `Condition` compilation**
+- [x] **Step 4: Extend `Condition` compilation**
 
 Add the missing SQL forms for `IN`, `NOT IN`, null checks, prefix/suffix
 contains, between, and date ranges. Escape LIKE metacharacters consistently.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `cargo test -p forge-data`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/runtime/forge-data
@@ -142,7 +142,7 @@ git commit -m "feat: add typed data query plans"
   - `parse_refine_query(resource_id: &str, params: &BTreeMap<String, String>) -> Result<UnsecuredQueryRequest, QueryParseError>`
   - `QueryParseError { UnknownOperator, InvalidIndex, InvalidValue, ConflictingPagination }`
 
-- [ ] **Step 1: Write query parsing tests**
+- [x] **Step 1: Write query parsing tests**
 
 ```rust
 #[test]
@@ -177,31 +177,31 @@ fn unknown_operator_is_an_error() {
 }
 ```
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test refine_query`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement parsing**
+- [x] **Step 3: Implement parsing**
 
 Support:
 
 - Nested `filters[i][field|operator|value]`.
 - Nested `sorters[i][field|order]`.
 - `pagination[page|pageSize]`.
-- Legacy `_start/_end/_limit/_sort/_order`.
-- Flat equality filters for handwritten clients.
+- `meta` values defined by the typed Admin schema.
 
-Reject malformed indexes and conflicting pagination modes.
+Reject malformed indexes, conflicting pagination modes, unknown query keys, and
+any alternative query dialect. The parser has one canonical input contract.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cargo test -p forge-admin-runtime --test refine_query`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime/src crates/runtime/forge-admin-runtime/tests/refine_query.rs
@@ -225,7 +225,7 @@ git commit -m "feat: parse refine admin query contract"
   - `secure_query(..., request: UnsecuredQueryRequest) -> AdminResult<SecuredQuery>`
   - providers execute the secured plan without reinterpreting untrusted strings.
 
-- [ ] **Step 1: Write security/operator tests**
+- [x] **Step 1: Write security/operator tests**
 
 Test:
 
@@ -235,30 +235,30 @@ Test:
 - sort on hidden field is rejected.
 - row scope is attached to every aggregate and list query.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test query_operators`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement field-type-aware coercion**
+- [x] **Step 3: Implement field-type-aware coercion**
 
 Create `FieldValueParser` in Admin runtime. Parse integer, float, boolean,
 string, timestamp, date, and JSON values from query strings. Operators not
 supported by a field kind return `QueryParseError`.
 
-- [ ] **Step 4: Add row/field obligations to query compilation**
+- [x] **Step 4: Add row/field obligations to query compilation**
 
 Compile the policy scope into the top-level AND condition. Reject unauthorized
 field filters instead of silently dropping them when the client explicitly
 names a field.
 
-- [ ] **Step 5: Update providers**
+- [x] **Step 5: Update providers**
 
 Update memory and table providers to execute `QueryPlan`; the PostgreSQL table
 provider must use one query shape for data and count so the same scope applies.
 
-- [ ] **Step 6: Run tests**
+- [x] **Step 6: Run tests**
 
 Run:
 
@@ -270,7 +270,7 @@ cargo test -p forge-admin-runtime --test list_query
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime
@@ -305,7 +305,7 @@ git commit -m "feat: secure typed admin queries"
   - `OutboxAppender::append_in(&dyn Transaction, PendingEvent)`
   - `AdminRuntime::with_unit_of_work(...)`.
 
-- [ ] **Step 1: Write atomicity tests**
+- [x] **Step 1: Write atomicity tests**
 
 Memory test: insert a row, append audit, return error after audit; commit must
 not occur.
@@ -313,7 +313,7 @@ not occur.
 PostgreSQL ignored integration test: force audit statement failure and assert
 the business row is absent.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run:
 
@@ -324,25 +324,25 @@ cargo test -p forge-data-postgres --test pg_uow
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the transaction helper**
+- [x] **Step 3: Implement the transaction helper**
 
 Commit only when the closure returns `Ok`; always rollback on `Err` or panic by
 dropping the transaction. Do not expose a committed transaction.
 
-- [ ] **Step 4: Add transactional audit**
+- [x] **Step 4: Add transactional audit**
 
 Add `append_in` to `AuditSink`; implement it for memory and PostgreSQL.
 
-- [ ] **Step 5: Connect generated CRUD to UnitOfWork**
+- [x] **Step 5: Connect generated CRUD to UnitOfWork**
 
 Add transaction-aware provider mutations and make `AdminRuntime` run generated
 create/update/delete plus mandatory audit, idempotency completion, and outbox
-insertion inside one transaction. Legacy providers may implement a test-only
-memory adapter; production providers must not silently fall back to
-non-transactional audit. Add a `RecordingOutbox` test double; Plan 05 supplies
-the production PostgreSQL outbox implementation.
+insertion inside one transaction. Memory providers implement the same
+transaction-aware contract for tests, but production providers must not fall
+back to non-transactional audit. Add a `RecordingOutbox` test double; Plan 05
+supplies the production PostgreSQL outbox implementation.
 
-- [ ] **Step 6: Run tests**
+- [x] **Step 6: Run tests**
 
 Run the focused tests and, when `FORGE_DATABASE_URL` is present,
 `cargo test -p forge-data-postgres --test pg_uow -- --ignored`. Also run
@@ -350,14 +350,14 @@ Run the focused tests and, when `FORGE_DATABASE_URL` is present,
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/runtime/forge-data crates/adapters/forge-data-postgres crates/runtime/forge-admin-runtime/src
 git commit -m "feat: add transactional unit of work"
 ```
 
-### Task 5: Add Migration Checksums And Integrity Checks
+### Task 5: Canonicalize Migration Ledger And Integrity Checks
 
 **Files:**
 - Modify: `crates/runtime/forge-data/src/migration.rs`
@@ -365,26 +365,39 @@ git commit -m "feat: add transactional unit of work"
 - Modify: `crates/runtime/forge-data/tests/migration_runner.rs`
 - Create: `crates/adapters/forge-data-postgres/tests/pg_migration_checksum.rs`
 - Create: `crates/runtime/forge-data/tests/migration_checksum.rs`
+- Create: `crates/adapters/forge-data-postgres/src/migration_ledger_cutover.sql`
+- Create: `crates/adapters/forge-data-postgres/tests/fixtures/pre-cutover-ledgers.sql`
 
 **Interfaces:**
-- Consumes: `Migration`.
+- Consumes: immutable `Migration` manifests and stable host, module, and extension
+  identities.
 - Produces:
+  - `MigrationOwnerKind { Host, Module, Extension }`
+  - `MigrationOwner { kind: MigrationOwnerKind, id: String }`
+  - `MigrationIdentity { owner: MigrationOwner, version: i64 }`
   - `MigrationChecksum([u8; 32])`
-  - `AppliedMigration { version, name, checksum, applied_at }`
+  - `AppliedMigration { identity, host_version, name, checksum, applied_at, duration }`
+  - `MigrationAttempt { identity, host_version, started_at, finished_at, outcome, error_summary }`
   - `MigrationStore::applied_registry()`
   - `Migrator::check(&store)` separate from `Migrator::up(&store)`.
 
-- [ ] **Step 1: Write checksum tests**
+- [x] **Step 1: Write checksum tests**
 
 Assert:
 
 - a migration record stores the SHA-256 of immutable SQL and name.
+- the same version may exist under different owners, while a duplicate identity
+  fails.
 - unchanged SQL passes `check`.
 - changed SQL for an applied version returns `ChecksumMismatch`.
-- missing historical checksum rows fail verification until backfilled.
-- extension ledger tables store checksums independently.
+- a successful or failed attempt is recorded without becoming an applied
+  migration.
+- the pre-cutover fixture converts all rows once and leaves exactly the canonical
+  ledger tables.
+- unresolved missing checksums fail verification; there is no runtime automatic
+  backfill.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run:
 
@@ -395,28 +408,47 @@ cargo test -p forge-data-postgres --test pg_migration_checksum
 
 Expected: FAIL.
 
-- [ ] **Step 3: Extend the migration contract**
+- [x] **Step 3: Extend the migration contract**
 
-Compute checksums when planning migrations. Persist version, name, checksum, and
-application metadata. Never update an applied checksum automatically.
+Create one canonical `forge_schema_migrations` table with primary key
+`(owner_kind, owner_id, version)` and one append-only
+`forge_schema_migration_attempts` table for successful and failed execution
+history. Compute checksums when planning migrations. Persist owner identity, host
+version, name, checksum, applied time, and duration. Never update an applied
+checksum automatically.
 
-- [ ] **Step 4: Add `check` to the migrator and extension ledger**
+- [x] **Step 4: Perform the one-time ledger cutover**
+
+Implement `migration_ledger_cutover.sql` as an immutable bootstrap migration:
+
+- Match and convert host rows to owner `forge.host.forge-admin`.
+- Map `forge.plugin.system`, `forge.plugin.task`, and `forge.plugin.storage` to
+  the corresponding `forge.module.*` owners.
+- Map `forge.plugin.orders` and `forge.plugin.crm` to the corresponding
+  `forge.extension.*` owners.
+- Read both pre-cutover PostgreSQL ledger tables, backfill checksums only from
+  the immutable migration catalog, fail on ambiguous identity, verify every row,
+  and drop the source tables in the same transaction.
+- Remove all runtime references to the source tables. No alias view, fallback
+  read, dual write, or persistent owner-metadata column is allowed.
+
+- [x] **Step 5: Add `check` to the migrator**
 
 `check` runs without applying SQL. Production verify-only startup and
 `forge migrate check` use this path.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 6: Run tests**
 
 Run the focused tests and the ignored PostgreSQL test when a database URL is
 available.
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/runtime/forge-data crates/adapters/forge-data-postgres
-git commit -m "feat: enforce immutable migration checksums"
+git commit -m "refactor: canonicalize migration ownership and checksums"
 ```
 
 ### Task 6: Replace Boolean Authorization With Explainable Obligations
@@ -438,7 +470,7 @@ git commit -m "feat: enforce immutable migration checksums"
   - `AuthorizationDecision::deny(reason_code)`
   - `AuthorizationDecision::with_obligation(...)`
 
-- [ ] **Step 1: Write decision tests**
+- [x] **Step 1: Write decision tests**
 
 Assert:
 
@@ -447,23 +479,23 @@ Assert:
 - field denial includes the hidden field in `FieldMask`.
 - mandatory audit resources include `RequireAudit`.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test authorization_obligations`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the decision type**
+- [x] **Step 3: Implement the decision type**
 
 Keep `reason_code` stable and machine-readable. Keep `safe_message` optional and
 localizable; do not expose internal rule names unless explicitly safe.
 
-- [ ] **Step 4: Apply obligations at every boundary**
+- [x] **Step 4: Apply obligations at every boundary**
 
 Project list/detail/export/audit/meta responses, validate write field masks, and
 require audit/idempotency where declared.
 
-- [ ] **Step 5: Run regression tests**
+- [x] **Step 5: Run regression tests**
 
 Run:
 
@@ -474,7 +506,7 @@ cargo test -p forge-admin-runtime --test authorization_obligations
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/kernel/forge-kernel/src/core/authz.rs crates/runtime/forge-admin-runtime
@@ -500,7 +532,7 @@ git commit -m "feat: return explicit authorization obligations"
   - `SessionInvalidation::revoke_user_sessions`
   - `SessionInvalidation::bump_perm_version`
 
-- [ ] **Step 1: Write invalidation tests**
+- [x] **Step 1: Write invalidation tests**
 
 Test:
 
@@ -510,23 +542,23 @@ Test:
 - password reset revokes all sessions except the active reset flow when policy
   allows it.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-auth --test authoritative_invalidation`
 
 Expected: FAIL where behavior is not enforced.
 
-- [ ] **Step 3: Validate current user state per request**
+- [x] **Step 3: Validate current user state per request**
 
 The session cache may provide fast principal data, but authorization must
 verify active state and `perm_version` against the authoritative directory/store.
 
-- [ ] **Step 4: Connect mutation paths**
+- [x] **Step 4: Connect mutation paths**
 
 User disable/delete, role permission update, entry update, password reset, and
 security-group changes call invalidation before returning success.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run:
 
@@ -537,7 +569,7 @@ cargo test -p forge-admin-system
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/runtime/forge-auth crates/capabilities/forge-admin-system/src/routes
@@ -558,28 +590,28 @@ git commit -m "fix: make session invalidation authoritative"
   - `ApiKeyMetadata { id, actor, scopes, expires_at, last_used_at }`
   - `ApiKeyAuthenticator::issue`, `authenticate`, `revoke`.
 
-- [ ] **Step 1: Write API-key tests**
+- [x] **Step 1: Write API-key tests**
 
 Assert only a keyed hash is stored, expired keys fail, revocation is immediate,
 scope is enforced, and last-used updates do not reveal the secret.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-auth --test api_key`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement API keys**
+- [x] **Step 3: Implement API keys**
 
 Use an opaque public prefix plus secret. Store a keyed hash and metadata.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cargo test -p forge-auth --test api_key`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-auth
@@ -603,29 +635,29 @@ git commit -m "feat: add secure api keys"
   - `OidcFlow::authorization_url()`
   - `OidcFlow::exchange_code()`.
 
-- [ ] **Step 1: Write OIDC tests**
+- [x] **Step 1: Write OIDC tests**
 
 Use local test keys and reject bad state, nonce, issuer, audience, expiry, and
 PKCE verifier.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-auth-oidc --test oidc`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement OIDC**
+- [x] **Step 3: Implement OIDC**
 
 Validate state, nonce, issuer, audience, signature, expiry, and PKCE. Map
 configurable claims to Forge identities and entries.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cargo test -p forge-auth-oidc --test oidc`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Cargo.toml crates/adapters/forge-auth-oidc
@@ -646,28 +678,28 @@ git commit -m "feat: add oidc authorization code flow"
   - `TotpVerifier`
   - `TotpVerifier::enroll`, `verify`.
 
-- [ ] **Step 1: Write TOTP tests**
+- [x] **Step 1: Write TOTP tests**
 
 Assert clock-skew acceptance, last-time-step replay rejection, secret
 encryption, and recovery-code single use.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-auth --test totp`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement TOTP**
+- [x] **Step 3: Implement TOTP**
 
 Use a vetted TOTP implementation. Encrypt secrets through `SecretCipher`.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cargo test -p forge-auth --test totp`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-auth
@@ -688,28 +720,28 @@ git commit -m "feat: add totp mfa"
   - `WebAuthnRegistration`
   - `WebAuthnAssertion`.
 
-- [ ] **Step 1: Write WebAuthn tests**
+- [x] **Step 1: Write WebAuthn tests**
 
 Assert challenge is single-use and origin-bound, credential counter regression
 is rejected, and revoked credentials fail authentication.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-auth --test webauthn`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement WebAuthn**
+- [x] **Step 3: Implement WebAuthn**
 
 Use a vetted WebAuthn implementation and store only public credential material.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cargo test -p forge-auth --test webauthn`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-auth
@@ -728,27 +760,27 @@ git commit -m "feat: add webauthn authentication"
   - `InvitationToken`
   - `InvitationService::issue`, `accept`, `revoke`.
 
-- [ ] **Step 1: Write invitation tests**
+- [x] **Step 1: Write invitation tests**
 
 Assert expiration, single use, target identity binding, and revocation.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-auth --test invitation`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement invitations**
+- [x] **Step 3: Implement invitations**
 
 Bind each token to one intended identity/email and store only its hash.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cargo test -p forge-auth --test invitation`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-auth
@@ -769,29 +801,29 @@ git commit -m "feat: add invitation lifecycle"
   - `SamlIdentityProvider`
   - `SamlAssertionValidator`.
 
-- [ ] **Step 1: Write SAML tests**
+- [x] **Step 1: Write SAML tests**
 
 Assert signature, issuer, audience, expiry, and replay ID validation; reject
 unsigned assertions.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-auth-saml --test saml`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement SAML**
+- [x] **Step 3: Implement SAML**
 
 Use a vetted XML-security implementation. Never parse unsigned assertions as
 trusted.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cargo test -p forge-auth-saml --test saml`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Cargo.toml crates/adapters/forge-auth-saml
@@ -809,17 +841,17 @@ git commit -m "feat: add optional saml identity adapter"
 - Consumes: Tasks 1-13.
 - Produces: documented stable/beta auth and data contracts.
 
-- [ ] **Step 1: Document contract levels**
+- [x] **Step 1: Document contract levels**
 
 Mark query plan and authorization decisions Stable; API keys and TOTP Beta;
 OIDC Stable after conformance passes.
 
-- [ ] **Step 2: Add conformance commands to CI**
+- [x] **Step 2: Add conformance commands to CI**
 
 Add focused tests for query operators, invalidation, OIDC, API keys, MFA, and
 PostgreSQL UnitOfWork.
 
-- [ ] **Step 3: Run milestone checks**
+- [x] **Step 3: Run milestone checks**
 
 Run:
 
@@ -831,7 +863,7 @@ powershell -File scripts/check-dep-edges.ps1
 
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/STABILITY.md CHANGELOG.md scripts/ci.sh

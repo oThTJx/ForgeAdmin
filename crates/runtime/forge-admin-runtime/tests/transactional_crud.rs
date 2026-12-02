@@ -18,13 +18,19 @@ fn bob() -> AdminPrincipal {
     )
 }
 
-fn runtime(db: MemoryDatabase, audit: Arc<MemoryAuditLog>, outbox: Arc<RecordingOutbox>) -> AdminRuntime<PermissionPolicy> {
+fn runtime(
+    db: MemoryDatabase,
+    audit: Arc<MemoryAuditLog>,
+    outbox: Arc<RecordingOutbox>,
+) -> AdminRuntime<PermissionPolicy> {
     let provider = Arc::new(MemoryKvProvider::new(db.clone()));
     let mut runtime = AdminRuntime::new(PermissionPolicy::new())
         .with_audit(audit)
         .with_unit_of_work(db)
         .with_outbox(outbox);
-    runtime.register(notes_resource(), provider).expect("register");
+    runtime
+        .register(notes_resource(), provider)
+        .expect("register");
     runtime
 }
 
@@ -91,10 +97,7 @@ async fn audit_failure_rolls_back_business_row() {
         )
         .await
         .expect_err("audit failure must abort create");
-    assert!(
-        err.to_string().contains("forced audit failure"),
-        "{err}"
-    );
+    assert!(err.to_string().contains("forced audit failure"), "{err}");
 
     let row = db
         .fetch_one(Statement::new("GET", vec![Value::String("n2".into())]))

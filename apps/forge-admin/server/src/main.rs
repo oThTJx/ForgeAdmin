@@ -1,4 +1,4 @@
-//! Forge Admin host   assembles compile-time plugins into one product API.
+//! Forge Admin host — assembles core capability modules and optional extensions.
 
 mod config;
 mod http_handlers;
@@ -8,30 +8,34 @@ mod openapi_catalog;
 mod runtime;
 mod seed;
 
-use forge_admin_runtime::{AdminRuntime, AuditSink, PermissionPolicy, PgAuditLog};
+use forge_admin_runtime::{
+    AdminRuntime, AuditSink, MenuSeed, PermissionPolicy, PgAuditLog, SharedAudit,
+};
+use forge_admin_storage::{PgFileStore, SharedStorage, StorageModule, StorageState};
+use forge_admin_system::{
+    apply_menu_seeds, public_routes, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog,
+    PgIdempotencyStore, PgNotificationStore, PgSavedViewStore, RedisCaptchaStore, SharedCaptchas,
+    SharedCatalog, SharedHasher, SharedInvalidation, SharedNotifications, SharedSavedViews,
+    SharedSessions, SharedUsers, SystemModule,
+};
+use forge_admin_task::{JobAdminState, PgScheduleStore, ScheduleStore, SharedJobAdmin, TaskModule};
 use forge_auth::{
     default_hasher, shared_auth, AuthGateway, AuthService, AuthSessionMiddleware,
     LoginAttemptStore, PasswordHasher, PgLoginAttemptStore, PgSessionStore, PgUserDirectory,
     RedisLoginAttemptStore, RedisSessionStore, SessionStore, SharedAuth,
 };
+#[cfg(any(feature = "orders", feature = "crm"))]
+use forge_contracts::PLATFORM_API_VERSION;
 use forge_data_postgres::PgDatabase;
+#[cfg(any(feature = "orders", feature = "crm"))]
+use forge_extension_host::ExtensionHost;
 use forge_jobs::{
     JobDefinition, JobFuture, JobHandler, JobInvokeContext, JobQueue, JobRegistry, PgJobQueue,
     ScheduleSpec,
 };
 use forge_kernel::di::ContainerBuilder;
+use forge_kernel::module::ModuleAppBuilder;
 use forge_kernel::runtime::RuntimeRolePlan;
-use forge_plugin_api::{take_admin_bag, ModuleAppBuilder, SharedAudit};
-use forge_plugin_storage::{PgFileStore, SharedStorage, StoragePlugin, StorageState};
-use forge_plugin_system::{
-    apply_menu_seeds, public_routes, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog,
-    PgIdempotencyStore, PgNotificationStore, RedisCaptchaStore, SharedCaptchas, SharedCatalog,
-    SharedHasher, SharedInvalidation, SharedNotifications, SharedSessions, SharedUsers,
-    SystemPlugin,
-};
-use forge_plugin_task::{
-    JobAdminState, PgScheduleStore, ScheduleStore, SharedJobAdmin, TaskPlugin,
-};
 use forge_web::{
     AccessLogMiddleware, CorsMiddleware, HandlerFn, OpenApiBuilder, OpenApiInfo,
     RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware, TimeoutMiddleware,
@@ -79,6 +83,34 @@ where
     let invalidation: SharedInvalidation = Arc::new(svc.clone());
     let sessions: SharedSessions = sessions;
     (shared_auth(svc), invalidation, sessions)
+}
+
+fn collect_capability_seeds() -> (Vec<MenuSeed>, Vec<String>, Router) {
+    let mut menus = Vec::new();
+    menus.extend(forge_admin_system::menu_seeds());
+    menus.extend(forge_admin_task::menu_seeds());
+    menus.extend(forge_admin_storage::menu_seeds());
+
+    let mut permissions: Vec<String> = forge_admin_system::permission_codes()
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    permissions.extend(
+        forge_admin_task::permission_codes()
+            .into_iter()
+            .map(str::to_string),
+    );
+    permissions.extend(
+        forge_admin_storage::permission_codes()
+            .into_iter()
+            .map(str::to_string),
+    );
+
+    let routes = forge_admin_system::protected_routes()
+        .merge(forge_admin_task::routes())
+        .merge(forge_admin_storage::routes());
+
+    (menus, permissions, routes)
 }
 
 #[tokio::main]
@@ -190,20 +222,46 @@ async fn main() {
     let storage = Arc::new(StorageState::new(config.storage.clone(), file_store));
     let max_body = config.max_body_bytes();
 
-    // Product builtins always; business plugins are feature-gated (`orders`, `crm`).
+    let (mut menus, mut permission_codes, mut protected_routes) = collect_capability_seeds();
+
+    let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
+    let audit: Arc<dyn AuditSink> = pg_audit;
+    let mut admin_rt = AdminRuntime::new(PermissionPolicy::new().scope_by_dept("dept_id"))
+        .with_audit(audit.clone());
+    for def in forge_admin_system::audit_resources() {
+        admin_rt
+            .register_audit_resource(def)
+            .expect("register system audit resource");
+    }
+    for def in forge_admin_task::audit_resources() {
+        admin_rt
+            .register_audit_resource(def)
+            .expect("register task audit resource");
+    }
+    for def in forge_admin_storage::audit_resources() {
+        admin_rt
+            .register_audit_resource(def)
+            .expect("register storage audit resource");
+    }
+
+    // Core capability modules always; business extensions are feature-gated.
     #[cfg_attr(not(any(feature = "orders", feature = "crm")), allow(unused_mut))]
     let mut module_builder = ModuleAppBuilder::new()
-        .plugin(SystemPlugin)
-        .plugin(TaskPlugin)
-        .plugin(StoragePlugin);
+        .module(SystemModule)
+        .module(TaskModule)
+        .module(StorageModule);
+
+    #[cfg(any(feature = "orders", feature = "crm"))]
+    let mut extension_host = ExtensionHost::new(PLATFORM_API_VERSION);
 
     #[cfg(feature = "orders")]
     {
+        use forge_admin_orders::{
+            seed_sample, OrdersExtension, ORDERS_COLUMNS, RESOURCE_ID as ORDERS_RESOURCE,
+        };
         use forge_admin_runtime::{ColumnType, TableResourceProvider};
         use forge_data::Executor;
-        use forge_plugin_orders::{seed_sample, OrdersPlugin, ORDERS_COLUMNS};
 
-        // Schema is owned by frozen host migrations; plugin only seeds + registers.
         let orders_db: Arc<dyn Executor> = Arc::new(db.clone());
         seed_sample(orders_db.as_ref())
             .await
@@ -216,62 +274,72 @@ async fn main() {
                     ("version", ColumnType::Int),
                 ]),
         );
-        module_builder = module_builder.plugin(OrdersPlugin::new(orders_provider));
+        admin_rt
+            .register(
+                forge_admin_orders::resource_definition(),
+                orders_provider.clone(),
+            )
+            .expect("register orders resource");
+        menus.extend(forge_admin_orders::menu_seeds());
+        permission_codes.extend(
+            forge_admin_orders::permission_codes()
+                .into_iter()
+                .map(str::to_string),
+        );
+        protected_routes = protected_routes.merge(forge_admin_orders::routes());
+        let _ = ORDERS_RESOURCE;
+        extension_host.register(OrdersExtension::new(orders_provider));
     }
 
     #[cfg(feature = "crm")]
     {
+        use forge_admin_crm::{providers_from_db, seed_sample, CrmExtension};
         use forge_data::Executor;
-        use forge_plugin_crm::{providers_from_db, CrmPlugin};
-        let crm_db: Arc<dyn Executor> = Arc::new(db.clone());
-        module_builder = module_builder.plugin(CrmPlugin::new(providers_from_db(crm_db)));
-    }
 
-    let mut module_app = module_builder
-        .build()
-        .expect("assemble plugins (preflight + register)");
-
-    // Plugin migrations run before `initialize`: a plugin may need its own
-    // tables (pools, reads) as soon as it starts.
-    let mut bag = take_admin_bag(module_app.contributions_mut()).expect("AdminPluginBag");
-    migrations::run_plugin(&db, &bag)
-        .await
-        .expect("plugin migrations");
-    module_app.start().await.expect("start plugins");
-
-    #[cfg(feature = "crm")]
-    {
-        use forge_data::Executor;
-        use forge_plugin_crm::seed_sample;
         let crm_db: Arc<dyn Executor> = Arc::new(db.clone());
         seed_sample(crm_db.as_ref()).await.expect("crm sample seed");
+        let providers = providers_from_db(crm_db);
+        let defs = forge_admin_crm::resource_definitions();
+        let pairs = [
+            (defs[0].clone(), providers.customers.clone()),
+            (defs[1].clone(), providers.contacts.clone()),
+            (defs[2].clone(), providers.opportunities.clone()),
+            (defs[3].clone(), providers.activities.clone()),
+            (defs[4].clone(), providers.products.clone()),
+        ];
+        for (def, provider) in pairs {
+            admin_rt
+                .register(def, provider)
+                .expect("register crm resource");
+        }
+        menus.extend(forge_admin_crm::menu_seeds());
+        permission_codes.extend(forge_admin_crm::permission_codes());
+        protected_routes = protected_routes.merge(forge_admin_crm::routes());
+        extension_host.register(CrmExtension::new(providers));
     }
 
-    apply_menu_seeds(catalog.as_ref(), &bag.menu_seeds)
+    #[cfg(any(feature = "orders", feature = "crm"))]
+    {
+        let catalog = extension_host.preflight().expect("extension preflight");
+        for module in catalog.into_modules() {
+            module_builder = module_builder.module_arc(module);
+        }
+    }
+
+    let mut module_app = module_builder.build().expect("assemble modules (register)");
+    module_app.start().await.expect("start modules");
+
+    apply_menu_seeds(catalog.as_ref(), &menus)
         .await
         .expect("seed menus");
-    for seed in &bag.menu_seeds {
+    for seed in &menus {
         let _ = catalog
             .backfill_menu_i18n(seed.id.clone(), seed.title_i18n.clone())
             .await;
     }
-    let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
-    let audit: Arc<dyn AuditSink> = pg_audit;
-    let mut admin_rt = AdminRuntime::new(PermissionPolicy::new().scope_by_dept("dept_id"))
-        .with_audit(audit.clone());
-    for contrib in bag.resources.drain(..) {
-        admin_rt
-            .register(contrib.definition, contrib.provider)
-            .expect("register admin resource");
-    }
-    for def in bag.audit_resources.drain(..) {
-        admin_rt
-            .register_audit_resource(def)
-            .expect("register audit resource");
-    }
-    let admin: AppAdmin = Arc::new(admin_rt);
 
-    let permission_codes = Arc::new(bag.permission_codes.clone());
+    let admin: AppAdmin = Arc::new(admin_rt);
+    let permission_codes = Arc::new(permission_codes);
     let users_dyn: SharedUsers = users.clone();
     let sessions_dyn: SharedSessions = sessions;
     let hasher_bind: SharedHasher = hasher.clone();
@@ -285,6 +353,7 @@ async fn main() {
     };
     let captchas = Arc::new(CaptchaSettings::new(captcha_store, config.captcha_required));
     let notifications: SharedNotifications = Arc::new(PgNotificationStore::new(db.clone()));
+    let saved_views: SharedSavedViews = Arc::new(PgSavedViewStore::new(db.clone()));
 
     seed_admin(
         users.as_ref(),
@@ -314,7 +383,7 @@ async fn main() {
         .layer(Arc::new(forge_web::IdempotencyMiddleware::new(Arc::new(
             PgIdempotencyStore::new(db.clone()),
         ))))
-        .merge(std::mem::take(&mut bag.routes));
+        .merge(protected_routes);
 
     let http_metrics = Arc::new(forge_web::Metrics::new());
 
@@ -338,7 +407,7 @@ async fn main() {
     let mut openapi_docs = openapi_catalog::with_product_schemas(
         OpenApiBuilder::new(
             OpenApiInfo::new("forge-admin", "0.1.0")
-                .description("Forge Admin product host (plugin-assembled)"),
+                .description("Forge Admin product host (capability modules + extensions)"),
         )
         .with_bearer_auth()
         .with_error_envelope(),
@@ -347,41 +416,14 @@ async fn main() {
     openapi_docs = openapi_catalog::document_system_routes(openapi_docs);
     openapi_docs = openapi_catalog::document_task_routes(openapi_docs);
     openapi_docs = openapi_catalog::document_storage_routes(openapi_docs);
-
-    #[cfg(feature = "orders")]
+    // Business Refine CRUD (relations/actions included) is derived from AdminResourceSpec.
     {
-        openapi_docs = openapi_catalog::document_resource_crud(
-            openapi_docs,
-            "orders",
-            "orders",
-            "RecordEnvelope",
-        );
-    }
-
-    #[cfg(feature = "crm")]
-    {
-        openapi_docs = openapi_catalog::document_resource_crud(
-            openapi_docs,
-            "customers",
-            "crm",
-            "CrmCustomer",
-        );
-        openapi_docs =
-            openapi_catalog::document_resource_crud(openapi_docs, "contacts", "crm", "CrmContact");
-        openapi_docs = openapi_catalog::document_resource_crud(
-            openapi_docs,
-            "opportunities",
-            "crm",
-            "CrmOpportunity",
-        );
-        openapi_docs = openapi_catalog::document_resource_crud(
-            openapi_docs,
-            "activities",
-            "crm",
-            "CrmActivity",
-        );
-        openapi_docs =
-            openapi_catalog::document_resource_crud(openapi_docs, "products", "crm", "CrmProduct");
+        let mut business = Vec::new();
+        #[cfg(feature = "orders")]
+        business.push(forge_admin_orders::resource_definition());
+        #[cfg(feature = "crm")]
+        business.extend(forge_admin_crm::resource_definitions());
+        openapi_docs = openapi_catalog::document_admin_specs_crud(openapi_docs, &business);
     }
 
     let openapi_value = openapi_docs
@@ -413,6 +455,8 @@ async fn main() {
     b.singleton::<SharedCaptchas>(move || Ok(captchas.clone()))
         .unwrap();
     b.singleton::<SharedNotifications>(move || Ok(notifications.clone()))
+        .unwrap();
+    b.singleton::<SharedSavedViews>(move || Ok(saved_views.clone()))
         .unwrap();
     b.singleton::<SharedInvalidation>(move || Ok(invalidation.clone()))
         .unwrap();

@@ -120,9 +120,7 @@ pub trait AdminPolicy: Send + Sync {
         let keys: Vec<String> = obj.keys().cloned().collect();
         for key in keys {
             let in_allow = is_safe_identifier(&key) && allowed.contains(key.as_str());
-            let field_ok = self
-                .authorize_field(principal, resource, &key)
-                .allowed();
+            let field_ok = self.authorize_field(principal, resource, &key).allowed();
             if !in_allow || !field_ok {
                 obj.remove(&key);
             }
@@ -326,9 +324,8 @@ impl AdminPolicy for PermissionPolicy {
     ) -> AuthorizationDecision {
         match resource.field_permission_code(field) {
             Some(code) if principal.has_permission(code) => AuthorizationDecision::allow(),
-            Some(_) => AuthorizationDecision::deny("field_denied").with_obligation(
-                PolicyObligation::FieldMask(FieldMask::hidden([field])),
-            ),
+            Some(_) => AuthorizationDecision::deny("field_denied")
+                .with_obligation(PolicyObligation::FieldMask(FieldMask::hidden([field]))),
             None => AuthorizationDecision::allow(),
         }
     }
@@ -404,10 +401,7 @@ pub fn secure_unsecured_query(
             .fields
             .iter()
             .filter(|f| {
-                is_safe_identifier(f)
-                    && policy
-                        .authorize_field(principal, resource, f)
-                        .allowed()
+                is_safe_identifier(f) && policy.authorize_field(principal, resource, f).allowed()
             })
             .cloned()
             .collect(),
@@ -608,10 +602,11 @@ pub fn authorize_list_scope(
         RecordScope::None => AuthorizationDecision::deny("scope_none").with_obligation(
             PolicyObligation::RowConstraint(RowConstraint::never_true("_")),
         ),
-        RecordScope::DeptTree { key, values } if values.is_empty() => AuthorizationDecision::allow()
-            .with_obligation(PolicyObligation::RowConstraint(RowConstraint::never_true(
-                key,
-            ))),
+        RecordScope::DeptTree { key, values } if values.is_empty() => {
+            AuthorizationDecision::allow().with_obligation(PolicyObligation::RowConstraint(
+                RowConstraint::never_true(key),
+            ))
+        }
         RecordScope::DeptTree { key, values } => AuthorizationDecision::allow().with_obligation(
             PolicyObligation::RowConstraint(RowConstraint::new(key, values)),
         ),

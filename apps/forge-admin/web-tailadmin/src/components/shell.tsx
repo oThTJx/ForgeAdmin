@@ -4,7 +4,7 @@ import {
   type MenuItem,
   type NavNode,
   type NotificationRow,
-} from "@admin-core";
+} from "@forge/admin-core";
 import {
   Activity,
   Bell,

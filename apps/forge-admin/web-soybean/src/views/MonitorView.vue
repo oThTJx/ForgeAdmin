@@ -5,8 +5,9 @@ import {
   formatUptime,
   percentUsed,
   type MonitorSnapshot,
-} from "@admin-core";
-import { adminApi, store, tr } from "@admin-vue";
+} from "@forge/admin-core";
+import { adminApi } from "../forge-client"
+import { store, tr } from "../forge-store";
 import { RefreshCw } from "lucide-vue-next";
 import { NButton, NCard, NDataTable, NDescriptions, NDescriptionsItem, NProgress, NTag, useMessage, type DataTableColumns } from "naive-ui";
 import { computed, h, onBeforeUnmount, onMounted, ref } from "vue";

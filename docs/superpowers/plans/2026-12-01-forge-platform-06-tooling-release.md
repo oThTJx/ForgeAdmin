@@ -54,7 +54,7 @@
   - `forge extension new <path>`
   - `forge extension test <path>`.
 
-- [ ] **Step 1: Write CLI behavior tests**
+- [x] **Step 1: Write CLI behavior tests**
 
 Test:
 
@@ -64,13 +64,13 @@ Test:
 - `forge migrate check` rejects a changed applied migration checksum.
 - `forge extension new` generates an external extension that compiles.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-cli --test cli`
 
 Expected: FAIL for missing commands.
 
-- [ ] **Step 3: Implement command parsing**
+- [x] **Step 3: Implement command parsing**
 
 Use Clap subcommands and stable exit codes:
 
@@ -84,7 +84,7 @@ Use Clap subcommands and stable exit codes:
 
 - `4` incompatible persisted state.
 
-- [ ] **Step 4: Reuse production validation**
+- [x] **Step 4: Reuse production validation**
 
 `forge check` must call the same extension preflight, system checks, migration
 planner, Admin spec validator, OpenAPI validator, and route conflict validator
@@ -93,13 +93,13 @@ used by host startup.
 `forge dev` starts the configured dependency manifest and process roles through
 child processes; it does not bypass the normal role or readiness contracts.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `cargo test -p forge-cli`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml crates/tools/forge-cli
@@ -128,18 +128,18 @@ git commit -m "feat: expand forge platform cli"
   - `ExtensionPackage { manifest, checksum, artifact }`
   - `forge extension package <path>`.
 
-- [ ] **Step 1: Write extension harness tests**
+- [x] **Step 1: Write extension harness tests**
 
 Test a valid extension, missing capability, duplicate resource, broken relation,
 missing OpenAPI route, incompatible API range, and mismatched package checksum.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-extension-testkit --test extension`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the harness**
+- [x] **Step 3: Implement the harness**
 
 Expose focused assertions with readable diagnostics. Do not require a live
 application for static extension validation.
@@ -148,14 +148,14 @@ Add a test that generates `examples/remote-extension` into a temporary directory
 outside the Forge workspace and compiles it using only `forge-contracts`,
 `forge-extension-api`, and `forge-kernel` dependencies.
 
-- [ ] **Step 4: Implement packaging**
+- [x] **Step 4: Implement packaging**
 
 Package extension manifest, schema, migration files, checksums, license, and
 documentation. Reject missing or differing checksums.
 Wire `forge extension package <path>` into the CLI and use the same validation as
 `forge check`.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run:
 
@@ -166,7 +166,7 @@ cargo test -p forge-cli --test cli
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml crates/testing/forge-extension-testkit crates/tools/forge-cli/src/commands/extension_package.rs
@@ -194,7 +194,7 @@ git commit -m "feat: add extension testkit and packaging"
   - `RemoteHealth`
   - `FakeRemoteExtension`.
 
-- [ ] **Step 1: Write remote extension tests**
+- [x] **Step 1: Write remote extension tests**
 
 Test:
 
@@ -212,13 +212,13 @@ Test:
 
 - timeout/cancellation.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-extension-remote --test remote_extension`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Define protocol**
+- [x] **Step 3: Define protocol**
 
 Include:
 
@@ -238,7 +238,7 @@ Include:
 
 - graceful drain.
 
-- [ ] **Step 4: Enforce isolation**
+- [x] **Step 4: Enforce isolation**
 
 Remote extensions never receive a PostgreSQL URL or `PgPool` handle. Host-side
 capability checks occur before every remote operation. Unsigned remote extensions
@@ -246,13 +246,13 @@ run only with an explicit development flag. Production requires mTLS or a
 signed scoped token, a signed manifest, replay protection, and a bounded
 request deadline.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `cargo test -p forge-extension-remote`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml proto crates/extensions/forge-extension-remote
@@ -275,7 +275,7 @@ git commit -m "feat: add isolated remote extension protocol"
 - Consumes: platform contracts and deployment configuration.
 - Produces: threat model, automated security gates, container and header review.
 
-- [ ] **Step 1: Write threat-model coverage test**
+- [x] **Step 1: Write threat-model coverage test**
 
 Create a script/test that verifies the threat model includes:
 
@@ -299,25 +299,25 @@ Create a script/test that verifies the threat model includes:
 
 - migration checksum.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `bash scripts/security-audit.sh`
 
 Expected: FAIL until the documented sections and gates exist.
 
-- [ ] **Step 3: Add gates**
+- [x] **Step 3: Add gates**
 
 Run `cargo audit`, `cargo deny`, secret scanning, license checks, dependency
 duplication review, container non-root check, security headers, production CORS,
 and dependency feature checks.
 
-- [ ] **Step 4: Run audit**
+- [x] **Step 4: Run audit**
 
 Run: `bash scripts/security-audit.sh`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/security deny.toml scripts/security-audit.sh scripts/ci.sh .github/workflows/ci.yml deploy
@@ -337,7 +337,12 @@ git commit -m "chore: add platform security and supply-chain gates"
 - Create: `docs/superpowers/baselines/2026-12-01-platform-performance.md`
 - Modify: `scripts/ci.sh`
 
-- [ ] **Step 1: Define baselines**
+**Interfaces:**
+- Consumes: production runtime and adapter entry points from Plans 01-05.
+- Produces: repeatable benchmark commands, concurrency fixtures, documented
+  thresholds, and a baseline artifact consumed by release gates.
+
+- [x] **Step 1: Define baselines**
 
 Measure:
 
@@ -351,18 +356,18 @@ Measure:
 
 - Agent serialization/resume.
 
-- [ ] **Step 2: Add concurrency tests**
+- [x] **Step 2: Add concurrency tests**
 
 Run multiple API/Worker/Scheduler roles and verify no duplicate scheduled fire,
 no duplicate job claim, no lost outbox event, and correct session invalidation.
 
-- [ ] **Step 3: Add thresholds**
+- [x] **Step 3: Add thresholds**
 
 Record thresholds in `docs/superpowers/baselines/2026-12-01-platform-performance.md`
 after the first stable run. CI fails on large regressions, not machine-dependent
 microbenchmarks.
 
-- [ ] **Step 4: Run scripts**
+- [x] **Step 4: Run scripts**
 
 Run:
 
@@ -374,7 +379,7 @@ bash scripts/check-multi-instance.sh
 
 Expected: contracts compile and multi-instance checks PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/testing/forge-bench scripts docs/superpowers/baselines/2026-12-01-platform-performance.md
@@ -401,23 +406,23 @@ git commit -m "test: add performance and reliability baselines"
 - Consumes: all platform packages.
 - Produces: runnable examples and migration instructions.
 
-- [ ] **Step 1: Add example smoke tests**
+- [x] **Step 1: Add example smoke tests**
 
 Each template must compile/build and expose a scripted smoke check.
 For `minimal-api`, assert `cargo tree` contains no Admin, Agent, Jobs, or
 workflow runtime crate. For `worker-service`, assert no HTTP server is started.
 
-- [ ] **Step 2: Add upgrade tests**
+- [x] **Step 2: Add upgrade tests**
 
 For Agent run format, Admin schema, and extension manifest, include a previous-format
 fixture and verify accepted migration or explicit rejection.
 
-- [ ] **Step 3: Rewrite architecture docs**
+- [x] **Step 3: Rewrite architecture docs**
 
 Describe contracts, runtimes, adapters, products, extensions, frontend SDK, process
 roles, and external workflow/observability boundaries.
 
-- [ ] **Step 4: Run examples**
+- [x] **Step 4: Run examples**
 
 Run:
 
@@ -428,7 +433,7 @@ bash scripts/smoke-examples.sh
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add examples templates docs README.md
@@ -445,7 +450,12 @@ git commit -m "docs: publish forge platform templates and upgrade guide"
 - Modify: `package.json`
 - Modify: `.github/workflows/ci.yml`
 
-- [ ] **Step 1: Define the support matrix**
+**Interfaces:**
+- Consumes: published crate/package metadata and CI job definitions.
+- Produces: the supported-version matrix, deterministic release checklist, and CI
+  matrix used by Task 9.
+
+- [x] **Step 1: Define the support matrix**
 
 Include:
 
@@ -461,12 +471,12 @@ Include:
 
 - optional Temporal/Langfuse versions.
 
-- [ ] **Step 2: Add CI matrix**
+- [x] **Step 2: Add CI matrix**
 
 Exercise the minimum and current Rust/PostgreSQL versions, frontend package
 manager version, and browser targets.
 
-- [ ] **Step 3: Add release checklist**
+- [x] **Step 3: Add release checklist**
 
 Verify:
 
@@ -484,13 +494,13 @@ Verify:
 
 - changelog and upgrade notes.
 
-- [ ] **Step 4: Run support checks**
+- [x] **Step 4: Run support checks**
 
 Run: `bash scripts/check-supported-versions.sh`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/SUPPORTED-VERSIONS.md docs/RELEASE.md scripts/check-supported-versions.sh Cargo.toml package.json .github/workflows/ci.yml
@@ -500,6 +510,8 @@ git commit -m "chore: define supported versions and release gates"
 ### Task 8: Add S3-Compatible Object Storage
 
 **Files:**
+- Create: `crates/contracts/forge-contracts/src/storage/mod.rs`
+- Modify: `crates/contracts/forge-contracts/src/lib.rs`
 - Create: `crates/runtime/forge-storage/Cargo.toml`
 - Create: `crates/runtime/forge-storage/src/lib.rs`
 - Create: `crates/runtime/forge-storage/src/object.rs`
@@ -514,13 +526,12 @@ git commit -m "chore: define supported versions and release gates"
 **Interfaces:**
 - Consumes: actor/scope/authorization, file metadata.
 - Produces:
-  - `ObjectStore`
-  - `ObjectMetadata`
-  - `SignedUpload`
-  - `SignedDownload`
-  - `S3ObjectStore`.
+  - `forge_contracts::storage::{ObjectStore, ObjectMetadata, SignedUpload, SignedDownload}`
+  - `forge_storage` runtime orchestration and validation re-exporting the stable
+    contract types
+  - `S3ObjectStore` in `forge-storage-s3`.
 
-- [ ] **Step 1: Write object-store tests**
+- [x] **Step 1: Write object-store tests**
 
 Test:
 
@@ -532,7 +543,7 @@ Test:
   use the Forge proxy when per-request recheck or revocation is required.
 - storage failures do not leave metadata without bytes.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-storage --test object`
 
@@ -540,23 +551,25 @@ Run: `cargo test -p forge-storage-s3 --test s3`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the storage contract**
+- [x] **Step 3: Implement the storage contract**
 
-Support local and object-store adapters with the same API. Include a virus-scan
-adapter boundary, but do not bundle a scanner.
+Define the stable DTOs and `ObjectStore` trait in
+`forge-contracts::storage`. Implement local and object-store adapters against the
+same API from the runtime and adapter crates. Include a virus-scan adapter
+boundary, but do not bundle a scanner.
 
-- [ ] **Step 4: Implement S3-compatible storage**
+- [x] **Step 4: Implement S3-compatible storage**
 
 Use an established S3 client. Do not implement request signing manually.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run the focused tests with the fake/local object store; mark external S3 tests
 ignored.
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml crates/runtime/forge-storage crates/adapters/forge-storage-s3 crates/capabilities/forge-admin-storage/src/store.rs
@@ -569,20 +582,39 @@ git commit -m "feat: add s3-compatible object storage"
 - Create: `docs/superpowers/baselines/2026-12-01-platform-acceptance.md`
 - Modify: `scripts/ci.sh`
 - Create: `scripts/e2e-platform-foundation.sh`
+- Create: `scripts/check-canonical-architecture.sh`
 
-- [ ] **Step 1: Cover all 23 spec acceptance criteria**
+**Interfaces:**
+- Consumes: Plans 01-06, including conformance suites, templates, release gates,
+  and the canonical architecture invariant script.
+- Produces: an executable 24-item acceptance report and release-blocking evidence.
+
+- [x] **Step 1: Add the canonical architecture invariant gate**
+
+The script fails if production sources contain `ResourceDefinition`,
+`AdminContributionBag`, `AdminPluginBag`, `PluginManifest`, `PluginModule`,
+`PluginCapability`, `PluginPreflight`, `PluginBuilder`, `PLUGIN_ID`, `plugin_id`,
+`SystemPlugin`, `TaskPlugin`, `StoragePlugin`, `forge.plugin.`,
+`forge_plugin_migrations`, local `src/admin-core`, or local `src/admin-vue`
+implementations. It also fails for a `crates/plugins` path, a core capability
+depending on extension infrastructure, or one frontend shell importing another.
+Exclude immutable migration definitions, their fixtures, and this gate from its
+own production-source scan. The exclusion is limited to data-transition artifacts;
+runtime modules and adapters remain fully scanned.
+
+- [x] **Step 2: Cover all 24 spec acceptance criteria**
 
 Record command, artifact, or test for every item in the design spec's
 `Acceptance Criteria` section. Do not mark an item complete without executable
 evidence.
 
-- [ ] **Step 2: Run full CI**
+- [x] **Step 3: Run full CI**
 
 Run: `bash scripts/ci.sh`
 
 Expected: PASS.
 
-- [ ] **Step 3: Run role and end-to-end acceptance**
+- [x] **Step 4: Run role and end-to-end acceptance**
 
 Run:
 
@@ -593,15 +625,15 @@ bash scripts/check-multi-instance.sh
 
 Expected: PASS.
 
-- [ ] **Step 4: Review unresolved risks**
+- [x] **Step 5: Review unresolved risks**
 
 Update the risk table with evidence and accepted residuals. Any high-severity
 unresolved risk blocks a stable release.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
-git add docs/superpowers/baselines/2026-12-01-platform-acceptance.md scripts/ci.sh scripts/e2e-platform-foundation.sh
+git add docs/superpowers/baselines/2026-12-01-platform-acceptance.md scripts/ci.sh scripts/e2e-platform-foundation.sh scripts/check-canonical-architecture.sh
 git commit -m "chore: record forge platform foundation acceptance"
 ```
 

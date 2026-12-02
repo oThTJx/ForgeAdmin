@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { crmProductsResource } from "@admin-core";
+import { crmProductsResource } from "@forge/admin-core";
 import CrudPage from "./CrudPage.vue";
 </script>
 

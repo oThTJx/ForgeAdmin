@@ -1,1 +1,5 @@
-//! Job identity, uniqueness, and outbox contracts (filled by later plans).
+//! Job identity, uniqueness, priority, and delay contracts.
+
+mod enqueue;
+
+pub use enqueue::{EnqueueOptions, EnqueueResult, JobPriority};

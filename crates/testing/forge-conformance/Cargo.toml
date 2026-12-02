@@ -1,0 +1,22 @@
+[package]
+name = "forge-conformance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Reusable Agent / Jobs / Observability conformance suites (Plan 05)"
+publish = false
+
+[dependencies]
+forge-agent = { workspace = true }
+forge-agent-rig = { workspace = true }
+forge-jobs = { workspace = true }
+forge-obs = { workspace = true }
+forge-obs-langfuse = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+serde_json = { workspace = true }

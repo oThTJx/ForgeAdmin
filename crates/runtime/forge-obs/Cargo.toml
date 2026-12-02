@@ -16,16 +16,23 @@ otel = [
     "dep:opentelemetry_sdk",
     "dep:opentelemetry-otlp",
     "dep:tracing-opentelemetry",
-    "dep:thiserror",
     "dep:http",
 ]
 
 [dependencies]
+forge-contracts = { workspace = true }
+forge-agent = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
 opentelemetry = { version = "0.28", optional = true }
 opentelemetry_sdk = { version = "0.28", features = ["rt-tokio"], optional = true }
 opentelemetry-otlp = { version = "0.28", features = ["grpc-tonic"], optional = true }
 tracing-opentelemetry = { version = "0.29", optional = true }
-thiserror = { workspace = true, optional = true }
+thiserror = { workspace = true }
 http = { workspace = true, optional = true }
+
+[dev-dependencies]
+forge-jobs = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

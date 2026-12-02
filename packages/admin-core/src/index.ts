@@ -1,0 +1,204 @@
+export {
+  createAdminApiClient,
+  type AdminApiClient,
+  type CreateAdminClientOptions,
+  type RequestOptions,
+  type TranslateFn,
+} from "./http/client";
+export {
+  AdminApiError,
+  ApiError,
+  mapErrorEnvelope,
+  type ErrorEnvelope,
+} from "./http/errors";
+export { newIdempotencyKey } from "./http/idempotency";
+
+/** Shell-compat aliases for the historic `@admin-core` HTTP surface. */
+export {
+  createAdminApiClient as createApiClient,
+  type AdminApiClient as ApiClient,
+  type CreateAdminClientOptions as ApiClientOptions,
+} from "./http/client";
+
+export {
+  buildListQuery,
+  buildListQueryString,
+  SUPPORTED_OPERATORS,
+  type CrudFilter,
+  type CrudSorter,
+  type FilterOperator,
+  type ListQueryRequest,
+} from "./query/filters";
+
+export {
+  createAuthProvider,
+  type AuthProvider,
+  type Identity,
+  type LoginVars,
+} from "./auth/provider";
+export { createAccessProvider, type AccessProvider } from "./access/access";
+
+export { fetchMenuTree } from "./menu/tree";
+
+export {
+  createAdminResourceRuntime,
+  type AdminResourceRuntime,
+} from "./resources/runtime";
+export type {
+  AdminMetaAction,
+  AdminMetaDocument,
+  AdminMetaField,
+  AdminMetaRelation,
+  AdminMetaResource,
+} from "./resources/meta-types";
+export {
+  createSavedViewProvider,
+  validateSavedViewAgainstMeta,
+  type SavedView,
+  type SavedViewCreate,
+  type SavedViewProvider,
+} from "./resources/saved-views";
+
+export {
+  DEFAULT_I18N_BUNDLES,
+  translateBundle,
+  type I18nBundle,
+  type LocaleBundles,
+} from "./i18n/bundles";
+export { listSchemaResourceIds, schemaResource } from "./capabilities";
+
+/* ——— Shell-compat modules (historic `@admin-core` barrel) ——— */
+
+export {
+  LOCALES,
+  isLocale,
+  type Locale,
+  type CaptchaChallenge,
+  type LoginResponse,
+  type ListEnvelope,
+  type RecordEnvelope,
+  type NotificationRow,
+  type MonitorSnapshot,
+  type JobDefinition,
+  type JobSchedule,
+  type JobEnvelope,
+  type JobsSnapshot,
+  type SessionRow,
+  type LoginLogRow,
+  type AuditRow,
+  type FileRow,
+  type ListQuery,
+  type ImportResult,
+  type BatchDeleteResult,
+} from "./shell/types";
+
+export {
+  flattenMenus,
+  flattenMenusRaw,
+  toNavTree,
+  findHomePath,
+  findMenuItem,
+  menuTrail,
+  iconKeyFor,
+  type NavNode,
+  type MenuItem,
+  type MenuNode,
+} from "./shell/menus";
+
+export {
+  formatBytes,
+  formatUptime,
+  percentUsed,
+  formatDateTime,
+  formatUnix,
+  formatNumber,
+  timeAgo,
+} from "./shell/format";
+
+export {
+  fileToBase64,
+  downloadBlob,
+  downloadText,
+  prefersDark,
+  readLocalStorage,
+  writeLocalStorage,
+} from "./shell/browser";
+
+export {
+  listViewsStorageKey,
+  loadListViews,
+  saveListViews,
+  addSavedView,
+  applySavedView,
+  deleteSavedView,
+  toggleColumn,
+  createColumnState,
+  type ListViewColumn,
+  type SavedListView,
+  type ListViewsState,
+} from "./shell/list-views";
+
+export {
+  usersResource,
+  rolesResource,
+  menusResource,
+  deptsResource,
+  dictTypesResource,
+  dictItemsResource,
+  paramsResource,
+  ordersResource,
+  crmCustomersResource,
+  crmContactsResource,
+  crmOpportunitiesResource,
+  crmActivitiesResource,
+  crmProductsResource,
+  crudResources,
+  pageKindByComponentKey,
+  pageKind,
+  columnLabel,
+  editorLabel,
+  tableColumns,
+  formColumns,
+  defaultVisibleColumns,
+  resourcePermissionPrefix,
+  hasPermission,
+  type EditorType,
+  type SelectOption,
+  type FieldEditor,
+  type ColumnFormat,
+  type ColumnDef,
+  type CrudCapabilities,
+  type CrudResource,
+  type PageKind,
+} from "./shell/resources";
+
+export {
+  createAdminApi,
+  auditRowsToCsv,
+  type AdminApi,
+  type AdminApiHttpClient,
+  type AuditQuery,
+} from "./shell/admin-api";
+
+export {
+  createAuthApi,
+  checkAccess,
+  checkPermission,
+  type AuthApi,
+  type AuthHttpClient,
+} from "./shell/auth-api";
+
+export {
+  dictionaries,
+  LOCALE_STORAGE_KEY,
+  detectLocale,
+  translate,
+  createTranslator,
+  resolveI18n,
+  localeLabel,
+  persistLocale,
+  zh,
+  en,
+  type Dict,
+  type Translator,
+} from "./shell/i18n";

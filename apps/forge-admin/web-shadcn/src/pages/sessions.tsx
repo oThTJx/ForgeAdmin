@@ -1,4 +1,4 @@
-import { formatDateTime, type SessionRow } from "@admin-core";
+import { formatDateTime, type SessionRow } from "@forge/admin-core";
 import { LogOut, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";

@@ -1,1 +1,5 @@
-//! Domain event envelope contracts (filled by later foundation plans).
+//! Domain event envelope contracts.
+
+mod envelope;
+
+pub use envelope::EventEnvelope;

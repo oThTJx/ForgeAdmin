@@ -23,21 +23,11 @@ async fn postgres_rejects_changed_applied_checksum() {
         .await
         .unwrap();
 
-    let original = Migrator::new(vec![Migration::new(
-        9201,
-        "checksum_smoke",
-        "SELECT 1",
-    )])
-    .unwrap();
+    let original = Migrator::new(vec![Migration::new(9201, "checksum_smoke", "SELECT 1")]).unwrap();
     original.up(&store).await.unwrap();
     original.check(&store).await.unwrap();
 
-    let changed = Migrator::new(vec![Migration::new(
-        9201,
-        "checksum_smoke",
-        "SELECT 2",
-    )])
-    .unwrap();
+    let changed = Migrator::new(vec![Migration::new(9201, "checksum_smoke", "SELECT 2")]).unwrap();
     let err = changed.check(&store).await.expect_err("checksum mismatch");
     assert!(
         matches!(err, DataError::ChecksumMismatch { version: 9201 }),
@@ -64,13 +54,11 @@ async fn plugin_ledger_is_independent_of_host_table() {
         .execute(db.pool())
         .await
         .unwrap();
-    sqlx::query(
-        "DELETE FROM forge_plugin_migrations WHERE plugin_id = $1 AND version = 9210",
-    )
-    .bind("forge.plugin.orders")
-    .execute(db.pool())
-    .await
-    .unwrap();
+    sqlx::query("DELETE FROM forge_plugin_migrations WHERE plugin_id = $1 AND version = 9210")
+        .bind("forge.plugin.orders")
+        .execute(db.pool())
+        .await
+        .unwrap();
 
     let host_mig = Migrator::new(vec![Migration::new(9210, "host", "SELECT 1")]).unwrap();
     let plugin_mig = Migrator::new(vec![Migration::new(9210, "plugin", "SELECT 1")]).unwrap();
@@ -84,11 +72,9 @@ async fn plugin_ledger_is_independent_of_host_table() {
         .execute(db.pool())
         .await
         .unwrap();
-    sqlx::query(
-        "DELETE FROM forge_plugin_migrations WHERE plugin_id = $1 AND version = 9210",
-    )
-    .bind("forge.plugin.orders")
-    .execute(db.pool())
-    .await
-    .unwrap();
+    sqlx::query("DELETE FROM forge_plugin_migrations WHERE plugin_id = $1 AND version = 9210")
+        .bind("forge.plugin.orders")
+        .execute(db.pool())
+        .await
+        .unwrap();
 }

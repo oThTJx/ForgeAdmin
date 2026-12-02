@@ -253,11 +253,7 @@ where
 
     /// Replace the entry allow-list and revoke existing sessions (entry changes
     /// are security-sensitive; stale entry bindings must not survive).
-    pub async fn set_allowed_entries(
-        &self,
-        user_id: &str,
-        entries: Vec<String>,
-    ) -> AuthResult<()> {
+    pub async fn set_allowed_entries(&self, user_id: &str, entries: Vec<String>) -> AuthResult<()> {
         let mut user = self
             .users
             .find_by_id(user_id)

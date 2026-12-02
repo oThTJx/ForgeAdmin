@@ -29,7 +29,7 @@
 - An API-only process unexpectedly starts workers or schedulers; role-specific startup must exclude them.
 - An Admin field is hidden for display but remains filterable/sortable/exportable; all paths must apply the same field mask.
 - An Agent resumes with pending tool approvals and executes a previously approved tool twice; persisted call IDs and approval records must prevent duplicate execution.
-- A refactor leaves old and new extension/frontend schemas active simultaneously; compatibility bridges must choose one authoritative source and fail on divergence.
+- A refactor leaves two extension/frontend authorities active simultaneously; startup and CI must reject the second authority instead of adapting between them.
 
 ---
 
@@ -84,6 +84,7 @@ and Plan 05 does not modify Admin/Data contracts owned by Plan 02.
 | 21. External extension and customer-style app | Plan 06 Tasks 2, 6, and 9 |
 | 22. Full CI gate set | Plan 06 Tasks 4, 5, 7, and 9 |
 | 23. Capabilities avoid extension infrastructure and extensions use contracts | Plan 01 Tasks 4 and 9; Plan 03 Task 2 |
+| 24. One authoritative implementation with no shims, fallbacks, dual writes, or parallel registries | Plan 01 Task 4; Plan 03 Task 2; Plan 04 Tasks 6-8; Plan 06 Task 9 |
 
 ## Task 1: Capture The Pre-Refactor Baseline
 
@@ -97,31 +98,31 @@ and Plan 05 does not modify Admin/Data contracts owned by Plan 02.
 - Consumes: current workspace commands.
 - Produces: baseline commands and known-good outputs consumed by Plans 01-06.
 
-- [ ] **Step 1: Write the failing baseline script test**
+- [x] **Step 1: Write the failing baseline script test**
 
 Create `scripts/check-platform-baseline.sh` so it exits non-zero when
 `docs/superpowers/baselines/2026-12-01-platform-baseline.md` is missing or lacks
 the headings `Rust`, `Frontend`, and `Security Baseline`.
 
-- [ ] **Step 2: Run it and verify failure**
+- [x] **Step 2: Run it and verify failure**
 
 Run: `bash scripts/check-platform-baseline.sh`
 
 Expected: FAIL because the baseline document does not exist.
 
-- [ ] **Step 3: Record the baseline**
+- [x] **Step 3: Record the baseline**
 
 Run the current CI-equivalent commands and record exact versions, pass/fail
 status, ignored integration-test requirements, frontend package names, and
 security gate commands under the required headings.
 
-- [ ] **Step 4: Wire the script into CI**
+- [x] **Step 4: Wire the script into CI**
 
 Run: `bash scripts/check-platform-baseline.sh`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/superpowers/baselines/2026-12-01-platform-baseline.md scripts/check-platform-baseline.sh scripts/ci.sh .github/workflows/ci.yml
@@ -137,11 +138,11 @@ git commit -m "chore: capture platform refactor baseline"
 - Consumes: baseline from Task 1.
 - Produces: stable contract crate, extension manifest/preflight API, process-role API, and testkit consumed by Plans 02-06.
 
-- [ ] **Step 1: Execute all tasks in Plan 01**
+- [x] **Step 1: Execute all tasks in Plan 01**
 
 Use the selected execution mode and preserve its task-level commits.
 
-- [ ] **Step 2: Run milestone verification**
+- [x] **Step 2: Run milestone verification**
 
 Run:
 
@@ -154,12 +155,12 @@ bash scripts/check-platform-baseline.sh
 
 Expected: PASS and the existing reference product still starts.
 
-- [ ] **Step 3: Review contract stability**
+- [x] **Step 3: Review contract stability**
 
 Verify no runtime crate introduces a dependency on an application or adapter.
 Record any accepted deviations in the foundation plan.
 
-- [ ] **Step 4: Commit milestone marker**
+- [x] **Step 4: Commit milestone marker**
 
 ```bash
 git commit --allow-empty -m "milestone: foundation contracts and extension preflight"
@@ -174,9 +175,9 @@ git commit --allow-empty -m "milestone: foundation contracts and extension prefl
 - Consumes: Plan 01.
 - Produces: QueryPlan, filter AST, UnitOfWork, and obligation-based authorization consumed by Plans 03-05.
 
-- [ ] **Step 1: Execute all tasks in Plan 02**
+- [x] **Step 1: Execute all tasks in Plan 02**
 
-- [ ] **Step 2: Run milestone verification**
+- [x] **Step 2: Run milestone verification**
 
 Run:
 
@@ -189,7 +190,7 @@ cargo check -p forge-admin-server
 
 Expected: PASS.
 
-- [ ] **Step 3: Commit milestone marker**
+- [x] **Step 3: Commit milestone marker**
 
 ```bash
 git commit --allow-empty -m "milestone: typed data and authorization obligations"
@@ -202,11 +203,11 @@ git commit --allow-empty -m "milestone: typed data and authorization obligations
 
 **Interfaces:**
 - Consumes: Plans 01-02.
-- Produces: versioned Admin schema, relations, actions, metadata API, and compatible CRUD API consumed by Plan 04.
+- Produces: versioned Admin schema, relations, actions, metadata API, and the canonical Refine-compatible CRUD API consumed by Plan 04.
 
-- [ ] **Step 1: Execute all tasks in Plan 03**
+- [x] **Step 1: Execute all tasks in Plan 03**
 
-- [ ] **Step 2: Run milestone verification**
+- [x] **Step 2: Run milestone verification**
 
 Run:
 
@@ -218,7 +219,7 @@ pnpm --filter forge-admin-web build
 
 Expected: PASS.
 
-- [ ] **Step 3: Commit milestone marker**
+- [x] **Step 3: Commit milestone marker**
 
 ```bash
 git commit --allow-empty -m "milestone: canonical admin backend contract"
@@ -233,9 +234,9 @@ git commit --allow-empty -m "milestone: canonical admin backend contract"
 - Consumes: generated Admin schema from Plan 03.
 - Produces: shared Admin packages and thin shells consumed by Plan 06 release tests.
 
-- [ ] **Step 1: Execute all tasks in Plan 04**
+- [x] **Step 1: Execute all tasks in Plan 04**
 
-- [ ] **Step 2: Run milestone verification**
+- [x] **Step 2: Run milestone verification**
 
 Run:
 
@@ -248,7 +249,7 @@ bash scripts/check-frontend-isolation.sh
 
 Expected: PASS across all enabled shells.
 
-- [ ] **Step 3: Commit milestone marker**
+- [x] **Step 3: Commit milestone marker**
 
 ```bash
 git commit --allow-empty -m "milestone: shared admin sdk and thin shells"
@@ -263,9 +264,9 @@ git commit --allow-empty -m "milestone: shared admin sdk and thin shells"
 - Consumes: Plans 01-02 and public observability contracts.
 - Produces: unique jobs/outbox/workflow adapters, AgentRun state, Rig adapter, approvals, guardrails, and tracing.
 
-- [ ] **Step 1: Execute all tasks in Plan 05**
+- [x] **Step 1: Execute all tasks in Plan 05**
 
-- [ ] **Step 2: Run milestone verification**
+- [x] **Step 2: Run milestone verification**
 
 Run:
 
@@ -277,7 +278,7 @@ cargo check -p forge-admin-server
 
 Expected: PASS.
 
-- [ ] **Step 3: Commit milestone marker**
+- [x] **Step 3: Commit milestone marker**
 
 ```bash
 git commit --allow-empty -m "milestone: durable background and agent runtime"
@@ -292,9 +293,9 @@ git commit --allow-empty -m "milestone: durable background and agent runtime"
 - Consumes: Plans 01-05.
 - Produces: CLI/doctor/check, conformance, external extension proof, security/release gates, and platform templates.
 
-- [ ] **Step 1: Execute all tasks in Plan 06**
+- [x] **Step 1: Execute all tasks in Plan 06**
 
-- [ ] **Step 2: Run full foundation acceptance**
+- [x] **Step 2: Run full foundation acceptance**
 
 Run:
 
@@ -306,12 +307,12 @@ bash scripts/check-platform-baseline.sh
 
 Expected: PASS.
 
-- [ ] **Step 3: Verify every acceptance criterion**
+- [x] **Step 3: Verify every acceptance criterion**
 
 Walk `## 27. Acceptance Criteria` in the design spec and record evidence for all
 23 items in `docs/superpowers/baselines/2026-12-01-platform-acceptance.md`.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/superpowers/baselines/2026-12-01-platform-acceptance.md

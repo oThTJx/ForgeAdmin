@@ -1,0 +1,32 @@
+[package]
+name = "forge-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Performance and reliability baselines for Admin / Jobs / Agent (Plan 06)"
+publish = false
+
+[dependencies]
+forge-admin-runtime = { workspace = true, default-features = false }
+forge-contracts = { workspace = true }
+forge-jobs = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+
+[[bench]]
+name = "admin_query"
+harness = false
+
+[[bench]]
+name = "jobs"
+harness = false
+
+[[bench]]
+name = "agent_resume"
+harness = false

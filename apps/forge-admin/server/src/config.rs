@@ -1,8 +1,8 @@
 //! Typed application config — the single place that reads `FORGE_*` env vars.
 
+use forge_admin_storage::StorageConfig;
 use forge_auth::validate_password;
 use forge_kernel::runtime::ProcessRole;
-use forge_plugin_storage::StorageConfig;
 use forge_web::HttpListenConfig;
 use std::str::FromStr;
 use std::time::Duration;

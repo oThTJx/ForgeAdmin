@@ -1,0 +1,31 @@
+[package]
+name = "forge-events"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Domain events and transactional outbox relay"
+
+[features]
+default = []
+postgres = ["dep:forge-data-postgres", "dep:sqlx"]
+
+[dependencies]
+forge-contracts = { workspace = true }
+forge-data = { workspace = true }
+forge-data-postgres = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+uuid = { workspace = true }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "json",
+], optional = true }
+
+[dev-dependencies]
+forge-admin-runtime = { workspace = true, default-features = false }
+forge-data = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

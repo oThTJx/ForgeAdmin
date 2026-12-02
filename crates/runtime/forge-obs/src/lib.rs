@@ -1,8 +1,16 @@
 //! Observability adapters (ADR-001).
 //!
 //! Runtimes emit via [`tracing`] (see `forge_web::TracingAccessLog`). This crate
-//! installs subscribers; OTel/Langfuse stay **external** — only an optional OTLP
-//! bridge lives here.
+//! installs subscribers, owns W3C [`TraceContext`] helpers / redaction, and optional
+//! OTLP export. Langfuse stays **external**.
+
+mod context;
+mod redaction;
+mod tracing_bridge;
+
+pub use context::{from_header_map, TraceContext};
+pub use redaction::Redactor;
+pub use tracing_bridge::TracingTraceSink;
 
 /// Install a stdout/stderr `tracing` subscriber (`RUST_LOG` respected).
 #[cfg(feature = "fmt")]
@@ -53,15 +61,15 @@ pub fn install_otlp(endpoint: impl AsRef<str>) -> Result<(), ObsError> {
     Ok(())
 }
 
-#[cfg(feature = "otel")]
+/// Observability install / export errors (available without the `otel` feature).
 #[derive(Debug, thiserror::Error)]
 pub enum ObsError {
     #[error("{0}")]
     Message(String),
 }
-#[cfg(feature = "otel")]
+
 impl ObsError {
-    fn msg(s: impl Into<String>) -> Self {
+    pub fn msg(s: impl Into<String>) -> Self {
         Self::Message(s.into())
     }
 }

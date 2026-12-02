@@ -4,11 +4,30 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Forge CLI: optional host scaffold (forge new app)"
+description = "Forge CLI: platform check/doctor/schema/migrate/extension tooling"
 publish = false
+
+[lib]
+name = "forge_cli"
+path = "src/lib.rs"
 
 [[bin]]
 name = "forge"
 path = "src/main.rs"
 
 [dependencies]
+clap = { version = "4", features = ["derive"] }
+forge-admin-runtime = { workspace = true }
+forge-contracts = { workspace = true }
+forge-data = { workspace = true }
+forge-extension-api = { workspace = true }
+forge-extension-testkit = { workspace = true }
+forge-web = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = "3"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

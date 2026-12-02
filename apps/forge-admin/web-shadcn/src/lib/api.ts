@@ -5,7 +5,7 @@ import {
   detectLocale,
   translate,
   type Locale,
-} from "@admin-core";
+} from "@forge/admin-core";
 
 export const API_URL = (
   import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "/api"

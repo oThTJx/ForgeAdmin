@@ -11,7 +11,6 @@ fi
 
 meta="$(cargo metadata --format-version 1 --no-deps)"
 
-# package -> space-separated hard deps
 declare -A PKGS
 while IFS=$'\t' read -r name deps; do
   PKGS["$name"]="$deps"
@@ -49,10 +48,10 @@ check_banned() {
   done
 }
 
-PLUGINS=(forge-plugin-api forge-plugin-system forge-plugin-task forge-plugin-storage forge-plugin-orders forge-plugin-crm forge-admin-server)
-APPS=(forge-admin-server forge-plugin-orders forge-plugin-crm agent-cli jobs-cli minimal-kernel forge-api golden-path)
+ADMIN_MODULES=(forge-extension-api forge-extension-host forge-admin-system forge-admin-task forge-admin-storage forge-admin-orders forge-admin-crm forge-admin-server)
+APPS=(forge-admin-server forge-admin-orders forge-admin-crm agent-cli jobs-cli minimal-kernel forge-api golden-path)
 CAPABILITY=(forge-web forge-web-axum forge-config forge-admin-runtime forge-agent forge-auth forge-data forge-data-postgres forge-jobs forge-obs)
-ADAPTERS=(forge-web-axum forge-data-postgres)
+ADAPTERS=(forge-web-axum forge-data-postgres forge-auth-oidc forge-auth-saml)
 DB_DRIVERS=(sqlx redis diesel sea-orm tokio-postgres postgres mysql rusqlite)
 UI_FRAMEWORKS=(leptos yew dioxus egui iced tauri)
 
@@ -60,28 +59,27 @@ violations=()
 while IFS= read -r line; do
   [[ -n "$line" ]] && violations+=("$line")
 done < <(
-  check_banned forge-contracts "${CAPABILITY[@]}" "${ADAPTERS[@]}" "${PLUGINS[@]}" "${APPS[@]}" "${DB_DRIVERS[@]}" "${UI_FRAMEWORKS[@]}" forge-testkit
-  check_banned forge-kernel "${CAPABILITY[@]}" "${ADAPTERS[@]}" "${PLUGINS[@]}" "${APPS[@]}" forge-contracts forge-testkit
-  check_banned forge-web forge-admin-runtime forge-agent forge-jobs forge-obs "${PLUGINS[@]}"
-  check_banned forge-config forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-obs forge-auth forge-data forge-data-postgres "${PLUGINS[@]}" "${APPS[@]}"
-  check_banned forge-data forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-data-postgres forge-obs "${PLUGINS[@]}"
-  check_banned forge-data-postgres forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-auth forge-obs "${PLUGINS[@]}"
-  check_banned forge-agent forge-web forge-web-axum forge-admin-runtime forge-jobs forge-obs "${PLUGINS[@]}"
-  check_banned forge-jobs forge-web forge-web-axum forge-admin-runtime forge-agent forge-obs "${PLUGINS[@]}"
-  check_banned forge-obs forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-auth forge-data forge-data-postgres "${PLUGINS[@]}"
-  check_banned forge-auth forge-admin-runtime forge-agent forge-jobs forge-obs "${PLUGINS[@]}"
-  check_banned forge-admin-runtime "${PLUGINS[@]}"
-  # Plan 03: also ban forge-admin-runtime / forge-web once Admin specs live in contracts.
-  check_banned forge-plugin-api forge-data forge-data-postgres forge-jobs forge-agent forge-obs forge-config forge-plugin-system forge-plugin-task forge-plugin-storage forge-plugin-orders forge-plugin-crm forge-admin-server "${APPS[@]}"
-  check_banned forge-plugin-system forge-plugin-orders forge-plugin-crm forge-plugin-task forge-plugin-storage forge-admin-server
-  check_banned forge-plugin-task forge-plugin-orders forge-plugin-crm forge-plugin-system forge-plugin-storage forge-admin-server
-  check_banned forge-plugin-storage forge-plugin-orders forge-plugin-crm forge-plugin-system forge-plugin-task forge-admin-server
-  check_banned forge-plugin-orders forge-plugin-system forge-plugin-task forge-plugin-storage forge-plugin-crm forge-admin-server
-  check_banned forge-plugin-crm forge-plugin-system forge-plugin-task forge-plugin-storage forge-plugin-orders forge-admin-server
-  check_banned agent-cli forge-web forge-web-axum forge-admin-runtime forge-jobs "${PLUGINS[@]}"
-  check_banned jobs-cli forge-web forge-web-axum forge-admin-runtime forge-agent "${PLUGINS[@]}"
-  check_banned minimal-kernel forge-web forge-web-axum forge-admin-runtime forge-agent forge-auth forge-data forge-data-postgres forge-jobs "${PLUGINS[@]}"
-  check_banned forge-api forge-web forge-web-axum forge-auth forge-data forge-admin-runtime forge-agent forge-jobs forge-data-postgres "${PLUGINS[@]}"
+  check_banned forge-contracts "${CAPABILITY[@]}" "${ADAPTERS[@]}" "${ADMIN_MODULES[@]}" "${APPS[@]}" "${DB_DRIVERS[@]}" "${UI_FRAMEWORKS[@]}" forge-testkit
+  check_banned forge-kernel "${CAPABILITY[@]}" "${ADAPTERS[@]}" "${ADMIN_MODULES[@]}" "${APPS[@]}" forge-contracts forge-testkit
+  check_banned forge-web forge-admin-runtime forge-agent forge-jobs forge-obs "${ADMIN_MODULES[@]}"
+  check_banned forge-config forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-obs forge-auth forge-data forge-data-postgres "${ADMIN_MODULES[@]}" "${APPS[@]}"
+  check_banned forge-data forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-data-postgres forge-obs "${ADMIN_MODULES[@]}"
+  check_banned forge-data-postgres forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-auth forge-obs "${ADMIN_MODULES[@]}"
+  check_banned forge-agent forge-web forge-web-axum forge-admin-runtime forge-jobs forge-obs "${ADMIN_MODULES[@]}"
+  check_banned forge-jobs forge-web forge-web-axum forge-admin-runtime forge-agent forge-obs "${ADMIN_MODULES[@]}"
+  check_banned forge-obs forge-web forge-web-axum forge-admin-runtime forge-agent forge-jobs forge-auth forge-data forge-data-postgres "${ADMIN_MODULES[@]}"
+  check_banned forge-auth forge-admin-runtime forge-agent forge-jobs forge-obs "${ADMIN_MODULES[@]}"
+  check_banned forge-admin-runtime "${ADMIN_MODULES[@]}"
+  check_banned forge-extension-api forge-data forge-data-postgres forge-jobs forge-agent forge-obs forge-config forge-admin-system forge-admin-task forge-admin-storage forge-admin-orders forge-admin-crm forge-admin-server forge-extension-host "${APPS[@]}"
+  check_banned forge-admin-system forge-extension-api forge-extension-host forge-admin-orders forge-admin-crm forge-admin-task forge-admin-storage forge-admin-server
+  check_banned forge-admin-task forge-extension-api forge-extension-host forge-admin-orders forge-admin-crm forge-admin-system forge-admin-storage forge-admin-server
+  check_banned forge-admin-storage forge-extension-api forge-extension-host forge-admin-orders forge-admin-crm forge-admin-system forge-admin-task forge-admin-server
+  check_banned forge-admin-orders forge-admin-system forge-admin-task forge-admin-storage forge-admin-crm forge-admin-server forge-extension-host
+  check_banned forge-admin-crm forge-admin-system forge-admin-task forge-admin-storage forge-admin-orders forge-admin-server forge-extension-host
+  check_banned agent-cli forge-web forge-web-axum forge-admin-runtime forge-jobs "${ADMIN_MODULES[@]}"
+  check_banned jobs-cli forge-web forge-web-axum forge-admin-runtime forge-agent "${ADMIN_MODULES[@]}"
+  check_banned minimal-kernel forge-web forge-web-axum forge-admin-runtime forge-agent forge-auth forge-data forge-data-postgres forge-jobs "${ADMIN_MODULES[@]}"
+  check_banned forge-api forge-web forge-web-axum forge-auth forge-data forge-admin-runtime forge-agent forge-jobs forge-data-postgres "${ADMIN_MODULES[@]}"
 )
 
 if ((${#violations[@]} > 0)); then

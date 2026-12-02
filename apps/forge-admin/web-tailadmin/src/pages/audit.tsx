@@ -4,7 +4,7 @@ import {
   formatDateTime,
   type AuditQuery,
   type AuditRow,
-} from "@admin-core";
+} from "@forge/admin-core";
 import { ChevronDown, ChevronRight, Download, RefreshCw, Search } from "lucide-react";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";

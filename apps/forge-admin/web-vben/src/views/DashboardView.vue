@@ -6,8 +6,9 @@ import {
   percentUsed,
   type LoginLogRow,
   type MonitorSnapshot,
-} from "@admin-core";
-import { adminApi, client, store, tr } from "@admin-vue";
+} from "@forge/admin-core";
+import { adminApi, client } from "../forge-client"
+import { store, tr } from "../forge-store";
 import { Boxes, Cloud, Database, KeyRound, LayoutDashboard, RefreshCw, ShieldCheck, UserRound, Users } from "lucide-vue-next";
 import { PieChart as PieChartIcon, TrendingUp } from "lucide-vue-next";
 import { PieChart } from "echarts/charts";

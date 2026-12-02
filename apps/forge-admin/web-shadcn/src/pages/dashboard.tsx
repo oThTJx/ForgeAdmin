@@ -5,7 +5,7 @@ import {
   percentUsed,
   type LoginLogRow,
   type MonitorSnapshot,
-} from "@admin-core";
+} from "@forge/admin-core";
 import {
   Activity,
   Boxes,

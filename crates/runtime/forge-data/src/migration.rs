@@ -413,12 +413,16 @@ impl MigrationStore for MemoryMigrationStoreHandle<'_> {
     ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
         Box::pin(async move {
             self.with_store(|store| {
-                store.applied.lock().expect("poison").push(AppliedMigration {
-                    version,
-                    name: name.to_string(),
-                    checksum: Some(checksum),
-                    applied_at_unix: now_unix(),
-                });
+                store
+                    .applied
+                    .lock()
+                    .expect("poison")
+                    .push(AppliedMigration {
+                        version,
+                        name: name.to_string(),
+                        checksum: Some(checksum),
+                        applied_at_unix: now_unix(),
+                    });
             });
             Ok(())
         })

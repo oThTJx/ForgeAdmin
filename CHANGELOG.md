@@ -6,21 +6,26 @@
 
 ### Added
 
-- Platform foundation contracts: `forge-contracts`, versioned plugin manifest + preflight (`forge-plugin-api`), process roles, verified OpenAPI from route metadata, `forge-config` (typed multi-source config + `SecretString`), and `forge-testkit` (`TestApp` / `TestClock` / `TestTrace`).
-- `docs/PLATFORM-CONTRACTS.md` — contract levels, plugin API compatibility, and CI dependency policy; `scripts/check-dep-edges.*` extended for contracts/kernel/plugin-api bans.
-- Five interchangeable, self-contained frontends on one API: Ant Design Pro (`apps/forge-admin/web`), shadcn-admin, vue-vben-admin, soybean-admin, TailAdmin (`:5180-:5184`), all covering login/captcha, dynamic menus, RBAC, i18n, system pages, orders/CRM, XLSX, recycle bin, batch delete, optimistic lock, notifications, tabs and themes.
-- Each shell is self-contained: `src/admin-core` (API client, auth, menus, i18n, resource definitions, permission prefixes, list views, formatting, file/Excel helpers); Vue shells also carry `src/admin-vue` (store + CRUD controller). No shared frontend workspace package.
-- `pnpm` workspace + `pnpm-lock.yaml`; root `dev:*`/`lint`/`typecheck`/`build` scripts.
+- Agent/background foundation (Plan 05): wrap-Rig-with-ledger adapter (`forge-agent-rig`), Langfuse via OTLP (`forge-obs-langfuse`), and reusable conformance suites (`forge-conformance` jobs/agent/observability) wired into `scripts/ci.sh`.
+- **Admin resource specification Stable v1** (`AdminResourceSpec` / `ADMIN_SPEC_VERSION`): fields, views, filters, relations, actions; authorized metadata (`GET /admin/meta*`); saved views; deterministic schema export to `packages/admin-spec/admin-schema.json` with CI drift gate. Evolution policy in `docs/STABILITY.md`.
+- Shared Admin SDK packages: `@forge/admin-spec`, `@forge/admin-core`, `@forge/admin-react`, `@forge/admin-vue`; shells import them directly with `src/shell/manifest.ts` schema checksum wiring.
+- `scripts/check-admin-frontends.mjs` consistency gate (checksum, menu/component keys, resource mapping, i18n parity, no local admin-core duplicates) plus fixture regression under `scripts/fixtures/admin-frontends-missing-key`.
+- Platform foundation contracts: `forge-contracts`, versioned extension manifest + preflight (`forge-extension-api` / `forge-extension-host`), process roles, verified OpenAPI from route metadata, `forge-config` (typed multi-source config + `SecretString`), and `forge-testkit` (`TestApp` / `TestClock` / `TestTrace`).
+- Core capability modules under `crates/capabilities/` (`forge-admin-system` / `task` / `storage`) and host business extensions under `apps/forge-admin/extensions/` (`orders` / `crm`).
+- Auth adapters and MFA: secure API keys, OIDC+PKCE (`forge-auth-oidc`), TOTP + recovery codes, WebAuthn RP subset, invitations, optional SAML assertion validator (`forge-auth-saml`).
+- `docs/PLATFORM-CONTRACTS.md` — contract levels, extension API compatibility, and CI dependency policy; `scripts/check-dep-edges.*` extended for contracts/kernel/extension-api bans.
+- Five interchangeable frontends on one API: Ant Design Pro (`apps/forge-admin/web`), shadcn-admin, vue-vben-admin, soybean-admin, TailAdmin (`:5180-:5184`), all covering login/captcha, dynamic menus, RBAC, i18n, system pages, orders/CRM, XLSX, recycle bin, batch delete, optimistic lock, notifications, tabs and themes.
+- `pnpm` workspace + `pnpm-lock.yaml`; root `dev:*`/`lint`/`typecheck`/`build`/`check:admin-frontends` scripts.
 - Shared deploy image `deploy/Dockerfile.web` + `deploy/nginx-spa.conf`; compose services `web-shadcn`/`web-vben`/`web-soybean`/`web-tailadmin`.
 - `scripts/dev-admin-stack.sh` (disposable Postgres + API + 5 dev servers), `scripts/e2e-admin.sh` (visual + CRUD smoke per shell) and `scripts/check-frontend-isolation.sh`.
-- `docs/FRONTENDS.md` matrix and conventions.
+- `docs/FRONTENDS.md` matrix and shared-SDK conventions.
 
 ### Changed
 
 - Ant Design Pro shell rebuilt: light/dark + compact themes, theme drawer, command palette, breadcrumb topbar, multi-tabs, charts dashboard, config-driven CRUD, tree menus/depts, role→menu assignment, user password reset.
-- CI frontend gate switched from `npm ci` to workspace `pnpm install --frozen-lockfile` + lint/build for all shells.
-- Template shells under `apps/forge-admin/web-*` are self-contained forks (deliberate duplication); `scripts/check-frontend-isolation.sh` forbids cross-app imports.
-- Plugin ownership clarified: `crates/plugins/` = contract + core capabilities (system/task/storage allowlist); `apps/forge-admin/plugins/` = host business/sample plugins (orders/crm); root `plugins/` removed.
+- CI frontend gate switched from `npm ci` to workspace `pnpm install --frozen-lockfile` + lint/typecheck/build + `check-admin-frontends` for all shells.
+- Template shells under `apps/forge-admin/web-*` are thin visual layers over the shared Admin SDK; isolation checks forbid cross-app imports and local `src/admin-core` / `src/admin-vue`.
+- Ownership clarified: `crates/capabilities/` = core modules; `crates/extensions/` = optional extension infra; `apps/forge-admin/extensions/` = host business/sample extensions. Superseded `plugins/` paths are forbidden.
 
 ### Fixed
 

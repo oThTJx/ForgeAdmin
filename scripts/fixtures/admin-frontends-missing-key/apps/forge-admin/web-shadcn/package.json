@@ -1,0 +1,8 @@
+{
+  "name": "forge-admin-web-shadcn",
+  "dependencies": {
+    "@forge/admin-core": "workspace:*",
+    "@forge/admin-spec": "workspace:*",
+    "@forge/admin-react": "workspace:*"
+  }
+}

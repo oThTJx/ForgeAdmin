@@ -1,0 +1,17 @@
+[package]
+name = "remote-extension-example"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Remote-kind ExtensionManifest sample (contracts + extension-api + kernel only)"
+
+[[bin]]
+name = "remote-extension-example"
+path = "src/main.rs"
+
+[dependencies]
+forge-contracts = { workspace = true }
+forge-extension-api = { workspace = true }
+forge-kernel = { workspace = true }
+serde_json = { workspace = true }

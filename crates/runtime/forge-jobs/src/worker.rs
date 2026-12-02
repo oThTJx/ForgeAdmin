@@ -108,13 +108,29 @@ impl JobWorker {
         name: impl Into<String>,
         payload: Value,
     ) -> Result<JobEnvelope, JobError> {
+        self.enqueue_traced(principal, name, payload, None).await
+    }
+
+    /// Enqueue with an optional W3C [`forge_contracts::obs::TraceContext`] from the caller
+    /// (e.g. HTTP request). When omitted, the worker still accepts envelopes that
+    /// already carry `trace_context` from other producers.
+    pub async fn enqueue_traced(
+        &self,
+        principal: &JobPrincipal,
+        name: impl Into<String>,
+        payload: Value,
+        trace: Option<forge_contracts::obs::TraceContext>,
+    ) -> Result<JobEnvelope, JobError> {
         let name = name.into();
         let decision = self.registry.can_enqueue(principal, &name);
         if !decision.allowed() {
             return Err(JobError::Denied(decision.reason_code));
         }
-        let envelope =
+        let mut envelope =
             JobEnvelope::new(name, payload).with_actor(JobActor::from_principal(principal));
+        if let Some(trace) = trace {
+            envelope = envelope.with_trace(trace);
+        }
         self.queue.enqueue(envelope.clone()).await?;
         Ok(envelope)
     }
@@ -241,10 +257,15 @@ impl JobWorker {
             return JobOutcome::Failed { message: msg };
         };
 
-        let exec = ExecutionContext {
+        let mut exec = ExecutionContext {
             cancellation: self.cancel.child(),
             ..ExecutionContext::new()
         };
+        // Restore W3C trace id from the envelope so worker spans join the
+        // HTTP → queue → worker chain (Plan 05 Task 4).
+        if let Some(trace) = &envelope.trace_context {
+            exec.trace_id = forge_kernel::context::TraceId(trace.trace_id.clone());
+        }
         let job_ctx = JobContext {
             execution: exec,
             job_id: envelope.id.clone(),

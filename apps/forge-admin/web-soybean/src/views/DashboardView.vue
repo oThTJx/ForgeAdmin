@@ -6,8 +6,9 @@ import {
   percentUsed,
   type LoginLogRow,
   type MonitorSnapshot,
-} from "@admin-core";
-import { adminApi, client, store, tr } from "@admin-vue";
+} from "@forge/admin-core";
+import { adminApi, client } from "../forge-client"
+import { store, tr } from "../forge-store";
 import { PieChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent } from "echarts/components";
 import { use } from "echarts/core";

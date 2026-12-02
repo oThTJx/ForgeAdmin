@@ -9,8 +9,8 @@
 mod resources;
 
 use forge_admin_runtime::{
-    mount_access_check, mount_audit_log, mount_resource_crud, notes_resource, AdminRuntime,
-    AuditSink, MemoryAuditLog, MemoryJsonStore, MemoryNotesStore, PermissionPolicy,
+    mount_access_check, mount_admin_meta, mount_audit_log, mount_resource_crud, notes_resource,
+    AdminRuntime, AuditSink, MemoryAuditLog, MemoryJsonStore, MemoryNotesStore, PermissionPolicy,
 };
 #[cfg(feature = "postgres")]
 use forge_admin_runtime::{ColumnType, PgAuditLog, TableResourceProvider};
@@ -286,7 +286,9 @@ async fn main() {
     let mut admin_rt =
         AdminRuntime::new(PermissionPolicy::new().scope_by_attr("site")).with_audit(audit);
     // Entry gate (ADR-010): notes only on console-a / admin (ops uses admin).
-    admin_rt.register(notes_resource().entries(["console-a", "admin"]), notes).expect("register");
+    admin_rt
+        .register(notes_resource().entries(["console-a", "admin"]), notes)
+        .expect("register");
 
     let orders = Arc::new(MemoryJsonStore::new());
     orders.insert_json(
@@ -314,7 +316,8 @@ async fn main() {
             resources::orders::RESOURCE_ID,
         ))
         .merge(mount_access_check::<PermissionPolicy>())
-        .merge(mount_audit_log::<PermissionPolicy>());
+        .merge(mount_audit_log::<PermissionPolicy>())
+        .merge(mount_admin_meta::<PermissionPolicy>());
 
     // Login-only rate limit (shared key falls back to "anonymous" without proxy headers).
     let login_routes = Router::new()

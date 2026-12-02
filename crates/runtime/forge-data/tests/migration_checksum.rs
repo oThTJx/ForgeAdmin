@@ -21,7 +21,8 @@ fn checksum_is_sha256_of_name_and_sql() {
 #[tokio::test]
 async fn unchanged_sql_passes_check() {
     let store = MemoryMigrationStore::new();
-    let migrator = Migrator::new(vec![Migration::new(1, "init", "CREATE TABLE t(id int)")]).unwrap();
+    let migrator =
+        Migrator::new(vec![Migration::new(1, "init", "CREATE TABLE t(id int)")]).unwrap();
     migrator.up(&store).await.unwrap();
     migrator.check(&store).await.expect("checksum ok");
 }
@@ -29,15 +30,12 @@ async fn unchanged_sql_passes_check() {
 #[tokio::test]
 async fn changed_sql_returns_checksum_mismatch() {
     let store = MemoryMigrationStore::new();
-    let original = Migrator::new(vec![Migration::new(1, "init", "CREATE TABLE t(id int)")]).unwrap();
+    let original =
+        Migrator::new(vec![Migration::new(1, "init", "CREATE TABLE t(id int)")]).unwrap();
     original.up(&store).await.unwrap();
 
-    let changed = Migrator::new(vec![Migration::new(
-        1,
-        "init",
-        "CREATE TABLE t(id text)",
-    )])
-    .unwrap();
+    let changed =
+        Migrator::new(vec![Migration::new(1, "init", "CREATE TABLE t(id text)")]).unwrap();
     let err = changed.check(&store).await.expect_err("must mismatch");
     assert!(
         matches!(err, DataError::ChecksumMismatch { version: 1 }),
@@ -49,7 +47,8 @@ async fn changed_sql_returns_checksum_mismatch() {
 async fn missing_historical_checksum_fails_until_backfilled() {
     let store = MemoryMigrationStore::new();
     store.insert_legacy(1, "init");
-    let migrator = Migrator::new(vec![Migration::new(1, "init", "CREATE TABLE t(id int)")]).unwrap();
+    let migrator =
+        Migrator::new(vec![Migration::new(1, "init", "CREATE TABLE t(id int)")]).unwrap();
 
     let err = migrator.check(&store).await.expect_err("missing checksum");
     assert!(
@@ -76,11 +75,18 @@ async fn plugin_ledgers_store_checksums_independently() {
     let orders = ledger.for_plugin("forge.plugin.orders");
     let crm = ledger.for_plugin("forge.plugin.crm");
 
-    let orders_mig =
-        Migrator::new(vec![Migration::new(100, "orders_init", "CREATE TABLE orders(id text)")])
-            .unwrap();
-    let crm_mig =
-        Migrator::new(vec![Migration::new(100, "crm_init", "CREATE TABLE crm(id text)")]).unwrap();
+    let orders_mig = Migrator::new(vec![Migration::new(
+        100,
+        "orders_init",
+        "CREATE TABLE orders(id text)",
+    )])
+    .unwrap();
+    let crm_mig = Migrator::new(vec![Migration::new(
+        100,
+        "crm_init",
+        "CREATE TABLE crm(id text)",
+    )])
+    .unwrap();
 
     orders_mig.up(&orders).await.unwrap();
     crm_mig.up(&crm).await.unwrap();

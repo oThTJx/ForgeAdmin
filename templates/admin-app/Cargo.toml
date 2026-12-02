@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "forge-template-admin-app"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Thin AdminRuntime host template (scaffold alternative to forge new app)"
+
+[[bin]]
+name = "admin-app"
+path = "src/main.rs"
+
+[dependencies]
+forge-admin-runtime = { path = "../../crates/runtime/forge-admin-runtime", default-features = false }
+forge-kernel = { path = "../../crates/kernel/forge-kernel" }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

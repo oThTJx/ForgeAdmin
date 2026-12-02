@@ -54,7 +54,7 @@
   - `decodeAdminSchema(value: unknown): AdminSchemaDocument`.
   - `ADMIN_SCHEMA_CHECKSUM`.
 
-- [ ] **Step 1: Write failing generator tests**
+- [x] **Step 1: Write failing generator tests**
 
 Test that:
 
@@ -65,13 +65,13 @@ Test that:
 - duplicate resource IDs fail validation.
 - unknown schema major version fails.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `pnpm --filter @forge/admin-spec test`
 
 Expected: FAIL because the package does not exist.
 
-- [ ] **Step 3: Add workspace and package scaffolding**
+- [x] **Step 3: Add workspace and package scaffolding**
 
 Include `packages/*` in `pnpm-workspace.yaml`. Add scripts for `generate`, `lint`,
 `typecheck`, `test`, and `build`.
@@ -79,7 +79,7 @@ Include `packages/*` in `pnpm-workspace.yaml`. Add scripts for `generate`, `lint
 Use a deterministic generator based on `json-schema-to-typescript` or a
 purpose-built emitter that preserves stable property names and unions.
 
-- [ ] **Step 4: Generate types and validator**
+- [x] **Step 4: Generate types and validator**
 
 The generator reads `admin-schema.json` and emits `src/generated.ts` with:
 
@@ -89,7 +89,7 @@ The generator reads `admin-schema.json` and emits `src/generated.ts` with:
 - action and component-key unions.
 - the source SHA-256.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run:
 
@@ -101,7 +101,7 @@ pnpm --filter @forge/admin-spec test
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add pnpm-workspace.yaml package.json packages/admin-spec
@@ -142,7 +142,7 @@ git commit -m "feat: add generated admin specification package"
   - `I18nBundle`
   - `buildListQuery(request) -> URLSearchParams`.
 
-- [ ] **Step 1: Write core tests**
+- [x] **Step 1: Write core tests**
 
 Test:
 
@@ -155,13 +155,13 @@ Test:
 - role/permission changes invalidate local caches.
 - saved views reject fields the current principal cannot use.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `pnpm --filter @forge/admin-core test`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the API client**
+- [x] **Step 3: Implement the API client**
 
 Centralize:
 
@@ -183,18 +183,18 @@ Centralize:
 
 Do not depend on React or Vue.
 
-- [ ] **Step 4: Implement query encoding**
+- [x] **Step 4: Implement query encoding**
 
 Normalize Refine filters, sorters, pagination, relation expansion, and custom
 meta into the backend contract. Reject unsupported operators client-side.
 
-- [ ] **Step 5: Implement auth/access/menu/resource state**
+- [x] **Step 5: Implement auth/access/menu/resource state**
 
 Expose framework-neutral stores or service objects. UI adapters may wrap them in
 React context or Vue composables. Save views through the backend provider; do
 not store full query definitions only in browser localStorage.
 
-- [ ] **Step 6: Run tests**
+- [x] **Step 6: Run tests**
 
 Run:
 
@@ -205,7 +205,7 @@ pnpm --filter @forge/admin-core test
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add packages/admin-core
@@ -235,29 +235,29 @@ git commit -m "feat: add headless admin runtime"
   - `useAdminResource(resourceId)`
   - `useAdminAction(resourceId, actionName)`.
 
-- [ ] **Step 1: Write provider conformance tests**
+- [x] **Step 1: Write provider conformance tests**
 
 Run CRUD, nested filters, pagination, custom action, 401, and access-control
 cases against the React adapter.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `pnpm --filter @forge/admin-react test`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement Refine providers**
+- [x] **Step 3: Implement Refine providers**
 
 As the base-admin project already targets a Refine-style API, use one translation
 layer for Refine conventions. Do not copy the root `forge-provider.ts` into each
 shell.
 
-- [ ] **Step 4: Implement React context and hooks**
+- [x] **Step 4: Implement React context and hooks**
 
 Keep visual components out of this package. It may depend on React and Refine,
 but not Ant Design, shadcn, Tailwind, or a router.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run:
 
@@ -268,7 +268,7 @@ pnpm --filter @forge/admin-react test
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add packages/admin-react
@@ -295,23 +295,23 @@ git commit -m "feat: add shared react admin adapter"
   - `useAdminResource(resourceId)`
   - `useAdminAuth()`.
 
-- [ ] **Step 1: Write Vue adapter tests**
+- [x] **Step 1: Write Vue adapter tests**
 
 Test auth, permissions, nested filters, list pagination, custom actions, and
 available resources.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `pnpm --filter @forge/admin-vue test`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement Vue-native state**
+- [x] **Step 3: Implement Vue-native state**
 
 Use Vue reactivity/composables or Vue Query, but rely on `admin-core` for
 networking and domain behavior.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run:
 
@@ -322,7 +322,7 @@ pnpm --filter @forge/admin-vue test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/admin-vue
@@ -342,7 +342,7 @@ git commit -m "feat: add shared vue admin adapter"
 - Consumes: all frontend packages.
 - Produces: `runAdminProviderConformance(factory)` fixture used by every adapter.
 
-- [ ] **Step 1: Define conformance cases**
+- [x] **Step 1: Define conformance cases**
 
 Cover:
 
@@ -370,24 +370,24 @@ Cover:
 
 - saved-view create/update/delete and current-access revalidation.
 
-- [ ] **Step 2: Run and verify adapters fail where behavior is missing**
+- [x] **Step 2: Run and verify adapters fail where behavior is missing**
 
 Run: `pnpm test:admin-conformance`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Add missing shared behavior**
+- [x] **Step 3: Add missing shared behavior**
 
 Fix `admin-core`, not individual shells, whenever the failure belongs to shared
 domain behavior.
 
-- [ ] **Step 4: Run conformance**
+- [x] **Step 4: Run conformance**
 
 Run: `pnpm test:admin-conformance`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages package.json
@@ -406,12 +406,15 @@ git commit -m "test: add admin provider conformance suite"
 - Create: `apps/forge-admin/web/src/shell/manifest.ts`
 - Create: `apps/forge-admin/web-shadcn/src/shell/manifest.ts`
 - Create: `apps/forge-admin/web-tailadmin/src/shell/manifest.ts`
+- Delete: `apps/forge-admin/web/src/admin-core/`
+- Delete: `apps/forge-admin/web-shadcn/src/admin-core/`
+- Delete: `apps/forge-admin/web-tailadmin/src/admin-core/`
 
 **Interfaces:**
 - Consumes: `@forge/admin-spec`, `@forge/admin-core`, `@forge/admin-react`.
 - Produces: thin React shells with local theme/layout/component registry only.
 
-- [ ] **Step 1: Write shell manifest tests**
+- [x] **Step 1: Write shell manifest tests**
 
 Each manifest exports:
 
@@ -423,15 +426,18 @@ export type ShellManifest = {
 };
 ```
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `pnpm --filter forge-admin-web build`
 
 Expected: FAIL until shell manifests and shared dependencies exist.
 
-- [ ] **Step 3: Remove duplicated domain code**
+- [x] **Step 3: Point every React shell import at the shared packages**
 
-Delete local copies of:
+Update package dependencies and source imports directly to
+`@forge/admin-spec`, `@forge/admin-core`, and `@forge/admin-react`. Preserve only
+shell-specific layout, visual components, themes, custom page components, and the
+component-key registry. Remove local copies of:
 
 - API clients.
 
@@ -449,14 +455,22 @@ Delete local copies of:
 
 - i18n business dictionaries.
 
-Keep only visual components, layout, theme, and component registry.
+- [x] **Step 4: Delete the duplicated React runtime directories**
 
-- [ ] **Step 4: Wire local compatibility exports**
+Delete each shell's `src/admin-core` directory in the same cutover. Do not add
+local re-export files, alias paths, or forwarding modules.
 
-Provide thin local files that re-export shared package APIs where an existing
-page imports a stable local path. Remove those shims before the final task.
+- [x] **Step 5: Verify no obsolete React imports remain**
 
-- [ ] **Step 5: Run all React shell checks**
+Run:
+
+```bash
+rg "src/admin-core|from [\"'].*/admin-core|forge-provider|resources\\.ts" apps/forge-admin/web apps/forge-admin/web-shadcn apps/forge-admin/web-tailadmin
+```
+
+Expected: no matches.
+
+- [x] **Step 6: Run all React shell checks**
 
 Run:
 
@@ -468,7 +482,7 @@ pnpm --filter forge-admin-web-tailadmin lint typecheck build
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/forge-admin/web apps/forge-admin/web-shadcn apps/forge-admin/web-tailadmin
@@ -484,22 +498,60 @@ git commit -m "refactor: move react shells onto shared admin sdk"
 - Modify: `apps/forge-admin/web-soybean/src`
 - Create: `apps/forge-admin/web-vben/src/shell/manifest.ts`
 - Create: `apps/forge-admin/web-soybean/src/shell/manifest.ts`
+- Delete: `apps/forge-admin/web-vben/src/admin-core/`
+- Delete: `apps/forge-admin/web-vben/src/admin-vue/`
+- Delete: `apps/forge-admin/web-soybean/src/admin-core/`
+- Delete: `apps/forge-admin/web-soybean/src/admin-vue/`
 
 **Interfaces:**
 - Consumes: `@forge/admin-spec`, `@forge/admin-core`, `@forge/admin-vue`.
 - Produces: thin Vue shells with local theme/layout/component registry only.
 
-- [ ] **Step 1: Wire shared packages**
+- [x] **Step 1: Write Vue shell manifest tests**
 
-Replace the duplicated `src/admin-vue` and duplicate `src/admin-core` logic with
-shared package imports.
+Assert each shell exports a manifest with its shell name, the generated schema
+checksum, and the complete shell component-key set described in Task 6.
 
-- [ ] **Step 2: Preserve visual behavior**
+- [x] **Step 2: Run and verify failure**
 
-Keep shell-specific layout, menu rendering, theme tokens, custom page components,
-and component-key registry.
+Run:
 
-- [ ] **Step 3: Run Vue checks**
+```bash
+pnpm --filter forge-admin-web-vben build
+pnpm --filter forge-admin-web-soybean build
+```
+
+Expected: FAIL until shell manifests and shared dependencies exist.
+
+- [x] **Step 3: Point every Vue shell import at the shared packages**
+
+Replace duplicate `src/admin-vue` and `src/admin-core` imports directly with
+`@forge/admin-spec`, `@forge/admin-core`, and `@forge/admin-vue`. Keep
+shell-specific layout, menu rendering, theme tokens, custom page components, and
+the component-key registry.
+
+- [x] **Step 4: Delete the duplicated Vue runtime directories**
+
+Delete both local `src/admin-core` and `src/admin-vue` directories in the same
+cutover. Do not add local re-export files, alias paths, or forwarding modules.
+
+- [x] **Step 5: Preserve visual behavior**
+
+Verify shell-specific layout, menu rendering, theme tokens, custom page
+components, and the component-key registry still match the pre-migration
+behavior and snapshots.
+
+- [x] **Step 6: Verify no obsolete Vue imports remain**
+
+Run:
+
+```bash
+rg "src/admin-core|src/admin-vue|forge-provider|resources\\.ts" apps/forge-admin/web-vben apps/forge-admin/web-soybean
+```
+
+Expected: no matches.
+
+- [x] **Step 7: Run Vue checks**
 
 Run:
 
@@ -510,31 +562,35 @@ pnpm --filter forge-admin-web-soybean lint typecheck build
 
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add apps/forge-admin/web-vben apps/forge-admin/web-soybean
 git commit -m "refactor: move vue shells onto shared admin sdk"
 ```
 
-### Task 8: Add Component Registry And Schema Consistency Gate
+### Task 8: Add Frontend Consistency Gate And Finalize Architecture Docs
 
 **Files:**
 - Create: `scripts/check-admin-frontends.mjs`
 - Modify: `package.json`
 - Modify: `scripts/check-frontend-isolation.sh`
 - Modify: `.github/workflows/ci.yml`
+- Modify: `docs/FRONTENDS.md`
+- Modify: `docs/STANDARDS.md`
+- Modify: `CHANGELOG.md`
 
 **Interfaces:**
 - Consumes: schema artifact and shell manifests.
-- Produces: CI failure when a resource/component is missing or schemas drift.
+- Produces: CI failure when a resource/component is missing or schemas drift, and
+  final documentation with no duplicate frontend runtime.
 
-- [ ] **Step 1: Write the failing consistency script test**
+- [x] **Step 1: Write the failing consistency script test**
 
 Create fixture schemas and manifests where one component key is missing. Assert
 the script exits non-zero.
 
-- [ ] **Step 2: Implement checks**
+- [x] **Step 2: Implement checks**
 
 Check:
 
@@ -550,7 +606,13 @@ Check:
 
 - no duplicated `src/admin-core` or `src/admin-vue` domain implementations.
 
-- [ ] **Step 3: Run checks**
+- [x] **Step 3: Rewrite frontend architecture documentation**
+
+Document the shared source packages, independent shell builds, visual ownership,
+direct shared-package imports, schema checksum behavior, and the prohibition on
+local compatibility re-exports.
+
+- [x] **Step 4: Run checks**
 
 Run:
 
@@ -562,47 +624,7 @@ pnpm build
 
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
-
-```bash
-git add scripts package.json .github/workflows/ci.yml
-git commit -m "ci: enforce admin schema and shell consistency"
-```
-
-### Task 9: Remove Frontend Compatibility Shims
-
-**Files:**
-- Delete: `apps/forge-admin/web/src/admin-core/`
-- Delete: `apps/forge-admin/web-shadcn/src/admin-core/`
-- Delete: `apps/forge-admin/web-tailadmin/src/admin-core/`
-- Delete: `apps/forge-admin/web-vben/src/admin-core/`
-- Delete: `apps/forge-admin/web-vben/src/admin-vue/`
-- Delete: `apps/forge-admin/web-soybean/src/admin-core/`
-- Delete: `apps/forge-admin/web-soybean/src/admin-vue/`
-- Modify: `docs/FRONTENDS.md`
-- Modify: `docs/STANDARDS.md`
-- Modify: `CHANGELOG.md`
-
-**Interfaces:**
-- Consumes: Tasks 1-8.
-- Produces: no remaining duplicate Admin runtime source.
-
-- [ ] **Step 1: Search for obsolete imports**
-
-Run: `rg "admin-core|admin-vue|forge-provider|resources\\.ts" apps/forge-admin/web*`
-
-Expected: only shell-local adapters and component imports remain.
-
-- [ ] **Step 2: Delete compatibility shims**
-
-Remove files only after all imports point to shared packages.
-
-- [ ] **Step 3: Rewrite frontend architecture documentation**
-
-Document shared source packages, independent shell builds, visual ownership, and
-schema checksum behavior.
-
-- [ ] **Step 4: Run complete frontend verification**
+- [x] **Step 5: Run complete frontend verification**
 
 Run:
 
@@ -616,11 +638,11 @@ bash scripts/check-frontend-isolation.sh
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
-git add apps/forge-admin docs/FRONTENDS.md docs/STANDARDS.md CHANGELOG.md
-git commit -m "refactor: remove duplicated frontend admin runtime"
+git add scripts package.json .github/workflows/ci.yml docs/FRONTENDS.md docs/STANDARDS.md CHANGELOG.md
+git commit -m "ci: enforce canonical admin frontends"
 ```
 
 

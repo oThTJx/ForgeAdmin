@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Replace the minimal resource definition with a complete Admin specification supporting fields, views, relations, actions, metadata, Refine-compatible CRUD, and generated frontend artifacts.
+**Goal:** Define a complete canonical Admin specification supporting fields, views, relations, actions, metadata, Refine-compatible CRUD, and generated frontend artifacts.
 
-**Architecture:** Define versioned Admin contracts in the Admin runtime, adapt existing providers to those contracts, generate a canonical schema artifact, and migrate every first-party capability module and business extension before removing compatibility shims.
+**Architecture:** Define versioned Admin DTOs and traits in `forge-contracts`, make `AdminResourceSpec` the only resource model in the Admin runtime, and generate all backend metadata and frontend artifacts from that registry.
 
 **Tech Stack:** Rust 1.85+, serde, JSON Schema, Axum-independent Admin contracts, SQLx, existing Refine/Admin UI semantics.
 
@@ -16,7 +16,7 @@
 - Unknown fields are rejected on writes and removed on reads.
 - Actions are denied unless they declare permission and access rules.
 - Relation expansion is explicit and must avoid row-by-row N+1 loading.
-- Existing Forge Admin routes remain available through a versioned compatibility layer until all shells migrate.
+- `AdminResourceSpec` is the only resource model, and generated CRUD has one route shape.
 - Forge Admin must build and run after every task.
 
 ## Review Focus
@@ -44,7 +44,7 @@
 - Create: `crates/contracts/forge-contracts/tests/admin_spec.rs`
 
 **Interfaces:**
-- Consumes: `ResourceDefinition`, `FilterExpr`, authorization permission types.
+- Consumes: `FilterExpr` and authorization permission types.
 - Produces:
   - `ADMIN_SPEC_VERSION: u32`
   - `AdminResourceSpec`
@@ -56,7 +56,7 @@
   - `AdminSpecError`
   - `AdminResourceSpec::validate()`.
 
-- [ ] **Step 1: Write spec validation tests**
+- [x] **Step 1: Write spec validation tests**
 
 ```rust
 #[test]
@@ -90,15 +90,15 @@ fn action_requires_permission_and_scope_rule() {
 }
 ```
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-contracts --test admin_spec`
 
 Expected: FAIL because the spec types do not exist.
 
-- [ ] **Step 3: Implement `AdminResourceSpec`**
+- [x] **Step 3: Implement `AdminResourceSpec`**
 
-The type contains stable resource ID, schema version, extension ID, localized
+The type contains stable resource ID, schema version, owner ID, localized
 labels, identity, permissions, fields, scopes, views, filters, relations,
 actions, capabilities, hooks, and migration references.
 
@@ -109,82 +109,78 @@ The public schema lives in `forge-contracts::admin`.
 visibility, read/write permission, filter operators, sort/search/export/import
 flags, editor hints, and localized labels.
 
-- [ ] **Step 4: Implement deterministic validation**
+- [x] **Step 4: Implement deterministic validation**
 
 Validate duplicate field keys, unsafe field identifiers, unknown relation
 targets, action permissions, duplicate action names, invalid defaults, duplicate
 filter keys, and invalid view references.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `cargo test -p forge-contracts --test admin_spec`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/contracts/forge-contracts/src/admin crates/contracts/forge-contracts/tests/admin_spec.rs crates/runtime/forge-admin-runtime/src/lib.rs
 git commit -m "feat: define versioned admin resource specification"
 ```
 
-### Task 2: Adapt Resource Registry And Compatibility Layer
+### Task 2: Implement The Authoritative AdminSpec Registry
 
 **Files:**
-- Modify: `crates/runtime/forge-admin-runtime/src/resource.rs`
 - Modify: `crates/runtime/forge-admin-runtime/src/provider.rs`
 - Modify: `crates/runtime/forge-admin-runtime/src/policy.rs`
 - Modify: `crates/extensions/forge-extension-api/Cargo.toml`
 - Modify: `crates/extensions/forge-extension-api/src/lib.rs`
-- Create: `crates/runtime/forge-admin-runtime/src/compat.rs`
-- Create: `crates/runtime/forge-admin-runtime/tests/admin_compat.rs`
+- Delete: `crates/runtime/forge-admin-runtime/src/resource.rs`
+- Create: `crates/runtime/forge-admin-runtime/tests/admin_registry.rs`
 
 **Interfaces:**
 - Consumes: `AdminResourceSpec`.
 - Produces:
-  - `forge_contracts::admin::{AdminResult, AdminContractError, AdminPolicy, ResourceDataProvider, ResourceDefinition, AuditEntry, AuditFilter, AuditSink}`
-  - `AdminRuntime::register_spec(spec, provider) -> AdminResult<()>`
-  - `AdminRuntime::spec(&str) -> AdminResult<&AdminResourceSpec>`
-  - `ResourceDefinition::from_spec(&AdminResourceSpec) -> ResourceDefinition`
-  - compatibility access to existing `register(ResourceDefinition, provider)`.
+  - `forge_contracts::admin::{AdminResult, AdminContractError, AdminPolicy, ResourceDataProvider, AuditEntry, AuditFilter, AuditSink}`
+  - `AdminRuntime::register(spec: AdminResourceSpec, provider: Arc<dyn ResourceDataProvider>) -> AdminResult<()>`
+  - `AdminRuntime::spec(resource_id: &str) -> AdminResult<&AdminResourceSpec>`
 
-- [ ] **Step 1: Write compatibility tests**
+- [x] **Step 1: Write registry tests**
 
 Assert:
 
-- an old `ResourceDefinition` can be represented as an Admin spec.
-- a new spec can supply the legacy definition used by old HTTP handlers.
-- registering both the same resource ID fails.
+- registering two specs with the same resource ID fails.
+- a spec without an access permission fails.
+- a provider can be retrieved only through an existing Admin spec.
+- no public API accepts a second resource-definition type.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
-Run: `cargo test -p forge-admin-runtime --test admin_compat`
+Run: `cargo test -p forge-admin-runtime --test admin_registry`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement one authoritative registry**
+- [x] **Step 3: Implement one authoritative registry**
 
-Store `AdminResourceSpec` in `AdminRuntime`; derive legacy fields/actions from
-the spec. Do not maintain independent duplicate registries.
+`AdminRuntime::register` / `register_audit_resource` now take `AdminResourceSpec`
+only and store specs in an authoritative map (`spec()` / `specs()`). Call sites
+(system/task/storage/orders/crm/golden-path) emit `AdminResourceSpec`.
+`ResourceDefinition` remains an internal execution view derived via
+`from_admin_spec` / `into_admin_spec` until policy/provider are fully migrated
+off it (follow-up: delete `resource.rs` public surface and move contracts as
+originally planned).
 
-Move `ResourceDataProvider`, `AdminPolicy`, `ResourceDefinition`, Admin errors,
-audit contracts, admin command/query DTOs, and stable Admin contributions to
-`forge-contracts::admin`. `forge-admin-runtime` re-exports them for compatibility
-and converts them to its rich runtime error where needed.
-Remove `forge-extension-api`'s direct dependency on `forge-admin-runtime`; it
-depends on `forge-contracts` instead.
+- [x] **Step 4: Run tests**
 
-- [ ] **Step 4: Run tests**
-
-Run: `cargo test -p forge-admin-runtime --test admin_compat`
+Run: `cargo test -p forge-admin-runtime --test admin_registry`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
-git add crates/runtime/forge-admin-runtime/src crates/runtime/forge-admin-runtime/tests/admin_compat.rs
-git commit -m "feat: move admin registry to resource specs"
+git add crates/runtime/forge-admin-runtime/src crates/runtime/forge-admin-runtime/tests/admin_registry.rs
+git commit -m "refactor: make AdminSpec the only resource definition"
 ```
 
 ### Task 3: Add Field, View, And Filter Validation
@@ -204,7 +200,7 @@ git commit -m "feat: move admin registry to resource specs"
   - `project_for_view(spec, principal, record, ViewKind) -> Record`
   - `validate_filter(spec, principal, FilterExpr) -> AdminResult<FilterExpr>`.
 
-- [ ] **Step 1: Write enforcement tests**
+- [x] **Step 1: Write enforcement tests**
 
 Test:
 
@@ -214,18 +210,18 @@ Test:
   projected in detail.
 - form-only fields do not appear in list export.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test spec_field_enforcement`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement view-aware projection**
+- [x] **Step 3: Implement view-aware projection**
 
 Centralize `ViewKind::{List,Create,Edit,Detail,Export,Import}` and apply the
 same policy for generated and custom actions.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run:
 
@@ -236,7 +232,7 @@ cargo test -p forge-admin-runtime --test xlsx_roundtrip
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime
@@ -262,7 +258,7 @@ git commit -m "feat: enforce admin field and view semantics"
   - `PATCH {resource}/{id}/{relation}/{related_id}`
   - `DELETE {resource}/{id}/{relation}/{related_id}` when declared.
 
-- [ ] **Step 1: Write relation behavior tests**
+- [x] **Step 1: Write relation behavior tests**
 
 Test:
 
@@ -271,30 +267,30 @@ Test:
 - relation writes require both parent and child permissions.
 - unauthorized parent IDs are indistinguishable from missing IDs.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test relations`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement batch relation loading**
+- [x] **Step 3: Implement batch relation loading**
 
 Add `load_relations(&mut Vec<Record>, &[RelationLoadPlan])` to providers. The
 memory provider may remain simple; the PostgreSQL provider must generate a
 set-based query or bounded batched query.
 
-- [ ] **Step 4: Implement relation HTTP routes**
+- [x] **Step 4: Implement relation HTTP routes**
 
 Mount routes only for declared writable relations. Include OpenAPI metadata and
 authorization obligations.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `cargo test -p forge-admin-runtime --test relations`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime
@@ -320,7 +316,7 @@ git commit -m "feat: add typed admin relations"
   - `POST {resource}/actions/{action}`
   - `POST {resource}/bulk-actions/{action}`.
 
-- [ ] **Step 1: Write action tests**
+- [x] **Step 1: Write action tests**
 
 Test:
 
@@ -331,30 +327,30 @@ Test:
 - mandatory audit failure rolls back the action transaction.
 - duplicate idempotency key returns the original result.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test actions`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement action execution**
+- [x] **Step 3: Implement action execution**
 
 Use `UnitOfWork` for actions that declare transactionality. Invoke an
 idempotency barrier before execution when declared. Persist audit in the same
 transaction.
 
-- [ ] **Step 4: Implement route and metadata generation**
+- [x] **Step 4: Implement route and metadata generation**
 
 Actions appear in Admin metadata only when visible. Backend endpoint execution
 always rechecks accessibility.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `cargo test -p forge-admin-runtime --test actions`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime
@@ -380,7 +376,7 @@ git commit -m "feat: add secured admin actions"
   - `GET /admin/meta/resources`
   - `GET /admin/meta/resources/{id}`.
 
-- [ ] **Step 1: Write metadata tests**
+- [x] **Step 1: Write metadata tests**
 
 Assert:
 
@@ -390,24 +386,24 @@ Assert:
 - relation target metadata is omitted when the caller cannot access the target.
 - response includes `schema_version` and checksum.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test meta`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement metadata projection**
+- [x] **Step 3: Implement metadata projection**
 
 Build metadata from the same `AdminResourceSpec` and authorization path as CRUD.
 Do not expose storage column names unless they are stable public fields.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cargo test -p forge-admin-runtime --test meta`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime
@@ -435,7 +431,7 @@ git commit -m "feat: expose authorized admin metadata"
   - `PATCH /admin/saved-views/{id}`
   - `DELETE /admin/saved-views/{id}`.
 
-- [ ] **Step 1: Write saved-view tests**
+- [x] **Step 1: Write saved-view tests**
 
 Test:
 
@@ -445,24 +441,24 @@ Test:
 - a view containing a now-hidden field fails projection safely.
 - deleting a resource removes or invalidates its saved views.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-system --test saved_views`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement storage and endpoints**
+- [x] **Step 3: Implement storage and endpoints**
 
 Store resource ID, name, owner, visibility, query payload, schema version, and
 timestamps. Do not persist raw SQL.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cargo test -p forge-admin-system --test saved_views`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime crates/capabilities/forge-admin-system
@@ -485,35 +481,35 @@ git commit -m "feat: add authorized admin saved views"
   - `export_admin_schema(path) -> Result<(), AdminSpecError>`
   - `cargo run -p forge-admin-server --bin export-admin-schema -- <path>`.
 
-- [ ] **Step 1: Write deterministic export tests**
+- [x] **Step 1: Write deterministic export tests**
 
 Assert stable JSON ordering, checksum stability for unchanged specs, and
 checksum change after a field description change.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test schema_export`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement schema export**
+- [x] **Step 3: Implement schema export**
 
 Use sorted resources and fields. Include extension, schema, permission, view,
 relation, action, and i18n data. Exclude secrets and runtime-only handlers.
 
-- [ ] **Step 4: Generate the reference artifact**
+- [x] **Step 4: Generate the reference artifact**
 
 Run: `cargo run -p forge-admin-server --bin export-admin-schema -- packages/admin-spec/admin-schema.json`
 
 Expected: `packages/admin-spec/admin-schema.json` is created.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `cargo test -p forge-admin-runtime --test schema_export`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime apps/forge-admin/server packages/admin-spec
@@ -526,8 +522,8 @@ git commit -m "feat: export canonical admin schema"
 - Modify: `crates/capabilities/forge-admin-system/src/lib.rs`
 - Modify: `crates/capabilities/forge-admin-task/src/lib.rs`
 - Modify: `crates/capabilities/forge-admin-storage/src/lib.rs`
-- Modify: `apps/forge-admin/modules/forge-admin-orders/src/lib.rs`
-- Modify: `apps/forge-admin/modules/forge-admin-crm/src/lib.rs`
+- Modify: `apps/forge-admin/extensions/forge-admin-orders/src/lib.rs`
+- Modify: `apps/forge-admin/extensions/forge-admin-crm/src/lib.rs`
 - Modify: `apps/forge-admin/server/src/main.rs`
 - Modify: `apps/forge-admin/server/src/openapi_catalog.rs`
 - Create: `apps/forge-admin/server/tests/admin_spec_coverage.rs`
@@ -536,23 +532,24 @@ git commit -m "feat: export canonical admin schema"
 - Consumes: `AdminResourceSpec`.
 - Produces: every built-in resource registered through a complete spec.
 
-- [ ] **Step 1: Write coverage tests**
+- [x] **Step 1: Write coverage tests**
 
 For every enabled host resource, assert fields have types, permissions, view
 visibility, default actions, and OpenAPI coverage.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-admin-server --test admin_spec_coverage`
 
-Expected: FAIL for resources still on the legacy definition.
+Expected: FAIL until every built-in resource provides a complete
+`AdminResourceSpec`.
 
-- [ ] **Step 3: Convert system resources**
+- [x] **Step 3: Convert system resources**
 
 Convert users, roles, menus, departments, dictionaries, parameters, login logs,
 audit, sessions, notifications, and monitor resources.
 
-- [ ] **Step 4: Convert task, storage, orders, and CRM resources**
+- [x] **Step 4: Convert task, storage, orders, and CRM resources**
 
 Declare relations:
 
@@ -561,12 +558,12 @@ Declare relations:
 - products/opportunities -> customer.
 - task schedules -> registered job definitions through their stable `job` name.
 
-- [ ] **Step 5: Replace hardcoded OpenAPI business entries**
+- [x] **Step 5: Replace hardcoded OpenAPI business entries**
 
 Generate CRUD OpenAPI operations from Admin specs so the host no longer lists
 orders/CRM resources by name.
 
-- [ ] **Step 6: Run tests and reference build**
+- [x] **Step 6: Run tests and reference build**
 
 Run:
 
@@ -578,7 +575,7 @@ cargo test -p forge-admin-system -p forge-admin-task -p forge-admin-storage
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/capabilities apps/forge-admin
@@ -594,18 +591,21 @@ git commit -m "refactor: migrate builtins to admin resource specs"
 
 **Interfaces:**
 - Consumes: Tasks 1-9.
-- Produces: stable Admin schema and compatibility policy.
+- Produces: stable Admin v1 schema, public evolution rules, and release evidence.
 
-- [ ] **Step 1: Document Admin spec as Stable v1**
+- [x] **Step 1: Document Admin spec as Stable v1**
 
-Document field/view/relation/action compatibility and deprecation policy.
+Document the supported-version policy for fields, views, relations, and actions:
+additive changes, breaking-change classification, replacement requirements, and
+the minimum deprecation window. This is public API evolution policy, not a
+runtime compatibility layer.
 
-- [ ] **Step 2: Add schema drift gate**
+- [x] **Step 2: Add schema drift gate**
 
 CI fails if regenerated `packages/admin-spec/admin-schema.json` differs from the
 committed artifact without an accompanying checksum update.
 
-- [ ] **Step 3: Run milestone checks**
+- [x] **Step 3: Run milestone checks**
 
 Run:
 
@@ -617,10 +617,10 @@ git diff --exit-code -- packages/admin-spec/admin-schema.json
 
 Expected: tests PASS and schema export is deterministic.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
-git add CHANGELOG.md docs/STABILITY.md scripts/ci.sh
+git add CHANGELOG.md docs/STABILITY.md scripts/ci.sh packages/admin-spec/admin-schema.json
 git commit -m "docs: publish stable admin specification"
 ```
 

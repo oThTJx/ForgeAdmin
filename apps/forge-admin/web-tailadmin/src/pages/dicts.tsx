@@ -1,4 +1,4 @@
-import { dictItemsResource, dictTypesResource } from "@admin-core";
+import { dictItemsResource, dictTypesResource } from "@forge/admin-core";
 import { useState } from "react";
 import { CrudPage } from "../components/crud";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui";

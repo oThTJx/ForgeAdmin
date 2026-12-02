@@ -6,50 +6,100 @@
 //! - Record → [`AdminPolicy::authorize_record`]
 //! - Data Scope → [`AdminPolicy::record_scope`] → attached on [`SecuredQuery`]
 
+mod action;
 mod audit;
 mod error;
 mod field_value;
+mod menu_seed;
+mod meta;
 mod outbox;
 mod policy;
 mod provider;
 mod query_params;
+mod relation;
 mod resource;
+mod saved_view;
+mod schema_export;
 mod sql;
+mod validation;
 
 #[cfg(feature = "postgres")]
 mod pg_audit;
 
 #[cfg(feature = "auth-web")]
+mod action_http;
+#[cfg(feature = "auth-web")]
 mod http;
+#[cfg(feature = "auth-web")]
+mod meta_http;
+#[cfg(feature = "auth-web")]
+mod relation_http;
+#[cfg(feature = "auth-web")]
+mod saved_view_http;
 
 mod xlsx;
 
 pub use xlsx::{export_bytes, import_rows};
 
+pub use action::{
+    visible_actions, ActionContext, ActionFuture, ActionHandler, ActionOutcome,
+};
 pub use audit::{AuditEntry, AuditFuture, AuditSink, MemoryAuditLog};
 pub use error::{AdminError, AdminResult};
 pub use field_value::FieldValueParser;
+/// Canonical Admin specification DTOs (`forge-contracts::admin`).
+pub use forge_contracts::admin::{
+    ActionKind as AdminActionKind, ActionSpec as AdminActionSpec, AdminResourceSpec,
+    AdminSpecError, AdminSpecResult, FieldSpec as AdminFieldSpec, FieldVisibility,
+    RelationSpec as AdminRelationSpec, ViewKind, ADMIN_SPEC_VERSION,
+};
+pub use forge_kernel::core::{
+    AuthorizationDecision, DecisionEffect, FieldMask, PolicyObligation, RowConstraint,
+};
+#[cfg(feature = "web")]
+pub use menu_seed::append_audit;
+pub use menu_seed::{i18n_map, MenuSeed, SharedAudit};
+pub use meta::{
+    AdminMeta, AdminMetaAction, AdminMetaDocument, AdminMetaField, AdminMetaFilter,
+    AdminMetaRelation, AdminMetaResource, AdminMetaViews,
+};
 pub use outbox::RecordingOutbox;
 #[cfg(feature = "postgres")]
 pub use pg_audit::{PgAuditLog, SCHEMA_SQL as PG_AUDIT_SCHEMA_SQL};
 pub use policy::{
-    authorize_action, authorize_list_scope, authorize_view, authorize_writable_fields, decide_action,
-    filter_find, merge_record_data, project_list, secure_query, secure_unsecured_query, AdminPolicy,
-    AdminPrincipal, PermissionPolicy,
-};
-pub use forge_kernel::core::{
-    AuthorizationDecision, DecisionEffect, FieldMask, PolicyObligation, RowConstraint,
+    authorize_action, authorize_list_scope, authorize_view, authorize_writable_fields,
+    decide_action, filter_find, merge_record_data, project_list, secure_query,
+    secure_unsecured_query, AdminPolicy, AdminPrincipal, PermissionPolicy,
 };
 pub use provider::{
     notes_resource, AdminProviderFuture, AdminRuntime, MemoryJsonStore, MemoryKvProvider,
     MemoryNotesStore, ResourceDataProvider, BATCH_LIMIT,
 };
 pub use query_params::{parse_refine_query, QueryParseError, UnsecuredQueryRequest};
+pub use relation::{
+    belongs_to_labeled, has_many_writable, RelationDataProvider, RelationLoadPlan,
+};
+pub use saved_view::{
+    project_saved_view, validate_saved_view_query, MemorySavedViewStore, SavedView,
+    SavedViewCreate, SavedViewFuture, SavedViewPatch, SavedViewStore, SavedViewVisibility,
+    SAVED_VIEW_SHARE_PERMISSION,
+};
+pub use schema_export::{
+    admin_schema_json, build_admin_schema, export_admin_schema, AdminSchemaArtifact,
+};
 pub use resource::{
     ActionDef, FieldKind, ListPage, Record, RecordId, RecordScope, ResourceDefinition,
     SecuredQuery, SortDir, UserQuery,
 };
 pub use sql::{ColumnType, TableResourceProvider};
+pub use validation::{
+    export_fields, import_fields, project_for_view, validate_create, validate_filter,
+    validate_search_field, validate_sort_field, validate_update,
+};
 
 #[cfg(feature = "auth-web")]
-pub use http::{mount_access_check, mount_audit_log, mount_resource_crud};
+pub use action_http::mount_resource_actions;
+#[cfg(feature = "auth-web")]
+pub use http::{
+    mount_access_check, mount_admin_meta, mount_audit_log, mount_resource_crud, mount_saved_views,
+};

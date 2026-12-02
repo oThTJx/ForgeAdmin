@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { client, store, tr } from "@admin-vue";
+import { client } from "../forge-client"
+import { store, tr } from "../forge-store";
 import { AlertCircle, Loader2, Lock, ShieldCheck, User } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";

@@ -83,7 +83,7 @@ impl ModuleApp {
         &self.contributions
     }
 
-    /// Host takes typed contribution bags (e.g. AdminPluginBag) after build.
+    /// Host may take typed contribution bags after build when modules register them.
     pub fn contributions_mut(&mut self) -> &mut ContributionRegistry {
         &mut self.contributions
     }

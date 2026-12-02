@@ -9,17 +9,22 @@ publish = false
 name = "forge-admin"
 path = "src/main.rs"
 
+[[bin]]
+name = "export-admin-schema"
+path = "src/bin/export-admin-schema.rs"
+
 [features]
 default = ["orders", "crm"]
-# Host-owned sample business plugin: apps/forge-admin/plugins/forge-plugin-orders.
-orders = ["dep:forge-plugin-orders"]
-# Internal CRM (5 tables) — STANDARDS acceptance business plugin.
-crm = ["dep:forge-plugin-crm"]
+# Host-owned sample business extension: apps/forge-admin/extensions/forge-admin-orders.
+orders = ["dep:forge-admin-orders"]
+# Internal CRM (5 tables) — STANDARDS acceptance business extension.
+crm = ["dep:forge-admin-crm"]
 # Build with OTLP export + W3C trace propagation; enable at runtime via FORGE_OTLP_ENDPOINT.
 otel = ["forge-obs/otel", "forge-web-axum/otel"]
 
 [dependencies]
 forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
 forge-web = { workspace = true }
 forge-web-axum = { workspace = true }
 forge-data = { workspace = true }
@@ -28,12 +33,12 @@ forge-auth = { workspace = true, features = ["web", "postgres", "jobs", "redis"]
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web", "postgres"] }
 forge-jobs = { workspace = true, features = ["postgres"] }
 forge-obs = { workspace = true }
-forge-plugin-api = { workspace = true }
-forge-plugin-system = { workspace = true, features = ["postgres", "redis"] }
-forge-plugin-task = { workspace = true, features = ["postgres"] }
-forge-plugin-storage = { workspace = true, features = ["postgres"] }
-forge-plugin-orders = { workspace = true, optional = true }
-forge-plugin-crm = { workspace = true, optional = true }
+forge-extension-host = { workspace = true }
+forge-admin-system = { workspace = true, features = ["postgres", "redis"] }
+forge-admin-task = { workspace = true, features = ["postgres"] }
+forge-admin-storage = { workspace = true, features = ["postgres"] }
+forge-admin-orders = { workspace = true, optional = true }
+forge-admin-crm = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 bytes = { workspace = true }

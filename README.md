@@ -3,17 +3,20 @@
 Rust admin kernel + shippable product **Forge Admin**.
 
 ```text
-apps/forge-admin/          ← product host (API + 5 self-contained shells + host business plugins)
+apps/forge-admin/          ← product host (API + 5 self-contained shells + host extensions)
 crates/
   kernel/                  ← composition primitives
+  contracts/               ← forge-contracts
   runtime/                 ← web/data/auth/admin-runtime/jobs/…
   adapters/                ← axum, postgres
-  plugins/                 ← forge-plugin-api contract + core plugins (system/task/storage)
+  capabilities/            ← core modules (system/task/storage)
+  extensions/              ← forge-extension-api + host + remote
   umbrella/forge           ← feature-gated re-exports
-  tools/forge-cli          ← optional `forge new app` scaffold
+  tools/forge-cli          ← check/doctor/schema/migrate/extension + optional `new app`
 examples/                  ← capability slices (not the product)
+templates/                 ← minimal-api / admin-app / worker-service scaffolds
 deploy/                    ← compose + API Dockerfile + Jenkins
-docs/                      ← architecture / roadmap / archived research
+docs/                      ← architecture / upgrading / security / roadmap
 scripts/                   ← CI and smoke gates
 ```
 
@@ -41,12 +44,18 @@ Login: username `admin`, password = `FORGE_ADMIN_PASSWORD`. Entry `admin`.
 
 Details: [`apps/forge-admin/README.md`](apps/forge-admin/README.md).
 
-## Examples (not production)
+## Examples & templates (not production)
 
 ```bash
-cargo run -p golden-path   # Auth + AdminRuntime HTTP slice → :3010 (CI smoke)
-cargo run -p forge-api     # umbrella crate consumer proof
+cargo run -p golden-path                 # Auth + AdminRuntime HTTP slice → :3010
+cargo run -p forge-api                   # umbrella crate consumer proof
+cargo run -p admin-agent                 # Admin list + Agent run-state
+cargo run -p remote-extension-example    # remote ExtensionManifest only
+powershell -File scripts/smoke-examples.ps1
+powershell -File scripts/smoke-admin-platform.ps1
 ```
+
+Copyable scaffolds: `templates/minimal-api`, `templates/admin-app`, `templates/worker-service` — see [`docs/UPGRADING.md`](docs/UPGRADING.md).
 
 Product UIs: five interchangeable shells on `:5180-:5184` — see [`docs/FRONTENDS.md`](docs/FRONTENDS.md). Default is Ant Design Pro (`apps/forge-admin/web`).
 
@@ -54,10 +63,10 @@ Product UIs: five interchangeable shells on `:5180-:5184` — see [`docs/FRONTEN
 
 | Put here | Do not put here |
 |----------|-----------------|
-| New capability → `crates/runtime/` | Business plugins in `runtime/` |
+| New runtime capability → `crates/runtime/` | Business extensions in `runtime/` |
 | New DB/HTTP driver → `crates/adapters/` | Second Admin SPA under `examples/` |
-| Core plugin → `crates/plugins/` (allowlist: api/system/task/storage) | Business plugins under `crates/` |
-| Host business / customer plugin → `apps/forge-admin/plugins/` | Root-level `plugins/` |
+| Core module → `crates/capabilities/` (system/task/storage) | Business extensions under `crates/` |
+| Host business / customer extension → `apps/forge-admin/extensions/` | Any `plugins/` tree |
 | Frontend shell → `apps/forge-admin/web-*` | Cross-app imports / shared frontend workspace packages |
 | Deployables → `apps/` + `deploy/` | Deploy config scattered at repo root only |
 
@@ -73,4 +82,4 @@ powershell -File scripts/check-dep-edges.ps1   # or bash scripts/check-dep-edges
 bash scripts/ci.sh
 ```
 
-Docs: [`docs/FRONTENDS.md`](docs/FRONTENDS.md) (five shells) · [`docs/STANDARDS.md`](docs/STANDARDS.md) (AI/human norms) · [`docs/`](docs/README.md) · [`AGENTS.md`](AGENTS.md) · crate map: [`crates/README.md`](crates/README.md) · deploy: [`deploy/README.md`](deploy/README.md)
+Docs: [`docs/FRONTENDS.md`](docs/FRONTENDS.md) (five shells) · [`docs/STANDARDS.md`](docs/STANDARDS.md) (AI/human norms) · [`docs/SUPPORTED-VERSIONS.md`](docs/SUPPORTED-VERSIONS.md) · [`docs/RELEASE.md`](docs/RELEASE.md) · [`docs/UPGRADING.md`](docs/UPGRADING.md) · [`docs/`](docs/README.md) · [`AGENTS.md`](AGENTS.md) · crate map: [`crates/README.md`](crates/README.md) · deploy: [`deploy/README.md`](deploy/README.md)

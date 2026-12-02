@@ -9,7 +9,8 @@ use serde_json::json;
 fn undeclared_action_returns_deny_with_action_undeclared() {
     let policy = PermissionPolicy::new();
     let principal = AdminPrincipal::new("alice", ["notes.access", "notes.create"]);
-    let decision = decide_action(&policy, &principal, &notes_resource(), "explode");
+    let resource = ResourceDefinition::from_admin_spec(&notes_resource());
+    let decision = decide_action(&policy, &principal, &resource, "explode");
     assert!(!decision.allowed());
     assert_eq!(decision.reason_code, "action_undeclared");
 }
@@ -37,22 +38,20 @@ fn dept_scope_without_subtree_is_never_true_row_constraint() {
 fn field_denial_includes_hidden_field_in_field_mask() {
     let policy = PermissionPolicy::new();
     let principal = AdminPrincipal::new("alice", ["notes.access"]);
-    let decision = policy.authorize_field(&principal, &notes_resource(), "internal_score");
+    let resource = ResourceDefinition::from_admin_spec(&notes_resource());
+    let decision = policy.authorize_field(&principal, &resource, "internal_score");
     assert!(!decision.allowed());
     assert_eq!(decision.reason_code, "field_denied");
     let mask = decision.field_mask().expect("FieldMask obligation");
     assert!(mask.contains("internal_score"), "{mask:?}");
-    assert_eq!(
-        mask,
-        &FieldMask::hidden(["internal_score"])
-    );
+    assert_eq!(mask, &FieldMask::hidden(["internal_score"]));
 }
 
 #[test]
 fn mandatory_audit_resources_include_require_audit() {
     let policy = PermissionPolicy::new();
     let principal = AdminPrincipal::new("alice", ["notes.access", "notes.create"]);
-    let resource = notes_resource().require_audit();
+    let resource = ResourceDefinition::from_admin_spec(&notes_resource().require_audit());
     let decision = decide_action(&policy, &principal, &resource, "create");
     assert!(decision.allowed());
     assert!(decision.requires_audit());
@@ -100,7 +99,6 @@ async fn require_audit_without_sink_rejects_write() {
                     "owner_id": "alice",
                     "title": "needs audit",
                     "published": false,
-                    "internal_score": 0,
                 }),
             },
         )

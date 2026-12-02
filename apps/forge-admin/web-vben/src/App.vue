@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { store } from "@admin-vue";
+import { store } from "./forge-store";
 import { Loader2 } from "lucide-vue-next";
 import { watch } from "vue";
 import { useRoute, useRouter } from "vue-router";

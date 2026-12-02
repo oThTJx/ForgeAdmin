@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { SelectOption } from "@admin-core";
-import { tr } from "@admin-vue";
+import type { SelectOption } from "@forge/admin-core";
+import { tr } from "../../forge-store";
 import { ChevronDown } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { cn } from "../../lib/utils";

@@ -1,5 +1,7 @@
 use crate::actor::JobActor;
 use crate::error::{JobError, JobResult};
+use forge_contracts::jobs::{EnqueueOptions, EnqueueResult, JobPriority};
+use forge_contracts::obs::TraceContext;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
@@ -19,6 +21,15 @@ pub struct JobEnvelope {
     /// Who enqueued this job — execute-time authz uses this, not the worker process.
     #[serde(default)]
     pub enqueued_by: Option<JobActor>,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub unique_key: Option<String>,
+    #[serde(default)]
+    pub enqueue_id: Option<String>,
+    /// W3C trace context captured at enqueue time.
+    #[serde(default)]
+    pub trace_context: Option<TraceContext>,
 }
 
 impl JobEnvelope {
@@ -29,11 +40,27 @@ impl JobEnvelope {
             payload,
             attempt: 1,
             enqueued_by: None,
+            priority: JobPriority::default().0,
+            unique_key: None,
+            enqueue_id: None,
+            trace_context: None,
         }
     }
 
     pub fn with_actor(mut self, actor: JobActor) -> Self {
         self.enqueued_by = Some(actor);
+        self
+    }
+
+    pub fn with_trace(mut self, trace: TraceContext) -> Self {
+        self.trace_context = Some(trace);
+        self
+    }
+
+    pub fn apply_options(mut self, options: &EnqueueOptions) -> Self {
+        self.priority = options.priority.0;
+        self.unique_key = options.unique_key.clone();
+        self.enqueue_id = options.enqueue_id.clone();
         self
     }
 
@@ -44,6 +71,10 @@ impl JobEnvelope {
             payload: self.payload.clone(),
             attempt: self.attempt.saturating_add(1),
             enqueued_by: self.enqueued_by.clone(),
+            priority: self.priority,
+            unique_key: self.unique_key.clone(),
+            enqueue_id: self.enqueue_id.clone(),
+            trace_context: self.trace_context.clone(),
         }
     }
 }
@@ -70,6 +101,8 @@ struct QueuedJob {
     envelope: JobEnvelope,
     available_at_ms: u64,
     locked_until_ms: Option<u64>,
+    #[serde(default)]
+    created_at_ms: u64,
 }
 
 fn now_ms() -> u64 {
@@ -86,19 +119,61 @@ fn backoff_delay(unit: Duration, attempt: u32) -> Duration {
     Duration::from_millis(millis.min(u128::from(u64::MAX)) as u64)
 }
 
-/// Claim the first job whose backoff has elapsed and whose lease is free/expired.
+fn job_is_claimable(job: &QueuedJob, now: u64) -> bool {
+    job.available_at_ms <= now
+        && job
+            .locked_until_ms
+            .map(|until| until <= now)
+            .unwrap_or(true)
+}
+
+fn job_is_running(job: &QueuedJob, now: u64) -> bool {
+    job.locked_until_ms
+        .map(|until| until > now)
+        .unwrap_or(false)
+}
+
+/// Claim the highest-priority available job (`priority DESC`, then `available_at`, `created_at`).
 fn claim_ready(queue: &mut [QueuedJob], lease: Duration) -> Option<JobEnvelope> {
     let now = now_ms();
     let lease_ms = lease.as_millis().min(u128::from(u64::MAX)) as u64;
-    let job = queue.iter_mut().find(|job| {
-        job.available_at_ms <= now
-            && job
-                .locked_until_ms
-                .map(|until| until <= now)
-                .unwrap_or(true)
-    })?;
+    let idx = queue
+        .iter()
+        .enumerate()
+        .filter(|(_, job)| job_is_claimable(job, now))
+        .min_by(|(_, a), (_, b)| {
+            b.envelope
+                .priority
+                .cmp(&a.envelope.priority)
+                .then_with(|| a.available_at_ms.cmp(&b.available_at_ms))
+                .then_with(|| a.created_at_ms.cmp(&b.created_at_ms))
+        })
+        .map(|(i, _)| i)?;
+    let job = &mut queue[idx];
     job.locked_until_ms = Some(now.saturating_add(lease_ms));
     Some(job.envelope.clone())
+}
+
+fn find_unique_conflict<'a>(
+    queue: &'a [QueuedJob],
+    unique_key: &str,
+    dedupe_running: bool,
+) -> Option<&'a QueuedJob> {
+    let now = now_ms();
+    queue.iter().find(|job| {
+        job.envelope.unique_key.as_deref() == Some(unique_key)
+            && (dedupe_running || !job_is_running(job, now))
+    })
+}
+
+fn push_queued(queue: &mut Vec<QueuedJob>, envelope: JobEnvelope, available_at_ms: u64) {
+    let created = now_ms();
+    queue.push(QueuedJob {
+        envelope,
+        available_at_ms,
+        locked_until_ms: None,
+        created_at_ms: created,
+    });
 }
 
 #[cfg(test)]
@@ -128,6 +203,22 @@ pub trait JobQueue: Send + Sync {
     fn enqueue(&self, envelope: JobEnvelope) -> JobQueueFuture<'_, ()>;
     fn dequeue(&self) -> JobQueueFuture<'_, Option<JobEnvelope>>;
     fn len(&self) -> JobQueueFuture<'_, usize>;
+
+    /// Enqueue with priority / delay / unique-key options.
+    ///
+    /// Default applies options then calls [`JobQueue::enqueue`] (no uniqueness).
+    fn enqueue_with(
+        &self,
+        envelope: JobEnvelope,
+        options: EnqueueOptions,
+    ) -> JobQueueFuture<'_, EnqueueResult> {
+        Box::pin(async move {
+            let envelope = envelope.apply_options(&options);
+            let job_id = envelope.id.clone();
+            self.enqueue(envelope).await?;
+            Ok(EnqueueResult::Enqueued { job_id })
+        })
+    }
 
     /// Lease length for a claimed job. `ZERO` disables heartbeats.
     fn lease_duration(&self) -> Duration {
@@ -225,12 +316,36 @@ impl MemoryJobQueue {
 impl JobQueue for MemoryJobQueue {
     fn enqueue(&self, envelope: JobEnvelope) -> JobQueueFuture<'_, ()> {
         Box::pin(async move {
-            self.inner.lock().expect("queue").push(QueuedJob {
+            push_queued(
+                &mut self.inner.lock().expect("queue"),
                 envelope,
-                available_at_ms: now_ms(),
-                locked_until_ms: None,
-            });
+                now_ms(),
+            );
             Ok(())
+        })
+    }
+
+    fn enqueue_with(
+        &self,
+        envelope: JobEnvelope,
+        options: EnqueueOptions,
+    ) -> JobQueueFuture<'_, EnqueueResult> {
+        Box::pin(async move {
+            let envelope = envelope.apply_options(&options);
+            let available_at_ms = options.available_at_ms.unwrap_or_else(now_ms);
+            let mut guard = self.inner.lock().expect("queue");
+            if let Some(key) = options.unique_key.as_deref() {
+                if let Some(existing) =
+                    find_unique_conflict(&guard, key, options.dedupe_running)
+                {
+                    return Ok(EnqueueResult::AlreadyPending {
+                        job_id: existing.envelope.id.clone(),
+                    });
+                }
+            }
+            let job_id = envelope.id.clone();
+            push_queued(&mut guard, envelope, available_at_ms);
+            Ok(EnqueueResult::Enqueued { job_id })
         })
     }
 
@@ -292,11 +407,7 @@ impl JobQueue for MemoryJobQueue {
                         job.available_at_ms = available_at_ms;
                         job.locked_until_ms = None;
                     }
-                    None => guard.push(QueuedJob {
-                        envelope,
-                        available_at_ms,
-                        locked_until_ms: None,
-                    }),
+                    None => push_queued(&mut guard, envelope, available_at_ms),
                 }
             } else {
                 self.inner
@@ -455,12 +566,33 @@ impl JobQueue for FileJobQueue {
     fn enqueue(&self, envelope: JobEnvelope) -> JobQueueFuture<'_, ()> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("queue");
-            guard.push(QueuedJob {
-                envelope,
-                available_at_ms: now_ms(),
-                locked_until_ms: None,
-            });
+            push_queued(&mut guard, envelope, now_ms());
             self.persist(&guard)
+        })
+    }
+
+    fn enqueue_with(
+        &self,
+        envelope: JobEnvelope,
+        options: EnqueueOptions,
+    ) -> JobQueueFuture<'_, EnqueueResult> {
+        Box::pin(async move {
+            let envelope = envelope.apply_options(&options);
+            let available_at_ms = options.available_at_ms.unwrap_or_else(now_ms);
+            let mut guard = self.inner.lock().expect("queue");
+            if let Some(key) = options.unique_key.as_deref() {
+                if let Some(existing) =
+                    find_unique_conflict(&guard, key, options.dedupe_running)
+                {
+                    return Ok(EnqueueResult::AlreadyPending {
+                        job_id: existing.envelope.id.clone(),
+                    });
+                }
+            }
+            let job_id = envelope.id.clone();
+            push_queued(&mut guard, envelope, available_at_ms);
+            self.persist(&guard)?;
+            Ok(EnqueueResult::Enqueued { job_id })
         })
     }
 
@@ -527,11 +659,7 @@ impl JobQueue for FileJobQueue {
                         job.available_at_ms = available_at_ms;
                         job.locked_until_ms = None;
                     }
-                    None => guard.push(QueuedJob {
-                        envelope,
-                        available_at_ms,
-                        locked_until_ms: None,
-                    }),
+                    None => push_queued(&mut guard, envelope, available_at_ms),
                 }
                 return self.persist(&guard);
             }

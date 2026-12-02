@@ -24,7 +24,8 @@ fn runtime(soft: bool) -> (AdminRuntime<PermissionPolicy>, Arc<MemoryNotesStore>
             .action("delete", "notes.delete")
             .fields(["id", "owner_id", "title"])
     };
-    rt.register(resource, store.clone()).expect("register");
+    rt.register(resource.into_admin_spec(), store.clone())
+        .expect("register");
     (rt, store)
 }
 

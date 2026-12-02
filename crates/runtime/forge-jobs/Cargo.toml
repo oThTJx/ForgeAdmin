@@ -12,6 +12,7 @@ postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 
 [dependencies]
 forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

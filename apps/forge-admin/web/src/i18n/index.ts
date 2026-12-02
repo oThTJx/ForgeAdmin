@@ -5,7 +5,7 @@ import {
   persistLocale,
   resolveI18n as resolveCoreI18n,
   type Locale,
-} from "@admin-core";
+} from "@forge/admin-core";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 

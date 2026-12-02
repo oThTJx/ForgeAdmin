@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { JobsSnapshot, JobSchedule } from "@admin-core";
-import { adminApi, tr } from "@admin-vue";
+import type { JobsSnapshot, JobSchedule } from "@forge/admin-core";
+import { adminApi } from "../forge-client"
+import { tr } from "../forge-store";
 import { Pencil, Plus, RefreshCw, Rocket, Trash2 } from "lucide-vue-next";
 import { computed, onMounted, reactive, ref } from "vue";
 import { toast } from "vue-sonner";

@@ -5,8 +5,9 @@ import {
   formatDateTime,
   type AuditQuery,
   type AuditRow,
-} from "@admin-core";
-import { adminApi, store, tr } from "@admin-vue";
+} from "@forge/admin-core";
+import { adminApi } from "../forge-client"
+import { store, tr } from "../forge-store";
 import { Download, RefreshCw, Search } from "lucide-vue-next";
 import { NButton, NCard, NDataTable, NInput, NTag, useMessage, type DataTableColumns } from "naive-ui";
 import { computed, h, onMounted, ref } from "vue";

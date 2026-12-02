@@ -126,6 +126,15 @@ impl TableResourceProvider {
         q.compile()
     }
 
+    /// Set-based `WHERE id IN (...)` for relation batch loads.
+    pub fn find_many_statement(&self, ids: &[RecordId]) -> Statement {
+        let values: Vec<DataValue> = ids.iter().map(|id| self.id_value(&id.0)).collect();
+        SelectQuery::from(self.table.clone())
+            .columns(self.columns.clone())
+            .filter(Condition::in_list(self.id_column.clone(), values))
+            .compile()
+    }
+
     fn row_to_record(&self, row: forge_data::Row) -> AdminResult<Record> {
         let mut map = Map::new();
         for (name, value) in row.columns {
@@ -285,6 +294,29 @@ impl ResourceDataProvider for TableResourceProvider {
         })
     }
 
+    fn find_many<'a>(&'a self, ids: &'a [RecordId]) -> AdminProviderFuture<'a, Vec<Record>> {
+        Box::pin(async move {
+            if ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            let mut unique: Vec<RecordId> = Vec::with_capacity(ids.len());
+            let mut seen = std::collections::BTreeSet::new();
+            for id in ids {
+                if seen.insert(id.0.clone()) {
+                    unique.push(id.clone());
+                }
+            }
+            let rows = self
+                .db
+                .fetch_all(self.find_many_statement(&unique))
+                .await
+                .map_err(|e| AdminError::Message(e.to_string()))?;
+            rows.into_iter()
+                .map(|r| self.row_to_record(r))
+                .collect::<AdminResult<Vec<_>>>()
+        })
+    }
+
     fn find_scoped<'a>(
         &'a self,
         id: &'a RecordId,
@@ -440,7 +472,7 @@ mod tests {
     use super::*;
     use crate::policy::{secure_query, AdminPrincipal, PermissionPolicy};
     use crate::provider::notes_resource;
-    use crate::resource::UserQuery;
+    use crate::resource::{ResourceDefinition, UserQuery};
 
     #[test]
     fn list_statement_embeds_attrs_bound_scope() {
@@ -454,7 +486,7 @@ mod tests {
         let policy = PermissionPolicy::new().scope_by_attr("site");
         let principal = AdminPrincipal::new("alice", ["notes.access"])
             .with_attrs(forge_kernel::core::AttrMap::new().set("site", "east"));
-        let resource = notes_resource();
+        let resource = ResourceDefinition::from_admin_spec(&notes_resource());
         let secured = secure_query(
             &policy,
             &principal,
@@ -484,7 +516,7 @@ mod tests {
         );
         let policy = PermissionPolicy::new();
         let principal = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
-        let resource = notes_resource();
+        let resource = ResourceDefinition::from_admin_spec(&notes_resource());
         let mut q = UserQuery::new("notes");
         q.limit = Some(5);
         q.offset = Some(10);
@@ -554,7 +586,7 @@ mod tests {
         let provider = TableResourceProvider::new(db, "notes", "id", ["id", "owner_id", "title"]);
         let policy = PermissionPolicy::new();
         let principal = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
-        let resource = notes_resource();
+        let resource = ResourceDefinition::from_admin_spec(&notes_resource());
 
         let mut bad = UserQuery::new("notes");
         bad.like_filters.insert("title".into(), "50%".into());

@@ -1,0 +1,15 @@
+[package]
+name = "forge-admin-crm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Internal CRM slice (5 tables) — host-owned sample business extension"
+
+[dependencies]
+forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
+forge-extension-api = { workspace = true }
+forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
+forge-data = { workspace = true }
+forge-web = { workspace = true }

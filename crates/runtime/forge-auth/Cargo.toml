@@ -9,11 +9,11 @@ description = "Auth capability: sessions, perm_version, authoritative status che
 [features]
 default = ["web"]
 web = ["dep:forge-web", "dep:http"]
-postgres = ["dep:forge-data-postgres", "dep:serde_json", "dep:sqlx"]
+postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 # Optional bridge: UserDirectory ?? JobActorValidator (does not reverse-depend from forge-jobs).
 jobs = ["dep:forge-jobs"]
 # Redis-backed sessions + login lockout (multi-instance shared state).
-redis = ["dep:redis", "dep:serde", "dep:serde_json"]
+redis = ["dep:redis", "dep:serde"]
 
 [dependencies]
 forge-kernel = { workspace = true }
@@ -21,16 +21,21 @@ forge-web = { workspace = true, optional = true }
 forge-jobs = { workspace = true, optional = true }
 forge-data-postgres = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
+serde_json = { workspace = true }
 serde = { workspace = true, optional = true }
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
     "postgres",
     "json",
 ], optional = true }
+aes-gcm = "0.10"
 argon2 = { version = "0.5" }
+base64 = "0.22"
+hmac = { version = "0.12" }
+p256 = { version = "0.13", features = ["ecdsa"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 sha2 = { version = "0.10" }
+totp-rs = { version = "5.6", default-features = false, features = ["otpauth"] }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 uuid = { workspace = true }

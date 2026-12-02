@@ -1,4 +1,4 @@
-import { formatDateTime, type LoginLogRow } from "@admin-core";
+import { formatDateTime, type LoginLogRow } from "@forge/admin-core";
 import { RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";

@@ -5,8 +5,9 @@ import {
   formatDateTime,
   type AuditQuery,
   type AuditRow,
-} from "@admin-core";
-import { adminApi, store, tr } from "@admin-vue";
+} from "@forge/admin-core";
+import { adminApi } from "../forge-client"
+import { store, tr } from "../forge-store";
 import { ChevronDown, ChevronRight, Download, RefreshCw, Search } from "lucide-vue-next";
 import { onMounted, ref } from "vue";
 import { toast } from "vue-sonner";

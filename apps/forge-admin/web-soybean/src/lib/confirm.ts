@@ -1,4 +1,4 @@
-import { tr } from "@admin-vue";
+import { tr } from "../forge-store";
 import { useDialog } from "naive-ui";
 
 export type ConfirmOptions = {

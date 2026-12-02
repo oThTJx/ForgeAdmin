@@ -1,0 +1,8 @@
+{
+  "name": "forge-admin-web-vben",
+  "dependencies": {
+    "@forge/admin-core": "workspace:*",
+    "@forge/admin-spec": "workspace:*",
+    "@forge/admin-vue": "workspace:*"
+  }
+}

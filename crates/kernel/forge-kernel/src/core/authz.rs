@@ -31,7 +31,10 @@ pub struct RowConstraint {
 }
 
 impl RowConstraint {
-    pub fn new(key: impl Into<String>, values: impl IntoIterator<Item = impl Into<String>>) -> Self {
+    pub fn new(
+        key: impl Into<String>,
+        values: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
         Self {
             key: key.into(),
             values: values.into_iter().map(Into::into).collect(),

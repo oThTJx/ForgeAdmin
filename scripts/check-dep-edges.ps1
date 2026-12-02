@@ -31,49 +31,49 @@ $capability = @(
     "forge-web", "forge-web-axum", "forge-config", "forge-admin-runtime", "forge-agent",
     "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs", "forge-obs"
 )
-$plugins = @(
-    "forge-plugin-api", "forge-plugin-system", "forge-plugin-task",
-    "forge-plugin-storage", "forge-plugin-orders", "forge-plugin-crm",
-    "forge-admin-server"
+$adminModules = @(
+    "forge-extension-api", "forge-extension-host",
+    "forge-admin-system", "forge-admin-task", "forge-admin-storage",
+    "forge-admin-orders", "forge-admin-crm", "forge-admin-server"
 )
 $apps = @(
-    "forge-admin-server", "forge-plugin-orders", "forge-plugin-crm",
+    "forge-admin-server", "forge-admin-orders", "forge-admin-crm",
     "agent-cli", "jobs-cli", "minimal-kernel", "forge-api", "golden-path"
 )
-$adapters = @("forge-web-axum", "forge-data-postgres")
+$adapters = @("forge-web-axum", "forge-data-postgres", "forge-auth-oidc", "forge-auth-saml")
 $dbDrivers = @("sqlx", "redis", "diesel", "sea-orm", "tokio-postgres", "postgres", "mysql", "rusqlite")
 $uiFrameworks = @("leptos", "yew", "dioxus", "egui", "iced", "tauri")
-$frameworkNoPlugins = $capability + $plugins + @("forge-contracts", "forge-testkit")
+$frameworkNoHost = $capability + $adminModules + @("forge-contracts", "forge-testkit")
 
 $rules = @{
     # Contracts stay free of runtimes, adapters, apps, drivers, and UI stacks.
-    "forge-contracts"     = $capability + $adapters + $plugins + $apps + $dbDrivers + $uiFrameworks + @("forge-testkit")
-    "forge-kernel"        = $frameworkNoPlugins + $adapters + $apps
-    "forge-web"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $plugins
-    "forge-config"        = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data", "forge-data-postgres") + $plugins + $apps
-    "forge-data"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres", "forge-obs") + $plugins
-    "forge-data-postgres" = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-obs") + $plugins
-    "forge-agent"         = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs", "forge-obs") + $plugins
-    "forge-jobs"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-obs") + $plugins
-    "forge-obs"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres") + $plugins
-    "forge-auth"          = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $plugins
-    "forge-admin-runtime" = $plugins
-    # Plan 03 will also ban forge-admin-runtime / forge-web once Admin specs live in contracts.
-    "forge-plugin-api"    = @(
+    "forge-contracts"     = $capability + $adapters + $adminModules + $apps + $dbDrivers + $uiFrameworks + @("forge-testkit")
+    "forge-kernel"        = $frameworkNoHost + $adapters + $apps + @("forge-extension-api", "forge-extension-host")
+    "forge-web"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules
+    "forge-config"        = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $apps
+    "forge-data"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres", "forge-obs") + $adminModules
+    "forge-data-postgres" = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-obs") + $adminModules
+    "forge-agent"         = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs", "forge-obs") + $adminModules
+    "forge-jobs"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-obs") + $adminModules
+    "forge-obs"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules
+    "forge-auth"          = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules
+    "forge-admin-runtime" = $adminModules
+    # Extension API stays free of capabilities, host apps, and heavy runtimes.
+    "forge-extension-api" = @(
         "forge-data", "forge-data-postgres", "forge-jobs", "forge-agent", "forge-obs", "forge-config",
-        "forge-plugin-system", "forge-plugin-task", "forge-plugin-storage",
-        "forge-plugin-orders", "forge-plugin-crm", "forge-admin-server"
+        "forge-admin-system", "forge-admin-task", "forge-admin-storage",
+        "forge-admin-orders", "forge-admin-crm", "forge-admin-server", "forge-extension-host"
     ) + $apps
-    # Product builtins must not depend on business samples.
-    "forge-plugin-system" = @("forge-plugin-orders", "forge-plugin-crm", "forge-plugin-task", "forge-plugin-storage", "forge-admin-server")
-    "forge-plugin-task"   = @("forge-plugin-orders", "forge-plugin-crm", "forge-plugin-system", "forge-plugin-storage", "forge-admin-server")
-    "forge-plugin-storage"= @("forge-plugin-orders", "forge-plugin-crm", "forge-plugin-system", "forge-plugin-task", "forge-admin-server")
-    "forge-plugin-orders" = @("forge-plugin-system", "forge-plugin-task", "forge-plugin-storage", "forge-plugin-crm", "forge-admin-server")
-    "forge-plugin-crm"    = @("forge-plugin-system", "forge-plugin-task", "forge-plugin-storage", "forge-plugin-orders", "forge-admin-server")
-    "agent-cli"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs") + $plugins
-    "jobs-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent") + $plugins
-    "minimal-kernel"      = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $plugins
-    "forge-api"           = @("forge-web", "forge-web-axum", "forge-auth", "forge-data", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres") + $plugins
+    # Core capability modules must not depend on extension infra or business samples.
+    "forge-admin-system"  = @("forge-extension-api", "forge-extension-host", "forge-admin-orders", "forge-admin-crm", "forge-admin-task", "forge-admin-storage", "forge-admin-server")
+    "forge-admin-task"    = @("forge-extension-api", "forge-extension-host", "forge-admin-orders", "forge-admin-crm", "forge-admin-system", "forge-admin-storage", "forge-admin-server")
+    "forge-admin-storage" = @("forge-extension-api", "forge-extension-host", "forge-admin-orders", "forge-admin-crm", "forge-admin-system", "forge-admin-task", "forge-admin-server")
+    "forge-admin-orders"  = @("forge-admin-system", "forge-admin-task", "forge-admin-storage", "forge-admin-crm", "forge-admin-server", "forge-extension-host")
+    "forge-admin-crm"     = @("forge-admin-system", "forge-admin-task", "forge-admin-storage", "forge-admin-orders", "forge-admin-server", "forge-extension-host")
+    "agent-cli"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs") + $adminModules
+    "jobs-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent") + $adminModules
+    "minimal-kernel"      = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $adminModules
+    "forge-api"           = @("forge-web", "forge-web-axum", "forge-auth", "forge-data", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres") + $adminModules
 }
 
 $violations = @()

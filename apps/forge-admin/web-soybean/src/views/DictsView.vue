@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { dictItemsResource, dictTypesResource } from "@admin-core";
-import { tr } from "@admin-vue";
+import { dictItemsResource, dictTypesResource } from "@forge/admin-core";
+import { tr } from "../forge-store";
 import { NButton, NSpace } from "naive-ui";
 import { ref } from "vue";
 import CrudPage from "./CrudPage.vue";

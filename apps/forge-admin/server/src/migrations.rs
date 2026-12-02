@@ -1,14 +1,14 @@
-//! Versioned product schema. Host versions 1–N are frozen snapshots; plugins
-//! contribute additive fragments via [`AdminPluginBag::push_migration`]
-//! (convention: plugin `version` ≥ 100 to avoid colliding with host ids).
+//! Versioned product schema. Host versions 1–N are frozen snapshots.
+//!
+//! Business extension DDL that historically arrived via plugin fragments
+//! (CRM 100/101) is now owned by the host migrator under the same version
+//! numbers so existing databases keep a single linear history.
 //!
 //! Historical note: `orders` DDL landed in host migrations 1/4/5/8 while the
-//! sample plugin still lived under `crates/`. Those versions stay frozen for
-//! existing databases even though the plugin now lives in repo-root `plugins/`.
+//! sample still lived under `crates/`. Those versions stay frozen.
 
 use forge_data::{Migration, Migrator};
 use forge_data_postgres::{PgDatabase, PgMigrationStore};
-use forge_plugin_api::AdminPluginBag;
 
 const ORDERS_SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS orders (
@@ -23,14 +23,40 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 "#;
 
+const OWNER_ID_REMAP_SQL: &str = r#"
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_name = 'forge_menus' AND column_name = 'plugin_id'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_name = 'forge_menus' AND column_name = 'owner_id'
+  ) THEN
+    ALTER TABLE forge_menus RENAME COLUMN plugin_id TO owner_id;
+  END IF;
+END $$;
+ALTER TABLE forge_menus ADD COLUMN IF NOT EXISTS owner_id TEXT;
+UPDATE forge_menus SET owner_id = 'forge.module.system'
+ WHERE owner_id IN ('forge.plugin.system', 'system');
+UPDATE forge_menus SET owner_id = 'forge.module.task'
+ WHERE owner_id IN ('forge.plugin.task', 'task');
+UPDATE forge_menus SET owner_id = 'forge.module.storage'
+ WHERE owner_id IN ('forge.plugin.storage', 'storage');
+UPDATE forge_menus SET owner_id = 'forge.extension.orders'
+ WHERE owner_id IN ('forge.plugin.orders', 'orders');
+UPDATE forge_menus SET owner_id = 'forge.extension.crm'
+ WHERE owner_id IN ('forge.plugin.crm', 'crm');
+"#;
+
 fn product_schema_sql() -> String {
     [
         forge_auth::PG_SCHEMA_SQL,
         forge_admin_runtime::PG_AUDIT_SCHEMA_SQL,
         forge_jobs::PG_JOBS_SCHEMA_SQL,
-        forge_plugin_storage::PG_FILES_SCHEMA_SQL,
-        forge_plugin_system::PG_CATALOG_SCHEMA_SQL,
-        forge_plugin_task::PG_SCHEDULES_SCHEMA_SQL,
+        forge_admin_storage::PG_FILES_SCHEMA_SQL,
+        forge_admin_system::PG_CATALOG_SCHEMA_SQL,
+        forge_admin_task::PG_SCHEDULES_SCHEMA_SQL,
         ORDERS_SCHEMA_SQL,
     ]
     .join("\n")
@@ -49,7 +75,7 @@ pub async fn run(db: &PgDatabase) -> Result<(), String> {
         Migration::new(
             3,
             "login-captcha",
-            forge_plugin_system::PG_CAPTCHA_SCHEMA_SQL.to_string(),
+            forge_admin_system::PG_CAPTCHA_SCHEMA_SQL.to_string(),
         ),
         Migration::new(
             4,
@@ -67,12 +93,12 @@ pub async fn run(db: &PgDatabase) -> Result<(), String> {
         Migration::new(
             6,
             "notifications",
-            forge_plugin_system::PG_NOTIFICATIONS_SCHEMA_SQL.to_string(),
+            forge_admin_system::PG_NOTIFICATIONS_SCHEMA_SQL.to_string(),
         ),
         Migration::new(
             7,
             "idempotency",
-            forge_plugin_system::PG_IDEMPOTENCY_SCHEMA_SQL.to_string(),
+            forge_admin_system::PG_IDEMPOTENCY_SCHEMA_SQL.to_string(),
         ),
         Migration::new(
             8,
@@ -83,32 +109,28 @@ pub async fn run(db: &PgDatabase) -> Result<(), String> {
         Migration::new(
             9,
             "job-schedule-fire-ledger",
-            forge_plugin_task::PG_SCHEDULE_FIRES_SCHEMA_SQL.to_string(),
+            forge_admin_task::PG_SCHEDULE_FIRES_SCHEMA_SQL.to_string(),
+        ),
+        Migration::new(10, "menu-owner-id-remap", OWNER_ID_REMAP_SQL.to_string()),
+        Migration::new(
+            11,
+            "saved-views",
+            forge_admin_system::PG_SAVED_VIEWS_SCHEMA_SQL.to_string(),
+        ),
+        #[cfg(feature = "crm")]
+        Migration::new(
+            100,
+            "forge.extension.crm:crm-init",
+            forge_admin_crm::SCHEMA_SQL.to_string(),
+        ),
+        #[cfg(feature = "crm")]
+        Migration::new(
+            101,
+            "forge.extension.crm:crm-scope-columns",
+            forge_admin_crm::SCOPE_COLUMNS_SQL.to_string(),
         ),
     ])
     .map_err(|e| e.to_string())?;
-    migrator.up(&store).await.map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Apply plugin [`MigrationFragment`]s after the host bag is assembled.
-pub async fn run_plugin(db: &PgDatabase, bag: &AdminPluginBag) -> Result<(), String> {
-    let frags = bag.sorted_migrations();
-    if frags.is_empty() {
-        return Ok(());
-    }
-    let migrations: Vec<_> = frags
-        .into_iter()
-        .map(|f| {
-            Migration::new(
-                f.version,
-                format!("{}:{}", f.plugin_id, f.name),
-                f.sql.to_string(),
-            )
-        })
-        .collect();
-    let store = PgMigrationStore::new(db.clone());
-    let migrator = Migrator::new(migrations).map_err(|e| e.to_string())?;
     migrator.up(&store).await.map_err(|e| e.to_string())?;
     Ok(())
 }

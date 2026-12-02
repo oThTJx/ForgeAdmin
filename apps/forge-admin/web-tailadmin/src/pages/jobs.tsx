@@ -1,4 +1,4 @@
-import type { JobEnvelope, JobsSnapshot, JobSchedule } from "@admin-core";
+import type { JobEnvelope, JobsSnapshot, JobSchedule } from "@forge/admin-core";
 import { Pencil, Plus, RefreshCw, Rocket, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";

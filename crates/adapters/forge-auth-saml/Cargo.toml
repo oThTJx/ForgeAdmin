@@ -1,0 +1,16 @@
+[package]
+name = "forge-auth-saml"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Optional SAML identity-provider assertion adapter"
+
+[dependencies]
+forge-kernel = { workspace = true }
+rsa = { version = "0.9", default-features = false, features = ["std", "pem", "sha2"] }
+sha2 = "0.10"
+thiserror = { workspace = true }
+
+[dev-dependencies]
+rand_core = { version = "0.6", features = ["getrandom"] }

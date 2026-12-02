@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package forge.extension.v1;
+
+// Host ↔ remote extension isolation protocol (Plan 06 Task 3).
+// Migrations are declared in the manifest and executed only by the host.
+// Remote extensions never receive a PostgreSQL URL or pool handle.
+
+service RemoteExtension {
+  rpc Handshake(HandshakeRequest) returns (HandshakeResponse);
+  rpc ExchangeManifest(ManifestExchangeRequest) returns (ManifestExchangeResponse);
+  rpc GrantCapabilities(CapabilityGrantRequest) returns (CapabilityGrantResponse);
+  rpc Health(HealthRequest) returns (RemoteHealth);
+  rpc QueryResource(RemoteContributionRequest) returns (RemoteContributionResponse);
+  rpc Drain(DrainRequest) returns (DrainResponse);
+}
+
+message HandshakeRequest {
+  string platform_api_version = 1;
+  string auth_mode = 2; // "signed_token" | "mtls" | "unsigned_dev"
+  string client_nonce = 3;
+  string trace_parent = 4;
+}
+
+message HandshakeResponse {
+  string extension_id = 1;
+  string extension_version = 2;
+  string server_nonce = 3;
+  string session_id = 4;
+}
+
+message ManifestExchangeRequest {
+  string session_id = 1;
+  string expected_checksum = 2;
+}
+
+message ManifestExchangeResponse {
+  string manifest_json = 1;
+  string manifest_checksum = 2;
+  string manifest_signature = 3;
+}
+
+message CapabilityGrantRequest {
+  string session_id = 1;
+  repeated string capabilities = 2;
+  int64 expires_unix_ms = 3;
+}
+
+message CapabilityGrantResponse {
+  string token = 1;
+}
+
+message HealthRequest {
+  string session_id = 1;
+}
+
+message RemoteHealth {
+  string status = 1; // "ok" | "degraded" | "draining" | "stopped"
+  string detail = 2;
+}
+
+message RemoteContributionRequest {
+  string session_id = 1;
+  string capability_token = 2;
+  string capability = 3;
+  string operation = 4;
+  string payload_json = 5;
+  string nonce = 6;
+  int64 expires_unix_ms = 7;
+  string trace_parent = 8;
+}
+
+message RemoteContributionResponse {
+  string payload_json = 1;
+}
+
+message DrainRequest {
+  string session_id = 1;
+  uint32 grace_ms = 2;
+}
+
+message DrainResponse {
+  bool drained = 1;
+}

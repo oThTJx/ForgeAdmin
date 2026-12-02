@@ -55,7 +55,7 @@
 The enqueue DTOs live in `forge-contracts::jobs`; `forge-jobs` re-exports them
 and executes them.
 
-- [ ] **Step 1: Write uniqueness and ordering tests**
+- [x] **Step 1: Write uniqueness and ordering tests**
 
 Assert:
 
@@ -66,7 +66,7 @@ Assert:
 - higher priority executes first among available jobs.
 - future `available_at` jobs are not claimed.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run:
 
@@ -77,24 +77,24 @@ cargo test -p forge-jobs --test priority_delay
 
 Expected: FAIL.
 
-- [ ] **Step 3: Extend the contract**
+- [x] **Step 3: Extend the contract**
 
 Add options without overloading the payload. Persist priority, available time,
 unique key, and enqueue ID.
 
-- [ ] **Step 4: Implement PostgreSQL indexing**
+- [x] **Step 4: Implement PostgreSQL indexing**
 
 Create a partial unique index for pending unique jobs and index claims by
 `(priority DESC, available_at, created_at)`.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run the focused tests and the ignored PostgreSQL unique test when
 `FORGE_DATABASE_URL` is available.
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/runtime/forge-jobs
@@ -128,7 +128,7 @@ git commit -m "feat: add unique priority and delayed jobs"
 `EventEnvelope` is defined in `forge-contracts::events`; `forge-events` owns
 publication behavior.
 
-- [ ] **Step 1: Write transactional outbox tests**
+- [x] **Step 1: Write transactional outbox tests**
 
 Assert:
 
@@ -139,7 +139,7 @@ Assert:
 - relay marks published only after successful consumer acknowledgement.
 - duplicate relay after crash is idempotent.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run:
 
@@ -150,17 +150,17 @@ cargo test -p forge-events --test admin_atomicity
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement event and outbox contracts**
+- [x] **Step 3: Implement event and outbox contracts**
 
 Include event ID, name, version, occurred time, actor, trace context, payload,
 and attempt count.
 
-- [ ] **Step 4: Implement the PostgreSQL store**
+- [x] **Step 4: Implement the PostgreSQL store**
 
 Use `FOR UPDATE SKIP LOCKED` for relay claims and a unique event ID to ensure
 idempotent publication.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run:
 
@@ -171,7 +171,7 @@ cargo test -p forge-data-postgres --test pg_outbox -- --ignored
 
 Expected: PASS when PostgreSQL is available; focused memory tests always PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml crates/runtime/forge-events crates/adapters/forge-data-postgres
@@ -207,12 +207,12 @@ git commit -m "feat: add transactional domain event outbox"
 Workflow/activity DTOs and engine traits live in `forge-contracts::workflow`;
 `forge-workflow` provides runtime helpers.
 
-- [ ] **Step 1: Write contract tests**
+- [x] **Step 1: Write contract tests**
 
 Test start, query status, signal, cancel, complete, fail, and activity retry.
 Mark activities with a required idempotency class.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run:
 
@@ -223,23 +223,23 @@ cargo test -p forge-workflow-temporal --test adapter
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement engine-neutral contracts**
+- [x] **Step 3: Implement engine-neutral contracts**
 
 Do not leak Temporal types through the public workflow contract. Workflow state
 contains only serializable Forge values.
 
-- [ ] **Step 4: Implement the Temporal adapter**
+- [x] **Step 4: Implement the Temporal adapter**
 
 Map Forge workflow IDs, task queues, activities, cancellation, and failures to
 Temporal. Reject non-idempotent activities when retry is enabled.
 
-- [ ] **Step 5: Run focused tests**
+- [x] **Step 5: Run focused tests**
 
 Run the contract and adapter tests.
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml crates/runtime/forge-workflow crates/adapters/forge-workflow-temporal
@@ -269,7 +269,7 @@ git commit -m "feat: add workflow contract and temporal adapter"
   - `Redactor`
   - `TracingTraceSink`.
 
-- [ ] **Step 1: Write propagation/redaction tests**
+- [x] **Step 1: Write propagation/redaction tests**
 
 Test:
 
@@ -278,7 +278,7 @@ Test:
 - cookies, passwords, API keys, and configured secret fields are redacted.
 - prompt content is omitted when `trace_content=false`.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run:
 
@@ -289,23 +289,23 @@ cargo test -p forge-obs --test redaction
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the trace context**
+- [x] **Step 3: Implement the trace context**
 
 Use W3C field names and OTel TracerProvider. Do not invent a Forge-only wire
 trace format.
 
-- [ ] **Step 4: Bridge all TraceSinks and job envelopes**
+- [x] **Step 4: Bridge all TraceSinks and job envelopes**
 
 Persist trace context in queue/outbox records and restore it before handler/
 worker/Agent spans.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `cargo test -p forge-obs -p forge-jobs -p forge-agent`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/runtime/forge-obs crates/runtime/forge-web crates/runtime/forge-jobs crates/runtime/forge-agent
@@ -327,23 +327,23 @@ git commit -m "feat: propagate and export forge trace context"
   - `RigFitReport { run_state_mappable, approval_mappable, streaming_mappable, tracing_mappable, blockers }`
   - A named decision: `adopt-rig`, `wrap-rig-with-ledger`, or `reject-rig`.
 
-- [ ] **Step 1: Encode the required scenarios as tests**
+- [x] **Step 1: Encode the required scenarios as tests**
 
 Map Rig state for model call, tool call, approval pause, resume, cancellation,
 usage, and trace. Assert which cases can round-trip without provider objects.
 
-- [ ] **Step 2: Run and verify the initial adapter does not exist**
+- [x] **Step 2: Run and verify the initial adapter does not exist**
 
 Run: `cargo test -p forge-agent-rig --test fit`
 
 Expected: FAIL because the adapter crate does not exist.
 
-- [ ] **Step 3: Implement a throwaway adapter spike**
+- [x] **Step 3: Implement a throwaway adapter spike**
 
 Add minimal code sufficient to compile the fit tests. Do not expose unstable
 types publicly.
 
-- [ ] **Step 4: Record the fit report**
+- [x] **Step 4: Record the fit report**
 
 For each required capability, record the exact Rig type/function, the Forge
 target, and any blocker. Choose one of:
@@ -354,13 +354,13 @@ target, and any blocker. Choose one of:
 - `reject-rig`: Rig cannot supply the run-state semantics required by the
   design.
 
-- [ ] **Step 5: Run the fit tests**
+- [x] **Step 5: Run the fit tests**
 
 Run: `cargo test -p forge-agent-rig --test fit`
 
 Expected: PASS for the selected path.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml crates/adapters/forge-agent-rig docs/superpowers/experiments/2026-12-01-rig-fit.md
@@ -400,7 +400,7 @@ git commit -m "spike: validate rig agent run compatibility"
   - `AgentContractError`
   - `forge_contracts::agent::AgentRunStore`.
 
-- [ ] **Step 1: Write state-machine tests**
+- [x] **Step 1: Write state-machine tests**
 
 Test:
 
@@ -410,7 +410,7 @@ Test:
 - unknown format fails deserialize.
 - usage, turn, trace, and metadata round-trip.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run:
 
@@ -421,7 +421,7 @@ cargo test -p forge-agent --test durable_resume
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement AgentRunState**
+- [x] **Step 3: Implement AgentRunState**
 
 Define serializable run-state, model-gateway, store, tool-ledger, and contract
 error types in `forge-contracts::agent`; the Agent runtime re-exports them and
@@ -460,18 +460,18 @@ Persist:
 
 - metadata.
 
-- [ ] **Step 4: Implement durable store contract**
+- [x] **Step 4: Implement durable store contract**
 
 Provide memory and file stores for tests and the store contract used by the
 PostgreSQL task later in this plan.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `cargo test -p forge-agent`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/runtime/forge-agent
@@ -503,7 +503,7 @@ git commit -m "feat: add versioned durable agent run state"
   - `ConversationMemory`
   - `Handoff`.
 
-- [ ] **Step 1: Write approval tests**
+- [x] **Step 1: Write approval tests**
 
 Test:
 
@@ -516,12 +516,12 @@ Test:
   retry, a non-idempotent tool requires recovery.
 - a changed tool identity or schema fails closed.
 
-- [ ] **Step 2: Write guardrail/stream tests**
+- [x] **Step 2: Write guardrail/stream tests**
 
 Test input/output/tool guardrails, redaction, stream ordering, cancellation, and
 duplicate event suppression.
 
-- [ ] **Step 3: Run and verify failure**
+- [x] **Step 3: Run and verify failure**
 
 Run:
 
@@ -533,23 +533,23 @@ cargo test -p forge-agent --test streaming
 
 Expected: FAIL.
 
-- [ ] **Step 4: Implement approval and guardrail state**
+- [x] **Step 4: Implement approval and guardrail state**
 
 Persist decisions by stable tool call ID. Do not infer approval from tool name
 alone.
 
-- [ ] **Step 5: Implement run context and memory**
+- [x] **Step 5: Implement run context and memory**
 
 The context includes typed deps, usage, deadline, cancellation, retry, approval,
 run/conversation IDs, trace, and message history.
 
-- [ ] **Step 6: Run tests**
+- [x] **Step 6: Run tests**
 
 Run the three focused suites.
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/runtime/forge-agent
@@ -573,32 +573,32 @@ git commit -m "feat: add approvals guardrails and streaming agent runtime"
   - `AgentRunClaim`
   - `ToolExecutionClaim`.
 
-- [ ] **Step 1: Write persistence tests**
+- [x] **Step 1: Write persistence tests**
 
 Assert serialized state round-trip, optimistic version update, tool claim
 uniqueness by call ID, and restart recovery from `InFlight` to `Unknown`.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-agent-postgres --test store`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the store**
+- [x] **Step 3: Implement the store**
 
 Persist the run envelope and tool ledger atomically. Claim a tool with
 `INSERT ... ON CONFLICT DO NOTHING RETURNING` semantics and reject duplicate
 execution claims. Add idempotent schema SQL for run state, run versions, and
 tool execution records.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run the focused tests and the ignored PostgreSQL integration test when
 `FORGE_DATABASE_URL` is present.
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Cargo.toml crates/adapters/forge-agent-postgres
@@ -623,33 +623,33 @@ git commit -m "feat: persist agent runs and tool execution claims"
   - `RigToolBridge`
   - `RigRunMapping`.
 
-- [ ] **Step 1: Write adapter conformance tests**
+- [x] **Step 1: Write adapter conformance tests**
 
 Run the same persistence, tool call, usage, streaming, and approval suite against
 Rig-driven execution.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-agent-rig --test adapter`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Map Rig state to Forge state**
+- [x] **Step 3: Map Rig state to Forge state**
 
 Keep provider response metadata opaque. Do not serialize provider client types.
 Map Rig `CallModel`, `CallTools`, and completion states into Forge `AgentStep`.
 
-- [ ] **Step 4: Implement tool identity checks**
+- [x] **Step 4: Implement tool identity checks**
 
 Record the advertised tool set and validate pending calls against it on resume.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `cargo test -p forge-agent-rig --test adapter`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml crates/adapters/forge-agent-rig
@@ -673,7 +673,7 @@ git commit -m "feat: integrate rig as first agent engine"
   - `install_langfuse_otlp(config) -> Result<(), ObsError>`
   - normalized GenAI span attributes for Agent/model/tool/guardrail events.
 
-- [ ] **Step 1: Write exporter tests**
+- [x] **Step 1: Write exporter tests**
 
 Use an in-memory span exporter and assert:
 
@@ -683,25 +683,25 @@ Use an in-memory span exporter and assert:
 - configured secret fields are redacted.
 - prompt/tool content is omitted by default.
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `cargo test -p forge-obs-langfuse --test export`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the OTLP integration**
+- [x] **Step 3: Implement the OTLP integration**
 
 Use the standard OTel exporter. Do not implement Langfuse's ingestion database or
 product UI. Map Forge spans to OTel GenAI attributes and retain Forge-specific
 attributes under `forge.*`.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `cargo test -p forge-obs-langfuse`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Cargo.toml crates/runtime/forge-obs/Cargo.toml crates/adapters/forge-obs-langfuse
@@ -719,12 +719,17 @@ git commit -m "feat: add langfuse otlp integration"
 - Modify: `scripts/ci.sh`
 - Modify: `CHANGELOG.md`
 
-- [ ] **Step 1: Add reusable conformance suites**
+**Interfaces:**
+- Consumes: job, Agent, observability, and adapter factories from Tasks 1-10.
+- Produces: `run_job_conformance`, `run_agent_conformance`, and
+  `run_observability_conformance`, each returning structured evidence for CI.
+
+- [x] **Step 1: Add reusable conformance suites**
 
 Expose test functions that accept adapter factories and return structured
 reports.
 
-- [ ] **Step 2: Run conformance for memory/PostgreSQL jobs, Rig Agent, and OTel**
+- [x] **Step 2: Run conformance for memory/PostgreSQL jobs, Rig Agent, and OTel**
 
 Run:
 
@@ -736,12 +741,12 @@ cargo test -p forge-conformance --test observability
 
 Expected: PASS.
 
-- [ ] **Step 3: Wire CI**
+- [x] **Step 3: Wire CI**
 
 Add the focused and conformance suites to `scripts/ci.sh`; PostgreSQL tests stay
 ignored without `FORGE_DATABASE_URL`.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add Cargo.toml crates/testing/forge-conformance scripts/ci.sh CHANGELOG.md

@@ -1,4 +1,4 @@
-import { formatDateTime, type LoginLogRow } from "@admin-core";
+import { formatDateTime, type LoginLogRow } from "@forge/admin-core";
 import { ProTable, type ProColumns } from "@ant-design/pro-components";
 import { App, Tag, Typography } from "antd";
 import { useTranslation } from "react-i18next";

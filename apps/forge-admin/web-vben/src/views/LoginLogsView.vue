@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { formatDateTime, type LoginLogRow } from "@admin-core";
-import { adminApi, store, tr } from "@admin-vue";
+import { formatDateTime, type LoginLogRow } from "@forge/admin-core";
+import { adminApi } from "../forge-client"
+import { store, tr } from "../forge-store";
 import { RefreshCw, Search } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";

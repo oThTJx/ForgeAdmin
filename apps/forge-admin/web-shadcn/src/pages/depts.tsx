@@ -1,4 +1,4 @@
-import { deptsResource } from "@admin-core";
+import { deptsResource } from "@forge/admin-core";
 import { CrudPage } from "../components/crud";
 
 export function DeptsPage() {

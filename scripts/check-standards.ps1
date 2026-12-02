@@ -9,32 +9,39 @@ function Add-Violation([string]$msg) {
     $script:violations += $msg
 }
 
-$corePlugins = @("forge-plugin-api", "forge-plugin-system", "forge-plugin-task", "forge-plugin-storage")
+$coreCapabilities = @("forge-admin-system", "forge-admin-task", "forge-admin-storage")
+$extensionInfra = @("forge-extension-api", "forge-extension-host")
 
-# 1) crates/plugins = contract + core allowlist only (no business plugins)
-$cratePlugins = Get-ChildItem "crates/plugins" -Directory -ErrorAction SilentlyContinue
-foreach ($d in $cratePlugins) {
-    if ($corePlugins -notcontains $d.Name) {
-        Add-Violation "crates/plugins/$($d.Name) — only api/system/task/storage allowed (business plugins belong to a host)"
+# 1) crates/capabilities = core capability modules only (no business extensions)
+$crateCaps = Get-ChildItem "crates/capabilities" -Directory -ErrorAction SilentlyContinue
+foreach ($d in $crateCaps) {
+    if ($coreCapabilities -notcontains $d.Name) {
+        Add-Violation "crates/capabilities/$($d.Name) — only system/task/storage allowed (business extensions belong to a host)"
     }
 }
 
-# 2) Any forge-plugin-* crate under crates/ must be in the core allowlist
-Get-ChildItem "crates" -Recurse -Directory -Filter "forge-plugin-*" -ErrorAction SilentlyContinue |
+# 2) No forge-plugin-* crates under crates/ or apps/
+Get-ChildItem "crates", "apps" -Recurse -Directory -Filter "forge-plugin-*" -ErrorAction SilentlyContinue |
     ForEach-Object {
-        if ($corePlugins -notcontains $_.Name) {
-            Add-Violation "unexpected plugin crate path: $($_.FullName.Substring((Get-Location).Path.Length + 1))"
-        }
+        Add-Violation "superseded plugin path must not exist: $($_.FullName.Substring((Get-Location).Path.Length + 1))"
     }
 
-# 3) Required ownership paths; root plugins/ is forbidden
+# 3) Forbidden legacy directories
+foreach ($p in @("crates/plugins", "apps/forge-admin/plugins", "plugins")) {
+    if (Test-Path $p) {
+        Add-Violation "forbidden path exists: $p (use crates/capabilities, crates/extensions, apps/<host>/extensions)"
+    }
+}
+
+# 4) Required ownership paths
 foreach ($p in @(
-        "crates/plugins/forge-plugin-api",
-        "crates/plugins/forge-plugin-system",
-        "crates/plugins/forge-plugin-task",
-        "crates/plugins/forge-plugin-storage",
-        "apps/forge-admin/plugins/forge-plugin-orders",
-        "apps/forge-admin/plugins/forge-plugin-crm",
+        "crates/capabilities/forge-admin-system",
+        "crates/capabilities/forge-admin-task",
+        "crates/capabilities/forge-admin-storage",
+        "crates/extensions/forge-extension-api",
+        "crates/extensions/forge-extension-host",
+        "apps/forge-admin/extensions/forge-admin-orders",
+        "apps/forge-admin/extensions/forge-admin-crm",
         "docs/STANDARDS.md",
         "AGENTS.md"
     )) {
@@ -42,29 +49,38 @@ foreach ($p in @(
         Add-Violation "missing required path: $p"
     }
 }
-if (Test-Path "plugins") {
-    Add-Violation "root plugins/ is forbidden; core plugins live in crates/plugins, business plugins in apps/<host>/plugins"
-}
 
-# 4) Root Cargo.toml must reference the canonical layout
+# 5) Root Cargo.toml must reference the canonical layout
 $root = Get-Content "Cargo.toml" -Raw
 foreach ($needle in @(
-        'crates/plugins/forge-plugin-api',
-        'crates/plugins/forge-plugin-system',
-        'crates/plugins/forge-plugin-task',
-        'crates/plugins/forge-plugin-storage',
-        'apps/forge-admin/plugins/forge-plugin-orders',
-        'apps/forge-admin/plugins/forge-plugin-crm'
+        'crates/capabilities/forge-admin-system',
+        'crates/capabilities/forge-admin-task',
+        'crates/capabilities/forge-admin-storage',
+        'crates/extensions/forge-extension-api',
+        'crates/extensions/forge-extension-host',
+        'apps/forge-admin/extensions/forge-admin-orders',
+        'apps/forge-admin/extensions/forge-admin-crm'
     )) {
     if ($root -notmatch [regex]::Escape($needle)) {
         Add-Violation "Cargo.toml members/deps missing path mention: $needle"
     }
 }
-if ($root -match 'apps/forge-admin/plugins/forge-plugin-(system|task|storage)') {
-    Add-Violation "Cargo.toml still points core plugins under apps/forge-admin/plugins"
+if ($root -match 'crates/plugins/' -or $root -match 'apps/forge-admin/plugins/') {
+    Add-Violation "Cargo.toml still references superseded plugins/ paths"
+}
+if ($root -match 'forge-plugin-') {
+    Add-Violation "Cargo.toml still references forge-plugin-* package names"
 }
 
-# 5) Every shipped shell must register the business plugin pages
+# 6) Capability modules must not depend on extension infrastructure
+foreach ($cap in $coreCapabilities) {
+    $toml = Get-Content "crates/capabilities/$cap/Cargo.toml" -Raw -ErrorAction SilentlyContinue
+    if ($toml -and ($toml -match 'forge-extension-api' -or $toml -match 'forge-extension-host')) {
+        Add-Violation "$cap must not depend on extension infrastructure"
+    }
+}
+
+# 7) Every shipped shell must register the business extension pages
 $registries = @(
     "apps/forge-admin/web/src/plugins/registry.tsx",
     "apps/forge-admin/web-shadcn/src/registry.tsx",
@@ -79,10 +95,10 @@ foreach ($registryPath in $registries) {
     }
     $registry = Get-Content $registryPath -Raw
     if ($registry -notmatch 'biz\.orders') {
-        Add-Violation "$registryPath missing biz.orders (sample plugin contract)"
+        Add-Violation "$registryPath missing biz.orders (sample extension contract)"
     }
     if ($registry -notmatch 'biz\.crm\.customers') {
-        Add-Violation "$registryPath missing biz.crm.customers (CRM plugin contract)"
+        Add-Violation "$registryPath missing biz.crm.customers (CRM extension contract)"
     }
 }
 

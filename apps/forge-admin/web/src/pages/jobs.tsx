@@ -5,7 +5,7 @@ import {
   ReloadOutlined,
   RocketOutlined,
 } from "@ant-design/icons";
-import type { JobSchedule, JobsSnapshot, JobEnvelope } from "@admin-core";
+import type { JobSchedule, JobsSnapshot, JobEnvelope } from "@forge/admin-core";
 import { PageContainer } from "@ant-design/pro-components";
 import {
   App,

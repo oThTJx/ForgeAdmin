@@ -1,5 +1,5 @@
 import { SearchOutlined, UserOutlined } from "@ant-design/icons";
-import type { MenuItem } from "@admin-core";
+import type { MenuItem } from "@forge/admin-core";
 import { Empty, Input, Modal, Tag, type InputRef } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { store } from "@admin-vue";
+import { store } from "./forge-store";
 import { darkTheme, dateEnUS, dateZhCN, enUS, NConfigProvider, NDialogProvider, NMessageProvider, NNotificationProvider, zhCN } from "naive-ui";
 import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";

@@ -6,14 +6,18 @@
 //! - feature `jobs`: [`DirectoryJobActorValidator`] bridge to forge-jobs
 //! - password hashing: Argon2id by default ([`plaintext_hasher`] for tests only)
 
+mod api_key;
 mod cookie;
 mod error;
 mod gateway;
+mod invitation;
 mod login_attempts;
 mod password;
 mod service;
 mod session;
+mod totp;
 mod user;
+mod webauthn;
 
 #[cfg(feature = "web")]
 mod extract;
@@ -30,11 +34,15 @@ mod job_actor;
 #[cfg(feature = "redis")]
 mod redis;
 
+pub use api_key::{ApiKeyAuthenticator, ApiKeyError, ApiKeyMetadata, ApiKeyRecord, IssuedApiKey};
 pub use cookie::{
     clear_session_cookie, session_token_from_cookie_header, set_session_cookie, SESSION_COOKIE_NAME,
 };
 pub use error::{AuthError, AuthResult};
 pub use gateway::{shared_auth, AuthFuture, AuthGateway, SharedAuth};
+pub use invitation::{
+    InvitationError, InvitationRecord, InvitationService, InvitationToken, IssuedInvitation,
+};
 pub use login_attempts::{
     LoginAttempt, LoginAttemptStore, MemoryLoginAttemptStore, LOCK_SECS, MAX_FAILURES,
 };
@@ -47,8 +55,16 @@ pub use session::{
     expiry_from_ttl, hash_session_token, new_session_id, unix_now, MemorySessionStore,
     SessionRecord, SessionStore,
 };
+pub use totp::{
+    AesGcmSecretCipher, SecretCipher, TotpAccount, TotpEnrollment, TotpError, TotpSecret,
+    TotpVerifier, RECOVERY_CODE_COUNT,
+};
 pub use user::{
     MemoryUserDirectory, PrincipalState, SessionValidator, UserAccount, UserDirectory, UserStatus,
+};
+pub use webauthn::{
+    WebAuthnAssertion, WebAuthnAssertionRequest, WebAuthnCredential, WebAuthnError,
+    WebAuthnRegistration, WebAuthnService, WebAuthnTestAuthenticator,
 };
 
 #[cfg(feature = "web")]

@@ -1,0 +1,241 @@
+//! Host-wide AdminResourceSpec coverage for built-in capabilities + extensions.
+
+use forge_admin_server::{collect_host_admin_resources, record_schema_from_spec};
+use forge_contracts::admin::{FieldKind, FieldVisibility};
+use std::collections::BTreeSet;
+
+fn expected_resource_ids() -> BTreeSet<&'static str> {
+    let mut ids = BTreeSet::from([
+        "system.users",
+        "system.roles",
+        "system.menus",
+        "system.depts",
+        "system.dict_types",
+        "system.dict_items",
+        "system.params",
+        "system.sessions",
+        "system.login_logs",
+        "system.audit",
+        "system.notifications",
+        "system.monitor",
+        "task.jobs",
+        "task.schedules",
+        "storage.files",
+    ]);
+    #[cfg(feature = "orders")]
+    {
+        ids.insert("orders");
+    }
+    #[cfg(feature = "crm")]
+    {
+        ids.extend([
+            "customers",
+            "contacts",
+            "opportunities",
+            "activities",
+            "products",
+        ]);
+    }
+    ids
+}
+
+#[test]
+fn every_host_resource_has_complete_admin_spec() {
+    let resources = collect_host_admin_resources();
+    let known: BTreeSet<String> = resources.iter().map(|r| r.id.clone()).collect();
+    let expected = expected_resource_ids();
+
+    for id in &expected {
+        assert!(
+            known.contains(*id),
+            "missing AdminResourceSpec for `{id}`"
+        );
+    }
+
+    for spec in &resources {
+        assert!(
+            expected.contains(spec.id.as_str()),
+            "unexpected resource `{}` — update expected_resource_ids",
+            spec.id
+        );
+        spec.validate_in(&known)
+            .unwrap_or_else(|e| panic!("{}: {e}", spec.id));
+
+        assert!(
+            !spec.owner_id.is_empty(),
+            "{} missing owner_id",
+            spec.id
+        );
+        assert!(
+            !spec.permissions.access.is_empty(),
+            "{} missing access permission",
+            spec.id
+        );
+        assert!(
+            !spec.fields.is_empty(),
+            "{} must declare fields",
+            spec.id
+        );
+        assert!(
+            spec.views.list.enabled,
+            "{} list view must be enabled",
+            spec.id
+        );
+
+        for field in &spec.fields {
+            assert!(
+                matches!(
+                    field.kind,
+                    FieldKind::Text
+                        | FieldKind::Int
+                        | FieldKind::Float
+                        | FieldKind::Bool
+                        | FieldKind::Timestamp
+                        | FieldKind::Date
+                        | FieldKind::Json
+                        | FieldKind::Uuid
+                        | FieldKind::Decimal
+                        | FieldKind::Enum
+                ),
+                "{} field {} missing kind",
+                spec.id,
+                field.key
+            );
+            let _ = (
+                field.list,
+                field.form,
+                field.detail,
+                FieldVisibility::Hidden,
+            );
+        }
+
+        let schema = record_schema_from_spec(spec);
+        assert_eq!(schema["type"], "object");
+        assert!(
+            schema["properties"].as_object().map(|m| !m.is_empty()).unwrap_or(false),
+            "{} OpenAPI schema empty",
+            spec.id
+        );
+    }
+}
+
+#[test]
+fn required_relations_are_declared() {
+    let resources = collect_host_admin_resources();
+    let by_id: std::collections::BTreeMap<_, _> =
+        resources.iter().map(|r| (r.id.as_str(), r)).collect();
+
+    let users = by_id["system.users"];
+    assert!(users
+        .relations
+        .iter()
+        .any(|r| r.target_resource == "system.depts"));
+    assert!(users
+        .relations
+        .iter()
+        .any(|r| r.target_resource == "system.roles"));
+
+    let schedules = by_id["task.schedules"];
+    assert!(schedules
+        .relations
+        .iter()
+        .any(|r| r.target_resource == "task.jobs" && r.local_key == "job"));
+
+    #[cfg(feature = "crm")]
+    {
+        let contacts = by_id["contacts"];
+        assert!(contacts
+            .relations
+            .iter()
+            .any(|r| r.target_resource == "customers"));
+        let opportunities = by_id["opportunities"];
+        assert!(opportunities
+            .relations
+            .iter()
+            .any(|r| r.target_resource == "customers"));
+        let customers = by_id["customers"];
+        assert!(customers.relations.iter().any(|r| r.name == "contacts"));
+        assert!(customers
+            .relations
+            .iter()
+            .any(|r| r.name == "opportunities"));
+        assert!(customers.relations.iter().any(|r| r.name == "activities"));
+    }
+}
+
+#[cfg(any(feature = "orders", feature = "crm"))]
+#[test]
+fn business_crud_openapi_is_spec_driven() {
+    use forge_admin_runtime::PermissionPolicy;
+    use forge_admin_server::openapi_catalog::{
+        document_admin_specs_crud, document_host_ops, document_storage_routes,
+        document_system_routes, document_task_routes, with_product_schemas,
+    };
+    use forge_admin_system::{protected_routes, public_routes};
+    use forge_web::{HandlerFn, Json, OpenApiBuilder, OpenApiInfo, Router};
+    use serde_json::json;
+
+    async fn ok() -> Json<serde_json::Value> {
+        Json(json!({ "ok": true }))
+    }
+
+    let mut api = Router::new()
+        .get("/health", HandlerFn::new(ok))
+        .get("/ready", HandlerFn::new(ok))
+        .get("/metrics", HandlerFn::new(ok))
+        .get("/docs", HandlerFn::new(ok))
+        .nest("", public_routes())
+        .nest("", protected_routes())
+        .merge(forge_admin_task::routes())
+        .merge(forge_admin_storage::routes());
+
+    let mut business = Vec::new();
+    #[cfg(feature = "orders")]
+    {
+        use forge_admin_runtime::mount_resource_crud;
+        api = api.merge(mount_resource_crud::<PermissionPolicy>(
+            "/admin/orders",
+            "orders",
+        ));
+        business.push(forge_admin_orders::resource_definition());
+    }
+    #[cfg(feature = "crm")]
+    {
+        use forge_admin_runtime::mount_resource_crud;
+        api = api
+            .merge(mount_resource_crud::<PermissionPolicy>(
+                "/admin/customers",
+                "customers",
+            ))
+            .merge(mount_resource_crud::<PermissionPolicy>(
+                "/admin/contacts",
+                "contacts",
+            ))
+            .merge(mount_resource_crud::<PermissionPolicy>(
+                "/admin/opportunities",
+                "opportunities",
+            ))
+            .merge(mount_resource_crud::<PermissionPolicy>(
+                "/admin/activities",
+                "activities",
+            ))
+            .merge(mount_resource_crud::<PermissionPolicy>(
+                "/admin/products",
+                "products",
+            ));
+        business.extend(forge_admin_crm::resource_definitions());
+    }
+
+    let mut docs = with_product_schemas(
+        OpenApiBuilder::new(OpenApiInfo::new("forge-admin", "0.1.0"))
+            .with_bearer_auth()
+            .with_error_envelope(),
+    );
+    docs = document_host_ops(docs, true);
+    docs = document_system_routes(docs);
+    docs = document_task_routes(docs);
+    docs = document_storage_routes(docs);
+    docs = document_admin_specs_crud(docs, &business);
+    docs.build_checked(&api)
+        .expect("spec-driven OpenAPI must cover assembled business CRUD routes");
+}

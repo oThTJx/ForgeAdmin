@@ -1,3 +1,6 @@
+use forge_contracts::admin::{
+    ActionSpec, AdminResourceSpec, FieldKind as AdminFieldKind, FieldSpec, ADMIN_SPEC_VERSION,
+};
 use forge_data::{
     FilterExpr, FilterOperator, Pagination, QueryPlan, SortDirection, Value as DataValue,
 };
@@ -68,7 +71,9 @@ impl ResourceDefinition {
 
     /// Enable optimistic locking on an integer column (e.g. `"version"`).
     pub fn optimistic_lock(mut self, field: impl Into<String>) -> Self {
-        self.version_field = Some(field.into());
+        let field = field.into();
+        self.field_types.insert(field.clone(), FieldKind::Int);
+        self.version_field = Some(field);
         self
     }
 
@@ -88,7 +93,9 @@ impl ResourceDefinition {
     /// rows, and recycle/restore/purge operate on them. Clients can never write
     /// this column directly.
     pub fn soft_delete(mut self, field: impl Into<String>) -> Self {
-        self.soft_delete_field = Some(field.into());
+        let field = field.into();
+        self.field_types.insert(field.clone(), FieldKind::Bool);
+        self.soft_delete_field = Some(field);
         self
     }
 
@@ -152,6 +159,103 @@ impl ResourceDefinition {
             .get(field)
             .copied()
             .unwrap_or(FieldKind::Text)
+    }
+
+    /// Bridge legacy definitions into the canonical Admin spec (Plan 03).
+    pub fn into_admin_spec(self) -> AdminResourceSpec {
+        let mut spec = AdminResourceSpec::new(self.id, self.access_permission);
+        spec.version = ADMIN_SPEC_VERSION;
+        spec.allowed_entries = self.allowed_entries;
+        if let Some(field) = self.soft_delete_field {
+            spec = spec.soft_delete(field);
+        }
+        if let Some(field) = self.version_field {
+            spec = spec.optimistic_lock(field);
+        }
+        if self.require_audit {
+            spec = spec.require_audit();
+        }
+        if self.require_idempotency {
+            spec = spec.require_idempotency();
+        }
+        for key in self.fields {
+            let kind = self
+                .field_types
+                .get(&key)
+                .copied()
+                .map(map_field_kind)
+                .unwrap_or(AdminFieldKind::Text);
+            let mut field = FieldSpec::new(key.clone(), kind);
+            if let Some(perm) = self.field_permissions.get(&key) {
+                field = field.read_permission(perm.clone());
+            }
+            spec = spec.field(field);
+        }
+        for action in self.actions {
+            spec = spec.action(ActionSpec::record(action.name).permission(action.permission));
+        }
+        spec
+    }
+
+    /// Derive the execution view from a canonical Admin spec.
+    pub fn from_admin_spec(spec: &AdminResourceSpec) -> Self {
+        let mut def = Self::new(spec.id.clone(), spec.permissions.access.clone());
+        def.allowed_entries = spec.allowed_entries.clone();
+        def.soft_delete_field = spec.soft_delete_field.clone();
+        def.version_field = spec.version_field.clone();
+        def.require_audit = spec.capabilities.audit;
+        def.require_idempotency = spec.capabilities.idempotency;
+        def.fields = spec.fields.iter().map(|f| f.key.clone()).collect();
+        for field in &spec.fields {
+            def.field_types
+                .insert(field.key.clone(), unmap_field_kind(field.kind));
+            if let Some(perm) = &field.read_permission {
+                def.field_permissions
+                    .insert(field.key.clone(), perm.clone());
+            }
+        }
+        if let Some(soft) = &spec.soft_delete_field {
+            def.field_types.insert(soft.clone(), FieldKind::Bool);
+        }
+        if let Some(version) = &spec.version_field {
+            def.field_types.insert(version.clone(), FieldKind::Int);
+        }
+        for action in &spec.actions {
+            if let Some(permission) = &action.permission {
+                def.actions.insert(ActionDef {
+                    name: action.name.clone(),
+                    permission: permission.clone(),
+                });
+            }
+        }
+        def
+    }
+}
+
+fn map_field_kind(kind: FieldKind) -> AdminFieldKind {
+    match kind {
+        FieldKind::Text => AdminFieldKind::Text,
+        FieldKind::Int => AdminFieldKind::Int,
+        FieldKind::Float => AdminFieldKind::Float,
+        FieldKind::Bool => AdminFieldKind::Bool,
+        FieldKind::Timestamp => AdminFieldKind::Timestamp,
+        FieldKind::Date => AdminFieldKind::Date,
+        FieldKind::Json => AdminFieldKind::Json,
+    }
+}
+
+fn unmap_field_kind(kind: AdminFieldKind) -> FieldKind {
+    match kind {
+        AdminFieldKind::Text
+        | AdminFieldKind::Uuid
+        | AdminFieldKind::Enum
+        | AdminFieldKind::Decimal => FieldKind::Text,
+        AdminFieldKind::Int => FieldKind::Int,
+        AdminFieldKind::Float => FieldKind::Float,
+        AdminFieldKind::Bool => FieldKind::Bool,
+        AdminFieldKind::Timestamp => FieldKind::Timestamp,
+        AdminFieldKind::Date => FieldKind::Date,
+        AdminFieldKind::Json => FieldKind::Json,
     }
 }
 

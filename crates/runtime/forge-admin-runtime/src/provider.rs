@@ -7,6 +7,8 @@ use crate::policy::{
 use crate::resource::{
     ListPage, Record, RecordId, RecordScope, ResourceDefinition, SecuredQuery, SortDir, UserQuery,
 };
+use crate::validation::{validate_create, validate_update};
+use forge_contracts::admin::AdminResourceSpec;
 use forge_data::{
     Executor, MemoryDatabase, OutboxAppender, PendingEvent, Statement, Transaction,
     Value as DataValue,
@@ -79,6 +81,24 @@ fn resolve_version(
 pub trait ResourceDataProvider: Send + Sync {
     fn list<'a>(&'a self, query: &'a SecuredQuery) -> AdminProviderFuture<'a, ListPage>;
     fn find<'a>(&'a self, id: &'a RecordId) -> AdminProviderFuture<'a, Option<Record>>;
+
+    /// Batch fetch by id. Default loops [`Self::find`]; SQL / memory stores override
+    /// for a single set-based round-trip (relation expand).
+    fn find_many<'a>(&'a self, ids: &'a [RecordId]) -> AdminProviderFuture<'a, Vec<Record>> {
+        Box::pin(async move {
+            let mut out = Vec::with_capacity(ids.len());
+            let mut seen = BTreeSet::new();
+            for id in ids {
+                if !seen.insert(id.0.clone()) {
+                    continue;
+                }
+                if let Some(record) = self.find(id).await? {
+                    out.push(record);
+                }
+            }
+            Ok(out)
+        })
+    }
 
     /// Scope-aware find. Providers backed by SQL should push the scope into the
     /// query; the default implementation defers to [`Self::find`] (post-filter).
@@ -199,23 +219,29 @@ pub fn page_records(mut rows: Vec<Record>, query: &SecuredQuery) -> ListPage {
 /// Facade: Policy   SecuredQuery   Provider (+ optional audit / unit of work).
 pub struct AdminRuntime<P: AdminPolicy> {
     policy: P,
+    /// Authoritative Admin specs (Plan 03).
+    specs: HashMap<String, AdminResourceSpec>,
+    /// Derived execution view used by policy/providers until fully migrated.
     resources: HashMap<String, ResourceDefinition>,
     providers: HashMap<String, Arc<dyn ResourceDataProvider>>,
     audit: Option<Arc<dyn AuditSink>>,
     /// Shared memory database used as the transactional unit of work.
     uow: Option<MemoryDatabase>,
     outbox: Option<Arc<dyn OutboxAppender>>,
+    pub(crate) actions: crate::action::ActionRegistry,
 }
 
 impl<P: AdminPolicy> AdminRuntime<P> {
     pub fn new(policy: P) -> Self {
         Self {
             policy,
+            specs: HashMap::new(),
             resources: HashMap::new(),
             providers: HashMap::new(),
             audit: None,
             uow: None,
             outbox: None,
+            actions: crate::action::ActionRegistry::default(),
         }
     }
 
@@ -254,7 +280,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         Ok(())
     }
 
-    async fn emit_audit(
+    pub(crate) async fn emit_audit(
         &self,
         principal: &AdminPrincipal,
         resource_id: &str,
@@ -278,7 +304,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         .map_err(|e| AdminError::Message(format!("audit append failed: {e}")))
     }
 
-    async fn emit_audit_in(
+    pub(crate) async fn emit_audit_in(
         &self,
         tx: &dyn Transaction,
         principal: &AdminPrincipal,
@@ -306,7 +332,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         .map_err(|e| AdminError::Message(format!("audit append failed: {e}")))
     }
 
-    fn begin_uow(&self) -> AdminResult<forge_data::MemoryTransaction> {
+    pub(crate) fn begin_uow(&self) -> AdminResult<forge_data::MemoryTransaction> {
         self.uow
             .as_ref()
             .map(MemoryDatabase::begin)
@@ -315,15 +341,27 @@ impl<P: AdminPolicy> AdminRuntime<P> {
 
     pub fn register(
         &mut self,
-        def: ResourceDefinition,
+        spec: AdminResourceSpec,
         provider: Arc<dyn ResourceDataProvider>,
     ) -> AdminResult<()> {
-        let id = def.id.clone();
-        if self.resources.contains_key(&id) || self.providers.contains_key(&id) {
+        if spec.permissions.access.is_empty() {
+            return Err(AdminError::Message(
+                "admin spec requires an access permission".into(),
+            ));
+        }
+        spec.validate()
+            .map_err(|e| AdminError::Message(e.to_string()))?;
+        let id = spec.id.clone();
+        if self.specs.contains_key(&id)
+            || self.resources.contains_key(&id)
+            || self.providers.contains_key(&id)
+        {
             return Err(AdminError::Message(format!(
                 "duplicate resource registration: {id}"
             )));
         }
+        let def = ResourceDefinition::from_admin_spec(&spec);
+        self.specs.insert(id.clone(), spec);
         self.resources.insert(id.clone(), def);
         self.providers.insert(id, provider);
         Ok(())
@@ -331,15 +369,34 @@ impl<P: AdminPolicy> AdminRuntime<P> {
 
     /// Register definition-only metadata for audited routes that are not served
     /// by AdminRuntime CRUD (e.g. system.users). Used by audit projection.
-    pub fn register_audit_resource(&mut self, def: ResourceDefinition) -> AdminResult<()> {
-        let id = def.id.clone();
-        if self.resources.contains_key(&id) {
+    pub fn register_audit_resource(&mut self, spec: AdminResourceSpec) -> AdminResult<()> {
+        if spec.permissions.access.is_empty() {
+            return Err(AdminError::Message(
+                "admin spec requires an access permission".into(),
+            ));
+        }
+        spec.validate()
+            .map_err(|e| AdminError::Message(e.to_string()))?;
+        let id = spec.id.clone();
+        if self.specs.contains_key(&id) || self.resources.contains_key(&id) {
             return Err(AdminError::Message(format!(
                 "duplicate audit resource registration: {id}"
             )));
         }
+        let def = ResourceDefinition::from_admin_spec(&spec);
+        self.specs.insert(id.clone(), spec);
         self.resources.insert(id, def);
         Ok(())
+    }
+
+    pub fn spec(&self, id: &str) -> AdminResult<&AdminResourceSpec> {
+        self.specs
+            .get(id)
+            .ok_or_else(|| AdminError::ResourceNotFound(id.to_string()))
+    }
+
+    pub fn specs(&self) -> impl Iterator<Item = &AdminResourceSpec> {
+        self.specs.values()
     }
 
     pub fn resource(&self, id: &str) -> AdminResult<&ResourceDefinition> {
@@ -352,7 +409,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         self.resources.values()
     }
 
-    fn provider(&self, resource_id: &str) -> AdminResult<&Arc<dyn ResourceDataProvider>> {
+    pub(crate) fn provider(&self, resource_id: &str) -> AdminResult<&Arc<dyn ResourceDataProvider>> {
         self.providers
             .get(resource_id)
             .ok_or_else(|| AdminError::ResourceNotFound(resource_id.to_string()))
@@ -426,8 +483,12 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         resource_id: &str,
         record: Record,
     ) -> AdminResult<Record> {
-        let resource = self.resource(resource_id)?;
         let mut record = record;
+        let create_spec = self.specs.get(resource_id).cloned();
+        if let Some(spec) = &create_spec {
+            record.data = validate_create(spec, principal, &record.data)?;
+        }
+        let resource = self.resource(resource_id)?;
         // The soft-delete flag is server-owned: new rows are always alive.
         strip_soft_field(resource, &mut record.data);
         if let (Some(field), Some(obj)) = (
@@ -579,10 +640,17 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         authorize_writable_fields(&self.policy, principal, resource, &patch)?;
 
         // Merge onto the unprojected row so hidden columns are never wiped by
-        // a projected PATCH base or a partial PUT body.
+        // a projected PATCH base or a partial PUT body. Spec-aware path also
+        // drops hidden keys from the client patch instead of applying them.
+        let update_spec = self.specs.get(resource_id).cloned();
+        let merged = if let Some(spec) = &update_spec {
+            validate_update(spec, principal, &existing.data, &patch)?
+        } else {
+            merge_record_data(existing.data.clone(), patch)
+        };
         let mut record = Record {
             id: id.clone(),
-            data: merge_record_data(existing.data.clone(), patch),
+            data: merged,
         };
         if let Some((field, stored)) = &version {
             if let Some(obj) = record.data.as_object_mut() {
@@ -1035,8 +1103,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         if is_soft_deleted(resource, &record) {
             return Err(AdminError::RecordNotFound);
         }
-        let decision =
-            authorize_action(&self.policy, principal, resource, action, Some(&record))?;
+        let decision = authorize_action(&self.policy, principal, resource, action, Some(&record))?;
         self.enforce_write_obligations(&decision)?;
         let before = record.data.clone();
         mutator(&mut record)?;
@@ -1220,6 +1287,26 @@ impl ResourceDataProvider for MemoryJsonStore {
         })
     }
 
+    fn find_many<'a>(&'a self, ids: &'a [RecordId]) -> AdminProviderFuture<'a, Vec<Record>> {
+        Box::pin(async move {
+            let rows = self.rows.lock().expect("poison");
+            let mut out = Vec::with_capacity(ids.len());
+            let mut seen = BTreeSet::new();
+            for id in ids {
+                if !seen.insert(id.0.clone()) {
+                    continue;
+                }
+                if let Some(data) = rows.get(&id.0) {
+                    out.push(Record {
+                        id: id.clone(),
+                        data: data.clone(),
+                    });
+                }
+            }
+            Ok(out)
+        })
+    }
+
     fn create(&self, record: Record) -> AdminProviderFuture<'_, ()> {
         Box::pin(async move {
             let mut rows = self.rows.lock().expect("poison");
@@ -1354,10 +1441,7 @@ impl ResourceDataProvider for MemoryKvProvider {
         Box::pin(async move {
             let row = self
                 .db
-                .fetch_one(Statement::new(
-                    "GET",
-                    vec![DataValue::String(id.0.clone())],
-                ))
+                .fetch_one(Statement::new("GET", vec![DataValue::String(id.0.clone())]))
                 .await
                 .map_err(|e| AdminError::Message(e.to_string()))?;
             Ok(row.map(|r| MemoryKvProvider::row_to_record(id.0.clone(), r)))
@@ -1615,7 +1699,7 @@ fn field_delta(before: &Value, after: &Value) -> Value {
 }
 
 /// Standard `notes` resource definition.
-pub fn notes_resource() -> ResourceDefinition {
+pub fn notes_resource() -> AdminResourceSpec {
     ResourceDefinition::new("notes", "notes.access")
         .action("create", "notes.create")
         .action("update", "notes.update")
@@ -1630,4 +1714,5 @@ pub fn notes_resource() -> ResourceDefinition {
             "site",
         ])
         .field_permission("internal_score", "notes.field.internal_score")
+        .into_admin_spec()
 }

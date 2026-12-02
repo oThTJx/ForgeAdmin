@@ -5,8 +5,9 @@ import {
   formatUptime,
   percentUsed,
   type MonitorSnapshot,
-} from "@admin-core";
-import { adminApi, store, tr } from "@admin-vue";
+} from "@forge/admin-core";
+import { adminApi } from "../forge-client"
+import { store, tr } from "../forge-store";
 import { Cpu, Gauge, HardDrive, MemoryStick, RefreshCw, Server } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { toast } from "vue-sonner";

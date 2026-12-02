@@ -1,9 +1,9 @@
 //! Idempotent product seed: admin role, root dept, admin user.
 
-use forge_auth::{PasswordHasher, UserAccount, UserDirectory, UserStatus};
-use forge_plugin_system::{
+use forge_admin_system::{
     CatalogStore, DeptRecord, NotificationRecord, NotificationStore, RoleRecord, UserProfileExtra,
 };
+use forge_auth::{PasswordHasher, UserAccount, UserDirectory, UserStatus};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Create the admin role/dept/user only when missing, so restarts never clobber
@@ -48,8 +48,8 @@ pub async fn seed_admin(
     {
         let password = hasher.hash(seed_password).map_err(|e| e.to_string())?;
         let attrs = forge_kernel::core::AttrMap::new()
-            .set(forge_plugin_system::dept_scope::DEPT_ATTR, "root")
-            .set(forge_plugin_system::dept_scope::DEPT_SCOPE_ATTR, "root");
+            .set(forge_admin_system::dept_scope::DEPT_ATTR, "root")
+            .set(forge_admin_system::dept_scope::DEPT_SCOPE_ATTR, "root");
         users
             .save(UserAccount {
                 id: admin_id.clone(),

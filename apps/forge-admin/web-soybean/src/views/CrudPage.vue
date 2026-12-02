@@ -9,8 +9,9 @@ import {
   saveListViews,
   type CrudResource,
   type SavedListView,
-} from "@admin-core";
-import { createCrudController, store, tr, type CrudRow } from "@admin-vue";
+} from "@forge/admin-core";
+import { store, tr } from "../forge-store"
+import { createCrudController, type CrudRow } from "../forge-crud";
 import {
   ChevronDown,
   ChevronRight,

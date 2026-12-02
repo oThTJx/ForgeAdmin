@@ -19,13 +19,7 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
-    "noUncheckedSideEffectImports": true,
-    "baseUrl": ".",
-    "paths": {
-      "@admin-core": [
-        "src/admin-core/index.ts"
-      ]
-    }
+    "noUncheckedSideEffectImports": true
   },
   "include": [
     "src"

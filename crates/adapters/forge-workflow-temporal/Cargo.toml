@@ -1,0 +1,18 @@
+[package]
+name = "forge-workflow-temporal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Temporal reference adapter for forge-workflow (no Temporal server embed)"
+
+[dependencies]
+forge-contracts = { workspace = true }
+forge-workflow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

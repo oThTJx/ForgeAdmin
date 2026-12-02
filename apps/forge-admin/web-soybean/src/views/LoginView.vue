@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { client, store, tr } from "@admin-vue";
+import { client } from "../forge-client"
+import { store, tr } from "../forge-store";
 import { Lock, ShieldCheck, User } from "lucide-vue-next";
 import { NAlert, NButton, NCard, NForm, NFormItem, NInput } from "naive-ui";
 import { onMounted, ref } from "vue";

@@ -85,7 +85,9 @@ async fn scope_filter_runs_in_sql_not_only_memory() {
     );
 
     let mut runtime = AdminRuntime::new(PermissionPolicy::new().scope_by_attr("site"));
-    runtime.register(notes_resource(), provider).expect("register");
+    runtime
+        .register(notes_resource(), provider)
+        .expect("register");
 
     let alice = AdminPrincipal::new(
         "alice",
@@ -132,8 +134,13 @@ async fn scope_filter_runs_in_sql_not_only_memory() {
 
     // Prove the SQL statement itself embeds the scope predicate.
     let policy = PermissionPolicy::new().scope_by_attr("site");
-    let secured =
-        secure_query(&policy, &alice, &notes_resource(), UserQuery::new("notes")).unwrap();
+    let secured = secure_query(
+        &policy,
+        &alice,
+        &forge_admin_runtime::ResourceDefinition::from_admin_spec(&notes_resource()),
+        UserQuery::new("notes"),
+    )
+    .unwrap();
     let table = TableResourceProvider::new(
         db.clone(),
         "forge_admin_notes_scope",

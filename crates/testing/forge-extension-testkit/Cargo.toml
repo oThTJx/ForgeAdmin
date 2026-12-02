@@ -1,0 +1,19 @@
+[package]
+name = "forge-extension-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Static extension harness + packaging helpers (Plan 06)"
+publish = false
+
+[dependencies]
+forge-contracts = { workspace = true }
+forge-extension-api = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+forge-cli = { path = "../../tools/forge-cli" }
+tempfile = "3"

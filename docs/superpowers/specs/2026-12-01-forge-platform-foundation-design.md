@@ -222,7 +222,8 @@ frontend SDK.
 
 - Requires significant upfront contract and migration work.
 - Some current code will be replaced rather than improved.
-- Requires temporary compatibility shims while Forge Admin migrates.
+- Requires a coordinated backend/frontend/product cutover with no parallel
+  authority left after release.
 
 ### 6.2 Approach B: Product-Led Incremental Evolution
 
@@ -288,6 +289,10 @@ External systems remain adapters rather than embedded implementations.
 9. **Stable escape hatches.** Custom routes and pages remain first-class.
 10. **Conformance over convention alone.** Every adapter and extension type has a
     test kit that proves contract behavior.
+11. **One authoritative implementation.** Replacing a contract is an atomic
+    cutover to one model and one production path. Aliases, compatibility shims,
+    fallback reads, dual writes, and parallel registries are not production
+    architecture.
 
 ## 8. Target Architecture
 
@@ -341,6 +346,7 @@ crates/
       src/events/
       src/jobs/
       src/obs/
+      src/storage/
       src/web/
       src/workflow/
   runtime/
@@ -387,12 +393,12 @@ packages/
 apps/
   forge-admin/
     server/
-    web-antd/
+    web/
     web-shadcn/
     web-vben/
     web-soybean/
     web-tailadmin/
-    modules/
+    extensions/
       forge-admin-orders/
       forge-admin-crm/
 
@@ -409,9 +415,9 @@ create empty layers solely to match the diagram.
 
 `forge-contracts` owns public request/response DTOs, resource and field schemas,
 query plans, authorization outcomes, job descriptors, Agent run formats,
-observability event schemas, and stable extension-facing traits. Domain runtime
-crates implement those contracts and re-export their stable types for
-convenience.
+observability event schemas, storage object contracts, and stable
+extension-facing traits. Domain runtime crates implement those contracts and
+re-export their stable types for convenience.
 
 `forge-extension-api` may depend on `forge-contracts`, `forge-kernel`, and
 transport-neutral contract modules. It must not depend on Admin, Data, Jobs, or
@@ -814,7 +820,7 @@ definitions, i18n business keys, or list/form state.
 The Admin API supports:
 
 - Refine-compatible nested `filters`, `sorters`, `pagination`, and `meta`.
-- A simpler flat-query compatibility surface for handwritten clients.
+- A single canonical query grammar with no alternative dialect.
 - Explicit response envelopes.
 - Stable error codes.
 - ETags and If-Match optimistic locking.
@@ -925,15 +931,22 @@ Production startup may be configured to verify-only rather than auto-apply.
 
 The migration system records:
 
+- One owner identity: host, core module, or extension.
+- Composite migration identity of owner kind, owner ID, and version.
 - Host version.
-- Extension ID.
-- Extension version.
 - Checksum.
 - Applied timestamp.
 - Execution duration.
 - Failure details.
 
 Checksum changes to an applied migration fail validation.
+
+The canonical applied ledger is one table keyed by owner kind, owner ID, and
+version. Failed and successful attempts are recorded separately from the applied
+ledger so a rolled-back migration still leaves an auditable failure result.
+Pre-cutover ledger tables are converted by one immutable database migration;
+runtime code reads and writes only the canonical ledger and has no alias,
+fallback, or dual-write path.
 
 ## 16. Authentication And Authorization
 
@@ -1417,6 +1430,11 @@ unless it passes the relevant suite.
 
 ## 26. Migration Strategy
 
+This strategy changes production code through coordinated, atomic cuts. It does
+not add transitional runtime compatibility layers. Persisted data may require an
+immutable one-time migration, and external protocols may retain their explicitly
+versioned compatibility guarantees.
+
 ### Phase 0: Baseline And Safety Nets
 
 - Add contract-focused tests around current security behavior.
@@ -1441,7 +1459,7 @@ unless it passes the relevant suite.
 
 ### Phase 3: Admin Specification
 
-- Expand ResourceDefinition into AdminResourceSpec.
+- Introduce `AdminResourceSpec` as the sole Admin resource model.
 - Add fields, views, filters, relations, and actions.
 - Export generated JSON and TypeScript artifacts.
 - Add metadata endpoint.
@@ -1526,12 +1544,15 @@ The platform foundation is complete when all of the following are true:
 23. Core capability crates do not depend on extension infrastructure; extension
     crates use public contracts/APIs rather than another feature runtime's
     internal implementation.
+24. Production crates and frontend packages have one authoritative
+    implementation of each contract; there are no transitional aliases,
+    compatibility shims, fallback reads, dual writes, or parallel registries.
 
 ## 28. Risks And Mitigations
 
 | Risk | Mitigation |
 |---|---|
-| Contract work delays product delivery | Migrate one capability at a time behind compatibility layers; keep Forge Admin runnable throughout |
+| Contract work delays product delivery | Use isolated implementation branches and atomic cutover commits; merge only code paths in which one contract is authoritative |
 | Frontend consolidation accidentally creates a shared runtime lockstep | Share source packages but version artifacts and allow each shell to build independently |
 | Rig does not fit Forge requirements | Validate with a time-boxed adapter spike before replacing the current prototype |
 | Extension API becomes too broad | Capability-gated contributions and stable schema revisions; no arbitrary host internals |

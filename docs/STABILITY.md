@@ -10,3 +10,77 @@
 | **adapter** | 随上游库升级 | `forge-web-axum`、`forge-data-postgres`、sqlx/axum 版本 |
 
 消费建议：业务依赖 Capability 契约，不要依赖 Adapter 内部类型；用伞形 `forge` feature 裁剪。
+
+## Data / Auth contract maturity (Plan 02)
+
+Aligned with [`PLATFORM-CONTRACTS.md`](PLATFORM-CONTRACTS.md) levels:
+
+| Surface | Level | Notes |
+|---------|-------|-------|
+| Query plan + `FilterExpr` / typed values | **Stable** | Wire shape owned by `forge-contracts` / `forge-data` |
+| Authorization decisions + obligations | **Stable** | `AuthorizationDecision` / field+row obligations fail closed |
+| Session / `perm_version` invalidation | **Stable** | Authoritative disablement and entry allowlist checks |
+| OIDC authorization-code + PKCE | **Stable** | After local conformance tests in `forge-auth-oidc` |
+| API keys | **Beta** | Opaque prefix + keyed hash; store/API surface may grow |
+| TOTP MFA (+ recovery codes) | **Beta** | Secrets via `SecretCipher`; enrollment UX may evolve |
+| WebAuthn / invitations | **Beta** | Public-credential / hashed-token stores; ceremony APIs may widen |
+| SAML assertion adapter | **Experimental** | Optional `forge-auth-saml`; compact assertion profile for CI |
+
+## Admin resource specification (Stable v1)
+
+`AdminResourceSpec` (`forge-contracts::admin`, `ADMIN_SPEC_VERSION = 1`) is the
+**Stable** public schema for Admin resources. Authorized projections
+(`GET /admin/meta*`) and the committed artifact
+`packages/admin-spec/admin-schema.json` are derived from the same specs.
+
+This is a **public API evolution policy**, not a runtime compatibility shim:
+hosts and shells may reject unknown major versions; they are not required to
+polyfill removed fields.
+
+### Supported surfaces
+
+| Surface | Stable contract |
+|---------|-----------------|
+| Fields | `key`, `kind`, visibility (`list`/`form`/`detail`), filter/sort/search/export/import flags, optional read/write permissions |
+| Views | Explicit field lists for list / create / edit / detail; empty list = all non-hidden fields |
+| Filters | Stable `key` + `field` references into declared fields |
+| Relations | `name`, `kind`, local/remote keys, target resource id, readable/writable |
+| Actions | `name`, `kind`, permission, selection, `visible`, audit/idempotency/transactional flags |
+| Capabilities | soft-delete, optimistic lock, audit, idempotency markers on the resource |
+
+### Evolution rules
+
+**Additive (allowed in v1 without major bump):**
+
+- New optional fields on specs (serde `default` / `Option` / empty vec).
+- New `FieldKind` / `RelationKind` / `ActionKind` variants when consumers treat
+  unknown values as opaque (prefer `#[non_exhaustive]`-style handling).
+- New resources, fields, filters, relations, or actions in host catalogs.
+- New optional metadata endpoints beside `/admin/meta*`.
+
+**Breaking (require `ADMIN_SPEC_VERSION` major bump + CHANGELOG + ADR):**
+
+- Renaming or removing a required JSON property.
+- Changing the meaning of an existing enum value or permission code shape.
+- Changing checksum algorithm semantics used by published artifacts without a
+  parallel version field.
+- Requiring previously optional properties for a successful validate/register.
+- Removing a Stable HTTP route or changing its authorization envelope.
+
+**Replacements:**
+
+- Prefer introducing a new field/action/resource id and documenting the
+  successor; keep the old id until the deprecation window ends.
+- Do not silently reinterpret an existing id.
+
+**Deprecation window:**
+
+- Minimum **two minor releases** or **90 days** (whichever is longer) after the
+  CHANGELOG deprecation notice before removal in a new major `ADMIN_SPEC_VERSION`.
+- Deprecated items must remain loadable and documented until removal.
+
+### Artifact drift
+
+CI regenerates the schema and fails when
+`packages/admin-spec/admin-schema.json` differs from the committed file.
+Checksum updates ship in the same change that alters the artifact.

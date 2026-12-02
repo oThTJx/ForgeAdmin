@@ -1,4 +1,4 @@
-import type { Identity } from "@admin-core";
+import type { Identity } from "@forge/admin-core";
 import { Loader2, Lock, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";

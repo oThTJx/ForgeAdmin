@@ -1,13 +1,7 @@
-import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
-  resolve: {
-    alias: {
-      "@admin-core": fileURLToPath(new URL("./src/admin-core", import.meta.url)),
-    },
-  },
   plugins: [react()],
   build: {
     // Framework vendor (antd + pro-components + refine) is one chunk; admin pages

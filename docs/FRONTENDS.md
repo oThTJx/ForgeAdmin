@@ -1,6 +1,6 @@
 # Frontends（五套模板）
 
-Forge Admin 的后端契约是同一套 REST + HttpOnly Cookie 会话；前端是**可替换的 Shell**。仓库现在提供五套完整前端，全部实现同一组功能（登录/验证码、动态菜单、RBAC 按钮权限、i18n、系统页、orders/CRM、Excel 导入导出、回收站、批量删除、乐观锁、通知、多标签、主题）。
+Forge Admin 的后端契约是同一套 REST + HttpOnly Cookie 会话；前端是**可替换的 Shell**。仓库提供五套完整前端，全部实现同一组功能（登录/验证码、动态菜单、RBAC 按钮权限、i18n、系统页、orders/CRM、Excel 导入导出、回收站、批量删除、乐观锁、通知、多标签、主题）。
 
 ## 矩阵
 
@@ -14,24 +14,28 @@ Forge Admin 的后端契约是同一套 REST + HttpOnly Cookie 会话；前端�
 
 默认产品入口是 **Ant Design Pro**（`web`，`:5180`）；其余为同契约的替代 Shell。
 
-后端插件归属：核心插件在 `crates/plugins/`（白名单 api/system/task/storage），宿主业务插件在 `apps/forge-admin/plugins/`；根 `plugins/` 禁止存在。见 [STANDARDS.md](STANDARDS.md)。
+后端归属：核心能力模块在 `crates/capabilities/`（system/task/storage），宿主业务扩展在 `apps/forge-admin/extensions/`；任何 `plugins/` 路径禁止存在。见 [STANDARDS.md](STANDARDS.md)。
 
-## Shell 自包含（刻意重复，不是共享包）
+## 共享 Admin SDK + 独立 Shell 构建
 
-每套 Shell 在 `src/admin-core` 内自带框架无关层；Vue Shell 另带 `src/admin-vue`。**没有 `packages/` 共享运行时依赖。**
+Admin 运行时不再在每个 Shell 内复制。权威源在 `packages/`：
 
-| 目录 | 内容 |
-|------|------|
-| `<app>/src/admin-core` | `createApiClient`（Cookie 会话/错误 envelope/幂等键/GET 合并/401 钩子）、auth、菜单树、i18n 字典、资源列定义、权限前缀、列表视图、格式化、文件/Excel 工具 |
-| `<app>/src/admin-vue` | Vue 3 store（identity/menus/locale/theme/permissions）、API 客户端、异步下拉缓存、`createCrudController` |
+| 包 | 职责 |
+|----|------|
+| `@forge/admin-spec` | 由后端导出的 `admin-schema.json` 生成类型与 `ADMIN_SCHEMA_CHECKSUM` |
+| `@forge/admin-core` | HTTP 客户端、鉴权、菜单树、资源定义、i18n、能力探测、saved views |
+| `@forge/admin-react` | Refine data/auth/access providers + React hooks/context |
+| `@forge/admin-vue` | Vue 插件 / composables（身份、菜单、locale、CRUD） |
+
+每套 Shell **独立构建、独立视觉**，但 **直接依赖** 上述包（禁止本地 `src/admin-core` / `src/admin-vue` 副本，禁止兼容性 re-export / 路径别名转发）。
 
 规则：
 
-1. **模板是独立交付物**：整个 app 目录可以单独复制、安装、构建；不得跨 app 导入，也不得依赖仓库外源码。
-2. **允许重复**：`resources.ts`、i18n、auth、菜单逻辑在各 app 内是副本；改某套模板时只保证该套正确。若一次修复需要覆盖多套，按套逐个改。
-3. **行为验收代替源码同步**：每套保留 `ui-check.mjs` / `ui-crud-check.mjs`；CI 额外运行 `scripts/check-frontend-isolation.sh`。
-4. **资源定义是每套自己的事实来源**：`<app>/src/admin-core/resources.ts` 描述该 Shell 的列、编辑器、能力（softDelete/excel/optimisticLock/resetPassword）与 `toBody`。
-5. **菜单契约**：服务端 `component_key` 必须存在于每个 Shell 的 registry（`src/registry.tsx` / `src/plugins/registry.tsx`）；未注册的菜单在该 Shell 中忽略。
+1. **Shell 只保留外观与页面**：布局、主题 token、组件 registry、自定义页。业务契约（资源列、i18n、API 客户端）改共享包。
+2. **禁止跨 app 导入**：不得 `import` 另一套 `apps/forge-admin/web*`。
+3. **schema checksum**：每个 Shell 的 `src/shell/manifest.ts` 必须导出 `schemaChecksum: ADMIN_SCHEMA_CHECKSUM`；CI 在 artifact 漂移或 manifest 未接线时失败。
+4. **菜单契约**：服务端 `component_key` 必须存在于**每个** Shell 的 registry；未注册的菜单在该 Shell 中忽略，但一致性门禁要求全量覆盖。
+5. **验收**：`node scripts/check-admin-frontends.mjs` + `bash scripts/check-frontend-isolation.sh`；每套可保留 `ui-check.mjs` / `ui-crud-check.mjs`。
 
 ## 本地开发
 
@@ -53,24 +57,32 @@ pnpm dev:tailadmin  # tailadmin  :5184
 
 登录：`admin` / `FORGE_ADMIN_PASSWORD`（dev stack 默认 `Admin12345`，`FORGE_CAPTCHA=off`）。
 
+更新 Admin schema 类型：
+
+```bash
+cargo run -p forge-admin-server --bin export-admin-schema --features orders,crm -- packages/admin-spec/admin-schema.json
+pnpm generate:admin-spec
+```
+
 ## 质量门
 
 ```bash
-pnpm lint         # 五个 Shell
-pnpm typecheck    # tsc / vue-tsc
-pnpm build        # 五个 Shell 生产构建
+pnpm lint
+pnpm typecheck
+pnpm build
+node scripts/check-admin-frontends.mjs
+bash scripts/check-frontend-isolation.sh
 
 # 需要 dev-admin-stack.sh 已运行；UI_EDGE 指向 Chrome/Edge
-bash scripts/check-frontend-isolation.sh
 bash scripts/e2e-admin.sh
-CRUD=1 bash scripts/e2e-admin.sh   # 追加真实增删改/软删/回收站/主题切换（会写测试数据）
+CRUD=1 bash scripts/e2e-admin.sh
 ```
 
 E2E 截图输出到 `.dev/shots-*`（gitignored）。
 
 ## 部署
 
-统一镜像构建脚本 `deploy/Dockerfile.web`（root context + pnpm workspace，用于可复现构建）；它只编译指定的 app，不会把其他模板的源码打进产物。每套 Shell 一个 compose 服务：
+统一镜像构建脚本 `deploy/Dockerfile.web`（root context + pnpm workspace）；它只编译指定的 app。每套 Shell 一个 compose 服务：
 
 ```bash
 docker compose up -d --build
@@ -81,7 +93,8 @@ nginx 模板：`deploy/nginx-spa.conf`（CSP、`/api/` → `api:3020`、SPA fall
 
 ## 新增一套 Shell
 
-1. 从最接近的模板复制整个 app 目录（包括 `src/admin-core`；Vue 加 `src/admin-vue`），改包名/端口/`vite.config.ts` 的 app 内别名。
-2. 实现布局 + registry（覆盖 `KNOWN_KEYS` 的全部 `component_key`）。
-3. 保留一套 `ui-check.mjs` / `ui-crud-check.mjs`，并跑 `scripts/check-frontend-isolation.sh`。
-4. 在 `deploy/compose.yml` 增加服务，在 `docs/FRONTENDS.md` 登记端口与栈；该 app 仍应能脱离仓库单独安装构建。
+1. 从最接近的模板复制 app 目录，改包名/端口/`vite.config.ts`。
+2. 依赖 `@forge/admin-spec` + `@forge/admin-core` +（React）`@forge/admin-react` 或（Vue）`@forge/admin-vue`。
+3. 实现布局 + registry（覆盖全部服务端 `component_key`）+ `src/shell/manifest.ts`。
+4. 跑 `node scripts/check-admin-frontends.mjs` 与 `scripts/check-frontend-isolation.sh`。
+5. 在 `deploy/compose.yml` 与本文档登记端口与栈。

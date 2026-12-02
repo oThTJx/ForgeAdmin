@@ -1,0 +1,17 @@
+[package]
+name = "admin-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "AdminRuntime + AgentRunState slice (Plan 06 example)"
+
+[[bin]]
+name = "admin-agent"
+path = "src/main.rs"
+
+[dependencies]
+forge-admin-runtime = { workspace = true, default-features = false }
+forge-contracts = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }

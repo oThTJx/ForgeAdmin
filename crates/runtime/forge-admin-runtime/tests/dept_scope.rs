@@ -17,7 +17,8 @@ fn runtime(fields: &[&str]) -> AdminRuntime<PermissionPolicy> {
     store.insert_with_attrs("n2", "alice", "B", false, &[("dept_id", "child")]);
     store.insert_with_attrs("n3", "alice", "C", false, &[("dept_id", "other")]);
     let mut rt = AdminRuntime::new(PermissionPolicy::new().scope_by_dept("dept_id"));
-    rt.register(dept_resource(fields), store).expect("register");
+    rt.register(dept_resource(fields).into_admin_spec(), store)
+        .expect("register");
     rt
 }
 

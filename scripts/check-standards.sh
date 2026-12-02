@@ -6,55 +6,60 @@ cd "$(dirname "$0")/.."
 violations=()
 add() { violations+=("$1"); }
 
-core_plugins=" forge-plugin-api forge-plugin-system forge-plugin-task forge-plugin-storage "
+core_caps=" forge-admin-system forge-admin-task forge-admin-storage "
 
-for d in crates/plugins/*/; do
+for d in crates/capabilities/*/; do
   [ -d "$d" ] || continue
   name="$(basename "$d")"
-  case "$core_plugins" in
+  case "$core_caps" in
     *" $name "*) ;;
-    *) add "crates/plugins/$name — only api/system/task/storage allowed under crates/plugins" ;;
+    *) add "crates/capabilities/$name — only system/task/storage allowed under crates/capabilities" ;;
   esac
 done
 
 while IFS= read -r -d '' p; do
-  name="$(basename "$p")"
-  case "$core_plugins" in
-    *" $name "*) ;;
-    *) add "unexpected plugin crate path: ${p#./}" ;;
-  esac
-done < <(find crates -type d -name 'forge-plugin-*' -print0 2>/dev/null || true)
+  add "superseded plugin path must not exist: ${p#./}"
+done < <(find crates apps -type d -name 'forge-plugin-*' -print0 2>/dev/null || true)
+
+for p in crates/plugins apps/forge-admin/plugins plugins; do
+  [ -e "$p" ] && add "forbidden path exists: $p (use crates/capabilities, crates/extensions, apps/<host>/extensions)"
+done
 
 for p in \
-  crates/plugins/forge-plugin-api \
-  crates/plugins/forge-plugin-system \
-  crates/plugins/forge-plugin-task \
-  crates/plugins/forge-plugin-storage \
-  apps/forge-admin/plugins/forge-plugin-orders \
-  apps/forge-admin/plugins/forge-plugin-crm \
+  crates/capabilities/forge-admin-system \
+  crates/capabilities/forge-admin-task \
+  crates/capabilities/forge-admin-storage \
+  crates/extensions/forge-extension-api \
+  crates/extensions/forge-extension-host \
+  apps/forge-admin/extensions/forge-admin-orders \
+  apps/forge-admin/extensions/forge-admin-crm \
   docs/STANDARDS.md \
   AGENTS.md
 do
   [ -e "$p" ] || add "missing required path: $p"
 done
 
-if [ -e plugins ]; then
-  add "root plugins/ is forbidden; core plugins live in crates/plugins, business plugins in apps/<host>/plugins"
-fi
-
 root="$(cat Cargo.toml)"
 for needle in \
-  crates/plugins/forge-plugin-api \
-  crates/plugins/forge-plugin-system \
-  crates/plugins/forge-plugin-task \
-  crates/plugins/forge-plugin-storage \
-  apps/forge-admin/plugins/forge-plugin-orders \
-  apps/forge-admin/plugins/forge-plugin-crm
+  crates/capabilities/forge-admin-system \
+  crates/capabilities/forge-admin-task \
+  crates/capabilities/forge-admin-storage \
+  crates/extensions/forge-extension-api \
+  crates/extensions/forge-extension-host \
+  apps/forge-admin/extensions/forge-admin-orders \
+  apps/forge-admin/extensions/forge-admin-crm
 do
   echo "$root" | grep -Fq "$needle" || add "Cargo.toml members/deps missing path mention: $needle"
 done
-echo "$root" | grep -Eq 'apps/forge-admin/plugins/forge-plugin-(system|task|storage)' && \
-  add "Cargo.toml still points core plugins under apps/forge-admin/plugins" || true
+echo "$root" | grep -Eq 'crates/plugins/|apps/forge-admin/plugins/|forge-plugin-' && \
+  add "Cargo.toml still references superseded plugins paths or package names" || true
+
+for cap in forge-admin-system forge-admin-task forge-admin-storage; do
+  toml="crates/capabilities/$cap/Cargo.toml"
+  if [ -f "$toml" ] && grep -Eq 'forge-extension-api|forge-extension-host' "$toml"; then
+    add "$cap must not depend on extension infrastructure"
+  fi
+done
 
 for registry in \
   apps/forge-admin/web/src/plugins/registry.tsx \
@@ -67,8 +72,8 @@ do
     add "missing frontend registry: $registry"
     continue
   fi
-  grep -q 'biz\.orders' "$registry" || add "$registry missing biz.orders (sample plugin contract)"
-  grep -q 'biz\.crm\.customers' "$registry" || add "$registry missing biz.crm.customers (CRM plugin contract)"
+  grep -q 'biz\.orders' "$registry" || add "$registry missing biz.orders (sample extension contract)"
+  grep -q 'biz\.crm\.customers' "$registry" || add "$registry missing biz.crm.customers (CRM extension contract)"
 done
 
 if ((${#violations[@]} > 0)); then

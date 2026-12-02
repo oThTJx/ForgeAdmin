@@ -3,6 +3,10 @@
   "private": true,
   "version": "0.1.0",
   "packageManager": "pnpm@11.22.0",
+  "engines": {
+    "node": ">=20 <23",
+    "pnpm": ">=9"
+  },
   "scripts": {
     "dev": "pnpm --filter forge-admin-web dev",
     "dev:pro": "pnpm --filter forge-admin-web dev",
@@ -14,6 +18,14 @@
     "typecheck": "pnpm --filter \"./apps/forge-admin/**\" run typecheck",
     "types:api": "pnpm --filter forge-admin-web types:api",
     "dev:tailadmin": "pnpm --filter forge-admin-web-tailadmin dev",
-    "dev:all": "pnpm --parallel --filter \"./apps/forge-admin/**\" run dev"
+    "dev:all": "pnpm --parallel --filter \"./apps/forge-admin/**\" run dev",
+    "generate:admin-spec": "pnpm --filter @forge/admin-spec generate",
+    "test:admin-spec": "pnpm --filter @forge/admin-spec test",
+    "test:admin-core": "pnpm --filter @forge/admin-core test",
+    "test:admin-react": "pnpm --filter @forge/admin-react test",
+    "test:admin-vue": "pnpm --filter @forge/admin-vue test",
+    "test:admin-conformance": "pnpm --filter @forge/admin-core exec vitest run tests/conformance.test.ts && pnpm --filter @forge/admin-react exec vitest run tests/conformance.test.tsx && pnpm --filter @forge/admin-vue exec vitest run tests/conformance.test.ts",
+    "check:admin-frontends": "node scripts/check-admin-frontends.mjs",
+    "check:admin-frontends:fixture": "node scripts/check-admin-frontends.mjs --expect-fail --root scripts/fixtures/admin-frontends-missing-key"
   }
 }

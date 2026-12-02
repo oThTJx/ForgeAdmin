@@ -15,7 +15,7 @@ import {
   type MenuItem,
   type MenuNode,
   type NavNode,
-} from "@admin-core";
+} from "@forge/admin-core";
 import {
   createContext,
   useCallback,

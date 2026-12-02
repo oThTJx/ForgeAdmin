@@ -8,6 +8,8 @@ description = "PostgreSQL Data Adapter via sqlx (ADR-012)"
 
 [dependencies]
 forge-data = { workspace = true }
+forge-contracts = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
@@ -25,3 +27,5 @@ tokio = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
+uuid = { workspace = true }
+forge-contracts = { workspace = true }
