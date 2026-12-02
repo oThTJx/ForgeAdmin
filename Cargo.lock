@@ -1878,6 +1878,7 @@ dependencies = [
  "forge-kernel",
  "forge-obs",
  "forge-storage",
+ "forge-storage-s3",
  "forge-web",
  "forge-web-axum",
  "futures-util",

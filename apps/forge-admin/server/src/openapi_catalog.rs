@@ -135,6 +135,18 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
             }),
         )
         .with_schema(
+            "FileUploadUrlRequest",
+            json!({
+                "type": "object",
+                "required": ["filename", "content_type", "expected_size"],
+                "properties": {
+                    "filename": { "type": "string" },
+                    "content_type": { "type": "string" },
+                    "expected_size": { "type": "integer", "minimum": 1 }
+                }
+            }),
+        )
+        .with_schema(
             "XlsxImportRequest",
             json!({
                 "type": "object",
@@ -1252,6 +1264,29 @@ pub fn document_storage_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "storage.upload",
             )
             .json_request("FileUploadRequest")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/files/upload-url",
+            protected(
+                "createUploadUrl",
+                "Create direct-upload intent and signed URL",
+                "ops",
+                "storage.upload",
+            )
+            .json_request("FileUploadUrlRequest")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/files/{intent_id}/complete",
+            protected(
+                "completeUploadIntent",
+                "Complete a direct-upload intent",
+                "ops",
+                "storage.upload",
+            )
             .json_response("200", "RecordEnvelope"),
         )
         .operation(

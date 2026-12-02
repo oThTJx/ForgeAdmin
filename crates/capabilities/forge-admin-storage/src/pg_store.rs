@@ -4,6 +4,21 @@
 use crate::store::{FileFuture, FileRecord, FileResult, FileStore, FileUploadIntent};
 use forge_data_postgres::PgDatabase;
 
+pub const UPLOAD_INTENTS_SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS forge_file_upload_intents (
+    id TEXT PRIMARY KEY,
+    object_key TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    expected_size BIGINT NOT NULL,
+    uploaded_by TEXT NOT NULL,
+    expires_at_unix BIGINT NOT NULL,
+    completed_at_unix BIGINT
+);
+CREATE INDEX IF NOT EXISTS forge_file_upload_intents_owner_idx
+    ON forge_file_upload_intents (uploaded_by, expires_at_unix);
+"#;
+
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_files (
     id TEXT PRIMARY KEY,

@@ -21,6 +21,8 @@ orders = ["dep:forge-admin-orders"]
 crm = ["dep:forge-admin-crm"]
 # Build with OTLP export + W3C trace propagation; enable at runtime via FORGE_OTLP_ENDPOINT.
 otel = ["forge-obs/otel", "forge-web-axum/otel"]
+# Enable live AWS SDK S3 object storage (`FORGE_STORAGE_DRIVER=s3`).
+storage-s3 = ["dep:forge-storage-s3", "forge-storage-s3/live"]
 
 [dependencies]
 forge-kernel = { workspace = true }
@@ -41,6 +43,7 @@ forge-admin-system = { workspace = true, features = ["postgres", "redis"] }
 forge-admin-task = { workspace = true, features = ["postgres"] }
 forge-admin-storage = { workspace = true, features = ["postgres"] }
 forge-storage = { workspace = true }
+forge-storage-s3 = { workspace = true, optional = true }
 forge-admin-orders = { workspace = true, optional = true }
 forge-admin-crm = { workspace = true, optional = true }
 serde = { workspace = true }

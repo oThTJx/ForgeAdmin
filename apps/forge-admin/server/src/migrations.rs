@@ -122,6 +122,11 @@ pub async fn run(db: &PgDatabase) -> Result<(), String> {
             "transactional-outbox",
             forge_events::PG_OUTBOX_SCHEMA_SQL.to_string(),
         ),
+        Migration::new(
+            14,
+            "file-upload-intents",
+            forge_admin_storage::PG_UPLOAD_INTENTS_SCHEMA_SQL.to_string(),
+        ),
         #[cfg(feature = "crm")]
         Migration::new(
             100,

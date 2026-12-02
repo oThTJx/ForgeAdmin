@@ -249,13 +249,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
 
     let job_admin = Arc::new(JobAdminState::new(job_queue, registry, schedule_store));
     let file_store = Arc::new(PgFileStore::new(db.clone()));
-    let objects: Arc<dyn forge_contracts::storage::ObjectStore> = Arc::new(
-        forge_storage::LocalObjectStore::new(
-            config.storage.root.clone(),
-            b"forge-local-object-signing-key",
-        )
-        .map_err(|e| e.to_string())?,
-    );
+    let objects = crate::config::build_object_store(&config).await?;
     let storage = Arc::new(StorageState::new(
         config.storage.clone(),
         file_store,

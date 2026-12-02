@@ -14,7 +14,10 @@ pub use store::{
 };
 
 #[cfg(feature = "postgres")]
-pub use pg_store::{PgFileStore, SCHEMA_SQL as PG_FILES_SCHEMA_SQL};
+pub use pg_store::{
+    PgFileStore, SCHEMA_SQL as PG_FILES_SCHEMA_SQL,
+    UPLOAD_INTENTS_SCHEMA_SQL as PG_UPLOAD_INTENTS_SCHEMA_SQL,
+};
 
 use forge_admin_runtime::{i18n_map, AdminResourceSpec, MenuSeed};
 use forge_kernel::module::{

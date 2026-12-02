@@ -98,3 +98,14 @@ Checksum updates ship in the same change that alters the artifact.
 | Host `FORGE_CACHE_DRIVER=none\|memory\|redis` | **Experimental** | Default `none` (no DI binding); Redis driver requires `FORGE_REDIS_URL` |
 
 Cache is never authority for identity, permissions, user status, or sessions.
+
+## Object storage / S3 (experimental)
+
+| Surface | Level | Notes |
+|---------|-------|-------|
+| `forge-contracts::storage` (`ObjectStore` / `ObjectKey` / signed URL DTOs) | **Stable-intent** | Keys are server-generated; unsigned URLs must never be labeled presigned |
+| `forge-storage` local/memory adapters | **Experimental** | Host default `FORGE_STORAGE_DRIVER=local` |
+| `forge-storage-s3` live AWS SDK adapter | **Adapter** | Host feature `storage-s3`; credentials from the AWS chain only |
+| Admin file routes + upload intents | **Experimental** | Metadata in Postgres; bytes via `ObjectStore`; direct upload only when driver is `s3` |
+
+`FORGE_STORAGE_DRIVER=s3` requires `--features storage-s3` and `FORGE_S3_BUCKET`. Intent TTL defaults to `FORGE_UPLOAD_INTENT_TTL_SECS=900`.
