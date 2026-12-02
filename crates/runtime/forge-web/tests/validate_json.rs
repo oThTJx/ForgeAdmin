@@ -1,10 +1,12 @@
+use forge_contracts::web::ValidationIssue;
 use forge_kernel::di::ContainerBuilder;
 use forge_web::{
     execute_request, rules, HandlerFnBody, Json, RequestParts, RequestValidate, Router,
-    ValidatedJson, ValidationError,
+    ValidatedJson, ValidationError, WebError, WebResponse,
 };
 use http::{Method, StatusCode};
 use serde::Deserialize;
+use serde_json::json;
 
 #[derive(Debug, Deserialize)]
 struct CreateUser {
@@ -59,4 +61,52 @@ async fn validated_json_accepts_ok_name() {
     )
     .await;
     assert_eq!(response.status, StatusCode::OK);
+}
+
+#[test]
+fn validation_error_envelope_includes_field_details() {
+    let err = WebError::Validation(vec![ValidationIssue::new(
+        "title",
+        "required",
+        "must not be null",
+    )]);
+    let response = WebResponse::from_error(&err);
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+    let forge_web::ResponseBody::Bytes(bytes) = response.body else {
+        panic!("expected JSON body");
+    };
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "error": "validation failed",
+            "code": "validation_failed",
+            "message": "validation failed",
+            "details": {
+                "validation": [
+                    {"field": "title", "code": "required", "message": "must not be null"}
+                ]
+            }
+        })
+    );
+}
+
+#[test]
+fn non_validation_envelopes_omit_details_validation() {
+    for err in [
+        WebError::Unauthorized("missing".into()),
+        WebError::Forbidden("nope".into()),
+        WebError::Internal("secret".into()),
+    ] {
+        let response = WebResponse::from_error(&err);
+        let forge_web::ResponseBody::Bytes(bytes) = response.body else {
+            panic!("expected JSON body");
+        };
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(
+            body.get("details").and_then(|d| d.get("validation")).is_none(),
+            "unexpected details.validation for {}: {body}",
+            err.code()
+        );
+    }
 }

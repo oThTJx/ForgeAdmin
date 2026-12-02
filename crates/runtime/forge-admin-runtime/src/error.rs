@@ -42,14 +42,7 @@ impl From<AdminError> for forge_web::WebError {
             AdminError::UnknownAction(a) | AdminError::BadRequest(a) => {
                 forge_web::WebError::BadRequest(a)
             }
-            // Task 4 replaces this with WebError::Validation; keep envelope compileable now.
-            AdminError::Validation(issues) => {
-                let msg = issues
-                    .first()
-                    .map(|i| format!("{}: {}", i.field, i.message))
-                    .unwrap_or_else(|| "validation failed".into());
-                forge_web::WebError::BadRequest(msg)
-            }
+            AdminError::Validation(issues) => forge_web::WebError::Validation(issues),
             AdminError::Message(m) => forge_web::WebError::Internal(m),
         }
     }

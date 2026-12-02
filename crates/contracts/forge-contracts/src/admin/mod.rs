@@ -16,5 +16,5 @@ pub use spec::{
     AdminResourceSpec, MigrationReference, ResourceCapabilities, ResourceHookSpec,
     ResourceIdentity, ResourcePermissions, ScopeSpec, ADMIN_SPEC_VERSION,
 };
-pub use validation::{AdminSpecError, AdminSpecResult};
+pub use validation::{AdminSpecError, AdminSpecResult, VALIDATION_FAILED_CODE};
 pub use view::{FilterSpec, ResourceViews, SavedViewSpec, ViewKind, ViewSpec};

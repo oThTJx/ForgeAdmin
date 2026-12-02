@@ -6,6 +6,8 @@ use forge_admin_runtime::{
 };
 use forge_contracts::admin::{FieldSpec, FieldValidation, FieldVisibility};
 use forge_data::{FilterExpr, FilterOperator, Value as DataValue};
+use forge_web::{ResponseBody, WebError, WebResponse};
+use http::StatusCode;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -289,4 +291,39 @@ async fn patch_rejects_explicit_null_for_non_nullable() {
         }
         other => panic!("expected Validation, got {other}"),
     }
+}
+
+#[tokio::test]
+async fn validation_maps_to_structured_web_envelope() {
+    let store = Arc::new(MemoryJsonStore::new());
+    let rt = items_runtime(store);
+    let err = rt
+        .create(
+            &items_admin(),
+            "items",
+            Record {
+                id: RecordId::new("i5"),
+                data: json!({ "id": "i5", "owner_id": "alice" }),
+            },
+        )
+        .await
+        .expect_err("missing title");
+    let web: WebError = err.into();
+    let response = WebResponse::from_error(&web);
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+    let ResponseBody::Bytes(bytes) = response.body else {
+        panic!("expected JSON body");
+    };
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["code"], "validation_failed");
+    assert_eq!(body["error"], "validation failed");
+    assert_eq!(body["message"], "validation failed");
+    assert_eq!(
+        body["details"]["validation"][0]["field"],
+        json!("title")
+    );
+    assert_eq!(
+        body["details"]["validation"][0]["code"],
+        json!("required")
+    );
 }

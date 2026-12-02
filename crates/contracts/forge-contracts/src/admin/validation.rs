@@ -2,6 +2,9 @@ use thiserror::Error;
 
 pub type AdminSpecResult<T> = Result<T, AdminSpecError>;
 
+/// Stable machine code for Admin / Web field validation failures.
+pub const VALIDATION_FAILED_CODE: &str = "validation_failed";
+
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum AdminSpecError {
     #[error("duplicate field key: {0}")]

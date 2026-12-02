@@ -1,3 +1,4 @@
+use forge_contracts::web::ValidationIssue;
 use http::StatusCode;
 use thiserror::Error;
 
@@ -5,6 +6,9 @@ use thiserror::Error;
 pub enum WebError {
     #[error("bad request: {0}")]
     BadRequest(String),
+
+    #[error("validation failed")]
+    Validation(Vec<ValidationIssue>),
 
     #[error("not found")]
     NotFound,
@@ -43,7 +47,7 @@ pub enum WebError {
 impl WebError {
     pub fn status(&self) -> StatusCode {
         match self {
-            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::BadRequest(_) | Self::Validation(_) => StatusCode::BAD_REQUEST,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
@@ -61,6 +65,7 @@ impl WebError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::BadRequest(_) => "bad_request",
+            Self::Validation(_) => "validation_failed",
             Self::NotFound => "not_found",
             Self::MethodNotAllowed => "method_not_allowed",
             Self::Unauthorized(_) => "unauthorized",
@@ -78,7 +83,16 @@ impl WebError {
     pub fn message(&self) -> String {
         match self {
             Self::Internal(_) | Self::Di(_) => "internal error".into(),
+            Self::Validation(_) => "validation failed".into(),
             other => other.to_string(),
+        }
+    }
+
+    /// Field-level issues included only for [`WebError::Validation`].
+    pub fn validation_issues(&self) -> Option<&[ValidationIssue]> {
+        match self {
+            Self::Validation(issues) => Some(issues.as_slice()),
+            _ => None,
         }
     }
 

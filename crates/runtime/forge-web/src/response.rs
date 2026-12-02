@@ -44,11 +44,14 @@ impl WebResponse {
         if matches!(err, WebError::Internal(_) | WebError::Di(_)) {
             tracing::error!(detail = %err.detail(), "request failed with internal error");
         }
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "error": err.message(),
             "code": err.code(),
             "message": err.message(),
         });
+        if let Some(issues) = err.validation_issues() {
+            body["details"] = serde_json::json!({ "validation": issues });
+        }
         Self::json(err.status(), &body).unwrap_or_else(|_| Self::new(err.status()))
     }
 }
