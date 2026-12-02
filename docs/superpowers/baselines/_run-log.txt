@@ -1,0 +1,1952 @@
+
+
+=== cargo-check-host ===
+CMD: cargo check -p forge-admin-server
+
+EXIT: 0
+
+=== cargo-test-core1 ===
+CMD: cargo test -p forge-contracts -p forge-web -p forge-web-axum -p forge-admin-runtime
+
+running 6 tests
+test sql::tests::integer_id_is_stringified ... ok
+test sql::tests::find_statement_embeds_scope_and_typed_id ... ok
+test sql::tests::find_scoped_none_returns_none_without_querying ... ok
+test sql::tests::list_statement_embeds_attrs_bound_scope ... ok
+test sql::tests::list_statement_emits_like_and_rejects_unlisted_like_field ... ok
+test sql::tests::list_statement_emits_order_offset_and_filters ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+test action_without_permission_is_denied ... ok
+test visible_but_inaccessible_action_hidden_in_metadata ... ok
+test audit_failure_rolls_back_action_transaction ... ok
+test duplicate_idempotency_key_returns_original_result ... ok
+test record_action_receives_only_authorized_input_fields ... ok
+test bulk_action_authorizes_each_selected_record ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 15 tests
+test attrs_bound_scope_compiles_into_query_placeholder ... ok
+test undeclared_action_default_deny ... ok
+test field_with_permission_is_kept ... ok
+test find_out_of_scope_returns_none ... ok
+test no_resource_permission_rejects_list ... ok
+test record_scope_filters_list ... ok
+test wildcard_permission_grants_access ... ok
+test action_without_permission_denied ... ok
+test publish_on_others_record_denied_even_with_action ... ok
+test field_without_permission_is_stripped ... ok
+test create_out_of_scope_denied ... ok
+test publish_with_permission_on_own_record ... ok
+test find_own_record_ok ... ok
+test create_update_delete_round_trip ... ok
+test scope_all_sees_everything ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test missing_access_permission_is_rejected ... ok
+test register_accepts_only_admin_resource_spec ... ok
+test provider_requires_registered_spec ... ok
+test duplicate_resource_id_is_rejected ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test attr_scope_filters_by_app_key ... ok
+test missing_scope_attr_falls_back_to_owner ... ok
+test scope_all_ignores_attrs ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test audit_ids_are_unique_uuids ... ok
+test writes_emit_audit_entries ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+test decision_builders_expose_effect_and_safe_message ... ok
+test dept_scope_without_subtree_is_never_true_row_constraint ... ok
+test mandatory_audit_resources_include_require_audit ... ok
+test undeclared_action_returns_deny_with_action_undeclared ... ok
+test field_denial_includes_hidden_field_in_field_mask ... ok
+test require_audit_without_sink_rejects_write ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test hard_delete_many_removes_rows ... ok
+test unauthorized_rows_fail_without_aborting ... ok
+test batch_bounds_are_enforced ... ok
+test soft_delete_many_reports_per_row_failures ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test dept_scope_without_subtree_sees_nothing ... ok
+test dept_scope_ignored_when_resource_lacks_the_column ... ok
+test scope_all_wins_over_dept_scope ... ok
+test list_is_limited_to_department_subtree ... ok
+test out_of_subtree_rows_are_invisible_and_unwritable ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test wrong_or_missing_entry_denied ... ok
+test policy_require_entries_applies_globally ... ok
+test matching_entry_allows_list ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 9 tests
+test null_ok_when_nullable ... ok
+test decimal_accepts_number_or_string ... ok
+test int_rejects_float_and_enforces_range ... ok
+test max_length_counts_unicode_scalars ... ok
+test bool_uuid_date_timestamp_enum_json ... ok
+test compile_rejects_invalid_definition ... ok
+test required_rejects_null ... ok
+test float_requires_number ... ok
+test min_length_and_pattern ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test null_values_emit_sql_null_literals_not_text_parameters ... ok
+test text_column_that_looks_numeric_stays_text ... ok
+test bool_and_int_filters_bind_typed_values ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test equality_filter ... ok
+test substring_filter_is_case_insensitive ... ok
+test limit_offset_and_sort ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+test resources_without_access_do_not_appear ... ok
+test actions_include_visible_and_accessible_state ... ok
+test hidden_fields_excluded_from_views_filters_and_imports ... ok
+test relation_target_omitted_when_inaccessible ... ok
+test runtime_meta_resource_not_found_when_denied ... ok
+test document_includes_schema_version_and_checksum ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test create_starts_at_version_one ... ok
+test update_requires_version_or_if_match ... ok
+test update_increments_and_rejects_stale_version ... ok
+test unversioned_resources_are_unaffected ... ok
+test patch_is_version_checked_too ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test create_rejects_field_without_permission ... ok
+test audit_requires_permission_and_scopes ... ok
+test audit_projects_hidden_fields_for_reader ... ok
+test patch_preserves_hidden_field ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test scope_filter_runs_in_sql_not_only_memory ... ignored, requires FORGE_DATABASE_URL
+test transactional_table_writes_roll_back_or_skip ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test patch_merges_without_clearing ... ok
+test put_rejects_omitted_required_writable_field ... ok
+test put_clears_omitted_writable_fields ... ok
+test put_preserves_fields_the_caller_cannot_write ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+test parse_error_maps_for_unknown_operator ... ok
+test hidden_field_filter_is_rejected ... ok
+test legacy_user_query_eq_and_contains_still_secure ... ok
+test sort_on_hidden_field_is_rejected ... ok
+test undeclared_operator_is_bad_request ... ok
+test row_scope_is_attached_to_list_and_count_plans ... ok
+test gte_and_in_compile_on_declared_fields ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test conflicting_pagination_modes_error ... ok
+test legacy_start_end_and_flat_eq_filters ... ok
+test unknown_operator_is_an_error ... ok
+test parses_refine_filter_array ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test unauthorized_parent_indistinguishable_from_missing ... ok
+test has_many_applies_authz_to_related_records ... ok
+test expand_has_many_embeds_page ... ok
+test belongs_to_labels_batch_in_one_find_many ... ok
+test relation_writes_require_parent_and_child_permissions ... FAILED
+
+failures:
+
+---- relation_writes_require_parent_and_child_permissions stdout ----
+
+thread 'relation_writes_require_parent_and_child_permissions' (26772) panicked at crates\runtime\forge-admin-runtime\tests\relations.rs:292:10:
+create: Validation([ValidationIssue { field: "qty", code: "type", message: "must be a string" }])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    relation_writes_require_parent_and_child_permissions
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+EXIT: 101
+
+=== cargo-test-core1 ===
+CMD: cargo test -p forge-contracts -p forge-web -p forge-web-axum -p forge-admin-runtime
+   Compiling forge-admin-runtime v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\runtime\forge-admin-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.75s
+     Running unittests src\lib.rs (target\debug\deps\forge_admin_runtime-dec2acc1f9c27538.exe)
+
+running 6 tests
+test sql::tests::integer_id_is_stringified ... ok
+test sql::tests::find_scoped_none_returns_none_without_querying ... ok
+test sql::tests::find_statement_embeds_scope_and_typed_id ... ok
+test sql::tests::list_statement_emits_order_offset_and_filters ... ok
+test sql::tests::list_statement_embeds_attrs_bound_scope ... ok
+test sql::tests::list_statement_emits_like_and_rejects_unlisted_like_field ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\actions.rs (target\debug\deps\actions-db6a55179379172f.exe)
+
+running 6 tests
+test action_without_permission_is_denied ... ok
+test visible_but_inaccessible_action_hidden_in_metadata ... ok
+test duplicate_idempotency_key_returns_original_result ... ok
+test audit_failure_rolls_back_action_transaction ... ok
+test record_action_receives_only_authorized_input_fields ... ok
+test bulk_action_authorizes_each_selected_record ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\admin_authz.rs (target\debug\deps\admin_authz-6a474eb277ee1bad.exe)
+
+running 15 tests
+test attrs_bound_scope_compiles_into_query_placeholder ... ok
+test action_without_permission_denied ... ok
+test no_resource_permission_rejects_list ... ok
+test find_out_of_scope_returns_none ... ok
+test create_out_of_scope_denied ... ok
+test publish_on_others_record_denied_even_with_action ... ok
+test find_own_record_ok ... ok
+test publish_with_permission_on_own_record ... ok
+test scope_all_sees_everything ... ok
+test field_without_permission_is_stripped ... ok
+test undeclared_action_default_deny ... ok
+test field_with_permission_is_kept ... ok
+test record_scope_filters_list ... ok
+test wildcard_permission_grants_access ... ok
+test create_update_delete_round_trip ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\admin_registry.rs (target\debug\deps\admin_registry-831b39965e16b902.exe)
+
+running 4 tests
+test register_accepts_only_admin_resource_spec ... ok
+test missing_access_permission_is_rejected ... ok
+test provider_requires_registered_spec ... ok
+test duplicate_resource_id_is_rejected ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\attr_scope.rs (target\debug\deps\attr_scope-3e3103b3c5745769.exe)
+
+running 3 tests
+test missing_scope_attr_falls_back_to_owner ... ok
+test attr_scope_filters_by_app_key ... ok
+test scope_all_ignores_attrs ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\audit_log.rs (target\debug\deps\audit_log-850a1cad70b65f73.exe)
+
+running 2 tests
+test audit_ids_are_unique_uuids ... ok
+test writes_emit_audit_entries ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\authorization_obligations.rs (target\debug\deps\authorization_obligations-1002500e6e1c5151.exe)
+
+running 6 tests
+test decision_builders_expose_effect_and_safe_message ... ok
+test dept_scope_without_subtree_is_never_true_row_constraint ... ok
+test field_denial_includes_hidden_field_in_field_mask ... ok
+test mandatory_audit_resources_include_require_audit ... ok
+test undeclared_action_returns_deny_with_action_undeclared ... ok
+test require_audit_without_sink_rejects_write ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\batch_delete.rs (target\debug\deps\batch_delete-d85f1336d6fab42f.exe)
+
+running 4 tests
+test hard_delete_many_removes_rows ... ok
+test batch_bounds_are_enforced ... ok
+test unauthorized_rows_fail_without_aborting ... ok
+test soft_delete_many_reports_per_row_failures ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\dept_scope.rs (target\debug\deps\dept_scope-be6dd22867b03961.exe)
+
+running 5 tests
+test dept_scope_without_subtree_sees_nothing ... ok
+test dept_scope_ignored_when_resource_lacks_the_column ... ok
+test list_is_limited_to_department_subtree ... ok
+test scope_all_wins_over_dept_scope ... ok
+test out_of_subtree_rows_are_invisible_and_unwritable ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\entry_policy.rs (target\debug\deps\entry_policy-b405752f6b60571b.exe)
+
+running 3 tests
+test wrong_or_missing_entry_denied ... ok
+test policy_require_entries_applies_globally ... ok
+test matching_entry_allows_list ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\field_validation.rs (target\debug\deps\field_validation-716de887ff203f66.exe)
+
+running 9 tests
+test int_rejects_float_and_enforces_range ... ok
+test required_rejects_null ... ok
+test bool_uuid_date_timestamp_enum_json ... ok
+test null_ok_when_nullable ... ok
+test max_length_counts_unicode_scalars ... ok
+test float_requires_number ... ok
+test compile_rejects_invalid_definition ... ok
+test decimal_accepts_number_or_string ... ok
+test min_length_and_pattern ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\filter_typing.rs (target\debug\deps\filter_typing-17768db6e18dc555.exe)
+
+running 3 tests
+test null_values_emit_sql_null_literals_not_text_parameters ... ok
+test text_column_that_looks_numeric_stays_text ... ok
+test bool_and_int_filters_bind_typed_values ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\list_query.rs (target\debug\deps\list_query-fb543a8b3b1a71dd.exe)
+
+running 3 tests
+test equality_filter ... ok
+test substring_filter_is_case_insensitive ... ok
+test limit_offset_and_sort ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\meta.rs (target\debug\deps\meta-1d76d7cdf7653fd8.exe)
+
+running 6 tests
+test actions_include_visible_and_accessible_state ... ok
+test resources_without_access_do_not_appear ... ok
+test hidden_fields_excluded_from_views_filters_and_imports ... ok
+test relation_target_omitted_when_inaccessible ... ok
+test runtime_meta_resource_not_found_when_denied ... ok
+test document_includes_schema_version_and_checksum ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\optimistic_lock.rs (target\debug\deps\optimistic_lock-be6ae5768373f9eb.exe)
+
+running 5 tests
+test create_starts_at_version_one ... ok
+test update_increments_and_rejects_stale_version ... ok
+test patch_is_version_checked_too ... ok
+test unversioned_resources_are_unaffected ... ok
+test update_requires_version_or_if_match ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\p0_security.rs (target\debug\deps\p0_security-f728ef5e9b22f41f.exe)
+
+running 4 tests
+test create_rejects_field_without_permission ... ok
+test audit_projects_hidden_fields_for_reader ... ok
+test audit_requires_permission_and_scopes ... ok
+test patch_preserves_hidden_field ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\pg_audit_log.rs (target\debug\deps\pg_audit_log-1ff061840cc613f3.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\pg_table_scope.rs (target\debug\deps\pg_table_scope-01affccd558c3139.exe)
+
+running 2 tests
+test scope_filter_runs_in_sql_not_only_memory ... ignored, requires FORGE_DATABASE_URL
+test transactional_table_writes_roll_back_or_skip ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\put_semantics.rs (target\debug\deps\put_semantics-0c2135a5a173bdb8.exe)
+
+running 4 tests
+test patch_merges_without_clearing ... ok
+test put_rejects_omitted_required_writable_field ... ok
+test put_preserves_fields_the_caller_cannot_write ... ok
+test put_clears_omitted_writable_fields ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\query_operators.rs (target\debug\deps\query_operators-9fa1f67a84b8f7f9.exe)
+
+running 7 tests
+test parse_error_maps_for_unknown_operator ... ok
+test hidden_field_filter_is_rejected ... ok
+test undeclared_operator_is_bad_request ... ok
+test sort_on_hidden_field_is_rejected ... ok
+test gte_and_in_compile_on_declared_fields ... ok
+test row_scope_is_attached_to_list_and_count_plans ... ok
+test legacy_user_query_eq_and_contains_still_secure ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\refine_query.rs (target\debug\deps\refine_query-9e80b29ac50228f5.exe)
+
+running 4 tests
+test conflicting_pagination_modes_error ... ok
+test legacy_start_end_and_flat_eq_filters ... ok
+test parses_refine_filter_array ... ok
+test unknown_operator_is_an_error ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\relations.rs (target\debug\deps\relations-b43672dda1ec03cd.exe)
+
+running 5 tests
+test unauthorized_parent_indistinguishable_from_missing ... ok
+test has_many_applies_authz_to_related_records ... ok
+test expand_has_many_embeds_page ... ok
+test belongs_to_labels_batch_in_one_find_many ... ok
+test relation_writes_require_parent_and_child_permissions ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\schema_export.rs (target\debug\deps\schema_export-a4b48ff3993aac4a.exe)
+
+running 3 tests
+test checksum_changes_when_field_label_changes ... ok
+test export_is_sorted_and_checksum_stable ... ok
+test export_admin_schema_writes_json_file ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\soft_delete.rs (target\debug\deps\soft_delete-19b488aef51f4b32.exe)
+
+running 5 tests
+test recycle_rejects_hard_delete_resources ... ok
+test deleted_rows_are_not_editable ... ok
+test clients_cannot_set_or_clear_the_flag ... ok
+test restore_and_purge ... ok
+test delete_hides_row_and_recycle_lists_it ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\spec_field_enforcement.rs (target\debug\deps\spec_field_enforcement-05034c4e8b711332.exe)
+
+running 10 tests
+test field_visibility_helpers_match_expectations ... ok
+test create_rejects_unknown_and_read_only_fields ... ok
+test hidden_fields_blocked_from_filter_sort_search_export_import_and_detail ... ok
+test edit_preserves_hidden_fields_not_supplied_by_client ... ok
+test form_only_fields_do_not_appear_in_list_export ... ok
+test create_rejects_missing_required_field ... ok
+test create_applies_declared_default_before_validation ... ok
+test validation_maps_to_structured_web_envelope ... ok
+test patch_rejects_explicit_null_for_non_nullable ... ok
+test patch_preserves_required_field_when_absent ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\sql_safety.rs (target\debug\deps\sql_safety-1b6b91dcdf3925ef.exe)
+
+running 6 tests
+test write_rejects_fields_when_allow_list_is_empty ... ok
+test empty_field_list_rejects_explicit_filters_and_sort ... ok
+test write_rejects_unsafe_identifier_even_if_declared ... ok
+test projection_hides_everything_when_field_list_is_empty ... ok
+test undeclared_and_unsafe_identifiers_are_rejected ... ok
+test injected_filter_never_reaches_sql ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\transactional_crud.rs (target\debug\deps\transactional_crud-58c8aaf22106bfd1.exe)
+
+running 6 tests
+test with_outbox_ok_when_factory_present ... ok
+test with_outbox_requires_transaction_factory ... ok
+test audit_failure_rolls_back_business_row ... ok
+test outbox_failure_rolls_back_business_row ... ok
+test create_commits_business_audit_and_outbox ... ok
+test update_and_delete_share_the_same_transaction ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\xlsx_roundtrip.rs (target\debug\deps\xlsx_roundtrip-bbec4151da8c8040.exe)
+
+running 4 tests
+test import_rejects_invalid_field_value ... ok
+test import_rejects_unknown_column ... ok
+test export_honours_filters ... ok
+test export_then_import_round_trips_rows ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs (target\debug\deps\forge_contracts-46a5df2d41c6b9a6.exe)
+
+running 1 test
+test version::tests::display_and_ord ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\admin_spec.rs (target\debug\deps\admin_spec-e1e7c8eae34d7835.exe)
+
+running 12 tests
+test rejects_invalid_length_range ... ok
+test action_requires_permission_and_scope_rule ... ok
+test rejects_enum_without_values ... ok
+test rejects_invalid_numeric_range ... ok
+test rejects_unsafe_field_keys ... ok
+test rejects_null_default_on_non_nullable_field ... ok
+test rejects_duplicate_field_keys ... ok
+test rejects_pattern_on_int ... ok
+test rejects_relation_to_unknown_resource ... ok
+test resource_validate_runs_field_definition_checks ... ok
+test valid_spec_passes ... ok
+test rejects_invalid_pattern ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\public_api.rs (target\debug\deps\public_api-b580d3ccad966ec3.exe)
+
+running 3 tests
+test cache_key_accepts_valid_and_rejects_empty_control_and_overlong ... ok
+test cache_ttl_rejects_zero ... ok
+test contract_crate_exposes_platform_version_and_compatibility_levels ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\query_plan.rs (target\debug\deps\query_plan-44a358ed0c412f9e.exe)
+
+running 2 tests
+test empty_or_filter_expr_is_constructible ... ok
+test query_plan_builder_retains_filters_and_projection ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\upgrade_formats.rs (target\debug\deps\upgrade_formats-c35dd4effd69d4a7.exe)
+
+running 3 tests
+test admin_spec_version_is_stable_v1 ... ok
+test agent_unknown_major_format_is_rejected ... ok
+test agent_current_format_round_trips ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\forge_web-b45855455eaa9a89.exe)
+
+running 10 tests
+test health::tests::aggregates_worst_status ... ok
+test listen::tests::from_env_or_uses_fallback_when_no_env ... ok
+test health::tests::probe_gate_defaults ... ok
+test metrics::tests::render_counts_and_histogram_are_cumulative ... ok
+test listen::tests::parses_ipv4_addr ... ok
+test metrics::tests::labels_are_escaped ... ok
+test idempotency::tests::key_validation ... ok
+test router::join_tests::joins_prefix_and_child ... ok
+test idempotency::tests::claim_lifecycle ... ok
+test listen::tests::default_socket ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\idempotency.rs (target\debug\deps\idempotency-c317856078e836fa.exe)
+
+running 4 tests
+test invalid_key_is_rejected_and_busy_key_conflicts ... ok
+test replays_completed_response_for_same_key ... ok
+test server_errors_release_the_key ... ok
+test without_key_every_request_executes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\method_not_allowed.rs (target\debug\deps\method_not_allowed-a86f675e086c6812.exe)
+
+running 3 tests
+test wrong_method_returns_405_with_allow ... ok
+test put_patch_delete_helpers_dispatch ... ok
+test unknown_path_still_404 ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\metrics_dispatch.rs (target\debug\deps\metrics_dispatch-d200a164d6857292.exe)
+
+running 1 test
+test dispatch_records_route_status_including_404 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\middleware_stack.rs (target\debug\deps\middleware_stack-3275386575f4d595.exe)
+
+running 8 tests
+test request_id_extension_roundtrip ... ok
+test security_headers_are_applied ... ok
+test rate_limit_rejects_after_budget ... ok
+test access_log_records_status_and_request_id ... ok
+test cors_sets_headers_and_handles_preflight ... ok
+test middleware_runs_before_handler_and_sets_request_id ... ok
+test middleware_can_short_circuit ... ok
+test timeout_middleware_returns_504 ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\nest_router.rs (target\debug\deps\nest_router-ae19b4d759e3d58d.exe)
+
+running 3 tests
+test nest_prefixes_pattern_and_keeps_route_name ... ok
+test named_static_route_still_wins_over_param_route ... ok
+test nest_joins_paths_and_runs_child_middleware_inside_parent ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\openapi_build.rs (target\debug\deps\openapi_build-b5965d5717bd9219.exe)
+
+running 4 tests
+test openapi_registered_schemas_and_json_refs ... ok
+test openapi_lists_routes_and_path_params ... ok
+test openapi_includes_refine_list_query_params ... ok
+test openapi_bearer_and_error_envelope_components ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\origin.rs (target\debug\deps\origin-35a0ad36d19ba91c.exe)
+
+running 4 tests
+test malformed_origins_fail_config ... ok
+test same_origin_matching_host_succeeds ... ok
+test explicit_https_origin_succeeds ... ok
+test same_origin_missing_or_foreign_fails ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\query_typed.rs (target\debug\deps\query_typed-aca447a0afc4798a.exe)
+
+running 1 test
+test typed_query_values_are_parsed_and_decoded ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\rate_limit.rs (target\debug\deps\rate_limit-21517a507b7ee8f3.exe)
+
+running 1 test
+test returns_429_with_retry_after ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\route_metadata.rs (target\debug\deps\route_metadata-76f26c2ab96ca507.exe)
+
+running 9 tests
+test route_doc_builder_enforces_permission_for_bearer ... ok
+test missing_operation_metadata_fails ... ok
+test named_preserves_method_and_pattern ... ok
+test duplicate_route_paths_fail_checked_build ... ok
+test bearer_auth_requires_permission ... ok
+test orphan_operation_docs_fail ... ok
+test unregistered_response_schema_fails ... ok
+test documented_route_roundtrip_passes ... ok
+test checked_build_accepts_complete_catalog ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\route_precedence.rs (target\debug\deps\route_precedence-8194d8372d37cde0.exe)
+
+running 1 test
+test static_route_wins_over_param_route ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\router_inject.rs (target\debug\deps\router_inject-58f2cb7e883fac30.exe)
+
+running 3 tests
+test inject_singleton_across_requests ... ok
+test scoped_isolated_per_request ... ok
+test path_param_extract ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\streaming.rs (target\debug\deps\streaming-cda6555f69a4441c.exe)
+
+running 3 tests
+test idempotency_marks_stream_and_upgrade_non_replayable ... ok
+test stream_forwards_source_errors_in_order ... ok
+test sse_framing_multiline_id_and_retry ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\url_generator.rs (target\debug\deps\url_generator-9f05353ce368a5d5.exe)
+
+running 6 tests
+test duplicate_names_fail_at_generator_build ... ok
+test invalid_base_url_rejected ... ok
+test unknown_route_and_param_errors ... ok
+test relative_encodes_path_parameters ... ok
+test nested_route_paths_and_query_patterns ... ok
+test absolute_joins_validated_base ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\validate_json.rs (target\debug\deps\validate_json-24cf709e6a086f9f.exe)
+
+running 4 tests
+test validation_error_envelope_includes_field_details ... ok
+test non_validation_envelopes_omit_details_validation ... ok
+test validated_json_accepts_ok_name ... ok
+test validated_json_rejects_empty_name ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\websocket_contract.rs (target\debug\deps\websocket_contract-8e36adf0296ffcde.exe)
+
+running 2 tests
+test accept_forwards_text_and_binary_once ... ok
+test duplicate_accept_returns_bad_request ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\forge_web_axum-a1e413e704f2285d.exe)
+
+running 4 tests
+test tests::oversized_body_returns_413 ... ok
+test tests::serve_with_probes_clears_ready_on_shutdown ... ok
+test tests::slow_body_times_out_with_408 ... ok
+test tests::serve_exits_on_shutdown ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\realtime.rs (target\debug\deps\realtime-360260b036094868.exe)
+
+running 4 tests
+test sse_stream_reaches_client_without_501 ... ok
+test server_shutdown_closes_open_sockets ... ok
+test websocket_rejects_oversized_frame ... ok
+test websocket_echo_text_and_binary ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+
+     Running tests\traceparent.rs (target\debug\deps\traceparent-df68ec830632c8c4.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests forge_admin_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests forge_contracts
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests forge_web
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests forge_web_axum
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+EXIT: 0
+
+=== cargo-test-core2 ===
+CMD: cargo test -p forge-events -p forge-jobs -p forge-cache -p forge-seed
+   Compiling forge-seed v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\runtime\forge-seed)
+   Compiling forge-jobs v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\runtime\forge-jobs)
+   Compiling forge-cache v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\runtime\forge-cache)
+   Compiling forge-events v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\runtime\forge-events)
+   Compiling forge-admin-runtime v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\runtime\forge-admin-runtime)
+   Compiling sqlx-postgres v0.8.6
+   Compiling sqlx v0.8.6
+   Compiling forge-data-postgres v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\adapters\forge-data-postgres)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.23s
+     Running unittests src\lib.rs (target\debug\deps\forge_cache-425157e87b562733.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\cache.rs (target\debug\deps\cache-7c3679504dba8974.exe)
+
+running 6 tests
+test cache_rejects_empty_namespace ... ok
+test namespaces_isolate_keys ... ok
+test backend_errors_propagate ... ok
+test memory_get_set_delete_exists_and_overwrite ... ok
+test json_roundtrip_and_malformed_encoding ... ok
+test memory_expiry_returns_none ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src\lib.rs (target\debug\deps\forge_events-99bf0267b42c0b44.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\admin_atomicity.rs (target\debug\deps\admin_atomicity-d255d4f6a67f7bd5.exe)
+
+running 2 tests
+test admin_audit_failure_rolls_back_outbox ... ok
+test admin_crud_commits_audit_and_outbox_together ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\dispatcher.rs (target\debug\deps\dispatcher-79dea70e407a8942.exe)
+
+running 5 tests
+test duplicate_subscription_receives_twice ... ok
+test handler_failure_propagates_after_all_attempted ... ok
+test exact_topic_fanout_and_no_listener_ok ... ok
+test relay_retries_after_dispatcher_failure ... ok
+test run_forever_stops_on_cancellation_without_busy_loop ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\outbox.rs (target\debug\deps\outbox-7a93503e708483db.exe)
+
+running 4 tests
+test rollback_removes_business_and_outbox ... ok
+test event_and_business_row_commit_together ... ok
+test relay_marks_published_only_after_ack ... ok
+test duplicate_relay_after_crash_is_idempotent ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\forge_jobs-f42cf0b38f31edd8.exe)
+
+running 7 tests
+test queue::backoff_tests::backoff_grows_then_caps ... ok
+test schedule::tests::every_minute_matches ... ok
+test schedule::tests::rejects_bad_expressions ... ok
+test schedule::tests::weekday_range ... ok
+test schedule::tests::day_of_month ... ok
+test schedule::tests::sunday_alias_seven ... ok
+test schedule::tests::step_minutes ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\dead_letter.rs (target\debug\deps\dead_letter-6103c0d5fd346448.exe)
+
+running 3 tests
+test memory_queue_records_dead_letter ... ok
+test memory_requeue_and_discard_dead_letter ... ok
+test file_queue_records_dead_letter ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\file_queue.rs (target\debug\deps\file_queue-e3d40826645e32ec.exe)
+
+running 1 test
+test file_queue_survives_reopen ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\jobs_runtime.rs (target\debug\deps\jobs_runtime-14ed634fc5a9b110.exe)
+
+running 11 tests
+test worker_api_has_no_transaction_surface ... ok
+test permission_denied_does_not_run_side_effect ... ok
+test wildcard_permission_allows_enqueue ... ok
+test execute_uses_enqueued_by_snapshot_not_worker ... ok
+test enqueue_run_once_starts_at_attempt_one ... ok
+test non_retryable_failure_is_terminal ... ok
+test ok_job_succeeds ... ok
+test actor_validator_rejects_stale_perm_version ... ok
+test retryable_failure_requeues_until_max_attempts ... ok
+test cancel_stops_in_flight_job ... ok
+test run_loop_processes_then_exits_on_cancel ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests\pg_job_queue.rs (target\debug\deps\pg_job_queue-8b769afd4219a8ec.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\pg_unique_jobs.rs (target\debug\deps\pg_unique_jobs-b6b931f3cd16e6ec.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\priority_delay.rs (target\debug\deps\priority_delay-a6efd443c4ec9310.exe)
+
+running 2 tests
+test higher_priority_executes_first_among_available ... ok
+test future_available_at_jobs_are_not_claimed ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\queue_lease.rs (target\debug\deps\queue_lease-2856dc0d8a71c49b.exe)
+
+running 6 tests
+test renew_extends_an_expired_lease ... ok
+test memory_lease_prevents_double_claim_and_reclaims ... ok
+test file_lease_survives_reopen_and_then_reclaims ... ok
+test file_renew_is_persisted_across_reopen ... ok
+test retry_waits_for_exponential_backoff ... ok
+test worker_renews_lease_while_a_long_handler_runs ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+     Running tests\queue_trait.rs (target\debug\deps\queue_trait-cefe185d028aa684.exe)
+
+running 3 tests
+test registry_definitions_sorted ... ok
+test dead_letters_reachable_via_trait_object ... ok
+test run_forever_processes_then_cancels ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\unique_jobs.rs (target\debug\deps\unique_jobs-dda88829b6c99948.exe)
+
+running 4 tests
+test dedupe_running_blocks_second_enqueue ... ok
+test repeated_unique_key_returns_existing_pending_id ... ok
+test running_unique_job_allows_new_pending_by_default ... ok
+test completed_unique_job_allows_new_enqueue ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\forge_seed-c6d9d9dfc8d0fbdd.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\pg_seed.rs (target\debug\deps\pg_seed-6288cbe11871c514.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\runner.rs (target\debug\deps\runner-a8e1690d5b907b6d.exe)
+
+running 5 tests
+test pending_and_run_one ... ok
+test runs_in_order_then_skips_unchanged ... ok
+test changed_checksum_requires_force ... ok
+test rejects_duplicate_ids ... ok
+test failed_run_does_not_record_success ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests forge_cache
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests forge_events
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests forge_jobs
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests forge_seed
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+EXIT: 0
+
+=== cargo-test-storage ===
+CMD: cargo test -p forge-admin-storage -p forge-storage
+   Compiling forge-storage v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\runtime\forge-storage)
+   Compiling forge-admin-storage v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\capabilities\forge-admin-storage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.14s
+     Running unittests src\lib.rs (target\debug\deps\forge_admin_storage-e43d13b55f7c8901.exe)
+
+running 3 tests
+test store::tests::hash_is_stable_hex ... ok
+test store::tests::validates_extension_and_size ... ok
+test store::tests::memory_store_roundtrip ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\object_routes.rs (target\debug\deps\object_routes-e3b7203f0a69b11b.exe)
+
+running 4 tests
+test backend_inconsistency_returns_500_without_metadata_leak ... ok
+test base64_upload_calls_object_put ... ok
+test download_uses_get_bytes_after_authz ... ok
+test delete_calls_object_delete_after_authz ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.88s
+
+     Running tests\upload_intents.rs (target\debug\deps\upload_intents-2bdea76e126dbc91.exe)
+
+running 11 tests
+test memory_create_get_preserves_ownership_fields ... ok
+test memory_missing_intent_fails ... ok
+test memory_complete_is_one_time ... ok
+test http::upload_url_and_complete_success ... ok
+test http::already_completed_intent_rejected ... ok
+test http::missing_object_fails ... ok
+test http::local_driver_rejects_upload_url ... ok
+test http::oversized_head_deletes_without_get_bytes ... ok
+test http::foreign_owner_cannot_complete ... ok
+test http::wrong_content_type_deletes_best_effort ... ok
+test http::expired_intent_rejected ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.09s
+
+     Running unittests src\lib.rs (target\debug\deps\forge_storage-ded3f950797555aa.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\object.rs (target\debug\deps\object-3df9a975721a3b74.exe)
+
+running 6 tests
+test key_generation_is_non_user_controlled ... ok
+test metadata_and_bytes_are_separate ... ok
+test upload_size_and_extension_policy ... ok
+test signed_url_expiry_and_content_type ... ok
+test storage_failure_does_not_leave_metadata_without_bytes ... ok
+test authorization_checked_when_signing_sensitive_download_uses_proxy ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests forge_admin_storage
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests forge_storage
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+EXIT: 0
+
+=== cargo-test-s3-live ===
+CMD: cargo test -p forge-storage-s3 --features live
+   Compiling zeroize v1.9.2
+   Compiling subtle v2.6.1
+   Compiling typenum v1.20.1
+   Compiling rand_core v0.10.1
+   Compiling fnv v1.0.7
+   Compiling windows-sys v0.61.2
+   Compiling futures-task v0.3.34
+   Compiling cmov v0.5.4
+   Compiling foldhash v0.2.0
+   Compiling const-oid v0.10.3
+   Compiling either v1.19.0
+   Compiling vsimd v0.8.0
+   Compiling deranged v0.5.9
+   Compiling outref v0.5.2
+   Compiling getrandom v0.4.3
+   Compiling time-core v0.1.9
+   Compiling powerfmt v0.2.1
+   Compiling num-conv v0.2.2
+   Compiling tracing v0.1.44
+   Compiling untrusted v0.9.0
+   Compiling http v0.2.12
+   Compiling jobserver v0.1.35
+   Compiling futures-util v0.3.34
+   Compiling hashbrown v0.17.2
+   Compiling bytes-utils v0.1.4
+   Compiling ctutils v0.4.8
+   Compiling num-traits v0.2.19
+   Compiling pem-rfc7468 v1.0.0
+   Compiling slab v0.4.12
+   Compiling cpubits v0.1.1
+   Compiling smallvec v1.16.6
+   Compiling ff v0.14.0
+   Compiling getrandom v0.2.17
+   Compiling try-lock v0.2.5
+   Compiling cc v1.11.3
+   Compiling base64-simd v0.8.0
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling der v0.8.3
+   Compiling want v0.3.2
+   Compiling rustls-pki-types v1.16.0
+   Compiling futures-channel v0.3.34
+   Compiling group v0.14.0
+   Compiling windows-targets v0.52.6
+   Compiling base16ct v1.0.0
+   Compiling cpufeatures v0.3.1
+   Compiling ipnet v2.12.2
+   Compiling uuid v1.29.3
+   Compiling tower v0.5.3
+   Compiling fastrand v2.5.0
+   Compiling indexmap v2.14.2
+   Compiling windows-sys v0.52.0
+   Compiling hybrid-array v0.4.15
+   Compiling http-body v0.4.6
+   Compiling generic-array v0.14.7
+   Compiling icu_normalizer v2.4.0
+   Compiling regex-lite v0.1.9
+   Compiling xmlparser v0.13.6
+   Compiling spin v0.10.1
+   Compiling time v0.3.55
+   Compiling lru v0.18.5
+   Compiling idna_adapter v1.2.2
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling idna v1.1.0
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling socket2 v0.5.10
+   Compiling toml_edit v0.22.27
+   Compiling cmake v0.1.58
+   Compiling digest v0.10.7
+   Compiling spki v0.8.1
+   Compiling crypto-bigint v0.7.11
+   Compiling sec1 v0.8.1
+   Compiling pkcs8 v0.11.0
+   Compiling crc-fast v1.10.0
+   Compiling ring v0.17.14
+   Compiling aws-lc-sys v0.47.0
+   Compiling url v2.5.9
+   Compiling sha1 v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling hmac v0.12.1
+   Compiling digest v0.11.3
+   Compiling hmac v0.13.0
+   Compiling signature v3.0.0
+   Compiling sha2 v0.11.3
+   Compiling md-5 v0.11.0
+   Compiling sha1 v0.11.0
+   Compiling toml v0.8.23
+   Compiling rustls v0.21.12
+   Compiling elliptic-curve v0.14.3
+   Compiling primefield v0.14.0
+   Compiling rfc6979 v0.6.0
+   Compiling wnaf v0.14.1
+   Compiling primeorder v0.14.0
+   Compiling ecdsa v0.17.0
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.5
+   Compiling sct v0.7.1
+   Compiling rustls-webpki v0.101.7
+   Compiling schannel v0.1.30
+   Compiling tokio v1.54.1
+   Compiling rustls-native-certs v0.8.5
+   Compiling p256 v0.14.0
+   Compiling tokio-util v0.7.20
+   Compiling aws-smithy-types v1.9.5
+   Compiling aws-smithy-async v1.3.1
+   Compiling aws-smithy-runtime-api v1.22.1
+   Compiling h2 v0.4.21
+   Compiling aws-smithy-schema v1.2.0
+   Compiling hyper v1.13.0
+   Compiling aws-smithy-eventstream v0.61.6
+   Compiling h2 v0.3.27
+   Compiling hyper-util v0.1.21
+   Compiling aws-smithy-http v0.64.3
+   Compiling tokio-rustls v0.24.1
+   Compiling aws-credential-types v1.3.1
+   Compiling aws-smithy-observability v0.3.1
+   Compiling aws-smithy-json v0.65.1
+   Compiling aws-smithy-xml v0.64.1
+   Compiling forge-kernel v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\kernel\forge-kernel)
+   Compiling aws-smithy-checksums v0.65.1
+   Compiling aws-sigv4 v1.6.6
+   Compiling aws-types v1.7.0
+   Compiling aws-smithy-query v0.64.0
+   Compiling hyper v0.14.32
+   Compiling forge-contracts v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\contracts\forge-contracts)
+   Compiling aws-lc-rs v1.19.0
+   Compiling rustls v0.23.46
+   Compiling hyper-rustls v0.24.2
+   Compiling rustls-webpki v0.103.17
+   Compiling forge-storage v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\runtime\forge-storage)
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper-rustls v0.27.10
+   Compiling aws-smithy-http-client v1.5.3
+   Compiling aws-smithy-runtime v1.16.4
+   Compiling aws-runtime v1.10.4
+   Compiling aws-sdk-ssooidc v1.125.0
+   Compiling aws-sdk-sts v1.130.0
+   Compiling aws-sdk-sso v1.123.0
+   Compiling aws-sdk-s3 v1.163.0
+   Compiling aws-config v1.13.4
+   Compiling forge-storage-s3 v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\crates\adapters\forge-storage-s3)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 56.25s
+     Running unittests src\lib.rs (target\debug\deps\forge_storage_s3-5a547676b90d4641.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\s3.rs (target\debug\deps\s3-8a869a97934baff8.exe)
+
+running 4 tests
+test live_s3_put_get ... ignored, requires live S3 credentials and feature `live`
+test fake_s3_signed_urls ... ok
+test fake_s3_put_get_round_trip ... ok
+test live_presign_urls_contain_aws_signature ... ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests forge_storage_s3
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+EXIT: 0
+
+=== cargo-test-host ===
+CMD: cargo test -p forge-admin-server
+   Compiling forge-admin-server v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\apps\forge-admin\server)
+error: couldn't read `apps\forge-admin\server\tests\seed_startup.rs`: stream did not contain valid UTF-8
+  --> apps\forge-admin\server\tests\seed_startup.rs:13:45
+   |
+13 |         eprintln!("FORGE_DATABASE_URL unset ?? explicit Postgres skip");
+   |                                             ^ byte `161` is not valid utf-8
+
+error: could not compile `forge-admin-server` (test "seed_startup") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: couldn't read `apps\forge-admin\server\tests\transactional_events.rs`: stream did not contain valid UTF-8
+  --> apps\forge-admin\server\tests\transactional_events.rs:47:49
+   |
+47 |             eprintln!("FORGE_DATABASE_URL unset ?? explicit Postgres skip");
+   |                                                 ^ byte `161` is not valid utf-8
+
+error: could not compile `forge-admin-server` (test "transactional_events") due to 1 previous error
+error[E0432]: unresolved imports `http::HeaderValue`, `http::Request`, `http::StatusCode`
+  --> apps\forge-admin\server\tests\realtime_auth.rs:14:12
+   |
+14 | use http::{HeaderValue, Request, StatusCode};
+   |            ^^^^^^^^^^^  ^^^^^^^  ^^^^^^^^^^ no `StatusCode` in `http`
+   |            |            |
+   |            |            no `Request` in `http`
+   |            no `HeaderValue` in `http`
+
+error[E0433]: cannot find `header` in `http`
+  --> apps\forge-admin\server\tests\realtime_auth.rs:87:15
+   |
+87 |         http::header::ORIGIN,
+   |               ^^^^^^ could not find `header` in `http`
+
+error[E0433]: cannot find `header` in `http`
+   --> apps\forge-admin\server\tests\realtime_auth.rs:113:15
+    |
+113 |         http::header::COOKIE,
+    |               ^^^^^^ could not find `header` in `http`
+
+error[E0433]: cannot find `header` in `http`
+   --> apps\forge-admin\server\tests\realtime_auth.rs:117:15
+    |
+117 |         http::header::ORIGIN,
+    |               ^^^^^^ could not find `header` in `http`
+
+error[E0433]: cannot find `header` in `http`
+   --> apps\forge-admin\server\tests\realtime_auth.rs:149:15
+    |
+149 |         http::header::COOKIE,
+    |               ^^^^^^ could not find `header` in `http`
+
+error[E0433]: cannot find `header` in `http`
+   --> apps\forge-admin\server\tests\realtime_auth.rs:153:15
+    |
+153 |         http::header::ORIGIN,
+    |               ^^^^^^ could not find `header` in `http`
+
+error[E0433]: cannot find `header` in `http`
+   --> apps\forge-admin\server\tests\realtime_auth.rs:174:23
+    |
+174 |         .header(http::header::HOST, "127.0.0.1:9")
+    |                       ^^^^^^ could not find `header` in `http`
+
+error[E0433]: cannot find `header` in `http`
+   --> apps\forge-admin\server\tests\realtime_auth.rs:175:23
+    |
+175 |         .header(http::header::ORIGIN, "http://127.0.0.1:9")
+    |                       ^^^^^^ could not find `header` in `http`
+
+error[E0433]: cannot find `header` in `http`
+   --> apps\forge-admin\server\tests\realtime_auth.rs:176:23
+    |
+176 |         .header(http::header::COOKIE, format!("{SESSION_COOKIE_NAME}=bad"))
+    |                       ^^^^^^ could not find `header` in `http`
+
+Some errors have detailed explanations: E0432, E0433.
+For more information about an error, try `rustc --explain E0432`.
+error: could not compile `forge-admin-server` (test "realtime_auth") due to 9 previous errors
+
+EXIT: 101
+
+=== check-standards ===
+CMD: powershell -File scripts/check-standards.ps1
+STANDARDS structural checks OK.
+
+EXIT: 0
+
+=== check-dep-edges ===
+CMD: powershell -File scripts/check-dep-edges.ps1
+ADR-001 dependency edges OK (47 local packages).
+
+EXIT: 0
+
+=== cargo-test-host-rerun ===
+CMD: cargo test -p forge-admin-server
+warning: function `database_url_from_env` is never used
+ --> apps\forge-admin\server\tests\support\mod.rs:9:8
+  |
+9 | pub fn database_url_from_env() -> Option<String> {
+  |        ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `test_config` is never used
+  --> apps\forge-admin\server\tests\support\mod.rs:17:8
+   |
+17 | pub fn test_config(database_url: impl Into<String>) -> AppConfig {
+   |        ^^^^^^^^^^^
+
+warning: `forge-admin-server` (test "seed_startup") generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.41s
+     Running unittests src\lib.rs (target\debug\deps\forge_admin_server-4620453d2a6f4cab.exe)
+
+running 22 tests
+test config::tests::cache_driver_none_accepted_without_redis ... ok
+test config::tests::cache_driver_redis_requires_redis_url ... ok
+test config::tests::seed_flags_default_run_enabled_force_off ... ok
+test config::tests::event_relay_batch_rejects_zero ... ok
+test config::tests::seed_flags_parse_explicit_values ... ok
+test config::tests::seed_force_without_run_remains_valid_but_inert ... ok
+test config::tests::invalid_public_url_rejected ... ok
+test config::tests::max_body_adds_base64_overhead ... ok
+test config::tests::event_relay_batch_default_and_positive ... ok
+test config::tests::cache_driver_memory_accepted ... ok
+test config::tests::valid_public_url_yields_absolute ... ok
+test config::tests::s3_driver_without_feature_or_bucket_fails_probe ... ok
+test config::tests::ws_origins_default_same_origin ... ok
+test config::tests::loopback_detection ... ok
+test config::tests::storage_driver_defaults_to_local ... ok
+test config::tests::storage_driver_rejects_unknown ... ok
+test config::tests::missing_public_url_leaves_relatives_usable ... ok
+test config::tests::ws_origins_malformed_rejected ... ok
+test config::tests::ws_origins_allow_list_parses ... ok
+test config::tests::local_driver_builds_local_object_store ... ok
+test openapi_catalog::tests::build_checked_matches_default_product_routes ... ok
+test openapi_catalog::tests::build_checked_omits_docs_when_disabled ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src\bin\export-admin-schema.rs (target\debug\deps\export_admin_schema-67b1d52e3379eb24.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\forge_admin-73f8b4d168a970f4.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\admin_spec_coverage.rs (target\debug\deps\admin_spec_coverage-0f3d8f8dc9d06c7f.exe)
+
+running 4 tests
+test openapi_record_schema_emits_field_validation_constraints ... ok
+test required_relations_are_declared ... ok
+test every_host_resource_has_complete_admin_spec ... FAILED
+test business_crud_openapi_is_spec_driven ... FAILED
+
+failures:
+
+---- every_host_resource_has_complete_admin_spec stdout ----
+
+thread 'every_host_resource_has_complete_admin_spec' (32520) panicked at apps\forge-admin\server\tests\admin_spec_coverage.rs:65:33:
+orders: duplicate field key: version
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- business_crud_openapi_is_spec_driven stdout ----
+
+thread 'business_crud_openapi_is_spec_driven' (6680) panicked at apps\forge-admin\server\tests\admin_spec_coverage.rs:298:10:
+spec-driven OpenAPI must cover assembled business CRUD routes: OrphanOperation { method: "GET", path: "/realtime/ws" }
+
+
+failures:
+    business_crud_openapi_is_spec_driven
+    every_host_resource_has_complete_admin_spec
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p forge-admin-server --test admin_spec_coverage`
+
+EXIT: 101
+
+=== check-admin-frontends ===
+CMD: node scripts/check-admin-frontends.mjs
+ADMIN FRONTENDS OK.
+
+EXIT: 0
+
+=== cargo-test-host-final ===
+CMD: cargo test -p forge-admin-server
+   Compiling forge-admin-server v0.1.0 (D:\www\base-admin\.worktrees\forge-runtime-completeness\apps\forge-admin\server)
+warning: function `database_url_from_env` is never used
+ --> apps\forge-admin\server\tests\support\mod.rs:9:8
+  |
+9 | pub fn database_url_from_env() -> Option<String> {
+  |        ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `test_config` is never used
+  --> apps\forge-admin\server\tests\support\mod.rs:17:8
+   |
+17 | pub fn test_config(database_url: impl Into<String>) -> AppConfig {
+   |        ^^^^^^^^^^^
+
+warning: `forge-admin-server` (test "seed_startup") generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.53s
+     Running unittests src\lib.rs (target\debug\deps\forge_admin_server-4620453d2a6f4cab.exe)
+
+running 22 tests
+test config::tests::event_relay_batch_default_and_positive ... ok
+test config::tests::cache_driver_memory_accepted ... ok
+test config::tests::event_relay_batch_rejects_zero ... ok
+test config::tests::cache_driver_redis_requires_redis_url ... ok
+test config::tests::loopback_detection ... ok
+test config::tests::max_body_adds_base64_overhead ... ok
+test config::tests::cache_driver_none_accepted_without_redis ... ok
+test config::tests::seed_flags_default_run_enabled_force_off ... ok
+test config::tests::seed_force_without_run_remains_valid_but_inert ... ok
+test config::tests::storage_driver_defaults_to_local ... ok
+test config::tests::seed_flags_parse_explicit_values ... ok
+test config::tests::missing_public_url_leaves_relatives_usable ... ok
+test config::tests::storage_driver_rejects_unknown ... ok
+test config::tests::valid_public_url_yields_absolute ... ok
+test config::tests::ws_origins_malformed_rejected ... ok
+test config::tests::ws_origins_allow_list_parses ... ok
+test config::tests::invalid_public_url_rejected ... ok
+test config::tests::ws_origins_default_same_origin ... ok
+test config::tests::s3_driver_without_feature_or_bucket_fails_probe ... ok
+test config::tests::local_driver_builds_local_object_store ... ok
+test openapi_catalog::tests::build_checked_matches_default_product_routes ... ok
+test openapi_catalog::tests::build_checked_omits_docs_when_disabled ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src\bin\export-admin-schema.rs (target\debug\deps\export_admin_schema-67b1d52e3379eb24.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\forge_admin-73f8b4d168a970f4.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\admin_spec_coverage.rs (target\debug\deps\admin_spec_coverage-0f3d8f8dc9d06c7f.exe)
+
+running 4 tests
+test openapi_record_schema_emits_field_validation_constraints ... ok
+test required_relations_are_declared ... ok
+test every_host_resource_has_complete_admin_spec ... ok
+test business_crud_openapi_is_spec_driven ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\config_isolation.rs (target\debug\deps\config_isolation-8978a5a0c88ba5f1.exe)
+
+running 1 test
+test for_test_uses_loopback_safe_defaults_without_real_secrets ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\host_bindings.rs (target\debug\deps\host_bindings-7fa3719981ea85c8.exe)
+
+running 1 test
+test host_build_constructs_runtime_without_tcp_bind ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\host_harness.rs (target\debug\deps\host_harness-de3120d1bbecbc66.exe)
+
+running 1 test
+test host_modules_are_library_visible ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\realtime_auth.rs (target\debug\deps\realtime_auth-5cb0330945c8ad3a.exe)
+
+running 4 tests
+test invalid_cookie_returns_401_via_http_probe ... ok
+test missing_cookie_returns_401 ... ok
+test valid_session_cookie_upgrades ... ok
+test foreign_origin_returns_403_before_upgrade ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.73s
+
+     Running tests\seed_startup.rs (target\debug\deps\seed_startup-5f7e05ea3fbaeb97.exe)
+
+running 2 tests
+test startup_twice_is_idempotent ... ok
+test disabled_seeding_writes_nothing ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\transactional_events.rs (target\debug\deps\transactional_events-67beed81cb471918.exe)
+
+running 3 tests
+test event_relay_batch_zero_rejected ... ok
+test live::outbox_failure_rolls_back_order_or_skip ... ok
+test live::successful_relay_marks_published_or_skip ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests forge_admin_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+EXIT: 0
+
+=== check-standards-final ===
+CMD: powershell -File scripts/check-standards.ps1
+STANDARDS structural checks OK.
+
+EXIT: 0
+
+=== check-dep-edges-final ===
+CMD: powershell -File scripts/check-dep-edges.ps1
+ADR-001 dependency edges OK (47 local packages).
+
+EXIT: 0
+
+=== check-admin-frontends-final ===
+CMD: node scripts/check-admin-frontends.mjs
+ADMIN FRONTENDS OK.
+
+EXIT: 0
+
+=== pnpm-lint ===
+CMD: pnpm lint
+[WARN] Unsupported engine: wanted: {"node":">=20 <23"} (current: {"node":"v26.13.0","pnpm":"11.22.0"})
+Scope: all 10 workspace projects
+? Verifying lockfile against supply-chain policies (715 entries)...
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +645
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Packages are hard linked from the content-addressable store to the virtual store.
+  Content-addressable store is at: D:\.pnpm-store\v11
+  Virtual store is at:             node_modules/.pnpm
+Progress: resolved 645, reused 321, downloaded 0, added 31
+Progress: resolved 645, reused 325, downloaded 0, added 196
+Progress: resolved 645, reused 326, downloaded 0, added 319
+Progress: resolved 645, reused 326, downloaded 4, added 329
+Progress: resolved 645, reused 326, downloaded 8, added 333
+Progress: resolved 645, reused 326, downloaded 12, added 337
+Progress: resolved 645, reused 326, downloaded 12, added 338
+Progress: resolved 645, reused 326, downloaded 13, added 339
+Progress: resolved 645, reused 326, downloaded 16, added 342
+Progress: resolved 645, reused 326, downloaded 19, added 345
+[WARN] Request took 10357ms: https://registry.npmjs.org/@ant-design%2Ficons
+[WARN] Request took 10801ms: https://registry.npmjs.org/@chenshuai2144%2Fsketch-color
+[WARN] Tarball download average speed 10 KiB/s (size 78 KiB) is below 50 KiB/s: https://registry.npmjs.org/@types/react/-/react-18.3.32.tgz (GET)
+[WARN] Request took 10954ms: https://registry.npmjs.org/@babel%2Fcore
+Progress: resolved 645, reused 326, downloaded 24, added 350
+[WARN] Request took 11673ms: https://registry.npmjs.org/@babel%2Fcompat-data
+[WARN] Request took 11845ms: https://registry.npmjs.org/@ant-design%2Fpro-field
+[WARN] Request took 11858ms: https://registry.npmjs.org/@babel%2Fhelpers
+[WARN] Request took 11944ms: https://registry.npmjs.org/@csstools%2Fcss-color-parser
+Progress: resolved 645, reused 326, downloaded 30, added 355
+[WARN] Tarball download average speed 49 KiB/s (size 77 KiB) is below 50 KiB/s: https://registry.npmjs.org/@radix-ui/react-select/-/react-select-2.4.1.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 35, added 360
+[WARN] Tarball download average speed 27 KiB/s (size 54 KiB) is below 50 KiB/s: https://registry.npmjs.org/@babel/runtime/-/runtime-7.29.16.tgz (GET)
+[WARN] Request took 13244ms: https://registry.npmjs.org/@babel%2Fhelper-globals
+[WARN] Request took 13277ms: https://registry.npmjs.org/@babel%2Fgenerator
+[WARN] Request took 13839ms: https://registry.npmjs.org/@babel%2Fruntime
+[WARN] Request took 13908ms: https://registry.npmjs.org/@ant-design%2Fpro-table
+[WARN] Request took 12102ms: https://registry.npmjs.org/@esbuild%2Flinux-ppc64
+[WARN] Request took 12087ms: https://registry.npmjs.org/@esbuild%2Flinux-riscv64
+[WARN] Request took 12643ms: https://registry.npmjs.org/@esbuild%2Flinux-arm
+[WARN] Tarball download average speed 30 KiB/s (size 40 KiB) is below 50 KiB/s: https://registry.npmjs.org/@refinedev/ui-types/-/ui-types-1.24.2.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 43, added 369
+[WARN] Tarball download average speed 7 KiB/s (size 13 KiB) is below 50 KiB/s: https://registry.npmjs.org/@ant-design/pro-list/-/pro-list-2.6.10.tgz (GET)
+[WARN] Request took 12048ms: https://registry.npmjs.org/@esbuild%2Fnetbsd-arm64
+[WARN] Request took 12548ms: https://registry.npmjs.org/@esbuild%2Flinux-mips64el
+[WARN] Request took 12167ms: https://registry.npmjs.org/@esbuild%2Flinux-s390x
+[WARN] Request took 12108ms: https://registry.npmjs.org/@esbuild%2Fopenbsd-arm64
+[WARN] Request took 12011ms: https://registry.npmjs.org/@esbuild%2Fopenharmony-arm64
+[WARN] Tarball download average speed 44 KiB/s (size 87 KiB) is below 50 KiB/s: https://registry.npmjs.org/@ant-design/pro-utils/-/pro-utils-2.18.0.tgz (GET)
+[WARN] Request took 12790ms: https://registry.npmjs.org/@esbuild%2Fnetbsd-x64
+[WARN] Tarball download average speed 29 KiB/s (size 48 KiB) is below 50 KiB/s: https://registry.npmjs.org/papaparse/-/papaparse-5.7.1.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 49, added 374
+[WARN] Request took 12572ms: https://registry.npmjs.org/@eslint-community%2Fregexpp
+[WARN] Request took 12787ms: https://registry.npmjs.org/@esbuild%2Fsunos-x64
+[WARN] Request took 12686ms: https://registry.npmjs.org/@eslint-community%2Feslint-utils
+[WARN] Request took 12662ms: https://registry.npmjs.org/@eslint%2Fconfig-helpers
+[WARN] Request took 12616ms: https://registry.npmjs.org/@eslint%2Fobject-schema
+[WARN] Request took 12741ms: https://registry.npmjs.org/@eslint%2Fcore
+[WARN] Request took 13788ms: https://registry.npmjs.org/@esbuild%2Flinux-ia32
+[WARN] Request took 12908ms: https://registry.npmjs.org/@esbuild%2Fwin32-ia32
+[WARN] Request took 12865ms: https://registry.npmjs.org/@eslint%2Feslintrc
+[WARN] Request took 13331ms: https://registry.npmjs.org/@esbuild%2Fopenbsd-x64
+[WARN] Request took 15769ms: https://registry.npmjs.org/@ant-design%2Fpro-utils
+[WARN] Request took 14074ms: https://registry.npmjs.org/@esbuild%2Flinux-loong64
+[WARN] Request took 13241ms: https://registry.npmjs.org/@esbuild%2Fwin32-x64
+[WARN] Request took 13692ms: https://registry.npmjs.org/@esbuild%2Flinux-x64
+[WARN] Request took 13231ms: https://registry.npmjs.org/@eslint%2Fjs
+Progress: resolved 645, reused 326, downloaded 52, added 378
+[WARN] Request took 12918ms: https://registry.npmjs.org/@floating-ui%2Futils
+[WARN] Request took 13518ms: https://registry.npmjs.org/@eslint%2Fconfig-array
+[WARN] Request took 13257ms: https://registry.npmjs.org/@floating-ui%2Freact-dom
+[WARN] Request took 13904ms: https://registry.npmjs.org/@esbuild%2Fwin32-arm64
+[WARN] Request took 13693ms: https://registry.npmjs.org/@floating-ui%2Fcore
+[WARN] Request took 16622ms: https://registry.npmjs.org/@babel%2Fparser
+[WARN] Request took 10529ms: https://registry.npmjs.org/@humanfs%2Fcore
+[WARN] Request took 16738ms: https://registry.npmjs.org/@ant-design%2Fpro-card
+[WARN] Tarball download average speed 34 KiB/s (size 36 KiB) is below 50 KiB/s: https://registry.npmjs.org/@rc-component/qrcode/-/qrcode-1.1.3.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 63, added 389
+[WARN] Request took 14431ms: https://registry.npmjs.org/@eslint%2Fplugin-kit
+[WARN] Request took 14684ms: https://registry.npmjs.org/@floating-ui%2Fdom
+[WARN] Request took 17567ms: https://registry.npmjs.org/@babel%2Ftraverse
+[WARN] Request took 17657ms: https://registry.npmjs.org/@babel%2Fhelper-module-imports
+[WARN] Request took 18074ms: https://registry.npmjs.org/pnpm
+
+   ¨q©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤¨r
+   ©¦                                          ©¦
+   ©¦   Update available! 11.22.0 ¡ú 12.25.1.   ©¦
+   ©¦   Changelog: https://pnpm.io/v/12.25.1   ©¦
+   ©¦     To update, run: pnpm self-update     ©¦
+   ©¦                                          ©¦
+   ¨t©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤¨s
+
+[WARN] Request took 18009ms: https://registry.npmjs.org/@esbuild%2Fdarwin-arm64
+[WARN] Request took 18031ms: https://registry.npmjs.org/@esbuild%2Fdarwin-x64
+Progress: resolved 645, reused 326, downloaded 72, added 397
+[WARN] Tarball download average speed 40 KiB/s (size 620 KiB) is below 50 KiB/s: https://registry.npmjs.org/vite/-/vite-6.4.6.tgz (GET)
+[WARN] Tarball download average speed 3 KiB/s (size 9 KiB) is below 50 KiB/s: https://registry.npmjs.org/rc-drawer/-/rc-drawer-7.3.0.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 88, added 410
+[WARN] Tarball download average speed 3 KiB/s (size 4 KiB) is below 50 KiB/s: https://registry.npmjs.org/rc-switch/-/rc-switch-4.1.0.tgz (GET)
+[WARN] Tarball download average speed 31 KiB/s (size 63 KiB) is below 50 KiB/s: https://registry.npmjs.org/rc-table/-/rc-table-7.54.0.tgz (GET)
+[WARN] GET https://registry.npmjs.org/@ant-design%2Fpro-components error (ECONNRESET). Will retry in 10 seconds. 2 retries left.
+Progress: resolved 645, reused 326, downloaded 96, added 420
+Progress: resolved 645, reused 326, downloaded 100, added 426
+[WARN] Request took 21267ms: https://registry.npmjs.org/@dnd-kit%2Fsortable
+[WARN] Request took 21417ms: https://registry.npmjs.org/@babel%2Fhelper-validator-identifier
+Progress: resolved 645, reused 326, downloaded 107, added 432
+[WARN] Request took 23101ms: https://registry.npmjs.org/@ant-design%2Fpro-form
+Progress: resolved 645, reused 326, downloaded 114, added 439
+Progress: resolved 645, reused 326, downloaded 123, added 448
+[WARN] Tarball download average speed 18 KiB/s (size 43 KiB) is below 50 KiB/s: https://registry.npmjs.org/@typescript-eslint/utils/-/utils-8.74.0.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 134, added 459
+[WARN] Tarball download average speed 34 KiB/s (size 143 KiB) is below 50 KiB/s: https://registry.npmjs.org/csstype/-/csstype-3.2.4.tgz (GET)
+[WARN] Tarball download average speed 23 KiB/s (size 65 KiB) is below 50 KiB/s: https://registry.npmjs.org/@css-render/vue3-ssr/-/vue3-ssr-0.15.14.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 141, added 466
+[WARN] Tarball download average speed 41 KiB/s (size 268 KiB) is below 50 KiB/s: https://registry.npmjs.org/immer/-/immer-11.2.14.tgz (GET)
+[WARN] Tarball download average speed 34 KiB/s (size 73 KiB) is below 50 KiB/s: https://registry.npmjs.org/swr/-/swr-2.5.1.tgz (GET)
+[WARN] Tarball download average speed 39 KiB/s (size 84 KiB) is below 50 KiB/s: https://registry.npmjs.org/@vue/language-core/-/language-core-3.3.14.tgz (GET)
+[WARN] Tarball download average speed 15 KiB/s (size 82 KiB) is below 50 KiB/s: https://registry.npmjs.org/victory-vendor/-/victory-vendor-38.1.1.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 153, added 478
+[WARN] Request took 14071ms: https://registry.npmjs.org/@radix-ui%2Freact-checkbox
+Progress: resolved 645, reused 326, downloaded 166, added 491
+[WARN] Tarball download average speed 41 KiB/s (size 56 KiB) is below 50 KiB/s: https://registry.npmjs.org/@dnd-kit/sortable/-/sortable-7.0.2.tgz (GET)
+[WARN] Tarball download average speed 8 KiB/s (size 9 KiB) is below 50 KiB/s: https://registry.npmjs.org/style-to-object/-/style-to-object-0.3.0.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 177, added 501
+[WARN] Request took 14796ms: https://registry.npmjs.org/@radix-ui%2Freact-dropdown-menu
+[WARN] Tarball download average speed 2 KiB/s (size 4 KiB) is below 50 KiB/s: https://registry.npmjs.org/mdast-util-gfm/-/mdast-util-gfm-0.1.2.tgz (GET)
+[WARN] Tarball download average speed 40 KiB/s (size 214 KiB) is below 50 KiB/s: https://registry.npmjs.org/vue-eslint-parser/-/vue-eslint-parser-10.4.2.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 184, added 509
+[WARN] Request took 30781ms: https://registry.npmjs.org/@ant-design%2Fpro-descriptions
+[WARN] Request took 31112ms: https://registry.npmjs.org/@babel%2Fhelper-validator-option
+Progress: resolved 645, reused 326, downloaded 192, added 518
+[WARN] Request took 15872ms: https://registry.npmjs.org/@radix-ui%2Freact-popper
+Progress: resolved 645, reused 326, downloaded 200, added 525
+[WARN] Tarball download average speed 32 KiB/s (size 36 KiB) is below 50 KiB/s: https://registry.npmjs.org/d3-shape/-/d3-shape-3.2.1.tgz (GET)
+[WARN] Tarball download average speed 1 KiB/s (size 28 KiB) is below 50 KiB/s: https://registry.npmjs.org/@refinedev/react-router/-/react-router-1.0.1.tgz (GET)
+[WARN] Tarball download average speed 12 KiB/s (size 20 KiB) is below 50 KiB/s: https://registry.npmjs.org/d3-scale/-/d3-scale-4.0.3.tgz (GET)
+[WARN] Request took 10328ms: https://registry.npmjs.org/@tailwindcss%2Foxide-linux-arm-gnueabihf
+Progress: resolved 645, reused 326, downloaded 208, added 534
+[WARN] Tarball download average speed 15 KiB/s (size 37 KiB) is below 50 KiB/s: https://registry.npmjs.org/@babel/helper-module-transforms/-/helper-module-transforms-7.29.16.tgz (GET)
+[WARN] Tarball download average speed 45 KiB/s (size 1387 KiB) is below 50 KiB/s: https://registry.npmjs.org/@ant-design/icons/-/icons-5.6.1.tgz (GET)
+[WARN] Request took 10930ms: https://registry.npmjs.org/@tailwindcss%2Foxide-linux-x64-musl
+[WARN] Request took 11512ms: https://registry.npmjs.org/@tailwindcss%2Foxide-linux-arm64-musl
+Progress: resolved 645, reused 326, downloaded 216, added 542
+[WARN] Tarball download average speed 22 KiB/s (size 32 KiB) is below 50 KiB/s: https://registry.npmjs.org/@volar/language-service/-/language-service-2.4.30.tgz (GET)
+[WARN] Tarball download average speed 48 KiB/s (size 392 KiB) is below 50 KiB/s: https://registry.npmjs.org/@tanstack/query-core/-/query-core-4.44.0.tgz (GET)
+[WARN] Request took 12688ms: https://registry.npmjs.org/@tailwindcss%2Foxide-freebsd-x64
+Progress: resolved 645, reused 326, downloaded 230, added 554
+[WARN] Tarball download average speed 18 KiB/s (size 41 KiB) is below 50 KiB/s: https://registry.npmjs.org/source-map-js/-/source-map-js-1.3.0.tgz (GET)
+[WARN] Request took 35580ms: https://registry.npmjs.org/@ant-design%2Fpro-components
+Progress: resolved 645, reused 326, downloaded 240, added 565
+[WARN] Tarball download average speed 35 KiB/s (size 142 KiB) is below 50 KiB/s: https://registry.npmjs.org/@vue/compiler-core/-/compiler-core-3.5.46.tgz (GET)
+[WARN] Tarball download average speed 24 KiB/s (size 57 KiB) is below 50 KiB/s: https://registry.npmjs.org/vscode-uri/-/vscode-uri-3.2.0.tgz (GET)
+[WARN] Request took 15123ms: https://registry.npmjs.org/@tailwindcss%2Foxide-darwin-arm64
+Progress: resolved 645, reused 326, downloaded 249, added 574
+Progress: resolved 645, reused 326, downloaded 252, added 578
+Progress: resolved 645, reused 326, downloaded 256, added 582
+[WARN] Tarball download average speed 6 KiB/s (size 100 KiB) is below 50 KiB/s: https://registry.npmjs.org/@typescript-eslint/typescript-estree/-/typescript-estree-8.74.0.tgz (GET)
+[WARN] Request took 39831ms: https://registry.npmjs.org/@ant-design%2Fpro-list
+Progress: resolved 645, reused 326, downloaded 262, added 588
+[WARN] Tarball download average speed 14 KiB/s (size 120 KiB) is below 50 KiB/s: https://registry.npmjs.org/minimatch/-/minimatch-11.0.9.tgz (GET)
+[WARN] Tarball download average speed 44 KiB/s (size 112 KiB) is below 50 KiB/s: https://registry.npmjs.org/micromark/-/micromark-2.11.4.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 271, added 597
+Progress: resolved 645, reused 326, downloaded 283, added 609
+[WARN] Request took 12121ms: https://registry.npmjs.org/@typescript-eslint%2Ftsconfig-utils
+[WARN] Tarball download average speed 27 KiB/s (size 39 KiB) is below 50 KiB/s: https://registry.npmjs.org/@one-ini/wasm/-/wasm-0.2.1.tgz (GET)
+[WARN] Tarball download average speed 14 KiB/s (size 165 KiB) is below 50 KiB/s: https://registry.npmjs.org/@babel/traverse/-/traverse-7.29.16.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 292, added 618
+[WARN] Request took 12050ms: https://registry.npmjs.org/@vue%2Fcompiler-sfc
+[WARN] Tarball download average speed 27 KiB/s (size 41 KiB) is below 50 KiB/s: https://registry.npmjs.org/baseline-browser-mapping/-/baseline-browser-mapping-2.11.41.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 301, added 627
+[WARN] Request took 14395ms: https://registry.npmjs.org/@types%2Fnode
+[WARN] Request took 12568ms: https://registry.npmjs.org/@vue%2Fcompiler-dom
+Progress: resolved 645, reused 326, downloaded 304, added 630
+[WARN] Tarball download average speed 33 KiB/s (size 446 KiB) is below 50 KiB/s: https://registry.npmjs.org/@babel/parser/-/parser-7.29.15.tgz (GET)
+[WARN] Tarball download average speed 35 KiB/s (size 118 KiB) is below 50 KiB/s: https://registry.npmjs.org/caniuse-lite/-/caniuse-lite-1.0.30001829.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 308, added 632
+[WARN] Tarball download average speed 26 KiB/s (size 77 KiB) is below 50 KiB/s: https://registry.npmjs.org/vscode-languageserver-types/-/vscode-languageserver-types-3.18.6.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 309, added 635
+[WARN] Tarball download average speed 16 KiB/s (size 103 KiB) is below 50 KiB/s: https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz (GET)
+[WARN] Request took 11021ms: https://registry.npmjs.org/browserslist
+Progress: resolved 645, reused 326, downloaded 310, added 636
+[WARN] Request took 17009ms: https://registry.npmjs.org/@vue%2Fcompiler-core
+[WARN] Tarball download average speed 34 KiB/s (size 897 KiB) is below 50 KiB/s: https://registry.npmjs.org/zrender/-/zrender-6.1.0.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 311, added 636
+Progress: resolved 645, reused 326, downloaded 312, added 638
+[WARN] Request took 27540ms: https://registry.npmjs.org/@tailwindcss%2Foxide-win32-x64-msvc
+[WARN] Request took 28979ms: https://registry.npmjs.org/@tailwindcss%2Fvite
+Progress: resolved 645, reused 326, downloaded 313, added 638
+Progress: resolved 645, reused 326, downloaded 313, added 639
+[WARN] Request took 15992ms: https://registry.npmjs.org/commander
+[WARN] Request took 12343ms: https://registry.npmjs.org/eslint
+[WARN] GET https://registry.npmjs.org/@ant-design%2Fpro-layout error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] GET https://registry.npmjs.org/@css-render%2Fplugin-bem error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] GET https://registry.npmjs.org/@dnd-kit%2Fcore error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] GET https://registry.npmjs.org/antd/-/antd-5.29.3.tgz error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] GET https://registry.npmjs.org/naive-ui/-/naive-ui-2.45.3.tgz error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] GET https://registry.npmjs.org/echarts/-/echarts-6.1.0.tgz error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] Request took 15826ms: https://registry.npmjs.org/electron-to-chromium
+[WARN] Request took 16205ms: https://registry.npmjs.org/es-toolkit
+[WARN] Request took 32002ms: https://registry.npmjs.org/@typescript-eslint%2Fscope-manager
+[WARN] Request took 10803ms: https://registry.npmjs.org/lucide-react
+[WARN] Tarball download average speed 36 KiB/s (size 783 KiB) is below 50 KiB/s: https://registry.npmjs.org/lru-cache/-/lru-cache-11.5.4.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 314, added 639
+[WARN] Request took 12332ms: https://registry.npmjs.org/node-releases
+Progress: resolved 645, reused 326, downloaded 314, added 640
+[WARN] Request took 12267ms: https://registry.npmjs.org/rc-field-form
+[WARN] Request took 12645ms: https://registry.npmjs.org/rc-input-number
+[WARN] Request took 38402ms: https://registry.npmjs.org/@volar%2Fsource-map
+[WARN] Request took 40074ms: https://registry.npmjs.org/@typescript-eslint%2Futils
+[WARN] Request took 13156ms: https://registry.npmjs.org/rc-tree
+[WARN] Request took 44152ms: https://registry.npmjs.org/@typescript-eslint%2Fparser
+[WARN] Request took 17750ms: https://registry.npmjs.org/rc-select
+[WARN] Request took 16220ms: https://registry.npmjs.org/react-dom
+[WARN] Request took 40260ms: https://registry.npmjs.org/antd
+[WARN] Request took 45456ms: https://registry.npmjs.org/@typescript-eslint%2Ftype-utils
+[WARN] Request took 24556ms: https://registry.npmjs.org/lucide-vue-next
+[WARN] Request took 47089ms: https://registry.npmjs.org/@typescript-eslint%2Ftypes
+[WARN] Request took 12378ms: https://registry.npmjs.org/vitest
+[WARN] Request took 14495ms: https://registry.npmjs.org/tldts
+[WARN] Request took 79452ms: https://registry.npmjs.org/@css-render%2Fplugin-bem
+[WARN] Request took 79931ms: https://registry.npmjs.org/@ant-design%2Fpro-layout
+[WARN] Request took 45551ms: https://registry.npmjs.org/caniuse-lite
+[WARN] Tarball download average speed 21 KiB/s (size 1069 KiB) is below 50 KiB/s: https://registry.npmjs.org/@rollup/rollup-win32-x64-msvc/-/rollup-win32-x64-msvc-4.69.0.tgz (GET)
+Progress: resolved 645, reused 326, downloaded 315, added 640
+Progress: resolved 645, reused 326, downloaded 315, added 641
+[WARN] Request took 19404ms: https://registry.npmjs.org/vue-tsc
+[WARN] GET https://registry.npmjs.org/@tailwindcss/oxide-wasm32-wasi/-/oxide-wasm32-wasi-4.3.5.tgz error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] Request took 58409ms: https://registry.npmjs.org/@typescript-eslint%2Feslint-plugin
+[WARN] Request took 44433ms: https://registry.npmjs.org/eslint-plugin-react-hooks
+[WARN] GET https://registry.npmjs.org/@typescript-eslint%2Ftypescript-estree error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] GET https://registry.npmjs.org/@typescript-eslint%2Fvisitor-keys error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] Request took 25927ms: https://registry.npmjs.org/typescript-eslint
+[WARN] Request took 35956ms: https://registry.npmjs.org/react-is
+[WARN] Request took 29067ms: https://registry.npmjs.org/use-sync-external-store
+[WARN] Request took 28282ms: https://registry.npmjs.org/vue
+[WARN] Request took 23823ms: https://registry.npmjs.org/react-dom
+[WARN] Request took 43095ms: https://registry.npmjs.org/react
+[WARN] Request took 17079ms: https://registry.npmjs.org/eslint-plugin-react-hooks
+[WARN] GET https://registry.npmjs.org/playwright-core error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] Request took 53111ms: https://registry.npmjs.org/tailwindcss
+[WARN] GET https://registry.npmjs.org/react-refresh error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] GET https://registry.npmjs.org/scheduler error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] GET https://registry.npmjs.org/typescript error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] GET https://registry.npmjs.org/antd/-/antd-5.29.3.tgz error (23). Will retry in 1 minute. 1 retries left.
+[WARN] GET https://registry.npmjs.org/naive-ui/-/naive-ui-2.45.3.tgz error (23). Will retry in 1 minute. 1 retries left.
+[WARN] GET https://registry.npmjs.org/echarts/-/echarts-6.1.0.tgz error (23). Will retry in 1 minute. 1 retries left.
+[WARN] Request took 35802ms: https://registry.npmjs.org/@typescript-eslint%2Ftypescript-estree
+[WARN] Request took 39486ms: https://registry.npmjs.org/@typescript-eslint%2Fvisitor-keys
+[WARN] Request took 11392ms: https://registry.npmjs.org/react-refresh
+[WARN] Request took 16309ms: https://registry.npmjs.org/scheduler
+[WARN] Request took 28188ms: https://registry.npmjs.org/playwright-core
+[WARN] Request took 14837ms: https://registry.npmjs.org/react-refresh
+[WARN] GET https://registry.npmjs.org/@tailwindcss/oxide-wasm32-wasi/-/oxide-wasm32-wasi-4.3.5.tgz error (23). Will retry in 1 minute. 1 retries left.
+[WARN] Request took 26216ms: https://registry.npmjs.org/typescript
+[WARN] Request took 28013ms: https://registry.npmjs.org/scheduler
+? Lockfile passes supply-chain policies (715 entries in 2m 56.8s)
+Progress: resolved 645, reused 326, downloaded 316, added 641
+Progress: resolved 645, reused 326, downloaded 316, added 642
+[23] The operation was aborted due to timeout
+
+TimeoutError: The operation was aborted due to timeout
+    at new DOMException (node:internal/per_context/domexception:79:18)
+    at Timeout._onTimeout (node:internal/abort_controller:154:9)
+    at listOnTimeout (node:internal/timers:605:17)
+    at process.processTimers (node:internal/timers:541:7)
+[ERROR] Command failed with exit code 1: "C:\Users\papay\AppData\Local\pnpm\global\v11\933b1afb8467659abb23695dcb8cd7f3bad564cb27bb5c6843b75f41ac97b974\node_modules\@pnpm\exe\pnpm.exe" install
+
+pnpm: Command failed with exit code 1: "C:\Users\papay\AppData\Local\pnpm\global\v11\933b1afb8467659abb23695dcb8cd7f3bad564cb27bb5c6843b75f41ac97b974\node_modules\@pnpm\exe\pnpm.exe" install
+    at getFinalError (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:89203:14)
+    at makeError (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:91510:21)
+    at getSyncResult (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:93354:10)
+    at spawnSubprocessSync (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:93314:14)
+    at execaCoreSync (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:93244:23)
+    at callBoundExeca (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:95772:23)
+    at boundExeca (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:95749:49)
+    at sync2 (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:95908:10)
+    at runPnpmCli (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:271521:5)
+    at runDepsStatusCheck (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:273323:7)
+
+EXIT: 1
+
+=== pnpm-typecheck ===
+CMD: pnpm typecheck
+[WARN] Unsupported engine: wanted: {"node":">=20 <23"} (current: {"node":"v26.13.0","pnpm":"11.22.0"})
+Scope: all 10 workspace projects
+? Lockfile passes supply-chain policies (verified 1m ago)
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +645
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Packages are hard linked from the content-addressable store to the virtual store.
+  Content-addressable store is at: D:\.pnpm-store\v11
+  Virtual store is at:             node_modules/.pnpm
+Progress: resolved 645, reused 642, downloaded 0, added 19
+Progress: resolved 645, reused 642, downloaded 0, added 59
+Progress: resolved 645, reused 642, downloaded 0, added 100
+Progress: resolved 645, reused 642, downloaded 0, added 182
+Progress: resolved 645, reused 642, downloaded 0, added 255
+Progress: resolved 645, reused 642, downloaded 0, added 361
+Progress: resolved 645, reused 642, downloaded 0, added 440
+Progress: resolved 645, reused 642, downloaded 0, added 540
+Progress: resolved 645, reused 642, downloaded 0, added 634
+Progress: resolved 645, reused 642, downloaded 0, added 635
+Progress: resolved 645, reused 642, downloaded 0, added 637
+Progress: resolved 645, reused 642, downloaded 0, added 638
+Progress: resolved 645, reused 642, downloaded 0, added 639
+Progress: resolved 645, reused 642, downloaded 0, added 640
+Progress: resolved 645, reused 642, downloaded 0, added 641
+Progress: resolved 645, reused 642, downloaded 0, added 642
+Progress: resolved 645, reused 642, downloaded 1, added 642
+Progress: resolved 645, reused 642, downloaded 1, added 643
+[WARN] GET https://registry.npmjs.org/antd/-/antd-5.29.3.tgz error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] GET https://registry.npmjs.org/echarts/-/echarts-6.1.0.tgz error (23). Will retry in 10 seconds. 2 retries left.
+[WARN] GET https://registry.npmjs.org/antd/-/antd-5.29.3.tgz error (23). Will retry in 1 minute. 1 retries left.
+[WARN] GET https://registry.npmjs.org/echarts/-/echarts-6.1.0.tgz error (23). Will retry in 1 minute. 1 retries left.
+[23] The operation was aborted due to timeout
+
+TimeoutError: The operation was aborted due to timeout
+    at new DOMException (node:internal/per_context/domexception:79:18)
+    at Timeout._onTimeout (node:internal/abort_controller:154:9)
+    at listOnTimeout (node:internal/timers:605:17)
+    at process.processTimers (node:internal/timers:541:7)
+[ERROR] Command failed with exit code 1: "C:\Users\papay\AppData\Local\pnpm\global\v11\933b1afb8467659abb23695dcb8cd7f3bad564cb27bb5c6843b75f41ac97b974\node_modules\@pnpm\exe\pnpm.exe" install
+
+pnpm: Command failed with exit code 1: "C:\Users\papay\AppData\Local\pnpm\global\v11\933b1afb8467659abb23695dcb8cd7f3bad564cb27bb5c6843b75f41ac97b974\node_modules\@pnpm\exe\pnpm.exe" install
+    at getFinalError (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:89203:14)
+    at makeError (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:91510:21)
+    at getSyncResult (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:93354:10)
+    at spawnSubprocessSync (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:93314:14)
+    at execaCoreSync (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:93244:23)
+    at callBoundExeca (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:95772:23)
+    at boundExeca (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:95749:49)
+    at sync2 (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:95908:10)
+    at runPnpmCli (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:271521:5)
+    at runDepsStatusCheck (file:///C:/Users/papay/AppData/Local/pnpm/store/v11/links/@pnpm/exe/directory/93bae13aa05133d08fb7e150f98c31a960006670b184ae3f186bd00caa0a9876/node_modules/@pnpm/exe/dist/pnpm.mjs:273323:7)
+
+EXIT: 1
