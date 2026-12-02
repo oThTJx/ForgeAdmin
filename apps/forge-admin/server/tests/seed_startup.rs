@@ -10,11 +10,11 @@ use forge_seed::{PgSeedStore, SeedLedger};
 
 async fn open_db() -> Option<(String, PgDatabase)> {
     let Ok(url) = std::env::var("FORGE_DATABASE_URL") else {
-        eprintln!("FORGE_DATABASE_URL unset ¡ª explicit Postgres skip");
+        eprintln!("FORGE_DATABASE_URL unset -- explicit Postgres skip");
         return None;
     };
     if url.trim().is_empty() {
-        eprintln!("FORGE_DATABASE_URL empty ¡ª explicit Postgres skip");
+        eprintln!("FORGE_DATABASE_URL empty -- explicit Postgres skip");
         return None;
     }
     let db = PgDatabase::connect(&url).await.expect("connect");

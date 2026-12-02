@@ -1,7 +1,7 @@
 //! Realtime WebSocket auth + Origin gates (host route shape).
 
 use axum::response::IntoResponse;
-use forge_admin_server::http;
+use forge_admin_server::http as host_http;
 use forge_auth::{
     shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
     MemoryUserDirectory, UserAccount, UserStatus, SESSION_COOKIE_NAME,
@@ -26,7 +26,7 @@ fn host_shaped_router() -> Router {
             "host.realtime.ws",
             Method::GET,
             "/realtime/ws",
-            HandlerFn::new(http::realtime_ws),
+            HandlerFn::new(host_http::realtime_ws),
         )
 }
 
