@@ -2051,6 +2051,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-cache"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "forge-contracts",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "forge-cache-redis"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "forge-cache",
+ "forge-contracts",
+ "redis",
+ "tokio",
+]
+
+[[package]]
 name = "forge-cli"
 version = "0.1.0"
 dependencies = [

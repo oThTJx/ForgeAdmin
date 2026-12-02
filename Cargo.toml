@@ -33,6 +33,7 @@ members = [
     "crates/adapters/forge-agent-postgres",
     "crates/adapters/forge-obs-langfuse",
     "crates/adapters/forge-storage-s3",
+    "crates/adapters/forge-cache-redis",
     # Core capability modules (framework base)
     "crates/capabilities/forge-admin-system",
     "crates/capabilities/forge-admin-task",
@@ -101,6 +102,7 @@ forge-agent = { path = "crates/runtime/forge-agent" }
 forge-jobs = { path = "crates/runtime/forge-jobs" }
 forge-events = { path = "crates/runtime/forge-events" }
 forge-cache = { path = "crates/runtime/forge-cache" }
+forge-cache-redis = { path = "crates/adapters/forge-cache-redis" }
 forge-workflow = { path = "crates/runtime/forge-workflow" }
 forge-workflow-temporal = { path = "crates/adapters/forge-workflow-temporal" }
 forge-agent-rig = { path = "crates/adapters/forge-agent-rig" }

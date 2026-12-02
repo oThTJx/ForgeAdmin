@@ -1,0 +1,18 @@
+[package]
+name = "forge-cache-redis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Redis adapter for forge-cache CacheStore"
+publish = false
+
+[dependencies]
+forge-contracts = { workspace = true }
+bytes = { workspace = true }
+redis = { version = "1.2.2", features = ["tokio-comp", "connection-manager"] }
+tokio = { workspace = true }
+
+[dev-dependencies]
+forge-cache = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
