@@ -10,6 +10,7 @@ mod action;
 mod audit;
 mod error;
 mod field_value;
+pub mod field_validation;
 mod menu_seed;
 mod meta;
 mod outbox;
@@ -46,6 +47,7 @@ pub use action::{
 };
 pub use audit::{AuditEntry, AuditFuture, AuditSink, MemoryAuditLog};
 pub use error::{AdminError, AdminResult};
+pub use field_validation::CompiledFieldValidator;
 pub use field_value::FieldValueParser;
 /// Canonical Admin specification DTOs (`forge-contracts::admin`).
 pub use forge_contracts::admin::{

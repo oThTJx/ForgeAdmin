@@ -1832,6 +1832,7 @@ dependencies = [
  "forge-kernel",
  "forge-web",
  "http 1.5.0",
+ "regex",
  "rust_xlsxwriter",
  "serde",
  "serde_json",

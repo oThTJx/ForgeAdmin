@@ -30,6 +30,7 @@ sqlx = { version = "0.8", default-features = false, features = [
 thiserror = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
+regex = { workspace = true }
 rust_xlsxwriter = "0.96.0"
 calamine = "0.35.0"
 base64 = "0.23.1"
