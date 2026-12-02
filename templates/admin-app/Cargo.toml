@@ -7,6 +7,10 @@ edition = "2021"
 publish = false
 description = "Thin AdminRuntime host template (scaffold alternative to forge new app)"
 
+[lib]
+name = "app"
+path = "src/lib.rs"
+
 [[bin]]
 name = "admin-app"
 path = "src/main.rs"
@@ -14,5 +18,6 @@ path = "src/main.rs"
 [dependencies]
 forge-admin-runtime = { path = "../../crates/runtime/forge-admin-runtime", default-features = false }
 forge-kernel = { path = "../../crates/kernel/forge-kernel" }
+forge-web = { path = "../../crates/runtime/forge-web" }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
