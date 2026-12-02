@@ -1,6 +1,6 @@
 # Application Layout Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Adopt a Laravel-Rust-inspired application layout for templates and the product host without moving platform ownership into applications or emulating an ORM.
 
@@ -49,17 +49,17 @@ These are asserted in Tasks 1-6.
   - extension feature modules
   - explicit differences from Laravel Rust (`models`, `resources`, `public`, SSR)
 
-- [ ] **Step 1: Write the documentation contract**
+- [x] **Step 1: Write the documentation contract**
 
 Include the trees from spec sections 8.1-8.3 and rules for when a directory should exist.
 
-- [ ] **Step 2: Verify required concepts**
+- [x] **Step 2: Verify required concepts**
 
 Run: `rg -n "src/app.rs|database/seeders|No ORM|business extensions|resources" docs/APPLICATION-LAYOUT.md docs/ARCHITECTURE.md docs/STANDARDS.md`
 
 Expected: every mapping and exclusion is present.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add docs/APPLICATION-LAYOUT.md docs/ARCHITECTURE.md docs/STANDARDS.md docs/UPGRADING.md docs/README.md
@@ -93,23 +93,23 @@ git commit -m "docs: publish application layout contract"
 - migration/seeder modules exist because this template demonstrates their registration surface.
 - No `models` or Inertia directories are created.
 
-- [ ] **Step 1: Write a failing template smoke test**
+- [x] **Step 1: Write a failing template smoke test**
 
 Assert `app::build()` returns an AdminRuntime containing `notes`, health returns
 `{"status":"ok"}`, and the migration/seeder registries start empty.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test --manifest-path templates/admin-app/Cargo.toml --test smoke`
 
 Expected: FAIL because the application modules do not exist.
 
-- [ ] **Step 3: Implement the template modules**
+- [x] **Step 3: Implement the template modules**
 
 Move sample resource registration into `features/notes`. Keep the health handler minimal. Add
 module declarations only for implemented files.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run:
 
@@ -120,7 +120,7 @@ powershell -File scripts/check-standards.ps1
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add templates/admin-app
@@ -143,17 +143,17 @@ git commit -m "refactor: adopt application layout in admin template"
 - HTTP handlers are referenced only through `http`.
 - `EchoJob` lives in `jobs/demo.rs`.
 
-- [ ] **Step 1: Record pre-move behavior**
+- [x] **Step 1: Record pre-move behavior**
 
 Run: `cargo test -p forge-admin-server --test admin_spec_coverage`
 
 Expected: PASS before moving files; save the command result for comparison.
 
-- [ ] **Step 2: Move HTTP/job code without behavior changes**
+- [x] **Step 2: Move HTTP/job code without behavior changes**
 
 Use version-control moves and update only module declarations/imports.
 
-- [ ] **Step 3: Run tests to verify behavior is unchanged**
+- [x] **Step 3: Run tests to verify behavior is unchanged**
 
 Run:
 
@@ -165,7 +165,7 @@ powershell -File scripts/check-standards.ps1
 
 Expected: same or stronger pass result.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add apps/forge-admin/server/src/http apps/forge-admin/server/src/jobs apps/forge-admin/server/src/http_handlers.rs apps/forge-admin/server/src/lib.rs apps/forge-admin/server/src/app.rs
@@ -187,7 +187,7 @@ git commit -m "refactor: extract host http and jobs modules"
 - Migration definitions are referenced through `database::migrations::run`.
 - Seeder modules are referenced through `database::seeders`.
 
-- [ ] **Step 1: Record migration checksums**
+- [x] **Step 1: Record migration checksums**
 
 Run:
 
@@ -198,12 +198,12 @@ cargo test -p forge-data-postgres --test pg_migration_checksum
 
 Expected: PASS or explicit Postgres skip; save the result.
 
-- [ ] **Step 2: Move database modules without changing contents**
+- [x] **Step 2: Move database modules without changing contents**
 
 Use version-control moves, update module declarations, and preserve migration vector order and
 SQL text exactly.
 
-- [ ] **Step 3: Run tests to verify behavior and checksums are unchanged**
+- [x] **Step 3: Run tests to verify behavior and checksums are unchanged**
 
 Run:
 
@@ -218,7 +218,7 @@ powershell -File scripts/check-dep-edges.ps1
 
 Expected: same or stronger pass result with no checksum change.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add apps/forge-admin/server/src/database apps/forge-admin/server/src/migrations.rs apps/forge-admin/server/src/lib.rs apps/forge-admin/server/src/app.rs
@@ -240,18 +240,18 @@ git commit -m "refactor: extract host database modules"
 - Listener registration lives in `listeners`.
 - `app`/`runtime` depend on these modules instead of inline listener code.
 
-- [ ] **Step 1: Record current event behavior**
+- [x] **Step 1: Record current event behavior**
 
 Run: `cargo test -p forge-admin-server --test transactional_events`
 
 Expected: PASS when Postgres is configured, otherwise explicit skip.
 
-- [ ] **Step 2: Move event/listener declarations**
+- [x] **Step 2: Move event/listener declarations**
 
 Move default host listeners and event constants without changing event topics or registration
 order.
 
-- [ ] **Step 3: Run tests to verify behavior is unchanged**
+- [x] **Step 3: Run tests to verify behavior is unchanged**
 
 Run:
 
@@ -262,7 +262,7 @@ if ($env:FORGE_DATABASE_URL) { cargo test -p forge-admin-server --test transacti
 
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add apps/forge-admin/server/src/events apps/forge-admin/server/src/listeners apps/forge-admin/server/src/lib.rs apps/forge-admin/server/src/app.rs apps/forge-admin/server/src/runtime.rs
@@ -282,7 +282,7 @@ git commit -m "refactor: extract host events and listeners"
 - Scripts recognize the new application submodules while continuing to reject forbidden
   `plugins/`, cross-app imports, and dependency inversions.
 
-- [ ] **Step 1: Locate hard-coded old paths**
+- [x] **Step 1: Locate hard-coded old paths**
 
 Run:
 
@@ -292,18 +292,18 @@ rg -n "src/seeders|src/migrations.rs|src/http_handlers.rs" scripts
 
 Expected: every old-path assumption is listed for update.
 
-- [ ] **Step 2: Run checks to verify failure**
+- [x] **Step 2: Run checks to verify failure**
 
 Run: `powershell -File scripts/check-standards.ps1`
 
 Expected: FAIL only where the checker still expects pre-move module paths; unrelated dirty
 worktree failures are recorded separately and not changed by this plan.
 
-- [ ] **Step 3: Update checker path expectations**
+- [x] **Step 3: Update checker path expectations**
 
 Update old-path fixtures and expected module paths.
 
-- [ ] **Step 4: Run checks to verify pass**
+- [x] **Step 4: Run checks to verify pass**
 
 Run:
 
@@ -315,12 +315,12 @@ node scripts/check-admin-frontends.mjs
 
 Expected: PASS.
 
-- [ ] **Step 5: Record acceptance evidence**
+- [x] **Step 5: Record acceptance evidence**
 
 Load the master plan's final acceptance commands and record actual outputs, skips, and
 Postgres/Redis/S3 availability.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add scripts/check-standards.ps1 scripts/check-standards.sh scripts/check-canonical-architecture.ps1 scripts/check-canonical-architecture.sh docs/superpowers/baselines/2026-12-02-runtime-completeness.md

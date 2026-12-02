@@ -1,6 +1,6 @@
 # Named Routes And URL Generation Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Add named routes and safe relative/absolute reverse URL generation without changing route matching or introducing a second router.
 
@@ -62,29 +62,29 @@ impl Router {
 }
 ```
 
-- [ ] **Step 1: Write failing router tests**
+- [x] **Step 1: Write failing router tests**
 
 Assert `named` preserves method/pattern, `nest` prefixes the pattern while retaining the name,
 and `/users/me` still wins over `/users/{id}`.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run: `cargo test -p forge-web --test route_metadata --test nest_router`
 
 Expected: FAIL because `Router::named` does not exist.
 
-- [ ] **Step 3: Add optional route names**
+- [x] **Step 3: Add optional route names**
 
 Construct unnamed routes with `name: None`. Have `named` call the normal route insertion path
 with `Some(name)`. Do not change dispatcher iteration order.
 
-- [ ] **Step 4: Run tests to verify pass**
+- [x] **Step 4: Run tests to verify pass**
 
 Run: `cargo test -p forge-web --test route_metadata --test nest_router`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-web/src/router.rs crates/runtime/forge-web/src/lib.rs crates/runtime/forge-web/tests/route_metadata.rs crates/runtime/forge-web/tests/nest_router.rs
@@ -130,7 +130,7 @@ impl UrlGenerator {
 }
 ```
 
-- [ ] **Step 1: Write failing generator tests**
+- [x] **Step 1: Write failing generator tests**
 
 Cover exact substitutions:
 
@@ -145,25 +145,25 @@ Also assert duplicate names, unknown route, missing parameter, extra parameter, 
 paths, `?` pattern rejection, and `https://example.com/base/` producing
 `https://example.com/base/users/42`.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-web --test url_generator`
 
 Expected: FAIL because `UrlGenerator` does not exist.
 
-- [ ] **Step 3: Implement the generator**
+- [x] **Step 3: Implement the generator**
 
 Build a `BTreeMap<String, Arc<str>>`; never overwrite duplicates. Parse base URLs with
 `http::Uri`, require scheme and authority, reject patterns containing `?`, and trim exactly one
 trailing slash before joining. Percent-encode path values with the path segment encode set.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run: `cargo test -p forge-web --test url_generator`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-web/src/url.rs crates/runtime/forge-web/src/lib.rs crates/runtime/forge-web/Cargo.toml crates/runtime/forge-web/tests/url_generator.rs Cargo.lock
@@ -184,30 +184,30 @@ git commit -m "feat: add reverse url generator"
 - Produces: `FORGE_PUBLIC_URL`, validated during host startup, and a DI singleton
   `Arc<UrlGenerator>`.
 
-- [ ] **Step 1: Write failing startup/config tests**
+- [x] **Step 1: Write failing startup/config tests**
 
 Assert a missing public URL leaves relatives usable, a valid base yields absolute URLs, and an
 invalid base fails `AppConfig::from_env`.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-admin-server --bin forge-admin`
 
 Expected: FAIL because the setting and generator binding are absent.
 
-- [ ] **Step 3: Implement host configuration and naming**
+- [x] **Step 3: Implement host configuration and naming**
 
 Use exactly `host.health`, `host.ready`, and `host.metrics` as the first named host routes.
 Build the generator after router assembly and before binding the DI container. Register it as
 `Arc<UrlGenerator>`.
 
-- [ ] **Step 4: Run tests to verify pass**
+- [x] **Step 4: Run tests to verify pass**
 
 Run: `cargo test -p forge-admin-server --bin forge-admin`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/forge-admin/server/src/config.rs apps/forge-admin/server/src/app.rs templates/admin-app/src/main.rs .env.example
@@ -224,18 +224,18 @@ git commit -m "feat: wire forge public url generation"
 **Interfaces:**
 - Produces: named-route conventions and host configuration guidance.
 
-- [ ] **Step 1: Add the documentation checklist**
+- [x] **Step 1: Add the documentation checklist**
 
 Document name format (`resource.action`), parameter requirements, public URL configuration, and
 the rule that redirects/notifications use the generator rather than string concatenation.
 
-- [ ] **Step 2: Verify references**
+- [x] **Step 2: Verify references**
 
 Run: `rg -n "FORGE_PUBLIC_URL|UrlGenerator|resource.action" docs/UPGRADING.md docs/STANDARDS.md CHANGELOG.md`
 
 Expected: all concepts are present.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add docs/UPGRADING.md docs/STANDARDS.md CHANGELOG.md

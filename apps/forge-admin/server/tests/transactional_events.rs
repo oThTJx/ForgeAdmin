@@ -37,8 +37,10 @@ mod live {
                 "orders.create",
                 "orders.update",
                 "orders.delete",
+                "orders.scope.all",
             ],
         )
+        .with_entry("admin")
     }
 
     #[tokio::test]

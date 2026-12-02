@@ -1,6 +1,6 @@
 # Host Test Harness Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Expose one library-backed host entry and assembly surface before adding capabilities that require host integration tests.
 
@@ -57,23 +57,23 @@ pub mod seed;
 pub async fn run(config: config::AppConfig) -> Result<(), String>;
 ```
 
-- [ ] **Step 1: Write failing harness import test**
+- [x] **Step 1: Write failing harness import test**
 
 Create an integration test that imports `forge_admin_server::{app, config, runtime}` and asserts
 the package exposes the symbols. It must not start HTTP or require Postgres.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-admin-server --test host_harness`
 
 Expected: FAIL because the host modules are binary-private.
 
-- [ ] **Step 3: Move module declarations and entry orchestration**
+- [x] **Step 3: Move module declarations and entry orchestration**
 
 Move the current `main` body into `app::run`. Keep environment/config failure reporting and
 process exit in `main`. Preserve module construction and startup order exactly.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run:
 
@@ -84,7 +84,7 @@ cargo check -p forge-admin-server --bin forge-admin
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit only harness files**
+- [x] **Step 5: Commit only harness files**
 
 ```bash
 git add apps/forge-admin/server/src/main.rs apps/forge-admin/server/src/lib.rs apps/forge-admin/server/src/app.rs apps/forge-admin/server/src/config.rs apps/forge-admin/server/src/obs.rs apps/forge-admin/server/tests/host_harness.rs
@@ -117,24 +117,24 @@ pub struct BuiltHost {
 pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String>;
 ```
 
-- [ ] **Step 1: Write failing binding test**
+- [x] **Step 1: Write failing binding test**
 
 Use a PostgreSQL connection only when `FORGE_DATABASE_URL` exists. Assert the built container
 contains the expected `AdminRuntime`, router metadata is non-empty, and no TCP listener was
 bound.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-admin-server --test host_bindings`
 
 Expected: FAIL because assembly is still coupled to `serve`.
 
-- [ ] **Step 3: Extract assembly**
+- [x] **Step 3: Extract assembly**
 
 Use `HostBuildInput` to connect once in `run`, run migrations, build services/router/container,
 then bind/serve. Integration tests call `build` with a dedicated test database.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run:
 
@@ -145,7 +145,7 @@ if ($env:FORGE_DATABASE_URL) { cargo test -p forge-admin-server --test host_bind
 
 Expected: PASS or an explicit Postgres skip.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/forge-admin/server/src/app.rs apps/forge-admin/server/src/host.rs apps/forge-admin/server/src/lib.rs apps/forge-admin/server/tests/host_bindings.rs
@@ -168,29 +168,29 @@ impl AppConfig {
 }
 ```
 
-- [ ] **Step 1: Write failing isolation test**
+- [x] **Step 1: Write failing isolation test**
 
 Assert `AppConfig::for_test` uses loopback/port `0`, disables docs/captcha, enables only
 in-memory-safe options, and contains no real password/secret defaults.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-admin-server --test config_isolation`
 
 Expected: FAIL because `for_test` does not exist.
 
-- [ ] **Step 3: Implement deterministic test config**
+- [x] **Step 3: Implement deterministic test config**
 
 Use an explicit non-secret sentinel password accepted only for tests. Add helpers that avoid
 mutating process environment variables from parallel tests.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run: `cargo test -p forge-admin-server --test config_isolation`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/forge-admin/server/src/config.rs apps/forge-admin/server/src/lib.rs apps/forge-admin/server/tests/support/mod.rs apps/forge-admin/server/tests/config_isolation.rs

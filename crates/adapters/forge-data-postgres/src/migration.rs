@@ -12,11 +12,85 @@ use std::pin::Pin;
 use tokio::sync::Mutex;
 
 /// Split migration SQL on semicolons for `sqlx::query` (avoids `raw_sql` + tx HRTB).
+///
+/// Respects single-quoted strings and PostgreSQL dollar-quotes (`$$` / `$tag$`) so
+/// `DO $$ ...; ... $$;` bodies are not cut on internal semicolons.
 fn split_sql_statements(sql: &str) -> Vec<&str> {
-    sql.split(';')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect()
+    let bytes = sql.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\'' => {
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\'' {
+                        // SQL escaped quote: ''
+                        if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
+                            i += 2;
+                            continue;
+                        }
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            b'$' => {
+                // Dollar-quote: $tag$ ... $tag$
+                let tag_start = i;
+                i += 1;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                if i < bytes.len() && bytes[i] == b'$' {
+                    let tag = &sql[tag_start..=i];
+                    i += 1;
+                    if let Some(rel) = sql[i..].find(tag) {
+                        i += rel + tag.len();
+                    }
+                }
+            }
+            b';' => {
+                let stmt = sql[start..i].trim();
+                if !stmt.is_empty() {
+                    out.push(stmt);
+                }
+                i += 1;
+                start = i;
+            }
+            _ => i += 1,
+        }
+    }
+    let tail = sql[start..].trim();
+    if !tail.is_empty() {
+        out.push(tail);
+    }
+    out
+}
+
+#[cfg(test)]
+mod split_sql_tests {
+    use super::split_sql_statements;
+
+    #[test]
+    fn keeps_dollar_quoted_do_block_intact() {
+        let sql = r#"
+DO $$
+BEGIN
+  IF true THEN
+    PERFORM 1;
+  END IF;
+END $$;
+ALTER TABLE t ADD COLUMN IF NOT EXISTS x TEXT;
+"#;
+        let parts = split_sql_statements(sql);
+        assert_eq!(parts.len(), 2, "{parts:?}");
+        assert!(parts[0].starts_with("DO $$"), "{parts:?}");
+        assert!(parts[0].contains("PERFORM 1;"), "{parts:?}");
+        assert!(parts[1].starts_with("ALTER TABLE"), "{parts:?}");
+    }
 }
 
 const ENSURE_CANONICAL_SQL: &str =

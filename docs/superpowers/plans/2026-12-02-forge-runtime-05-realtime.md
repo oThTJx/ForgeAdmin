@@ -1,6 +1,6 @@
 # SSE And WebSocket Realtime Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Add authenticated SSE and WebSocket support through the existing Forge router and Axum adapter, including safe WSS deployment behavior.
 
@@ -70,24 +70,24 @@ impl WebResponse {
 }
 ```
 
-- [ ] **Step 1: Write failing stream/SSE tests**
+- [x] **Step 1: Write failing stream/SSE tests**
 
 Assert exact event framing, multiline data, optional ID/retry, headers, ordered chunks, and
 source-error forwarding. Assert idempotency refuses to store `Stream`/`Upgrade` responses.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-web --test streaming`
 
 Expected: FAIL because streaming and SSE types do not exist.
 
-- [ ] **Step 3: Implement streaming and SSE**
+- [x] **Step 3: Implement streaming and SSE**
 
 Remove `Clone`/`Debug` from response types if the one-shot stream contract requires it. Add
 `ResponseBody::is_replayable()` so idempotency releases keys for non-replayable bodies.
 Set `text/event-stream`, `no-store`, and `X-Accel-Buffering: no`.
 
-- [ ] **Step 4: Run tests to verify pass**
+- [x] **Step 4: Run tests to verify pass**
 
 Run:
 
@@ -98,7 +98,7 @@ cargo test -p forge-web --test idempotency
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-web/src/stream.rs crates/runtime/forge-web/src/sse.rs crates/runtime/forge-web/src/response.rs crates/runtime/forge-web/src/lib.rs crates/runtime/forge-web/src/idempotency.rs crates/runtime/forge-web/Cargo.toml crates/runtime/forge-web/tests/streaming.rs Cargo.lock
@@ -150,29 +150,29 @@ impl WebSocketUpgrade {
 `WebUpgrade` stores an opaque `Box<dyn Any + Send>` using
 `WebUpgrade::new<T: Send + 'static>(T)` and `into_inner::<T>()`.
 
-- [ ] **Step 1: Write failing contract tests**
+- [x] **Step 1: Write failing contract tests**
 
 Use a fake upgrade port and fake connection to assert one-time accept, text/binary forwarding,
 and duplicate accept returning `400`.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-web --test websocket_contract`
 
 Expected: FAIL because WebSocket contracts do not exist.
 
-- [ ] **Step 3: Implement the contracts**
+- [x] **Step 3: Implement the contracts**
 
 Expose the upgrade port through `Extensions` as `Arc<dyn WebSocketUpgradePort>`. Keep
 `WebSocketUpgrade` as a `FromRequestParts` extractor and never expose adapter channel types.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run: `cargo test -p forge-web --test websocket_contract`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-web/src/websocket.rs crates/runtime/forge-web/src/lib.rs crates/runtime/forge-web/src/extensions.rs crates/runtime/forge-web/src/response.rs crates/runtime/forge-web/tests/websocket_contract.rs
@@ -200,31 +200,31 @@ pub struct RealtimeLimits {
 pub struct ConnectionRegistry { /* active upgrade handles */ }
 ```
 
-- [ ] **Step 1: Write failing adapter tests**
+- [x] **Step 1: Write failing adapter tests**
 
 Start a real listener and use a test HTTP client for SSE. Use `tokio-tungstenite` for
 WebSocket text/binary, oversized message, idle close, and server shutdown close.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-web-axum --test realtime`
 
 Expected: FAIL because stream/upgrade conversion is unsupported.
 
-- [ ] **Step 3: Implement adapter conversion**
+- [x] **Step 3: Implement adapter conversion**
 
 Enable Axum `ws`. Convert `ByteStream` to `Body::from_stream`. Detect upgrade requests before
 body reads, install an `AxumWebSocketUpgradePort`, terminate upgrade only when the handler
 returns `ResponseBody::Upgrade`, and register the socket for shutdown. Exclude
 `text/event-stream` and upgrades from compression.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run: `cargo test -p forge-web-axum --test realtime`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/adapters/forge-web-axum/Cargo.toml crates/adapters/forge-web-axum/src/realtime.rs crates/adapters/forge-web-axum/src/lib.rs crates/adapters/forge-web-axum/tests/realtime.rs Cargo.lock
@@ -256,7 +256,7 @@ impl OriginPolicy {
 }
 ```
 
-- [ ] **Step 1: Write failing origin tests**
+- [x] **Step 1: Write failing origin tests**
 
 Assert matching ASCII host succeeds, missing/foreign Origin fails, explicit HTTPS origin
 succeeds, malformed origins fail config, and forwarded headers are not trusted unless host
@@ -264,7 +264,7 @@ config enables it. Add a real listener test with `AuthSessionMiddleware::require
 host WebSocket route: a valid `forge_session` cookie upgrades, a missing/invalid cookie returns
 `401`, and a foreign Origin returns `403` before upgrade.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run:
 
@@ -276,18 +276,18 @@ cargo test -p forge-admin-server --test realtime_auth
 
 Expected: FAIL because origin policy and configuration are absent.
 
-- [ ] **Step 3: Implement origin policy and host settings**
+- [x] **Step 3: Implement origin policy and host settings**
 
 Parse `FORGE_WS_ALLOWED_ORIGINS` as comma-separated absolute origins. Default to same origin.
 Bind `Arc<OriginPolicy>` in DI and require it in WebSocket routes before `accept`.
 
-- [ ] **Step 4: Run tests to verify pass**
+- [x] **Step 4: Run tests to verify pass**
 
 Run the two commands from Step 2.
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-web/src/origin.rs crates/runtime/forge-web/src/lib.rs crates/runtime/forge-web/tests/origin.rs apps/forge-admin/server/src/config.rs apps/forge-admin/server/src/app.rs apps/forge-admin/server/tests/realtime_auth.rs .env.example
@@ -306,18 +306,18 @@ git commit -m "feat: secure realtime origins"
 - Produces reverse-proxy requirements for HTTP/1.1 upgrade, `Upgrade`/`Connection` headers,
   websocket timeouts, and trusted forwarded headers.
 
-- [ ] **Step 1: Add the deployment checklist**
+- [x] **Step 1: Add the deployment checklist**
 
 Document that WSS TLS terminates at the edge, Forge does not manage certificates, Origin checks
 still apply, and SSE buffering must be disabled.
 
-- [ ] **Step 2: Verify references**
+- [x] **Step 2: Verify references**
 
 Run: `rg -n "WSS|Upgrade|X-Accel-Buffering|FORGE_WS_ALLOWED_ORIGINS" docs deploy CHANGELOG.md`
 
 Expected: all required deployment concepts are present.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add docs/ARCHITECTURE.md docs/UPGRADING.md deploy/README.md CHANGELOG.md

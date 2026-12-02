@@ -1,6 +1,6 @@
 # Forge Runtime Completeness Master Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Sequence the approved runtime-completeness work into independently reviewable deliverables while preserving Forge's Kernel/Contracts/Runtime/Adapter ownership boundaries.
 
@@ -57,31 +57,31 @@ tracks the cross-plan order.
 
 ## Cross-Plan Merge Order
 
-- [ ] **Step 0: Execute the host harness first**
+- [x] **Step 0: Execute the host harness first**
 
 Expose the library-backed assembly and test configuration before any host integration test.
 Run `cargo test -p forge-admin-server --test host_harness --test config_isolation`.
 
-- [ ] **Step 1: Execute plans 1-3 in separate worktrees**
+- [x] **Step 1: Execute plans 1-3 in separate worktrees**
 
 Run each plan's full verification. A failure in URL or cache does not block validation. Because
 the plans touch shared host files, integrate them serially into the target branch.
 
-- [ ] **Step 2: Merge transactional events after validation**
+- [x] **Step 2: Merge transactional events after validation**
 
 Run `cargo test -p forge-admin-runtime -p forge-events -p forge-data-postgres`.
 Run the Postgres acceptance test with `FORGE_DATABASE_URL` when available.
 
-- [ ] **Step 3: Execute realtime and storage in separate worktrees**
+- [x] **Step 3: Execute realtime and storage in separate worktrees**
 
 Run their focused tests, then `cargo check -p forge-admin-server`. Resolve shared
 `main.rs`/`config.rs`/`Cargo.lock` edits serially.
 
-- [ ] **Step 4: Merge seeding**
+- [x] **Step 4: Merge seeding**
 
 Run seeder tests and verify repeated startup with the same ledger.
 
-- [ ] **Step 5: Apply remaining application layout extraction**
+- [x] **Step 5: Apply remaining application layout extraction**
 
 Host entry/assembly was already extracted by the host harness. Do not move remaining files while
 an earlier child plan is unmerged. Re-run standards, dependency, frontend, and smoke checks
@@ -89,7 +89,7 @@ after extraction.
 
 ## Final Acceptance Gate
 
-- [ ] **Step 1: Run backend checks**
+- [x] **Step 1: Run backend checks**
 
 Run:
 
@@ -106,7 +106,7 @@ powershell -File scripts/check-dep-edges.ps1
 
 Expected: every command exits `0`.
 
-- [ ] **Step 2: Run frontend and smoke checks**
+- [x] **Step 2: Run frontend and smoke checks**
 
 Run:
 
@@ -119,14 +119,14 @@ node scripts/check-admin-frontends.mjs
 
 Expected: every command exits `0`.
 
-- [ ] **Step 3: Run extension and realtime acceptance**
+- [x] **Step 3: Run extension and realtime acceptance**
 
 Run the existing admin platform smoke plus the SSE/WebSocket tests from the realtime plan.
 
 Expected: Admin CRUD remains functional; streamed and upgraded requests authenticate and
 shut down cleanly.
 
-- [ ] **Step 4: Record evidence**
+- [x] **Step 4: Record evidence**
 
 Write the command results and any intentional skips to
 `docs/superpowers/baselines/2026-12-02-runtime-completeness.md`.

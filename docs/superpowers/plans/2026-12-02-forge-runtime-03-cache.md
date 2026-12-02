@@ -1,6 +1,6 @@
 # Generic Cache Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Add an optional transport-neutral cache capability with memory and Redis implementations without making cache authoritative or mandatory.
 
@@ -75,28 +75,28 @@ pub trait CacheStore: Send + Sync {
 }
 ```
 
-- [ ] **Step 1: Write failing contract tests**
+- [x] **Step 1: Write failing contract tests**
 
 Assert valid keys, reject empty/control/over-512-byte keys, and reject zero TTL.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-contracts --test public_api`
 
 Expected: FAIL because `forge_contracts::cache` does not exist.
 
-- [ ] **Step 3: Implement the contracts**
+- [x] **Step 3: Implement the contracts**
 
 Use `bytes::Bytes` as the opaque value. Keep the trait object-safe and return boxed futures.
 `CacheError` is `Clone + PartialEq + Eq` so tests and callers can compare it.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run: `cargo test -p forge-contracts --test public_api`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/contracts/forge-contracts/src/cache/mod.rs crates/contracts/forge-contracts/src/lib.rs crates/contracts/forge-contracts/Cargo.toml crates/contracts/forge-contracts/tests/public_api.rs Cargo.lock
@@ -141,29 +141,29 @@ impl Cache {
 }
 ```
 
-- [ ] **Step 1: Write failing memory/facade tests**
+- [x] **Step 1: Write failing memory/facade tests**
 
 Cover get/set/delete/exists, expiry, overwrite, namespace isolation, JSON roundtrip, malformed
 JSON, and propagation from a store that returns `Backend("offline")`.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-cache --test cache`
 
 Expected: FAIL because the crate does not exist.
 
-- [ ] **Step 3: Implement memory and facade behavior**
+- [x] **Step 3: Implement memory and facade behavior**
 
 Use a mutex-protected `HashMap`; remove expired entries on access. Build the final key as
 `{namespace}:{validated key}`. Map JSON errors to `CacheError::Encoding`.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run: `cargo test -p forge-cache --test cache`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Cargo.toml crates/runtime/forge-cache
@@ -188,24 +188,24 @@ impl RedisCacheStore {
 }
 ```
 
-- [ ] **Step 1: Write memory-safe unit tests and an ignored Redis test**
+- [x] **Step 1: Write memory-safe unit tests and an ignored Redis test**
 
 Unit-test `prefixed_key(prefix, key)` and `ttl_seconds(CacheTtl)` as pure helpers. Add
 `#[tokio::test] #[ignore]` integration coverage for set/get/delete/exists/expiry using
 `FORGE_REDIS_URL`.
 
-- [ ] **Step 2: Run unit tests to verify failure**
+- [x] **Step 2: Run unit tests to verify failure**
 
 Run: `cargo test -p forge-cache-redis`
 
 Expected: FAIL because the adapter does not exist.
 
-- [ ] **Step 3: Implement Redis operations**
+- [x] **Step 3: Implement Redis operations**
 
 Clone `ConnectionManager` per operation. Use `SET EX` when TTL is present, `SET` otherwise,
 `GET`, `DEL`, and `EXISTS`. Map every Redis error to `CacheError::Backend`.
 
-- [ ] **Step 4: Run unit and optional integration tests**
+- [x] **Step 4: Run unit and optional integration tests**
 
 Run:
 
@@ -216,7 +216,7 @@ if ($env:FORGE_REDIS_URL) { cargo test -p forge-cache-redis --test redis_cache -
 
 Expected: unit tests PASS; integration PASS when configured, otherwise explicit skip.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Cargo.toml crates/adapters/forge-cache-redis
@@ -242,23 +242,23 @@ git commit -m "feat: add redis cache adapter"
   `FORGE_CACHE_NAMESPACE=forge`.
 - Produces optional DI singleton `Arc<forge_cache::Cache>`.
 
-- [ ] **Step 1: Write failing feature/config tests**
+- [x] **Step 1: Write failing feature/config tests**
 
 Compile umbrella with `features = ["cache"]` and `["cache","cache-redis"]`. Test config rejects
 `redis` without `FORGE_REDIS_URL` and accepts `none`.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run: `cargo test -p forge --test cache_features`
 
 Expected: FAIL because umbrella features are absent.
 
-- [ ] **Step 3: Implement features and optional binding**
+- [x] **Step 3: Implement features and optional binding**
 
 Do not bind a cache when driver is `none`. Bind `Arc<Cache>` only when configured. Keep the
 Postgres auth/session path unchanged.
 
-- [ ] **Step 4: Run tests to verify pass**
+- [x] **Step 4: Run tests to verify pass**
 
 Run:
 
@@ -270,7 +270,7 @@ cargo check -p forge-admin-server
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/umbrella/forge apps/forge-admin/server/Cargo.toml apps/forge-admin/server/src/config.rs apps/forge-admin/server/src/app.rs .env.example docs/STABILITY.md Cargo.lock

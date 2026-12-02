@@ -10,63 +10,63 @@ import { lazy, type ComponentType } from "react";
  */
 export const componentRegistry: Record<string, ComponentType> = {
   dashboard: lazy(() =>
-    import("../pages/dashboard").then((m) => ({ default: m.DashboardPage })),
+    import("./pages/dashboard").then((m) => ({ default: m.DashboardPage })),
   ),
   "system.users": lazy(() =>
-    import("../pages/users").then((m) => ({ default: m.UsersPage })),
+    import("./pages/users").then((m) => ({ default: m.UsersPage })),
   ),
   "system.roles": lazy(() =>
-    import("../pages/roles").then((m) => ({ default: m.RolesPage })),
+    import("./pages/roles").then((m) => ({ default: m.RolesPage })),
   ),
   "system.menus": lazy(() =>
-    import("../pages/menus").then((m) => ({ default: m.MenusPage })),
+    import("./pages/menus").then((m) => ({ default: m.MenusPage })),
   ),
   "system.depts": lazy(() =>
-    import("../pages/depts").then((m) => ({ default: m.DeptsPage })),
+    import("./pages/depts").then((m) => ({ default: m.DeptsPage })),
   ),
   "system.dicts": lazy(() =>
-    import("../pages/dicts").then((m) => ({ default: m.DictsPage })),
+    import("./pages/dicts").then((m) => ({ default: m.DictsPage })),
   ),
   "system.params": lazy(() =>
-    import("../pages/params").then((m) => ({ default: m.ParamsPage })),
+    import("./pages/params").then((m) => ({ default: m.ParamsPage })),
   ),
   "monitor.sessions": lazy(() =>
-    import("../pages/sessions").then((m) => ({ default: m.SessionsPage })),
+    import("./pages/sessions").then((m) => ({ default: m.SessionsPage })),
   ),
   "monitor.login_logs": lazy(() =>
-    import("../pages/login-logs").then((m) => ({ default: m.LoginLogsPage })),
+    import("./pages/login-logs").then((m) => ({ default: m.LoginLogsPage })),
   ),
   "monitor.audit": lazy(() =>
-    import("../pages/audit").then((m) => ({ default: m.AuditPage })),
+    import("./pages/audit").then((m) => ({ default: m.AuditPage })),
   ),
   "monitor.server": lazy(() =>
-    import("../pages/server-monitor").then((m) => ({ default: m.ServerMonitorPage })),
+    import("./pages/server-monitor").then((m) => ({ default: m.ServerMonitorPage })),
   ),
   "ops.jobs": lazy(() =>
-    import("../pages/jobs").then((m) => ({ default: m.JobsPage })),
+    import("./pages/jobs").then((m) => ({ default: m.JobsPage })),
   ),
   "ops.files": lazy(() =>
-    import("../pages/files").then((m) => ({ default: m.FilesPage })),
+    import("./pages/files").then((m) => ({ default: m.FilesPage })),
   ),
   "biz.orders": lazy(() =>
-    import("../pages/orders").then((m) => ({ default: m.OrderList })),
+    import("./pages/orders").then((m) => ({ default: m.OrderList })),
   ),
   "biz.crm.customers": lazy(() =>
-    import("../pages/crm").then((m) => ({ default: m.CrmCustomersPage })),
+    import("./pages/crm").then((m) => ({ default: m.CrmCustomersPage })),
   ),
   "biz.crm.contacts": lazy(() =>
-    import("../pages/crm").then((m) => ({ default: m.CrmContactsPage })),
+    import("./pages/crm").then((m) => ({ default: m.CrmContactsPage })),
   ),
   "biz.crm.opportunities": lazy(() =>
-    import("../pages/crm").then((m) => ({ default: m.CrmOpportunitiesPage })),
+    import("./pages/crm").then((m) => ({ default: m.CrmOpportunitiesPage })),
   ),
   "biz.crm.activities": lazy(() =>
-    import("../pages/crm").then((m) => ({ default: m.CrmActivitiesPage })),
+    import("./pages/crm").then((m) => ({ default: m.CrmActivitiesPage })),
   ),
   "biz.crm.products": lazy(() =>
-    import("../pages/crm").then((m) => ({ default: m.CrmProductsPage })),
+    import("./pages/crm").then((m) => ({ default: m.CrmProductsPage })),
   ),
   profile: lazy(() =>
-    import("../pages/profile").then((m) => ({ default: m.ProfilePage })),
+    import("./pages/profile").then((m) => ({ default: m.ProfilePage })),
   ),
 };

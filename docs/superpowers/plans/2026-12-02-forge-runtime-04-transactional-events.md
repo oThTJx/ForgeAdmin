@@ -1,6 +1,6 @@
 # Transactional Events And Audit Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Make business writes, audit, and outbox append atomic on Postgres, then publish domain events through a durable relay and host listeners.
 
@@ -65,33 +65,33 @@ impl<P: AdminPolicy> AdminRuntime<P> {
 }
 ```
 
-- [ ] **Step 1: Write failing memory transaction tests**
+- [x] **Step 1: Write failing memory transaction tests**
 
 Use a failing audit and failing outbox appender. Assert the provider record is absent after
 either failure. Keep the existing `with_unit_of_work(MemoryDatabase)` compatibility test. Assert
 `with_outbox` returns an error when no transaction factory is configured, and succeeds when the
 factory is present.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run: `cargo test -p forge-admin-runtime --test transactional_crud`
 
 Expected: FAIL because the generic factory and rollback semantics do not exist.
 
-- [ ] **Step 3: Replace the concrete memory field**
+- [x] **Step 3: Replace the concrete memory field**
 
 Store `Option<Arc<dyn AdminUnitOfWork>>`. Make `with_unit_of_work(MemoryDatabase)` wrap a
 memory factory. Make `with_outbox` fail unless a factory exists. Update
 create/update/delete/actions to `begin().await` and pass `tx.as_ref()` to provider, audit, and
 outbox operations.
 
-- [ ] **Step 4: Run tests to verify pass**
+- [x] **Step 4: Run tests to verify pass**
 
 Run: `cargo test -p forge-admin-runtime --test transactional_crud`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime/src/uow.rs crates/runtime/forge-admin-runtime/src/lib.rs crates/runtime/forge-admin-runtime/src/provider.rs crates/runtime/forge-admin-runtime/Cargo.toml crates/runtime/forge-admin-runtime/tests/transactional_crud.rs
@@ -114,12 +114,12 @@ git commit -m "feat: add object-safe admin unit of work"
   `tx.execute(Statement)`.
 - Produces `append_event_in(tx, event)` using `Transaction::execute`.
 
-- [ ] **Step 1: Write failing Postgres integration tests**
+- [x] **Step 1: Write failing Postgres integration tests**
 
 When `FORGE_DATABASE_URL` is set, begin a transaction, create/update/delete a table row, append
 an outbox row, force rollback, and assert both row and event are absent.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run:
 
@@ -129,13 +129,13 @@ if ($env:FORGE_DATABASE_URL) { cargo test -p forge-data-postgres --test pg_outbo
 
 Expected: FAIL because transactional table writes/append are missing.
 
-- [ ] **Step 3: Implement statement-based transaction operations**
+- [x] **Step 3: Implement statement-based transaction operations**
 
 Reuse the existing insert/update/delete statement builders. For outbox, execute the same
 `INSERT ... ON CONFLICT DO NOTHING` through the generic transaction rather than opening a pool
 transaction. Keep the pool append helper only for non-transactional callers.
 
-- [ ] **Step 4: Run tests to verify pass**
+- [x] **Step 4: Run tests to verify pass**
 
 Run the configured Postgres tests plus:
 
@@ -146,7 +146,7 @@ cargo test -p forge-data-postgres
 
 Expected: PASS; unconfigured Postgres tests skip explicitly.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime/src/uow.rs crates/runtime/forge-admin-runtime/src/sql.rs crates/adapters/forge-data-postgres/src/lib.rs crates/adapters/forge-data-postgres/src/outbox.rs crates/runtime/forge-admin-runtime/tests/pg_table_scope.rs crates/adapters/forge-data-postgres/tests/pg_outbox.rs
@@ -163,31 +163,31 @@ git commit -m "feat: add postgres transactional admin writes"
 - Adds schema columns `claimed_at TIMESTAMPTZ` and `claim_expires_at TIMESTAMPTZ`.
 - `claim_batch(limit)` also reclaims rows whose claim has expired.
 
-- [ ] **Step 1: Write failing stale-claim test**
+- [x] **Step 1: Write failing stale-claim test**
 
 Claim an event, force its claim expiry into the past, claim again, and assert the same event ID
 is returned with an incremented attempt. Assert a live claim is not stolen.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `if ($env:FORGE_DATABASE_URL) { cargo test -p forge-data-postgres --test pg_outbox }`
 
 Expected: FAIL because claimed rows never expire.
 
-- [ ] **Step 3: Implement claim leases**
+- [x] **Step 3: Implement claim leases**
 
 Select rows with `status = 'pending' OR (status = 'claimed' AND claim_expires_at <= NOW())`.
 Set `claimed_at`, `claim_expires_at = NOW() + lease`, and increment attempt. Add an index for
 expired claims. The product migration must use `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` in
 addition to the create-table definition so an existing outbox table is upgraded.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run the Postgres outbox test again.
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/adapters/forge-data-postgres/src/outbox.rs crates/adapters/forge-data-postgres/tests/pg_outbox.rs
@@ -231,30 +231,30 @@ impl<S, P> OutboxRelay<S, P> {
 }
 ```
 
-- [ ] **Step 1: Write failing dispatcher/relay tests**
+- [x] **Step 1: Write failing dispatcher/relay tests**
 
 Cover exact-topic delivery, no-listener success, intentional duplicate subscription receiving
 the event twice, one handler failure propagating, retryable failure, cancellation on shutdown,
 and no busy loop when the batch is empty.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run: `cargo test -p forge-events --test dispatcher --test outbox`
 
 Expected: FAIL because the dispatcher and relay loop do not exist.
 
-- [ ] **Step 3: Implement dispatcher and relay**
+- [x] **Step 3: Implement dispatcher and relay**
 
 Keep topic matching exact. A publisher returns the first handler error after all handlers have
 been attempted, leaving the event pending for at-least-once retry. Use cancellation-aware sleep.
 
-- [ ] **Step 4: Run tests to verify pass**
+- [x] **Step 4: Run tests to verify pass**
 
 Run: `cargo test -p forge-events --test dispatcher --test outbox`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-events/src/dispatcher.rs crates/runtime/forge-events/src/lib.rs crates/runtime/forge-events/src/outbox.rs crates/runtime/forge-events/Cargo.toml crates/runtime/forge-events/tests/dispatcher.rs crates/runtime/forge-events/tests/outbox.rs Cargo.lock
@@ -279,25 +279,25 @@ git commit -m "feat: add event dispatcher and relay loop"
 - Worker role starts both job worker and outbox relay.
 - `FORGE_EVENT_RELAY_BATCH=100` with a positive-value default.
 
-- [ ] **Step 1: Write failing host wiring tests**
+- [x] **Step 1: Write failing host wiring tests**
 
 When Postgres is configured, create an order through AdminRuntime, force publisher failure, and
 assert the order is absent. Publish successfully and assert one event is marked published.
 Assert `FORGE_EVENT_RELAY_BATCH=0` fails config parsing.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-admin-server --test transactional_events`
 
 Expected: FAIL because the host does not mount migration 12 or relay.
 
-- [ ] **Step 3: Implement product wiring**
+- [x] **Step 3: Implement product wiring**
 
 Add the outbox create/alter schema migration, construct `PgOutboxStore`, pass the appender to
 AdminRuntime with error propagation, register a tracing default listener, and start
 `OutboxRelay::run_forever` under the worker role with the same cancellation mechanism as jobs.
 
-- [ ] **Step 4: Run tests to verify pass**
+- [x] **Step 4: Run tests to verify pass**
 
 Run:
 
@@ -308,7 +308,7 @@ if ($env:FORGE_DATABASE_URL) { cargo test -p forge-admin-server --test transacti
 
 Expected: PASS; integration test is an explicit skip without Postgres.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/forge-admin/server/Cargo.toml apps/forge-admin/server/src/migrations.rs apps/forge-admin/server/src/app.rs apps/forge-admin/server/src/runtime.rs apps/forge-admin/server/src/config.rs apps/forge-admin/server/tests/transactional_events.rs .env.example Cargo.lock

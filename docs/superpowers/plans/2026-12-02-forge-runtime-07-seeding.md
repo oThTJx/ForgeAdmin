@@ -1,6 +1,6 @@
 # Named Seeder Runtime Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Add an ordered, versioned, checksummed seed subsystem and move product setup data onto it.
 
@@ -95,30 +95,30 @@ impl SeedRunner {
 }
 ```
 
-- [ ] **Step 1: Write failing runner tests**
+- [x] **Step 1: Write failing runner tests**
 
 Cover order, duplicate ID rejection, applied/pending/run-one/run-all, unchanged skip, changed
 checksum rejection without force, force rerun, and an error after a partial write leaving no
 success ledger row. Use a recording memory ledger.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run: `cargo test -p forge-seed --test runner`
 
 Expected: FAIL because the crate and interfaces do not exist.
 
-- [ ] **Step 3: Implement the runtime**
+- [x] **Step 3: Implement the runtime**
 
 Sort by `(order, id)`. Record the ledger only after `Seeder::run` returns `Ok`. Do not use a
 global lock in the runtime; locking is a backend concern.
 
-- [ ] **Step 4: Run tests to verify pass**
+- [x] **Step 4: Run tests to verify pass**
 
 Run: `cargo test -p forge-seed --test runner`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Cargo.toml crates/runtime/forge-seed
@@ -151,31 +151,31 @@ impl PgSeedStore {
 impl SeedLedger for PgSeedStore { /* transaction-scoped operations */ }
 ```
 
-- [ ] **Step 1: Write failing Postgres tests**
+- [x] **Step 1: Write failing Postgres tests**
 
 When `FORGE_DATABASE_URL` is set, start two concurrent pending runs and assert one applies and
 one observes `AlreadyApplied`. Force a seeder error and assert no ledger row exists. Change a
 checksum and assert failure without force.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `if ($env:FORGE_DATABASE_URL) { cargo test -p forge-seed --test pg_seed }`
 
 Expected: FAIL because the Postgres ledger does not exist.
 
-- [ ] **Step 3: Implement ledger and lock**
+- [x] **Step 3: Implement ledger and lock**
 
 Use `pg_advisory_xact_lock(lock_key)` to serialize pending check, execution, and success insert.
 Store `seed_id`, `version`, `checksum`, and `applied_at_unix`. Do not claim that seed writes
 using other pool connections join the lock transaction.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run the Postgres seeder test and `cargo test -p forge-seed`.
 
 Expected: PASS; unconfigured Postgres tests skip explicitly.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-seed
@@ -195,29 +195,29 @@ git commit -m "feat: add postgres seed ledger"
 - Adds host migration `13-seed-history`.
 - Adds `FORGE_RUN_SEEDS=1|0` (product default `1`) and `FORGE_SEED_FORCE=1|0` (default `0`).
 
-- [ ] **Step 1: Write failing config tests**
+- [x] **Step 1: Write failing config tests**
 
 Assert default run mode, explicit disable, invalid booleans, and force without enabled seeding
 remaining valid but inert.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-admin-server --bin forge-admin`
 
 Expected: FAIL because seeder configuration is absent.
 
-- [ ] **Step 3: Implement migration and configuration**
+- [x] **Step 3: Implement migration and configuration**
 
 Add migration 13 to the frozen host migrator. Parse seed flags without exposing secrets or
 changing existing admin password requirements.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run: `cargo test -p forge-admin-server --bin forge-admin`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/forge-admin/server/Cargo.toml apps/forge-admin/server/src/migrations.rs apps/forge-admin/server/src/config.rs .env.example Cargo.lock
@@ -250,25 +250,25 @@ git commit -m "feat: add host seed configuration"
 - Produces `database::seeders::product_seed_registry(...) -> Result<SeedRegistry, SeedError>`
   for both `app` and integration tests.
 
-- [ ] **Step 1: Write failing startup tests**
+- [x] **Step 1: Write failing startup tests**
 
 Run startup twice with the same database and assert one ledger row per seed, no duplicate admin
 user, no duplicate menu row, and unchanged sample counts. Disable seeding and assert no ledger
 or seed writes.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge-admin-server --test seed_startup`
 
 Expected: FAIL because product writes are not registered seeds.
 
-- [ ] **Step 3: Implement seeders**
+- [x] **Step 3: Implement seeders**
 
 Move existing idempotent functions into seeder adapters. Menus depend on catalog; admin depends
 on catalog/notifications; samples depend on their DB executors. Register dependencies by
 `order`. Expose the registry through the library and call it from `app`.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run:
 
@@ -279,7 +279,7 @@ if ($env:FORGE_DATABASE_URL) { cargo test -p forge-admin-server --test seed_star
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/forge-admin/server/src/database apps/forge-admin/server/src/lib.rs apps/forge-admin/server/src/app.rs apps/forge-admin/server/src/seed.rs apps/forge-admin/server/tests/seed_startup.rs
@@ -300,29 +300,29 @@ git commit -m "feat: run admin setup through named seeders"
 - Adds umbrella feature `seed`.
 - Documents seed IDs, versioning, checksum changes, force mode, and transaction caveats.
 
-- [ ] **Step 1: Add feature compile coverage**
+- [x] **Step 1: Add feature compile coverage**
 
 Create test target `crates/umbrella/forge/tests/seed_feature.rs` that compiles the `seed`
 feature and references `forge::seed::SeedRegistry`.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
 
 Run: `cargo test -p forge --test seed_feature`
 
 Expected: FAIL because the feature does not exist.
 
-- [ ] **Step 3: Implement umbrella/documentation surfaces**
+- [x] **Step 3: Implement umbrella/documentation surfaces**
 
 Add the feature/re-export and document that seeder writes are idempotent by author contract;
 the ledger prevents repeat runs but cannot make an arbitrary partial write transactional.
 
-- [ ] **Step 4: Run test to verify pass**
+- [x] **Step 4: Run test to verify pass**
 
 Run: `cargo test -p forge --test seed_feature`
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/umbrella/forge/Cargo.toml crates/umbrella/forge/src/lib.rs crates/umbrella/forge/tests/seed_feature.rs docs/STABILITY.md docs/UPGRADING.md CHANGELOG.md Cargo.lock
