@@ -24,6 +24,19 @@ pub struct FileRecord {
     pub created_at_unix: u64,
 }
 
+/// Pending direct-upload reservation. Object keys are server-generated.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileUploadIntent {
+    pub id: String,
+    pub object_key: String,
+    pub filename: String,
+    pub content_type: String,
+    pub expected_size: u64,
+    pub uploaded_by: String,
+    pub expires_at_unix: u64,
+    pub completed_at_unix: Option<u64>,
+}
+
 pub type FileResult<T> = Result<T, String>;
 pub type FileFuture<'a, T> = Pin<Box<dyn Future<Output = FileResult<T>> + Send + 'a>>;
 
@@ -32,6 +45,9 @@ pub trait FileStore: Send + Sync {
     fn insert(&self, record: FileRecord) -> FileFuture<'_, ()>;
     fn get(&self, id: String) -> FileFuture<'_, Option<FileRecord>>;
     fn delete(&self, id: String) -> FileFuture<'_, ()>;
+    fn create_upload_intent(&self, intent: FileUploadIntent) -> FileFuture<'_, ()>;
+    fn get_upload_intent(&self, id: String) -> FileFuture<'_, Option<FileUploadIntent>>;
+    fn complete_upload_intent(&self, id: String, record: FileRecord) -> FileFuture<'_, ()>;
 }
 
 #[derive(Debug, Clone)]
@@ -156,10 +172,16 @@ impl StorageState {
     }
 }
 
+#[derive(Default)]
+struct MemoryInner {
+    files: Vec<FileRecord>,
+    intents: Vec<FileUploadIntent>,
+}
+
 /// In-process metadata store for examples / unit tests (not durable).
 #[derive(Clone, Default)]
 pub struct MemoryFileStore {
-    inner: Arc<Mutex<Vec<FileRecord>>>,
+    inner: Arc<Mutex<MemoryInner>>,
 }
 
 impl MemoryFileStore {
@@ -172,14 +194,21 @@ impl MemoryFileStore {
     }
 }
 
+fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 impl FileStore for MemoryFileStore {
     fn list(&self) -> FileFuture<'_, Vec<FileRecord>> {
-        Box::pin(async move { Ok(self.inner.lock().expect("poison").clone()) })
+        Box::pin(async move { Ok(self.inner.lock().expect("poison").files.clone()) })
     }
 
     fn insert(&self, record: FileRecord) -> FileFuture<'_, ()> {
         Box::pin(async move {
-            self.inner.lock().expect("poison").push(record);
+            self.inner.lock().expect("poison").files.push(record);
             Ok(())
         })
     }
@@ -190,6 +219,7 @@ impl FileStore for MemoryFileStore {
                 .inner
                 .lock()
                 .expect("poison")
+                .files
                 .iter()
                 .find(|r| r.id == id)
                 .cloned())
@@ -198,7 +228,54 @@ impl FileStore for MemoryFileStore {
 
     fn delete(&self, id: String) -> FileFuture<'_, ()> {
         Box::pin(async move {
-            self.inner.lock().expect("poison").retain(|r| r.id != id);
+            self.inner
+                .lock()
+                .expect("poison")
+                .files
+                .retain(|r| r.id != id);
+            Ok(())
+        })
+    }
+
+    fn create_upload_intent(&self, intent: FileUploadIntent) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            let mut guard = self.inner.lock().expect("poison");
+            if guard.intents.iter().any(|i| i.id == intent.id) {
+                return Err(format!("upload intent already exists: {}", intent.id));
+            }
+            guard.intents.push(intent);
+            Ok(())
+        })
+    }
+
+    fn get_upload_intent(&self, id: String) -> FileFuture<'_, Option<FileUploadIntent>> {
+        Box::pin(async move {
+            Ok(self
+                .inner
+                .lock()
+                .expect("poison")
+                .intents
+                .iter()
+                .find(|i| i.id == id)
+                .cloned())
+        })
+    }
+
+    fn complete_upload_intent(&self, id: String, record: FileRecord) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            let mut guard = self.inner.lock().expect("poison");
+            let idx = match guard.intents.iter().position(|i| i.id == id) {
+                Some(idx) => idx,
+                None => return Err(format!("upload intent not found: {id}")),
+            };
+            if guard.intents[idx].completed_at_unix.is_some() {
+                return Err(format!("upload intent already completed: {id}"));
+            }
+            if guard.files.iter().any(|f| f.id == record.id) {
+                return Err(format!("file already exists: {}", record.id));
+            }
+            guard.intents[idx].completed_at_unix = Some(now_unix());
+            guard.files.push(record);
             Ok(())
         })
     }

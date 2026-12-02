@@ -1,7 +1,7 @@
 //! Postgres-backed [`FileStore`] (product persistence).
 #![cfg(feature = "postgres")]
 
-use crate::store::{FileFuture, FileRecord, FileResult, FileStore};
+use crate::store::{FileFuture, FileRecord, FileResult, FileStore, FileUploadIntent};
 use forge_data_postgres::PgDatabase;
 
 pub const SCHEMA_SQL: &str = r#"
@@ -16,6 +16,19 @@ CREATE TABLE IF NOT EXISTS forge_files (
     created_at_unix BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS forge_files_created_idx ON forge_files (created_at_unix DESC);
+
+CREATE TABLE IF NOT EXISTS forge_file_upload_intents (
+    id TEXT PRIMARY KEY,
+    object_key TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    expected_size BIGINT NOT NULL,
+    uploaded_by TEXT NOT NULL,
+    expires_at_unix BIGINT NOT NULL,
+    completed_at_unix BIGINT
+);
+CREATE INDEX IF NOT EXISTS forge_file_upload_intents_owner_idx
+    ON forge_file_upload_intents (uploaded_by, expires_at_unix);
 "#;
 
 type Row = (
@@ -28,6 +41,8 @@ type Row = (
     Option<String>,
     i64,
 );
+
+type IntentRow = (String, String, String, String, i64, String, i64, Option<i64>);
 
 fn row_to_record(r: Row) -> FileRecord {
     let (id, name, stored_name, size, content_type, sha256, uploaded_by, created_at_unix) = r;
@@ -43,8 +58,40 @@ fn row_to_record(r: Row) -> FileRecord {
     }
 }
 
+fn row_to_intent(r: IntentRow) -> FileUploadIntent {
+    let (
+        id,
+        object_key,
+        filename,
+        content_type,
+        expected_size,
+        uploaded_by,
+        expires_at_unix,
+        completed_at_unix,
+    ) = r;
+    FileUploadIntent {
+        id,
+        object_key,
+        filename,
+        content_type,
+        expected_size: expected_size as u64,
+        uploaded_by,
+        expires_at_unix: expires_at_unix as u64,
+        completed_at_unix: completed_at_unix.map(|v| v as u64),
+    }
+}
+
 const SELECT_COLS: &str =
     "id, name, stored_name, size, content_type, sha256, uploaded_by, created_at_unix";
+
+const INTENT_COLS: &str = "id, object_key, filename, content_type, expected_size, uploaded_by, expires_at_unix, completed_at_unix";
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
 
 #[derive(Clone)]
 pub struct PgFileStore {
@@ -127,6 +174,101 @@ impl FileStore for PgFileStore {
                 .execute(self.db.pool())
                 .await
                 .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+    }
+
+    fn create_upload_intent(&self, intent: FileUploadIntent) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            sqlx::query(
+                "INSERT INTO forge_file_upload_intents
+                    (id, object_key, filename, content_type, expected_size, uploaded_by, expires_at_unix, completed_at_unix)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+            )
+            .bind(&intent.id)
+            .bind(&intent.object_key)
+            .bind(&intent.filename)
+            .bind(&intent.content_type)
+            .bind(intent.expected_size as i64)
+            .bind(&intent.uploaded_by)
+            .bind(intent.expires_at_unix as i64)
+            .bind(intent.completed_at_unix.map(|v| v as i64))
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+    }
+
+    fn get_upload_intent(&self, id: String) -> FileFuture<'_, Option<FileUploadIntent>> {
+        Box::pin(async move {
+            let sql = format!("SELECT {INTENT_COLS} FROM forge_file_upload_intents WHERE id = $1");
+            let row = sqlx::query_as::<_, IntentRow>(&sql)
+                .bind(&id)
+                .fetch_optional(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(row.map(row_to_intent))
+        })
+    }
+
+    fn complete_upload_intent(&self, id: String, record: FileRecord) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            let mut tx = self
+                .db
+                .pool()
+                .begin()
+                .await
+                .map_err(|e| e.to_string())?;
+
+            // Insert without ON CONFLICT so primary-key collisions abort the whole tx.
+            sqlx::query(
+                "INSERT INTO forge_files
+                    (id, name, stored_name, size, content_type, sha256, uploaded_by, created_at_unix)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+            )
+            .bind(&record.id)
+            .bind(&record.name)
+            .bind(&record.stored_name)
+            .bind(record.size as i64)
+            .bind(&record.content_type)
+            .bind(&record.sha256)
+            .bind(&record.uploaded_by)
+            .bind(record.created_at_unix as i64)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+            let updated = sqlx::query(
+                "UPDATE forge_file_upload_intents
+                 SET completed_at_unix = $1
+                 WHERE id = $2 AND completed_at_unix IS NULL",
+            )
+            .bind(now_unix())
+            .bind(&id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+            if updated.rows_affected() == 0 {
+                let existing = sqlx::query_as::<_, IntentRow>(&format!(
+                    "SELECT {INTENT_COLS} FROM forge_file_upload_intents WHERE id = $1"
+                ))
+                .bind(&id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| e.to_string())?;
+                let err = match existing.map(row_to_intent) {
+                    Some(intent) if intent.completed_at_unix.is_some() => {
+                        format!("upload intent already completed: {id}")
+                    }
+                    Some(_) => format!("upload intent already completed: {id}"),
+                    None => format!("upload intent not found: {id}"),
+                };
+                return Err(err);
+            }
+
+            tx.commit().await.map_err(|e| e.to_string())?;
             Ok(())
         })
     }

@@ -10,7 +10,7 @@ mod pg_store;
 pub use routes::{routes, SharedStorage};
 pub use store::{
     guess_content_type, sha256_hex, validate_upload, FileFuture, FileRecord, FileResult, FileStore,
-    MemoryFileStore, StorageConfig, StorageState,
+    FileUploadIntent, MemoryFileStore, StorageConfig, StorageState,
 };
 
 #[cfg(feature = "postgres")]
