@@ -4,7 +4,7 @@ use crate::config::AppConfig;
 use crate::host::{self, HostBuildInput};
 use crate::obs::{install_observability, shutdown_signal};
 use crate::runtime;
-use crate::migrations;
+use crate::database::migrations;
 use forge_data_postgres::PgDatabase;
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_web_axum::ForgeAxumState;

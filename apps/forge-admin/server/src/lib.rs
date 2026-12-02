@@ -8,7 +8,6 @@ pub mod database;
 pub mod host;
 pub mod http;
 pub mod jobs;
-pub mod migrations;
 pub mod obs;
 pub mod openapi_catalog;
 pub mod runtime;

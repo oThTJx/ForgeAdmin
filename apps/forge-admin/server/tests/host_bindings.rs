@@ -3,7 +3,7 @@
 use forge_admin_runtime::{AdminRuntime, PermissionPolicy};
 use forge_admin_server::config::AppConfig;
 use forge_admin_server::host::{self, HostBuildInput};
-use forge_admin_server::migrations;
+use forge_admin_server::database::migrations;
 use forge_data_postgres::PgDatabase;
 use std::net::TcpListener;
 use std::sync::Arc;

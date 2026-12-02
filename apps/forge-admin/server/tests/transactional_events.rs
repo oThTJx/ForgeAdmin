@@ -14,7 +14,7 @@ mod live {
         AdminPrincipal, AdminRuntime, AdminUnitOfWork, ColumnType, PermissionPolicy, Record,
         RecordId, RecordingOutbox, TableResourceProvider,
     };
-    use forge_admin_server::migrations;
+    use forge_admin_server::database::migrations;
     use forge_data::{Executor, Statement, Transaction, Value};
     use forge_data_postgres::PgDatabase;
     use forge_events::{
@@ -44,7 +44,7 @@ mod live {
     #[tokio::test]
     async fn outbox_failure_rolls_back_order_or_skip() {
         let Some(url) = database_url() else {
-            eprintln!("FORGE_DATABASE_URL unset â€” explicit Postgres skip");
+            eprintln!("FORGE_DATABASE_URL unset ¡ª explicit Postgres skip");
             return;
         };
         let db = PgDatabase::connect(&url).await.expect("connect");
@@ -128,7 +128,7 @@ mod live {
     #[tokio::test]
     async fn successful_relay_marks_published_or_skip() {
         let Some(url) = database_url() else {
-            eprintln!("FORGE_DATABASE_URL unset â€” explicit Postgres skip");
+            eprintln!("FORGE_DATABASE_URL unset ¡ª explicit Postgres skip");
             return;
         };
         let db = PgDatabase::connect(&url).await.expect("connect");
