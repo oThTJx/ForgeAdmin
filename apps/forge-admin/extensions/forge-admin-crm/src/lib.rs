@@ -140,7 +140,7 @@ fn crm_base(id: &str) -> AdminResourceSpec {
         .action(AdminActionSpec::record("delete").permission(format!("{id}.delete")))
         .field(AdminFieldSpec::text("id").required().read_only())
         .field(AdminFieldSpec::bool("deleted").read_only())
-        .field(AdminFieldSpec::int("version").read_only())
+        // `optimistic_lock("version")` already inserts the int version field.
 }
 
 fn table_provider(
