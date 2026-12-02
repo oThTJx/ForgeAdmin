@@ -5,11 +5,14 @@ use crate::http_handlers::{DbPing, MetricsDoc, OpenApiDoc};
 use crate::openapi_catalog;
 use crate::runtime;
 use crate::seed::seed_admin;
+use forge_admin_runtime::{
+    AdminRuntime, AdminUnitOfWork, AuditSink, MenuSeed, PermissionPolicy, PgAuditLog, SharedAudit,
+};
 use forge_cache::{Cache, MemoryCacheStore};
 use forge_cache_redis::RedisCacheStore;
 use forge_contracts::cache::CacheStore;
-use forge_admin_runtime::{
-    AdminRuntime, AuditSink, MenuSeed, PermissionPolicy, PgAuditLog, SharedAudit,
+use forge_events::{
+    EventDispatcher, EventHandler, EventEnvelope, OutboxAppenderAdapter, OutboxRelay, PgOutboxStore,
 };
 use forge_admin_storage::{PgFileStore, SharedStorage, StorageModule, StorageState};
 use forge_admin_system::{
@@ -206,6 +209,37 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         users.clone(),
         &mut role_runtime,
     );
+
+    let outbox_store = Arc::new(PgOutboxStore::new(&db));
+    struct TracingEventHandler;
+    impl EventHandler for TracingEventHandler {
+        fn handle<'a>(
+            &'a self,
+            event: &'a EventEnvelope,
+        ) -> forge_events::EventFuture<'a, ()> {
+            Box::pin(async move {
+                tracing::info!(
+                    event_id = %event.id,
+                    topic = %event.name,
+                    "outbox event delivered"
+                );
+                Ok(())
+            })
+        }
+    }
+    let tracing_handler: Arc<dyn EventHandler> = Arc::new(TracingEventHandler);
+    let mut dispatcher = EventDispatcher::new();
+    for topic in ["orders.created", "orders.updated", "orders.deleted"] {
+        dispatcher.subscribe(topic, tracing_handler.clone());
+    }
+    let relay = OutboxRelay::new((*outbox_store).clone(), dispatcher);
+    runtime::start_outbox_relay(
+        &role_plan,
+        relay,
+        config.event_relay_batch,
+        &mut role_runtime,
+    );
+
     runtime::start_scheduler(
         &role_plan,
         schedule_store.clone(),
@@ -221,8 +255,13 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
 
     let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
     let audit: Arc<dyn AuditSink> = pg_audit;
+    let uow: Arc<dyn AdminUnitOfWork> = Arc::new(db.clone());
+    let outbox_appender = Arc::new(OutboxAppenderAdapter::new(outbox_store));
     let mut admin_rt = AdminRuntime::new(PermissionPolicy::new().scope_by_dept("dept_id"))
-        .with_audit(audit.clone());
+        .with_audit(audit.clone())
+        .with_transaction_factory(uow)
+        .with_outbox(outbox_appender)
+        .map_err(|e| e.to_string())?;
     for def in forge_admin_system::audit_resources() {
         admin_rt
             .register_audit_resource(def)

@@ -54,6 +54,8 @@ pub struct AppConfig {
     pub cache_driver: CacheDriver,
     /// Namespace prefix for `forge_cache::Cache` (`FORGE_CACHE_NAMESPACE`, default `forge`).
     pub cache_namespace: String,
+    /// Outbox relay batch size (`FORGE_EVENT_RELAY_BATCH`, default 100, must be > 0).
+    pub event_relay_batch: usize,
 }
 
 impl AppConfig {
@@ -168,6 +170,10 @@ impl AppConfig {
             cache_namespace_raw.as_deref(),
         )?;
 
+        let event_relay_batch = parse_event_relay_batch(
+            std::env::var("FORGE_EVENT_RELAY_BATCH").ok().as_deref(),
+        )?;
+
         Ok(Self {
             database_url,
             listen,
@@ -184,6 +190,7 @@ impl AppConfig {
             public_url,
             cache_driver,
             cache_namespace,
+            event_relay_batch,
         })
     }
 
@@ -212,6 +219,7 @@ impl AppConfig {
             public_url: None,
             cache_driver: CacheDriver::None,
             cache_namespace: "forge".into(),
+            event_relay_batch: 100,
         }
     }
 
@@ -219,6 +227,20 @@ impl AppConfig {
     pub fn max_body_bytes(&self) -> usize {
         self.storage.max_bytes.saturating_mul(2) + 256 * 1024
     }
+}
+
+/// Parse `FORGE_EVENT_RELAY_BATCH` (default 100; must be positive).
+pub fn parse_event_relay_batch(raw: Option<&str>) -> Result<usize, String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(100);
+    };
+    let n: usize = raw
+        .parse()
+        .map_err(|_| format!("FORGE_EVENT_RELAY_BATCH must be a positive integer, got {raw}"))?;
+    if n == 0 {
+        return Err("FORGE_EVENT_RELAY_BATCH must be > 0".into());
+    }
+    Ok(n)
 }
 
 fn is_loopback_host(host: &str) -> bool {
@@ -300,8 +322,21 @@ mod tests {
             public_url: None,
             cache_driver: CacheDriver::None,
             cache_namespace: "forge".into(),
+            event_relay_batch: 100,
         };
         assert_eq!(cfg.max_body_bytes(), 100 * 2 + 256 * 1024);
+    }
+
+    #[test]
+    fn event_relay_batch_rejects_zero() {
+        let err = parse_event_relay_batch(Some("0")).unwrap_err();
+        assert!(err.contains("> 0"), "{err}");
+    }
+
+    #[test]
+    fn event_relay_batch_default_and_positive() {
+        assert_eq!(parse_event_relay_batch(None).unwrap(), 100);
+        assert_eq!(parse_event_relay_batch(Some("25")).unwrap(), 25);
     }
 
     #[test]

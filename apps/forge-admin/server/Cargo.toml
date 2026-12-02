@@ -32,6 +32,7 @@ forge-data-postgres = { workspace = true }
 forge-auth = { workspace = true, features = ["web", "postgres", "jobs", "redis"] }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web", "postgres"] }
 forge-jobs = { workspace = true, features = ["postgres"] }
+forge-events = { workspace = true, features = ["postgres"] }
 forge-cache = { workspace = true }
 forge-cache-redis = { workspace = true }
 forge-obs = { workspace = true }

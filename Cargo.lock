@@ -1862,6 +1862,7 @@ dependencies = [
  "forge-contracts",
  "forge-data",
  "forge-data-postgres",
+ "forge-events",
  "forge-extension-host",
  "forge-jobs",
  "forge-kernel",

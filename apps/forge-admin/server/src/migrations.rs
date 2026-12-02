@@ -117,6 +117,11 @@ pub async fn run(db: &PgDatabase) -> Result<(), String> {
             "saved-views",
             forge_admin_system::PG_SAVED_VIEWS_SCHEMA_SQL.to_string(),
         ),
+        Migration::new(
+            12,
+            "transactional-outbox",
+            forge_events::PG_OUTBOX_SCHEMA_SQL.to_string(),
+        ),
         #[cfg(feature = "crm")]
         Migration::new(
             100,

@@ -16,6 +16,7 @@ use std::time::Duration;
 #[derive(Default)]
 pub struct RoleRuntime {
     pub worker_cancel: Option<Cancellation>,
+    pub outbox_cancel: Option<Cancellation>,
     pub scheduler_cancel: Option<Cancellation>,
 }
 
@@ -24,10 +25,36 @@ impl RoleRuntime {
         if let Some(c) = &self.worker_cancel {
             c.cancel();
         }
+        if let Some(c) = &self.outbox_cancel {
+            c.cancel();
+        }
         if let Some(c) = &self.scheduler_cancel {
             c.cancel();
         }
     }
+}
+
+/// Start the transactional outbox relay when the role plan includes workers.
+pub fn start_outbox_relay(
+    plan: &RuntimeRolePlan,
+    relay: forge_events::OutboxRelay<
+        forge_events::PgOutboxStore,
+        forge_events::EventDispatcher,
+    >,
+    batch: usize,
+    roles: &mut RoleRuntime,
+) {
+    if !plan.workers {
+        tracing::info!("process role: outbox relay disabled");
+        return;
+    }
+    let cancel = Cancellation::new();
+    roles.outbox_cancel = Some(cancel.clone());
+    let idle = Duration::from_secs(1);
+    tokio::spawn(async move {
+        relay.run_forever(batch, idle, cancel).await;
+    });
+    tracing::info!(batch, "process role: outbox relay started");
 }
 
 /// Start the in-process job worker when the role plan includes workers.
