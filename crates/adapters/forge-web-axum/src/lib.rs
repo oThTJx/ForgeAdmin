@@ -1,8 +1,12 @@
-//! Axum ? forge-web bridge. Business handlers must use `forge-web` extractors only.
+//! Axum ↔ forge-web bridge. Business handlers must use `forge-web` extractors only.
 //!
 //! ADR-022: `serve` / `serve_with_shutdown` for graceful process exit.
-//! ADR-023: configurable request body limit   `WebError::PayloadTooLarge`.
+//! ADR-023: configurable request body limit → `WebError::PayloadTooLarge`.
 //! ADR-024: `serve_with_probes` flips readiness on shutdown; optional pre-drain delay.
+
+mod realtime;
+
+pub use realtime::{ConnectionRegistry, RealtimeLimits, SharedAxumUpgradePort};
 
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -10,12 +14,30 @@ use axum::response::{IntoResponse, Response};
 use forge_kernel::di::Container;
 use forge_web::{
     execute_request, request_env, PeerAddr, ProbeGate, RequestParts, ResponseBody, Router,
-    WebError, WebResponse,
+    WebError, WebResponse, WebSocketUpgradePort,
+};
+use realtime::{
+    extract_axum_ws, finish_ws_upgrade, is_websocket_upgrade, should_compress, stream_body,
+    AdapterUpgrade,
 };
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{NotForContentType, Predicate, SizeAbove};
+
+#[derive(Clone, Copy, Debug)]
+struct RealtimeCompressPredicate;
+
+impl Predicate for RealtimeCompressPredicate {
+    fn should_compress<B>(&self, response: &http::Response<B>) -> bool
+    where
+        B: http_body::Body,
+    {
+        should_compress(response.status(), response.version(), response.headers())
+    }
+}
 
 /// Default max request body accepted by the Axum adapter (2 MiB).
 pub const DEFAULT_MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
@@ -30,6 +52,8 @@ pub struct ForgeAxumState {
     pub max_body_bytes: usize,
     /// Bound the time spent reading a request body (slowloris defense).
     pub body_read_timeout: Duration,
+    pub realtime: RealtimeLimits,
+    pub connections: ConnectionRegistry,
 }
 
 impl ForgeAxumState {
@@ -39,6 +63,8 @@ impl ForgeAxumState {
             router,
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
             body_read_timeout: DEFAULT_BODY_READ_TIMEOUT,
+            realtime: RealtimeLimits::default(),
+            connections: ConnectionRegistry::new(),
         }
     }
 
@@ -49,6 +75,16 @@ impl ForgeAxumState {
 
     pub fn body_read_timeout(mut self, timeout: Duration) -> Self {
         self.body_read_timeout = timeout;
+        self
+    }
+
+    pub fn realtime(mut self, limits: RealtimeLimits) -> Self {
+        self.realtime = limits;
+        self
+    }
+
+    pub fn connections(mut self, connections: ConnectionRegistry) -> Self {
+        self.connections = connections;
         self
     }
 }
@@ -68,21 +104,37 @@ async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, Strin
         .get::<axum::extract::ConnectInfo<SocketAddr>>()
         .map(|c| c.0);
     let (parts, body) = req.into_parts();
-    let read = axum::body::to_bytes(body, state.max_body_bytes);
-    let bytes = match tokio::time::timeout(state.body_read_timeout, read).await {
-        Ok(Ok(b)) => b,
-        Ok(Err(_)) => {
-            let err =
-                WebError::PayloadTooLarge(format!("body exceeds {} bytes", state.max_body_bytes));
-            return Ok(to_axum_response(WebResponse::from_error(&err)));
-        }
-        Err(_) => {
-            let err = WebError::RequestTimeout(format!(
-                "body read exceeded {:?}",
-                state.body_read_timeout
-            ));
-            return Ok(to_axum_response(WebResponse::from_error(&err)));
-        }
+
+    let mut ws_port: Option<Arc<dyn WebSocketUpgradePort>> = None;
+    let (parts, bytes) = if is_websocket_upgrade(&parts) {
+        // Do not buffer the upgrade body; extract Axum's WebSocketUpgrade instead.
+        let (parts, upgrade) = extract_axum_ws(parts).await.map_err(|e| e.to_string())?;
+        ws_port = Some(Arc::new(SharedAxumUpgradePort::new(
+            upgrade,
+            state.realtime.clone(),
+            state.connections.clone(),
+        )));
+        (parts, bytes::Bytes::new())
+    } else {
+        let read = axum::body::to_bytes(body, state.max_body_bytes);
+        let bytes = match tokio::time::timeout(state.body_read_timeout, read).await {
+            Ok(Ok(b)) => b,
+            Ok(Err(_)) => {
+                let err = WebError::PayloadTooLarge(format!(
+                    "body exceeds {} bytes",
+                    state.max_body_bytes
+                ));
+                return Ok(to_axum_response(WebResponse::from_error(&err)));
+            }
+            Err(_) => {
+                let err = WebError::RequestTimeout(format!(
+                    "body read exceeded {:?}",
+                    state.body_read_timeout
+                ));
+                return Ok(to_axum_response(WebResponse::from_error(&err)));
+            }
+        };
+        (parts, bytes)
     };
 
     let forge_parts = RequestParts {
@@ -96,6 +148,9 @@ async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, Strin
         request_env(state.container.clone(), forge_parts, bytes).map_err(|e| e.to_string())?;
     if let Some(peer) = peer {
         env.extensions.insert(PeerAddr(peer));
+    }
+    if let Some(port) = ws_port {
+        env.extensions.insert(port);
     }
     #[cfg(feature = "otel")]
     let mut trace = trace::begin(&env.parts);
@@ -113,27 +168,39 @@ async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, Strin
 }
 
 fn to_axum_response(resp: WebResponse) -> Response {
-    let body = match resp.body {
-        ResponseBody::Empty => Body::empty(),
-        ResponseBody::Bytes(b) => Body::from(b),
-        // Plan 05 Task 3 converts these; until then refuse rather than silently drop.
-        ResponseBody::Stream(_) | ResponseBody::Upgrade(_) => {
-            return Response::builder()
-                .status(http::StatusCode::NOT_IMPLEMENTED)
-                .body(Body::from("streaming/upgrade transport not enabled"))
-                .unwrap_or_else(|_| Response::new(Body::empty()));
+    match resp.body {
+        ResponseBody::Upgrade(upgrade) => {
+            return match upgrade.into_inner::<AdapterUpgrade>() {
+                Some(AdapterUpgrade::Pending(pending)) => finish_ws_upgrade(pending),
+                Some(AdapterUpgrade::Duplicate) => Response::builder()
+                    .status(http::StatusCode::BAD_REQUEST)
+                    .body(Body::from("upgrade already accepted"))
+                    .unwrap_or_else(|_| Response::new(Body::empty())),
+                None => Response::builder()
+                    .status(http::StatusCode::INTERNAL_SERVER_ERROR)
+                    .body(Body::from("unknown upgrade payload"))
+                    .unwrap_or_else(|_| Response::new(Body::empty())),
+            };
         }
-    };
-    let mut builder = Response::builder().status(resp.status);
-    for (k, v) in resp.headers.iter() {
-        builder = builder.header(k, v);
+        other => {
+            let body = match other {
+                ResponseBody::Empty => Body::empty(),
+                ResponseBody::Bytes(b) => Body::from(b),
+                ResponseBody::Stream(stream) => stream_body(stream),
+                ResponseBody::Upgrade(_) => unreachable!("handled above"),
+            };
+            let mut builder = Response::builder().status(resp.status);
+            for (k, v) in resp.headers.iter() {
+                builder = builder.header(k, v);
+            }
+            builder.body(body).unwrap_or_else(|_| {
+                Response::builder()
+                    .status(http::StatusCode::INTERNAL_SERVER_ERROR)
+                    .body(Body::empty())
+                    .expect("empty body")
+            })
+        }
     }
-    builder.body(body).unwrap_or_else(|_| {
-        Response::builder()
-            .status(http::StatusCode::INTERNAL_SERVER_ERROR)
-            .body(Body::empty())
-            .expect("empty body")
-    })
 }
 
 /// How readiness behaves around graceful shutdown (ADR-024).
@@ -208,9 +275,12 @@ pub async fn serve_with_shutdown(
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
     let listener = TcpListener::bind(addr).await?;
+    let predicate = SizeAbove::new(32)
+        .and(NotForContentType::new("text/event-stream"))
+        .and(RealtimeCompressPredicate);
     let app = axum::Router::new()
         .fallback(forge_axum_handler)
-        .layer(CompressionLayer::new())
+        .layer(CompressionLayer::new().compress_when(predicate))
         .with_state(state);
     axum::serve(
         listener,

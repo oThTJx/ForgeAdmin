@@ -137,6 +137,6 @@ bytes = "1"
 futures-util = "0.3"
 http = "1"
 percent-encoding = "2"
-axum = { version = "0.8", features = ["macros"] }
+axum = { version = "0.8", features = ["macros", "ws"] }
 tower = "0.5"
 hyper = "1"
