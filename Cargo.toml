@@ -14,6 +14,7 @@ members = [
     "crates/runtime/forge-agent",
     "crates/runtime/forge-jobs",
     "crates/runtime/forge-events",
+    "crates/runtime/forge-cache",
     "crates/runtime/forge-workflow",
     "crates/runtime/forge-obs",
     "crates/runtime/forge-storage",
@@ -99,6 +100,7 @@ forge-admin-runtime = { path = "crates/runtime/forge-admin-runtime", default-fea
 forge-agent = { path = "crates/runtime/forge-agent" }
 forge-jobs = { path = "crates/runtime/forge-jobs" }
 forge-events = { path = "crates/runtime/forge-events" }
+forge-cache = { path = "crates/runtime/forge-cache" }
 forge-workflow = { path = "crates/runtime/forge-workflow" }
 forge-workflow-temporal = { path = "crates/adapters/forge-workflow-temporal" }
 forge-agent-rig = { path = "crates/adapters/forge-agent-rig" }
