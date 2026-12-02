@@ -246,7 +246,7 @@ async fn relation_writes_require_parent_and_child_permissions() {
             "line_items",
             Record {
                 id: RecordId::new("l9"),
-                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":1})},
+                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":"1"})},
         )
         .await
         .expect_err("deny child create");
@@ -271,7 +271,7 @@ async fn relation_writes_require_parent_and_child_permissions() {
             "line_items",
             Record {
                 id: RecordId::new("l9"),
-                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":1})},
+                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":"1"})},
         )
         .await
         .expect_err("deny parent update");
@@ -286,7 +286,7 @@ async fn relation_writes_require_parent_and_child_permissions() {
             "line_items",
             Record {
                 id: RecordId::new("l9"),
-                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":1})},
+                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":"1"})},
         )
         .await
         .expect("create");
