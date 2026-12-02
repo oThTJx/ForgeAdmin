@@ -1,29 +1,29 @@
 use forge_admin_runtime::AdminProviderFuture;
 use forge_admin_runtime::{
-    belongs_to_labeled, has_many_writable, AdminError, AdminPrincipal, AdminRuntime,
-    MemoryJsonStore, PermissionPolicy, Record, RecordId, RelationLoadPlan, ResourceDataProvider,
-    ResourceDefinition, SecuredQuery, UserQuery,
+    belongs_to_labeled, has_many_writable, AdminError, AdminPrincipal, AdminResourceSpec,
+    AdminRuntime, MemoryJsonStore, PermissionPolicy, Record, RecordId, RelationLoadPlan,
+    ResourceDataProvider, SecuredQuery, UserQuery,
 };
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 fn customers_spec() -> forge_admin_runtime::AdminResourceSpec {
-    ResourceDefinition::new("customers", "customers.access")
-        .action("create", "customers.create")
-        .action("update", "customers.update")
-        .action("delete", "customers.delete")
-        .fields(["id", "owner_id", "name"])
-        .into_admin_spec()
+    AdminResourceSpec::new("customers", "customers.access")
+        .named_action("create", "customers.create")
+        .named_action("update", "customers.update")
+        .named_action("delete", "customers.delete")
+        .text_fields(["id", "owner_id", "name"])
+        
 }
 
 fn orders_spec() -> forge_admin_runtime::AdminResourceSpec {
-    ResourceDefinition::new("orders", "orders.access")
-        .action("create", "orders.create")
-        .action("update", "orders.update")
-        .action("delete", "orders.delete")
-        .fields(["id", "owner_id", "customer_id", "title", "amount"])
-        .into_admin_spec()
+    AdminResourceSpec::new("orders", "orders.access")
+        .named_action("create", "orders.create")
+        .named_action("update", "orders.update")
+        .named_action("delete", "orders.delete")
+        .text_fields(["id", "owner_id", "customer_id", "title", "amount"])
+        
         .relation(belongs_to_labeled(
             "customer_id",
             "customers",
@@ -39,25 +39,23 @@ fn orders_spec() -> forge_admin_runtime::AdminResourceSpec {
 }
 
 fn line_items_spec() -> forge_admin_runtime::AdminResourceSpec {
-    ResourceDefinition::new("line_items", "line_items.access")
-        .action("create", "line_items.create")
-        .action("update", "line_items.update")
-        .action("delete", "line_items.delete")
-        .fields(["id", "owner_id", "order_id", "sku", "qty"])
-        .into_admin_spec()
+    AdminResourceSpec::new("line_items", "line_items.access")
+        .named_action("create", "line_items.create")
+        .named_action("update", "line_items.update")
+        .named_action("delete", "line_items.delete")
+        .text_fields(["id", "owner_id", "order_id", "sku", "qty"])
+        
 }
 
 struct CountingStore {
     inner: MemoryJsonStore,
-    find_many_calls: AtomicUsize,
-}
+    find_many_calls: AtomicUsize}
 
 impl CountingStore {
     fn new() -> Self {
         Self {
             inner: MemoryJsonStore::new(),
-            find_many_calls: AtomicUsize::new(0),
-        }
+            find_many_calls: AtomicUsize::new(0)}
     }
 
     fn insert_json(&self, id: impl Into<String>, data: Value) {
@@ -248,8 +246,7 @@ async fn relation_writes_require_parent_and_child_permissions() {
             "line_items",
             Record {
                 id: RecordId::new("l9"),
-                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":1}),
-            },
+                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":1})},
         )
         .await
         .expect_err("deny child create");
@@ -274,8 +271,7 @@ async fn relation_writes_require_parent_and_child_permissions() {
             "line_items",
             Record {
                 id: RecordId::new("l9"),
-                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":1}),
-            },
+                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":1})},
         )
         .await
         .expect_err("deny parent update");
@@ -290,8 +286,7 @@ async fn relation_writes_require_parent_and_child_permissions() {
             "line_items",
             Record {
                 id: RecordId::new("l9"),
-                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":1}),
-            },
+                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":1})},
         )
         .await
         .expect("create");

@@ -2,7 +2,11 @@ use forge_contracts::workflow::{
     ActivityDefinition, ActivityInvocation, IdempotencyClass, StartWorkflow, WorkflowDefinition,
     WorkflowEngine, WorkflowSignal, WorkflowStatus,
 };
-use forge_workflow_temporal::{RecordingTemporalClient, TemporalWorkflowEngine};
+use forge_contracts::workflow::WorkflowError;
+use forge_workflow_temporal::{
+    FailClosedTemporalClient, RecordingTemporalClient, TemporalClient, TemporalStartWorkflow,
+    TemporalWorkflowEngine,
+};
 use serde_json::json;
 
 fn def() -> WorkflowDefinition {
@@ -87,4 +91,36 @@ async fn rejects_non_idempotent_activities_when_retry_enabled() {
         "{err}"
     );
     assert!(client.starts.lock().expect("poison").is_empty());
+}
+
+#[test]
+fn production_client_is_fail_closed() {
+    let client = FailClosedTemporalClient::shared();
+    let err = client
+        .start_workflow(TemporalStartWorkflow {
+            namespace: "ns".into(),
+            task_queue: "q".into(),
+            workflow_type: "wf".into(),
+            workflow_id: "id".into(),
+            input: json!({}),
+        })
+        .expect_err("must refuse");
+    assert!(matches!(err, WorkflowError::Message(_)));
+    assert!(err.to_string().contains("unavailable"));
+}
+
+#[tokio::test]
+async fn production_engine_refuses_start_without_sdk() {
+    let engine = TemporalWorkflowEngine::production("forge-prod");
+    engine.register(def()).expect("register");
+    let err = engine
+        .start(StartWorkflow {
+            workflow_id: "wf-prod".into(),
+            definition_id: "order.fulfill".into(),
+            input: json!({}),
+            search_attributes: Default::default(),
+        })
+        .await
+        .expect_err("fail-closed");
+    assert!(err.to_string().contains("unavailable"), "{err}");
 }

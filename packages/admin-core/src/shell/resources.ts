@@ -291,7 +291,7 @@ export const menusResource: CrudResource = {
     menu_type: values.menu_type || "menu",
     sort: Number(values.sort ?? 0),
     visible: values.visible ?? true,
-    plugin_id: orNull(values.plugin_id),
+    owner_id: orNull(values.owner_id),
   }),
 };
 

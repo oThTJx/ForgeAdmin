@@ -134,8 +134,9 @@ async fn pg_catalog_roundtrip() {
         vec!["t-role".to_string()]
     );
 
+    let log_id = format!("t-log-{}", uuid::Uuid::new_v4());
     cat.append_login_log(LoginLogRecord {
-        id: "t-log".into(),
+        id: log_id.clone(),
         username: "t-user".into(),
         user_id: Some("t-user".into()),
         success: true,
@@ -150,7 +151,7 @@ async fn pg_catalog_roundtrip() {
         .await
         .unwrap()
         .iter()
-        .any(|l| l.id == "t-log"));
+        .any(|l| l.id == log_id));
 
     let stats = cat.dashboard_stats(3, 2).await.unwrap();
     assert_eq!(stats["users"], 3);

@@ -1,6 +1,4 @@
-use forge_contracts::admin::{
-    ActionSpec, AdminResourceSpec, FieldKind as AdminFieldKind, FieldSpec, ADMIN_SPEC_VERSION,
-};
+use forge_contracts::admin::{AdminResourceSpec, FieldKind as AdminFieldKind};
 use forge_data::{
     FilterExpr, FilterOperator, Pagination, QueryPlan, SortDirection, Value as DataValue,
 };
@@ -19,9 +17,9 @@ pub enum FieldKind {
     Json,
 }
 
-/// Declares a managed resource — metadata only, no I/O.
+/// Internal execution view derived from [`AdminResourceSpec`] (not a public API).
 #[derive(Debug, Clone)]
-pub struct ResourceDefinition {
+pub(crate) struct ExecutionResource {
     pub id: String,
     /// Permission code required to enter this resource (list/view entry).
     pub access_permission: String,
@@ -47,12 +45,12 @@ pub struct ResourceDefinition {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ActionDef {
+pub(crate) struct ActionDef {
     pub name: String,
     pub permission: String,
 }
 
-impl ResourceDefinition {
+impl ExecutionResource {
     pub fn new(id: impl Into<String>, access_permission: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -69,50 +67,6 @@ impl ResourceDefinition {
         }
     }
 
-    /// Enable optimistic locking on an integer column (e.g. `"version"`).
-    pub fn optimistic_lock(mut self, field: impl Into<String>) -> Self {
-        let field = field.into();
-        self.field_types.insert(field.clone(), FieldKind::Int);
-        self.version_field = Some(field);
-        self
-    }
-
-    /// Mark writes as requiring a durable audit append in the same transaction.
-    pub fn require_audit(mut self) -> Self {
-        self.require_audit = true;
-        self
-    }
-
-    /// Mark writes as requiring an idempotency key.
-    pub fn require_idempotency(mut self) -> Self {
-        self.require_idempotency = true;
-        self
-    }
-
-    /// Mark deletes as soft: `delete` flips `field` to `true`, lists hide those
-    /// rows, and recycle/restore/purge operate on them. Clients can never write
-    /// this column directly.
-    pub fn soft_delete(mut self, field: impl Into<String>) -> Self {
-        let field = field.into();
-        self.field_types.insert(field.clone(), FieldKind::Bool);
-        self.soft_delete_field = Some(field);
-        self
-    }
-
-    pub fn action(mut self, name: impl Into<String>, permission: impl Into<String>) -> Self {
-        self.actions.insert(ActionDef {
-            name: name.into(),
-            permission: permission.into(),
-        });
-        self
-    }
-
-    /// Restrict this resource to the given product entries (ADR-010).
-    pub fn entries(mut self, entries: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.allowed_entries = entries.into_iter().map(Into::into).collect();
-        self
-    }
-
     pub fn entry_allowed(&self, entry: Option<&str>) -> bool {
         if self.allowed_entries.is_empty() {
             return true;
@@ -121,26 +75,6 @@ impl ResourceDefinition {
             Some(e) => self.allowed_entries.iter().any(|a| a == e),
             None => false,
         }
-    }
-
-    pub fn fields(mut self, fields: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.fields = fields.into_iter().map(Into::into).collect();
-        self
-    }
-
-    pub fn field_permission(
-        mut self,
-        field: impl Into<String>,
-        permission: impl Into<String>,
-    ) -> Self {
-        self.field_permissions
-            .insert(field.into(), permission.into());
-        self
-    }
-
-    pub fn field_type(mut self, field: impl Into<String>, kind: FieldKind) -> Self {
-        self.field_types.insert(field.into(), kind);
-        self
     }
 
     pub fn action_permission(&self, action: &str) -> Option<&str> {
@@ -159,42 +93,6 @@ impl ResourceDefinition {
             .get(field)
             .copied()
             .unwrap_or(FieldKind::Text)
-    }
-
-    /// Bridge legacy definitions into the canonical Admin spec (Plan 03).
-    pub fn into_admin_spec(self) -> AdminResourceSpec {
-        let mut spec = AdminResourceSpec::new(self.id, self.access_permission);
-        spec.version = ADMIN_SPEC_VERSION;
-        spec.allowed_entries = self.allowed_entries;
-        if let Some(field) = self.soft_delete_field {
-            spec = spec.soft_delete(field);
-        }
-        if let Some(field) = self.version_field {
-            spec = spec.optimistic_lock(field);
-        }
-        if self.require_audit {
-            spec = spec.require_audit();
-        }
-        if self.require_idempotency {
-            spec = spec.require_idempotency();
-        }
-        for key in self.fields {
-            let kind = self
-                .field_types
-                .get(&key)
-                .copied()
-                .map(map_field_kind)
-                .unwrap_or(AdminFieldKind::Text);
-            let mut field = FieldSpec::new(key.clone(), kind);
-            if let Some(perm) = self.field_permissions.get(&key) {
-                field = field.read_permission(perm.clone());
-            }
-            spec = spec.field(field);
-        }
-        for action in self.actions {
-            spec = spec.action(ActionSpec::record(action.name).permission(action.permission));
-        }
-        spec
     }
 
     /// Derive the execution view from a canonical Admin spec.
@@ -229,18 +127,6 @@ impl ResourceDefinition {
             }
         }
         def
-    }
-}
-
-fn map_field_kind(kind: FieldKind) -> AdminFieldKind {
-    match kind {
-        FieldKind::Text => AdminFieldKind::Text,
-        FieldKind::Int => AdminFieldKind::Int,
-        FieldKind::Float => AdminFieldKind::Float,
-        FieldKind::Bool => AdminFieldKind::Bool,
-        FieldKind::Timestamp => AdminFieldKind::Timestamp,
-        FieldKind::Date => AdminFieldKind::Date,
-        FieldKind::Json => AdminFieldKind::Json,
     }
 }
 

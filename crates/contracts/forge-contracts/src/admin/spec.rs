@@ -205,6 +205,53 @@ impl AdminResourceSpec {
         self
     }
 
+    /// Convenience: append a record action with an explicit permission code.
+    pub fn named_action(
+        mut self,
+        name: impl Into<String>,
+        permission: impl Into<String>,
+    ) -> Self {
+        self.actions
+            .push(ActionSpec::record(name).permission(permission));
+        self
+    }
+
+    /// Convenience: append text fields in declaration order.
+    pub fn text_fields(mut self, fields: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        for key in fields {
+            self.fields.push(FieldSpec::text(key));
+        }
+        self
+    }
+
+    /// Set (or create) a field's read permission code.
+    pub fn field_read_permission(
+        mut self,
+        field: impl Into<String>,
+        permission: impl Into<String>,
+    ) -> Self {
+        let key = field.into();
+        let permission = permission.into();
+        if let Some(existing) = self.fields.iter_mut().find(|f| f.key == key) {
+            existing.read_permission = Some(permission);
+        } else {
+            self.fields
+                .push(FieldSpec::text(key).read_permission(permission));
+        }
+        self
+    }
+
+    /// Set (or create) a field's scalar kind.
+    pub fn with_field_kind(mut self, field: impl Into<String>, kind: FieldKind) -> Self {
+        let key = field.into();
+        if let Some(existing) = self.fields.iter_mut().find(|f| f.key == key) {
+            existing.kind = kind;
+        } else {
+            self.fields.push(FieldSpec::new(key, kind));
+        }
+        self
+    }
+
     pub fn filter(mut self, filter: FilterSpec) -> Self {
         self.filters.push(filter);
         self

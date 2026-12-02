@@ -1,7 +1,8 @@
 use crate::error::{AdminError, AdminResult};
 use crate::field_value::FieldValueParser;
 use crate::query_params::UnsecuredQueryRequest;
-use crate::resource::{Record, RecordScope, ResourceDefinition, SecuredQuery, UserQuery};
+use crate::resource::{Record, RecordScope, ExecutionResource, SecuredQuery, UserQuery};
+use forge_contracts::admin::AdminResourceSpec;
 use forge_data::{
     FilterExpr, FilterOperator, Pagination, Projection, QueryPlan, SortDirection, SortSpec, Value,
 };
@@ -61,38 +62,41 @@ impl AdminPrincipal {
     }
 }
 
+fn exec_resource(spec: &AdminResourceSpec) -> ExecutionResource {
+    ExecutionResource::from_admin_spec(spec)
+}
 /// Four-dimension hooks   named APIs, not a single `can_access` (ADR-002 / ADR-008 / ADR-013).
 pub trait AdminPolicy: Send + Sync {
     fn can_access_resource(
         &self,
         principal: &AdminPrincipal,
-        resource: &ResourceDefinition,
+        resource: &AdminResourceSpec,
     ) -> AuthorizationDecision;
 
     fn can_action(
         &self,
         principal: &AdminPrincipal,
-        resource: &ResourceDefinition,
+        resource: &AdminResourceSpec,
         action: &str,
     ) -> AuthorizationDecision;
 
     fn record_scope(
         &self,
         principal: &AdminPrincipal,
-        resource: &ResourceDefinition,
+        resource: &AdminResourceSpec,
     ) -> RecordScope;
 
     fn authorize_record(
         &self,
         principal: &AdminPrincipal,
-        resource: &ResourceDefinition,
+        resource: &AdminResourceSpec,
         record: &Record,
     ) -> AuthorizationDecision;
 
     fn authorize_field(
         &self,
         principal: &AdminPrincipal,
-        resource: &ResourceDefinition,
+        resource: &AdminResourceSpec,
         field: &str,
     ) -> AuthorizationDecision;
 
@@ -109,14 +113,15 @@ pub trait AdminPolicy: Send + Sync {
     fn project_record(
         &self,
         principal: &AdminPrincipal,
-        resource: &ResourceDefinition,
+        resource: &AdminResourceSpec,
         mut record: Record,
     ) -> Record {
+        let exec = exec_resource(resource);
         let Some(obj) = record.data.as_object_mut() else {
             return record;
         };
         let allowed: std::collections::BTreeSet<&str> =
-            resource.fields.iter().map(String::as_str).collect();
+            exec.fields.iter().map(String::as_str).collect();
         let keys: Vec<String> = obj.keys().cloned().collect();
         for key in keys {
             let in_allow = is_safe_identifier(&key) && allowed.contains(key.as_str());
@@ -196,8 +201,8 @@ impl PermissionPolicy {
 
     /// Global Entry allow-list for **every** resource under this policy.
     ///
-    /// Prefer [`ResourceDefinition::entries`](crate::resource::ResourceDefinition::entries)
-    /// when only some resources are entry-gated; use this for a portal-wide gate.
+    /// Prefer `AdminResourceSpec::entries` when only some resources are
+    /// entry-gated; use this for a portal-wide gate.
     pub fn require_entries(mut self, entries: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.allowed_entries = Some(entries.into_iter().map(Into::into).collect());
         self
@@ -211,7 +216,7 @@ impl PermissionPolicy {
         }
     }
 
-    fn entry_ok(&self, principal: &AdminPrincipal, resource: &ResourceDefinition) -> bool {
+    fn entry_ok(&self, principal: &AdminPrincipal, resource: &ExecutionResource) -> bool {
         let entry = principal.identity.entry.as_ref().map(|e| e.as_str());
         if let Some(allowed) = &self.allowed_entries {
             let ok = match entry {
@@ -230,9 +235,10 @@ impl AdminPolicy for PermissionPolicy {
     fn can_access_resource(
         &self,
         principal: &AdminPrincipal,
-        resource: &ResourceDefinition,
+        resource: &AdminResourceSpec,
     ) -> AuthorizationDecision {
-        if !self.entry_ok(principal, resource) {
+        let resource = exec_resource(resource);
+        if !self.entry_ok(principal, &resource) {
             return AuthorizationDecision::deny("entry_denied");
         }
         Self::decide(
@@ -244,9 +250,10 @@ impl AdminPolicy for PermissionPolicy {
     fn can_action(
         &self,
         principal: &AdminPrincipal,
-        resource: &ResourceDefinition,
+        resource: &AdminResourceSpec,
         action: &str,
     ) -> AuthorizationDecision {
+        let resource = exec_resource(resource);
         let Some(perm) = resource.action_permission(action) else {
             return AuthorizationDecision::deny("action_undeclared");
         };
@@ -256,8 +263,9 @@ impl AdminPolicy for PermissionPolicy {
     fn record_scope(
         &self,
         principal: &AdminPrincipal,
-        resource: &ResourceDefinition,
+        resource: &AdminResourceSpec,
     ) -> RecordScope {
+        let resource = exec_resource(resource);
         let all_code = format!("{}.{}", resource.id, self.scope_all_suffix);
         if principal.has_permission(&all_code) {
             return RecordScope::All;
@@ -305,7 +313,7 @@ impl AdminPolicy for PermissionPolicy {
     fn authorize_record(
         &self,
         principal: &AdminPrincipal,
-        resource: &ResourceDefinition,
+        resource: &AdminResourceSpec,
         record: &Record,
     ) -> AuthorizationDecision {
         let access = self.can_access_resource(principal, resource);
@@ -319,9 +327,10 @@ impl AdminPolicy for PermissionPolicy {
     fn authorize_field(
         &self,
         principal: &AdminPrincipal,
-        resource: &ResourceDefinition,
+        resource: &AdminResourceSpec,
         field: &str,
     ) -> AuthorizationDecision {
+        let resource = exec_resource(resource);
         match resource.field_permission_code(field) {
             Some(code) if principal.has_permission(code) => AuthorizationDecision::allow(),
             Some(_) => AuthorizationDecision::deny("field_denied")
@@ -335,11 +344,13 @@ impl AdminPolicy for PermissionPolicy {
     }
 }
 
+
+
 /// Secure a legacy flat [`UserQuery`] by converting it to [`UnsecuredQueryRequest`].
 pub fn secure_query(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,
-    resource: &ResourceDefinition,
+    resource: &AdminResourceSpec,
     query: UserQuery,
 ) -> AdminResult<SecuredQuery> {
     secure_unsecured_query(policy, principal, resource, user_query_to_request(query))
@@ -352,9 +363,10 @@ pub fn secure_query(
 pub fn secure_unsecured_query(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,
-    resource: &ResourceDefinition,
+    resource: &AdminResourceSpec,
     request: UnsecuredQueryRequest,
 ) -> AdminResult<SecuredQuery> {
+    let exec = exec_resource(resource);
     if request.resource_id != resource.id {
         return Err(AdminError::ResourceNotFound(request.resource_id));
     }
@@ -365,7 +377,7 @@ pub fn secure_unsecured_query(
 
     let scope = policy.record_scope(principal, resource);
     let allowed: std::collections::BTreeSet<&str> =
-        resource.fields.iter().map(String::as_str).collect();
+        exec.fields.iter().map(String::as_str).collect();
 
     let authorize_named_field = |name: &str| -> AdminResult<()> {
         if !is_safe_identifier(name) {
@@ -385,7 +397,7 @@ pub fn secure_unsecured_query(
     let mut filters = Vec::new();
     for expr in request.filters {
         authorize_filter_fields(&expr, &authorize_named_field)?;
-        let coerced = FieldValueParser::coerce_leaf(&|f| resource.field_kind(f), expr)
+        let coerced = FieldValueParser::coerce_leaf(&|f| exec.field_kind(f), expr)
             .map_err(|e| AdminError::BadRequest(e.to_string()))?;
         filters.push(coerced);
     }
@@ -397,8 +409,7 @@ pub fn secure_unsecured_query(
     }
 
     let projection = Projection::Fields(
-        resource
-            .fields
+        exec.fields
             .iter()
             .filter(|f| {
                 is_safe_identifier(f) && policy.authorize_field(principal, resource, f).allowed()
@@ -420,12 +431,12 @@ pub fn secure_unsecured_query(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
     {
-        let fields: Vec<FilterExpr> = resource
+        let fields: Vec<FilterExpr> = exec
             .fields
             .iter()
             .filter(|f| {
                 authorize_named_field(f).is_ok()
-                    && matches!(resource.field_kind(f), crate::resource::FieldKind::Text)
+                    && matches!(exec.field_kind(f), crate::resource::FieldKind::Text)
             })
             .map(|f| FilterExpr::contains(f.clone(), search.clone()))
             .collect();
@@ -500,7 +511,7 @@ fn authorize_filter_fields(
 pub fn authorize_view(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,
-    resource: &ResourceDefinition,
+    resource: &AdminResourceSpec,
     record: &Record,
 ) -> AdminResult<()> {
     let decision = policy.authorize_record(principal, resource, record);
@@ -515,14 +526,15 @@ pub fn authorize_view(
 pub fn authorize_writable_fields(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,
-    resource: &ResourceDefinition,
+    resource: &AdminResourceSpec,
     data: &serde_json::Value,
 ) -> AdminResult<()> {
+    let exec = exec_resource(resource);
     let Some(obj) = data.as_object() else {
         return Ok(());
     };
     let declared: std::collections::BTreeSet<&str> =
-        resource.fields.iter().map(String::as_str).collect();
+        exec.fields.iter().map(String::as_str).collect();
     for key in obj.keys() {
         if key == "id" {
             continue;
@@ -574,17 +586,18 @@ pub fn merge_record_data(base: serde_json::Value, patch: serde_json::Value) -> s
 pub fn decide_action(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,
-    resource: &ResourceDefinition,
+    resource: &AdminResourceSpec,
     action: &str,
 ) -> AuthorizationDecision {
+    let exec = exec_resource(resource);
     let mut decision = policy.can_action(principal, resource, action);
     if !decision.allowed() {
         return decision;
     }
-    if resource.require_audit {
+    if exec.require_audit {
         decision = decision.with_obligation(PolicyObligation::RequireAudit);
     }
-    if resource.require_idempotency {
+    if exec.require_idempotency {
         decision = decision.with_obligation(PolicyObligation::RequireIdempotency);
     }
     decision
@@ -595,7 +608,7 @@ pub fn decide_action(
 pub fn authorize_list_scope(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,
-    resource: &ResourceDefinition,
+    resource: &AdminResourceSpec,
 ) -> AuthorizationDecision {
     match policy.record_scope(principal, resource) {
         RecordScope::All => AuthorizationDecision::allow(),
@@ -631,7 +644,7 @@ pub fn authorize_list_scope(
 pub fn authorize_action(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,
-    resource: &ResourceDefinition,
+    resource: &AdminResourceSpec,
     action: &str,
     record: Option<&Record>,
 ) -> AdminResult<AuthorizationDecision> {
@@ -648,7 +661,7 @@ pub fn authorize_action(
 pub fn filter_find(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,
-    resource: &ResourceDefinition,
+    resource: &AdminResourceSpec,
     record: Option<Record>,
 ) -> AdminResult<Option<Record>> {
     let Some(record) = record else {
@@ -664,7 +677,7 @@ pub fn filter_find(
 pub fn project_list(
     policy: &dyn AdminPolicy,
     principal: &AdminPrincipal,
-    resource: &ResourceDefinition,
+    resource: &AdminResourceSpec,
     rows: Vec<Record>,
 ) -> Vec<Record> {
     rows.into_iter()

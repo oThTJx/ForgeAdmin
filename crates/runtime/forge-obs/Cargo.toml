@@ -21,7 +21,6 @@ otel = [
 
 [dependencies]
 forge-contracts = { workspace = true }
-forge-agent = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }

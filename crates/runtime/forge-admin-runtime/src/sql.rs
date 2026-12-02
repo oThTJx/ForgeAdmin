@@ -472,7 +472,7 @@ mod tests {
     use super::*;
     use crate::policy::{secure_query, AdminPrincipal, PermissionPolicy};
     use crate::provider::notes_resource;
-    use crate::resource::{ResourceDefinition, UserQuery};
+    use crate::resource::UserQuery;
 
     #[test]
     fn list_statement_embeds_attrs_bound_scope() {
@@ -486,7 +486,7 @@ mod tests {
         let policy = PermissionPolicy::new().scope_by_attr("site");
         let principal = AdminPrincipal::new("alice", ["notes.access"])
             .with_attrs(forge_kernel::core::AttrMap::new().set("site", "east"));
-        let resource = ResourceDefinition::from_admin_spec(&notes_resource());
+        let resource = notes_resource();
         let secured = secure_query(
             &policy,
             &principal,
@@ -516,7 +516,7 @@ mod tests {
         );
         let policy = PermissionPolicy::new();
         let principal = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
-        let resource = ResourceDefinition::from_admin_spec(&notes_resource());
+        let resource = notes_resource();
         let mut q = UserQuery::new("notes");
         q.limit = Some(5);
         q.offset = Some(10);
@@ -586,7 +586,7 @@ mod tests {
         let provider = TableResourceProvider::new(db, "notes", "id", ["id", "owner_id", "title"]);
         let policy = PermissionPolicy::new();
         let principal = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
-        let resource = ResourceDefinition::from_admin_spec(&notes_resource());
+        let resource = notes_resource();
 
         let mut bad = UserQuery::new("notes");
         bad.like_filters.insert("title".into(), "50%".into());

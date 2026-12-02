@@ -2,4 +2,4 @@
 
 mod trace;
 
-pub use trace::TraceContext;
+pub use trace::{MemoryTrace, TraceContext, TraceEvent, TraceSink};

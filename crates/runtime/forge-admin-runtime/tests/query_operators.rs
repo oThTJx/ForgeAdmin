@@ -1,23 +1,22 @@
 //! Typed operators, field ACL, and scope attachment for secured query plans.
 
-use forge_admin_runtime::{
-    secure_query, secure_unsecured_query, AdminError, AdminPrincipal, ColumnType, FieldKind,
-    PermissionPolicy, QueryParseError, ResourceDefinition, TableResourceProvider,
-    UnsecuredQueryRequest, UserQuery,
-};
+use forge_contracts::admin::FieldKind;
+use forge_admin_runtime::{AdminResourceSpec, 
+    secure_query, secure_unsecured_query, AdminError, AdminPrincipal, ColumnType,
+    PermissionPolicy, QueryParseError, TableResourceProvider,
+    UnsecuredQueryRequest, UserQuery};
 use forge_data::{
-    FilterExpr, FilterOperator, Pagination, QueryPlan, SortDirection, SortSpec, Value,
-};
+    FilterExpr, FilterOperator, Pagination, QueryPlan, SortDirection, SortSpec, Value};
 use std::sync::Arc;
 
-fn orders_resource() -> ResourceDefinition {
-    ResourceDefinition::new("orders", "orders.access")
-        .fields(["id", "qty", "status", "secret_score", "title"])
-        .field_type("qty", FieldKind::Int)
-        .field_type("status", FieldKind::Text)
-        .field_type("secret_score", FieldKind::Int)
-        .field_type("title", FieldKind::Text)
-        .field_permission("secret_score", "orders.field.secret")
+fn orders_resource() -> AdminResourceSpec {
+    AdminResourceSpec::new("orders", "orders.access")
+        .text_fields(["id", "qty", "status", "secret_score", "title"])
+        .with_field_kind("qty", FieldKind::Int)
+        .with_field_kind("status", FieldKind::Text)
+        .with_field_kind("secret_score", FieldKind::Int)
+        .with_field_kind("title", FieldKind::Text)
+        .field_read_permission("secret_score", "orders.field.secret")
 }
 
 fn admin() -> AdminPrincipal {
@@ -45,10 +44,8 @@ fn gte_and_in_compile_on_declared_fields() {
         sorts: vec![],
         pagination: Some(Pagination::Offset {
             start: 0,
-            limit: 10,
-        }),
-        search: None,
-    };
+            limit: 10}),
+        search: None};
 
     let secured = secure_unsecured_query(
         &PermissionPolicy::new(),
@@ -114,8 +111,7 @@ fn hidden_field_filter_is_rejected() {
         )],
         sorts: vec![],
         pagination: None,
-        search: None,
-    };
+        search: None};
 
     let err = secure_unsecured_query(
         &PermissionPolicy::new(),
@@ -139,8 +135,7 @@ fn undeclared_operator_is_bad_request() {
         )],
         sorts: vec![],
         pagination: None,
-        search: None,
-    };
+        search: None};
 
     let err = secure_unsecured_query(
         &PermissionPolicy::new(),
@@ -156,8 +151,7 @@ fn undeclared_operator_is_bad_request() {
                 "{msg}"
             );
         }
-        other => panic!("expected BadRequest, got {other:?}"),
-    }
+        other => panic!("expected BadRequest, got {other:?}")}
 }
 
 #[test]
@@ -167,11 +161,9 @@ fn sort_on_hidden_field_is_rejected() {
         filters: vec![],
         sorts: vec![SortSpec {
             field: "secret_score".into(),
-            direction: SortDirection::Asc,
-        }],
+            direction: SortDirection::Asc}],
         pagination: None,
-        search: None,
-    };
+        search: None};
 
     let err = secure_unsecured_query(
         &PermissionPolicy::new(),
@@ -196,8 +188,7 @@ fn row_scope_is_attached_to_list_and_count_plans() {
         )],
         sorts: vec![],
         pagination: Some(Pagination::Offset { start: 0, limit: 5 }),
-        search: None,
-    };
+        search: None};
 
     let secured = secure_unsecured_query(&PermissionPolicy::new(), &principal, &resource, request)
         .expect("secure");

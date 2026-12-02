@@ -61,14 +61,131 @@ impl Migration {
     }
 }
 
+/// Owner classification for the canonical schema ledger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MigrationOwnerKind {
+    Host,
+    Module,
+    Extension,
+}
+
+impl MigrationOwnerKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Host => "host",
+            Self::Module => "module",
+            Self::Extension => "extension",
+        }
+    }
+
+    pub fn parse(raw: &str) -> DataResult<Self> {
+        match raw {
+            "host" => Ok(Self::Host),
+            "module" => Ok(Self::Module),
+            "extension" => Ok(Self::Extension),
+            other => Err(DataError::Message(format!(
+                "unknown migration owner kind: {other}"
+            ))),
+        }
+    }
+}
+
+/// Stable migration owner identity (`forge.host.*` / `forge.module.*` / `forge.extension.*`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MigrationOwner {
+    pub kind: MigrationOwnerKind,
+    pub id: String,
+}
+
+impl MigrationOwner {
+    pub fn new(kind: MigrationOwnerKind, id: impl Into<String>) -> Self {
+        Self {
+            kind,
+            id: id.into(),
+        }
+    }
+
+    pub fn host_admin() -> Self {
+        Self::new(MigrationOwnerKind::Host, "forge.host.forge-admin")
+    }
+
+    pub fn module(id: impl Into<String>) -> Self {
+        Self::new(MigrationOwnerKind::Module, id)
+    }
+
+    pub fn extension(id: impl Into<String>) -> Self {
+        Self::new(MigrationOwnerKind::Extension, id)
+    }
+
+    /// Map historical `forge.plugin.*` ledger ids onto module/extension owners.
+    pub fn from_legacy_plugin_id(plugin_id: &str) -> DataResult<Self> {
+        match plugin_id {
+            "forge.plugin.system" | "system" => Ok(Self::module("forge.module.system")),
+            "forge.plugin.task" | "task" => Ok(Self::module("forge.module.task")),
+            "forge.plugin.storage" | "storage" => Ok(Self::module("forge.module.storage")),
+            "forge.plugin.orders" | "orders" => Ok(Self::extension("forge.extension.orders")),
+            "forge.plugin.crm" | "crm" => Ok(Self::extension("forge.extension.crm")),
+            other if other.starts_with("forge.module.") => Ok(Self::module(other)),
+            other if other.starts_with("forge.extension.") => Ok(Self::extension(other)),
+            other if other.starts_with("forge.host.") => Ok(Self::new(MigrationOwnerKind::Host, other)),
+            other => Err(DataError::Message(format!(
+                "ambiguous legacy migration owner id: {other}"
+            ))),
+        }
+    }
+}
+
+/// Unique applied-migration identity across owners.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MigrationIdentity {
+    pub owner: MigrationOwner,
+    pub version: i64,
+}
+
+impl MigrationIdentity {
+    pub fn new(owner: MigrationOwner, version: i64) -> Self {
+        Self { owner, version }
+    }
+}
+
+/// Outcome of a migration attempt (append-only history).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MigrationAttemptOutcome {
+    Success,
+    Failure,
+}
+
+/// One append-only migration attempt row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MigrationAttempt {
+    pub identity: MigrationIdentity,
+    pub host_version: Option<String>,
+    pub started_at_unix: u64,
+    pub finished_at_unix: Option<u64>,
+    pub outcome: MigrationAttemptOutcome,
+    pub error_summary: Option<String>,
+}
+
 /// One row from the applied-migration registry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppliedMigration {
     pub version: i64,
+    /// Present for canonical owned ledgers; absent only for pure in-memory fixtures.
+    pub owner: Option<MigrationOwner>,
     pub name: String,
     /// `None` means a legacy row that has not been backfilled yet.
     pub checksum: Option<MigrationChecksum>,
     pub applied_at_unix: u64,
+    pub host_version: Option<String>,
+    pub duration_ms: Option<u64>,
+}
+
+impl AppliedMigration {
+    pub fn identity(&self) -> Option<MigrationIdentity> {
+        self.owner
+            .clone()
+            .map(|owner| MigrationIdentity::new(owner, self.version))
+    }
 }
 
 /// Persistence for applied migration versions + raw SQL execution.
@@ -257,9 +374,12 @@ impl MemoryMigrationStore {
     pub fn insert_legacy(&self, version: i64, name: impl Into<String>) {
         self.applied.lock().expect("poison").push(AppliedMigration {
             version,
+            owner: None,
             name: name.into(),
             checksum: None,
             applied_at_unix: now_unix(),
+            host_version: None,
+            duration_ms: None,
         });
     }
 }
@@ -298,9 +418,12 @@ impl MigrationStore for MemoryMigrationStore {
         Box::pin(async move {
             self.applied.lock().expect("poison").push(AppliedMigration {
                 version,
+                owner: None,
                 name: name.to_string(),
                 checksum: Some(checksum),
                 applied_at_unix: now_unix(),
+                host_version: None,
+                duration_ms: None,
             });
             Ok(())
         })
@@ -341,42 +464,60 @@ impl MigrationStore for MemoryMigrationStore {
     }
 }
 
-/// Per-plugin migration ledger (independent of the host `forge_migrations` table).
-#[derive(Default)]
-pub struct MemoryPluginMigrationLedger {
-    by_plugin: Mutex<HashMap<String, MemoryMigrationStore>>,
+fn owner_key(owner: &MigrationOwner) -> String {
+    format!("{}:{}", owner.kind.as_str(), owner.id)
 }
 
-impl MemoryPluginMigrationLedger {
+/// In-memory multi-owner migration ledger (canonical ownership model).
+#[derive(Default)]
+pub struct MemoryOwnedMigrationLedger {
+    by_owner: Mutex<HashMap<String, MemoryMigrationStore>>,
+    attempts: Mutex<Vec<MigrationAttempt>>,
+}
+
+impl MemoryOwnedMigrationLedger {
     pub fn new() -> Self {
         Self::default()
     }
 
-    pub fn for_plugin(&self, plugin_id: &str) -> MemoryMigrationStoreHandle<'_> {
-        let mut guard = self.by_plugin.lock().expect("poison");
-        guard.entry(plugin_id.to_string()).or_default();
+    pub fn for_owner(&self, owner: MigrationOwner) -> MemoryOwnedMigrationStoreHandle<'_> {
+        let key = owner_key(&owner);
+        let mut guard = self.by_owner.lock().expect("poison");
+        guard.entry(key).or_default();
         drop(guard);
-        MemoryMigrationStoreHandle {
+        MemoryOwnedMigrationStoreHandle {
             ledger: self,
-            plugin_id: plugin_id.to_string(),
+            owner,
         }
     }
-}
 
-/// Borrowed view of one plugin's migration store inside [`MemoryPluginMigrationLedger`].
-pub struct MemoryMigrationStoreHandle<'a> {
-    ledger: &'a MemoryPluginMigrationLedger,
-    plugin_id: String,
-}
+    pub fn attempts(&self) -> Vec<MigrationAttempt> {
+        self.attempts.lock().expect("poison").clone()
+    }
 
-impl MemoryMigrationStoreHandle<'_> {
-    fn with_store<R>(&self, f: impl FnOnce(&MemoryMigrationStore) -> R) -> R {
-        let guard = self.ledger.by_plugin.lock().expect("poison");
-        f(guard.get(&self.plugin_id).expect("plugin store"))
+    pub fn record_attempt(&self, attempt: MigrationAttempt) {
+        self.attempts.lock().expect("poison").push(attempt);
     }
 }
 
-impl MigrationStore for MemoryMigrationStoreHandle<'_> {
+/// Borrowed view of one owner's store inside [`MemoryOwnedMigrationLedger`].
+pub struct MemoryOwnedMigrationStoreHandle<'a> {
+    ledger: &'a MemoryOwnedMigrationLedger,
+    owner: MigrationOwner,
+}
+
+impl MemoryOwnedMigrationStoreHandle<'_> {
+    fn key(&self) -> String {
+        owner_key(&self.owner)
+    }
+
+    fn with_store<R>(&self, f: impl FnOnce(&MemoryMigrationStore) -> R) -> R {
+        let guard = self.ledger.by_owner.lock().expect("poison");
+        f(guard.get(&self.key()).expect("owner store"))
+    }
+}
+
+impl MigrationStore for MemoryOwnedMigrationStoreHandle<'_> {
     fn ensure_table<'a>(&'a self) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
     }
@@ -401,7 +542,20 @@ impl MigrationStore for MemoryMigrationStoreHandle<'_> {
         &'a self,
     ) -> Pin<Box<dyn Future<Output = DataResult<Vec<AppliedMigration>>> + Send + 'a>> {
         Box::pin(async move {
-            Ok(self.with_store(|store| store.applied.lock().expect("poison").clone()))
+            let owner = self.owner.clone();
+            Ok(self.with_store(|store| {
+                store
+                    .applied
+                    .lock()
+                    .expect("poison")
+                    .iter()
+                    .cloned()
+                    .map(|mut row| {
+                        row.owner = Some(owner.clone());
+                        row
+                    })
+                    .collect()
+            }))
         })
     }
 
@@ -412,6 +566,8 @@ impl MigrationStore for MemoryMigrationStoreHandle<'_> {
         checksum: MigrationChecksum,
     ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
         Box::pin(async move {
+            let owner = self.owner.clone();
+            let started = now_unix();
             self.with_store(|store| {
                 store
                     .applied
@@ -419,10 +575,21 @@ impl MigrationStore for MemoryMigrationStoreHandle<'_> {
                     .expect("poison")
                     .push(AppliedMigration {
                         version,
+                        owner: Some(owner.clone()),
                         name: name.to_string(),
                         checksum: Some(checksum),
-                        applied_at_unix: now_unix(),
+                        applied_at_unix: started,
+                        host_version: None,
+                        duration_ms: Some(0),
                     });
+            });
+            self.ledger.record_attempt(MigrationAttempt {
+                identity: MigrationIdentity::new(owner, version),
+                host_version: None,
+                started_at_unix: started,
+                finished_at_unix: Some(started),
+                outcome: MigrationAttemptOutcome::Success,
+                error_summary: None,
             });
             Ok(())
         })
@@ -434,8 +601,8 @@ impl MigrationStore for MemoryMigrationStoreHandle<'_> {
         checksum: MigrationChecksum,
     ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
         Box::pin(async move {
-            let mut map = self.ledger.by_plugin.lock().expect("poison");
-            let store = map.get_mut(&self.plugin_id).expect("plugin store");
+            let mut map = self.ledger.by_owner.lock().expect("poison");
+            let store = map.get_mut(&self.key()).expect("owner store");
             let mut guard = store.applied.lock().expect("poison");
             let row = guard
                 .iter_mut()

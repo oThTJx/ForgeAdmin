@@ -630,7 +630,7 @@ impl Module for CrmExtension {
 mod tests {
     use super::*;
     use forge_admin_runtime::{
-        secure_query, AdminPrincipal, PermissionPolicy, ResourceDefinition, UserQuery,
+        secure_query, AdminPrincipal, PermissionPolicy, UserQuery,
     };
     use forge_data::{MemoryDatabase, Value as DataValue};
 
@@ -653,8 +653,7 @@ mod tests {
             .expect("customers spec");
         let mut query = UserQuery::new("customers");
         query.filters.insert("deleted".into(), "false".into());
-        let resource = ResourceDefinition::from_admin_spec(&spec);
-        let secured = secure_query(&PermissionPolicy::new(), &principal, &resource, query)
+        let secured = secure_query(&PermissionPolicy::new(), &principal, &spec, query)
             .expect("secured query");
         let statement = provider.list_statement(&secured);
         assert!(

@@ -1,9 +1,8 @@
 //! Typed filter binding and NULL writes for the SQL Admin provider.
 
-use forge_admin_runtime::{
-    secure_query, AdminPrincipal, ColumnType, FieldKind, PermissionPolicy, Record, RecordId,
-    ResourceDefinition, TableResourceProvider, UserQuery,
-};
+use forge_contracts::admin::FieldKind;
+use forge_admin_runtime::{AdminResourceSpec, 
+    secure_query, AdminPrincipal, ColumnType, PermissionPolicy, Record, RecordId, TableResourceProvider, UserQuery};
 use forge_data::{Executor, MemoryDatabase, Value};
 use serde_json::json;
 use std::sync::Arc;
@@ -18,12 +17,12 @@ fn provider() -> TableResourceProvider {
         ])
 }
 
-fn resource() -> ResourceDefinition {
-    ResourceDefinition::new("notes", "notes.access")
-        .fields(["id", "title", "published", "qty"])
-        .field_type("published", FieldKind::Bool)
-        .field_type("qty", FieldKind::Int)
-        .field_type("title", FieldKind::Text)
+fn resource() -> AdminResourceSpec {
+    AdminResourceSpec::new("notes", "notes.access")
+        .text_fields(["id", "title", "published", "qty"])
+        .with_field_kind("published", FieldKind::Bool)
+        .with_field_kind("qty", FieldKind::Int)
+        .with_field_kind("title", FieldKind::Text)
 }
 
 fn principal() -> AdminPrincipal {
@@ -69,8 +68,7 @@ fn text_column_that_looks_numeric_stays_text() {
 fn null_values_emit_sql_null_literals_not_text_parameters() {
     let record = Record {
         id: RecordId::new("r1"),
-        data: json!({"id": "r1", "title": "x", "published": null, "qty": null}),
-    };
+        data: json!({"id": "r1", "title": "x", "published": null, "qty": null})};
     let update = provider().update_statement(&record).expect("update stmt");
     assert!(update.sql.contains("published = NULL"), "{}", update.sql);
     assert!(update.sql.contains("qty = NULL"), "{}", update.sql);

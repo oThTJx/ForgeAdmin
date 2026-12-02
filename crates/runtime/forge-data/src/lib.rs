@@ -12,8 +12,9 @@ pub use error::{DataError, DataResult};
 pub use executor::{ExecutionResult, Executor, Transaction};
 pub use memory::{MemoryDatabase, MemoryTransaction};
 pub use migration::{
-    AppliedMigration, MemoryMigrationStore, MemoryPluginMigrationLedger, Migration,
-    MigrationChecksum, MigrationStore, Migrator,
+    AppliedMigration, MemoryMigrationStore, MemoryOwnedMigrationLedger, Migration,
+    MigrationAttempt, MigrationAttemptOutcome, MigrationChecksum, MigrationIdentity,
+    MigrationOwner, MigrationOwnerKind, MigrationStore, Migrator,
 };
 pub use query::{
     compile_condition, compile_query_plan, escape_like_metacharacters, ColumnRef, CompareOperator,

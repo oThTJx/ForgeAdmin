@@ -50,12 +50,20 @@ $banned = @(
     "SystemPlugin",
     "TaskPlugin",
     "StoragePlugin",
-    "forge.plugin."
+    "forge.plugin.",
+    "MemoryPluginMigrationLedger",
+    "PgPluginMigrationStore",
+    "forge_plugin_migrations",
+    "forge_migrations",
+    "validate_plugin",
+    "ResourceDefinition::new"
 )
 
 $scanRoots = @("apps", "crates", "packages")
 $excludeDir = '\\(target|node_modules|\.git|dist|archive|migrations|fixtures)\\'
-$excludeFile = '(check-canonical-architecture\.(ps1|sh)|migration\.rs|migrations\.rs|pg_migration|migrate)'
+# Cutover SQL + migration adapters may still mention legacy ledger names as
+# one-time data-transition sources; production call sites must not.
+$excludeFile = '(check-canonical-architecture\.(ps1|sh)|migration\.rs|migration_ledger_cutover\.sql|migrations\.rs|pg_migration|migrate)'
 
 $hits = Get-ChildItem -Path $scanRoots -Recurse -File -ErrorAction SilentlyContinue |
     Where-Object {

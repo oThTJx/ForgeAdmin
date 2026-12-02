@@ -145,7 +145,7 @@ fn plugin_config_validates_against_manifest_schema() {
         }))
         .load()
         .unwrap();
-    snap.validate_plugin("orders", &schema).expect("plugin ok");
+    snap.validate_extension("orders", &schema).expect("extension ok");
 
     let bad = ConfigBuilder::new()
         .defaults(json!({
@@ -155,7 +155,7 @@ fn plugin_config_validates_against_manifest_schema() {
         }))
         .load()
         .unwrap();
-    assert!(bad.validate_plugin("orders", &schema).is_err());
+    assert!(bad.validate_extension("orders", &schema).is_err());
 }
 
 #[test]

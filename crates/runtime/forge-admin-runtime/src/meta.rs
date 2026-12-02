@@ -3,7 +3,6 @@
 use crate::error::AdminResult;
 use crate::policy::{AdminPolicy, AdminPrincipal};
 use crate::provider::AdminRuntime;
-use crate::resource::ResourceDefinition;
 use crate::validation::{export_fields, import_fields};
 use forge_contracts::admin::{
     ActionSpec, AdminResourceSpec, FieldSpec, FieldVisibility, RelationSpec, ViewKind,
@@ -97,8 +96,7 @@ impl AdminMeta {
             resources.iter().map(|r| (r.id.as_str(), r)).collect();
         let mut projected = Vec::new();
         for spec in resources {
-            let def = ResourceDefinition::from_admin_spec(spec);
-            if !policy.can_access_resource(principal, &def).allowed() {
+            if !policy.can_access_resource(principal, spec).allowed() {
                 continue;
             }
             projected.push(project_resource(policy, principal, spec, &known));
@@ -270,8 +268,7 @@ fn project_relation(
     known: &BTreeMap<&str, &AdminResourceSpec>,
 ) -> Option<AdminMetaRelation> {
     let target = known.get(rel.target_resource.as_str())?;
-    let def = ResourceDefinition::from_admin_spec(target);
-    if !policy.can_access_resource(principal, &def).allowed() {
+    if !policy.can_access_resource(principal, target).allowed() {
         return None;
     }
     Some(AdminMetaRelation {

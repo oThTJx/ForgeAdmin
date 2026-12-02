@@ -16,6 +16,32 @@ fn check_exits_validation_for_duplicate_routes() {
 }
 
 #[test]
+fn check_exits_validation_for_extension_preflight_conflict() {
+    use forge_extension_api::contribution::ContributionDescriptor;
+    use forge_extension_api::manifest::ExtensionManifest;
+
+    let mut first = ExtensionManifest::compiled("forge.extension.a", "0.1.0");
+    first.contributions = vec![ContributionDescriptor::route("GET", "/users/{id}")];
+    let mut second = ExtensionManifest::compiled("forge.extension.b", "0.1.0");
+    second.contributions = vec![ContributionDescriptor::route("GET", "/users/{uid}")];
+    let err = check::run_extensions(&[first, second]).expect_err("conflict must fail");
+    assert_eq!(err.exit_code(), VALIDATION);
+    assert!(err.to_string().contains("duplicate"), "{err}");
+}
+
+#[test]
+fn check_exits_validation_for_bad_process_role() {
+    let err = check::run_process_role("not-a-role").expect_err("bad role");
+    assert_eq!(err.exit_code(), VALIDATION);
+    assert!(err.to_string().contains("process role"), "{err}");
+}
+
+#[tokio::test]
+async fn check_default_passes_startup_aligned_gates() {
+    check::run_default().await.expect("check ok");
+}
+
+#[test]
 fn doctor_prints_actionable_diagnostics() {
     let cwd = std::env::current_dir().expect("cwd");
     let diags = doctor::collect_diagnostics(cwd);

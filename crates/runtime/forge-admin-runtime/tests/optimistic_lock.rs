@@ -1,21 +1,19 @@
-use forge_admin_runtime::{
-    AdminError, AdminPrincipal, AdminRuntime, MemoryNotesStore, PermissionPolicy, Record, RecordId,
-    ResourceDefinition, UserQuery,
-};
+use forge_admin_runtime::{AdminResourceSpec, 
+    AdminError, AdminPrincipal, AdminRuntime, MemoryNotesStore, PermissionPolicy, Record, RecordId, UserQuery};
 use std::sync::Arc;
 
-fn versioned() -> ResourceDefinition {
-    ResourceDefinition::new("notes", "notes.access")
-        .action("create", "notes.create")
-        .action("update", "notes.update")
-        .fields(["id", "owner_id", "title", "version"])
+fn versioned() -> AdminResourceSpec {
+    AdminResourceSpec::new("notes", "notes.access")
+        .named_action("create", "notes.create")
+        .named_action("update", "notes.update")
+        .text_fields(["id", "owner_id", "title", "version"])
         .optimistic_lock("version")
 }
 
 fn runtime() -> AdminRuntime<PermissionPolicy> {
     let store = Arc::new(MemoryNotesStore::new());
     let mut rt = AdminRuntime::new(PermissionPolicy::new());
-    rt.register(versioned().into_admin_spec(), store)
+    rt.register(versioned(), store)
         .expect("register");
     rt
 }
@@ -39,8 +37,7 @@ async fn create(rt: &AdminRuntime<PermissionPolicy>, id: &str) -> serde_json::Va
             "notes",
             Record {
                 id: RecordId::new(id),
-                data: serde_json::json!({ "id": id, "title": "A", "version": 99 }),
-            },
+                data: serde_json::json!({ "id": id, "title": "A", "version": 99 })},
         )
         .await
         .expect("create");
@@ -65,8 +62,7 @@ async fn update_increments_and_rejects_stale_version() {
             "notes",
             Record {
                 id: RecordId::new("n1"),
-                data: serde_json::json!({ "id": "n1", "title": "B", "version": 1 }),
-            },
+                data: serde_json::json!({ "id": "n1", "title": "B", "version": 1 })},
         )
         .await
         .expect("update with current version");
@@ -79,8 +75,7 @@ async fn update_increments_and_rejects_stale_version() {
             "notes",
             Record {
                 id: RecordId::new("n1"),
-                data: serde_json::json!({ "id": "n1", "title": "C", "version": 1 }),
-            },
+                data: serde_json::json!({ "id": "n1", "title": "C", "version": 1 })},
         )
         .await
         .expect_err("stale version must conflict");
@@ -98,8 +93,7 @@ async fn update_requires_version_or_if_match() {
             "notes",
             Record {
                 id: RecordId::new("n1"),
-                data: serde_json::json!({ "id": "n1", "title": "B" }),
-            },
+                data: serde_json::json!({ "id": "n1", "title": "B" })},
         )
         .await
         .expect_err("version required");
@@ -111,8 +105,7 @@ async fn update_requires_version_or_if_match() {
             "notes",
             Record {
                 id: RecordId::new("n1"),
-                data: serde_json::json!({ "id": "n1", "title": "D" }),
-            },
+                data: serde_json::json!({ "id": "n1", "title": "D" })},
             Some(1),
         )
         .await
@@ -175,8 +168,7 @@ async fn unversioned_resources_are_unaffected() {
             "notes",
             Record {
                 id: RecordId::new("n1"),
-                data: serde_json::json!({ "id": "n1", "title": "B" }),
-            },
+                data: serde_json::json!({ "id": "n1", "title": "B" })},
         )
         .await
         .expect("plain update");

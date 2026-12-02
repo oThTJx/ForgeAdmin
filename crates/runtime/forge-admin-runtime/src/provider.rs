@@ -5,10 +5,10 @@ use crate::policy::{
     merge_record_data, project_list, secure_query, AdminPolicy, AdminPrincipal,
 };
 use crate::resource::{
-    ListPage, Record, RecordId, RecordScope, ResourceDefinition, SecuredQuery, SortDir, UserQuery,
+    ListPage, Record, RecordId, RecordScope, ExecutionResource, SecuredQuery, SortDir, UserQuery,
 };
 use crate::validation::{validate_create, validate_update};
-use forge_contracts::admin::AdminResourceSpec;
+use forge_contracts::admin::{AdminResourceSpec, FieldKind};
 use forge_data::{
     Executor, MemoryDatabase, OutboxAppender, PendingEvent, Statement, Transaction,
     Value as DataValue,
@@ -24,7 +24,7 @@ pub type AdminProviderFuture<'a, T> = Pin<Box<dyn Future<Output = AdminResult<T>
 /// Upper bound for one batch request (rows are authorized individually).
 pub const BATCH_LIMIT: usize = 500;
 
-fn is_soft_deleted(resource: &ResourceDefinition, record: &Record) -> bool {
+fn is_soft_deleted(resource: &AdminResourceSpec, record: &Record) -> bool {
     match resource
         .soft_delete_field
         .as_deref()
@@ -37,7 +37,7 @@ fn is_soft_deleted(resource: &ResourceDefinition, record: &Record) -> bool {
 }
 
 /// Soft-delete flags are server-owned; client payloads never set them.
-fn strip_soft_field(resource: &ResourceDefinition, data: &mut Value) {
+fn strip_soft_field(resource: &AdminResourceSpec, data: &mut Value) {
     strip_named_field(data, resource.soft_delete_field.as_deref());
 }
 
@@ -49,7 +49,7 @@ fn strip_named_field(data: &mut Value, field: Option<&str>) {
 
 /// Validate the client's expected version against the stored row.
 fn resolve_version(
-    resource: &ResourceDefinition,
+    resource: &AdminResourceSpec,
     existing: &Record,
     patch: &Value,
     if_match: Option<u64>,
@@ -222,7 +222,7 @@ pub struct AdminRuntime<P: AdminPolicy> {
     /// Authoritative Admin specs (Plan 03).
     specs: HashMap<String, AdminResourceSpec>,
     /// Derived execution view used by policy/providers until fully migrated.
-    resources: HashMap<String, ResourceDefinition>,
+    resources: HashMap<String, ExecutionResource>,
     providers: HashMap<String, Arc<dyn ResourceDataProvider>>,
     audit: Option<Arc<dyn AuditSink>>,
     /// Shared memory database used as the transactional unit of work.
@@ -360,7 +360,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 "duplicate resource registration: {id}"
             )));
         }
-        let def = ResourceDefinition::from_admin_spec(&spec);
+        let def = ExecutionResource::from_admin_spec(&spec);
         self.specs.insert(id.clone(), spec);
         self.resources.insert(id.clone(), def);
         self.providers.insert(id, provider);
@@ -383,7 +383,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 "duplicate audit resource registration: {id}"
             )));
         }
-        let def = ResourceDefinition::from_admin_spec(&spec);
+        let def = ExecutionResource::from_admin_spec(&spec);
         self.specs.insert(id.clone(), spec);
         self.resources.insert(id, def);
         Ok(())
@@ -399,14 +399,13 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         self.specs.values()
     }
 
-    pub fn resource(&self, id: &str) -> AdminResult<&ResourceDefinition> {
-        self.resources
-            .get(id)
-            .ok_or_else(|| AdminError::ResourceNotFound(id.to_string()))
+    /// Authoritative registered specs (public). Prefer this over any execution view.
+    pub fn resource(&self, id: &str) -> AdminResult<&AdminResourceSpec> {
+        self.spec(id)
     }
 
-    pub fn resources(&self) -> impl Iterator<Item = &ResourceDefinition> {
-        self.resources.values()
+    pub fn resources(&self) -> impl Iterator<Item = &AdminResourceSpec> {
+        self.specs()
     }
 
     pub(crate) fn provider(&self, resource_id: &str) -> AdminResult<&Arc<dyn ResourceDataProvider>> {
@@ -758,12 +757,13 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         scope_keys.insert(self.policy.owner_field().to_string());
 
         let mut data = existing.data.as_object().cloned().unwrap_or_default();
-        for field in &resource.fields {
+        for field_spec in &resource.fields {
+            let field = field_spec.key.as_str();
             if field == "id" || !is_safe_identifier(field) {
                 continue;
             }
             // Version is server-managed: skip replace/clear, set below.
-            if Some(field.as_str()) == version.as_ref().map(|(f, _)| f.as_str()) {
+            if Some(field) == version.as_ref().map(|(f, _)| f.as_str()) {
                 continue;
             }
             let writable = self
@@ -775,11 +775,11 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             }
             match patch_obj.get(field) {
                 Some(value) => {
-                    data.insert(field.clone(), value.clone());
+                    data.insert(field.to_string(), value.clone());
                 }
                 None if scope_keys.contains(field) => {}
                 None => {
-                    data.insert(field.clone(), Value::Null);
+                    data.insert(field.to_string(), Value::Null);
                 }
             }
         }
@@ -1700,12 +1700,12 @@ fn field_delta(before: &Value, after: &Value) -> Value {
 
 /// Standard `notes` resource definition.
 pub fn notes_resource() -> AdminResourceSpec {
-    ResourceDefinition::new("notes", "notes.access")
-        .action("create", "notes.create")
-        .action("update", "notes.update")
-        .action("delete", "notes.delete")
-        .action("publish", "notes.publish")
-        .fields([
+    AdminResourceSpec::new("notes", "notes.access")
+        .named_action("create", "notes.create")
+        .named_action("update", "notes.update")
+        .named_action("delete", "notes.delete")
+        .named_action("publish", "notes.publish")
+        .text_fields([
             "id",
             "owner_id",
             "title",
@@ -1713,6 +1713,7 @@ pub fn notes_resource() -> AdminResourceSpec {
             "internal_score",
             "site",
         ])
-        .field_permission("internal_score", "notes.field.internal_score")
-        .into_admin_spec()
+        .with_field_kind("published", FieldKind::Bool)
+        .with_field_kind("internal_score", FieldKind::Int)
+        .field_read_permission("internal_score", "notes.field.internal_score")
 }

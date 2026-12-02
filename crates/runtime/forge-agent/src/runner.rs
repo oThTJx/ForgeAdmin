@@ -1,7 +1,7 @@
 use crate::checkpoint::{Checkpoint, Checkpointer};
 use crate::error::{AgentError, AgentResult};
 use crate::tool::{AgentPrincipal, ToolRegistry};
-use crate::trace::{TraceEvent, TraceSink};
+use forge_contracts::obs::{TraceEvent, TraceSink};
 use forge_kernel::core::Cancellation;
 use serde_json::{json, Value};
 use std::sync::Arc;

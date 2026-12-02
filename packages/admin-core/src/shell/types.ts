@@ -20,7 +20,7 @@ export type MenuNode = {
   menu_type: "dir" | "menu" | "button" | string;
   sort: number;
   visible?: boolean;
-  plugin_id?: string | null;
+  owner_id?: string | null;
   children?: MenuNode[];
 };
 

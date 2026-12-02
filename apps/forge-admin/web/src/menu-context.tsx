@@ -20,7 +20,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { client } from "./forge-client";
-import { componentRegistry } from "./plugins/registry";
+import { componentRegistry } from "./registry";
 
 export type FlatMenu = MenuItem;
 

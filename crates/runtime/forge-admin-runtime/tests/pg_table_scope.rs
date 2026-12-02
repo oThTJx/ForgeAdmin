@@ -96,6 +96,7 @@ async fn scope_filter_runs_in_sql_not_only_memory() {
             "notes.create",
             "notes.update",
             "notes.delete",
+            "notes.field.internal_score",
         ],
     )
     .with_attrs(AttrMap::new().set("site", "east"));
@@ -137,7 +138,7 @@ async fn scope_filter_runs_in_sql_not_only_memory() {
     let secured = secure_query(
         &policy,
         &alice,
-        &forge_admin_runtime::ResourceDefinition::from_admin_spec(&notes_resource()),
+        &forge_admin_runtime::notes_resource(),
         UserQuery::new("notes"),
     )
     .unwrap();

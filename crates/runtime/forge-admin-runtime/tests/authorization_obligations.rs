@@ -1,7 +1,7 @@
 use forge_admin_runtime::{
     authorize_list_scope, decide_action, notes_resource, AdminPolicy, AdminPrincipal,
-    AuthorizationDecision, FieldMask, PermissionPolicy, PolicyObligation, Record, RecordId,
-    ResourceDefinition, RowConstraint,
+    AdminResourceSpec, AuthorizationDecision, FieldMask, PermissionPolicy, PolicyObligation,
+    Record, RecordId, RowConstraint,
 };
 use serde_json::json;
 
@@ -9,7 +9,7 @@ use serde_json::json;
 fn undeclared_action_returns_deny_with_action_undeclared() {
     let policy = PermissionPolicy::new();
     let principal = AdminPrincipal::new("alice", ["notes.access", "notes.create"]);
-    let resource = ResourceDefinition::from_admin_spec(&notes_resource());
+    let resource = notes_resource();
     let decision = decide_action(&policy, &principal, &resource, "explode");
     assert!(!decision.allowed());
     assert_eq!(decision.reason_code, "action_undeclared");
@@ -18,7 +18,7 @@ fn undeclared_action_returns_deny_with_action_undeclared() {
 #[test]
 fn dept_scope_without_subtree_is_never_true_row_constraint() {
     let policy = PermissionPolicy::new().scope_by_dept("dept_id");
-    let resource = ResourceDefinition::new("orders", "orders.access").fields(["id", "dept_id"]);
+    let resource = AdminResourceSpec::new("orders", "orders.access").text_fields(["id", "dept_id"]);
     let principal = AdminPrincipal::new("alice", ["orders.access", "orders.scope.dept"]);
     // No dept_scope attr → empty subtree.
     let decision = authorize_list_scope(&policy, &principal, &resource);
@@ -38,7 +38,7 @@ fn dept_scope_without_subtree_is_never_true_row_constraint() {
 fn field_denial_includes_hidden_field_in_field_mask() {
     let policy = PermissionPolicy::new();
     let principal = AdminPrincipal::new("alice", ["notes.access"]);
-    let resource = ResourceDefinition::from_admin_spec(&notes_resource());
+    let resource = notes_resource();
     let decision = policy.authorize_field(&principal, &resource, "internal_score");
     assert!(!decision.allowed());
     assert_eq!(decision.reason_code, "field_denied");
@@ -51,7 +51,7 @@ fn field_denial_includes_hidden_field_in_field_mask() {
 fn mandatory_audit_resources_include_require_audit() {
     let policy = PermissionPolicy::new();
     let principal = AdminPrincipal::new("alice", ["notes.access", "notes.create"]);
-    let resource = ResourceDefinition::from_admin_spec(&notes_resource().require_audit());
+    let resource = notes_resource().require_audit();
     let decision = decide_action(&policy, &principal, &resource, "create");
     assert!(decision.allowed());
     assert!(decision.requires_audit());
@@ -98,9 +98,7 @@ async fn require_audit_without_sink_rejects_write() {
                 data: json!({
                     "owner_id": "alice",
                     "title": "needs audit",
-                    "published": false,
-                }),
-            },
+                    "published": false})},
         )
         .await
         .expect_err("must require audit sink");

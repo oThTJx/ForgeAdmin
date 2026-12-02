@@ -59,7 +59,7 @@
 
 | 维 | 约定 |
 |----|------|
-| Resource | `ResourceDefinition::new(id, "{id}.access")` |
+| Resource | `AdminResourceSpec::new(id, "{id}.access")` |
 | Action | `.action("create"|"update"|"delete", …)` |
 | Record / Field | `.fields([...])`；写路径拒绝 mass assignment |
 | Scope | Entry + dept/attr scope；需要行级时 `.scope_by_dept` / attrs |

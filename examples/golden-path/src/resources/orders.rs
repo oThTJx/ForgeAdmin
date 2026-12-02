@@ -1,23 +1,16 @@
 //! Sample orders resource for the golden-path HTTP slice.
-//!
-//! ```ignore
-//! use crate::resources::orders::{resource_def, register};
-//! register(&mut admin_rt, provider);
-//! // HTTP: .merge(mount_resource_crud::<PermissionPolicy>("/admin/orders", "orders"))
-//! ```
 
-use forge_admin_runtime::{AdminResourceSpec, ResourceDataProvider, ResourceDefinition};
+use forge_admin_runtime::{AdminResourceSpec, ResourceDataProvider};
 use std::sync::Arc;
 
 pub const RESOURCE_ID: &str = "orders";
 
 pub fn resource_def() -> AdminResourceSpec {
-    ResourceDefinition::new("orders", "orders.access")
-        .action("create", "orders.create")
-        .action("update", "orders.update")
-        .action("delete", "orders.delete")
-        .fields(["id", "title", "qty", "owner_id", "site"])
-        .into_admin_spec()
+    AdminResourceSpec::new("orders", "orders.access")
+        .named_action("create", "orders.create")
+        .named_action("update", "orders.update")
+        .named_action("delete", "orders.delete")
+        .text_fields(["id", "title", "qty", "owner_id", "site"])
 }
 
 pub fn register(

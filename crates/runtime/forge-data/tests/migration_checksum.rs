@@ -1,6 +1,6 @@
 use forge_data::{
-    DataError, MemoryMigrationStore, MemoryPluginMigrationLedger, Migration, MigrationChecksum,
-    MigrationStore, Migrator,
+    DataError, MemoryMigrationStore, MemoryOwnedMigrationLedger, Migration, MigrationChecksum,
+    MigrationOwner, MigrationStore, Migrator,
 };
 
 #[test]
@@ -70,10 +70,10 @@ async fn missing_historical_checksum_fails_until_backfilled() {
 }
 
 #[tokio::test]
-async fn plugin_ledgers_store_checksums_independently() {
-    let ledger = MemoryPluginMigrationLedger::new();
-    let orders = ledger.for_plugin("forge.plugin.orders");
-    let crm = ledger.for_plugin("forge.plugin.crm");
+async fn owned_ledgers_allow_same_version_under_different_owners() {
+    let ledger = MemoryOwnedMigrationLedger::new();
+    let orders = ledger.for_owner(MigrationOwner::extension("forge.extension.orders"));
+    let crm = ledger.for_owner(MigrationOwner::extension("forge.extension.crm"));
 
     let orders_mig = Migrator::new(vec![Migration::new(
         100,
@@ -94,7 +94,13 @@ async fn plugin_ledgers_store_checksums_independently() {
     orders_mig.check(&orders).await.unwrap();
     crm_mig.check(&crm).await.unwrap();
 
-    // Same version number, different SQL — each ledger verifies independently.
+    let orders_reg = orders.applied_registry().await.unwrap();
+    assert_eq!(
+        orders_reg[0].owner.as_ref().map(|o| o.id.as_str()),
+        Some("forge.extension.orders")
+    );
+    assert!(!ledger.attempts().is_empty());
+
     let orders_tampered = Migrator::new(vec![Migration::new(
         100,
         "orders_init",
@@ -106,4 +112,13 @@ async fn plugin_ledgers_store_checksums_independently() {
         DataError::ChecksumMismatch { version: 100 }
     ));
     crm_mig.check(&crm).await.expect("crm ledger untouched");
+}
+
+#[test]
+fn legacy_plugin_ids_map_to_module_and_extension_owners() {
+    let system = MigrationOwner::from_legacy_plugin_id("forge.plugin.system").unwrap();
+    assert_eq!(system.id, "forge.module.system");
+    let orders = MigrationOwner::from_legacy_plugin_id("forge.plugin.orders").unwrap();
+    assert_eq!(orders.id, "forge.extension.orders");
+    assert!(MigrationOwner::from_legacy_plugin_id("forge.plugin.unknown").is_err());
 }

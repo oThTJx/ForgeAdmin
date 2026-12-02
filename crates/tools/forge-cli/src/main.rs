@@ -99,7 +99,11 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> CliResult<()> {
     match cli.command {
-        Commands::Check => check::run_default(),
+        Commands::Check => {
+            let rt = tokio::runtime::Runtime::new()
+                .map_err(|e| CliError::Operational(e.to_string()))?;
+            rt.block_on(check::run_default())
+        }
         Commands::Doctor => doctor::run(),
         Commands::Dev { manifest } => forge_cli::commands::dev::run(manifest),
         Commands::Schema {

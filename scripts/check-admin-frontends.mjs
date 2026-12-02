@@ -29,7 +29,7 @@ const SHELLS = [
   {
     name: "forge-admin-web",
     dir: "apps/forge-admin/web",
-    registry: "src/plugins/registry.tsx",
+    registry: "src/registry.tsx",
     stack: "react",
   },
   {

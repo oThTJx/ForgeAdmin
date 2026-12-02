@@ -1,7 +1,60 @@
 //! W3C Trace Context (traceparent) without inventing a Forge-only wire format.
+//! Agent run trace events live here so adapters (e.g. `forge-obs`) do not depend
+//! on the Agent runtime crate.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+/// Structured agent-run events for sinks / exporters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TraceEvent {
+    RunStarted { run_id: String },
+    StepStarted {
+        run_id: String,
+        seq: u64,
+        tool: String,
+    },
+    StepFinished {
+        run_id: String,
+        seq: u64,
+        tool: String,
+    },
+    ToolDenied {
+        run_id: String,
+        tool: String,
+        reason: &'static str,
+    },
+    Cancelled { run_id: String },
+    RunFinished { run_id: String },
+}
+
+/// Sink for [`TraceEvent`] (obs adapters implement this without depending on Agent).
+pub trait TraceSink: Send + Sync {
+    fn emit(&self, event: TraceEvent);
+}
+
+/// In-memory sink for tests and lightweight runners.
+#[derive(Clone, Default)]
+pub struct MemoryTrace {
+    events: Arc<Mutex<Vec<TraceEvent>>>,
+}
+
+impl MemoryTrace {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn events(&self) -> Vec<TraceEvent> {
+        self.events.lock().expect("poison").clone()
+    }
+}
+
+impl TraceSink for MemoryTrace {
+    fn emit(&self, event: TraceEvent) {
+        self.events.lock().expect("poison").push(event);
+    }
+}
 
 /// Propagated distributed-trace identity (W3C Trace Context).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

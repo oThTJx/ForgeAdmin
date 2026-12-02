@@ -2,7 +2,7 @@ import { Spin } from "antd";
 import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { useMenus } from "../menu-context";
-import { componentRegistry } from "../plugins/registry";
+import { componentRegistry } from "../registry";
 import { useTabs } from "../tab-context";
 
 /** Keep opened tab pages mounted; hide inactive ones (admin multi-tab cache). */

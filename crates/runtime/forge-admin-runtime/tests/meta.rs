@@ -1,24 +1,24 @@
 use forge_admin_runtime::{
-    belongs_to_labeled, AdminActionSpec, AdminFieldSpec, AdminMeta, AdminPrincipal, AdminRuntime,
-    MemoryJsonStore, PermissionPolicy, ResourceDefinition,
+    belongs_to_labeled, AdminActionSpec, AdminFieldSpec, AdminMeta, AdminPrincipal,
+    AdminResourceSpec, AdminRuntime, MemoryJsonStore, PermissionPolicy,
 };
 use forge_contracts::admin::FilterSpec;
 use std::sync::Arc;
 
 fn customers_spec() -> forge_admin_runtime::AdminResourceSpec {
-    ResourceDefinition::new("customers", "customers.access")
-        .action("create", "customers.create")
-        .fields(["id", "owner_id", "name"])
-        .into_admin_spec()
+    AdminResourceSpec::new("customers", "customers.access")
+        .named_action("create", "customers.create")
+        .text_fields(["id", "owner_id", "name"])
+        
 }
 
 fn orders_spec() -> forge_admin_runtime::AdminResourceSpec {
-    ResourceDefinition::new("orders", "orders.access")
-        .action("create", "orders.create")
-        .action("update", "orders.update")
-        .fields(["id", "owner_id", "customer_id", "title", "internal_score"])
-        .field_permission("internal_score", "orders.field.internal_score")
-        .into_admin_spec()
+    AdminResourceSpec::new("orders", "orders.access")
+        .named_action("create", "orders.create")
+        .named_action("update", "orders.update")
+        .text_fields(["id", "owner_id", "customer_id", "title", "internal_score"])
+        .field_read_permission("internal_score", "orders.field.internal_score")
+        
         .field(
             AdminFieldSpec::text("secret_note")
                 .hidden()

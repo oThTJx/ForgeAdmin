@@ -62,7 +62,7 @@ for cap in forge-admin-system forge-admin-task forge-admin-storage; do
 done
 
 for registry in \
-  apps/forge-admin/web/src/plugins/registry.tsx \
+  apps/forge-admin/web/src/registry.tsx \
   apps/forge-admin/web-shadcn/src/registry.tsx \
   apps/forge-admin/web-vben/src/registry.ts \
   apps/forge-admin/web-soybean/src/registry.ts \

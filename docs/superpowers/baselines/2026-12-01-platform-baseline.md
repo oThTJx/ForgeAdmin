@@ -27,16 +27,19 @@ during the platform foundation rebuild.
 | `cargo check -p forge-admin-server` | PASS |
 | `cargo test -p forge-admin-runtime --test p0_security --test sql_safety` | PASS (4 + 6) |
 
-### Workspace members present at baseline
+### Workspace members present at baseline (historical snapshot)
 
-Kernel/runtime/adapters/extensions currently in `Cargo.toml` members (no
-`forge-contracts`, `forge-config`, `forge-testkit`, `forge-workflow`, or
-`forge-agent-rig` yet):
+Captured pre-refactor. Post Plans 01–06 the workspace also includes
+`forge-contracts`, `forge-config`, `forge-testkit`, extension host/remote,
+workflow/agent-rig/storage adapters, Admin SDK packages, and templates. See
+root `Cargo.toml` / `pnpm-workspace.yaml` for the live member list.
+
+Baseline-era members included:
 
 - `crates/kernel/forge-kernel`
 - `crates/runtime/{forge-web,forge-data,forge-auth,forge-admin-runtime,forge-agent,forge-jobs,forge-obs}`
 - `crates/adapters/{forge-web-axum,forge-data-postgres}`
-- `crates/capabilities/{forge-extension-api,forge-admin-system,forge-admin-task,forge-admin-storage}`
+- `crates/capabilities/{forge-admin-system,forge-admin-task,forge-admin-storage}` (extension API has since moved under `crates/extensions/`)
 - `crates/umbrella/forge`, `crates/tools/forge-cli`
 - `apps/forge-admin/server` + host extensions `orders` / `crm`
 - examples: `minimal-kernel`, `agent-cli`, `jobs-cli`, `forge-api`, `golden-path`
@@ -117,7 +120,7 @@ bash scripts/check-frontend-isolation.sh
 
 - Unknown / undeclared authorization actions are denied.
 - Field and row scope must be declared; undeclared paths fail closed where AdminRuntime applies `PermissionPolicy` / `secure_query`.
-- Business extensions live under `apps/forge-admin/modules/`; core allowlist only under `crates/capabilities/`.
+- Business extensions live under `apps/forge-admin/extensions/`; core allowlist only under `crates/capabilities/`.
 
 ### Capture notes
 

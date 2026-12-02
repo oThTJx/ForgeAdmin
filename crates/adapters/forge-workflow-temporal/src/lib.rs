@@ -3,6 +3,10 @@
 //! Maps Forge workflow contracts onto Temporal-shaped client calls without
 //! embedding a Temporal server or leaking Temporal SDK types into
 //! `forge-contracts::workflow`.
+//!
+//! Production hosts must use [`FailClosedTemporalClient`] (or a real SDK client)
+//! until an official Temporal SDK binding is wired. [`RecordingTemporalClient`]
+//! exists only for conformance / unit tests.
 
 use forge_contracts::workflow::{
     ActivityInvocation, StartWorkflow, WorkflowDefinition, WorkflowEngine, WorkflowError,
@@ -52,7 +56,48 @@ pub trait TemporalClient: Send + Sync {
     fn schedule_activity(&self, req: TemporalScheduleActivity) -> Result<(), WorkflowError>;
 }
 
-/// Records Temporal-shaped calls for conformance tests.
+fn unavailable(op: &str) -> WorkflowError {
+    WorkflowError::Message(format!(
+        "temporal client unavailable for `{op}`; configure a real SDK client or use FailClosedTemporalClient only until then"
+    ))
+}
+
+/// Production default: refuse Temporal traffic until a real SDK client is wired.
+///
+/// Prefer this over [`RecordingTemporalClient`] in host wiring so accidental
+/// "recording succeeds" cannot mask a missing Temporal backend.
+#[derive(Debug, Default)]
+pub struct FailClosedTemporalClient;
+
+impl FailClosedTemporalClient {
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub fn shared() -> Arc<Self> {
+        Arc::new(Self::new())
+    }
+}
+
+impl TemporalClient for FailClosedTemporalClient {
+    fn start_workflow(&self, _req: TemporalStartWorkflow) -> Result<String, WorkflowError> {
+        Err(unavailable("start_workflow"))
+    }
+
+    fn signal_workflow(&self, _req: TemporalSignalWorkflow) -> Result<(), WorkflowError> {
+        Err(unavailable("signal_workflow"))
+    }
+
+    fn cancel_workflow(&self, _namespace: &str, _workflow_id: &str) -> Result<(), WorkflowError> {
+        Err(unavailable("cancel_workflow"))
+    }
+
+    fn schedule_activity(&self, _req: TemporalScheduleActivity) -> Result<(), WorkflowError> {
+        Err(unavailable("schedule_activity"))
+    }
+}
+
+/// Records Temporal-shaped calls for conformance tests only — not for production hosts.
 #[derive(Default)]
 pub struct RecordingTemporalClient {
     pub starts: Mutex<Vec<TemporalStartWorkflow>>,
@@ -113,6 +158,11 @@ impl TemporalWorkflowEngine {
             inner: MemoryWorkflowEngine::new(),
             definitions: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Production constructor: fail-closed Temporal client (no silent recording).
+    pub fn production(namespace: impl Into<String>) -> Self {
+        Self::new(namespace, FailClosedTemporalClient::shared())
     }
 
     pub fn namespace(&self) -> &str {

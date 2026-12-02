@@ -44,7 +44,7 @@ fn insert_statement(entry: &AuditEntry) -> Statement {
     Statement::new(
         "INSERT INTO forge_audit
          (id, at_unix, actor_user_id, resource_id, record_id, action, before, after)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)",
         vec![
             DataValue::String(entry.id.clone()),
             DataValue::I64(entry.at_unix as i64),

@@ -1,13 +1,12 @@
-use forge_admin_runtime::{
+use forge_admin_runtime::{AdminResourceSpec, 
     AdminError, AdminPrincipal, AdminRuntime, MemoryNotesStore, PermissionPolicy,
-    ResourceDataProvider, ResourceDefinition, UserQuery, BATCH_LIMIT,
-};
+    ResourceDataProvider, UserQuery, BATCH_LIMIT};
 use std::sync::Arc;
 
-fn soft_resource() -> ResourceDefinition {
-    ResourceDefinition::new("notes", "notes.access")
-        .action("delete", "notes.delete")
-        .fields(["id", "owner_id", "title", "deleted"])
+fn soft_resource() -> AdminResourceSpec {
+    AdminResourceSpec::new("notes", "notes.access")
+        .named_action("delete", "notes.delete")
+        .text_fields(["id", "owner_id", "title", "deleted"])
         .soft_delete("deleted")
 }
 
@@ -20,11 +19,12 @@ fn runtime(soft: bool) -> (AdminRuntime<PermissionPolicy>, Arc<MemoryNotesStore>
     let resource = if soft {
         soft_resource()
     } else {
-        ResourceDefinition::new("notes", "notes.access")
-            .action("delete", "notes.delete")
-            .fields(["id", "owner_id", "title"])
+        AdminResourceSpec::new("notes", "notes.access")
+            .named_action("delete", "notes.delete")
+            .text_fields(["id", "owner_id", "title"])
+            
     };
-    rt.register(resource.into_admin_spec(), store.clone())
+    rt.register(resource, store.clone())
         .expect("register");
     (rt, store)
 }

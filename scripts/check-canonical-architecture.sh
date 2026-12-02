@@ -41,12 +41,18 @@ banned=(
   TaskPlugin
   StoragePlugin
   forge.plugin.
+  MemoryPluginMigrationLedger
+  PgPluginMigrationStore
+  forge_plugin_migrations
+  forge_migrations
+  validate_plugin
+  ResourceDefinition::new
 )
 
 while IFS= read -r -d '' file; do
   base="$(basename "$file")"
   case "$base" in
-    check-canonical-architecture.sh|check-canonical-architecture.ps1|migration.rs|migrations.rs) continue ;;
+    check-canonical-architecture.sh|check-canonical-architecture.ps1|migration.rs|migration_ledger_cutover.sql|migrations.rs) continue ;;
   esac
   case "$file" in
     *pg_migration*|*migrate*) continue ;;

@@ -1,18 +1,15 @@
 //! `forge schema export` — deterministic Admin schema JSON.
 
 use crate::error::{CliError, CliResult};
-use forge_admin_runtime::{
-    export_admin_schema, notes_resource, AdminResourceSpec, ResourceDefinition,
-};
+use forge_admin_runtime::{export_admin_schema, notes_resource, AdminResourceSpec};
 use std::path::Path;
 
 pub fn sample_resources() -> Vec<AdminResourceSpec> {
     vec![
         notes_resource(),
-        ResourceDefinition::new("demo", "demo.access")
-            .action("create", "demo.create")
-            .fields(["id", "title"])
-            .into_admin_spec(),
+        AdminResourceSpec::new("demo", "demo.access")
+            .named_action("create", "demo.create")
+            .text_fields(["id", "title"]),
     ]
 }
 

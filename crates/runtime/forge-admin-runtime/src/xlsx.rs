@@ -25,10 +25,7 @@ pub async fn export_bytes<P: AdminPolicy>(
     principal: &AdminPrincipal,
     mut query: UserQuery,
 ) -> AdminResult<Vec<u8>> {
-    let fields = match admin.spec(&query.resource_id) {
-        Ok(spec) => export_fields(spec, principal),
-        Err(_) => admin.resource(&query.resource_id)?.fields.clone(),
-    };
+    let fields = export_fields(admin.spec(&query.resource_id)?, principal);
     query.limit = Some(query.limit.unwrap_or(EXPORT_LIMIT).min(EXPORT_LIMIT));
     query.offset = None;
     let page = admin.list(principal, query).await?;
@@ -109,15 +106,9 @@ pub async fn import_rows<P: AdminPolicy>(
     resource_id: &str,
     bytes: &[u8],
 ) -> AdminResult<(usize, Vec<Value>)> {
-    let allowed: HashSet<String> = match admin.spec(resource_id) {
-        Ok(spec) => import_fields(spec, principal).into_iter().collect(),
-        Err(_) => admin
-            .resource(resource_id)?
-            .fields
-            .iter()
-            .cloned()
-            .collect(),
-    };
+    let allowed: HashSet<String> = import_fields(admin.spec(resource_id)?, principal)
+        .into_iter()
+        .collect();
     let _ = admin.resource(resource_id)?;
 
     let mut workbook: Xlsx<_> =

@@ -1,15 +1,14 @@
 //! SQL safety: fail-closed field allow-lists and identifier validation.
 
-use forge_admin_runtime::{
+use forge_admin_runtime::{AdminResourceSpec, 
     authorize_writable_fields, secure_query, AdminError, AdminPolicy, AdminPrincipal,
-    PermissionPolicy, Record, RecordId, ResourceDefinition, TableResourceProvider, UserQuery,
-};
+    PermissionPolicy, Record, RecordId, TableResourceProvider, UserQuery};
 use forge_data::{Executor, MemoryDatabase};
 use serde_json::json;
 use std::sync::Arc;
 
-fn no_fields() -> ResourceDefinition {
-    ResourceDefinition::new("x", "x.access")
+fn no_fields() -> AdminResourceSpec {
+    AdminResourceSpec::new("x", "x.access")
 }
 
 fn principal() -> AdminPrincipal {
@@ -29,7 +28,9 @@ fn empty_field_list_rejects_explicit_filters_and_sort() {
 
 #[test]
 fn undeclared_and_unsafe_identifiers_are_rejected() {
-    let resource = ResourceDefinition::new("x", "x.access").fields(["ok", "title;DROP"]);
+    let resource = AdminResourceSpec::new("x", "x.access")
+        .text_fields(["ok", "title;DROP"])
+        ;
     let mut q = UserQuery::new("x");
     q.filters.insert("ok".into(), "1".into());
     q.filters.insert("evil".into(), "1".into());
@@ -59,8 +60,7 @@ fn undeclared_and_unsafe_identifiers_are_rejected() {
 fn projection_hides_everything_when_field_list_is_empty() {
     let record = Record {
         id: RecordId::new("r1"),
-        data: json!({"a": 1, "b": 2}),
-    };
+        data: json!({"a": 1, "b": 2})};
     let projected = PermissionPolicy::new().project_record(&principal(), &no_fields(), record);
     assert_eq!(projected.data, json!({}));
 }
@@ -79,7 +79,9 @@ fn write_rejects_fields_when_allow_list_is_empty() {
 
 #[test]
 fn write_rejects_unsafe_identifier_even_if_declared() {
-    let resource = ResourceDefinition::new("x", "x.access").fields(["a;DROP"]);
+    let resource = AdminResourceSpec::new("x", "x.access")
+        .text_fields(["a;DROP"])
+        ;
     let err = authorize_writable_fields(
         &PermissionPolicy::new(),
         &principal(),
@@ -92,7 +94,7 @@ fn write_rejects_unsafe_identifier_even_if_declared() {
 
 #[test]
 fn injected_filter_never_reaches_sql() {
-    let resource = ResourceDefinition::new("x", "x.access").fields(["a"]);
+    let resource = AdminResourceSpec::new("x", "x.access").text_fields(["a"]);
     let mut q = UserQuery::new("x");
     q.filters.insert("a; DROP TABLE x".into(), "1".into());
     let err = secure_query(&PermissionPolicy::new(), &principal(), &resource, q)

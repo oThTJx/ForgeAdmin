@@ -3,7 +3,6 @@
 use crate::error::{AdminError, AdminResult};
 use crate::policy::{AdminPolicy, AdminPrincipal};
 use crate::provider::AdminRuntime;
-use crate::resource::ResourceDefinition;
 use crate::validation::{validate_sort_field};
 use forge_contracts::admin::{AdminResourceSpec, FieldVisibility, ADMIN_SPEC_VERSION};
 use serde::{Deserialize, Serialize};
@@ -293,10 +292,9 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         resource_id: &str,
     ) -> AdminResult<Vec<SavedView>> {
         let spec = self.spec(resource_id)?.clone();
-        let def = ResourceDefinition::from_admin_spec(&spec);
         if !self
             .policy()
-            .can_access_resource(principal, &def)
+            .can_access_resource(principal, &spec)
             .allowed()
         {
             return Err(AdminError::Forbidden("resource_access_denied"));
@@ -325,10 +323,9 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         input: SavedViewCreate,
     ) -> AdminResult<SavedView> {
         let spec = self.spec(&input.resource_id)?.clone();
-        let def = ResourceDefinition::from_admin_spec(&spec);
         if !self
             .policy()
-            .can_access_resource(principal, &def)
+            .can_access_resource(principal, &spec)
             .allowed()
         {
             return Err(AdminError::Forbidden("resource_access_denied"));

@@ -22,6 +22,7 @@ forge-contracts = { workspace = true }
 forge-data = { workspace = true }
 forge-extension-api = { workspace = true }
 forge-extension-testkit = { workspace = true }
+forge-kernel = { workspace = true }
 forge-web = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

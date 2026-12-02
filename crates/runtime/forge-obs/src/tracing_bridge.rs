@@ -1,7 +1,7 @@
 //! Bridge Agent [`TraceSink`] events into `tracing` with redaction.
 
 use crate::redaction::Redactor;
-use forge_agent::{TraceEvent, TraceSink};
+use forge_contracts::obs::{TraceEvent, TraceSink};
 use serde_json::json;
 use std::sync::Mutex;
 

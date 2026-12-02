@@ -1,14 +1,14 @@
 use forge_admin_runtime::{
-    AdminPrincipal, AdminRuntime, MemoryNotesStore, PermissionPolicy, Record, RecordId,
-    ResourceDefinition, UserQuery,
+    AdminPrincipal, AdminResourceSpec, AdminRuntime, MemoryNotesStore, PermissionPolicy, Record,
+    RecordId, UserQuery,
 };
 use forge_kernel::core::AttrMap;
 use std::sync::Arc;
 
-fn dept_resource(fields: &[&str]) -> ResourceDefinition {
-    ResourceDefinition::new("notes", "notes.access")
-        .action("create", "notes.create")
-        .fields(fields.to_vec())
+fn dept_resource(fields: &[&str]) -> AdminResourceSpec {
+    AdminResourceSpec::new("notes", "notes.access")
+        .named_action("create", "notes.create")
+        .text_fields(fields.to_vec())
 }
 
 fn runtime(fields: &[&str]) -> AdminRuntime<PermissionPolicy> {
@@ -17,7 +17,7 @@ fn runtime(fields: &[&str]) -> AdminRuntime<PermissionPolicy> {
     store.insert_with_attrs("n2", "alice", "B", false, &[("dept_id", "child")]);
     store.insert_with_attrs("n3", "alice", "C", false, &[("dept_id", "other")]);
     let mut rt = AdminRuntime::new(PermissionPolicy::new().scope_by_dept("dept_id"));
-    rt.register(dept_resource(fields).into_admin_spec(), store)
+    rt.register(dept_resource(fields), store)
         .expect("register");
     rt
 }
@@ -61,8 +61,7 @@ async fn out_of_subtree_rows_are_invisible_and_unwritable() {
             "notes",
             Record {
                 id: RecordId::new("n9"),
-                data: serde_json::json!({ "id": "n9", "title": "X", "dept_id": "other" }),
-            },
+                data: serde_json::json!({ "id": "n9", "title": "X", "dept_id": "other" })},
         )
         .await;
     assert!(create.is_err(), "cannot create outside own subtree");
@@ -73,8 +72,7 @@ async fn out_of_subtree_rows_are_invisible_and_unwritable() {
             "notes",
             Record {
                 id: RecordId::new("n10"),
-                data: serde_json::json!({ "id": "n10", "title": "Y", "dept_id": "child" }),
-            },
+                data: serde_json::json!({ "id": "n10", "title": "Y", "dept_id": "child" })},
         )
         .await
         .expect("create inside subtree");

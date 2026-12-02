@@ -88,8 +88,7 @@ pub use schema_export::{
     admin_schema_json, build_admin_schema, export_admin_schema, AdminSchemaArtifact,
 };
 pub use resource::{
-    ActionDef, FieldKind, ListPage, Record, RecordId, RecordScope, ResourceDefinition,
-    SecuredQuery, SortDir, UserQuery,
+    FieldKind, ListPage, Record, RecordId, RecordScope, SecuredQuery, SortDir, UserQuery,
 };
 pub use sql::{ColumnType, TableResourceProvider};
 pub use validation::{

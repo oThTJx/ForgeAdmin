@@ -1,17 +1,16 @@
 use forge_admin_runtime::{
-    build_admin_schema, export_admin_schema, AdminFieldSpec, AdminResourceSpec, ResourceDefinition,
-};
+    build_admin_schema, export_admin_schema, AdminFieldSpec, AdminResourceSpec};
 use forge_contracts::admin::LocalizedText;
 
 fn base_specs() -> Vec<AdminResourceSpec> {
-    let orders = ResourceDefinition::new("orders", "orders.access")
-        .action("create", "orders.create")
-        .fields(["id", "title"])
-        .into_admin_spec();
-    let notes = ResourceDefinition::new("notes", "notes.access")
-        .action("create", "notes.create")
-        .fields(["id", "title"])
-        .into_admin_spec()
+    let orders = AdminResourceSpec::new("orders", "orders.access")
+        .named_action("create", "orders.create")
+        .text_fields(["id", "title"])
+        ;
+    let notes = AdminResourceSpec::new("notes", "notes.access")
+        .named_action("create", "notes.create")
+        .text_fields(["id", "title"])
+        
         .field({
             let mut f = AdminFieldSpec::text("body");
             f.labels = Some(LocalizedText::new("Body"));
