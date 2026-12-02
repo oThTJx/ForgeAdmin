@@ -1,7 +1,7 @@
 use forge_kernel::di::ContainerBuilder;
 use forge_web::{
-    execute_request, HandlerFn, Json, Middleware, MiddlewareFuture, Next, RequestParts, Router,
-    WebError, WebResponse,
+    execute_request, HandlerFn, Json, Middleware, MiddlewareFuture, Next, Path, RequestParts,
+    Router, WebError, WebResponse,
 };
 use http::{HeaderMap, Method, StatusCode};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13,6 +13,54 @@ async fn ok() -> Json<serde_json::Value> {
 
 async fn secret() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "secret": true }))
+}
+
+async fn me() -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "hit": "me" }))
+}
+
+async fn by_id(Path(id): Path<String>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "hit": "id", "id": id }))
+}
+
+#[test]
+fn nest_prefixes_pattern_and_keeps_route_name() {
+    let child = Router::new().named(
+        "users.show",
+        Method::GET,
+        "/{id}",
+        HandlerFn::new(by_id),
+    );
+    let router = Router::new().nest("/users", child);
+    let route = &router.routes()[0];
+    assert_eq!(route.name.as_deref(), Some("users.show"));
+    assert_eq!(route.pattern.as_ref(), "/users/{id}");
+}
+
+#[tokio::test]
+async fn named_static_route_still_wins_over_param_route() {
+    let router = Router::new()
+        .named(
+            "users.show",
+            Method::GET,
+            "/users/{id}",
+            HandlerFn::new(by_id),
+        )
+        .named("users.me", Method::GET, "/users/me", HandlerFn::new(me));
+
+    let container = ContainerBuilder::new().build().unwrap();
+    let me_resp = execute_request(
+        &container,
+        &router,
+        env_req(&container, "/users/me", HeaderMap::new()),
+    )
+    .await;
+    assert_eq!(me_resp.status, StatusCode::OK);
+    let forge_web::ResponseBody::Bytes(bytes) = me_resp.body else {
+        panic!("expected body");
+    };
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["hit"], "me");
 }
 
 struct CountingMiddleware {

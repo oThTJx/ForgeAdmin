@@ -15,6 +15,8 @@ use std::time::Instant;
 
 #[derive(Clone)]
 pub struct Route {
+    /// Optional reverse-URL name (`resource.action`). Matching ignores names.
+    pub name: Option<String>,
     pub method: Method,
     /// Owned so Admin can mount `/admin/{resource}` dynamically (no `'static` leak).
     pub pattern: Arc<str>,
@@ -50,6 +52,24 @@ impl Router {
         handler: Arc<dyn ErasedHandler>,
     ) -> Self {
         self.routes.push(Route {
+            name: None,
+            method,
+            pattern: Arc::from(pattern.as_ref()),
+            handler,
+        });
+        self
+    }
+
+    /// Register a route with a reverse-URL name. Matching order is unchanged.
+    pub fn named(
+        mut self,
+        name: impl Into<String>,
+        method: Method,
+        pattern: impl AsRef<str>,
+        handler: Arc<dyn ErasedHandler>,
+    ) -> Self {
+        self.routes.push(Route {
+            name: Some(name.into()),
             method,
             pattern: Arc::from(pattern.as_ref()),
             handler,
@@ -115,6 +135,7 @@ impl Router {
                 }) as Arc<dyn ErasedHandler>
             };
             self.routes.push(Route {
+                name: route.name,
                 method: route.method,
                 pattern,
                 handler,

@@ -9,6 +9,20 @@ async fn ok() -> Json<serde_json::Value> {
 }
 
 #[test]
+fn named_preserves_method_and_pattern() {
+    let router = Router::new().named(
+        "items.list",
+        Method::GET,
+        "/items",
+        HandlerFn::new(ok),
+    );
+    let route = &router.routes()[0];
+    assert_eq!(route.name.as_deref(), Some("items.list"));
+    assert_eq!(route.method, Method::GET);
+    assert_eq!(route.pattern.as_ref(), "/items");
+}
+
+#[test]
 fn duplicate_route_paths_fail_checked_build() {
     let router = Router::new()
         .get("/items", HandlerFn::new(ok))
