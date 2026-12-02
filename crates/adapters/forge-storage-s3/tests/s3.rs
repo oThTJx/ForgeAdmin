@@ -60,6 +60,79 @@ async fn fake_s3_signed_urls() {
 }
 
 #[tokio::test]
+#[cfg(feature = "live")]
+async fn live_presign_urls_contain_aws_signature() {
+    use forge_contracts::storage::{SignDownloadRequest, SignUploadRequest};
+
+    let config = S3Config {
+        bucket: "forge-presign".into(),
+        region: "us-east-1".into(),
+        endpoint: None,
+        prefix: "objects".into(),
+        signing_key: Vec::new(),
+        public_base_url: "https://unused.example".into(),
+    };
+    let store = S3ObjectStore::connect_static(
+        config,
+        "AKIAIOSFODNN7EXAMPLE",
+        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    )
+    .await
+    .expect("static credentials");
+    let key = store.object_key_for("photo.png").unwrap();
+
+    let up = store
+        .sign_upload(SignUploadRequest {
+            key: key.clone(),
+            content_type: "image/png".into(),
+            max_bytes: 1024,
+            ttl: Duration::from_secs(120),
+        })
+        .await
+        .unwrap();
+    assert!(
+        up.url.contains("X-Amz-Algorithm=")
+            && up.url.contains("X-Amz-Credential=")
+            && up.url.contains("X-Amz-Signature="),
+        "upload URL must be SDK-presigned, got {}",
+        up.url
+    );
+    assert!(up.url.contains("X-Amz-Expires=120") || up.url.contains("X-Amz-Expires%3D120"));
+
+    let down = store
+        .sign_download(SignDownloadRequest {
+            key,
+            ttl: Duration::from_secs(90),
+            sensitive: false,
+        })
+        .await
+        .unwrap();
+    assert!(
+        down.url.contains("X-Amz-Algorithm=")
+            && down.url.contains("X-Amz-Credential=")
+            && down.url.contains("X-Amz-Signature="),
+        "download URL must be SDK-presigned, got {}",
+        down.url
+    );
+
+    let err = store
+        .sign_upload(SignUploadRequest {
+            key: store.object_key_for("z.bin").unwrap(),
+            content_type: "application/octet-stream".into(),
+            max_bytes: 1,
+            ttl: Duration::from_secs(0),
+        })
+        .await
+        .expect_err("zero TTL must fail");
+    assert!(
+        format!("{err:?}").to_ascii_lowercase().contains("ttl")
+            || format!("{err}").to_ascii_lowercase().contains("ttl")
+            || format!("{err:?}").to_ascii_lowercase().contains("expir"),
+        "{err}"
+    );
+}
+
+#[tokio::test]
 #[ignore = "requires live S3 credentials and feature `live`"]
 async fn live_s3_put_get() {
     let config = S3Config::from_env().expect("env");

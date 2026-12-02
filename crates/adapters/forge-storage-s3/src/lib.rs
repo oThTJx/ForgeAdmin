@@ -113,12 +113,43 @@ impl S3ObjectStore {
         }
         let sdk_config = loader.load().await;
         let client = aws_sdk_s3::Client::new(&sdk_config);
+        Ok(Self::from_live_client(config, client))
+    }
+
+    /// Build a live client with static credentials (unit tests / deterministic signing).
+    /// Never labels unsigned URLs as presigned.
+    pub async fn connect_static(
+        config: S3Config,
+        access_key: impl Into<String>,
+        secret_key: impl Into<String>,
+    ) -> Result<Self, ObjectStoreError> {
+        use aws_credential_types::Credentials;
+        use aws_sdk_s3::config::SharedCredentialsProvider;
+
+        let creds = Credentials::new(
+            access_key,
+            secret_key,
+            None,
+            None,
+            "forge-storage-s3-static",
+        );
+        let mut builder = aws_sdk_s3::Config::builder()
+            .behavior_version(aws_config::BehaviorVersion::latest())
+            .region(aws_config::Region::new(config.region.clone()))
+            .credentials_provider(SharedCredentialsProvider::new(creds));
+        if let Some(endpoint) = &config.endpoint {
+            builder = builder.endpoint_url(endpoint);
+        }
+        let client = aws_sdk_s3::Client::from_conf(builder.build());
+        Ok(Self::from_live_client(config, client))
+    }
+
+    fn from_live_client(config: S3Config, client: aws_sdk_s3::Client) -> Self {
         let backend = Arc::new(LiveS3Backend {
             client,
             bucket: config.bucket.clone(),
-            public_base_url: config.public_base_url.clone(),
         });
-        Ok(Self { config, backend })
+        Self { config, backend }
     }
 }
 
@@ -126,7 +157,6 @@ impl S3ObjectStore {
 struct LiveS3Backend {
     client: aws_sdk_s3::Client,
     bucket: String,
-    public_base_url: String,
 }
 
 #[cfg(feature = "live")]
@@ -217,18 +247,24 @@ impl ObjectStore for LiveS3Backend {
         req: SignUploadRequest,
     ) -> ObjectStoreFuture<'a, SignedUpload> {
         Box::pin(async move {
-            // Presigning is delegated to the AWS SDK (feature live).
-            let expires = now_unix_ms() + req.ttl.as_millis() as u64;
+            let ttl = require_positive_ttl(req.ttl)?;
+            let presigning = aws_sdk_s3::presigning::PresigningConfig::expires_in(ttl)
+                .map_err(|e| ObjectStoreError::Invalid(format!("presign ttl: {e}")))?;
+            let signed = self
+                .client
+                .put_object()
+                .bucket(&self.bucket)
+                .key(req.key.as_str())
+                .content_type(&req.content_type)
+                .presigned(presigning)
+                .await
+                .map_err(|e| ObjectStoreError::Backend(e.to_string()))?;
+            let url = signed.uri().to_string();
+            assert_presigned_url(&url)?;
             Ok(SignedUpload {
                 key: req.key.clone(),
-                url: format!(
-                    "{}/{}/{}?X-Amz-Expires={}",
-                    self.public_base_url,
-                    self.bucket,
-                    req.key,
-                    req.ttl.as_secs()
-                ),
-                expires_at_unix_ms: expires,
+                url,
+                expires_at_unix_ms: now_unix_ms() + ttl.as_millis() as u64,
                 content_type: req.content_type,
                 max_bytes: req.max_bytes,
                 headers: Default::default(),
@@ -241,20 +277,50 @@ impl ObjectStore for LiveS3Backend {
         req: SignDownloadRequest,
     ) -> ObjectStoreFuture<'a, SignedDownload> {
         Box::pin(async move {
-            let expires = now_unix_ms() + req.ttl.as_millis() as u64;
+            let ttl = require_positive_ttl(req.ttl)?;
+            let presigning = aws_sdk_s3::presigning::PresigningConfig::expires_in(ttl)
+                .map_err(|e| ObjectStoreError::Invalid(format!("presign ttl: {e}")))?;
+            let signed = self
+                .client
+                .get_object()
+                .bucket(&self.bucket)
+                .key(req.key.as_str())
+                .presigned(presigning)
+                .await
+                .map_err(|e| ObjectStoreError::Backend(e.to_string()))?;
+            let url = signed.uri().to_string();
+            assert_presigned_url(&url)?;
             Ok(SignedDownload {
                 key: req.key.clone(),
-                url: format!(
-                    "{}/{}/{}?X-Amz-Expires={}",
-                    self.public_base_url,
-                    self.bucket,
-                    req.key,
-                    req.ttl.as_secs()
-                ),
-                expires_at_unix_ms: expires,
+                url,
+                expires_at_unix_ms: now_unix_ms() + ttl.as_millis() as u64,
                 via_proxy: req.sensitive,
             })
         })
+    }
+}
+
+#[cfg(feature = "live")]
+fn require_positive_ttl(ttl: Duration) -> Result<Duration, ObjectStoreError> {
+    if ttl.is_zero() {
+        return Err(ObjectStoreError::Invalid(
+            "presign ttl must be greater than zero".into(),
+        ));
+    }
+    Ok(ttl)
+}
+
+#[cfg(feature = "live")]
+fn assert_presigned_url(url: &str) -> Result<(), ObjectStoreError> {
+    let ok = url.contains("X-Amz-Algorithm=")
+        && url.contains("X-Amz-Credential=")
+        && url.contains("X-Amz-Signature=");
+    if ok {
+        Ok(())
+    } else {
+        Err(ObjectStoreError::Backend(
+            "refusing to label unsigned URL as presigned".into(),
+        ))
     }
 }
 
