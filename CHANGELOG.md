@@ -6,6 +6,13 @@
 
 ### Added
 
+- Realtime transport: SSE (`ResponseBody::Stream` / `WebResponse::sse`) and WebSocket
+  upgrades (`ResponseBody::Upgrade`) via `forge-web` + `forge-web-axum` (compression
+  excluded for event-stream/upgrades; graceful shutdown closes active sockets). Host
+  demo route `GET /realtime/ws` requires session/Bearer auth and `OriginPolicy`
+  (default same-origin; optional `FORGE_WS_ALLOWED_ORIGINS`). WSS TLS terminates at a
+  reverse proxy — see `deploy/README.md` / `docs/ARCHITECTURE.md` (`Upgrade`,
+  `X-Accel-Buffering`).
 - Named routes + `UrlGenerator`: `Router::named`, duplicate-name startup failure, percent-encoded `relative`/`absolute` reverse URLs, optional validated `FORGE_PUBLIC_URL`, and DI `Arc<UrlGenerator>` on the product host (`host.health` / `host.ready` / `host.metrics`).
 - Admin field validation enforcement: declared `FieldValidation` on `FieldSpec` is compiled at registration and applied on create / PATCH / PUT / XLSX import before persistence; failures return HTTP `400` with envelope code `validation_failed` and additive `details.validation[]` (`field` / `code` / `message`). OpenAPI record schemas emit matching `minLength` / `maxLength` / `pattern` / `minimum` / `maximum` / `enum` / `default` / `required`.
 - Host test harness: library-visible `forge-admin-server::{app,host,config}` with `app::run`, `host::build`, and `AppConfig::for_test` for integration tests without binding a public port.

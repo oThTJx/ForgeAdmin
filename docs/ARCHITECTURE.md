@@ -47,6 +47,23 @@ Five interchangeable shells (`web`, `web-shadcn`, `web-vben`, `web-soybean`, `we
 - Traces: W3C context through jobs/agent; Langfuse via OTLP only (no embedded UI/DB).
 - Workflow: engine-neutral contracts; Temporal is an optional adapter.
 
+## Realtime (SSE / WebSocket / WSS)
+
+- Transport-neutral contracts live in `forge-web` (`ResponseBody::Stream` / `Upgrade`,
+  `SseEvent`, `WebSocketHandler`). Axum `ws` types stay inside `forge-web-axum`.
+- Product demo route: authenticated `GET /realtime/ws` (session cookie or Bearer) with
+  `OriginPolicy` checked before upgrade.
+- Default Origin policy is **same-origin** (request `Host` vs `Origin`). Override with
+  comma-separated absolute origins in `FORGE_WS_ALLOWED_ORIGINS`.
+- Forge listens for plain `ws://` / HTTP on the private bind. **WSS TLS terminates at a
+  reverse proxy or load balancer** — Forge does not manage certificates. Origin checks
+  still apply after TLS termination.
+- Proxy checklist: HTTP/1.1 (or HTTP/2 with WebSocket support), forward `Upgrade` /
+  `Connection`, long websocket read/write timeouts, and disable SSE buffering
+  (`X-Accel-Buffering: no` is set by Forge; nginx `proxy_buffering off` for
+  `text/event-stream`). Do not trust `X-Forwarded-Host` for Origin unless you also
+  terminate and sanitize forwarded headers intentionally.
+
 ## Boundaries
 
 - `crates/**` 不得依赖 `apps/**`

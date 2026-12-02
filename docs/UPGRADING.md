@@ -45,6 +45,16 @@ over silent dual-read when a major format is unknown.
 - Redirects, notifications, and emails should call `UrlGenerator` instead of concatenating
   path strings.
 
+## Realtime (SSE / WebSocket)
+
+- `ResponseBody` gained `Stream` and `Upgrade` variants. Idempotency middleware refuses
+  to cache streaming / upgrade responses.
+- Browser WebSockets use the HttpOnly session cookie; Origin defaults to same-origin.
+  Set `FORGE_WS_ALLOWED_ORIGINS` (comma-separated absolute origins) when a separate
+  frontend origin must upgrade. Missing / foreign `Origin` fails closed (`403`).
+- Production **WSS**: terminate TLS at the edge; Forge still validates Origin. See
+  `deploy/README.md` and `docs/ARCHITECTURE.md` for proxy upgrade / SSE buffering notes.
+
 ## Templates
 
 | Template | Use |

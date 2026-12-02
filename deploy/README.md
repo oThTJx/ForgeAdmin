@@ -30,3 +30,41 @@ To rebuild only one shell, pass its package name:
 ```bash
 docker compose build web-vben
 ```
+
+## Realtime proxy (SSE / WSS)
+
+Forge binds plain HTTP/`ws://` on the API listener. Terminate **WSS** TLS at nginx,
+Caddy, or a load balancer in front of `api:3020`. Forge does not ship certificates.
+
+Minimum reverse-proxy requirements:
+
+| Concern | Requirement |
+|---------|-------------|
+| Protocol | HTTP/1.1 (or HTTP/2 with WebSocket) to the upstream |
+| Upgrade | Forward `Upgrade` and `Connection` for `/realtime/ws` (and any app WS routes) |
+| Timeouts | Long `proxy_read_timeout` / `proxy_send_timeout` for idle WS heartbeats (defaults ~90s idle) |
+| SSE | Disable response buffering for `text/event-stream` (Forge sets `X-Accel-Buffering: no`; also `proxy_buffering off` in nginx) |
+| Origin | Keep Forge Origin checks (`FORGE_WS_ALLOWED_ORIGINS` or same-origin). TLS offload does not replace them |
+| Forwarded headers | Do not blindly trust `X-Forwarded-Host` for Origin; only enable trusted-proxy rewriting when the edge is locked down |
+
+Example nginx snippet (edge TLS omitted):
+
+```nginx
+location /realtime/ws {
+    proxy_pass http://api:3020;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+}
+
+location / {
+    proxy_pass http://api:3020;
+    proxy_http_version 1.1;
+    proxy_buffering off;          # SSE / long streams
+    proxy_set_header Host $host;
+    proxy_set_header X-Accel-Buffering no;
+}
+```
