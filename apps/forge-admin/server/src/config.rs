@@ -18,6 +18,10 @@ const WEAK_ADMIN_PASSWORDS: &[&str] = &[
     "12345678",
 ];
 
+/// Explicit non-secret sentinel accepted only by harness/test construction.
+/// Never use this value via `from_env` product startup.
+pub const TEST_ADMIN_PASSWORD: &str = "ForgeHarness-Test-Only-9f3a!";
+
 pub struct AppConfig {
     pub database_url: String,
     pub listen: HttpListenConfig,
@@ -142,6 +146,31 @@ impl AppConfig {
             expose_docs,
             process_role,
         })
+    }
+
+    /// Deterministic config for host integration tests.
+    ///
+    /// Loopback + ephemeral port, docs/captcha off, no Redis/OTLP/metrics secrets.
+    /// Does not read or write process environment variables.
+    pub fn for_test(database_url: impl Into<String>) -> Self {
+        Self {
+            database_url: database_url.into(),
+            listen: HttpListenConfig::new("127.0.0.1", 0),
+            admin_password: TEST_ADMIN_PASSWORD.to_string(),
+            storage: StorageConfig {
+                root: std::env::temp_dir().join("forge-admin-server-test"),
+                max_bytes: 1024 * 1024,
+                allowed_exts: vec!["txt".into()],
+            },
+            trust_forwarded: false,
+            otlp_endpoint: None,
+            session_ttl: Duration::from_secs(60),
+            captcha_required: false,
+            redis_url: None,
+            metrics_token: None,
+            expose_docs: false,
+            process_role: ProcessRole::Api,
+        }
     }
 
     /// Request body cap with room for base64/JSON overhead over the upload limit.

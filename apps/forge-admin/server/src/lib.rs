@@ -1,4 +1,6 @@
 //! Library surface for host integration tests and schema tooling.
+//!
+//! Test hosts should prefer [`config::AppConfig::for_test`] over mutating env vars.
 
 pub mod app;
 pub mod config;
