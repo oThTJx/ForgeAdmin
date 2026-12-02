@@ -242,6 +242,7 @@ fn business_crud_openapi_is_spec_driven() {
         .get("/ready", HandlerFn::new(ok))
         .get("/metrics", HandlerFn::new(ok))
         .get("/docs", HandlerFn::new(ok))
+        .get("/realtime/ws", HandlerFn::new(ok))
         .nest("", public_routes())
         .nest("", protected_routes())
         .merge(forge_admin_task::routes())

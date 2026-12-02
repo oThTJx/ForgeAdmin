@@ -46,7 +46,7 @@ pub fn resource_definition() -> AdminResourceSpec {
         .field(AdminFieldSpec::text("site"))
         .field(AdminFieldSpec::text("dept_id"))
         .field(AdminFieldSpec::bool("deleted").read_only())
-        .field(AdminFieldSpec::int("version").read_only())
+        // `optimistic_lock("version")` already inserts the int version field.
         .scope("dept", "orders.scope.dept")
         .scope("all", "orders.scope.all");
     spec.views = ResourceViews {
