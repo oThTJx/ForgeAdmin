@@ -67,6 +67,10 @@ pub struct AppConfig {
     pub event_relay_batch: usize,
     /// Browser WebSocket Origin policy (`FORGE_WS_ALLOWED_ORIGINS`; default same-origin).
     pub ws_origins: OriginPolicy,
+    /// Run named seeders after migrations (`FORGE_RUN_SEEDS`, product default `1`).
+    pub run_seeds: bool,
+    /// Force re-run when checksum changes (`FORGE_SEED_FORCE`, default `0`).
+    pub seed_force: bool,
 }
 
 impl AppConfig {
@@ -197,6 +201,17 @@ impl AppConfig {
             std::env::var("FORGE_WS_ALLOWED_ORIGINS").ok().as_deref(),
         )?;
 
+        let run_seeds = parse_env_bool(
+            std::env::var("FORGE_RUN_SEEDS").ok().as_deref(),
+            true,
+            "FORGE_RUN_SEEDS",
+        )?;
+        let seed_force = parse_env_bool(
+            std::env::var("FORGE_SEED_FORCE").ok().as_deref(),
+            false,
+            "FORGE_SEED_FORCE",
+        )?;
+
         Ok(Self {
             database_url,
             listen,
@@ -216,6 +231,8 @@ impl AppConfig {
             cache_namespace,
             event_relay_batch,
             ws_origins,
+            run_seeds,
+            seed_force,
         })
     }
 
@@ -249,12 +266,26 @@ impl AppConfig {
             cache_namespace: "forge".into(),
             event_relay_batch: 100,
             ws_origins: OriginPolicy::same_origin(),
+            run_seeds: true,
+            seed_force: false,
         }
     }
 
     /// Request body cap with room for base64/JSON overhead over the upload limit.
     pub fn max_body_bytes(&self) -> usize {
         self.storage.max_bytes.saturating_mul(2) + 256 * 1024
+    }
+}
+
+/// Parse `1|0|true|false|on|off|yes|no` booleans used by seed flags.
+pub fn parse_env_bool(raw: Option<&str>, default: bool, name: &str) -> Result<bool, String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(default);
+    };
+    match raw.to_ascii_lowercase().as_str() {
+        "1" | "true" | "on" | "yes" => Ok(true),
+        "0" | "false" | "off" | "no" => Ok(false),
+        other => Err(format!("{name} must be 1|0|true|false|on|off|yes|no, got {other}")),
     }
 }
 
@@ -437,6 +468,8 @@ mod tests {
             cache_namespace: "forge".into(),
             event_relay_batch: 100,
             ws_origins: OriginPolicy::same_origin(),
+            run_seeds: true,
+            seed_force: false,
         };
         assert_eq!(cfg.max_body_bytes(), 100 * 2 + 256 * 1024);
     }
@@ -612,5 +645,29 @@ mod tests {
         let bytes = store.get_bytes(&key).await.expect("get");
         assert_eq!(bytes, b"hi");
         let _ = store.delete(&key).await;
+    }
+
+    #[test]
+    fn seed_flags_default_run_enabled_force_off() {
+        assert!(parse_env_bool(None, true, "FORGE_RUN_SEEDS").unwrap());
+        assert!(!parse_env_bool(None, false, "FORGE_SEED_FORCE").unwrap());
+        let cfg = AppConfig::for_test("postgres://x");
+        assert!(cfg.run_seeds);
+        assert!(!cfg.seed_force);
+    }
+
+    #[test]
+    fn seed_flags_parse_explicit_values() {
+        assert!(!parse_env_bool(Some("0"), true, "FORGE_RUN_SEEDS").unwrap());
+        assert!(parse_env_bool(Some("true"), false, "FORGE_SEED_FORCE").unwrap());
+        let err = parse_env_bool(Some("maybe"), true, "FORGE_RUN_SEEDS").unwrap_err();
+        assert!(err.contains("FORGE_RUN_SEEDS"), "{err}");
+    }
+
+    #[test]
+    fn seed_force_without_run_remains_valid_but_inert() {
+        // Force is allowed even when seeding is disabled; callers must no-op.
+        assert!(parse_env_bool(Some("1"), false, "FORGE_SEED_FORCE").unwrap());
+        assert!(!parse_env_bool(Some("off"), true, "FORGE_RUN_SEEDS").unwrap());
     }
 }

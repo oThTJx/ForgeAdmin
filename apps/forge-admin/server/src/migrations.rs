@@ -123,6 +123,11 @@ pub async fn run(db: &PgDatabase) -> Result<(), String> {
             forge_events::PG_OUTBOX_SCHEMA_SQL.to_string(),
         ),
         Migration::new(
+            13,
+            "seed-history",
+            forge_seed::PG_SEED_SCHEMA_SQL.to_string(),
+        ),
+        Migration::new(
             14,
             "file-upload-intents",
             forge_admin_storage::PG_UPLOAD_INTENTS_SCHEMA_SQL.to_string(),

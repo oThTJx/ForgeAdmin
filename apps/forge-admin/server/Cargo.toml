@@ -44,6 +44,7 @@ forge-admin-task = { workspace = true, features = ["postgres"] }
 forge-admin-storage = { workspace = true, features = ["postgres"] }
 forge-storage = { workspace = true }
 forge-storage-s3 = { workspace = true, optional = true }
+forge-seed = { workspace = true, features = ["postgres"] }
 forge-admin-orders = { workspace = true, optional = true }
 forge-admin-crm = { workspace = true, optional = true }
 serde = { workspace = true }

@@ -1877,6 +1877,7 @@ dependencies = [
  "forge-jobs",
  "forge-kernel",
  "forge-obs",
+ "forge-seed",
  "forge-storage",
  "forge-storage-s3",
  "forge-web",
