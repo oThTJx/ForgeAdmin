@@ -18,8 +18,14 @@
 | `apps/forge-admin/server` | **唯一**组装点（`.module(...)`、`ExtensionHost`、DI、中间件） |
 | `packages/admin-*` | 共享 Admin SDK（`admin-spec` / `admin-core` / `admin-react` / `admin-vue`） |
 | `apps/forge-admin/web*` | 五套独立构建 Shell；视觉/布局/registry + 直接依赖共享 SDK |
+| `templates/` | Host scaffolds（`admin-app` 等）；演示 `src/app.rs` / `database/seeders` 表面，不引入 ORM |
 | `examples/` | 能力切片，不是产品 |
 | `docs/archive/` | 历史研究，不指导现行实现 |
+
+应用宿主布局见 [APPLICATION-LAYOUT.md](APPLICATION-LAYOUT.md)：`src/app.rs` 组装；
+`http/` / `jobs/` / `events/` / `listeners/` / `database/migrations.rs` /
+`database/seeders/` 按需存在；**No ORM** `models/`；业务扩展留在
+`apps/<host>/extensions/`，不迁入 server。
 
 **禁边**
 

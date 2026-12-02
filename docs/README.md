@@ -4,6 +4,7 @@
 |------|---------|
 | [FRONTENDS.md](FRONTENDS.md) | Five shells, shared core, ports, e2e |
 | [STANDARDS.md](STANDARDS.md) | **Norms for AI + humans** (layout, plugins, authz, frontend) |
+| [APPLICATION-LAYOUT.md](APPLICATION-LAYOUT.md) | Host/template layout vs Laravel Rust (No ORM, no SSR) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | One-page architecture |
 | [ROADMAP.md](ROADMAP.md) | Priority matrix |
 | [STABILITY.md](STABILITY.md) | API stability grades |

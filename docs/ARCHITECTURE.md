@@ -64,6 +64,14 @@ Five interchangeable shells (`web`, `web-shadcn`, `web-vben`, `web-soybean`, `we
   `text/event-stream`). Do not trust `X-Forwarded-Host` for Origin unless you also
   terminate and sanitize forwarded headers intentionally.
 
+## Application layout
+
+Hosts and templates follow a Laravel-Rust-inspired shape (`src/app.rs`,
+`http/`, `jobs/`, `events/`, `listeners/`, `database/migrations.rs`,
+`database/seeders/`) without adopting ORM `models/`, Inertia `resources/`, or
+SSR directories. Platform ownership stays under `crates/`. See
+[APPLICATION-LAYOUT.md](APPLICATION-LAYOUT.md).
+
 ## Boundaries
 
 - `crates/**` 不得依赖 `apps/**`
@@ -72,4 +80,4 @@ Five interchangeable shells (`web`, `web-shadcn`, `web-vben`, `web-soybean`, `we
 - 校验：`scripts/check-dep-edges.ps1` · `scripts/check-standards.ps1` · `scripts/security-audit.ps1`
 
 **产品入口**：[apps/forge-admin](../apps/forge-admin/README.md)  
-**升级**：[UPGRADING.md](UPGRADING.md) · **安全**：[security/THREAT-MODEL.md](security/THREAT-MODEL.md) · **路线图**：[ROADMAP.md](ROADMAP.md)
+**布局**：[APPLICATION-LAYOUT.md](APPLICATION-LAYOUT.md) · **升级**：[UPGRADING.md](UPGRADING.md) · **安全**：[security/THREAT-MODEL.md](security/THREAT-MODEL.md) · **路线图**：[ROADMAP.md](ROADMAP.md)
