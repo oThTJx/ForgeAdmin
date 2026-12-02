@@ -1,5 +1,6 @@
 use forge_contracts::admin::{
-    ActionSpec, AdminResourceSpec, AdminSpecError, FieldSpec, RelationSpec,
+    ActionSpec, AdminResourceSpec, AdminSpecError, FieldKind, FieldSpec, FieldValidation,
+    RelationSpec,
 };
 use std::collections::BTreeSet;
 
@@ -54,4 +55,98 @@ fn valid_spec_passes() {
     let known = BTreeSet::from(["orders".to_string(), "customers".to_string()]);
     assert!(spec.validate_in(&known).is_ok());
     assert_eq!(spec.version, forge_contracts::admin::ADMIN_SPEC_VERSION);
+}
+
+#[test]
+fn rejects_invalid_length_range() {
+    assert_eq!(
+        FieldSpec::text("name")
+            .with_validation(FieldValidation {
+                min_length: Some(10),
+                max_length: Some(2),
+                ..Default::default()
+            })
+            .validate_definition("name")
+            .unwrap_err(),
+        AdminSpecError::InvalidLengthRange("name".into())
+    );
+}
+
+#[test]
+fn rejects_invalid_numeric_range() {
+    assert_eq!(
+        FieldSpec::int("qty")
+            .with_validation(FieldValidation {
+                min: Some(10.0),
+                max: Some(2.0),
+                ..Default::default()
+            })
+            .validate_definition("qty")
+            .unwrap_err(),
+        AdminSpecError::InvalidNumericRange("qty".into())
+    );
+}
+
+#[test]
+fn rejects_invalid_pattern() {
+    assert_eq!(
+        FieldSpec::text("code")
+            .with_validation(FieldValidation {
+                pattern: Some("(".into()),
+                ..Default::default()
+            })
+            .validate_definition("code")
+            .unwrap_err(),
+        AdminSpecError::InvalidPattern("code".into())
+    );
+}
+
+#[test]
+fn rejects_enum_without_values() {
+    assert_eq!(
+        FieldSpec::new("status", FieldKind::Enum)
+            .validate_definition("status")
+            .unwrap_err(),
+        AdminSpecError::EnumValuesRequired("status".into())
+    );
+}
+
+#[test]
+fn rejects_pattern_on_int() {
+    assert_eq!(
+        FieldSpec::int("qty")
+            .with_validation(FieldValidation {
+                pattern: Some(r"^\d+$".into()),
+                ..Default::default()
+            })
+            .validate_definition("qty")
+            .unwrap_err(),
+        AdminSpecError::ValidationKindMismatch("qty".into())
+    );
+}
+
+#[test]
+fn rejects_null_default_on_non_nullable_field() {
+    let mut field = FieldSpec::text("title").required();
+    field.default = Some(serde_json::Value::Null);
+    let spec = AdminResourceSpec::new("orders", "orders.access").field(field);
+    assert!(matches!(
+        spec.validate(),
+        Err(AdminSpecError::InvalidDefault(key)) if key == "title"
+    ));
+}
+
+#[test]
+fn resource_validate_runs_field_definition_checks() {
+    let spec = AdminResourceSpec::new("orders", "orders.access").field(
+        FieldSpec::text("name").with_validation(FieldValidation {
+            min_length: Some(5),
+            max_length: Some(1),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        spec.validate().unwrap_err(),
+        AdminSpecError::InvalidLengthRange("name".into())
+    );
 }

@@ -286,7 +286,11 @@ impl AdminResourceSpec {
             if !seen_fields.insert(field.key.clone()) {
                 return Err(AdminSpecError::DuplicateField(field.key.clone()));
             }
+            field.validate_definition(&field.key)?;
             if let Some(default) = &field.default {
+                if default.is_null() && !field.nullable {
+                    return Err(AdminSpecError::InvalidDefault(field.key.clone()));
+                }
                 if !default_matches_kind(default, field.kind) {
                     return Err(AdminSpecError::InvalidDefault(field.key.clone()));
                 }

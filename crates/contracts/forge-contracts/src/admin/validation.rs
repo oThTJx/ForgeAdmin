@@ -28,6 +28,16 @@ pub enum AdminSpecError {
     UnknownViewField(String),
     #[error("invalid default for field: {0}")]
     InvalidDefault(String),
+    #[error("invalid length range for field: {0}")]
+    InvalidLengthRange(String),
+    #[error("invalid numeric range for field: {0}")]
+    InvalidNumericRange(String),
+    #[error("invalid pattern for field: {0}")]
+    InvalidPattern(String),
+    #[error("enum values required for field: {0}")]
+    EnumValuesRequired(String),
+    #[error("validation constraint kind mismatch for field: {0}")]
+    ValidationKindMismatch(String),
     #[error("resource id is empty")]
     EmptyResourceId,
     #[error("access permission is empty")]

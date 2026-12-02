@@ -173,6 +173,59 @@ impl FieldSpec {
         self.write_permission = Some(code.into());
         self
     }
+
+    pub fn with_validation(mut self, validation: FieldValidation) -> Self {
+        self.validation = validation;
+        self
+    }
+
+    /// Reject inconsistent constraint declarations before registration.
+    pub fn validate_definition(&self, field: &str) -> super::validation::AdminSpecResult<()> {
+        use super::validation::AdminSpecError;
+        use FieldKind::*;
+
+        let v = &self.validation;
+        if let (Some(min), Some(max)) = (v.min_length, v.max_length) {
+            if min > max {
+                return Err(AdminSpecError::InvalidLengthRange(field.into()));
+            }
+        }
+        if let (Some(min), Some(max)) = (v.min, v.max) {
+            if min > max {
+                return Err(AdminSpecError::InvalidNumericRange(field.into()));
+            }
+        }
+
+        let length_ok = matches!(self.kind, Text);
+        let numeric_ok = matches!(self.kind, Int | Float | Decimal);
+        let pattern_ok = matches!(self.kind, Text);
+        let enum_ok = matches!(self.kind, Enum);
+
+        if (v.min_length.is_some() || v.max_length.is_some()) && !length_ok {
+            return Err(AdminSpecError::ValidationKindMismatch(field.into()));
+        }
+        if (v.min.is_some() || v.max.is_some()) && !numeric_ok {
+            return Err(AdminSpecError::ValidationKindMismatch(field.into()));
+        }
+        if v.pattern.is_some() && !pattern_ok {
+            return Err(AdminSpecError::ValidationKindMismatch(field.into()));
+        }
+        if !v.enum_values.is_empty() && !enum_ok {
+            return Err(AdminSpecError::ValidationKindMismatch(field.into()));
+        }
+
+        if matches!(self.kind, Enum) && v.enum_values.is_empty() {
+            return Err(AdminSpecError::EnumValuesRequired(field.into()));
+        }
+
+        if let Some(pattern) = &v.pattern {
+            if regex::Regex::new(pattern).is_err() {
+                return Err(AdminSpecError::InvalidPattern(field.into()));
+            }
+        }
+
+        Ok(())
+    }
 }
 
 /// Returns true when `key` is a safe identifier (snake_case / alphanumeric).
