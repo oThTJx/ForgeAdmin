@@ -7,7 +7,9 @@ use crate::policy::{
 use crate::resource::{
     ListPage, Record, RecordId, RecordScope, ExecutionResource, SecuredQuery, SortDir, UserQuery,
 };
-use crate::validation::{validate_create, validate_update};
+use crate::field_validation::CompiledFieldValidator;
+use crate::validation::{validate_create_record, validate_update_record};
+use std::collections::BTreeMap;
 use forge_contracts::admin::{AdminResourceSpec, FieldKind};
 use forge_data::{
     Executor, MemoryDatabase, OutboxAppender, PendingEvent, Statement, Transaction,
@@ -221,6 +223,8 @@ pub struct AdminRuntime<P: AdminPolicy> {
     policy: P,
     /// Authoritative Admin specs (Plan 03).
     specs: HashMap<String, AdminResourceSpec>,
+    /// Per-resource compiled field validators (Plan 01).
+    pub(crate) field_validators: HashMap<String, BTreeMap<String, CompiledFieldValidator>>,
     /// Derived execution view used by policy/providers until fully migrated.
     resources: HashMap<String, ExecutionResource>,
     providers: HashMap<String, Arc<dyn ResourceDataProvider>>,
@@ -236,6 +240,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         Self {
             policy,
             specs: HashMap::new(),
+            field_validators: HashMap::new(),
             resources: HashMap::new(),
             providers: HashMap::new(),
             audit: None,
@@ -351,6 +356,10 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         }
         spec.validate()
             .map_err(|e| AdminError::Message(e.to_string()))?;
+        let mut validators = BTreeMap::new();
+        for field in &spec.fields {
+            validators.insert(field.key.clone(), CompiledFieldValidator::compile(field)?);
+        }
         let id = spec.id.clone();
         if self.specs.contains_key(&id)
             || self.resources.contains_key(&id)
@@ -362,6 +371,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         }
         let def = ExecutionResource::from_admin_spec(&spec);
         self.specs.insert(id.clone(), spec);
+        self.field_validators.insert(id.clone(), validators);
         self.resources.insert(id.clone(), def);
         self.providers.insert(id, provider);
         Ok(())
@@ -485,7 +495,12 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         let mut record = record;
         let create_spec = self.specs.get(resource_id).cloned();
         if let Some(spec) = &create_spec {
-            record.data = validate_create(spec, principal, &record.data)?;
+            let empty = BTreeMap::new();
+            let validators = self
+                .field_validators
+                .get(resource_id)
+                .unwrap_or(&empty);
+            record.data = validate_create_record(spec, validators, principal, &record.data)?;
         }
         let resource = self.resource(resource_id)?;
         // The soft-delete flag is server-owned: new rows are always alive.
@@ -642,8 +657,13 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         // a projected PATCH base or a partial PUT body. Spec-aware path also
         // drops hidden keys from the client patch instead of applying them.
         let update_spec = self.specs.get(resource_id).cloned();
+        let empty = BTreeMap::new();
+        let validators = self
+            .field_validators
+            .get(resource_id)
+            .unwrap_or(&empty);
         let merged = if let Some(spec) = &update_spec {
-            validate_update(spec, principal, &existing.data, &patch)?
+            validate_update_record(spec, validators, principal, &existing.data, &patch, false)?
         } else {
             merge_record_data(existing.data.clone(), patch)
         };
@@ -788,6 +808,21 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             id: id.clone(),
             data: Value::Object(data),
         };
+        if let Some(spec) = self.specs.get(resource_id) {
+            let empty = BTreeMap::new();
+            let validators = self
+                .field_validators
+                .get(resource_id)
+                .unwrap_or(&empty);
+            record.data = validate_update_record(
+                spec,
+                validators,
+                principal,
+                &existing.data,
+                &record.data,
+                true,
+            )?;
+        }
         if let Some((field, stored)) = &version {
             if let Some(obj) = record.data.as_object_mut() {
                 obj.insert(field.clone(), json!(stored + 1));

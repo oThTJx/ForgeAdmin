@@ -1,11 +1,14 @@
 //! Spec-driven field / view / filter enforcement for AdminResourceSpec.
 
 use crate::error::{AdminError, AdminResult};
+use crate::field_validation::CompiledFieldValidator;
 use crate::policy::AdminPrincipal;
 use crate::resource::Record;
 use forge_contracts::admin::{AdminResourceSpec, FieldSpec, FieldVisibility, ViewKind};
+use forge_contracts::web::ValidationIssue;
 use forge_data::FilterExpr;
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 
 fn field_map(spec: &AdminResourceSpec) -> std::collections::BTreeMap<&str, &FieldSpec> {
     spec.field_map()
@@ -59,6 +62,107 @@ fn reject_unknown(spec: &AdminResourceSpec, key: &str) -> AdminResult<()> {
     } else {
         Err(AdminError::Forbidden("field_not_declared"))
     }
+}
+
+fn collect_issue(
+    validator: &CompiledFieldValidator,
+    value: &Value,
+    issues: &mut Vec<ValidationIssue>,
+) {
+    if let Err(mut found) = validator.validate(value) {
+        issues.append(&mut found);
+    }
+}
+
+/// Mass-assignment + defaults + field constraints for create.
+pub fn validate_create_record(
+    spec: &AdminResourceSpec,
+    validators: &BTreeMap<String, CompiledFieldValidator>,
+    principal: &AdminPrincipal,
+    data: &Value,
+) -> AdminResult<Value> {
+    let mut out = validate_create(spec, principal, data)?;
+    if let Some(obj) = out.as_object_mut() {
+        for field in &spec.fields {
+            if visibility(field, ViewKind::Create) != FieldVisibility::ReadWrite {
+                continue;
+            }
+            if obj.contains_key(&field.key) {
+                continue;
+            }
+            if let Some(default) = &field.default {
+                obj.insert(field.key.clone(), default.clone());
+            }
+        }
+    }
+
+    let mut issues = Vec::new();
+    for field in &spec.fields {
+        if visibility(field, ViewKind::Create) != FieldVisibility::ReadWrite {
+            continue;
+        }
+        let Some(validator) = validators.get(&field.key) else {
+            continue;
+        };
+        let value = out.get(&field.key).unwrap_or(&Value::Null);
+        collect_issue(validator, value, &mut issues);
+    }
+    if !issues.is_empty() {
+        return Err(AdminError::Validation(issues));
+    }
+    Ok(out)
+}
+
+/// Mass-assignment merge + field constraints for PATCH (`put=false`) or
+/// resulting-record checks for PUT (`put=true`).
+pub fn validate_update_record(
+    spec: &AdminResourceSpec,
+    validators: &BTreeMap<String, CompiledFieldValidator>,
+    principal: &AdminPrincipal,
+    before: &Value,
+    patch: &Value,
+    put: bool,
+) -> AdminResult<Value> {
+    if put {
+        // Caller already built the replacement object in `patch`.
+        let mut issues = Vec::new();
+        for field in &spec.fields {
+            if visibility(field, ViewKind::Edit) != FieldVisibility::ReadWrite {
+                continue;
+            }
+            let Some(validator) = validators.get(&field.key) else {
+                continue;
+            };
+            let value = patch.get(&field.key).unwrap_or(&Value::Null);
+            collect_issue(validator, value, &mut issues);
+        }
+        if !issues.is_empty() {
+            return Err(AdminError::Validation(issues));
+        }
+        return Ok(patch.clone());
+    }
+
+    let patch_obj = patch.get("data").unwrap_or(patch);
+    let supplied: Vec<String> = patch_obj
+        .as_object()
+        .map(|o| o.keys().cloned().collect())
+        .unwrap_or_default();
+    let merged = validate_update(spec, principal, before, patch)?;
+    let mut issues = Vec::new();
+    for key in supplied {
+        if key == "id" || key == spec.identity.primary_key {
+            continue;
+        }
+        let Some(validator) = validators.get(&key) else {
+            continue;
+        };
+        let value = merged.get(&key).unwrap_or(&Value::Null);
+        collect_issue(validator, value, &mut issues);
+    }
+    if !issues.is_empty() {
+        return Err(AdminError::Validation(issues));
+    }
+    Ok(merged)
 }
 
 /// Validate a create payload: unknown and read-only / hidden form fields are rejected.

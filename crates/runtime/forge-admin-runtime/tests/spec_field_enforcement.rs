@@ -1,11 +1,13 @@
 use forge_admin_runtime::{
     export_fields, import_fields, project_for_view, validate_create, validate_filter,
-    validate_search_field, validate_sort_field, validate_update, AdminPrincipal, AdminResourceSpec,
-    Record, RecordId, ViewKind,
+    validate_search_field, validate_sort_field, validate_update, AdminError, AdminPrincipal,
+    AdminResourceSpec, AdminRuntime, MemoryJsonStore, PermissionPolicy, Record, RecordId,
+    ResourceDataProvider, ViewKind,
 };
-use forge_contracts::admin::{FieldSpec, FieldVisibility};
+use forge_contracts::admin::{FieldSpec, FieldValidation, FieldVisibility};
 use forge_data::{FilterExpr, FilterOperator, Value as DataValue};
 use serde_json::json;
+use std::sync::Arc;
 
 fn sample_spec() -> AdminResourceSpec {
     AdminResourceSpec::new("notes", "notes.access")
@@ -22,6 +24,37 @@ fn sample_spec() -> AdminResourceSpec {
 
 fn alice() -> AdminPrincipal {
     AdminPrincipal::new("alice", ["notes.access", "notes.create", "notes.update"])
+}
+
+fn validated_resource() -> AdminResourceSpec {
+    let mut status = FieldSpec::text("status");
+    status.default = Some(json!("draft"));
+    AdminResourceSpec::new("items", "items.access")
+        .named_action("create", "items.create")
+        .named_action("update", "items.update")
+        .field(FieldSpec::text("id").required())
+        .field(FieldSpec::text("owner_id"))
+        .field(FieldSpec::text("title").required())
+        .field(status)
+        .field(
+            FieldSpec::text("code").with_validation(FieldValidation {
+                max_length: Some(3),
+                ..Default::default()
+            }),
+        )
+}
+
+fn items_runtime(store: Arc<MemoryJsonStore>) -> AdminRuntime<PermissionPolicy> {
+    let mut rt = AdminRuntime::new(PermissionPolicy::new());
+    rt.register(validated_resource(), store).expect("register");
+    rt
+}
+
+fn items_admin() -> AdminPrincipal {
+    AdminPrincipal::new(
+        "alice",
+        ["items.access", "items.create", "items.update", "items.scope.all"],
+    )
 }
 
 #[test]
@@ -149,4 +182,111 @@ fn field_visibility_helpers_match_expectations() {
     assert_eq!(form.form, FieldVisibility::ReadWrite);
     assert!(form.importable);
     assert!(!form.exportable);
+}
+
+#[tokio::test]
+async fn create_applies_declared_default_before_validation() {
+    let store = Arc::new(MemoryJsonStore::new());
+    let rt = items_runtime(store);
+    let created = rt
+        .create(
+            &items_admin(),
+            "items",
+            Record {
+                id: RecordId::new("i1"),
+                data: json!({ "id": "i1", "owner_id": "alice", "title": "Hello" }),
+            },
+        )
+        .await
+        .expect("create");
+    assert_eq!(created.data["status"], json!("draft"));
+}
+
+#[tokio::test]
+async fn create_rejects_missing_required_field() {
+    let store = Arc::new(MemoryJsonStore::new());
+    let rt = items_runtime(store.clone());
+    let err = rt
+        .create(
+            &items_admin(),
+            "items",
+            Record {
+                id: RecordId::new("i2"),
+                data: json!({ "id": "i2", "owner_id": "alice" }),
+            },
+        )
+        .await
+        .expect_err("missing title");
+    match err {
+        AdminError::Validation(issues) => {
+            assert!(
+                issues.iter().any(|i| i.field == "title" && i.code == "required"),
+                "{issues:?}"
+            );
+        }
+        other => panic!("expected Validation, got {other}"),
+    }
+    assert!(
+        store.find(&RecordId::new("i2")).await.unwrap().is_none(),
+        "provider must not be called on validation failure"
+    );
+}
+
+#[tokio::test]
+async fn patch_preserves_required_field_when_absent() {
+    let store = Arc::new(MemoryJsonStore::new());
+    store.insert_json(
+        "i3",
+        json!({
+            "id": "i3",
+            "owner_id": "alice",
+            "title": "Keep",
+            "status": "draft",
+        }),
+    );
+    let rt = items_runtime(store);
+    let updated = rt
+        .patch(
+            &items_admin(),
+            "items",
+            &RecordId::new("i3"),
+            json!({ "status": "open" }),
+        )
+        .await
+        .expect("patch");
+    assert_eq!(updated.data["title"], json!("Keep"));
+    assert_eq!(updated.data["status"], json!("open"));
+}
+
+#[tokio::test]
+async fn patch_rejects_explicit_null_for_non_nullable() {
+    let store = Arc::new(MemoryJsonStore::new());
+    store.insert_json(
+        "i4",
+        json!({
+            "id": "i4",
+            "owner_id": "alice",
+            "title": "Keep",
+            "status": "draft",
+        }),
+    );
+    let rt = items_runtime(store);
+    let err = rt
+        .patch(
+            &items_admin(),
+            "items",
+            &RecordId::new("i4"),
+            json!({ "title": null }),
+        )
+        .await
+        .expect_err("null title");
+    match err {
+        AdminError::Validation(issues) => {
+            assert!(
+                issues.iter().any(|i| i.field == "title" && i.code == "required"),
+                "{issues:?}"
+            );
+        }
+        other => panic!("expected Validation, got {other}"),
+    }
 }

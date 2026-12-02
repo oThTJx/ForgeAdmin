@@ -1,14 +1,16 @@
 //! Secured Admin custom actions (record / bulk / page).
 
 use crate::error::{AdminError, AdminResult};
+use crate::field_validation::CompiledFieldValidator;
 use crate::policy::{authorize_view, AdminPolicy, AdminPrincipal};
 use crate::provider::AdminRuntime;
 use crate::resource::{Record, RecordId};
 use crate::validation::validate_create;
 use forge_contracts::admin::{ActionKind, ActionSpec, AdminResourceSpec};
+use forge_contracts::web::ValidationIssue;
 use forge_data::Transaction;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -120,9 +122,11 @@ fn authorize_action_spec(principal: &AdminPrincipal, action: &ActionSpec) -> Adm
     }
 }
 
-/// Filter action input to declared writable form fields.
+/// Filter action input to declared writable form fields, then enforce
+/// constraints on the supplied values (same field validators as create).
 fn sanitize_input(
     spec: &AdminResourceSpec,
+    validators: &BTreeMap<String, CompiledFieldValidator>,
     principal: &AdminPrincipal,
     input: Value,
 ) -> AdminResult<Value> {
@@ -130,7 +134,24 @@ fn sanitize_input(
     match payload {
         Value::Null => Ok(json!({})),
         Value::Object(ref o) if o.is_empty() => Ok(json!({})),
-        Value::Object(_) => validate_create(spec, principal, &payload),
+        Value::Object(_) => {
+            let out = validate_create(spec, principal, &payload)?;
+            let mut issues: Vec<ValidationIssue> = Vec::new();
+            if let Some(obj) = out.as_object() {
+                for (key, value) in obj {
+                    let Some(validator) = validators.get(key) else {
+                        continue;
+                    };
+                    if let Err(mut found) = validator.validate(value) {
+                        issues.append(&mut found);
+                    }
+                }
+            }
+            if !issues.is_empty() {
+                return Err(AdminError::Validation(issues));
+            }
+            Ok(out)
+        }
         other => Err(AdminError::BadRequest(format!(
             "action input must be a JSON object, got {other}"
         ))),
@@ -191,7 +212,12 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             .ok_or(AdminError::RecordNotFound)?;
         authorize_view(self.policy(), principal, resource, &record)?;
 
-        let input = sanitize_input(&spec, principal, input)?;
+        let empty = BTreeMap::new();
+        let validators = self
+            .field_validators
+            .get(resource_id)
+            .unwrap_or(&empty);
+        let input = sanitize_input(&spec, validators, principal, input)?;
         let handler = self
             .actions
             .get(resource_id, action_name)
@@ -254,7 +280,12 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         }
         let records: Vec<&Record> = owned.iter().collect();
 
-        let input = sanitize_input(&spec, principal, input)?;
+        let empty = BTreeMap::new();
+        let validators = self
+            .field_validators
+            .get(resource_id)
+            .unwrap_or(&empty);
+        let input = sanitize_input(&spec, validators, principal, input)?;
         let handler = self
             .actions
             .get(resource_id, action_name)
@@ -303,7 +334,12 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             }
         }
 
-        let input = sanitize_input(&spec, principal, input)?;
+        let empty = BTreeMap::new();
+        let validators = self
+            .field_validators
+            .get(resource_id)
+            .unwrap_or(&empty);
+        let input = sanitize_input(&spec, validators, principal, input)?;
         let handler = self
             .actions
             .get(resource_id, action_name)

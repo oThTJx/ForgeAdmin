@@ -1,3 +1,4 @@
+use forge_contracts::web::ValidationIssue;
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -20,6 +21,9 @@ pub enum AdminError {
     #[error("bad request: {0}")]
     BadRequest(String),
 
+    #[error("validation failed")]
+    Validation(Vec<ValidationIssue>),
+
     #[error("{0}")]
     Message(String),
 }
@@ -37,6 +41,14 @@ impl From<AdminError> for forge_web::WebError {
             AdminError::Conflict(m) => forge_web::WebError::Conflict(m),
             AdminError::UnknownAction(a) | AdminError::BadRequest(a) => {
                 forge_web::WebError::BadRequest(a)
+            }
+            // Task 4 replaces this with WebError::Validation; keep envelope compileable now.
+            AdminError::Validation(issues) => {
+                let msg = issues
+                    .first()
+                    .map(|i| format!("{}: {}", i.field, i.message))
+                    .unwrap_or_else(|| "validation failed".into());
+                forge_web::WebError::BadRequest(msg)
             }
             AdminError::Message(m) => forge_web::WebError::Internal(m),
         }

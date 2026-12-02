@@ -6,9 +6,10 @@ use crate::provider::AdminRuntime;
 use crate::resource::{Record, RecordId, UserQuery};
 use crate::validation::{export_fields, import_fields};
 use calamine::{Data, Reader, Xlsx};
+use forge_contracts::admin::{AdminResourceSpec, FieldKind};
 use rust_xlsxwriter::Workbook;
 use serde_json::{json, Map, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 
 const EXPORT_LIMIT: u64 = 10_000;
@@ -97,6 +98,67 @@ fn cell_to_json(cell: &Data) -> Value {
     }
 }
 
+/// Coerce spreadsheet cell JSON into the field's declared kind so Excel's
+/// float-encoded integers/bools survive create validation.
+fn coerce_import_value(kind: FieldKind, value: Value) -> Value {
+    match kind {
+        FieldKind::Int => match &value {
+            Value::Number(n) => n
+                .as_i64()
+                .or_else(|| n.as_u64().map(|u| u as i64))
+                .or_else(|| {
+                    n.as_f64()
+                        .filter(|f| f.is_finite() && f.fract() == 0.0)
+                        .map(|f| f as i64)
+                })
+                .map(|i| json!(i))
+                .unwrap_or(value),
+            Value::String(s) => s
+                .trim()
+                .parse::<i64>()
+                .map(|i| json!(i))
+                .unwrap_or(value),
+            _ => value,
+        },
+        FieldKind::Bool => match &value {
+            Value::Bool(_) => value,
+            Value::Number(n) => match n.as_i64().or_else(|| {
+                n.as_f64()
+                    .filter(|f| f.is_finite() && f.fract() == 0.0)
+                    .map(|f| f as i64)
+            }) {
+                Some(0) => json!(false),
+                Some(1) => json!(true),
+                _ => value,
+            },
+            Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
+                "true" | "1" | "yes" => json!(true),
+                "false" | "0" | "no" => json!(false),
+                _ => value,
+            },
+            _ => value,
+        },
+        FieldKind::Float | FieldKind::Decimal => match &value {
+            Value::String(s) => s
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|f| f.is_finite())
+                .map(|f| json!(f))
+                .unwrap_or(value),
+            _ => value,
+        },
+        _ => value,
+    }
+}
+
+fn field_kinds(spec: &AdminResourceSpec) -> HashMap<String, FieldKind> {
+    spec.fields
+        .iter()
+        .map(|f| (f.key.clone(), f.kind))
+        .collect()
+}
+
 /// Parse an `.xlsx` body: first row is the header (resource field names), each
 /// following row is created through `admin.create` (per-row authz + audit).
 /// Returns `(created, failures)`.
@@ -106,9 +168,9 @@ pub async fn import_rows<P: AdminPolicy>(
     resource_id: &str,
     bytes: &[u8],
 ) -> AdminResult<(usize, Vec<Value>)> {
-    let allowed: HashSet<String> = import_fields(admin.spec(resource_id)?, principal)
-        .into_iter()
-        .collect();
+    let spec = admin.spec(resource_id)?;
+    let allowed: HashSet<String> = import_fields(spec, principal).into_iter().collect();
+    let kinds = field_kinds(spec);
     let _ = admin.resource(resource_id)?;
 
     let mut workbook: Xlsx<_> =
@@ -140,10 +202,15 @@ pub async fn import_rows<P: AdminPolicy>(
             if h.is_empty() {
                 continue;
             }
-            let value = cell_to_json(cell);
-            if !value.is_null() {
-                map.insert(h.clone(), value);
+            let raw = cell_to_json(cell);
+            if raw.is_null() {
+                continue;
             }
+            let value = match kinds.get(h) {
+                Some(kind) => coerce_import_value(*kind, raw),
+                None => raw,
+            };
+            map.insert(h.clone(), value);
         }
         if map.is_empty() {
             continue;
