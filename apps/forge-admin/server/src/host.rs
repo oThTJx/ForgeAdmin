@@ -1,7 +1,8 @@
 //! Testable host assembly — builds AdminRuntime / router / container without binding TCP.
 
 use crate::config::{AppConfig, CacheDriver};
-use crate::http_handlers::{DbPing, MetricsDoc, OpenApiDoc};
+use crate::http::{DbPing, MetricsDoc, OpenApiDoc};
+use crate::jobs::EchoJob;
 use crate::openapi_catalog;
 use crate::runtime;
 use crate::database::seeders::{product_seed_registry, ProductSeedInput};
@@ -34,8 +35,7 @@ use forge_data_postgres::PgDatabase;
 #[cfg(any(feature = "orders", feature = "crm"))]
 use forge_extension_host::ExtensionHost;
 use forge_jobs::{
-    JobDefinition, JobFuture, JobHandler, JobInvokeContext, JobQueue, JobRegistry, PgJobQueue,
-    ScheduleSpec,
+    JobDefinition, JobQueue, JobRegistry, PgJobQueue, ScheduleSpec,
 };
 use forge_kernel::di::{Container, ContainerBuilder};
 use forge_kernel::module::{ModuleApp, ModuleAppBuilder};
@@ -64,18 +64,6 @@ pub struct BuiltHost {
     pub runtime_roles: crate::runtime::RoleRuntime,
     /// Owned module lifecycle for graceful shutdown in `app::run`.
     pub(crate) module_app: ModuleApp,
-}
-
-/// Sample registered job so the queue has at least one executable handler.
-struct EchoJob;
-
-impl JobHandler for EchoJob {
-    fn invoke<'a>(&'a self, ctx: JobInvokeContext<'a>) -> JobFuture<'a> {
-        Box::pin(async move {
-            tracing::info!(job_id = %ctx.job.job_id, attempt = ctx.job.attempt, "demo.echo ran");
-            Ok(serde_json::json!({ "echo": ctx.payload }))
-        })
-    }
 }
 
 /// Assemble auth over either Postgres or Redis session/lockout stores. Both
@@ -433,7 +421,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             "host.realtime.ws",
             Method::GET,
             "/realtime/ws",
-            HandlerFn::new(crate::http_handlers::realtime_ws),
+            HandlerFn::new(crate::http::realtime_ws),
         )
         .merge(protected_routes);
 
@@ -451,22 +439,22 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             "host.health",
             Method::GET,
             "/health",
-            HandlerFn::new(crate::http_handlers::health),
+            HandlerFn::new(crate::http::health),
         )
         .named(
             "host.ready",
             Method::GET,
             "/ready",
-            HandlerFn::new(crate::http_handlers::ready),
+            HandlerFn::new(crate::http::ready),
         )
         .named(
             "host.metrics",
             Method::GET,
             "/metrics",
-            HandlerFn::new(crate::http_handlers::metrics),
+            HandlerFn::new(crate::http::metrics),
         );
     if config.expose_docs {
-        api = api.get("/docs", HandlerFn::new(crate::http_handlers::docs));
+        api = api.get("/docs", HandlerFn::new(crate::http::docs));
     }
     let api = api.nest("", login_routes).nest("", protected);
 
@@ -498,7 +486,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .expect("openapi verified against assembled routes");
 
     let router = if config.expose_docs {
-        api.get("/openapi.json", HandlerFn::new(crate::http_handlers::openapi))
+        api.get("/openapi.json", HandlerFn::new(crate::http::openapi))
             .with_metrics(http_metrics.clone())
     } else {
         api.with_metrics(http_metrics.clone())
