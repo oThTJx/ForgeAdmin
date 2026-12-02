@@ -55,6 +55,10 @@ pub struct StorageConfig {
     pub root: PathBuf,
     pub max_bytes: usize,
     pub allowed_exts: Vec<String>,
+    /// TTL for direct-upload intents (`FORGE_UPLOAD_INTENT_TTL_SECS`, default 900).
+    pub upload_intent_ttl_secs: u64,
+    /// When false, `POST /admin/files/upload-url` is rejected (local driver default).
+    pub direct_upload: bool,
 }
 
 impl StorageConfig {
@@ -75,10 +79,24 @@ impl StorageConfig {
                     .collect()
             })
             .unwrap_or_else(default_exts);
+        let upload_intent_ttl_secs = std::env::var("FORGE_UPLOAD_INTENT_TTL_SECS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(900);
+        let direct_upload = matches!(
+            std::env::var("FORGE_STORAGE_DRIVER")
+                .unwrap_or_else(|_| "local".into())
+                .to_ascii_lowercase()
+                .as_str(),
+            "s3"
+        );
         Self {
             root,
             max_bytes,
             allowed_exts,
+            upload_intent_ttl_secs,
+            direct_upload,
         }
     }
 }

@@ -205,6 +205,8 @@ async fn fixture() -> Fixture {
             root: PathBuf::from("./unused"),
             max_bytes: 1024 * 1024,
             allowed_exts: vec!["png".into(), "txt".into()],
+            upload_intent_ttl_secs: 900,
+            direct_upload: true,
         },
         metadata.clone(),
         objects.clone(),
