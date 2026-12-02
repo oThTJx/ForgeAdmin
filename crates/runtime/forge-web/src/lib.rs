@@ -11,6 +11,7 @@ mod listen;
 mod metrics;
 mod middleware;
 mod openapi;
+mod origin;
 mod request;
 mod request_context;
 mod response;
@@ -41,6 +42,7 @@ pub use middleware::{
     SecurityHeadersMiddleware, StderrAccessLog, TimeoutMiddleware, TracingAccessLog,
 };
 pub use openapi::{OpenApiBuilder, OpenApiError, OpenApiInfo, OperationDoc};
+pub use origin::OriginPolicy;
 pub use request::{Method, RequestParts, WebRequest};
 pub use request_context::{HttpRequestContext, RequestTraceContext};
 pub use response::{IntoResponse, ResponseBody, WebResponse};

@@ -5,7 +5,7 @@
 use forge_admin_storage::StorageConfig;
 use forge_auth::validate_password;
 use forge_kernel::runtime::ProcessRole;
-use forge_web::HttpListenConfig;
+use forge_web::{HttpListenConfig, OriginPolicy};
 use http::Uri;
 use std::str::FromStr;
 use std::time::Duration;
@@ -56,6 +56,8 @@ pub struct AppConfig {
     pub cache_namespace: String,
     /// Outbox relay batch size (`FORGE_EVENT_RELAY_BATCH`, default 100, must be > 0).
     pub event_relay_batch: usize,
+    /// Browser WebSocket Origin policy (`FORGE_WS_ALLOWED_ORIGINS`; default same-origin).
+    pub ws_origins: OriginPolicy,
 }
 
 impl AppConfig {
@@ -174,6 +176,10 @@ impl AppConfig {
             std::env::var("FORGE_EVENT_RELAY_BATCH").ok().as_deref(),
         )?;
 
+        let ws_origins = parse_ws_allowed_origins(
+            std::env::var("FORGE_WS_ALLOWED_ORIGINS").ok().as_deref(),
+        )?;
+
         Ok(Self {
             database_url,
             listen,
@@ -191,6 +197,7 @@ impl AppConfig {
             cache_driver,
             cache_namespace,
             event_relay_batch,
+            ws_origins,
         })
     }
 
@@ -220,6 +227,7 @@ impl AppConfig {
             cache_driver: CacheDriver::None,
             cache_namespace: "forge".into(),
             event_relay_batch: 100,
+            ws_origins: OriginPolicy::same_origin(),
         }
     }
 
@@ -227,6 +235,23 @@ impl AppConfig {
     pub fn max_body_bytes(&self) -> usize {
         self.storage.max_bytes.saturating_mul(2) + 256 * 1024
     }
+}
+
+/// Parse `FORGE_WS_ALLOWED_ORIGINS`.
+///
+/// Empty / unset → same-origin. Comma-separated absolute origins → allow-list.
+/// Does not read `X-Forwarded-Host`; only the request `Host` is used for same-origin.
+pub fn parse_ws_allowed_origins(raw: Option<&str>) -> Result<OriginPolicy, String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(OriginPolicy::same_origin());
+    };
+    let origins: Vec<String> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    OriginPolicy::allow(origins).map_err(|e| e.to_string())
 }
 
 /// Parse `FORGE_EVENT_RELAY_BATCH` (default 100; must be positive).
@@ -323,8 +348,44 @@ mod tests {
             cache_driver: CacheDriver::None,
             cache_namespace: "forge".into(),
             event_relay_batch: 100,
+            ws_origins: OriginPolicy::same_origin(),
         };
         assert_eq!(cfg.max_body_bytes(), 100 * 2 + 256 * 1024);
+    }
+
+    #[test]
+    fn ws_origins_default_same_origin() {
+        let policy = parse_ws_allowed_origins(None).unwrap();
+        assert!(policy
+            .check(
+                Some(&http::HeaderValue::from_static("https://admin.example.com")),
+                Some(&http::HeaderValue::from_static("admin.example.com")),
+            )
+            .is_ok());
+        assert!(policy
+            .check(
+                Some(&http::HeaderValue::from_static("https://evil.example")),
+                Some(&http::HeaderValue::from_static("admin.example.com")),
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn ws_origins_allow_list_parses() {
+        let policy =
+            parse_ws_allowed_origins(Some("https://admin.example.com, https://other.example"))
+                .unwrap();
+        assert!(policy
+            .check(
+                Some(&http::HeaderValue::from_static("https://other.example")),
+                Some(&http::HeaderValue::from_static("ignored")),
+            )
+            .is_ok());
+    }
+
+    #[test]
+    fn ws_origins_malformed_rejected() {
+        assert!(parse_ws_allowed_origins(Some("not-a-url")).is_err());
     }
 
     #[test]

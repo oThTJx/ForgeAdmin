@@ -41,8 +41,8 @@ use forge_kernel::module::{ModuleApp, ModuleAppBuilder};
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_web::{
     AccessLogMiddleware, CorsMiddleware, HandlerFn, Method, OpenApiBuilder, OpenApiInfo,
-    RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware, TimeoutMiddleware,
-    TracingAccessLog, UrlGenerator,
+    OriginPolicy, RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware,
+    TimeoutMiddleware, TracingAccessLog, UrlGenerator,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -417,6 +417,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .layer(Arc::new(forge_web::IdempotencyMiddleware::new(Arc::new(
             PgIdempotencyStore::new(db.clone()),
         ))))
+        .named(
+            "host.realtime.ws",
+            Method::GET,
+            "/realtime/ws",
+            HandlerFn::new(crate::http_handlers::realtime_ws),
+        )
         .merge(protected_routes);
 
     let http_metrics = Arc::new(forge_web::Metrics::new());
@@ -545,6 +551,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .unwrap();
     let urls_for_di = urls.clone();
     b.singleton::<Arc<UrlGenerator>>(move || Ok(urls_for_di.clone()))
+        .unwrap();
+
+    let ws_origins = Arc::new(config.ws_origins.clone());
+    b.singleton::<Arc<OriginPolicy>>(move || Ok(ws_origins.clone()))
         .unwrap();
 
     // Optional application cache — never authority for auth/session/permissions.

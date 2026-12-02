@@ -338,6 +338,16 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
             Method::GET,
             "/metrics",
             public_op("prometheusMetrics", "Prometheus metrics", "ops"),
+        )
+        .operation(
+            Method::GET,
+            "/realtime/ws",
+            protected(
+                "realtimeWebSocket",
+                "Authenticated realtime WebSocket (Origin-checked)",
+                "ops",
+                "authenticated",
+            ),
         );
     if expose_docs {
         builder = builder.operation(
@@ -1273,7 +1283,8 @@ mod tests {
         let mut api = Router::new()
             .get("/health", HandlerFn::new(ok))
             .get("/ready", HandlerFn::new(ok))
-            .get("/metrics", HandlerFn::new(ok));
+            .get("/metrics", HandlerFn::new(ok))
+            .get("/realtime/ws", HandlerFn::new(ok));
         if expose_docs {
             api = api.get("/docs", HandlerFn::new(ok));
         }

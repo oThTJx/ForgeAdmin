@@ -1,9 +1,42 @@
 //! Product-level HTTP handlers: health, readiness, metrics, OpenAPI, Swagger UI.
 
 use forge_data_postgres::PgDatabase;
-use forge_web::{Inject, Json, Query, ResponseBody, WebError, WebResponse};
+use forge_web::{
+    Headers, Inject, Json, OriginPolicy, Query, ResponseBody, WebError, WebResponse,
+    WebSocketConnection, WebSocketFuture, WebSocketHandler, WebSocketMessage, WebSocketUpgrade,
+};
 use serde::Deserialize;
 use std::sync::Arc;
+
+/// Authenticated realtime echo WebSocket (cookie/Bearer via AuthSessionMiddleware).
+struct RealtimeEcho;
+
+impl WebSocketHandler for RealtimeEcho {
+    fn call<'a>(&'a self, mut socket: Box<dyn WebSocketConnection>) -> WebSocketFuture<'a, ()> {
+        Box::pin(async move {
+            while let Some(msg) = socket.recv().await? {
+                match msg {
+                    WebSocketMessage::Close => break,
+                    other => socket.send(other).await?,
+                }
+            }
+            socket.close().await
+        })
+    }
+}
+
+/// `GET /realtime/ws` — Origin policy then WebSocket upgrade.
+pub async fn realtime_ws(
+    Headers(headers): Headers,
+    Inject(policy): Inject<Arc<OriginPolicy>>,
+    upgrade: WebSocketUpgrade,
+) -> Result<WebResponse, WebError> {
+    policy.check(
+        headers.get(http::header::ORIGIN),
+        headers.get(http::header::HOST),
+    )?;
+    Ok(upgrade.accept(Arc::new(RealtimeEcho)))
+}
 
 #[derive(Clone)]
 pub struct OpenApiDoc(pub serde_json::Value);

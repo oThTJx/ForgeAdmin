@@ -4,35 +4,9 @@ use forge_admin_runtime::{AdminRuntime, PermissionPolicy};
 use forge_admin_server::config::AppConfig;
 use forge_admin_server::host::{self, HostBuildInput};
 use forge_admin_server::migrations;
-use forge_admin_storage::StorageConfig;
 use forge_data_postgres::PgDatabase;
-use forge_kernel::runtime::ProcessRole;
-use forge_web::HttpListenConfig;
 use std::net::TcpListener;
 use std::sync::Arc;
-use std::time::Duration;
-
-fn test_config(database_url: String, port: u16) -> AppConfig {
-    AppConfig {
-        database_url,
-        listen: HttpListenConfig::new("127.0.0.1", port),
-        admin_password: "ForgeHarness-Test-Only-9f3a!".into(),
-        storage: StorageConfig {
-            root: std::env::temp_dir().join("forge-host-bindings"),
-            max_bytes: 1024 * 1024,
-            allowed_exts: vec!["txt".into()],
-        },
-        trust_forwarded: false,
-        otlp_endpoint: None,
-        session_ttl: Duration::from_secs(60),
-        captcha_required: false,
-        redis_url: None,
-        metrics_token: None,
-        expose_docs: false,
-        process_role: ProcessRole::Api,
-        public_url: None,
-    }
-}
 
 #[tokio::test]
 async fn host_build_constructs_runtime_without_tcp_bind() {
@@ -50,7 +24,8 @@ async fn host_build_constructs_runtime_without_tcp_bind() {
     let port = probe.local_addr().expect("probe addr").port();
     drop(probe);
 
-    let config = test_config(database_url, port);
+    let mut config = AppConfig::for_test(database_url);
+    config.listen = forge_web::HttpListenConfig::new("127.0.0.1", port);
     let database = PgDatabase::connect(&config.database_url)
         .await
         .expect("connect Postgres for host_bindings");
@@ -78,8 +53,9 @@ async fn host_build_constructs_runtime_without_tcp_bind() {
     assert!(Arc::ptr_eq(&built.admin, admin_di.as_ref()));
 
     // If build bound the listen port, reclaiming it would fail.
-    TcpListener::bind(("127.0.0.1", port))
-        .expect("listen port must remain unbound after host::build");
-
-    built.runtime_roles.cancel_all();
+    let reclaim = TcpListener::bind(format!("127.0.0.1:{port}"));
+    assert!(
+        reclaim.is_ok(),
+        "host::build must not bind the listen port"
+    );
 }

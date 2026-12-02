@@ -1858,6 +1858,7 @@ dependencies = [
 name = "forge-admin-server"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "bytes",
  "forge-admin-crm",
  "forge-admin-orders",
@@ -1878,10 +1879,12 @@ dependencies = [
  "forge-obs",
  "forge-web",
  "forge-web-axum",
+ "futures-util",
  "http 1.5.0",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-tungstenite 0.26.2",
  "tracing",
 ]
 

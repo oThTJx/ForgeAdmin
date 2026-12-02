@@ -48,3 +48,8 @@ bytes = { workspace = true }
 tokio = { workspace = true }
 http = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+futures-util = { workspace = true }
+tokio-tungstenite = "0.26"
