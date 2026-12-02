@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod config;
+pub mod host;
 pub mod http_handlers;
 pub mod migrations;
 pub mod obs;
