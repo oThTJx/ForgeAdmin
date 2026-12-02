@@ -1,0 +1,25 @@
+[package]
+name = "forge-seed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Named, ordered, checksummed seeder runtime with ledger ports"
+publish = false
+
+[features]
+default = []
+postgres = ["dep:forge-data-postgres", "dep:sqlx"]
+
+[dependencies]
+forge-kernel = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+forge-data-postgres = { workspace = true, optional = true }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+], optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }

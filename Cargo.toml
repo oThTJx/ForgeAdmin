@@ -15,6 +15,7 @@ members = [
     "crates/runtime/forge-jobs",
     "crates/runtime/forge-events",
     "crates/runtime/forge-cache",
+    "crates/runtime/forge-seed",
     "crates/runtime/forge-workflow",
     "crates/runtime/forge-obs",
     "crates/runtime/forge-storage",
@@ -103,6 +104,7 @@ forge-jobs = { path = "crates/runtime/forge-jobs" }
 forge-events = { path = "crates/runtime/forge-events" }
 forge-cache = { path = "crates/runtime/forge-cache" }
 forge-cache-redis = { path = "crates/adapters/forge-cache-redis" }
+forge-seed = { path = "crates/runtime/forge-seed" }
 forge-workflow = { path = "crates/runtime/forge-workflow" }
 forge-workflow-temporal = { path = "crates/adapters/forge-workflow-temporal" }
 forge-agent-rig = { path = "crates/adapters/forge-agent-rig" }
