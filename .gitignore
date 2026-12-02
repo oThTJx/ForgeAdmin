@@ -34,3 +34,7 @@ Thumbs.db
 
 # --- Local dev stack (disposable) ---
 /.dev/
+
+# --- Agent worktrees ---
+.worktrees/
+
