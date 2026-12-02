@@ -11,6 +11,7 @@ default = []
 postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 
 [dependencies]
+forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }
 forge-data = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }
@@ -19,6 +20,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 uuid = { workspace = true }
+tracing = { workspace = true }
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
     "postgres",
@@ -28,4 +30,5 @@ sqlx = { version = "0.8", default-features = false, features = [
 [dev-dependencies]
 forge-admin-runtime = { workspace = true, default-features = false }
 forge-data = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+forge-kernel = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }

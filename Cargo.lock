@@ -2168,11 +2168,13 @@ dependencies = [
  "forge-contracts",
  "forge-data",
  "forge-data-postgres",
+ "forge-kernel",
  "serde",
  "serde_json",
  "sqlx",
  "thiserror",
  "tokio",
+ "tracing",
  "uuid",
 ]
 

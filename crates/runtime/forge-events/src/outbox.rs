@@ -57,6 +57,36 @@ where
         Self { store, publisher }
     }
 
+    /// Claim/publish loop until `cancel` fires. Sleeps `idle` when a batch is empty.
+    pub async fn run_forever(
+        &self,
+        batch: usize,
+        idle: std::time::Duration,
+        cancel: forge_kernel::core::Cancellation,
+    ) {
+        let batch = batch.max(1);
+        while !cancel.is_cancelled() {
+            match self.publish_batch(batch).await {
+                Ok(report) if report.claimed == 0 => {
+                    tokio::select! {
+                        _ = cancel.cancelled() => break,
+                        _ = tokio::time::sleep(idle) => {}
+                    }
+                }
+                Ok(_) => {
+                    // More work may be pending; loop immediately.
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "outbox relay batch failed");
+                    tokio::select! {
+                        _ = cancel.cancelled() => break,
+                        _ = tokio::time::sleep(idle) => {}
+                    }
+                }
+            }
+        }
+    }
+
     pub async fn publish_batch(&self, limit: usize) -> EventResult<OutboxPublishReport> {
         let batch = self.store.claim_batch(limit).await?;
         let mut report = OutboxPublishReport {

@@ -1,11 +1,13 @@
 //! Domain events and transactional outbox relay.
 
+mod dispatcher;
 mod error;
 mod outbox;
 
 #[cfg(feature = "postgres")]
 mod postgres;
 
+pub use dispatcher::{EventDispatcher, EventFuture, EventHandler};
 pub use error::{EventError, EventResult};
 pub use forge_contracts::events::EventEnvelope;
 pub use outbox::{
