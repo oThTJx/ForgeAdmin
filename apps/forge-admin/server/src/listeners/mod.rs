@@ -24,6 +24,6 @@ impl EventHandler for TracingEventHandler {
 pub fn register_default(dispatcher: &mut EventDispatcher) {
     let tracing_handler: Arc<dyn EventHandler> = Arc::new(TracingEventHandler);
     for topic in events::order_topics() {
-        dispatcher.subscribe(topic, tracing_handler.clone());
+        dispatcher.subscribe(*topic, tracing_handler.clone());
     }
 }
