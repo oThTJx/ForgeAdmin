@@ -30,6 +30,7 @@ fn test_config(database_url: String, port: u16) -> AppConfig {
         metrics_token: None,
         expose_docs: false,
         process_role: ProcessRole::Api,
+        public_url: None,
     }
 }
 

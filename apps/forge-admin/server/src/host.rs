@@ -34,9 +34,9 @@ use forge_kernel::di::{Container, ContainerBuilder};
 use forge_kernel::module::{ModuleApp, ModuleAppBuilder};
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_web::{
-    AccessLogMiddleware, CorsMiddleware, HandlerFn, OpenApiBuilder, OpenApiInfo,
+    AccessLogMiddleware, CorsMiddleware, HandlerFn, Method, OpenApiBuilder, OpenApiInfo,
     RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware, TimeoutMiddleware,
-    TracingAccessLog,
+    TracingAccessLog, UrlGenerator,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -387,9 +387,24 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .layer(Arc::new(CorsMiddleware::new()))
         .layer(Arc::new(SecurityHeadersMiddleware::new()))
         .layer(Arc::new(TimeoutMiddleware::new(Duration::from_secs(30))))
-        .get("/health", HandlerFn::new(crate::http_handlers::health))
-        .get("/ready", HandlerFn::new(crate::http_handlers::ready))
-        .get("/metrics", HandlerFn::new(crate::http_handlers::metrics));
+        .named(
+            "host.health",
+            Method::GET,
+            "/health",
+            HandlerFn::new(crate::http_handlers::health),
+        )
+        .named(
+            "host.ready",
+            Method::GET,
+            "/ready",
+            HandlerFn::new(crate::http_handlers::ready),
+        )
+        .named(
+            "host.metrics",
+            Method::GET,
+            "/metrics",
+            HandlerFn::new(crate::http_handlers::metrics),
+        );
     if config.expose_docs {
         api = api.get("/docs", HandlerFn::new(crate::http_handlers::docs));
     }
@@ -428,6 +443,15 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     } else {
         api.with_metrics(http_metrics.clone())
     };
+
+    let mut urls = UrlGenerator::try_from_router(&router)
+        .map_err(|e| format!("named route URL map: {e}"))?;
+    if let Some(base) = config.public_url.as_deref() {
+        urls = urls
+            .with_base(base)
+            .map_err(|e| format!("FORGE_PUBLIC_URL: {e}"))?;
+    }
+    let urls = Arc::new(urls);
 
     let mut b = ContainerBuilder::new();
     let auth_for_gateway = auth.clone();
@@ -476,6 +500,9 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     .unwrap();
     let db_for_ready = db.clone();
     b.singleton::<DbPing>(move || Ok(DbPing(db_for_ready.clone())))
+        .unwrap();
+    let urls_for_di = urls.clone();
+    b.singleton::<Arc<UrlGenerator>>(move || Ok(urls_for_di.clone()))
         .unwrap();
     let container = b.build().unwrap();
 

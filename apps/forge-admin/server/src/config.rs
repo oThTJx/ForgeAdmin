@@ -6,6 +6,7 @@ use forge_admin_storage::StorageConfig;
 use forge_auth::validate_password;
 use forge_kernel::runtime::ProcessRole;
 use forge_web::HttpListenConfig;
+use http::Uri;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -39,6 +40,8 @@ pub struct AppConfig {
     pub expose_docs: bool,
     /// Process role: which of HTTP / workers / scheduler this process starts.
     pub process_role: ProcessRole,
+    /// Optional public base URL for absolute reverse links (`FORGE_PUBLIC_URL`).
+    pub public_url: Option<String>,
 }
 
 impl AppConfig {
@@ -132,6 +135,19 @@ impl AppConfig {
             _ => ProcessRole::All,
         };
 
+        let public_url = match std::env::var("FORGE_PUBLIC_URL") {
+            Ok(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    validate_public_url(trimmed)?;
+                    Some(trimmed.to_string())
+                }
+            }
+            Err(_) => None,
+        };
+
         Ok(Self {
             database_url,
             listen,
@@ -145,6 +161,7 @@ impl AppConfig {
             metrics_token,
             expose_docs,
             process_role,
+            public_url,
         })
     }
 
@@ -170,6 +187,7 @@ impl AppConfig {
             metrics_token: None,
             expose_docs: false,
             process_role: ProcessRole::Api,
+            public_url: None,
         }
     }
 
@@ -182,6 +200,19 @@ impl AppConfig {
 fn is_loopback_host(host: &str) -> bool {
     let h = host.trim().trim_matches(|c| c == '[' || c == ']');
     matches!(h, "127.0.0.1" | "::1" | "localhost")
+}
+
+/// Validate `FORGE_PUBLIC_URL`: require scheme + authority (same rules as `UrlGenerator::with_base`).
+pub fn validate_public_url(base: &str) -> Result<(), String> {
+    let uri: Uri = base
+        .parse()
+        .map_err(|_| "FORGE_PUBLIC_URL is not a valid URL".to_string())?;
+    if uri.scheme().is_none() || uri.authority().is_none() {
+        return Err(
+            "FORGE_PUBLIC_URL must include scheme and authority (e.g. https://example.com)".into(),
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -207,6 +238,7 @@ mod tests {
             metrics_token: None,
             expose_docs: true,
             process_role: ProcessRole::All,
+            public_url: None,
         };
         assert_eq!(cfg.max_body_bytes(), 100 * 2 + 256 * 1024);
     }
@@ -217,5 +249,59 @@ mod tests {
         assert!(is_loopback_host("localhost"));
         assert!(is_loopback_host("[::1]"));
         assert!(!is_loopback_host("0.0.0.0"));
+    }
+
+    #[test]
+    fn missing_public_url_leaves_relatives_usable() {
+        use forge_web::{HandlerFn, Method, Router, UrlGenerator};
+        use serde_json::json;
+
+        async fn ok() -> forge_web::Json<serde_json::Value> {
+            forge_web::Json(json!({ "ok": true }))
+        }
+
+        let cfg = AppConfig::for_test("postgres://x");
+        assert!(cfg.public_url.is_none());
+        let router = Router::new().named(
+            "host.health",
+            Method::GET,
+            "/health",
+            HandlerFn::new(ok),
+        );
+        let gen = UrlGenerator::try_from_router(&router).unwrap();
+        assert_eq!(gen.relative("host.health", &[]).unwrap(), "/health");
+    }
+
+    #[test]
+    fn valid_public_url_yields_absolute() {
+        use forge_web::{HandlerFn, Method, Router, UrlGenerator};
+        use serde_json::json;
+
+        async fn ok() -> forge_web::Json<serde_json::Value> {
+            forge_web::Json(json!({ "ok": true }))
+        }
+
+        let router = Router::new().named(
+            "host.ready",
+            Method::GET,
+            "/ready",
+            HandlerFn::new(ok),
+        );
+        let gen = UrlGenerator::try_from_router(&router)
+            .unwrap()
+            .with_base("https://example.com/app/")
+            .unwrap();
+        assert_eq!(
+            gen.absolute("host.ready", &[]).unwrap(),
+            "https://example.com/app/ready"
+        );
+        assert!(validate_public_url("https://example.com/app/").is_ok());
+    }
+
+    #[test]
+    fn invalid_public_url_rejected() {
+        assert!(validate_public_url("not a url").is_err());
+        assert!(validate_public_url("/relative").is_err());
+        assert!(validate_public_url("https://example.com").is_ok());
     }
 }

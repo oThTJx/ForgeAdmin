@@ -1,4 +1,7 @@
 //! Thin Admin host template: register notes + print resource ids.
+//!
+//! Full product hosts wire `forge_web::UrlGenerator` after router assembly and
+//! validate optional `FORGE_PUBLIC_URL` at config load (see forge-admin-server).
 
 use forge_admin_runtime::{notes_resource, AdminRuntime, MemoryNotesStore, PermissionPolicy};
 use std::sync::Arc;
