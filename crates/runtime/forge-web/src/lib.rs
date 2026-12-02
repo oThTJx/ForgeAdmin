@@ -20,6 +20,7 @@ mod sse;
 mod stream;
 mod url;
 mod validate;
+mod websocket;
 
 pub use error::{WebError, WebResult};
 pub use extensions::Extensions;
@@ -46,6 +47,10 @@ pub use response::{IntoResponse, ResponseBody, WebResponse};
 pub use sse::SseEvent;
 pub use stream::{ByteStream, WebUpgrade};
 pub use router::{Route, Router};
+pub use websocket::{
+    WebSocketConnection, WebSocketFuture, WebSocketHandler, WebSocketMessage, WebSocketUpgrade,
+    WebSocketUpgradePort,
+};
 pub use server::{execute_request, request_env};
 pub use url::{UrlError, UrlGenerator};
 pub use validate::{rules, RequestValidate, ValidatedJson, ValidationError};
