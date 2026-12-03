@@ -62,7 +62,7 @@ while IFS= read -r -d '' file; do
       violate "banned symbol \`$pattern\` in $file"
     fi
   done
-done < <(find apps crates packages \
+done < <(find apps crates \
   \( -path '*/target/*' -o -path '*/node_modules/*' -o -path '*/dist/*' \
      -o -path '*/migrations/*' -o -path '*/fixtures/*' -o -path '*/archive/*' \) -prune -o \
   -type f \( -name '*.rs' -o -name '*.ts' -o -name '*.tsx' -o -name '*.vue' \

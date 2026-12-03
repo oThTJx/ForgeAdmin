@@ -12,9 +12,9 @@ Follow `docs/STANDARDS.md` and `AGENTS.md`.
 - Framework under `crates/` (kernel, contracts, runtime, adapters, umbrella, tools).
 - Core capability modules: `crates/capabilities/{forge-admin-system,forge-admin-task,forge-admin-storage}` (allowlist; no business extensions).
 - Optional extension infra: `crates/extensions/{forge-extension-api,forge-extension-host}`.
-- Host business/sample extensions: `apps/forge-admin/extensions/` (orders/crm). Root/`crates`/`apps` `plugins/` paths are forbidden.
+- Product host: `apps/forge-admin/` (`server` + `extensions` + single `web`). Root/`crates`/`apps` `plugins/` paths are forbidden.
 - Wire modules only from `apps/forge-admin/server`.
-- Frontends: five shells under `apps/forge-admin/web*` depending on `packages/admin-{spec,core,react,vue}` (layout/registry only; no local `src/admin-core` / `src/admin-vue`).
+- Frontend is one package: `apps/forge-admin/web` with layers `src/spec` → `src/admin` → UI. No root `packages/`, no multi-shell `web-*`.
 
 ## Capabilities / extensions
 
@@ -22,7 +22,7 @@ Follow `docs/STANDARDS.md` and `AGENTS.md`.
 - Business extensions implement `Extension` + `ExtensionManifest`; register via `ExtensionHost` only.
 - Stable `forge.extension.*` ids; host-owned migration versions ≥ 100 when extending historical series.
 - Permissions `{resource}.{action}`; scopes `{resource}.scope.dept|all`.
-- Menus need `component_key` + `title_i18n` + `owner_id`; register the same key in **every** shell you ship (`apps/forge-admin/web*/src/.../registry.*`).
+- Menus need `component_key` + `title_i18n` + `owner_id`; register keys in `apps/forge-admin/web/src/registry.tsx`.
 
 ## Authz / CRUD runtime
 
@@ -32,14 +32,14 @@ Follow `docs/STANDARDS.md` and `AGENTS.md`.
 
 ## Frontend
 
-- Shared Admin SDK under `packages/admin-*`; shells import it directly (no local admin-core/admin-vue, no compatibility re-exports).
-- No cross-app imports; run `node scripts/check-admin-frontends.mjs` and `scripts/check-frontend-isolation.sh`.
-- Per app: pages under `src/pages|views/`; registry + `src/shell/manifest.ts` (schema checksum); resources/i18n live in `@forge/admin-core`.
-- Do not build a homegrown admin SPA; use the existing template shells.
+- Product-local layers under `apps/forge-admin/web/src/{spec,admin}`; import via `@/spec` / `@/admin`.
+- Run `node scripts/check-admin-frontends.mjs` and `scripts/check-frontend-isolation.sh`.
+- Registry + `src/shell/manifest.ts` (schema checksum); resources/i18n live in `src/admin`.
+- Do not revive root `packages/admin-*` or additional `web-*` shells.
 
 ## Do not
 
-- Put business extensions in `crates/`
+- Put business extensions in `crates/` or inside `server/src`
 - Recreate any `plugins/` tree or depend from framework crates onto `apps/`
-- Add ad-hoc `packages/` outside the Admin SDK allowlist (`admin-spec` / `admin-core` / `admin-react` / `admin-vue`)
+- Add root `packages/` for product-only frontend code
 - Revive `forge generate` / `--wire` / Filament Form DSL / mini ORM / Temporal embed / mini Langfuse as product features

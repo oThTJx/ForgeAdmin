@@ -1,1 +1,1 @@
-﻿pub fn empty() {}
+pub fn menu_seeds() {}

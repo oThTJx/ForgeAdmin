@@ -1,7 +1,4 @@
-# Start Forge Admin API + SPAs in new PowerShell windows (Windows dev convenience).
-# Default: Ant Design Pro (:5180). Use -AllFrontends for :5180-:5184.
-param([switch]$AllFrontends)
-
+# Start Forge Admin API + Ant Design Pro web in new PowerShell windows (Windows dev convenience).
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
@@ -26,25 +23,10 @@ Start-Process powershell -ArgumentList @(
   "Set-Location '$root'; `$env:FORGE_DATABASE_URL='$env:FORGE_DATABASE_URL'; `$env:FORGE_ADMIN_PASSWORD='$env:FORGE_ADMIN_PASSWORD'; cargo run -p forge-admin-server"
 )
 
-$frontends = @(
-  @{ Name = "forge-admin-web"; Dir = "web"; Port = 5180 }
+Start-Process powershell -ArgumentList @(
+  "-NoExit",
+  "-Command",
+  "Set-Location '$root'; pnpm --filter forge-admin-web dev"
 )
-if ($AllFrontends) {
-  $frontends += @(
-    @{ Name = "forge-admin-web-shadcn"; Dir = "web-shadcn"; Port = 5181 },
-    @{ Name = "forge-admin-web-vben"; Dir = "web-vben"; Port = 5182 },
-    @{ Name = "forge-admin-web-soybean"; Dir = "web-soybean"; Port = 5183 },
-    @{ Name = "forge-admin-web-tailadmin"; Dir = "web-tailadmin"; Port = 5184 }
-  )
-}
 
-foreach ($app in $frontends) {
-  Start-Process powershell -ArgumentList @(
-    "-NoExit",
-    "-Command",
-    "Set-Location '$root'; pnpm --filter $($app.Name) dev"
-  )
-  Write-Host "Started $($app.Name) on :$($app.Port)"
-}
-
-Write-Host "Started API (:3020). Login: admin / `$env:FORGE_ADMIN_PASSWORD, entry=admin."
+Write-Host "Started API (:3020) and web (:5180). Login: admin / `$env:FORGE_ADMIN_PASSWORD, entry=admin."

@@ -3,7 +3,7 @@
 Rust admin kernel + shippable product **Forge Admin**.
 
 ```text
-apps/forge-admin/          ← product host (API + 5 self-contained shells + host extensions)
+apps/forge-admin/          ← product (API + extensions + web)
 crates/
   kernel/                  ← composition primitives
   contracts/               ← forge-contracts
@@ -24,7 +24,7 @@ scripts/                   ← CI and smoke gates
 
 ```bash
 cp .env.example .env          # set FORGE_ADMIN_PASSWORD, POSTGRES_PASSWORD, REDIS_PASSWORD, FORGE_METRICS_TOKEN
-docker compose up -d --build  # → 5 UIs :5180-:5184, API :3020
+docker compose up -d --build  # → UI :5180, API :3020
 ```
 
 Local:
@@ -35,8 +35,8 @@ export FORGE_DATABASE_URL=postgres://postgres:$POSTGRES_PASSWORD@127.0.0.1:5432/
 export FORGE_ADMIN_PASSWORD='your-strong-pass1'
 cargo run -p forge-admin-server
 pnpm install
-pnpm dev                # Ant Design Pro :5180（其余见 docs/FRONTENDS.md）
-# 或一键：PG(55432) + API(3020) + 五套前端
+pnpm dev                # Ant Design Pro :5180
+# or one-shot: PG(55432) + API(3020) + web(:5180)
 PG_BIN=/d/software/PostgreSQL/bin bash scripts/dev-admin-stack.sh
 ```
 
@@ -69,7 +69,7 @@ powershell -File scripts/smoke-admin-platform.ps1
 
 Copyable scaffolds: `templates/minimal-api`, `templates/admin-app`, `templates/worker-service` — see [`docs/UPGRADING.md`](docs/UPGRADING.md).
 
-Product UIs: five interchangeable shells on `:5180-:5184` — see [`docs/FRONTENDS.md`](docs/FRONTENDS.md). Default is Ant Design Pro (`apps/forge-admin/web`).
+Product UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) — see [`docs/FRONTENDS.md`](docs/FRONTENDS.md).
 
 ## Layout rules
 
@@ -79,7 +79,7 @@ Product UIs: five interchangeable shells on `:5180-:5184` — see [`docs/FRONTEN
 | New DB/HTTP driver → `crates/adapters/` | Second Admin SPA under `examples/` |
 | Core module → `crates/capabilities/` (system/task/storage) | Business extensions under `crates/` |
 | Host business / customer extension → `apps/forge-admin/extensions/` | Any `plugins/` tree |
-| Frontend shell → `apps/forge-admin/web-*` | Cross-app imports / shared frontend workspace packages |
+| Product frontend → `apps/forge-admin/web` (`src/spec` + `src/admin` + UI) | Root `packages/` / multi-shell `web-*` |
 | Deployables → `apps/` + `deploy/` | Deploy config scattered at repo root only |
 
 ## Commands
@@ -87,7 +87,7 @@ Product UIs: five interchangeable shells on `:5180-:5184` — see [`docs/FRONTEN
 ```bash
 cargo test --workspace
 cargo run -p forge-admin-server
-pnpm lint && pnpm typecheck && pnpm build   # all five frontends
+pnpm lint && pnpm typecheck && pnpm test && pnpm build
 # Windows (preferred on this repo's primary host):
 powershell -File scripts/check-frontend-isolation.ps1
 powershell -File scripts/check-dep-edges.ps1
@@ -98,4 +98,4 @@ bash scripts/e2e-admin.sh                   # needs dev-admin-stack.sh
 bash scripts/ci.sh
 ```
 
-Docs: [`docs/FRONTENDS.md`](docs/FRONTENDS.md) (five shells) · [`docs/STANDARDS.md`](docs/STANDARDS.md) (AI/human norms) · [`docs/SUPPORTED-VERSIONS.md`](docs/SUPPORTED-VERSIONS.md) · [`docs/RELEASE.md`](docs/RELEASE.md) · [`docs/UPGRADING.md`](docs/UPGRADING.md) · [`docs/`](docs/README.md) · [`AGENTS.md`](AGENTS.md) · crate map: [`crates/README.md`](crates/README.md) · deploy: [`deploy/README.md`](deploy/README.md)
+Docs: [`docs/FRONTENDS.md`](docs/FRONTENDS.md) · [`docs/STANDARDS.md`](docs/STANDARDS.md) (AI/human norms) · [`docs/SUPPORTED-VERSIONS.md`](docs/SUPPORTED-VERSIONS.md) · [`docs/RELEASE.md`](docs/RELEASE.md) · [`docs/UPGRADING.md`](docs/UPGRADING.md) · [`docs/`](docs/README.md) · [`AGENTS.md`](AGENTS.md) · crate map: [`crates/README.md`](crates/README.md) · deploy: [`deploy/README.md`](deploy/README.md)

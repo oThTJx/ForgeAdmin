@@ -1,4 +1,4 @@
-import { dictItemsResource, dictTypesResource } from "@forge/admin-core";
+import { dictItemsResource, dictTypesResource } from "@/admin";
 import { Tabs } from "antd";
 import { useTranslation } from "react-i18next";
 import { CrudPage } from "./crud-page";

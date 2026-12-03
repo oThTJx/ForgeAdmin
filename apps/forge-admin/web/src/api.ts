@@ -1,7 +1,7 @@
 import { client } from "./forge-client";
 
 export { API_URL } from "./forge-client";
-export type { MenuNode } from "@forge/admin-core";
+export type { MenuNode } from "@/admin";
 
 /**
  * Compatibility shim over the shared client for pages that still pass raw

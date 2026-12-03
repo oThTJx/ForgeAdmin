@@ -77,8 +77,8 @@ cargo test -p forge-conformance --test jobs --test agent --test observability
 
 echo "== admin schema drift =="
 # Fail when regenerated Admin Stable v1 artifact differs from the committed file.
-next_schema="packages/admin-spec/admin-schema.next.json"
-committed_schema="packages/admin-spec/admin-schema.json"
+next_schema="apps/forge-admin/web/src/spec/admin-schema.next.json"
+committed_schema="apps/forge-admin/web/src/spec/admin-schema.json"
 cargo run -p forge-admin-server --bin export-admin-schema --features orders,crm -- "$next_schema"
 if ! cmp -s "$next_schema" "$committed_schema"; then
   echo "admin-schema.json drift detected; regenerate and commit with checksum update:" >&2

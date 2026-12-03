@@ -1,5 +1,5 @@
 import { BellOutlined } from "@ant-design/icons";
-import { timeAgo, type NotificationRow } from "@forge/admin-core";
+import { timeAgo, type NotificationRow } from "@/admin";
 import { App, Badge, Button, Empty, Popover, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";

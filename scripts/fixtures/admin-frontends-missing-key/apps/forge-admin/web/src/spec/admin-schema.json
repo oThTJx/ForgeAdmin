@@ -1,0 +1,6728 @@
+{
+  "schema_version": 1,
+  "checksum": "291cdcfdd5010118",
+  "resources": [
+    {
+      "id": "activities",
+      "version": 1,
+      "owner_id": "forge.extension.crm",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "activities.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "customer_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "deleted",
+          "kind": "bool",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "due_at",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "kind",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "opportunity_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "owner_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "subject",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "version",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "customer_id",
+            "opportunity_id",
+            "kind",
+            "subject",
+            "due_at",
+            "owner_id",
+            "version"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "customer_id",
+            "opportunity_id",
+            "kind",
+            "subject",
+            "due_at",
+            "owner_id"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "customer_id",
+            "opportunity_id",
+            "kind",
+            "subject",
+            "due_at",
+            "owner_id"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "customer_id",
+            "opportunity_id",
+            "kind",
+            "subject",
+            "due_at",
+            "owner_id",
+            "version"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [
+        {
+          "name": "customer_id",
+          "kind": "belongs_to",
+          "local_key": "customer_id",
+          "target_resource": "customers",
+          "remote_key": "id",
+          "label_field": "name",
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        },
+        {
+          "name": "opportunity_id",
+          "kind": "belongs_to",
+          "local_key": "opportunity_id",
+          "target_resource": "opportunities",
+          "remote_key": "id",
+          "label_field": "title",
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "activities.create",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "activities.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "activities.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": true,
+        "optimistic_lock": true,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [
+        "admin"
+      ],
+      "soft_delete_field": "deleted",
+      "version_field": "version"
+    },
+    {
+      "id": "contacts",
+      "version": 1,
+      "owner_id": "forge.extension.crm",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "contacts.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "customer_id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "deleted",
+          "kind": "bool",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "dept_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "email",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "name",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "owner_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "phone",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "version",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "customer_id",
+            "name",
+            "phone",
+            "email",
+            "owner_id",
+            "dept_id",
+            "version"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "customer_id",
+            "name",
+            "phone",
+            "email",
+            "owner_id",
+            "dept_id"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "customer_id",
+            "name",
+            "phone",
+            "email",
+            "owner_id",
+            "dept_id"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "customer_id",
+            "name",
+            "phone",
+            "email",
+            "owner_id",
+            "dept_id",
+            "version"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [
+        {
+          "name": "customer_id",
+          "kind": "belongs_to",
+          "local_key": "customer_id",
+          "target_resource": "customers",
+          "remote_key": "id",
+          "label_field": "name",
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "contacts.create",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "contacts.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "contacts.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": true,
+        "optimistic_lock": true,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [
+        "admin"
+      ],
+      "soft_delete_field": "deleted",
+      "version_field": "version"
+    },
+    {
+      "id": "customers",
+      "version": 1,
+      "owner_id": "forge.extension.crm",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "customers.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "deleted",
+          "kind": "bool",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "dept_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "industry",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "name",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "owner_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "status",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "version",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "name",
+            "industry",
+            "status",
+            "owner_id",
+            "dept_id",
+            "version"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "name",
+            "industry",
+            "owner_id",
+            "dept_id",
+            "status"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "name",
+            "industry",
+            "owner_id",
+            "dept_id",
+            "status"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "name",
+            "industry",
+            "status",
+            "owner_id",
+            "dept_id",
+            "version"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [
+        {
+          "name": "activities",
+          "kind": "has_many",
+          "local_key": "id",
+          "target_resource": "activities",
+          "remote_key": "customer_id",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": true,
+          "nested_crud": true,
+          "labels": null
+        },
+        {
+          "name": "contacts",
+          "kind": "has_many",
+          "local_key": "id",
+          "target_resource": "contacts",
+          "remote_key": "customer_id",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": true,
+          "nested_crud": true,
+          "labels": null
+        },
+        {
+          "name": "opportunities",
+          "kind": "has_many",
+          "local_key": "id",
+          "target_resource": "opportunities",
+          "remote_key": "customer_id",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": true,
+          "nested_crud": true,
+          "labels": null
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "customers.create",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "customers.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "customers.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": true,
+        "optimistic_lock": true,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [
+        "admin"
+      ],
+      "soft_delete_field": "deleted",
+      "version_field": "version"
+    },
+    {
+      "id": "opportunities",
+      "version": 1,
+      "owner_id": "forge.extension.crm",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "opportunities.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "amount",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "customer_id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "deleted",
+          "kind": "bool",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "dept_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "owner_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "stage",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "title",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "version",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "customer_id",
+            "title",
+            "amount",
+            "stage",
+            "owner_id",
+            "dept_id",
+            "version"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "customer_id",
+            "title",
+            "amount",
+            "stage",
+            "owner_id",
+            "dept_id"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "customer_id",
+            "title",
+            "amount",
+            "stage",
+            "owner_id",
+            "dept_id"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "customer_id",
+            "title",
+            "amount",
+            "stage",
+            "owner_id",
+            "dept_id",
+            "version"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [
+        {
+          "name": "activities",
+          "kind": "has_many",
+          "local_key": "id",
+          "target_resource": "activities",
+          "remote_key": "opportunity_id",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": true,
+          "nested_crud": true,
+          "labels": null
+        },
+        {
+          "name": "customer_id",
+          "kind": "belongs_to",
+          "local_key": "customer_id",
+          "target_resource": "customers",
+          "remote_key": "id",
+          "label_field": "name",
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "opportunities.create",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "opportunities.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "opportunities.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": true,
+        "optimistic_lock": true,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [
+        "admin"
+      ],
+      "soft_delete_field": "deleted",
+      "version_field": "version"
+    },
+    {
+      "id": "orders",
+      "version": 1,
+      "owner_id": "forge.extension.orders",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "orders.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "deleted",
+          "kind": "bool",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "dept_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "owner_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "qty",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "site",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "title",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "version",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [
+        {
+          "key": "all",
+          "permission": "orders.scope.all"
+        },
+        {
+          "key": "dept",
+          "permission": "orders.scope.dept"
+        }
+      ],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "title",
+            "qty",
+            "site",
+            "owner_id",
+            "dept_id",
+            "version"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "title",
+            "qty",
+            "site",
+            "owner_id",
+            "dept_id"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "title",
+            "qty",
+            "site",
+            "owner_id",
+            "dept_id",
+            "version"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "title",
+            "qty",
+            "owner_id",
+            "site",
+            "dept_id",
+            "deleted",
+            "version"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "orders.create",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "orders.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "orders.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": true,
+        "optimistic_lock": true,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [
+        "admin"
+      ],
+      "soft_delete_field": "deleted",
+      "version_field": "version"
+    },
+    {
+      "id": "products",
+      "version": 1,
+      "owner_id": "forge.extension.crm",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "products.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "deleted",
+          "kind": "bool",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "dept_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "name",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "owner_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "price",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "sku",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "unit",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "version",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "sku",
+            "name",
+            "price",
+            "unit",
+            "owner_id",
+            "dept_id",
+            "version"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "sku",
+            "name",
+            "price",
+            "unit",
+            "owner_id",
+            "dept_id"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "sku",
+            "name",
+            "price",
+            "unit",
+            "owner_id",
+            "dept_id"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "sku",
+            "name",
+            "price",
+            "unit",
+            "owner_id",
+            "dept_id",
+            "version"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "products.create",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "products.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "products.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": true,
+        "optimistic_lock": true,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [
+        "admin"
+      ],
+      "soft_delete_field": "deleted",
+      "version_field": "version"
+    },
+    {
+      "id": "storage.files",
+      "version": 1,
+      "owner_id": "forge.module.storage",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "storage.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "content_type",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "created_at_unix",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "name",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "sha256",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "size",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "stored_name",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "uploaded_by",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "name",
+            "size",
+            "content_type",
+            "uploaded_by",
+            "created_at_unix"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "name",
+            "content_type"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": false,
+          "component_key": null,
+          "fields": [],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "name",
+            "stored_name",
+            "size",
+            "content_type",
+            "sha256",
+            "uploaded_by",
+            "created_at_unix"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "storage.upload",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "storage.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "system.audit",
+      "version": 1,
+      "owner_id": "forge.module.system",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "audit.read",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "action",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "actor_user_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "after",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "at_unix",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "before",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "record_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "resource_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "at_unix",
+            "actor_user_id",
+            "resource_id",
+            "record_id",
+            "action"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": false,
+          "component_key": null,
+          "fields": [],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": false,
+          "component_key": null,
+          "fields": [],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "at_unix",
+            "actor_user_id",
+            "resource_id",
+            "record_id",
+            "action"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [],
+      "actions": [],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "system.depts",
+      "version": 1,
+      "owner_id": "forge.module.system",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "system.dept.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "name",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "parent_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "sort",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "status",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "parent_id",
+            "name",
+            "sort",
+            "status"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "parent_id",
+            "name",
+            "sort",
+            "status"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "parent_id",
+            "name",
+            "sort",
+            "status"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "parent_id",
+            "name",
+            "sort",
+            "status"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [
+        {
+          "name": "parent_id",
+          "kind": "belongs_to",
+          "local_key": "parent_id",
+          "target_resource": "system.depts",
+          "remote_key": "id",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        },
+        {
+          "name": "users",
+          "kind": "has_many",
+          "local_key": "id",
+          "target_resource": "system.users",
+          "remote_key": "dept_id",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "system.dept.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "system.dept.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "system.dept.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "system.dict_items",
+      "version": 1,
+      "owner_id": "forge.module.system",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "system.dict.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "label",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "label_i18n",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "sort",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "type_code",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "value",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "type_code",
+            "label",
+            "value",
+            "sort"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "type_code",
+            "label",
+            "label_i18n",
+            "value",
+            "sort"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "type_code",
+            "label",
+            "label_i18n",
+            "value",
+            "sort"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "type_code",
+            "label",
+            "value",
+            "sort"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [
+        {
+          "name": "type_code",
+          "kind": "belongs_to",
+          "local_key": "type_code",
+          "target_resource": "system.dict_types",
+          "remote_key": "code",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "system.dict.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "system.dict.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "system.dict.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "system.dict_types",
+      "version": 1,
+      "owner_id": "forge.module.system",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "system.dict.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "code",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "name",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "code",
+            "name"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "code",
+            "name"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "code",
+            "name"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "code",
+            "name"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [
+        {
+          "name": "items",
+          "kind": "has_many",
+          "local_key": "code",
+          "target_resource": "system.dict_items",
+          "remote_key": "type_code",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "system.dict.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "system.dict.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "system.dict.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "system.login_logs",
+      "version": 1,
+      "owner_id": "forge.module.system",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "system.login_log.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "at_unix",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "entry",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "message",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "success",
+          "kind": "bool",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "user_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "username",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "username",
+            "success",
+            "message",
+            "at_unix",
+            "entry"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": false,
+          "component_key": null,
+          "fields": [],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": false,
+          "component_key": null,
+          "fields": [],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "username",
+            "success",
+            "message",
+            "at_unix",
+            "entry"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [],
+      "actions": [],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "system.menus",
+      "version": 1,
+      "owner_id": "forge.module.system",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "system.menu.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "component_key",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "menu_type",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "owner_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "parent_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "path",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "permission",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "sort",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "title",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "title_i18n",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "visible",
+          "kind": "bool",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "parent_id",
+            "title",
+            "path",
+            "sort",
+            "visible"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "parent_id",
+            "title",
+            "title_i18n",
+            "path",
+            "component_key",
+            "permission",
+            "menu_type",
+            "sort",
+            "visible"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "parent_id",
+            "title",
+            "title_i18n",
+            "path",
+            "component_key",
+            "permission",
+            "menu_type",
+            "sort",
+            "visible"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "parent_id",
+            "title",
+            "path",
+            "sort",
+            "visible"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [
+        {
+          "name": "parent_id",
+          "kind": "belongs_to",
+          "local_key": "parent_id",
+          "target_resource": "system.menus",
+          "remote_key": "id",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "system.menu.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "system.menu.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "system.menu.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "system.monitor",
+      "version": 1,
+      "owner_id": "forge.module.system",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "system.monitor.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "collected_at_unix",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "metrics",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "metrics",
+            "collected_at_unix"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": false,
+          "component_key": null,
+          "fields": [],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": false,
+          "component_key": null,
+          "fields": [],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "metrics",
+            "collected_at_unix"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [],
+      "actions": [],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "system.notifications",
+      "version": 1,
+      "owner_id": "forge.module.system",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "system.user.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "body",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "created_at_unix",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "level",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "link",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "read_at_unix",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "title",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "user_id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "title",
+            "level",
+            "read_at_unix",
+            "created_at_unix"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "title",
+            "body",
+            "level",
+            "link"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "title",
+            "body",
+            "level",
+            "link"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "title",
+            "level",
+            "read_at_unix",
+            "created_at_unix"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [],
+      "actions": [
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "system.user.access",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "system.params",
+      "version": 1,
+      "owner_id": "forge.module.system",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "system.param.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "key",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "remark",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "value",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "key",
+            "value",
+            "remark"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "key",
+            "value",
+            "remark"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "key",
+            "value",
+            "remark"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "key",
+            "value",
+            "remark"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "system.param.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "system.param.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "system.param.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "system.roles",
+      "version": 1,
+      "owner_id": "forge.module.system",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "system.role.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "menu_ids",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "name",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "permissions",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "remark",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "name",
+            "remark"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "name",
+            "permissions",
+            "menu_ids",
+            "remark"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "name",
+            "permissions",
+            "menu_ids",
+            "remark"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "name",
+            "remark"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "system.role.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "system.role.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "system.role.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "system.sessions",
+      "version": 1,
+      "owner_id": "forge.module.system",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "system.session.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "created_at_unix",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "entry_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "expires_at_unix",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "perm_version",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "user_id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "user_id",
+            "entry_id",
+            "perm_version",
+            "created_at_unix",
+            "expires_at_unix"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": false,
+          "component_key": null,
+          "fields": [],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": false,
+          "component_key": null,
+          "fields": [],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "user_id",
+            "entry_id",
+            "perm_version",
+            "created_at_unix",
+            "expires_at_unix"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [
+        {
+          "name": "user_id",
+          "kind": "belongs_to",
+          "local_key": "user_id",
+          "target_resource": "system.users",
+          "remote_key": "id",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        }
+      ],
+      "actions": [
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "system.session.kick",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "system.users",
+      "version": 1,
+      "owner_id": "forge.module.system",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "system.user.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "allowed_entries",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "attrs",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "dept_id",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "locale",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "perm_version",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "permissions",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "role_ids",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "status",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "username",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [
+        {
+          "key": "all",
+          "permission": "system.user.scope.all"
+        },
+        {
+          "key": "dept",
+          "permission": "system.user.scope.dept"
+        }
+      ],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "username",
+            "status",
+            "dept_id",
+            "locale"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "username",
+            "status",
+            "role_ids",
+            "dept_id",
+            "locale",
+            "permissions"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "username",
+            "status",
+            "role_ids",
+            "dept_id",
+            "locale",
+            "permissions"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "username",
+            "status",
+            "dept_id",
+            "locale"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [
+        {
+          "name": "dept_id",
+          "kind": "belongs_to",
+          "local_key": "dept_id",
+          "target_resource": "system.depts",
+          "remote_key": "id",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        },
+        {
+          "name": "roles",
+          "kind": "many_to_many",
+          "local_key": "role_ids",
+          "target_resource": "system.roles",
+          "remote_key": "id",
+          "label_field": "name",
+          "search_fields": [
+            "name"
+          ],
+          "readable": true,
+          "writable": true,
+          "nested_crud": false,
+          "labels": null
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "system.user.create",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "system.user.delete",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "system.user.update",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "task.jobs",
+      "version": 1,
+      "owner_id": "forge.module.task",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "task.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "attempt",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "enqueued_by",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "name",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "name",
+            "attempt",
+            "enqueued_by"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "name"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "name"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "name",
+            "attempt",
+            "enqueued_by"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [
+        {
+          "name": "schedules",
+          "kind": "has_many",
+          "local_key": "name",
+          "target_resource": "task.schedules",
+          "remote_key": "job",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "task.enqueue",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    },
+    {
+      "id": "task.schedules",
+      "version": 1,
+      "owner_id": "forge.module.task",
+      "labels": null,
+      "identity": {
+        "primary_key": "id",
+        "label_field": null
+      },
+      "permissions": {
+        "access": "task.access",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "key": "cron",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "enabled",
+          "kind": "bool",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "id",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "job",
+          "kind": "text",
+          "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "payload",
+          "kind": "json",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_write",
+          "form": "read_write",
+          "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        }
+      ],
+      "scopes": [],
+      "views": {
+        "list": {
+          "kind": "list",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "job",
+            "cron",
+            "enabled"
+          ],
+          "labels": null
+        },
+        "create": {
+          "kind": "create",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "job",
+            "cron",
+            "payload",
+            "enabled"
+          ],
+          "labels": null
+        },
+        "edit": {
+          "kind": "edit",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "job",
+            "cron",
+            "payload",
+            "enabled"
+          ],
+          "labels": null
+        },
+        "detail": {
+          "kind": "detail",
+          "enabled": true,
+          "component_key": null,
+          "fields": [
+            "id",
+            "job",
+            "cron",
+            "enabled"
+          ],
+          "labels": null
+        }
+      },
+      "filters": [],
+      "relations": [
+        {
+          "name": "job",
+          "kind": "belongs_to",
+          "local_key": "job",
+          "target_resource": "task.jobs",
+          "remote_key": "name",
+          "label_field": null,
+          "search_fields": [],
+          "readable": true,
+          "writable": false,
+          "nested_crud": false,
+          "labels": null
+        }
+      ],
+      "actions": [
+        {
+          "name": "create",
+          "kind": "record",
+          "permission": "task.schedule",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "delete",
+          "kind": "record",
+          "permission": "task.schedule",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        },
+        {
+          "name": "update",
+          "kind": "record",
+          "permission": "task.schedule",
+          "selection": "single",
+          "input_schema": null,
+          "output_schema": null,
+          "confirm": false,
+          "require_audit": true,
+          "require_idempotency": false,
+          "transactional": true,
+          "visible": true,
+          "labels": null
+        }
+      ],
+      "capabilities": {
+        "soft_delete": false,
+        "optimistic_lock": false,
+        "export": true,
+        "import": false,
+        "audit": false,
+        "idempotency": false
+      },
+      "hooks": [],
+      "migrations": [],
+      "saved_views": [],
+      "allowed_entries": [],
+      "soft_delete_field": null,
+      "version_field": null
+    }
+  ]
+}

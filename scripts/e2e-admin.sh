@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Visual + interaction smoke for every frontend. Requires dev-admin-stack.sh (API + SPAs).
+# Visual + interaction smoke for the product web. Requires dev-admin-stack.sh (API + SPA).
 # UI_EDGE: path to Chrome/Edge. SMOKE=1 (default) screenshots; CRUD=1 also mutates test rows.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,12 +8,10 @@ if ! curl -fsS -o /dev/null "http://127.0.0.1:3020/health"; then
   echo "API :3020 is not responding; run scripts/dev-admin-stack.sh first" >&2
   exit 1
 fi
-for port in 5180 5181 5182 5183 5184; do
-  if ! curl -fsS -o /dev/null "http://127.0.0.1:$port/"; then
-    echo "frontend :$port is not responding; run scripts/dev-admin-stack.sh first" >&2
-    exit 1
-  fi
-done
+if ! curl -fsS -o /dev/null "http://127.0.0.1:5180/"; then
+  echo "frontend :5180 is not responding; run scripts/dev-admin-stack.sh first" >&2
+  exit 1
+fi
 
 reset_crud_data() {
   local db_url="${FORGE_DATABASE_URL:-postgres://postgres@127.0.0.1:55432/forge}"
@@ -27,12 +25,10 @@ reset_crud_data() {
   " >/dev/null
 }
 
-for app in web web-shadcn web-vben web-soybean web-tailadmin; do
-  echo "== $app visual smoke =="
-  (cd "apps/forge-admin/$app" && node scripts/ui-check.mjs)
-  if [ "${CRUD:-0}" = "1" ]; then
-    reset_crud_data
-    echo "== $app CRUD smoke =="
-    (cd "apps/forge-admin/$app" && node scripts/ui-crud-check.mjs)
-  fi
-done
+echo "== web visual smoke =="
+(cd apps/forge-admin/web && node scripts/ui-check.mjs)
+if [ "${CRUD:-0}" = "1" ]; then
+  reset_crud_data
+  echo "== web CRUD smoke =="
+  (cd apps/forge-admin/web && node scripts/ui-crud-check.mjs)
+fi

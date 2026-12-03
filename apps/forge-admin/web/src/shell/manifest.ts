@@ -1,4 +1,4 @@
-import { ADMIN_SCHEMA_CHECKSUM } from "@forge/admin-spec";
+import { ADMIN_SCHEMA_CHECKSUM } from "@/spec";
 import { componentRegistry } from "../registry";
 
 export type ShellManifest = {

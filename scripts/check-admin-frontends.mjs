@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 /**
- * Canonical Admin frontend consistency gate (Plan 04 Task 8).
+ * Forge Admin frontend consistency gate (single product web).
  *
  * Checks schema checksum wiring, menu/component-key coverage, resource→page
- * mapping, EN/ZH i18n parity, no cross-app imports, and no local admin-core /
- * admin-vue duplicates.
+ * mapping, EN/ZH i18n parity, and layered product layout under web/src.
  *
  * Usage:
  *   node scripts/check-admin-frontends.mjs
@@ -25,38 +24,11 @@ const ROOT = resolve(
   rootIdx >= 0 && args[rootIdx + 1] ? args[rootIdx + 1] : REPO_ROOT,
 );
 
-const SHELLS = [
-  {
-    name: "forge-admin-web",
-    dir: "apps/forge-admin/web",
-    registry: "src/registry.tsx",
-    stack: "react",
-  },
-  {
-    name: "forge-admin-web-shadcn",
-    dir: "apps/forge-admin/web-shadcn",
-    registry: "src/registry.tsx",
-    stack: "react",
-  },
-  {
-    name: "forge-admin-web-tailadmin",
-    dir: "apps/forge-admin/web-tailadmin",
-    registry: "src/registry.tsx",
-    stack: "react",
-  },
-  {
-    name: "forge-admin-web-vben",
-    dir: "apps/forge-admin/web-vben",
-    registry: "src/registry.ts",
-    stack: "vue",
-  },
-  {
-    name: "forge-admin-web-soybean",
-    dir: "apps/forge-admin/web-soybean",
-    registry: "src/registry.ts",
-    stack: "vue",
-  },
-];
+const WEB = {
+  name: "forge-admin-web",
+  dir: "apps/forge-admin/web",
+  registry: "src/registry.tsx",
+};
 
 /** Schema resource id → shell component key (or null = custom / embedded page). */
 const RESOURCE_COMPONENT_MAP = {
@@ -90,6 +62,11 @@ const MENU_SEED_GLOBS = [
   "apps/forge-admin/extensions/forge-admin-orders/src/lib.rs",
   "apps/forge-admin/extensions/forge-admin-crm/src/lib.rs",
 ];
+
+const SCHEMA_JSON = "apps/forge-admin/web/src/spec/admin-schema.json";
+const SCHEMA_GENERATED = "apps/forge-admin/web/src/spec/generated.ts";
+const I18N_EN = "apps/forge-admin/web/src/admin/shell/i18n/en-US.ts";
+const I18N_ZH = "apps/forge-admin/web/src/admin/shell/i18n/zh-CN.ts";
 
 const violations = [];
 
@@ -148,9 +125,6 @@ function flattenDictKeys(obj, prefix = "", out = []) {
 }
 
 function parseTsStringObject(source, exportName) {
-  // Best-effort: evaluate `const exportName = { ... }` / `export default` object
-  // by stripping TypeScript types in a narrow way is hard; instead parse nested
-  // keys via a lightweight brace walk of the first top-level object after the name.
   const idx = source.search(
     new RegExp(`(?:const|let|var|export\\s+default)\\s+${exportName}\\b|=\\s*\\{`),
   );
@@ -172,7 +146,6 @@ function parseTsStringObject(source, exportName) {
   }
   if (end < 0) return null;
   const body = source.slice(braceStart, end + 1);
-  // Convert TS object literal to JSON-ish: quote bare keys, drop trailing commas.
   const jsonish = body
     .replace(/\/\/[^\n]*/g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -182,8 +155,6 @@ function parseTsStringObject(source, exportName) {
   try {
     return JSON.parse(jsonish);
   } catch {
-    // Fallback: key paths via "key:" occurrences under nested blocks is lossy;
-    // collect leaf string assignments `key: "..."`.
     const keys = [];
     const stack = [];
     const lines = body.split("\n");
@@ -211,7 +182,6 @@ function collectI18nKeys(source) {
     || parseTsStringObject(source, "default");
   if (Array.isArray(parsed)) return parsed;
   if (parsed && typeof parsed === "object") return flattenDictKeys(parsed);
-  // Last resort: collect `word: "string"` / `word: 'string'` paths poorly.
   const keys = [];
   const stack = [];
   for (const line of source.split("\n")) {
@@ -228,9 +198,36 @@ function collectI18nKeys(source) {
   return keys;
 }
 
+function checkProductLayout() {
+  for (const rel of [
+    "apps/forge-admin/web/package.json",
+    "apps/forge-admin/web/src/spec/index.ts",
+    "apps/forge-admin/web/src/admin/index.ts",
+    SCHEMA_JSON,
+    SCHEMA_GENERATED,
+  ]) {
+    if (!existsSync(join(ROOT, rel))) {
+      fail(`missing product path: ${rel}`);
+    }
+  }
+  if (existsSync(join(ROOT, "packages"))) {
+    fail("root packages/ must not exist; Admin frontend lives under apps/forge-admin/web");
+  }
+  for (const legacy of [
+    "apps/forge-admin/web-shadcn",
+    "apps/forge-admin/web-vben",
+    "apps/forge-admin/web-soybean",
+    "apps/forge-admin/web-tailadmin",
+  ]) {
+    if (existsSync(join(ROOT, legacy))) {
+      fail(`legacy multi-shell path must not exist: ${legacy}`);
+    }
+  }
+}
+
 function checkSchemaChecksum() {
-  const schemaRaw = read("packages/admin-spec/admin-schema.json");
-  const generated = read("packages/admin-spec/src/generated.ts");
+  const schemaRaw = read(SCHEMA_JSON);
+  const generated = read(SCHEMA_GENERATED);
   if (!schemaRaw || !generated) return null;
 
   let schema;
@@ -256,7 +253,7 @@ function checkSchemaChecksum() {
   return { checksum: schema.checksum, resourceIds };
 }
 
-function checkShells(schema) {
+function checkWeb(schema) {
   const menuKeys = new Set();
   for (const rel of MENU_SEED_GLOBS) {
     const src = read(rel);
@@ -271,103 +268,91 @@ function checkShells(schema) {
     fail("no menu component_key seeds found");
   }
 
-  for (const shell of SHELLS) {
-    const base = shell.dir;
-    const pkg = read(`${base}/package.json`);
-    if (!pkg) continue;
-    for (const dep of ["@forge/admin-core", "@forge/admin-spec"]) {
-      if (!pkg.includes(`"${dep}"`)) {
-        fail(`${shell.name} package.json missing ${dep}`);
+  const base = WEB.dir;
+  const pkg = read(`${base}/package.json`);
+  if (pkg) {
+    for (const dep of ["@forge/admin-core", "@forge/admin-spec", "@forge/admin-react", "@forge/admin-vue"]) {
+      if (pkg.includes(`"${dep}"`)) {
+        fail(`${WEB.name} must not depend on workspace package ${dep}`);
       }
     }
-    if (shell.stack === "react" && !pkg.includes('"@forge/admin-react"')) {
-      fail(`${shell.name} package.json missing @forge/admin-react`);
-    }
-    if (shell.stack === "vue" && !pkg.includes('"@forge/admin-vue"')) {
-      fail(`${shell.name} package.json missing @forge/admin-vue`);
-    }
+  }
 
-    if (existsSync(join(ROOT, base, "src/admin-core"))) {
-      fail(`${shell.name} still has local src/admin-core`);
-    }
-    if (existsSync(join(ROOT, base, "src/admin-vue"))) {
-      fail(`${shell.name} still has local src/admin-vue`);
-    }
+  if (existsSync(join(ROOT, base, "src/admin-core"))) {
+    fail(`${WEB.name} still has legacy src/admin-core`);
+  }
+  if (existsSync(join(ROOT, base, "src/admin-vue"))) {
+    fail(`${WEB.name} still has legacy src/admin-vue`);
+  }
 
-    const manifest = read(`${base}/src/shell/manifest.ts`);
-    if (manifest) {
-      if (!manifest.includes("ADMIN_SCHEMA_CHECKSUM")) {
-        fail(`${shell.name} manifest missing ADMIN_SCHEMA_CHECKSUM`);
+  const manifest = read(`${base}/src/shell/manifest.ts`);
+  if (manifest) {
+    if (!manifest.includes("ADMIN_SCHEMA_CHECKSUM")) {
+      fail(`${WEB.name} manifest missing ADMIN_SCHEMA_CHECKSUM`);
+    }
+    if (!manifest.includes('from "@/spec"')) {
+      fail(`${WEB.name} manifest must import from "@/spec"`);
+    }
+    if (!manifest.includes(`name: "${WEB.name}"`)) {
+      fail(`${WEB.name} manifest name mismatch`);
+    }
+    if (schema?.checksum && !manifest.includes("schemaChecksum")) {
+      fail(`${WEB.name} manifest missing schemaChecksum field`);
+    }
+  }
+
+  const registrySrc = read(`${base}/${WEB.registry}`);
+  if (!registrySrc) return;
+  const componentKeys = extractQuotedKeys(registrySrc, [
+    /^\s*["']([a-z][a-z0-9_.]*)["']\s*:/gm,
+    /^\s*([a-z][a-z0-9_]*)\s*:/gm,
+  ]);
+
+  for (const key of menuKeys) {
+    if (!componentKeys.has(key)) {
+      fail(`${WEB.name} missing menu component_key "${key}"`);
+    }
+  }
+
+  if (schema?.resourceIds) {
+    for (const id of schema.resourceIds) {
+      if (!(id in RESOURCE_COMPONENT_MAP)) {
+        fail(`resource "${id}" has no RESOURCE_COMPONENT_MAP entry`);
+        continue;
       }
-      if (!manifest.includes('from "@forge/admin-spec"')) {
-        fail(`${shell.name} manifest must import @forge/admin-spec`);
-      }
-      if (!manifest.includes(`name: "${shell.name}"`)) {
-        fail(`${shell.name} manifest name mismatch`);
-      }
-      if (schema?.checksum && !manifest.includes("schemaChecksum")) {
-        fail(`${shell.name} manifest missing schemaChecksum field`);
+      const mapped = RESOURCE_COMPONENT_MAP[id];
+      if (mapped === null) continue;
+      if (!componentKeys.has(mapped)) {
+        fail(
+          `${WEB.name} missing component key "${mapped}" for resource "${id}"`,
+        );
       }
     }
+  }
 
-    const registrySrc = read(`${base}/${shell.registry}`);
-    if (!registrySrc) continue;
-    const componentKeys = extractQuotedKeys(registrySrc, [
-      /^\s*["']([a-z][a-z0-9_.]*)["']\s*:/gm,
-      /^\s*([a-z][a-z0-9_]*)\s*:/gm,
-    ]);
-
-    for (const key of menuKeys) {
-      if (!componentKeys.has(key)) {
-        fail(`${shell.name} missing menu component_key "${key}"`);
-      }
+  const srcRoot = join(ROOT, base, "src");
+  for (const file of walkFiles(srcRoot)) {
+    if (!/\.(ts|tsx|vue|js|jsx)$/.test(file)) continue;
+    const text = readFileSync(file, "utf8");
+    const rel = relative(ROOT, file).replace(/\\/g, "/");
+    if (
+      /from\s+["']@forge\/admin-(spec|core|react|vue)["']/.test(text)
+    ) {
+      fail(`${rel} still imports @forge/admin-* workspace packages`);
     }
-
-    if (schema?.resourceIds) {
-      for (const id of schema.resourceIds) {
-        if (!(id in RESOURCE_COMPONENT_MAP)) {
-          fail(`resource "${id}" has no RESOURCE_COMPONENT_MAP entry`);
-          continue;
-        }
-        const mapped = RESOURCE_COMPONENT_MAP[id];
-        if (mapped === null) continue;
-        if (!componentKeys.has(mapped)) {
-          fail(
-            `${shell.name} missing component key "${mapped}" for resource "${id}"`,
-          );
-        }
-      }
-    }
-
-    // Cross-app import scan
-    const srcRoot = join(ROOT, base, "src");
-    for (const file of walkFiles(srcRoot)) {
-      if (!/\.(ts|tsx|vue|js|jsx)$/.test(file)) continue;
-      const text = readFileSync(file, "utf8");
-      const rel = relative(ROOT, file).replace(/\\/g, "/");
-      if (/apps\/forge-admin\/web[^"'`\s]*['"`]/.test(text) && !rel.includes("shell/manifest")) {
-        // Allow package names like forge-admin-web in comments? Flag path-like imports.
-        if (
-          /from\s+["'][^"']*apps\/forge-admin\/web/.test(text) ||
-          /from\s+["']\.\.\/web-/.test(text)
-        ) {
-          fail(`${rel} appears to import another shell`);
-        }
-      }
-      if (
-        /from\s+["']@admin-core["']/.test(text) ||
-        /from\s+["'][^"']*src\/admin-core/.test(text) ||
-        /from\s+["'][^"']*src\/admin-vue/.test(text)
-      ) {
-        fail(`${rel} still references local admin-core/admin-vue`);
-      }
+    if (
+      /from\s+["']@admin-core["']/.test(text) ||
+      /from\s+["'][^"']*src\/admin-core/.test(text) ||
+      /from\s+["'][^"']*src\/admin-vue/.test(text)
+    ) {
+      fail(`${rel} still references local admin-core/admin-vue`);
     }
   }
 }
 
 function checkI18nParity() {
-  const enSrc = read("packages/admin-core/src/shell/i18n/en-US.ts");
-  const zhSrc = read("packages/admin-core/src/shell/i18n/zh-CN.ts");
+  const enSrc = read(I18N_EN);
+  const zhSrc = read(I18N_ZH);
   if (!enSrc || !zhSrc) return;
   const enKeys = new Set(collectI18nKeys(enSrc));
   const zhKeys = new Set(collectI18nKeys(zhSrc));
@@ -379,22 +364,9 @@ function checkI18nParity() {
   }
 }
 
-function checkSdkPackagesPresent() {
-  for (const pkg of [
-    "packages/admin-spec",
-    "packages/admin-core",
-    "packages/admin-react",
-    "packages/admin-vue",
-  ]) {
-    if (!existsSync(join(ROOT, pkg, "package.json"))) {
-      fail(`missing SDK package: ${pkg}`);
-    }
-  }
-}
-
+checkProductLayout();
 const schema = checkSchemaChecksum();
-checkSdkPackagesPresent();
-checkShells(schema);
+checkWeb(schema);
 checkI18nParity();
 
 const failed = violations.length > 0;

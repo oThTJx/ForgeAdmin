@@ -8,14 +8,14 @@ import {
   type ListViewColumn,
   type ListViewsState,
   type SavedListView,
-} from "@forge/admin-core";
+} from "@/admin";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 export type { ListViewColumn, SavedListView };
 
 /**
  * Per-browser column visibility + named saved views for a list page.
- * Persistence and validation live in `@forge/admin-core`.
+ * Persistence and validation live in `@/admin`.
  */
 export function useListViews(key: string, columns: ListViewColumn[]) {
   const defaults = useMemo(() => columns.map((column) => column.key), [columns]);

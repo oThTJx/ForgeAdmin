@@ -7,7 +7,7 @@ import {
   type MenuItem,
   type MenuNode,
   type NavNode,
-} from "@forge/admin-core";
+} from "@/admin";
 import { useGetIdentity } from "@refinedev/core";
 import {
   createContext,

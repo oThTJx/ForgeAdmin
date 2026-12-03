@@ -59,7 +59,7 @@ $banned = @(
     "ResourceDefinition::new"
 )
 
-$scanRoots = @("apps", "crates", "packages")
+$scanRoots = @("apps", "crates")
 $excludeDir = '\\(target|node_modules|\.git|dist|archive|migrations|fixtures)\\'
 # Cutover SQL + migration adapters may still mention legacy ledger names as
 # one-time data-transition sources; production call sites must not.

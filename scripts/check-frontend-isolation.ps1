@@ -1,61 +1,40 @@
-# Shells build independently against shared Admin SDK packages under packages/.
-# Cross-app imports and local admin-core/admin-vue duplicates are forbidden.
+# Single-product frontend layout gate for apps/forge-admin/web.
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
-if (-not (Test-Path "apps/forge-admin")) {
-  Set-Location (Split-Path -Parent $PSScriptRoot)
-}
 
 $violations = New-Object System.Collections.Generic.List[string]
 
-$allowed = @(
-  "packages/admin-spec",
-  "packages/admin-core",
-  "packages/admin-react",
-  "packages/admin-vue"
-)
 if (Test-Path "packages") {
-  Get-ChildItem "packages" -Directory | ForEach-Object {
-    $pkg = "packages/$($_.Name)"
-    if ($allowed -notcontains $pkg) {
-      $violations.Add("unexpected package path: $pkg (only Admin SDK packages are allowed)")
-    }
+  $violations.Add("root packages/ must not exist; Admin frontend lives under apps/forge-admin/web")
+}
+
+foreach ($legacy in @("web-shadcn", "web-vben", "web-soybean", "web-tailadmin")) {
+  if (Test-Path "apps/forge-admin/$legacy") {
+    $violations.Add("legacy multi-shell path must not exist: apps/forge-admin/$legacy")
   }
 }
 
-function Test-Shell([string]$App, [string]$Stack) {
-  $dir = "apps/forge-admin/$App"
-  if (-not (Test-Path "$dir/package.json")) { $violations.Add("$App missing package.json") }
-  if (-not (Test-Path "$dir/src/shell/manifest.ts")) { $violations.Add("$App missing src/shell/manifest.ts") }
-  if (Test-Path "$dir/src/admin-core") {
-    $violations.Add("$App still has local src/admin-core (must use @forge/admin-core)")
-  }
-  if (Test-Path "$dir/src/admin-vue") {
-    $violations.Add("$App still has local src/admin-vue (must use @forge/admin-vue)")
-  }
-  $pkgText = if (Test-Path "$dir/package.json") { Get-Content "$dir/package.json" -Raw } else { "" }
-  if ($pkgText -notmatch '"@forge/admin-core"') { $violations.Add("$App package.json missing @forge/admin-core") }
-  if ($pkgText -notmatch '"@forge/admin-spec"') { $violations.Add("$App package.json missing @forge/admin-spec") }
-  if ($Stack -eq "react") {
-    if ($pkgText -notmatch '"@forge/admin-react"') { $violations.Add("$App package.json missing @forge/admin-react") }
-  } else {
-    if ($pkgText -notmatch '"@forge/admin-vue"') { $violations.Add("$App package.json missing @forge/admin-vue") }
-  }
-  if (Test-Path "$dir/src") {
-    $hits = Get-ChildItem "$dir/src" -Recurse -Include *.ts,*.tsx,*.vue -ErrorAction SilentlyContinue |
-      Select-String -Pattern 'from ["''][^"'']*apps/forge-admin/web|from ["'']\.\./web-|from ["'']@admin-core["'']|src/admin-core|src/admin-vue' |
-      Select-Object -First 5
-    if ($hits) {
-      $violations.Add("$App src appears to import another shell or local admin-core/admin-vue")
-    }
-  }
+$dir = "apps/forge-admin/web"
+if (-not (Test-Path "$dir/package.json")) { $violations.Add("web missing package.json") }
+if (-not (Test-Path "$dir/src/shell/manifest.ts")) { $violations.Add("web missing src/shell/manifest.ts") }
+if (-not (Test-Path "$dir/src/spec/index.ts")) { $violations.Add("web missing src/spec (admin contract layer)") }
+if (-not (Test-Path "$dir/src/admin/index.ts")) { $violations.Add("web missing src/admin (admin runtime layer)") }
+if (Test-Path "$dir/src/admin-core") { $violations.Add("web still has legacy src/admin-core") }
+if (Test-Path "$dir/src/admin-vue") { $violations.Add("web still has legacy src/admin-vue") }
+
+$pkgText = if (Test-Path "$dir/package.json") { Get-Content "$dir/package.json" -Raw } else { "" }
+if ($pkgText -match '"@forge/admin-(spec|core|react|vue)"') {
+  $violations.Add("web package.json must not depend on @forge/admin-* workspace packages")
 }
 
-Test-Shell web react
-Test-Shell web-shadcn react
-Test-Shell web-tailadmin react
-Test-Shell web-vben vue
-Test-Shell web-soybean vue
+if (Test-Path "$dir/src") {
+  $hits = Get-ChildItem "$dir/src" -Recurse -Include *.ts,*.tsx,*.vue -ErrorAction SilentlyContinue |
+    Select-String -Pattern 'from ["'']@forge/admin-|from ["'']@admin-core["'']|src/admin-core|src/admin-vue' |
+    Select-Object -First 5
+  if ($hits) {
+    $violations.Add("web src still imports @forge/admin-* or legacy admin-core/admin-vue")
+  }
+}
 
 if ($violations.Count -gt 0) {
   Write-Host "FRONTEND ISOLATION violations:" -ForegroundColor Red

@@ -80,25 +80,40 @@ foreach ($cap in $coreCapabilities) {
     }
 }
 
-# 7) Every shipped shell must register the business extension pages
-$registries = @(
-    "apps/forge-admin/web/src/registry.tsx",
-    "apps/forge-admin/web-shadcn/src/registry.tsx",
-    "apps/forge-admin/web-vben/src/registry.ts",
-    "apps/forge-admin/web-soybean/src/registry.ts",
-    "apps/forge-admin/web-tailadmin/src/registry.tsx"
-)
-foreach ($registryPath in $registries) {
-    if (-not (Test-Path $registryPath)) {
-        Add-Violation "missing frontend registry: $registryPath"
-        continue
-    }
+# 7) Product web must register business extension pages and keep layered frontend
+$registryPath = "apps/forge-admin/web/src/registry.tsx"
+if (-not (Test-Path $registryPath)) {
+    Add-Violation "missing frontend registry: $registryPath"
+}
+else {
     $registry = Get-Content $registryPath -Raw
     if ($registry -notmatch 'biz\.orders') {
         Add-Violation "$registryPath missing biz.orders (sample extension contract)"
     }
     if ($registry -notmatch 'biz\.crm\.customers') {
         Add-Violation "$registryPath missing biz.crm.customers (CRM extension contract)"
+    }
+}
+foreach ($p in @(
+        "apps/forge-admin/web/src/spec",
+        "apps/forge-admin/web/src/admin",
+        "apps/forge-admin/web/src/spec/admin-schema.json"
+    )) {
+    if (-not (Test-Path $p)) {
+        Add-Violation "missing product frontend layer: $p"
+    }
+}
+if (Test-Path "packages") {
+    Add-Violation "root packages/ must not exist (Admin frontend is inside apps/forge-admin/web)"
+}
+foreach ($legacy in @(
+        "apps/forge-admin/web-shadcn",
+        "apps/forge-admin/web-vben",
+        "apps/forge-admin/web-soybean",
+        "apps/forge-admin/web-tailadmin"
+    )) {
+    if (Test-Path $legacy) {
+        Add-Violation "legacy multi-shell path must not exist: $legacy"
     }
 }
 

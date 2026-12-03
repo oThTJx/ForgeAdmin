@@ -14,10 +14,10 @@
 | `crates/capabilities/` | 第一方核心能力模块（system / task / storage，白名单）；**不是**扩展 |
 | `crates/extensions/` | 可选扩展基础设施（`forge-extension-api` / `forge-extension-host` / `forge-extension-remote`） |
 | `crates/runtime/forge-storage` + `forge-storage-s3` | 对象存储契约编排与 S3 适配器 |
-| `apps/forge-admin/extensions/` | 宿主业务/样板扩展（orders / crm） |
-| `apps/forge-admin/server` | **唯一**组装点（`.module(...)`、`ExtensionHost`、DI、中间件） |
-| `packages/admin-*` | 共享 Admin SDK（`admin-spec` / `admin-core` / `admin-react` / `admin-vue`） |
-| `apps/forge-admin/web*` | 五套独立构建 Shell；视觉/布局/registry + 直接依赖共享 SDK |
+| `apps/forge-admin/` | **产品**：`server` + `extensions` + `web`（单一 Ant Design Pro 前端） |
+| `apps/forge-admin/server` | 产品 API 组装点（`.module(...)`、`ExtensionHost`、DI、中间件） |
+| `apps/forge-admin/extensions/` | 产品业务扩展（orders / crm）；不进 `server/src` |
+| `apps/forge-admin/web` | 产品唯一前端：`src/spec`（契约）→ `src/admin`（运行时）→ UI |
 | `templates/` | Host scaffolds（`admin-app` 等）；演示 `src/app.rs` / `database/seeders` 表面，不引入 ORM |
 | `examples/` | 能力切片，不是产品 |
 | `docs/archive/` | 历史研究，不指导现行实现 |
@@ -32,7 +32,8 @@
 - `crates/**` 不得依赖 `apps/**`
 - 核心能力模块不得依赖扩展基础设施或业务扩展；业务扩展不得依赖 `forge-admin-server`
 - 根 `plugins/`、`crates/plugins/`、`apps/*/plugins/` 禁止存在
-- 前端 Shell 不得跨 app 导入；Admin 运行时必须依赖 `packages/admin-*`，禁止本地 `src/admin-core` / `src/admin-vue` 副本
+- 根目录不得存在 `packages/`；Admin 前端契约/运行时住在 `apps/forge-admin/web/src/{spec,admin}`
+- 禁止多套 `web-*` 模板壳与 `@forge/admin-*` workspace 包回潮
 - 校验：`scripts/check-dep-edges.ps1` + `scripts/check-standards.ps1` + `node scripts/check-admin-frontends.mjs` + `scripts/check-frontend-isolation.sh`
 
 ---
@@ -92,15 +93,15 @@
 
 ## 4. 前端约定
 
-1. **共享 SDK + 独立 Shell**：Admin 契约实现在 `packages/admin-spec|admin-core|admin-react|admin-vue`；Shell 只保留布局、主题、registry 与页面组件。禁止跨 app 导入，禁止本地 `src/admin-core` / `src/admin-vue` 或兼容 re-export。
-2. **资源定义在共享包**：字段、编辑器、能力（softDelete/excel/optimisticLock/resetPassword）改 `packages/admin-core`；Shell 不再维护并行 `resources.ts`。
-3. **registry 对齐**：服务端 `component_key` 必须在每个 Shell 的 registry 中存在；新增页面按需补对应模板的 registry，并由 `check-admin-frontends` 校验。
-4. 文案进 `packages/admin-core/src/shell/i18n/{zh-CN,en-US}.ts`，EN/ZH 键必须对齐；禁止硬编码用户可见中文（菜单标题除外：服务端 `title_i18n` 权威）。
-5. API：`credentials: "include"`；错误读 envelope `code`/`message`；401 由 `@forge/admin-core` 客户端的 `onUnauthorized` 统一回登录。
+1. **单一产品前端**：仅 `apps/forge-admin/web`（Ant Design Pro）。内部分层：`src/spec`（契约）→ `src/admin`（运行时 / React 适配）→ UI。禁止根 `packages/` 与 `@forge/admin-*` workspace 包。
+2. **资源定义在运行时层**：字段、编辑器、能力（softDelete/excel/optimisticLock/resetPassword）改 `web/src/admin`；页面不要维护平行 `resources.ts`。
+3. **registry 对齐**：服务端 `component_key` 必须在 `web/src/registry.tsx` 中存在，并由 `check-admin-frontends` 校验。
+4. 文案进 `web/src/admin/shell/i18n/{zh-CN,en-US}.ts`，EN/ZH 键必须对齐；禁止硬编码用户可见中文（菜单标题除外：服务端 `title_i18n` 权威）。
+5. API：`credentials: "include"`；错误读 envelope `code`/`message`；401 由 `@/admin` 客户端的 `onUnauthorized` 统一回登录。
 6. 路由 path 与菜单 `path` 一致；多标签应支持直接 URL 打开（菜单加载前不要提前重定向）。
 7. 权限按钮用显式权限码（`resourcePermissionPrefix` + `hasPermission`）；系统资源不要走 `resource/action` 探测。
-8. 每个 Shell 导出 `src/shell/manifest.ts`（`schemaChecksum: ADMIN_SCHEMA_CHECKSUM` + `componentKeys`）。
-9. 修改后跑：`pnpm --filter <pkg> lint typecheck build`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`，并做 `ui-check` 冒烟。
+8. 导出 `src/shell/manifest.ts`（`schemaChecksum: ADMIN_SCHEMA_CHECKSUM` + `componentKeys`）。
+9. 修改后跑：`pnpm --filter forge-admin-web lint typecheck test build`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`，并做 `ui-check` 冒烟。
 
 ---
 
@@ -132,7 +133,7 @@
 1. `apps/forge-admin/extensions/forge-admin-<name>/`（`Extension` + Resource + menus + permissions + router）
 2. 根 `Cargo.toml` members + workspace.dependency
 3. Host feature / `ExtensionHost::register` / provider 注入
-4. 共享包资源/i18n（`packages/admin-core`）+ 各 Shell registry/页面（需要几套就改几套 registry）
+4. 产品前端资源/i18n（`apps/forge-admin/web/src/admin`）+ registry/页面
 5. 如需表结构：与发布流程对齐的 host 迁移（≥100 若延续历史版本约定）
 6. 跑：`cargo check -p forge-admin-server`、相关 test、`scripts/check-standards.ps1`、`pnpm build`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`
 

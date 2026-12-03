@@ -15,10 +15,12 @@ crates/
   capabilities/ core Admin modules
   extensions/   extension infrastructure
 apps/
-  <host>/
-    server/     host assembly
-    extensions/ host business features
-    web*/       host UI shells
+  forge-admin/          # product
+    server/             # API assembly
+    extensions/         # product business features (not inside server/)
+    web/                # single Ant Design Pro frontend
+      src/spec/         # admin schema contract
+      src/admin/        # admin runtime (+ react adapters)
 ```
 
 Rules:
@@ -26,6 +28,7 @@ Rules:
 - `crates/**` never depends on `apps/**`.
 - Only `apps/<host>/server` assembles modules and business extensions.
 - Business extensions remain under `apps/<host>/extensions/`.
+- Product frontend is a single package under `web/` with internal layers; no root `packages/`.
 - Empty ceremonial directories are not created.
 
 ## Application-facing layout
@@ -74,7 +77,7 @@ Omit unused files. Do not move business extension code into `server/`.
 | Laravel Rust convention | Forge decision |
 |-------------------------|----------------|
 | `src/models` backed by an ORM | Use `AdminResourceSpec` and providers; **No ORM** |
-| `resources` and Inertia pages | Keep independent `apps/<host>/web-*` shells |
+| `resources` and Inertia pages | Keep independent `apps/<host>/web` SPA |
 | `public/build` and `bootstrap/ssr` | Owned by each frontend shell; no SSR directory |
 | Global `services/` | Prefer feature modules; `services/` only for cross-feature adapters |
 | `src/console/mod.rs` schedule | Keep process-role runtime and persisted schedules |

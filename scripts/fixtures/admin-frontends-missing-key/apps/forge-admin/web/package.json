@@ -1,8 +1,1 @@
-{
-  "name": "forge-admin-web",
-  "dependencies": {
-    "@forge/admin-core": "workspace:*",
-    "@forge/admin-spec": "workspace:*",
-    "@forge/admin-react": "workspace:*"
-  }
-}
+{ "name": "forge-admin-web", "private": true }

@@ -3,8 +3,8 @@ $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
 Write-Host "== admin schema artifact =="
-if (-not (Test-Path packages/admin-spec/admin-schema.json)) {
-    throw "missing packages/admin-spec/admin-schema.json"
+if (-not (Test-Path apps/forge-admin/web/src/spec/admin-schema.json)) {
+    throw "missing apps/forge-admin/web/src/spec/admin-schema.json"
 }
 
 Write-Host "== admin runtime focused suites =="

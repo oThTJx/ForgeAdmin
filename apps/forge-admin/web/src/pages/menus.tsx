@@ -1,4 +1,4 @@
-import { menusResource } from "@forge/admin-core";
+import { menusResource } from "@/admin";
 import { CrudPage } from "./crud-page";
 
 export function MenusPage() {

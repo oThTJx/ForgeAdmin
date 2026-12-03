@@ -1,5 +1,5 @@
 import { LogoutOutlined, ReloadOutlined } from "@ant-design/icons";
-import { formatDateTime, type SessionRow } from "@forge/admin-core";
+import { formatDateTime, type SessionRow } from "@/admin";
 import { PageContainer } from "@ant-design/pro-components";
 import { App, Button, Card, Popconfirm, Table, Tag, Tooltip, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";

@@ -5,7 +5,7 @@ import {
   formatDateTime,
   type AuditQuery,
   type AuditRow,
-} from "@forge/admin-core";
+} from "@/admin";
 import { PageContainer } from "@ant-design/pro-components";
 import { App, Button, Card, Form, Input, Table, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";

@@ -1,3 +1,3 @@
-﻿export const registry = {
+export const componentRegistry = {
   dashboard: null,
 };

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "== admin schema artifact =="
-test -f packages/admin-spec/admin-schema.json
+test -f apps/forge-admin/web/src/spec/admin-schema.json
 
 echo "== admin runtime focused suites =="
 cargo test -q -p forge-admin-runtime --test meta --test actions --test relations

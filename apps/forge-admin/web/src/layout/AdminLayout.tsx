@@ -15,7 +15,7 @@ import {
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { menuTrail, type Locale, type NavNode } from "@forge/admin-core";
+import { menuTrail, type Locale, type NavNode } from "@/admin";
 import { ProLayout } from "@ant-design/pro-components";
 import { Breadcrumb, theme } from "antd";
 import { useEffect, useMemo, useState, type ReactNode } from "react";

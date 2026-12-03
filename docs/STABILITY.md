@@ -31,7 +31,7 @@ Aligned with [`PLATFORM-CONTRACTS.md`](PLATFORM-CONTRACTS.md) levels:
 `AdminResourceSpec` (`forge-contracts::admin`, `ADMIN_SPEC_VERSION = 1`) is the
 **Stable** public schema for Admin resources. Authorized projections
 (`GET /admin/meta*`) and the committed artifact
-`packages/admin-spec/admin-schema.json` are derived from the same specs.
+`apps/forge-admin/web/src/spec/admin-schema.json` are derived from the same specs.
 
 This is a **public API evolution policy**, not a runtime compatibility shim:
 hosts and shells may reject unknown major versions; they are not required to
@@ -85,7 +85,7 @@ polyfill removed fields.
 ### Artifact drift
 
 CI regenerates the schema and fails when
-`packages/admin-spec/admin-schema.json` differs from the committed file.
+`apps/forge-admin/web/src/spec/admin-schema.json` differs from the committed file.
 Checksum updates ship in the same change that alters the artifact.
 
 ## Optional cache (experimental)

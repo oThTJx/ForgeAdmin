@@ -29,7 +29,7 @@ import {
   type CrudResource,
   type FieldEditor,
   type SelectOption,
-} from "@forge/admin-core";
+} from "@/admin";
 import { useGetIdentity } from "@refinedev/core";
 import {
   App,

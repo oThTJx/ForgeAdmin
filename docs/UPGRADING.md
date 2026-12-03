@@ -14,10 +14,10 @@ over silent dual-read when a major format is unknown.
 ## Admin specification
 
 - Current: `ADMIN_SPEC_VERSION = 1` (Stable v1).
-- Canonical artifact: `packages/admin-spec/admin-schema.json`.
+- Canonical artifact: `apps/forge-admin/web/src/spec/admin-schema.json`.
 - Drift gate: `scripts/ci.sh` regenerates and `cmp`s the committed schema.
 - Regenerate:
-  `cargo run -p forge-admin-server --bin export-admin-schema -- packages/admin-spec/admin-schema.json`.
+  `cargo run -p forge-admin-server --bin export-admin-schema -- apps/forge-admin/web/src/spec/admin-schema.json`.
 
 ## Extension manifest
 

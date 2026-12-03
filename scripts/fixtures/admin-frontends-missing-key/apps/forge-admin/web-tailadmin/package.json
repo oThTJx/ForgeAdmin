@@ -1,8 +1,0 @@
-{
-  "name": "forge-admin-web-tailadmin",
-  "dependencies": {
-    "@forge/admin-core": "workspace:*",
-    "@forge/admin-spec": "workspace:*",
-    "@forge/admin-react": "workspace:*"
-  }
-}

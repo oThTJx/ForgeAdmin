@@ -5,7 +5,7 @@ import {
   type ListEnvelope,
   type LoginVars,
   type RecordEnvelope,
-} from "@forge/admin-core";
+} from "@/admin";
 import { client } from "./forge-client";
 import { applyLocale, isLocale } from "./i18n";
 import { authApi } from "./forge-client";

@@ -1,4 +1,3 @@
-﻿pub fn seeds() {
-  let _ = MenuSeed { component_key: Some("system.users".into()), };
-  let _ = MenuSeed { component_key: Some("dashboard".into()), };
+fn menu_seeds() {
+    let _k = component_key: Some("biz.orders");
 }

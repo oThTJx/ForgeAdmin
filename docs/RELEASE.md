@@ -13,7 +13,7 @@ Deterministic gates before tagging a Forge platform release. Pair with
 ## Contract immutability
 
 5. [ ] **Migration immutability** — `forge migrate check` / applied checksum suites reject edited history.
-6. [ ] **Admin schema checksum** — `packages/admin-spec/admin-schema.json` matches
+6. [ ] **Admin schema checksum** — `apps/forge-admin/web/src/spec/admin-schema.json` matches
    `export-admin-schema` output (CI drift gate).
 7. [ ] **Agent run compatibility** — `cargo test -p forge-contracts --test upgrade_formats`.
 8. [ ] **Extension API range** — manifests accept `PLATFORM_API_VERSION`;

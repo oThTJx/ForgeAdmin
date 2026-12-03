@@ -61,19 +61,28 @@ for cap in forge-admin-system forge-admin-task forge-admin-storage; do
   fi
 done
 
-for registry in \
-  apps/forge-admin/web/src/registry.tsx \
-  apps/forge-admin/web-shadcn/src/registry.tsx \
-  apps/forge-admin/web-vben/src/registry.ts \
-  apps/forge-admin/web-soybean/src/registry.ts \
-  apps/forge-admin/web-tailadmin/src/registry.tsx
-do
-  if [ ! -e "$registry" ]; then
-    add "missing frontend registry: $registry"
-    continue
-  fi
+registry="apps/forge-admin/web/src/registry.tsx"
+if [ ! -e "$registry" ]; then
+  add "missing frontend registry: $registry"
+else
   grep -q 'biz\.orders' "$registry" || add "$registry missing biz.orders (sample extension contract)"
   grep -q 'biz\.crm\.customers' "$registry" || add "$registry missing biz.crm.customers (CRM extension contract)"
+fi
+for p in \
+  apps/forge-admin/web/src/spec \
+  apps/forge-admin/web/src/admin \
+  apps/forge-admin/web/src/spec/admin-schema.json
+do
+  [ -e "$p" ] || add "missing product frontend layer: $p"
+done
+[ -d packages ] && add "root packages/ must not exist (Admin frontend is inside apps/forge-admin/web)" || true
+for legacy in \
+  apps/forge-admin/web-shadcn \
+  apps/forge-admin/web-vben \
+  apps/forge-admin/web-soybean \
+  apps/forge-admin/web-tailadmin
+do
+  [ -e "$legacy" ] && add "legacy multi-shell path must not exist: $legacy" || true
 done
 
 if ((${#violations[@]} > 0)); then

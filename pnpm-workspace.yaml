@@ -1,6 +1,4 @@
 packages:
   - "apps/forge-admin/web"
-  - "apps/forge-admin/web-*"
-  - "packages/*"
 allowBuilds:
   esbuild: true

@@ -1,5 +1,5 @@
 import { LockOutlined, SafetyCertificateOutlined, UserOutlined } from "@ant-design/icons";
-import type { Identity } from "@forge/admin-core";
+import type { Identity } from "@/admin";
 import { PageContainer } from "@ant-design/pro-components";
 import { useLogout } from "@refinedev/core";
 import {

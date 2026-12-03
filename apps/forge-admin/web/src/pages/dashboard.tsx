@@ -17,7 +17,7 @@ import {
   percentUsed,
   type LoginLogRow,
   type MonitorSnapshot,
-} from "@forge/admin-core";
+} from "@/admin";
 import { useGetIdentity } from "@refinedev/core";
 import {
   App,

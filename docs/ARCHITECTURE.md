@@ -4,7 +4,7 @@ Forge = **可裁剪 Kernel** + **产品 host（Forge Admin）** + **核心能力
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────┐
-│ Product: apps/forge-admin (server + 5 shells + host extensions)        │
+│ Product: apps/forge-admin (server + extensions + web)                  │
 │ Capabilities: crates/capabilities/{system,task,storage}                │
 │ Host extensions: apps/forge-admin/extensions/{orders,crm}              │
 │ Extension infra: crates/extensions/{api,host,remote}                   │
@@ -16,7 +16,7 @@ Forge = **可裁剪 Kernel** + **产品 host（Forge Admin）** + **核心能力
 │ Kernel: forge-kernel (core · di · lifecycle · module · config · ctx)   │
 ├──────────────────────────────────────────────────────────────────────┤
 │ Adapters: axum · postgres · oidc/saml · agent-rig · obs-langfuse(OTLP) │
-│ Frontend SDK: packages/admin-{spec,core,react,vue}                     │
+│ Frontend: apps/forge-admin/web (src/spec → src/admin → UI)              │
 │ examples/* + templates/* = slices / scaffolds（非产品入口）            │
 └──────────────────────────────────────────────────────────────────────┘
 ```
@@ -39,7 +39,7 @@ Forge = **可裁剪 Kernel** + **产品 host（Forge Admin）** + **核心能力
 
 ## Frontend
 
-Five interchangeable shells (`web`, `web-shadcn`, `web-vben`, `web-soybean`, `web-tailadmin`) depend on shared `packages/admin-*` only. No cross-app imports; no local `src/admin-core` / `src/admin-vue` duplicates. See [FRONTENDS.md](FRONTENDS.md).
+Single product UI at `apps/forge-admin/web` (Ant Design Pro) with internal layers `src/spec` → `src/admin` → pages. No root `packages/`, no multi-shell `web-*`. See [FRONTENDS.md](FRONTENDS.md).
 
 ## Persistence & observability
 
