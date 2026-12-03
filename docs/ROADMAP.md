@@ -26,8 +26,9 @@ P0–P2 历史项（Auth、Admin CRUD、Scope→SQL、字段权限、审计、�
 
 | 项 | 裁决 |
 |----|------|
-| 自研 Admin SPA / 迷你 ORM / Temporal History / 迷你 Langfuse | **冻结**（ADR-028）；模板 Shell 位于 `apps/forge-admin/web-*`，各自自包含 |
+| 自研 Admin SPA / 迷你 ORM / Temporal History / 迷你 Langfuse | **冻结**（ADR-028）；产品前端仅 `apps/forge-admin/web` |
 | Filament Form DSL / 在线低代码向导 / codegen 主路径 | **不做**（规范 + AI 生成替代） |
+| 多套 `web-*` 壳 / 根 `packages/admin-*` | **不做**（已删除，禁止回潮） |
 | examples 下第二套产品 SPA | **不做**（仅保留 HTTP smoke） |
 | 审计与业务同事务 / 哈希链 | 仍推迟（P3） |
 | 双提交 CSRF | 同源 Cookie 场景已够用；跨站再补 |
@@ -35,6 +36,7 @@ P0–P2 历史项（Auth、Admin CRUD、Scope→SQL、字段权限、审计、�
 
 ## 刻意不做（持续）
 
-- 自研 Admin SPA / Temporal History / 迷你 Langfuse / 迷你 ORM
+- 自研第二套 Admin SPA / Temporal History 内嵌 / 迷你 Langfuse / 迷你 ORM
+- Extension / plugins / capabilities 世界观
 - 审计失败回滚业务写
 - 以代码生成器 / Web 向导作为产品卖点

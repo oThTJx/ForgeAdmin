@@ -79,8 +79,8 @@ Product UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) — see [`docs/FR
 |----------|-----------------|
 | New runtime capability → `crates/runtime/` | Business modules in `runtime/` |
 | New DB/HTTP driver → `crates/adapters/` | Second Admin SPA under `examples/` |
-| Module → `crates/modules/` | `Extension*` / `plugins/` / `capabilities/` / `extensions/` |
-| Profile host → `apps/<name>/` + `profile.toml` | Business code inside thin hosts beyond wiring |
+| Module → `crates/modules/forge-module-*` (id `forge.module.*`) | `Extension*` / `plugins/` / `capabilities/` / `extensions/` |
+| Profile host → `apps/<name>/` + `profile.toml` | God Assembler host / second request DI graph |
 | Product frontend → `apps/forge-admin/web` | Root `packages/` / multi-shell `web-*` |
 | Deployables → `apps/` + `deploy/` | Deploy config scattered at repo root only |
 

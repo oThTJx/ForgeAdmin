@@ -159,6 +159,51 @@ foreach ($h in @($bypassHits)) {
     Add-Violation "public assembly bypass in ${rel}:$($h.LineNumber) — $($h.Line.Trim())"
 }
 
+# 10) Module Cargo package name must equal directory name (forge-module-*)
+foreach ($name in $allowed) {
+    $tomlPath = "crates/modules/$name/Cargo.toml"
+    if (Test-Path $tomlPath) {
+        $pkg = Select-String -Path $tomlPath -Pattern '^\s*name\s*=\s*"([^"]+)"' | Select-Object -First 1
+        if (-not $pkg -or $pkg.Matches[0].Groups[1].Value -ne $name) {
+            Add-Violation "crates/modules/$name/Cargo.toml package name must be `"$name`""
+        }
+    }
+}
+
+# 11) Admin host must keep thin wiring + catalog fail-closed + seam topo
+foreach ($p in @(
+        "apps/forge-admin/server/src/wiring/mod.rs",
+        "apps/forge-admin/server/src/wiring/modules.rs",
+        "apps/forge-admin/server/src/wiring/di.rs",
+        "crates/kernel/forge-kernel/src/module/graph.rs",
+        "crates/runtime/forge-jobs/src/contribution.rs"
+    )) {
+    if (-not (Test-Path $p)) {
+        Add-Violation "missing required assembly path: $p"
+    }
+}
+$catalog = Get-Content "apps/forge-admin/server/src/catalog.rs" -Raw -ErrorAction SilentlyContinue
+if ($catalog -and $catalog -notmatch 'fn require_feature') {
+    Add-Violation "apps/forge-admin/server/src/catalog.rs must define require_feature (profile/feature fail-closed)"
+}
+$graph = Get-Content "crates/kernel/forge-kernel/src/module/graph.rs" -Raw -ErrorAction SilentlyContinue
+if ($graph -and ($graph -notmatch 'requires' -or $graph -notmatch 'provides' -or $graph -notmatch 'MissingSeam')) {
+    Add-Violation "forge-kernel graph.rs must topo-sort by Seam requires/provides (MissingSeam)"
+}
+$jobsLib = Get-Content "crates/runtime/forge-jobs/src/lib.rs" -Raw -ErrorAction SilentlyContinue
+if ($jobsLib -and $jobsLib -notmatch 'JobHandlerContribution') {
+    Add-Violation "forge-jobs must re-export JobHandlerContribution"
+}
+$contrib = Get-Content "crates/runtime/forge-admin-runtime/src/contribution.rs" -Raw -ErrorAction SilentlyContinue
+if ($contrib -and $contrib -notmatch 'ResourceProviderContribution') {
+    Add-Violation "forge-admin-runtime must define ResourceProviderContribution"
+}
+# Cursor rule must not advertise deleted forge-admin-* module paths
+$rule = Get-Content ".cursor/rules/forge-standards.mdc" -Raw -ErrorAction SilentlyContinue
+if ($rule -and $rule -match 'forge-admin-system|forge-admin-task|forge-admin-storage|forge-admin-orders|forge-admin-crm') {
+    Add-Violation ".cursor/rules/forge-standards.mdc still references forge-admin-* module crate names"
+}
+
 if ($violations.Count -gt 0) {
     Write-Host "standards violations:" -ForegroundColor Red
     $violations | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }

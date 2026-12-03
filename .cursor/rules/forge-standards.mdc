@@ -5,20 +5,22 @@ alwaysApply: true
 
 # Forge standards
 
-Follow `docs/STANDARDS.md` and `AGENTS.md`. Vocabulary: Module / Bundle / Profile / Seam / Contribution (ADR-021).
+Follow `docs/STANDARDS.md` (authoritative) and `AGENTS.md`. Vocabulary: Module / Bundle / Profile / Seam / Contribution (ADR-021).
 
 ## Layout
 
 - Framework under `crates/` (kernel, contracts, runtime, adapters, compose, umbrella, tools).
-- All modules: `crates/modules/{forge-admin-system,forge-admin-task,forge-admin-storage,forge-admin-orders,forge-admin-crm}`.
+- All modules: `crates/modules/forge-module-{system,task,storage,orders,crm}` (Cargo name = directory; id `forge.module.*`).
 - Bundles: `bundles/*.bundle.toml`. Profiles: thin `apps/*` + `profile.toml`.
 - Admin product: `apps/forge-admin/` (`server` + single `web`). No `extensions/` / `capabilities/` / `plugins/` trees.
 - Frontend is one package: `apps/forge-admin/web` with layers `src/spec` → `src/admin` → UI. No root `packages/`, no multi-shell `web-*`.
 
-## Modules
+## Modules / host
 
-- Implement `Module` with ids `forge.module.*`; contribute via typed Contribution slots only.
-- Host assembles from profile resolve + `ModuleApp`; do not bypass with free-function seed/route APIs.
+- Implement `Module`; contribute only via typed Contribution slots (incl. `ResourceProviderContribution`, `MigrationContribution`, `JobHandlerContribution`).
+- Seam `provides`/`requires` drive ModuleApp topo (+ compose preflight). Catalog `describe` = real `Module::descriptor` only.
+- Profile enable without Cargo feature fails closed. Feature only trims binary size.
+- Host: `ModuleAppBuilder` → `ModuleRegistration` → migrate → start → bind Shared* → `finish()` one Container. Split wiring under `server/src/wiring/`; do not grow a God Assembler or a second request DI graph.
 - Permissions `{resource}.{action}`; scopes `{resource}.scope.dept|all`.
 - Menus need `component_key` + `title_i18n` + `owner_id`; register keys in `apps/forge-admin/web/src/registry.tsx`.
 
@@ -27,6 +29,7 @@ Follow `docs/STANDARDS.md` and `AGENTS.md`. Vocabulary: Module / Bundle / Profil
 - Declare Resource / Action / Field / Scope explicitly (deny by default).
 - Session cache must respect `perm_version` / user status.
 - Writes go through AdminRuntime (field ACL, audit, soft-delete, optimistic lock as configured).
+- Modules build CRUD providers from injected `Executor`; host pairs Contribution specs with providers only.
 
 ## Frontend
 
@@ -41,4 +44,5 @@ Follow `docs/STANDARDS.md` and `AGENTS.md`. Vocabulary: Module / Bundle / Profil
 - Recreate `plugins/` or `crates/capabilities/`
 - Depend from framework crates onto `apps/`
 - Add root `packages/` for product-only frontend code
-- Revive `forge generate` / `--wire` / Filament Form DSL / mini ORM / Temporal embed / mini Langfuse as product features
+- Hand-write a second Seam map in catalog; dual-register CRUD outside Contribution
+- Revive `forge generate` / `--wire` / Filament Form DSL / mini ORM / Temporal History embed / mini Langfuse as product features

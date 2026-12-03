@@ -4,6 +4,22 @@
 
 权威入口：本文件 · [`AGENTS.md`](../AGENTS.md) · [`.cursor/rules/forge-standards.mdc`](../.cursor/rules/forge-standards.mdc) · [`ADR-021`](ADR/021-module-bundle-profile.md)
 
+**裁决优先级**：本文件 > ADR-021 > `AGENTS.md` / Cursor rules（后两者必须是本文件的压缩投影，不得另立第二套协议）。
+
+---
+
+## 0. 词汇（唯一）
+
+| 词 | 含义 |
+|----|------|
+| **Module** | `crates/modules/forge-module-*`，实现 `Module`，id = `forge.module.*` |
+| **Bundle** | `bundles/*.bundle.toml`，有序 Module 行；同 `id` 后写覆盖（patch-by-id） |
+| **Profile** | `apps/<name>/profile.toml` + **薄**宿主进程 |
+| **Seam** | `ModuleDescriptor.provides` / `requires`；驱动 preflight **与**激活拓扑 |
+| **Contribution** | 模块在 `register` 写入的类型化合并槽（菜单/权限/路由/资源/迁移/Job/…） |
+
+禁止并行世界观：`Extension*` / `plugin` 包树 / `capabilities/` / 根 `packages/admin-*`。
+
 ---
 
 ## 1. 仓库所有权
@@ -11,49 +27,85 @@
 | 放这里 | 放什么 |
 |--------|--------|
 | `crates/` | 框架：kernel / contracts / runtime / adapters / compose / umbrella / tools |
-| `crates/modules/` | 全部一等 Module（system / task / storage / orders / crm） |
-| `crates/compose/forge-compose` | Bundle / Profile TOML resolve + seam preflight |
+| `crates/modules/forge-module-*` | 全部一等 Module（system / task / storage / orders / crm） |
+| `crates/compose/forge-compose` | Bundle / Profile resolve + seam preflight |
 | `bundles/` | 仅 TOML（无平行业务代码） |
-| `crates/runtime/forge-storage` + `forge-storage-s3` | 对象存储契约编排与 S3 适配器 |
+| `crates/runtime/*` + `crates/adapters/*` | 能力行为与驱动；**不**放产品 Profile 组装 |
 | `apps/forge-admin/` | **Admin Profile**：`server` + `web` + `profile.toml` |
-| `apps/api-minimal/` | 最小 API Profile（证明底座不绑 Admin） |
-| `apps/worker/` | Worker Profile（无 HTTP） |
+| `apps/api-minimal/`、`apps/worker/` | 非 Admin Profile（证明底座可裁剪） |
 | `apps/forge-admin/web` | 产品唯一前端：`src/spec` → `src/admin` → UI |
 | `examples/` | 能力切片，不是产品 |
 | `docs/archive/` | 历史研究，不指导现行实现 |
 
+**命名**
+
+- Module **Cargo 包名** = 目录名 = `forge-module-<name>`；**Module id** = `forge.module.<name>`。
+- 产品宿主包名保持 `forge-admin-server`（bin `forge-admin`）；Admin 运行时 crate 保持 `forge-admin-runtime`（能力运行时，不是 Module）。
+
 **禁边**
 
 - `crates/**` 不得依赖 `apps/**`
-- 根 `plugins/`、`crates/plugins/`、`apps/*/plugins/`、`crates/capabilities/`、`crates/extensions/`、`apps/*/extensions/` 禁止存在
-- 禁止 `forge-extension-*` / `ExtensionHost` / `Extension` trait 回潮
-- 根目录不得存在 `packages/`；Admin 前端契约/运行时住在 `apps/forge-admin/web/src/{spec,admin}`
-- 禁止多套 `web-*` 模板壳与 `@forge/admin-*` workspace 包回潮
-- 校验：`scripts/check-dep-edges.ps1` + `scripts/check-standards.ps1` + `node scripts/check-admin-frontends.mjs` + `scripts/check-frontend-isolation.sh`
+- 根 `plugins/`、`crates/plugins/`、`apps/*/plugins/`、`crates/capabilities/`、`crates/extensions/`、`apps/*/extensions/` **禁止存在**
+- 禁止 `forge-extension-*` / `ExtensionHost` / `Extension` trait / `forge-plugin-*` 回潮
+- 根目录不得存在 `packages/`；禁止多套 `web-*` 壳与 `@forge/admin-*` workspace 包
+- 核心 Module（system/task/storage）**不得**依赖样板业务 Module（orders/crm）
+
+**门禁**：`scripts/check-dep-edges.ps1` · `scripts/check-standards.ps1` · `node scripts/check-admin-frontends.mjs` · `scripts/check-frontend-isolation.sh`
 
 ---
 
-## 2. Module / Bundle / Profile（必须遵守）
+## 2. Module / Bundle / Profile / Seam
 
-### Module（`crates/modules/`）
+### 2.1 Module
 
-1. 实现 `forge_kernel::module::Module`；ID 为 `forge.module.<name>`。
-2. 通过 `register()` 写入 Contribution（Router / Menu / Permission / AdminResource / …）；**禁止**供 host 拼装的公开 `menu_seeds()` / `permission_codes()` / `protected_routes()` / `audit_resources()` 旁路。
-3. `ModuleDescriptor` 声明 `provides` / `requires`（Seam）。
-4. 菜单 `owner_id` = 模块 ID；`component_key` + `title_i18n` 必填。
+1. 实现 `forge_kernel::module::Module`；id 为 `forge.module.<name>`。
+2. **只**通过 `register(&mut ModuleRegistrar)` 写入 Contribution；**禁止**供 host 拼装的公开旁路：
+   `menu_seeds` / `permission_codes` / `protected_routes` / `public_routes` / `audit_resources` / `default_menu_seeds` / `system_permission_codes`。
+3. `ModuleDescriptor` 必须声明 Seam：`provides` / `requires`（可另加 `depends_on`）。
+4. 菜单：`owner_id` = 模块 id；`component_key` + `title_i18n` 必填。
+5. 需要 CRUD 时：在模块内用注入的 `Executor` 构造 provider，贡献 `AdminResourceContribution` + `ResourceProviderContribution`（可选 `bind_named`）；**禁止** host 先 `register(spec, provider)` 再丢弃 Contribution。
 
-### Bundle / Profile
+### 2.2 激活序（Seam 真驱动）
 
-1. Bundle = `bundles/*.bundle.toml`（有序 Module 行；同 id 后写覆盖）。
-2. Profile = `apps/<name>/profile.toml` + 薄宿主；`forge_compose::resolve_profile` → `ModuleApp`。
-3. Host 只消费 Contribution；Cargo feature 仅裁剪体积，不表达第二套协议。
+`ModuleApp` / `ModuleRegistry` 拓扑边来自：
 
-### 权限 / 菜单
+1. 显式 `depends_on`
+2. Seam：`requires` → 同集合内 `provides` 提供者（缺 seam → `MissingSeam`，禁止静默跳过）
 
-- 权限码：`{resource}.{action}`；数据范围 `{resource}.scope.dept` / `{resource}.scope.all`；审计读 `audit.read`。
-- 菜单：`component_key` 与 `web/src/registry.tsx` 同名；`title_i18n` 用 `i18n_map(zh, en)`。
+Bundle **行序不决定**激活序。Compose `preflight_seams` 与 runtime topo **共用**同一套 descriptor 语义。
 
-样板：[`crates/modules/forge-module-orders`](../crates/modules/forge-module-orders)、[`crates/modules/forge-module-crm`](../crates/modules/forge-module-crm)。列表页优先复用 `CrudTable`。
+### 2.3 Catalog 单源
+
+Profile host 的 `catalog::describe(module_id)` **必须**返回真实 `Module::descriptor()`（或与之等价的 `catalog_descriptor()` 同源实现）。禁止手写第二份 `provides`/`requires`。
+
+Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动失败**（`require_feature`），禁止静默少挂模块。Feature 只裁体积，不表达第二套启停协议；启停权威是 `profile.toml` + Bundle。
+
+### 2.4 Bundle / Profile / 薄宿主
+
+1. Bundle = `bundles/*.bundle.toml`（patch-by-id）。
+2. Profile = `apps/<name>/profile.toml` + 薄宿主：`resolve_profile` → assemble Modules → Contribution。
+3. Admin host 组装主干：
+   `ModuleAppBuilder`（可预绑定 `Executor` 等）→ `register()` → `ModuleRegistration` → 应用迁移 → `start` → 绑定 Shared* → `finish()` 密封 **同一** Container。
+4. Host `wiring/` 按关注点拆分；`host::build` **只编排**，禁止重新长成 God Assembler。
+5. **禁止**为请求路径再 `ContainerBuilder::new()` 建第二套 DI；SeedContext 使用密封后的 ModuleApp Container。
+
+### 2.5 Contribution 槽（现行）
+
+| 槽 | 用途 |
+|----|------|
+| `MenuContribution` / `PermissionContribution` | 菜单种子 / 权限码 |
+| `RouterContribution` / `PublicRouterContribution` | 受保护 / 公开路由 |
+| `AdminResourceContribution` | 资源规格（审计与 CRUD） |
+| `ResourceProviderContribution` | CRUD provider（按 resource id） |
+| `MigrationContribution` | 模块 SQL 片段 + owner |
+| `JobHandlerContribution`（`forge-jobs`） | Job 定义 + handler；host 只安装进 `JobRegistry` |
+
+样板：[`forge-module-orders`](../crates/modules/forge-module-orders)、[`forge-module-crm`](../crates/modules/forge-module-crm)。
+
+### 2.6 权限 / 菜单
+
+- 权限码：`{resource}.{action}`；范围 `{resource}.scope.dept` / `{resource}.scope.all`；审计读 `audit.read`。
+- 菜单：`component_key` 与 `apps/forge-admin/web/src/registry.tsx` 同名；`title_i18n` 用 `i18n_map(zh, en)`。
 
 ---
 
@@ -70,28 +122,23 @@
 
 软删 / 乐观锁 / Excel：
 
-- `.soft_delete("deleted")` → 自动 recycle/restore/purge 路由
+- `.soft_delete("deleted")` → recycle/restore/purge
 - `.optimistic_lock("version")` → `If-Match`
 - `mount_resource_crud` 自带 `export.xlsx` / `import`
 
-字段校验（`FieldValidation`，声明即强制）：
+字段校验（`FieldValidation`，声明即强制）：create 补默认后校验；PATCH 只校验提交字段；PUT 按替换后可写记录校验；失败 HTTP 400 / `validation_failed`。
 
-- 十种 `FieldKind` 在 create/update/import 写路径上执行同一套校验。
-- create：先补默认值，再校验；缺必填失败。
-- **PATCH**：只校验提交字段；**PUT**：按替换后的可写记录校验。
-- 失败返回 HTTP 400，envelope `code` = `validation_failed`。
-
-会话：缓存可有，**权威**以 `perm_version` / 用户状态校验为准。
+会话：缓存可有，**权威**以 `perm_version` / 用户状态为准。
 
 ---
 
 ## 4. 前端约定
 
-1. **单一产品前端**：仅 `apps/forge-admin/web`（Ant Design Pro）。内部分层：`src/spec` → `src/admin` → UI。
-2. **资源定义在运行时层**：改 `web/src/admin`；页面不要维护平行 `resources.ts`。
-3. **registry 对齐**：服务端 `component_key` 必须在 `web/src/registry.tsx` 中存在。
-4. 文案进 `web/src/admin/shell/i18n/{zh-CN,en-US}.ts`，EN/ZH 键必须对齐。
-5. API：`credentials: "include"`；401 由 `@/admin` 客户端统一回登录。
+1. **单一产品前端**：仅 `apps/forge-admin/web`（Ant Design Pro）。分层：`src/spec` → `src/admin` → UI。
+2. 资源定义在 `web/src/admin`；页面不维护平行 `resources.ts`。
+3. `component_key` 必须在 `registry.tsx` 注册。
+4. 文案：`web/src/admin/shell/i18n/{zh-CN,en-US}.ts`，EN/ZH 键对齐。
+5. API：`credentials: "include"`；401 由 `@/admin` 统一回登录。
 6. 导出 `src/shell/manifest.ts`（`schemaChecksum` + `componentKeys`）。
 7. 修改后跑：`pnpm --filter forge-admin-web lint typecheck test build`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`。
 
@@ -99,38 +146,41 @@
 
 ## 5. 数据与迁移
 
-- 产品 schema：host `migrations.rs` **1–N 冻结**，已发布版本禁止改 SQL 文本。
-- 业务表结构由 profile 进程拥有线性版本；Module 通过 MigrationContribution 登记片段（一种机制）。
-- 菜单归属字段仅为 `owner_id`（`forge.module.*`）；无 `plugin_id` / `extension` 双写。
+- Host `migrations.rs` 版本 **1–N 冻结**：已发布版本禁止改 SQL 文本（checksum 不可变）。
+- 线性账本由 Profile 进程拥有；Module 经 `MigrationContribution` 登记片段（一种机制）。
+- 组装顺序：Contribution 取出 fragments → `run_with_fragments` → 再 `ModuleRegistration::start`；请求 DI 密封可在 start 之后。
+- 菜单归属仅为 `owner_id`（`forge.module.*`）；无 `plugin_id` / extension 双写。
 - Postgres 是产品事实来源；Redis 仅会话/验证码/锁定（可选）。
 
 ---
 
 ## 6. HTTP / 可观测 / 安全
 
-- 错误对外脱敏；内部细节只进 tracing。
-- 登录限流；body 上限；Security headers；同源 SPA 依赖 HttpOnly `forge_session` + SameSite=Lax。
+- 错误对外脱敏；细节只进 tracing。
+- 登录限流；body 上限；Security headers；同源 SPA：HttpOnly `forge_session` + SameSite=Lax。
 - 管理写操作必须进审计（`AuditSink`）。
-- `/health` `/ready` `/metrics`（metrics 需 token）保持可用。
-- 具名路由用 `resource.action`；反查 URL 走 `UrlGenerator`。
+- `/health` `/ready` `/metrics`（metrics 需 token）。
+- 具名路由 `resource.action`；反查 URL 走 `UrlGenerator`。
 
 ---
 
 ## 7. AI 协作工作流
 
-实现新业务资源时，按清单一次性交付：
+实现新业务资源时，一次性交付：
 
-1. `crates/modules/forge-module-<name>/`（`Module` + Contribution + Resource）
-2. 根 `Cargo.toml` members + workspace.dependency + 对应 `bundles/*.bundle.toml` 行
-3. Profile host 静态依赖 + feature（可选裁剪）
-4. 产品前端资源/i18n + registry/页面
-5. 如需表结构：host 迁移（≥100 若延续历史版本约定）
-6. 跑：`cargo check -p forge-admin-server`、`scripts/check-standards.ps1`、`node scripts/check-admin-frontends.mjs`
+1. `crates/modules/forge-module-<name>/`（`Module` + Contribution + Resource；包名与目录一致）
+2. 根 `Cargo.toml` members + workspace.dependency + `bundles/*.bundle.toml` 行
+3. Profile host：静态依赖 + feature（可选裁剪）；`catalog::describe` / `require_feature` 覆盖新 id
+4. 产品前端：资源/i18n + `registry.tsx` + 页面
+5. 表结构：优先 `MigrationContribution` 片段；历史冻结版本不得改写
+6. 跑：`cargo check -p forge-admin-server`、`scripts/check-standards.ps1`、`scripts/check-dep-edges.ps1`、`node scripts/check-admin-frontends.mjs`
 
-**不要**：复活 `Extension*` / `plugins/` / `capabilities/`；不要在 `examples/` 自研 SPA；不要引入第二 HTTP 框架 / 迷你 ORM；不要恢复 codegen / `--wire` 主路径。
+**不要**：复活 Extension/plugins/capabilities；在 `examples/` 自研 SPA；第二 HTTP 框架 / 迷你 ORM；codegen / `--wire` / Filament Form DSL 主路径；Temporal History 内嵌 / 迷你 Langfuse 作为产品功能。
 
 ---
 
-## 8. 稳定性
+## 8. 稳定性与文档
 
-公开面分级见 [`STABILITY.md`](STABILITY.md)。改 stable-intent API 必须写 CHANGELOG。
+- 公开面分级见 [`STABILITY.md`](STABILITY.md)。改 stable-intent API 必须写 CHANGELOG。
+- 格式升级见 [`UPGRADING.md`](UPGRADING.md)。
+- `docs/superpowers/`、`docs/archive/` 不作现行规范；与本文件冲突时以本文件为准。

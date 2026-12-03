@@ -24,7 +24,7 @@ apps/forge-admin/web/          # 唯一前端 package
 
 导入使用产品内别名：`@/spec`、`@/admin`、`@/admin/react`。禁止根目录 `packages/`，禁止再引入 `@forge/admin-*` workspace 包。
 
-后端归属：全部 Module 在 `crates/modules/`；Admin 只是 Profile 宿主。任何 `plugins/` / `extensions/` / `capabilities/` 路径禁止存在。见 [STANDARDS.md](STANDARDS.md)。
+后端归属：全部 Module 在 `crates/modules/forge-module-*`（id `forge.module.*`）；Admin 只是 Profile 宿主。任何 `plugins/` / `extensions/` / `capabilities/` 路径禁止存在。见 [STANDARDS.md](STANDARDS.md)。
 
 规则：
 

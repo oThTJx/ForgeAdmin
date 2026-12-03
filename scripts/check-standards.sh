@@ -123,6 +123,39 @@ done < <(
     crates/modules 2>/dev/null || true
 )
 
+for name in "${core_modules[@]}" "${sample_modules[@]}"; do
+  toml="crates/modules/$name/Cargo.toml"
+  if [ -f "$toml" ]; then
+    pkg=$(grep -E '^\s*name\s*=' "$toml" | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+    [ "$pkg" = "$name" ] || add "crates/modules/$name/Cargo.toml package name must be \"$name\""
+  fi
+done
+
+for p in \
+  apps/forge-admin/server/src/wiring/mod.rs \
+  apps/forge-admin/server/src/wiring/modules.rs \
+  apps/forge-admin/server/src/wiring/di.rs \
+  crates/kernel/forge-kernel/src/module/graph.rs \
+  crates/runtime/forge-jobs/src/contribution.rs
+do
+  [ -e "$p" ] || add "missing required assembly path: $p"
+done
+grep -q 'fn require_feature' apps/forge-admin/server/src/catalog.rs \
+  || add "apps/forge-admin/server/src/catalog.rs must define require_feature (profile/feature fail-closed)"
+grep -q 'requires' crates/kernel/forge-kernel/src/module/graph.rs \
+  && grep -q 'provides' crates/kernel/forge-kernel/src/module/graph.rs \
+  && grep -q 'MissingSeam' crates/kernel/forge-kernel/src/module/graph.rs \
+  || add "forge-kernel graph.rs must topo-sort by Seam requires/provides (MissingSeam)"
+grep -q 'JobHandlerContribution' crates/runtime/forge-jobs/src/lib.rs \
+  || add "forge-jobs must re-export JobHandlerContribution"
+grep -q 'ResourceProviderContribution' crates/runtime/forge-admin-runtime/src/contribution.rs \
+  || add "forge-admin-runtime must define ResourceProviderContribution"
+if [ -f .cursor/rules/forge-standards.mdc ] && \
+  grep -Eq 'forge-admin-system|forge-admin-task|forge-admin-storage|forge-admin-orders|forge-admin-crm' \
+    .cursor/rules/forge-standards.mdc; then
+  add ".cursor/rules/forge-standards.mdc still references forge-admin-* module crate names"
+fi
+
 if [ "${#violations[@]}" -gt 0 ]; then
   echo "standards violations:"
   printf '  %s\n' "${violations[@]}"

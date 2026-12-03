@@ -1,30 +1,38 @@
 # Agent guide (Forge)
 
-Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or module code. It is the source of truth for layout, modules, authz, frontend, and migrations. See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md).
+Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or module code. It is the **source of truth** for layout, modules, authz, frontend, migrations, and host assembly. See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md).
 
 ## Hard rules
 
-- All first-class packages → `crates/modules/` (system/task/storage/orders/crm). Composition → `crates/compose/` + `bundles/`. Root/`crates`/`apps` `plugins/` and any `extensions/` trees are forbidden.
-- Assemble modules only in thin Profile hosts under `apps/*` via `forge_compose` + `ModuleApp`.
-- Prefer conventions + AI-authored code; do not revive `forge generate` / wire-markers. `forge new app` is optional host scaffold only.
-- `apps/forge-admin` is the Admin profile: `server` + single `web` (Ant Design Pro). Frontend layers live in `web/src/spec` and `web/src/admin`.
+- Vocabulary: **Module / Bundle / Profile / Seam / Contribution** only (no Extension worldview).
+- First-class modules → `crates/modules/forge-module-*` (Cargo name = directory; id = `forge.module.*`). Composition → `crates/compose/` + `bundles/`.
+- Forbidden trees: root/`crates`/`apps` `plugins/`, `capabilities/`, `extensions/`, `forge-extension-*`, `forge-plugin-*`.
+- Assemble only in thin Profile hosts under `apps/*` via `forge_compose` + `ModuleApp` / `ModuleRegistration`.
+- Seam `provides`/`requires` drive activation topo (and compose preflight). Catalog `describe` must use real `Module::descriptor` — no hand-written second map.
+- Profile enable without Cargo feature → **fail closed**. Feature only trims the binary.
+- Contributions only (Menu / Permission / Router / AdminResource / ResourceProvider / Migration / JobHandler). No public host-assembly free functions on modules.
+- Single request DI graph: seed → module `bind*` → host Shared* on `ModuleRegistration` → `finish()`. Do not build a second `ContainerBuilder` for HTTP.
+- Prefer conventions + AI-authored code; do not revive `forge generate` / `--wire`. `forge new app` is optional host scaffold only.
+- `apps/forge-admin` = Admin profile (`server` + single `web`). Frontend: `web/src/spec` → `web/src/admin` → UI. No root `packages/`, no multi-shell `web-*`.
 - Additional profiles: `apps/api-minimal`, `apps/worker` — prove the base is not Admin-only.
-- Do not add: Extension worldview, Temporal History embed, mini Langfuse, mini ORM, second HTTP framework, root `packages/`, multi-shell `web-*`.
-- Run `powershell -File scripts/check-standards.ps1` and `powershell -File scripts/check-dep-edges.ps1` after structural changes.
+- Do not add: Temporal History embed, mini Langfuse, mini ORM, second HTTP framework as product features.
+- After structural changes: `powershell -File scripts/check-standards.ps1` and `powershell -File scripts/check-dep-edges.ps1` (plus `node scripts/check-admin-frontends.mjs` for frontend).
 
 ## Product
 
 - Host package: `forge-admin-server` (bin `forge-admin`)
 - UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) — see `docs/FRONTENDS.md`
-- Sample business modules: `orders` + `crm` (default on)
+- Sample business modules: `forge-module-orders` + `forge-module-crm` (default Cargo features on)
 
 ## Docs map
 
 | Doc | Use |
 |-----|-----|
+| `docs/STANDARDS.md` | Norms (authoritative “how”) |
+| `docs/ADR/021-module-bundle-profile.md` | Composition decision |
 | `docs/FRONTENDS.md` | Product web layout, ports, e2e |
-| `docs/STANDARDS.md` | Norms (this project’s “how”) |
 | `docs/ARCHITECTURE.md` | One-page map |
 | `docs/ROADMAP.md` | Priorities |
 | `docs/STABILITY.md` | API grades |
+| `docs/UPGRADING.md` | Format / ledger upgrades |
 | `docs/archive/` | Historical research only |

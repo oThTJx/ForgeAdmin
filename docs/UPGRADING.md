@@ -34,10 +34,12 @@ over silent dual-read when a major format is unknown.
 
 - Applied SQL checksums are immutable; `forge migrate check` rejects edits.
 - Profile process owns the linear migration ledger; Modules contribute fragments
-  through `MigrationContribution` (one mechanism). Host `host::build` applies
-  host versions then contributed fragments before `ModuleApp::start`.
+  through `MigrationContribution` (one mechanism). Host applies host versions +
+  contributed fragments after `ModuleAppBuilder::register` and before
+  `ModuleRegistration::start`.
 - Host version **15** remaps menu `owner_id` from `forge.extension.*` to
   `forge.module.*`. CRM fragments 100/101 keep historical names for checksums.
+- Module crates are named `forge-module-*` (ids remain `forge.module.*`).
 
 ## Named routes and URL generation
 
