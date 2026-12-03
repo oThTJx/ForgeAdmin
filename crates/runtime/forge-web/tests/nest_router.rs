@@ -25,12 +25,7 @@ async fn by_id(Path(id): Path<String>) -> Json<serde_json::Value> {
 
 #[test]
 fn nest_prefixes_pattern_and_keeps_route_name() {
-    let child = Router::new().named(
-        "users.show",
-        Method::GET,
-        "/{id}",
-        HandlerFn::new(by_id),
-    );
+    let child = Router::new().named("users.show", Method::GET, "/{id}", HandlerFn::new(by_id));
     let router = Router::new().nest("/users", child);
     let route = &router.routes()[0];
     assert_eq!(route.name.as_deref(), Some("users.show"));

@@ -39,11 +39,7 @@ impl OriginPolicy {
         })
     }
 
-    pub fn check(
-        &self,
-        origin: Option<&HeaderValue>,
-        host: Option<&HeaderValue>,
-    ) -> WebResult<()> {
+    pub fn check(&self, origin: Option<&HeaderValue>, host: Option<&HeaderValue>) -> WebResult<()> {
         let Some(origin) = origin else {
             return Err(WebError::Forbidden("missing Origin".into()));
         };

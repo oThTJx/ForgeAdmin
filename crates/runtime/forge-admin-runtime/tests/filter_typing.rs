@@ -1,8 +1,10 @@
 //! Typed filter binding and NULL writes for the SQL Admin provider.
 
+use forge_admin_runtime::{
+    secure_query, AdminPrincipal, AdminResourceSpec, ColumnType, PermissionPolicy, Record,
+    RecordId, TableResourceProvider, UserQuery,
+};
 use forge_contracts::admin::FieldKind;
-use forge_admin_runtime::{AdminResourceSpec, 
-    secure_query, AdminPrincipal, ColumnType, PermissionPolicy, Record, RecordId, TableResourceProvider, UserQuery};
 use forge_data::{Executor, MemoryDatabase, Value};
 use serde_json::json;
 use std::sync::Arc;
@@ -68,7 +70,8 @@ fn text_column_that_looks_numeric_stays_text() {
 fn null_values_emit_sql_null_literals_not_text_parameters() {
     let record = Record {
         id: RecordId::new("r1"),
-        data: json!({"id": "r1", "title": "x", "published": null, "qty": null})};
+        data: json!({"id": "r1", "title": "x", "published": null, "qty": null}),
+    };
     let update = provider().update_statement(&record).expect("update stmt");
     assert!(update.sql.contains("published = NULL"), "{}", update.sql);
     assert!(update.sql.contains("qty = NULL"), "{}", update.sql);

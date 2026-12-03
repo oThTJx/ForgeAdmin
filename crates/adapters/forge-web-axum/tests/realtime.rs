@@ -60,9 +60,9 @@ fn realtime_router() -> Router {
         .route(
             Method::GET,
             "/ws",
-            HandlerFn::new(|upgrade: WebSocketUpgrade| async move {
-                upgrade.accept(Arc::new(EchoWs))
-            }),
+            HandlerFn::new(
+                |upgrade: WebSocketUpgrade| async move { upgrade.accept(Arc::new(EchoWs)) },
+            ),
         )
 }
 
@@ -122,11 +122,15 @@ async fn websocket_echo_text_and_binary() {
     wait_listening(addr).await;
 
     let url = format!("ws://{addr}/ws");
-    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.expect("connect");
+    let (mut ws, _) = tokio_tungstenite::connect_async(url)
+        .await
+        .expect("connect");
     ws.send(Message::Text("hello".into())).await.unwrap();
     let msg = ws.next().await.unwrap().unwrap();
     assert_eq!(msg, Message::Text("hello".into()));
-    ws.send(Message::Binary(vec![1, 2, 3].into())).await.unwrap();
+    ws.send(Message::Binary(vec![1, 2, 3].into()))
+        .await
+        .unwrap();
     let msg = ws.next().await.unwrap().unwrap();
     assert_eq!(msg, Message::Binary(vec![1, 2, 3].into()));
     let _ = ws.close(None).await;
@@ -153,7 +157,9 @@ async fn websocket_rejects_oversized_frame() {
     wait_listening(addr).await;
 
     let url = format!("ws://{addr}/ws");
-    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.expect("connect");
+    let (mut ws, _) = tokio_tungstenite::connect_async(url)
+        .await
+        .expect("connect");
     ws.send(Message::Binary(vec![b'x'; 64].into()))
         .await
         .unwrap();
@@ -192,7 +198,9 @@ async fn server_shutdown_closes_open_sockets() {
     wait_listening(addr).await;
 
     let url = format!("ws://{addr}/ws");
-    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.expect("connect");
+    let (mut ws, _) = tokio_tungstenite::connect_async(url)
+        .await
+        .expect("connect");
     let _ = shutdown_tx.send(());
     let closed = tokio::time::timeout(Duration::from_secs(2), async {
         while let Some(msg) = ws.next().await {

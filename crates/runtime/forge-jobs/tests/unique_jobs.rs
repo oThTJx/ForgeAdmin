@@ -1,6 +1,4 @@
-use forge_jobs::{
-    EnqueueOptions, EnqueueResult, JobEnvelope, JobQueue, MemoryJobQueue,
-};
+use forge_jobs::{EnqueueOptions, EnqueueResult, JobEnvelope, JobQueue, MemoryJobQueue};
 use serde_json::json;
 
 #[tokio::test]

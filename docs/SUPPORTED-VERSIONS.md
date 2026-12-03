@@ -9,7 +9,7 @@ Canonical matrix for Forge platform releases. CI and
 | Rust | **1.85** (`rust-version`) | stable (CI) | Edition 2021; MSRV job exercises 1.85 |
 | PostgreSQL | **15** | **16** (`postgres:16`) | Product host requires Postgres |
 | Redis | **7** | **7-alpine** | Session / rate-limit auxiliary |
-| Node.js | **20** | **22** (CI) | Frontend shells + Admin SDK |
+| Node.js | **20** | **22** (CI) | Frontend shells + Admin SDK; `package.json` engines `>=20` (local 24+ may warn upstream only; support/CI stay on 20/22) |
 | pnpm | **9** | **11.22.0** (`packageManager`) | Corepack-managed |
 | Browsers | last 2 Chrome / Firefox / Edge; Safari 16+ | Playwright Chromium in e2e | No IE |
 | Temporal (optional) | Server **1.22+** | adapter-tested against SDK-compatible 1.x | Engine-neutral contracts; adapter only |

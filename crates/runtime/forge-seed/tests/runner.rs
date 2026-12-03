@@ -97,7 +97,9 @@ async fn runs_in_order_then_skips_unchanged() {
     assert_eq!(late.runs.load(Ordering::SeqCst), 1);
 
     let second = runner.run_pending(false).await.unwrap();
-    assert!(second.iter().all(|o| matches!(o, SeedRunOutcome::AlreadyApplied)));
+    assert!(second
+        .iter()
+        .all(|o| matches!(o, SeedRunOutcome::AlreadyApplied)));
     assert_eq!(early.runs.load(Ordering::SeqCst), 1);
     assert_eq!(late.runs.load(Ordering::SeqCst), 1);
 }
@@ -116,15 +118,9 @@ async fn pending_and_run_one() {
     let runner = SeedRunner::new(reg, ledger.clone(), empty_ctx());
     let out = runner.run_one("a", false).await.unwrap();
     assert!(matches!(out, SeedRunOutcome::Applied(_)));
-    let pending = runner
-        .run_one("a", false)
-        .await
-        .unwrap();
+    let pending = runner.run_one("a", false).await.unwrap();
     assert!(matches!(pending, SeedRunOutcome::AlreadyApplied));
-    assert_eq!(
-        ledger.snapshot().get("a"),
-        Some(&(1, "ca".to_string()))
-    );
+    assert_eq!(ledger.snapshot().get("a"), Some(&(1, "ca".to_string())));
 }
 
 #[tokio::test]
@@ -147,10 +143,7 @@ async fn changed_checksum_requires_force() {
     let out = runner2.run_one("menus", true).await.unwrap();
     assert!(matches!(out, SeedRunOutcome::Applied(_)));
     assert_eq!(changed.runs.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        ledger.snapshot().get("menus"),
-        Some(&(1, "v2".to_string()))
-    );
+    assert_eq!(ledger.snapshot().get("menus"), Some(&(1, "v2".to_string())));
 }
 
 #[tokio::test]

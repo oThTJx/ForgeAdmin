@@ -112,7 +112,10 @@ fn redact(value: &Value, keys: &[String]) -> Value {
     }
 }
 
-pub fn enforce(guardrails: &[Box<dyn Guardrail>], value: &Value) -> AgentResult<Vec<GuardrailResult>> {
+pub fn enforce(
+    guardrails: &[Box<dyn Guardrail>],
+    value: &Value,
+) -> AgentResult<Vec<GuardrailResult>> {
     let mut results = Vec::new();
     for g in guardrails {
         let r = g.check(value);

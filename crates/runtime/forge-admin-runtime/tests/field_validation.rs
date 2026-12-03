@@ -31,7 +31,11 @@ fn enum_field(values: Vec<&str>) -> FieldSpec {
 
 #[test]
 fn required_rejects_null() {
-    assert_issue(FieldSpec::text("name").required(), serde_json::Value::Null, "required");
+    assert_issue(
+        FieldSpec::text("name").required(),
+        serde_json::Value::Null,
+        "required",
+    );
 }
 
 #[test]
@@ -92,10 +96,7 @@ fn bool_uuid_date_timestamp_enum_json() {
     assert_issue(FieldSpec::bool("ok"), json!("true"), "type");
 
     let uuid = FieldSpec::new("id", FieldKind::Uuid);
-    assert_ok(
-        uuid.clone(),
-        json!("550e8400-e29b-41d4-a716-446655440000"),
-    );
+    assert_ok(uuid.clone(), json!("550e8400-e29b-41d4-a716-446655440000"));
     assert_issue(uuid, json!("not-a-uuid"), "type");
 
     let date = FieldSpec::new("day", FieldKind::Date);
@@ -108,11 +109,7 @@ fn bool_uuid_date_timestamp_enum_json() {
     assert_ok(ts.clone(), json!(1_700_000_000_i64));
     assert_issue(ts, json!("yesterday"), "type");
 
-    assert_issue(
-        enum_field(vec!["open", "closed"]),
-        json!("other"),
-        "enum",
-    );
+    assert_issue(enum_field(vec!["open", "closed"]), json!("other"), "enum");
     assert_ok(enum_field(vec!["open", "closed"]), json!("open"));
 
     let json_field = FieldSpec::json("payload");

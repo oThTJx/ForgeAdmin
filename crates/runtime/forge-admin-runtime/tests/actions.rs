@@ -138,14 +138,7 @@ async fn action_without_permission_is_denied() {
     runtime.register_action("notes", "publish", Arc::new(PublishNote { store }));
 
     let err = runtime
-        .invoke_record_action(
-            &viewer(),
-            "notes",
-            "n1",
-            "publish",
-            json!({}),
-            None,
-        )
+        .invoke_record_action(&viewer(), "notes", "n1", "publish", json!({}), None)
         .await
         .expect_err("denied");
     assert_eq!(err, AdminError::Forbidden("action_denied"));
@@ -157,9 +150,7 @@ async fn visible_but_inaccessible_action_hidden_in_metadata() {
     let mut runtime = AdminRuntime::new(PermissionPolicy::new());
     runtime.register(notes_spec(), store).expect("register");
 
-    let visible = runtime
-        .visible_actions("notes", &viewer())
-        .expect("meta");
+    let visible = runtime.visible_actions("notes", &viewer()).expect("meta");
     assert!(
         !visible.iter().any(|a| a.name == "publish"),
         "inaccessible publish must stay hidden"
@@ -233,15 +224,10 @@ async fn bulk_action_authorizes_each_selected_record() {
     let mut runtime = AdminRuntime::new(PermissionPolicy::new())
         .with_audit(MemoryAuditLog::shared())
         .with_unit_of_work(MemoryDatabase::new());
-    runtime
-        .register(notes_spec(), store)
-        .expect("register");
+    runtime.register(notes_spec(), store).expect("register");
     runtime.register_action("notes", "archive", Arc::new(BulkArchive));
 
-    let alice = AdminPrincipal::new(
-        "alice",
-        ["notes.access", "notes.archive"],
-    );
+    let alice = AdminPrincipal::new("alice", ["notes.access", "notes.archive"]);
     let err = runtime
         .invoke_bulk_action(
             &alice,
@@ -256,14 +242,7 @@ async fn bulk_action_authorizes_each_selected_record() {
     assert!(matches!(err, AdminError::Forbidden(_)), "{err}");
 
     let ok = runtime
-        .invoke_bulk_action(
-            &alice,
-            "notes",
-            "archive",
-            &["n1".into()],
-            json!({}),
-            None,
-        )
+        .invoke_bulk_action(&alice, "notes", "archive", &["n1".into()], json!({}), None)
         .await
         .expect("own records");
     assert_eq!(ok["archived"], json!(["n1"]));
@@ -297,23 +276,13 @@ async fn audit_failure_rolls_back_action_transaction() {
 
     audit.fail_next_append_in();
     let err = runtime
-        .invoke_record_action(
-            &alice(),
-            "notes",
-            "n1",
-            "publish",
-            json!({}),
-            None,
-        )
+        .invoke_record_action(&alice(), "notes", "n1", "publish", json!({}), None)
         .await
         .expect_err("audit failure");
     assert!(err.to_string().contains("forced audit failure"), "{err}");
 
     let row = db
-        .fetch_one(Statement::new(
-            "GET",
-            vec![DataValue::String("n1".into())],
-        ))
+        .fetch_one(Statement::new("GET", vec![DataValue::String("n1".into())]))
         .await
         .unwrap()
         .expect("row must remain");
@@ -335,37 +304,21 @@ async fn duplicate_idempotency_key_returns_original_result() {
     let mut runtime = AdminRuntime::new(PermissionPolicy::new())
         .with_audit(audit)
         .with_unit_of_work(db);
-    runtime
-        .register(notes_spec(), provider)
-        .expect("register");
+    runtime.register(notes_spec(), provider).expect("register");
     runtime.register_action(
         "notes",
         "reindex",
-        Arc::new(CountingPage {
-            hits: hits.clone(),
-        }),
+        Arc::new(CountingPage { hits: hits.clone() }),
     );
 
     let first = runtime
-        .invoke_page_action(
-            &alice(),
-            "notes",
-            "reindex",
-            json!({}),
-            Some("idem-1"),
-        )
+        .invoke_page_action(&alice(), "notes", "reindex", json!({}), Some("idem-1"))
         .await
         .expect("first");
     assert_eq!(first["n"], 1);
 
     let second = runtime
-        .invoke_page_action(
-            &alice(),
-            "notes",
-            "reindex",
-            json!({}),
-            Some("idem-1"),
-        )
+        .invoke_page_action(&alice(), "notes", "reindex", json!({}), Some("idem-1"))
         .await
         .expect("replay");
     assert_eq!(second, first);

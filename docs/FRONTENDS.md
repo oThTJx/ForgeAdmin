@@ -71,7 +71,7 @@ pnpm lint
 pnpm typecheck
 pnpm build
 node scripts/check-admin-frontends.mjs
-bash scripts/check-frontend-isolation.sh
+powershell -File scripts/check-frontend-isolation.ps1   # or bash scripts/check-frontend-isolation.sh
 
 # 需要 dev-admin-stack.sh 已运行；UI_EDGE 指向 Chrome/Edge
 bash scripts/e2e-admin.sh

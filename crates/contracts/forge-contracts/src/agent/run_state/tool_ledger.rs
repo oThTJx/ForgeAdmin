@@ -100,7 +100,11 @@ impl ToolExecutionLedger {
         Ok(())
     }
 
-    pub fn mark_failed(&mut self, tool_call_id: &str, error: impl Into<String>) -> AgentContractResult<()> {
+    pub fn mark_failed(
+        &mut self,
+        tool_call_id: &str,
+        error: impl Into<String>,
+    ) -> AgentContractResult<()> {
         let rec = self
             .records
             .get_mut(tool_call_id)

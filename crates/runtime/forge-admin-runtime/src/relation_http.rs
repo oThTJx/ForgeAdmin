@@ -4,9 +4,7 @@ use crate::http::{body_to_record, principal};
 use crate::policy::AdminPolicy;
 use crate::provider::AdminRuntime;
 use forge_auth::CurrentUser;
-use forge_web::{
-    HandlerFn, HandlerFnBody, Inject, Json, Path, Query, Router, WebError,
-};
+use forge_web::{HandlerFn, HandlerFnBody, Inject, Json, Path, Query, Router, WebError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -38,7 +36,10 @@ struct RelListQuery {
 ///
 /// Write routes are always registered; runtime checks `writable` / `nested_crud`
 /// on the declared [`RelationSpec`](forge_contracts::admin::RelationSpec).
-pub fn mount_resource_relations<P>(prefix: impl AsRef<str>, resource_id: impl Into<String>) -> Router
+pub fn mount_resource_relations<P>(
+    prefix: impl AsRef<str>,
+    resource_id: impl Into<String>,
+) -> Router
 where
     P: AdminPolicy + 'static,
 {
@@ -109,10 +110,7 @@ where
                   Json(body): Json<Value>| {
                 let rid = rid.clone();
                 async move {
-                    let patch = body
-                        .get("data")
-                        .cloned()
-                        .unwrap_or(body);
+                    let patch = body.get("data").cloned().unwrap_or(body);
                     let updated = admin
                         .update_related(
                             &principal(&user),

@@ -1,7 +1,7 @@
 use crate::error::{AdminError, AdminResult};
 use crate::field_value::FieldValueParser;
 use crate::query_params::UnsecuredQueryRequest;
-use crate::resource::{Record, RecordScope, ExecutionResource, SecuredQuery, UserQuery};
+use crate::resource::{ExecutionResource, Record, RecordScope, SecuredQuery, UserQuery};
 use forge_contracts::admin::AdminResourceSpec;
 use forge_data::{
     FilterExpr, FilterOperator, Pagination, Projection, QueryPlan, SortDirection, SortSpec, Value,
@@ -80,11 +80,8 @@ pub trait AdminPolicy: Send + Sync {
         action: &str,
     ) -> AuthorizationDecision;
 
-    fn record_scope(
-        &self,
-        principal: &AdminPrincipal,
-        resource: &AdminResourceSpec,
-    ) -> RecordScope;
+    fn record_scope(&self, principal: &AdminPrincipal, resource: &AdminResourceSpec)
+        -> RecordScope;
 
     fn authorize_record(
         &self,
@@ -343,8 +340,6 @@ impl AdminPolicy for PermissionPolicy {
         &self.owner_field
     }
 }
-
-
 
 /// Secure a legacy flat [`UserQuery`] by converting it to [`UnsecuredQueryRequest`].
 pub fn secure_query(

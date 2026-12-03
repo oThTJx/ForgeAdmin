@@ -127,7 +127,9 @@ impl MigrationOwner {
             "forge.plugin.crm" | "crm" => Ok(Self::extension("forge.extension.crm")),
             other if other.starts_with("forge.module.") => Ok(Self::module(other)),
             other if other.starts_with("forge.extension.") => Ok(Self::extension(other)),
-            other if other.starts_with("forge.host.") => Ok(Self::new(MigrationOwnerKind::Host, other)),
+            other if other.starts_with("forge.host.") => {
+                Ok(Self::new(MigrationOwnerKind::Host, other))
+            }
             other => Err(DataError::Message(format!(
                 "ambiguous legacy migration owner id: {other}"
             ))),
@@ -442,7 +444,7 @@ impl MigrationStore for MemoryMigrationStore {
                 .ok_or(DataError::NotFound)?;
             match row.checksum {
                 Some(existing) if existing != checksum => {
-                    return Err(DataError::ChecksumMismatch { version });
+                    Err(DataError::ChecksumMismatch { version })
                 }
                 Some(_) => Ok(()),
                 None => {

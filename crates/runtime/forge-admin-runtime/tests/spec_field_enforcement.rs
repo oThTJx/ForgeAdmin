@@ -38,12 +38,10 @@ fn validated_resource() -> AdminResourceSpec {
         .field(FieldSpec::text("owner_id"))
         .field(FieldSpec::text("title").required())
         .field(status)
-        .field(
-            FieldSpec::text("code").with_validation(FieldValidation {
-                max_length: Some(3),
-                ..Default::default()
-            }),
-        )
+        .field(FieldSpec::text("code").with_validation(FieldValidation {
+            max_length: Some(3),
+            ..Default::default()
+        }))
 }
 
 fn items_runtime(store: Arc<MemoryJsonStore>) -> AdminRuntime<PermissionPolicy> {
@@ -55,7 +53,12 @@ fn items_runtime(store: Arc<MemoryJsonStore>) -> AdminRuntime<PermissionPolicy> 
 fn items_admin() -> AdminPrincipal {
     AdminPrincipal::new(
         "alice",
-        ["items.access", "items.create", "items.update", "items.scope.all"],
+        [
+            "items.access",
+            "items.create",
+            "items.update",
+            "items.scope.all",
+        ],
     )
 }
 
@@ -222,7 +225,9 @@ async fn create_rejects_missing_required_field() {
     match err {
         AdminError::Validation(issues) => {
             assert!(
-                issues.iter().any(|i| i.field == "title" && i.code == "required"),
+                issues
+                    .iter()
+                    .any(|i| i.field == "title" && i.code == "required"),
                 "{issues:?}"
             );
         }
@@ -285,7 +290,9 @@ async fn patch_rejects_explicit_null_for_non_nullable() {
     match err {
         AdminError::Validation(issues) => {
             assert!(
-                issues.iter().any(|i| i.field == "title" && i.code == "required"),
+                issues
+                    .iter()
+                    .any(|i| i.field == "title" && i.code == "required"),
                 "{issues:?}"
             );
         }
@@ -318,12 +325,6 @@ async fn validation_maps_to_structured_web_envelope() {
     assert_eq!(body["code"], "validation_failed");
     assert_eq!(body["error"], "validation failed");
     assert_eq!(body["message"], "validation failed");
-    assert_eq!(
-        body["details"]["validation"][0]["field"],
-        json!("title")
-    );
-    assert_eq!(
-        body["details"]["validation"][0]["code"],
-        json!("required")
-    );
+    assert_eq!(body["details"]["validation"][0]["field"], json!("title"));
+    assert_eq!(body["details"]["validation"][0]["code"], json!("required"));
 }

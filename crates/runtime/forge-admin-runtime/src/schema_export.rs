@@ -1,6 +1,8 @@
 //! Deterministic Admin schema artifact export (build-time / offline).
 
-use forge_contracts::admin::{AdminResourceSpec, AdminSpecError, AdminSpecResult, ADMIN_SPEC_VERSION};
+use forge_contracts::admin::{
+    AdminResourceSpec, AdminSpecError, AdminSpecResult, ADMIN_SPEC_VERSION,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs;

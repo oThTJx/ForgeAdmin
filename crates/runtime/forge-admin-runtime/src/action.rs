@@ -73,11 +73,7 @@ impl ActionRegistry {
     }
 
     pub fn idempotency_get(&self, key: &str) -> Option<Value> {
-        self.idempotency
-            .lock()
-            .expect("poison")
-            .get(key)
-            .cloned()
+        self.idempotency.lock().expect("poison").get(key).cloned()
     }
 
     pub fn idempotency_put(&self, key: String, value: Value) {
@@ -213,10 +209,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         authorize_view(self.policy(), principal, resource, &record)?;
 
         let empty = BTreeMap::new();
-        let validators = self
-            .field_validators
-            .get(resource_id)
-            .unwrap_or(&empty);
+        let validators = self.field_validators.get(resource_id).unwrap_or(&empty);
         let input = sanitize_input(&spec, validators, principal, input)?;
         let handler = self
             .actions
@@ -281,10 +274,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         let records: Vec<&Record> = owned.iter().collect();
 
         let empty = BTreeMap::new();
-        let validators = self
-            .field_validators
-            .get(resource_id)
-            .unwrap_or(&empty);
+        let validators = self.field_validators.get(resource_id).unwrap_or(&empty);
         let input = sanitize_input(&spec, validators, principal, input)?;
         let handler = self
             .actions
@@ -335,10 +325,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         }
 
         let empty = BTreeMap::new();
-        let validators = self
-            .field_validators
-            .get(resource_id)
-            .unwrap_or(&empty);
+        let validators = self.field_validators.get(resource_id).unwrap_or(&empty);
         let input = sanitize_input(&spec, validators, principal, input)?;
         let handler = self
             .actions
@@ -368,9 +355,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         idempotency_key: Option<&str>,
     ) -> AdminResult<()> {
         if action.require_idempotency && idempotency_key.is_none() {
-            return Err(AdminError::BadRequest(
-                "Idempotency-Key required".into(),
-            ));
+            return Err(AdminError::BadRequest("Idempotency-Key required".into()));
         }
         Ok(())
     }
@@ -384,6 +369,8 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         }
     }
 
+    // Contextual action + audit wiring; a params bag would not clarify call sites.
+    #[allow(clippy::too_many_arguments)]
     async fn dispatch_custom_action(
         &self,
         principal: &AdminPrincipal,

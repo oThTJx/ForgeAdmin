@@ -10,10 +10,11 @@ if [[ -z "${FORGE_DATABASE_URL:-}" ]]; then
 fi
 
 echo "== cargo test (ignored PG suites) =="
-cargo test -p forge-admin-runtime --features postgres -- --ignored
-cargo test -p forge-auth --features postgres -- --ignored
-cargo test -p forge-data-postgres -- --ignored
-cargo test -p forge-jobs --features postgres -- --ignored
-cargo test -p forge-admin-system --features postgres -- --ignored
+# Shared tables (jobs/migrations/etc.) race under parallel workers; keep PG suites serial.
+cargo test -p forge-admin-runtime --features postgres -- --ignored --test-threads=1
+cargo test -p forge-auth --features postgres -- --ignored --test-threads=1
+cargo test -p forge-data-postgres -- --ignored --test-threads=1
+cargo test -p forge-jobs --features postgres -- --ignored --test-threads=1
+cargo test -p forge-admin-system --features postgres -- --ignored --test-threads=1
 
 echo "PG integration OK"

@@ -98,7 +98,8 @@ async fn require_audit_without_sink_rejects_write() {
                 data: json!({
                     "owner_id": "alice",
                     "title": "needs audit",
-                    "published": false})},
+                    "published": false}),
+            },
         )
         .await
         .expect_err("must require audit sink");

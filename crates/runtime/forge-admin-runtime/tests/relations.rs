@@ -14,7 +14,6 @@ fn customers_spec() -> forge_admin_runtime::AdminResourceSpec {
         .named_action("update", "customers.update")
         .named_action("delete", "customers.delete")
         .text_fields(["id", "owner_id", "name"])
-        
 }
 
 fn orders_spec() -> forge_admin_runtime::AdminResourceSpec {
@@ -23,13 +22,7 @@ fn orders_spec() -> forge_admin_runtime::AdminResourceSpec {
         .named_action("update", "orders.update")
         .named_action("delete", "orders.delete")
         .text_fields(["id", "owner_id", "customer_id", "title", "amount"])
-        
-        .relation(belongs_to_labeled(
-            "customer_id",
-            "customers",
-            "id",
-            "name",
-        ))
+        .relation(belongs_to_labeled("customer_id", "customers", "id", "name"))
         .relation(has_many_writable(
             "line_items",
             "id",
@@ -44,18 +37,19 @@ fn line_items_spec() -> forge_admin_runtime::AdminResourceSpec {
         .named_action("update", "line_items.update")
         .named_action("delete", "line_items.delete")
         .text_fields(["id", "owner_id", "order_id", "sku", "qty"])
-        
 }
 
 struct CountingStore {
     inner: MemoryJsonStore,
-    find_many_calls: AtomicUsize}
+    find_many_calls: AtomicUsize,
+}
 
 impl CountingStore {
     fn new() -> Self {
         Self {
             inner: MemoryJsonStore::new(),
-            find_many_calls: AtomicUsize::new(0)}
+            find_many_calls: AtomicUsize::new(0),
+        }
     }
 
     fn insert_json(&self, id: impl Into<String>, data: Value) {
@@ -68,7 +62,10 @@ impl CountingStore {
 }
 
 impl ResourceDataProvider for CountingStore {
-    fn list<'a>(&'a self, query: &'a SecuredQuery) -> AdminProviderFuture<'a, forge_admin_runtime::ListPage> {
+    fn list<'a>(
+        &'a self,
+        query: &'a SecuredQuery,
+    ) -> AdminProviderFuture<'a, forge_admin_runtime::ListPage> {
         self.inner.list(query)
     }
 
@@ -124,14 +121,8 @@ fn seeded() -> (
     Arc<MemoryJsonStore>,
 ) {
     let customers = Arc::new(CountingStore::new());
-    customers.insert_json(
-        "c1",
-        json!({"id":"c1","owner_id":"alice","name":"Acme"}),
-    );
-    customers.insert_json(
-        "c2",
-        json!({"id":"c2","owner_id":"bob","name":"Beta"}),
-    );
+    customers.insert_json("c1", json!({"id":"c1","owner_id":"alice","name":"Acme"}));
+    customers.insert_json("c2", json!({"id":"c2","owner_id":"bob","name":"Beta"}));
 
     let orders = Arc::new(MemoryJsonStore::new());
     orders.insert_json(
@@ -246,7 +237,8 @@ async fn relation_writes_require_parent_and_child_permissions() {
             "line_items",
             Record {
                 id: RecordId::new("l9"),
-                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":"1"})},
+                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":"1"}),
+            },
         )
         .await
         .expect_err("deny child create");
@@ -271,7 +263,8 @@ async fn relation_writes_require_parent_and_child_permissions() {
             "line_items",
             Record {
                 id: RecordId::new("l9"),
-                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":"1"})},
+                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":"1"}),
+            },
         )
         .await
         .expect_err("deny parent update");
@@ -286,7 +279,8 @@ async fn relation_writes_require_parent_and_child_permissions() {
             "line_items",
             Record {
                 id: RecordId::new("l9"),
-                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":"1"})},
+                data: json!({"id":"l9","owner_id":"alice","sku":"Z","qty":"1"}),
+            },
         )
         .await
         .expect("create");

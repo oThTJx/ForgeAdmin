@@ -42,15 +42,12 @@ pub fn notes_principal() -> AdminPrincipal {
     )
 }
 
-pub fn seeded_notes_runtime(rows: usize) -> (AdminRuntime<PermissionPolicy>, Arc<MemoryNotesStore>) {
+pub fn seeded_notes_runtime(
+    rows: usize,
+) -> (AdminRuntime<PermissionPolicy>, Arc<MemoryNotesStore>) {
     let store = Arc::new(MemoryNotesStore::new());
     for i in 0..rows {
-        store.insert(
-            format!("n{i}"),
-            "bench",
-            format!("note-{i}"),
-            i % 2 == 0,
-        );
+        store.insert(format!("n{i}"), "bench", format!("note-{i}"), i % 2 == 0);
     }
     let mut runtime = AdminRuntime::new(PermissionPolicy::new());
     runtime
@@ -78,12 +75,9 @@ pub async fn enqueue_unique_contention(workers: usize) -> (usize, usize) {
         let q = queue.clone();
         handles.push(tokio::spawn(async move {
             let envelope = JobEnvelope::new("bench.job", json!({ "i": i }));
-            q.enqueue_with(
-                envelope,
-                EnqueueOptions::new().unique_key("bench-unique"),
-            )
-            .await
-            .expect("enqueue")
+            q.enqueue_with(envelope, EnqueueOptions::new().unique_key("bench-unique"))
+                .await
+                .expect("enqueue")
         }));
     }
     let mut enqueued = 0usize;

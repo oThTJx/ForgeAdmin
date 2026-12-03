@@ -70,7 +70,8 @@ pub struct TomlSource {
 }
 
 impl TomlSource {
-    pub fn from_str(document: impl Into<String>) -> Self {
+    /// Build a TOML overlay from an in-memory document body.
+    pub fn from_document(document: impl Into<String>) -> Self {
         Self {
             name: "toml".into(),
             document: document.into(),

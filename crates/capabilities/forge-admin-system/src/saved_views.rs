@@ -14,9 +14,7 @@ pub use pg::{PgSavedViewStore, SCHEMA_SQL as PG_SAVED_VIEWS_SCHEMA_SQL};
 
 #[cfg(feature = "postgres")]
 mod pg {
-    use forge_admin_runtime::{
-        SavedView, SavedViewFuture, SavedViewStore, SavedViewVisibility,
-    };
+    use forge_admin_runtime::{SavedView, SavedViewFuture, SavedViewStore, SavedViewVisibility};
     use forge_data_postgres::PgDatabase;
     use serde_json::Value;
 
@@ -157,8 +155,10 @@ CREATE INDEX IF NOT EXISTS forge_saved_views_resource_idx
 
         fn upsert<'a>(&'a self, view: SavedView) -> SavedViewFuture<'a, SavedView> {
             Box::pin(async move {
-                let columns = serde_json::to_value(&view.columns).unwrap_or_else(|_| Value::Array(vec![]));
-                let sort = serde_json::to_value(&view.sort).unwrap_or_else(|_| Value::Array(vec![]));
+                let columns =
+                    serde_json::to_value(&view.columns).unwrap_or_else(|_| Value::Array(vec![]));
+                let sort =
+                    serde_json::to_value(&view.sort).unwrap_or_else(|_| Value::Array(vec![]));
                 sqlx::query(
                     "INSERT INTO forge_saved_views
                        (id, resource_id, name, owner_user_id, visibility,
@@ -205,12 +205,11 @@ CREATE INDEX IF NOT EXISTS forge_saved_views_resource_idx
 
         fn delete_by_resource<'a>(&'a self, resource_id: &'a str) -> SavedViewFuture<'a, u64> {
             Box::pin(async move {
-                let result =
-                    sqlx::query("DELETE FROM forge_saved_views WHERE resource_id = $1")
-                        .bind(resource_id)
-                        .execute(self.db.pool())
-                        .await
-                        .map_err(map_sqlx)?;
+                let result = sqlx::query("DELETE FROM forge_saved_views WHERE resource_id = $1")
+                    .bind(resource_id)
+                    .execute(self.db.pool())
+                    .await
+                    .map_err(map_sqlx)?;
                 Ok(result.rows_affected())
             })
         }

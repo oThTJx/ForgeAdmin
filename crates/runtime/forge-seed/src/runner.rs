@@ -57,9 +57,7 @@ impl MemorySeedLedger {
 impl SeedLedger for MemorySeedLedger {
     fn get(&self, id: &str) -> SeedFuture<'_, Option<(u64, String)>> {
         let id = id.to_string();
-        Box::pin(async move {
-            Ok(self.inner.lock().expect("poison").get(&id).cloned())
-        })
+        Box::pin(async move { Ok(self.inner.lock().expect("poison").get(&id).cloned()) })
     }
 
     fn record(&self, id: &str, version: u64, checksum: &str) -> SeedFuture<'_, ()> {
@@ -119,9 +117,7 @@ impl SeedRunner {
                 return Ok(SeedRunOutcome::AlreadyApplied);
             }
             Some((version, checksum))
-                if version == seeder.version()
-                    && checksum != seeder.checksum()
-                    && !force =>
+                if version == seeder.version() && checksum != seeder.checksum() && !force =>
             {
                 return Err(SeedError::ChecksumChanged {
                     id: seeder.id().to_string(),

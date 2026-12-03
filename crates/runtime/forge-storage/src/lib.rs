@@ -14,8 +14,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use forge_contracts::storage::{
-    now_unix_ms, ObjectStoreError as StorageError, ObjectStoreFuture, PutObject as PutObjectRequest,
-    SignDownloadRequest as SignDownload, SignUploadRequest as SignUpload,
+    now_unix_ms, ObjectStoreError as StorageError, ObjectStoreFuture,
+    PutObject as PutObjectRequest, SignDownloadRequest as SignDownload,
+    SignUploadRequest as SignUpload,
 };
 pub use object::{LocalObjectStore, MemoryObjectStore};
 pub use signed_url::{sign_download_token, verify_token, TokenClaims};

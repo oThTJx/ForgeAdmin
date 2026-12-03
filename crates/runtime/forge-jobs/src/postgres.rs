@@ -497,7 +497,14 @@ impl JobQueue for PgJobQueue {
             let mut tx = self.db.pool().begin().await.map_err(map_sqlx)?;
             let row = sqlx::query_as::<
                 _,
-                (String, String, JsonValue, i32, Option<JsonValue>, Option<JsonValue>),
+                (
+                    String,
+                    String,
+                    JsonValue,
+                    i32,
+                    Option<JsonValue>,
+                    Option<JsonValue>,
+                ),
             >(
                 "SELECT id, name, payload, attempt, enqueued_by, trace_context
                  FROM forge_jobs_dead WHERE id = $1 FOR UPDATE",

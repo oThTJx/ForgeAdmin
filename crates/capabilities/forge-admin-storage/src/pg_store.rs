@@ -57,7 +57,16 @@ type Row = (
     i64,
 );
 
-type IntentRow = (String, String, String, String, i64, String, i64, Option<i64>);
+type IntentRow = (
+    String,
+    String,
+    String,
+    String,
+    i64,
+    String,
+    i64,
+    Option<i64>,
+);
 
 fn row_to_record(r: Row) -> FileRecord {
     let (id, name, stored_name, size, content_type, sha256, uploaded_by, created_at_unix) = r;
@@ -229,12 +238,7 @@ impl FileStore for PgFileStore {
 
     fn complete_upload_intent(&self, id: String, record: FileRecord) -> FileFuture<'_, ()> {
         Box::pin(async move {
-            let mut tx = self
-                .db
-                .pool()
-                .begin()
-                .await
-                .map_err(|e| e.to_string())?;
+            let mut tx = self.db.pool().begin().await.map_err(|e| e.to_string())?;
 
             // Insert without ON CONFLICT so primary-key collisions abort the whole tx.
             sqlx::query(

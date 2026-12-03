@@ -27,10 +27,7 @@ impl EventDispatcher {
     }
 
     pub fn subscribe(&mut self, topic: impl Into<String>, handler: Arc<dyn EventHandler>) {
-        self.handlers
-            .entry(topic.into())
-            .or_default()
-            .push(handler);
+        self.handlers.entry(topic.into()).or_default().push(handler);
     }
 }
 

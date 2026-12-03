@@ -101,6 +101,29 @@ pub struct WebAuthnAssertionRequest {
 /// Alias matching the plan name.
 pub type WebAuthnAssertion = WebAuthnAssertionRequest;
 
+/// Client payload for completing a registration ceremony.
+#[derive(Debug, Clone)]
+pub struct RegistrationFinish<'a> {
+    pub client_origin: &'a str,
+    pub credential_id: String,
+    pub public_key: Vec<u8>,
+    pub sign_count: u32,
+    pub client_data_json: &'a [u8],
+    pub authenticator_data: &'a [u8],
+    pub signature: &'a [u8],
+}
+
+/// Client payload for completing an assertion ceremony.
+#[derive(Debug, Clone)]
+pub struct AssertionFinish<'a> {
+    pub client_origin: &'a str,
+    pub credential_id: &'a str,
+    pub sign_count: u32,
+    pub client_data_json: &'a [u8],
+    pub authenticator_data: &'a [u8],
+    pub signature: &'a [u8],
+}
+
 #[derive(Debug, Clone)]
 struct PendingChallenge {
     challenge: Vec<u8>,
@@ -219,36 +242,35 @@ impl WebAuthnService {
     pub fn finish_registration(
         &self,
         registration: &WebAuthnRegistration,
-        client_origin: &str,
-        credential_id: impl Into<String>,
-        public_key: Vec<u8>,
-        sign_count: u32,
-        client_data_json: &[u8],
-        authenticator_data: &[u8],
-        signature: &[u8],
+        finish: RegistrationFinish<'_>,
     ) -> Result<WebAuthnCredential, WebAuthnError> {
         self.consume_challenge(
             &registration.challenge_id,
             ChallengeKind::Registration,
-            client_origin,
+            finish.client_origin,
             &registration.challenge,
             &registration.user_id,
         )?;
         self.validate_client_data(
-            client_data_json,
+            finish.client_data_json,
             "webauthn.create",
             &registration.challenge,
-            client_origin,
+            finish.client_origin,
         )?;
-        self.validate_authenticator_data(authenticator_data, sign_count)?;
-        verify_es256(&public_key, authenticator_data, client_data_json, signature)?;
+        self.validate_authenticator_data(finish.authenticator_data, finish.sign_count)?;
+        verify_es256(
+            &finish.public_key,
+            finish.authenticator_data,
+            finish.client_data_json,
+            finish.signature,
+        )?;
 
-        let id = credential_id.into();
+        let id = finish.credential_id;
         let cred = WebAuthnCredential {
             id: id.clone(),
             user_id: registration.user_id.clone(),
-            public_key,
-            sign_count,
+            public_key: finish.public_key,
+            sign_count: finish.sign_count,
             origin: self.origin.clone(),
             revoked: false,
         };
@@ -267,60 +289,62 @@ impl WebAuthnService {
     pub fn finish_assertion(
         &self,
         assertion: &WebAuthnAssertionRequest,
-        client_origin: &str,
-        credential_id: &str,
-        sign_count: u32,
-        client_data_json: &[u8],
-        authenticator_data: &[u8],
-        signature: &[u8],
+        finish: AssertionFinish<'_>,
     ) -> Result<WebAuthnCredential, WebAuthnError> {
         self.consume_challenge(
             &assertion.challenge_id,
             ChallengeKind::Assertion,
-            client_origin,
+            finish.client_origin,
             &assertion.challenge,
             &assertion.user_id,
         )?;
         if !assertion
             .allow_credential_ids
             .iter()
-            .any(|id| id == credential_id)
+            .any(|id| id == finish.credential_id)
         {
             return Err(WebAuthnError::NotAllowed);
         }
 
         let public_key = {
             let creds = self.credentials.lock().expect("poison");
-            let cred = creds.get(credential_id).ok_or(WebAuthnError::NotFound)?;
+            let cred = creds
+                .get(finish.credential_id)
+                .ok_or(WebAuthnError::NotFound)?;
             if cred.revoked {
                 return Err(WebAuthnError::Revoked);
             }
-            if sign_count <= cred.sign_count {
+            if finish.sign_count <= cred.sign_count {
                 return Err(WebAuthnError::CounterRegression);
             }
             cred.public_key.clone()
         };
 
         self.validate_client_data(
-            client_data_json,
+            finish.client_data_json,
             "webauthn.get",
             &assertion.challenge,
-            client_origin,
+            finish.client_origin,
         )?;
-        self.validate_authenticator_data(authenticator_data, sign_count)?;
-        verify_es256(&public_key, authenticator_data, client_data_json, signature)?;
+        self.validate_authenticator_data(finish.authenticator_data, finish.sign_count)?;
+        verify_es256(
+            &public_key,
+            finish.authenticator_data,
+            finish.client_data_json,
+            finish.signature,
+        )?;
 
         let mut creds = self.credentials.lock().expect("poison");
         let cred = creds
-            .get_mut(credential_id)
+            .get_mut(finish.credential_id)
             .ok_or(WebAuthnError::NotFound)?;
         if cred.revoked {
             return Err(WebAuthnError::Revoked);
         }
-        if sign_count <= cred.sign_count {
+        if finish.sign_count <= cred.sign_count {
             return Err(WebAuthnError::CounterRegression);
         }
-        cred.sign_count = sign_count;
+        cred.sign_count = finish.sign_count;
         Ok(cred.clone())
     }
 
@@ -520,13 +544,15 @@ impl WebAuthnTestAuthenticator {
         let signature = self.sign(&auth_data, &client_data);
         let cred = service.finish_registration(
             registration,
-            client_origin,
-            self.credential_id.clone(),
-            self.public_key_bytes(),
-            self.next_count,
-            &client_data,
-            &auth_data,
-            &signature,
+            RegistrationFinish {
+                client_origin,
+                credential_id: self.credential_id.clone(),
+                public_key: self.public_key_bytes(),
+                sign_count: self.next_count,
+                client_data_json: &client_data,
+                authenticator_data: &auth_data,
+                signature: &signature,
+            },
         )?;
         self.next_count = self.next_count.saturating_add(1);
         Ok(cred)
@@ -544,12 +570,14 @@ impl WebAuthnTestAuthenticator {
         let signature = self.sign(&auth_data, &client_data);
         let cred = service.finish_assertion(
             assertion,
-            &assertion.origin,
-            credential_id,
-            sign_count,
-            &client_data,
-            &auth_data,
-            &signature,
+            AssertionFinish {
+                client_origin: &assertion.origin,
+                credential_id,
+                sign_count,
+                client_data_json: &client_data,
+                authenticator_data: &auth_data,
+                signature: &signature,
+            },
         )?;
         self.next_count = sign_count.saturating_add(1);
         Ok(cred)

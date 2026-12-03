@@ -66,7 +66,10 @@ fn schema_export_writes_deterministic_json() {
     assert_eq!(left, right);
     let value: serde_json::Value = serde_json::from_str(&left).unwrap();
     assert!(value.get("checksum").and_then(|v| v.as_str()).is_some());
-    assert!(value.get("schema_version").and_then(|v| v.as_u64()).is_some());
+    assert!(value
+        .get("schema_version")
+        .and_then(|v| v.as_u64())
+        .is_some());
     assert!(value.get("resources").and_then(|v| v.as_array()).is_some());
 }
 

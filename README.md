@@ -88,9 +88,13 @@ Product UIs: five interchangeable shells on `:5180-:5184` — see [`docs/FRONTEN
 cargo test --workspace
 cargo run -p forge-admin-server
 pnpm lint && pnpm typecheck && pnpm build   # all five frontends
-bash scripts/check-frontend-isolation.sh    # no cross-app imports
+# Windows (preferred on this repo's primary host):
+powershell -File scripts/check-frontend-isolation.ps1
+powershell -File scripts/check-dep-edges.ps1
+powershell -File scripts/check-standards.ps1
+powershell -File scripts/security-audit.ps1
+# Unix twins also exist (*.sh); e2e still bash-oriented:
 bash scripts/e2e-admin.sh                   # needs dev-admin-stack.sh
-powershell -File scripts/check-dep-edges.ps1   # or bash scripts/check-dep-edges.sh
 bash scripts/ci.sh
 ```
 

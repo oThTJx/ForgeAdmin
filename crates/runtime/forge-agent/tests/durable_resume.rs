@@ -1,5 +1,5 @@
 use forge_agent::{
-    ApprovalDecision, AgentMessage, AgentRunState, AgentRunStatus, AgentRunStore, AgentStep,
+    AgentMessage, AgentRunState, AgentRunStatus, AgentRunStore, AgentStep, ApprovalDecision,
     FileAgentRunStore, MemoryAgentRunStore, ModelResponse, PendingToolCall, TokenUsage,
     ToolExecutionStatus, ToolSchema,
 };
@@ -44,7 +44,10 @@ async fn memory_store_round_trips_paused_run() {
     store.save(&state).await.unwrap();
 
     let loaded = store.load("run-a").await.unwrap().expect("present");
-    assert!(matches!(loaded.next_step(), AgentStep::AwaitApproval { .. }));
+    assert!(matches!(
+        loaded.next_step(),
+        AgentStep::AwaitApproval { .. }
+    ));
     assert_eq!(loaded.usage.total(), 3);
 }
 
@@ -73,10 +76,7 @@ async fn file_store_survives_approval_and_tool_completion() {
     resumed
         .resolve_approval("t1", ApprovalDecision::Approved, None)
         .unwrap();
-    resumed
-        .tool_execution_ledger
-        .mark_inflight("t1")
-        .unwrap();
+    resumed.tool_execution_ledger.mark_inflight("t1").unwrap();
     resumed
         .tool_execution_ledger
         .mark_succeeded("t1", json!("echoed"))

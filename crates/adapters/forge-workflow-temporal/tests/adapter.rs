@@ -1,8 +1,8 @@
+use forge_contracts::workflow::WorkflowError;
 use forge_contracts::workflow::{
     ActivityDefinition, ActivityInvocation, IdempotencyClass, StartWorkflow, WorkflowDefinition,
     WorkflowEngine, WorkflowSignal, WorkflowStatus,
 };
-use forge_contracts::workflow::WorkflowError;
 use forge_workflow_temporal::{
     FailClosedTemporalClient, RecordingTemporalClient, TemporalClient, TemporalStartWorkflow,
     TemporalWorkflowEngine,
@@ -10,9 +10,8 @@ use forge_workflow_temporal::{
 use serde_json::json;
 
 fn def() -> WorkflowDefinition {
-    WorkflowDefinition::new("order.fulfill", "orders-tq").activity(
-        ActivityDefinition::new("charge", IdempotencyClass::ExactlyOnce).with_retry(3),
-    )
+    WorkflowDefinition::new("order.fulfill", "orders-tq")
+        .activity(ActivityDefinition::new("charge", IdempotencyClass::ExactlyOnce).with_retry(3))
 }
 
 #[tokio::test]
@@ -32,13 +31,14 @@ async fn maps_forge_ids_queues_and_activities_to_temporal_shaped_calls() {
         .expect("start");
     assert!(handle.run_id.starts_with("temporal-run-"));
 
-    let starts = client.starts.lock().expect("poison");
-    assert_eq!(starts.len(), 1);
-    assert_eq!(starts[0].namespace, "forge-dev");
-    assert_eq!(starts[0].task_queue, "orders-tq");
-    assert_eq!(starts[0].workflow_type, "order.fulfill");
-    assert_eq!(starts[0].workflow_id, "wf-t1");
-    drop(starts);
+    {
+        let starts = client.starts.lock().expect("poison");
+        assert_eq!(starts.len(), 1);
+        assert_eq!(starts[0].namespace, "forge-dev");
+        assert_eq!(starts[0].task_queue, "orders-tq");
+        assert_eq!(starts[0].workflow_type, "order.fulfill");
+        assert_eq!(starts[0].workflow_id, "wf-t1");
+    }
 
     engine
         .signal(
@@ -64,11 +64,12 @@ async fn maps_forge_ids_queues_and_activities_to_temporal_shaped_calls() {
         )
         .await
         .expect("activity");
-    let acts = client.activities.lock().expect("poison");
-    assert_eq!(acts[0].activity_type, "charge");
-    assert_eq!(acts[0].attempt, 1);
-    assert_eq!(acts[0].idempotency_key.as_deref(), Some("k1"));
-    drop(acts);
+    {
+        let acts = client.activities.lock().expect("poison");
+        assert_eq!(acts[0].activity_type, "charge");
+        assert_eq!(acts[0].attempt, 1);
+        assert_eq!(acts[0].idempotency_key.as_deref(), Some("k1"));
+    }
 
     let canceled = engine.cancel("wf-t1").await.expect("cancel");
     assert_eq!(canceled.status, WorkflowStatus::Canceled);
@@ -82,9 +83,8 @@ async fn maps_forge_ids_queues_and_activities_to_temporal_shaped_calls() {
 async fn rejects_non_idempotent_activities_when_retry_enabled() {
     let client = RecordingTemporalClient::shared();
     let engine = TemporalWorkflowEngine::new("forge-dev", client.clone());
-    let bad = WorkflowDefinition::new("bad", "q").activity(
-        ActivityDefinition::new("email", IdempotencyClass::None).with_retry(5),
-    );
+    let bad = WorkflowDefinition::new("bad", "q")
+        .activity(ActivityDefinition::new("email", IdempotencyClass::None).with_retry(5));
     let err = engine.register(bad).expect_err("reject");
     assert!(
         err.to_string().contains("idempotency") || err.to_string().contains("retry"),

@@ -3,7 +3,7 @@
 use crate::error::{AgentError, AgentResult};
 use crate::tool::{ToolHandler, ToolRegistry};
 use forge_contracts::agent::{
-    ApprovalDecision, AgentRunState, AgentStep, PendingToolCall, ToolExecutionStatus, ToolSchema,
+    AgentRunState, AgentStep, ApprovalDecision, PendingToolCall, ToolExecutionStatus, ToolSchema,
 };
 use forge_kernel::core::Cancellation;
 use serde::{Deserialize, Serialize};
@@ -45,10 +45,7 @@ impl ApprovalExecutor {
     }
 
     /// Apply one approval decision. Reject writes a tool-result string without executing.
-    pub fn decide(
-        state: &mut AgentRunState,
-        approval: ToolApproval,
-    ) -> AgentResult<()> {
+    pub fn decide(state: &mut AgentRunState, approval: ToolApproval) -> AgentResult<()> {
         let decision = match approval.decision {
             ToolApprovalDecision::Approve => ApprovalDecision::Approved,
             ToolApprovalDecision::Reject => ApprovalDecision::Denied,
@@ -73,9 +70,7 @@ impl ApprovalExecutor {
         let calls = state.pending_tool_calls.clone();
         let mut results = Vec::new();
         for call in &calls {
-            let content = self
-                .resolve_one(state, principal, cancel, call)
-                .await?;
+            let content = self.resolve_one(state, principal, cancel, call).await?;
             results.push((call.id.clone(), content));
         }
         state
@@ -191,10 +186,7 @@ pub struct CountingTool {
 }
 
 impl ToolHandler for CountingTool {
-    fn invoke<'a>(
-        &'a self,
-        _ctx: crate::tool::ToolContext<'a>,
-    ) -> crate::tool::ToolFuture<'a> {
+    fn invoke<'a>(&'a self, _ctx: crate::tool::ToolContext<'a>) -> crate::tool::ToolFuture<'a> {
         let hits = self.hits.clone();
         Box::pin(async move {
             hits.fetch_add(1, Ordering::SeqCst);

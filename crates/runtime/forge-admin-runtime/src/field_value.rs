@@ -245,8 +245,8 @@ pub fn record_matches_filter(data: &serde_json::Value, expr: &FilterExpr) -> boo
         FilterExpr::Compare { field, op, value } => {
             let actual = data.get(field);
             match op {
-                FilterOperator::IsNull => actual.map_or(true, |v| v.is_null()),
-                FilterOperator::IsNotNull => actual.map_or(false, |v| !v.is_null()),
+                FilterOperator::IsNull => actual.is_none_or(|v| v.is_null()),
+                FilterOperator::IsNotNull => actual.is_some_and(|v| !v.is_null()),
                 FilterOperator::Eq => json_equals(actual, value),
                 FilterOperator::Ne => !json_equals(actual, value),
                 FilterOperator::Gt => compare_ord(actual, value).is_some_and(|o| o.is_gt()),
@@ -282,10 +282,7 @@ pub fn record_matches_filter(data: &serde_json::Value, expr: &FilterExpr) -> boo
 }
 
 fn json_as_str(value: Option<&serde_json::Value>) -> Option<&str> {
-    value.and_then(|v| v.as_str()).or_else(|| {
-        // Allow non-string JSON by display — only for contains helpers above we need owned;
-        None
-    })
+    value.and_then(|v| v.as_str())
 }
 
 fn json_equals(actual: Option<&serde_json::Value>, expected: &Value) -> bool {

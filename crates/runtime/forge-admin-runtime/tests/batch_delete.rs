@@ -1,6 +1,7 @@
-use forge_admin_runtime::{AdminResourceSpec, 
-    AdminError, AdminPrincipal, AdminRuntime, MemoryNotesStore, PermissionPolicy,
-    ResourceDataProvider, UserQuery, BATCH_LIMIT};
+use forge_admin_runtime::{
+    AdminError, AdminPrincipal, AdminResourceSpec, AdminRuntime, MemoryNotesStore,
+    PermissionPolicy, ResourceDataProvider, UserQuery, BATCH_LIMIT,
+};
 use std::sync::Arc;
 
 fn soft_resource() -> AdminResourceSpec {
@@ -22,10 +23,8 @@ fn runtime(soft: bool) -> (AdminRuntime<PermissionPolicy>, Arc<MemoryNotesStore>
         AdminResourceSpec::new("notes", "notes.access")
             .named_action("delete", "notes.delete")
             .text_fields(["id", "owner_id", "title"])
-            
     };
-    rt.register(resource, store.clone())
-        .expect("register");
+    rt.register(resource, store.clone()).expect("register");
     (rt, store)
 }
 

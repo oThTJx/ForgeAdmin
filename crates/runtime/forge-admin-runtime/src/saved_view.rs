@@ -3,7 +3,7 @@
 use crate::error::{AdminError, AdminResult};
 use crate::policy::{AdminPolicy, AdminPrincipal};
 use crate::provider::AdminRuntime;
-use crate::validation::{validate_sort_field};
+use crate::validation::validate_sort_field;
 use forge_contracts::admin::{AdminResourceSpec, FieldVisibility, ADMIN_SPEC_VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -68,10 +68,8 @@ pub struct SavedViewPatch {
 
 /// Persistence for saved views.
 pub trait SavedViewStore: Send + Sync {
-    fn list_for_resource<'a>(
-        &'a self,
-        resource_id: &'a str,
-    ) -> SavedViewFuture<'a, Vec<SavedView>>;
+    fn list_for_resource<'a>(&'a self, resource_id: &'a str)
+        -> SavedViewFuture<'a, Vec<SavedView>>;
 
     fn get<'a>(&'a self, id: &'a str) -> SavedViewFuture<'a, Option<SavedView>>;
 
@@ -198,9 +196,7 @@ fn validate_column_field(
         return Err(AdminError::Forbidden("field_hidden"));
     }
     match &field.read_permission {
-        Some(code) if !principal.has_permission(code) => {
-            Err(AdminError::Forbidden("field_denied"))
-        }
+        Some(code) if !principal.has_permission(code) => Err(AdminError::Forbidden("field_denied")),
         _ => Ok(()),
     }
 }
@@ -217,9 +213,7 @@ fn validate_filter_field(
         return Err(AdminError::Forbidden("field_not_filterable"));
     }
     match &field.read_permission {
-        Some(code) if !principal.has_permission(code) => {
-            Err(AdminError::Forbidden("field_denied"))
-        }
+        Some(code) if !principal.has_permission(code) => Err(AdminError::Forbidden("field_denied")),
         _ => Ok(()),
     }
 }
@@ -258,9 +252,9 @@ fn actor_id(principal: &AdminPrincipal) -> AdminResult<&str> {
 
 fn can_see_view(principal: &AdminPrincipal, view: &SavedView) -> bool {
     match view.visibility {
-        SavedViewVisibility::Private => {
-            principal.user_id().is_some_and(|id| id == view.owner_user_id)
-        }
+        SavedViewVisibility::Private => principal
+            .user_id()
+            .is_some_and(|id| id == view.owner_user_id),
         SavedViewVisibility::Shared => true,
     }
 }

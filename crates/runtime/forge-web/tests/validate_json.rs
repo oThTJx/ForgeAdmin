@@ -104,7 +104,9 @@ fn non_validation_envelopes_omit_details_validation() {
         };
         let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert!(
-            body.get("details").and_then(|d| d.get("validation")).is_none(),
+            body.get("details")
+                .and_then(|d| d.get("validation"))
+                .is_none(),
             "unexpected details.validation for {}: {body}",
             err.code()
         );

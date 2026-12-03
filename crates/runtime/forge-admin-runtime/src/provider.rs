@@ -1,22 +1,22 @@
 use crate::audit::{AuditEntry, AuditSink};
 use crate::error::{AdminError, AdminResult};
+use crate::field_validation::CompiledFieldValidator;
 use crate::policy::{
     authorize_action, authorize_view, authorize_writable_fields, filter_find, is_safe_identifier,
     merge_record_data, project_list, secure_query, AdminPolicy, AdminPrincipal,
 };
 use crate::resource::{
-    ListPage, Record, RecordId, RecordScope, ExecutionResource, SecuredQuery, SortDir, UserQuery,
+    ExecutionResource, ListPage, Record, RecordId, RecordScope, SecuredQuery, SortDir, UserQuery,
 };
-use crate::field_validation::CompiledFieldValidator;
 use crate::uow::{missing_uow, outbox_requires_uow, AdminUnitOfWork, MemoryAdminUnitOfWork};
 use crate::validation::{validate_create_record, validate_update_record};
-use std::collections::BTreeMap;
 use forge_contracts::admin::{AdminResourceSpec, FieldKind};
 use forge_data::{
     Executor, MemoryDatabase, OutboxAppender, PendingEvent, Statement, Transaction,
     Value as DataValue,
 };
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
@@ -318,6 +318,8 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         .map_err(|e| AdminError::Message(format!("audit append failed: {e}")))
     }
 
+    // Mirrors AuditEntry fields; keep flat args so call sites stay explicit.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn emit_audit_in(
         &self,
         tx: &dyn Transaction,
@@ -427,7 +429,10 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         self.specs()
     }
 
-    pub(crate) fn provider(&self, resource_id: &str) -> AdminResult<&Arc<dyn ResourceDataProvider>> {
+    pub(crate) fn provider(
+        &self,
+        resource_id: &str,
+    ) -> AdminResult<&Arc<dyn ResourceDataProvider>> {
         self.providers
             .get(resource_id)
             .ok_or_else(|| AdminError::ResourceNotFound(resource_id.to_string()))
@@ -509,10 +514,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         let create_spec = self.specs.get(resource_id).cloned();
         if let Some(spec) = &create_spec {
             let empty = BTreeMap::new();
-            let validators = self
-                .field_validators
-                .get(resource_id)
-                .unwrap_or(&empty);
+            let validators = self.field_validators.get(resource_id).unwrap_or(&empty);
             record.data = validate_create_record(spec, validators, principal, &record.data)?;
         }
         if let (Some(field), Some(obj)) = (
@@ -668,10 +670,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         // drops hidden keys from the client patch instead of applying them.
         let update_spec = self.specs.get(resource_id).cloned();
         let empty = BTreeMap::new();
-        let validators = self
-            .field_validators
-            .get(resource_id)
-            .unwrap_or(&empty);
+        let validators = self.field_validators.get(resource_id).unwrap_or(&empty);
         let merged = if let Some(spec) = &update_spec {
             validate_update_record(spec, validators, principal, &existing.data, &patch, false)?
         } else {
@@ -820,10 +819,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         };
         if let Some(spec) = self.specs.get(resource_id) {
             let empty = BTreeMap::new();
-            let validators = self
-                .field_validators
-                .get(resource_id)
-                .unwrap_or(&empty);
+            let validators = self.field_validators.get(resource_id).unwrap_or(&empty);
             record.data = validate_update_record(
                 spec,
                 validators,

@@ -130,8 +130,12 @@ impl FilterExpr {
     pub fn or(parts: Vec<FilterExpr>) -> Self {
         Self::Or(parts)
     }
+}
 
-    pub fn not(inner: FilterExpr) -> Self {
-        Self::Not(Box::new(inner))
+impl std::ops::Not for FilterExpr {
+    type Output = Self;
+
+    fn not(self) -> Self::Output {
+        Self::Not(Box::new(self))
     }
 }

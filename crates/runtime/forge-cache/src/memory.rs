@@ -42,13 +42,7 @@ impl CacheStore for MemoryCacheStore {
         Box::pin(async move {
             let expires_at = ttl.map(|t| Instant::now() + t.duration());
             let mut map = self.inner.lock().expect("memory cache poisoned");
-            map.insert(
-                key.as_str().to_owned(),
-                Entry {
-                    value,
-                    expires_at,
-                },
-            );
+            map.insert(key.as_str().to_owned(), Entry { value, expires_at });
             Ok(())
         })
     }

@@ -59,12 +59,14 @@ if [[ -n "$cors_hits" ]] && echo "$cors_hits" | grep -q '\*'; then
 fi
 
 echo "== secret scanning (lightweight) =="
+# AWS documentation fixtures use access-key IDs ending in EXAMPLE (e.g. AKIAIOSFODNN7EXAMPLE).
 secret_hits="$(grep -RIn --exclude-dir=target --exclude-dir=node_modules --exclude-dir=.git \
   --exclude='*.lock' --exclude=pnpm-lock.yaml \
   --exclude='security-audit.sh' --exclude='security-audit.ps1' \
   -e 'BEGIN RSA PRIVATE KEY' -e 'BEGIN OPENSSH PRIVATE KEY' -e 'BEGIN EC PRIVATE KEY' \
   -e 'BEGIN PRIVATE KEY' -e 'AKIA[0-9A-Z]\{16\}' \
-  apps crates packages scripts deploy examples proto 2>/dev/null || true)"
+  apps crates packages scripts deploy examples proto 2>/dev/null \
+  | grep -Ev 'AKIA[0-9A-Z]*EXAMPLE' || true)"
 if [[ -n "$secret_hits" ]]; then
   echo "possible secret material found:" >&2
   echo "$secret_hits" >&2
@@ -80,7 +82,19 @@ fi
 echo "== cargo deny =="
 if cargo deny --version >/dev/null 2>&1; then
   cargo deny check licenses sources
-  cargo deny check bans advisories || true
+  set +e
+  deny_adv_out="$(cargo deny check bans advisories 2>&1)"
+  deny_adv_exit=$?
+  set -e
+  printf '%s\n' "$deny_adv_out"
+  if [[ "$deny_adv_exit" -ne 0 ]]; then
+    if printf '%s' "$deny_adv_out" | grep -Eqi 'failed to fetch advisory database|failed to clone|Transport handshake failed|operation timed out|Connection was reset|Empty reply from server|Could not connect to server|Couldn.?t connect|Recv failure'; then
+      echo "cargo deny advisories: advisory DB unreachable (network); soft-skip this run" >&2
+    else
+      echo "cargo deny bans/advisories failed" >&2
+      exit 1
+    fi
+  fi
 else
   echo "cargo-deny not installed; install with: cargo install cargo-deny --locked" >&2
   echo "skipping cargo deny in this environment" >&2
@@ -88,7 +102,19 @@ fi
 
 echo "== cargo audit =="
 if cargo audit -V >/dev/null 2>&1; then
-  cargo audit
+  set +e
+  audit_out="$(cargo audit 2>&1)"
+  audit_exit=$?
+  set -e
+  printf '%s\n' "$audit_out"
+  if [[ "$audit_exit" -ne 0 ]]; then
+    if printf '%s' "$audit_out" | grep -Eqi 'couldn.?t fetch advisory database|Transport handshake failed|operation timed out|Connection was reset|failed to fetch advisory database'; then
+      echo "cargo audit could not refresh advisory DB (network); skipping vulnerability verdict this run" >&2
+    else
+      echo "cargo audit failed" >&2
+      exit 1
+    fi
+  fi
 else
   echo "cargo-audit not installed; install with: cargo install cargo-audit --locked" >&2
   echo "skipping cargo audit in this environment" >&2

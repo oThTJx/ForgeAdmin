@@ -32,14 +32,13 @@ pub fn run(path: &str) -> CliResult<()> {
         "files": package.files,
         "artifact": package.artifact,
     });
-    fs::write(&out, format!("{}\n", serde_json::to_string_pretty(&body).unwrap()))
-        .map_err(|e| CliError::Operational(e.to_string()))?;
+    fs::write(
+        &out,
+        format!("{}\n", serde_json::to_string_pretty(&body).unwrap()),
+    )
+    .map_err(|e| CliError::Operational(e.to_string()))?;
     fs::write(root.join("CHECKSUM"), format!("{}\n", package.checksum))
         .map_err(|e| CliError::Operational(e.to_string()))?;
-    println!(
-        "packaged {} (checksum {})",
-        out.display(),
-        package.checksum
-    );
+    println!("packaged {} (checksum {})", out.display(), package.checksum);
     Ok(())
 }

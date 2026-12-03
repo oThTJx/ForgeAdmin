@@ -160,15 +160,11 @@ impl MemoryClaimStore {
 
 impl AgentRunStore for MemoryClaimStore {
     fn save<'a>(&'a self, state: &'a AgentRunState) -> AgentStoreFuture<'a, ()> {
-        Box::pin(async move {
-            self.save_versioned(state, None).map(|_| ())
-        })
+        Box::pin(async move { self.save_versioned(state, None).map(|_| ()) })
     }
 
     fn load<'a>(&'a self, run_id: &'a str) -> AgentStoreFuture<'a, Option<AgentRunState>> {
-        Box::pin(async move {
-            Ok(self.load_versioned(run_id)?.map(|(_, s)| s))
-        })
+        Box::pin(async move { Ok(self.load_versioned(run_id)?.map(|(_, s)| s)) })
     }
 
     fn delete<'a>(&'a self, run_id: &'a str) -> AgentStoreFuture<'a, ()> {
@@ -359,8 +355,7 @@ impl AgentRunStore for PgAgentRunStore {
             match row {
                 None => Ok(None),
                 Some((envelope,)) => {
-                    let state: AgentRunState =
-                        serde_json::from_value(envelope).map_err(map_err)?;
+                    let state: AgentRunState = serde_json::from_value(envelope).map_err(map_err)?;
                     Ok(Some(state))
                 }
             }

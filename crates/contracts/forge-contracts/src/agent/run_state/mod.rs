@@ -15,7 +15,9 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 use super::error::{AgentContractError, AgentContractResult};
-use super::model::{AgentMessage, ModelRequest, ModelResponse, PendingToolCall, TokenUsage, ToolSchema};
+use super::model::{
+    AgentMessage, ModelRequest, ModelResponse, PendingToolCall, TokenUsage, ToolSchema,
+};
 use crate::obs::TraceContext;
 
 /// Persistent run-state format major version.
@@ -201,15 +203,10 @@ impl AgentRunState {
         }
 
         self.pending_tool_calls = response.tool_calls;
-        let needs_approval = self
-            .pending_tool_calls
-            .iter()
-            .any(|c| c.requires_approval);
+        let needs_approval = self.pending_tool_calls.iter().any(|c| c.requires_approval);
         if needs_approval {
             for call in &self.pending_tool_calls {
-                if call.requires_approval
-                    && self.approval_state.decision(&call.id).is_none()
-                {
+                if call.requires_approval && self.approval_state.decision(&call.id).is_none() {
                     self.approval_state.set(ApprovalEntry {
                         tool_call_id: call.id.clone(),
                         decision: ApprovalDecision::Pending,

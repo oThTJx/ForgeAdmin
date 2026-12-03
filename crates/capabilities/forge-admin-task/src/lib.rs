@@ -13,9 +13,7 @@ pub use pg_schedules::{
     SCHEMA_SQL as PG_SCHEDULES_SCHEMA_SQL,
 };
 
-use forge_admin_runtime::{
-    append_audit, i18n_map, AdminResourceSpec, MenuSeed, SharedAudit,
-};
+use forge_admin_runtime::{append_audit, i18n_map, AdminResourceSpec, MenuSeed, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_jobs::{
     CronSchedule, JobActor, JobEnvelope, JobPrincipal, JobQueue, JobRegistry, ScheduleSpec,
@@ -439,10 +437,7 @@ pub fn audit_resources() -> Vec<AdminResourceSpec> {
             "task.schedules",
             "job",
         ));
-    jobs.views = views(
-        &["id", "name", "attempt", "enqueued_by"],
-        &["name"],
-    );
+    jobs.views = views(&["id", "name", "attempt", "enqueued_by"], &["name"]);
 
     let mut schedules = AdminResourceSpec::new("task.schedules", "task.access")
         .owner(MODULE_ID)

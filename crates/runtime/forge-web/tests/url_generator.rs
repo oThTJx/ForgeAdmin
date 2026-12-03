@@ -7,12 +7,7 @@ async fn ok() -> Json<serde_json::Value> {
 
 fn sample_router() -> Router {
     Router::new()
-        .named(
-            "user.show",
-            Method::GET,
-            "/users/{id}",
-            HandlerFn::new(ok),
-        )
+        .named("user.show", Method::GET, "/users/{id}", HandlerFn::new(ok))
         .named("health", Method::GET, "/health", HandlerFn::new(ok))
 }
 
@@ -55,12 +50,7 @@ fn unknown_route_and_param_errors() {
 
 #[test]
 fn nested_route_paths_and_query_patterns() {
-    let nested = Router::new().named(
-        "users.show",
-        Method::GET,
-        "/{id}",
-        HandlerFn::new(ok),
-    );
+    let nested = Router::new().named("users.show", Method::GET, "/{id}", HandlerFn::new(ok));
     let router = Router::new().nest("/api", nested);
     let generator = UrlGenerator::try_from_router(&router).unwrap();
     assert_eq!(
@@ -68,12 +58,7 @@ fn nested_route_paths_and_query_patterns() {
         "/api/42"
     );
 
-    let bad = Router::new().named(
-        "search",
-        Method::GET,
-        "/search?q={q}",
-        HandlerFn::new(ok),
-    );
+    let bad = Router::new().named("search", Method::GET, "/search?q={q}", HandlerFn::new(ok));
     assert_eq!(
         UrlGenerator::try_from_router(&bad).unwrap_err(),
         UrlError::InvalidPattern("/search?q={q}".into())

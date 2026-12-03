@@ -12,11 +12,7 @@ pub fn run_observability_conformance(adapter_name: &str) -> ConformanceReport {
         .trace_content(false);
 
     let install = install_langfuse_otlp(cfg.clone());
-    report.check(
-        "install_config",
-        install.is_ok(),
-        format!("{install:?}"),
-    );
+    report.check("install_config", install.is_ok(), format!("{install:?}"));
 
     let spans = export_sample_spans(&cfg, "conf-obs");
     report.check(
@@ -27,7 +23,10 @@ pub fn run_observability_conformance(adapter_name: &str) -> ConformanceReport {
 
     let run = spans.first();
     let children_ok = run.is_some_and(|r| {
-        spans.iter().skip(1).all(|s| s.parent_span_id.as_deref() == Some(r.span_id.as_str()))
+        spans
+            .iter()
+            .skip(1)
+            .all(|s| s.parent_span_id.as_deref() == Some(r.span_id.as_str()))
     });
     report.check("parent_child", children_ok, "agent→model/tool/guardrail");
 
@@ -44,17 +43,16 @@ pub fn run_observability_conformance(adapter_name: &str) -> ConformanceReport {
     });
     report.check("genai_usage_model", usage_ok, format!("{model:?}"));
 
-    let same_trace = spans
-        .windows(2)
-        .all(|w| w[0].trace_id == w[1].trace_id);
+    let same_trace = spans.windows(2).all(|w| w[0].trace_id == w[1].trace_id);
     report.check("trace_propagation", same_trace, spans[0].trace_id.clone());
 
-    let redacted = spans[0]
-        .attributes
-        .get("api_key")
-        .and_then(|v| v.as_str())
-        == Some("[REDACTED]");
-    report.check("secret_redaction", redacted, format!("{:?}", spans[0].attributes.get("api_key")));
+    let redacted =
+        spans[0].attributes.get("api_key").and_then(|v| v.as_str()) == Some("[REDACTED]");
+    report.check(
+        "secret_redaction",
+        redacted,
+        format!("{:?}", spans[0].attributes.get("api_key")),
+    );
 
     let content_omitted = spans.iter().all(|s| {
         !s.attributes.contains_key("prompt")

@@ -20,6 +20,7 @@ pub struct ExtensionPackage {
 /// Required files:
 /// - `extension.manifest.json`
 /// - `LICENSE` (or `LICENSE.md`)
+///
 /// Optional:
 /// - `admin-schema.json`
 /// - `migrations/**`
@@ -44,28 +45,27 @@ pub fn package_extension(path: impl AsRef<Path>) -> HarnessResult<ExtensionPacka
     let manifest: ExtensionManifest = serde_json::from_str(&raw).map_err(|e| {
         HarnessError::failed("invalid_manifest", format!("manifest parse error: {e}"))
     })?;
-    manifest.validate().map_err(|e| {
-        HarnessError::failed("invalid_manifest", format!("manifest validate: {e}"))
-    })?;
+    manifest
+        .validate()
+        .map_err(|e| HarnessError::failed("invalid_manifest", format!("manifest validate: {e}")))?;
 
     let mut files = vec!["extension.manifest.json".to_string()];
     let mut artifact = serde_json::Map::new();
     artifact.insert(
         "manifest".into(),
-        serde_json::to_value(&manifest).map_err(|e| {
-            HarnessError::failed("serialize", e.to_string())
-        })?,
+        serde_json::to_value(&manifest)
+            .map_err(|e| HarnessError::failed("serialize", e.to_string()))?,
     );
 
-    let license = find_license(root).ok_or_else(|| {
-        HarnessError::failed("missing_license", "LICENSE or LICENSE.md required")
-    })?;
+    let license = find_license(root)
+        .ok_or_else(|| HarnessError::failed("missing_license", "LICENSE or LICENSE.md required"))?;
     files.push(rel(root, &license)?);
     artifact.insert(
         "license".into(),
-        Value::String(fs::read_to_string(&license).map_err(|e| {
-            HarnessError::failed("license_io", e.to_string())
-        })?),
+        Value::String(
+            fs::read_to_string(&license)
+                .map_err(|e| HarnessError::failed("license_io", e.to_string()))?,
+        ),
     );
 
     if let Some(schema) = optional_file(root, "admin-schema.json") {

@@ -88,10 +88,7 @@ fn approval_pause_records_host_entry_and_survives_resume() {
     );
 
     let mut resumed = run.round_trip_json().expect("serde");
-    assert!(resumed
-        .entries
-        .iter()
-        .any(|e| e.kind == "forge.approval"));
+    assert!(resumed.entries.iter().any(|e| e.kind == "forge.approval"));
 
     // Deny path: answer with a tool result text, do not execute side effects.
     resumed
@@ -114,12 +111,8 @@ fn cancellation_is_serializable() {
 #[test]
 fn usage_accumulates_across_model_turns() {
     let mut run = SpikeAgentRun::new("multi turn");
-    run.model_response(
-        "t1",
-        vec![SpikeToolCall::new("a", "noop", "{}")],
-        10,
-    )
-    .expect("t1");
+    run.model_response("t1", vec![SpikeToolCall::new("a", "noop", "{}")], 10)
+        .expect("t1");
     run.tool_results(vec![("a".into(), "ok".into())])
         .expect("tool");
     run.model_response("done", Vec::new(), 7).expect("t2");

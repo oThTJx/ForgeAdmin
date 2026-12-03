@@ -213,11 +213,7 @@ impl AdminResourceSpec {
     }
 
     /// Convenience: append a record action with an explicit permission code.
-    pub fn named_action(
-        mut self,
-        name: impl Into<String>,
-        permission: impl Into<String>,
-    ) -> Self {
+    pub fn named_action(mut self, name: impl Into<String>, permission: impl Into<String>) -> Self {
         self.actions
             .push(ActionSpec::record(name).permission(permission));
         self

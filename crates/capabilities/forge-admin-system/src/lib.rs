@@ -331,7 +331,13 @@ fn system_views(list: &[&str], form: &[&str]) -> ResourceViews {
     }
 }
 
-fn system_crud(id: &str, access: &str, create: &str, update: &str, delete: &str) -> AdminResourceSpec {
+fn system_crud(
+    id: &str,
+    access: &str,
+    create: &str,
+    update: &str,
+    delete: &str,
+) -> AdminResourceSpec {
     AdminResourceSpec::new(id, access)
         .owner(MODULE_ID)
         .action(AdminActionSpec::record("create").permission(create))
@@ -378,7 +384,14 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     let mut users = users;
     users.views = system_views(
         &["id", "username", "status", "dept_id", "locale"],
-        &["username", "status", "role_ids", "dept_id", "locale", "permissions"],
+        &[
+            "username",
+            "status",
+            "role_ids",
+            "dept_id",
+            "locale",
+            "permissions",
+        ],
     );
 
     let roles = system_crud(
@@ -394,7 +407,10 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     .field(AdminFieldSpec::json("menu_ids"))
     .field(AdminFieldSpec::text("remark"));
     let mut roles = roles;
-    roles.views = system_views(&["id", "name", "remark"], &["name", "permissions", "menu_ids", "remark"]);
+    roles.views = system_views(
+        &["id", "name", "remark"],
+        &["name", "permissions", "menu_ids", "remark"],
+    );
 
     let menus = system_crud(
         "system.menus",
@@ -444,7 +460,12 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     .field(AdminFieldSpec::int("sort"))
     .field(AdminFieldSpec::text("status"))
     .relation(RelationSpec::belongs_to("parent_id", "system.depts", "id"))
-    .relation(RelationSpec::has_many("users", "id", "system.users", "dept_id"));
+    .relation(RelationSpec::has_many(
+        "users",
+        "id",
+        "system.users",
+        "dept_id",
+    ));
     let mut depts = depts;
     depts.views = system_views(
         &["id", "parent_id", "name", "sort", "status"],
@@ -502,7 +523,10 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     .field(AdminFieldSpec::text("value"))
     .field(AdminFieldSpec::text("remark"));
     let mut params = params;
-    params.views = system_views(&["id", "key", "value", "remark"], &["key", "value", "remark"]);
+    params.views = system_views(
+        &["id", "key", "value", "remark"],
+        &["key", "value", "remark"],
+    );
 
     let sessions = AdminResourceSpec::new("system.sessions", "system.session.access")
         .owner(MODULE_ID)

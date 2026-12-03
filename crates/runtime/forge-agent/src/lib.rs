@@ -22,7 +22,9 @@ pub use approval::{
 };
 pub use checkpoint::{Checkpoint, Checkpointer, MemoryCheckpointer};
 pub use error::{AgentError, AgentResult};
-pub use guardrail::{enforce, DenySubstring, Guardrail, GuardrailKind, GuardrailResult, RedactKeys};
+pub use guardrail::{
+    enforce, DenySubstring, Guardrail, GuardrailKind, GuardrailResult, RedactKeys,
+};
 pub use handoff::Handoff;
 pub use memory::ConversationMemory;
 pub use model::{FileAgentRunStore, MemoryAgentRunStore};
@@ -37,8 +39,8 @@ pub use trace::{MemoryTrace, TraceEvent, TraceSink};
 
 /// Stable Agent contracts (re-exported; defined in `forge-contracts`).
 pub use forge_contracts::agent::{
-    ApprovalDecision, ApprovalEntry, ApprovalState, AgentContractError, AgentContractResult,
-    AgentMessage, AgentRunState, AgentRunStatus, AgentRunStore, AgentStep, ModelFuture,
+    AgentContractError, AgentContractResult, AgentMessage, AgentRunState, AgentRunStatus,
+    AgentRunStore, AgentStep, ApprovalDecision, ApprovalEntry, ApprovalState, ModelFuture,
     ModelGateway, ModelRequest, ModelResponse, PendingToolCall, TokenUsage, ToolExecutionLedger,
     ToolExecutionRecord, ToolExecutionStatus, ToolSchema, AGENT_RUN_FORMAT,
 };

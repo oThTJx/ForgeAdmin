@@ -19,9 +19,7 @@ pub fn export_to(path: impl AsRef<Path>, resources: &[AdminResourceSpec]) -> Cli
 
 pub fn run(path: &str) -> CliResult<()> {
     if path.trim().is_empty() {
-        return Err(CliError::Usage(
-            "usage: forge schema export <path>".into(),
-        ));
+        return Err(CliError::Usage("usage: forge schema export <path>".into()));
     }
     export_to(path, &sample_resources())?;
     println!("wrote {path}");

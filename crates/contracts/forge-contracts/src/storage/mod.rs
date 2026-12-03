@@ -132,10 +132,7 @@ pub trait ObjectStore: Send + Sync {
     fn get_bytes<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, Vec<u8>>;
     fn head<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectMetadata>;
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()>;
-    fn sign_upload<'a>(
-        &'a self,
-        req: SignUploadRequest,
-    ) -> ObjectStoreFuture<'a, SignedUpload>;
+    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload>;
     fn sign_download<'a>(
         &'a self,
         req: SignDownloadRequest,
@@ -148,4 +145,3 @@ pub fn now_unix_ms() -> u64 {
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
 }
-

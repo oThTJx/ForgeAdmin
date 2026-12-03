@@ -9,8 +9,8 @@
 mod action;
 mod audit;
 mod error;
-mod field_value;
 pub mod field_validation;
+mod field_value;
 mod menu_seed;
 mod meta;
 mod outbox;
@@ -43,9 +43,7 @@ mod xlsx;
 
 pub use xlsx::{export_bytes, import_rows};
 
-pub use action::{
-    visible_actions, ActionContext, ActionFuture, ActionHandler, ActionOutcome,
-};
+pub use action::{visible_actions, ActionContext, ActionFuture, ActionHandler, ActionOutcome};
 pub use audit::{AuditEntry, AuditFuture, AuditSink, MemoryAuditLog};
 pub use error::{AdminError, AdminResult};
 pub use field_validation::CompiledFieldValidator;
@@ -67,7 +65,6 @@ pub use meta::{
     AdminMetaRelation, AdminMetaResource, AdminMetaViews,
 };
 pub use outbox::RecordingOutbox;
-pub use uow::{memory_unit_of_work, AdminUnitFuture, AdminUnitOfWork, MemoryAdminUnitOfWork};
 #[cfg(feature = "postgres")]
 pub use pg_audit::{PgAuditLog, SCHEMA_SQL as PG_AUDIT_SCHEMA_SQL};
 pub use policy::{
@@ -80,8 +77,9 @@ pub use provider::{
     MemoryNotesStore, ResourceDataProvider, BATCH_LIMIT,
 };
 pub use query_params::{parse_refine_query, QueryParseError, UnsecuredQueryRequest};
-pub use relation::{
-    belongs_to_labeled, has_many_writable, RelationDataProvider, RelationLoadPlan,
+pub use relation::{belongs_to_labeled, has_many_writable, RelationDataProvider, RelationLoadPlan};
+pub use resource::{
+    FieldKind, ListPage, Record, RecordId, RecordScope, SecuredQuery, SortDir, UserQuery,
 };
 pub use saved_view::{
     project_saved_view, validate_saved_view_query, MemorySavedViewStore, SavedView,
@@ -91,10 +89,8 @@ pub use saved_view::{
 pub use schema_export::{
     admin_schema_json, build_admin_schema, export_admin_schema, AdminSchemaArtifact,
 };
-pub use resource::{
-    FieldKind, ListPage, Record, RecordId, RecordScope, SecuredQuery, SortDir, UserQuery,
-};
 pub use sql::{ColumnType, TableResourceProvider};
+pub use uow::{memory_unit_of_work, AdminUnitFuture, AdminUnitOfWork, MemoryAdminUnitOfWork};
 pub use validation::{
     export_fields, import_fields, project_for_view, validate_create, validate_filter,
     validate_search_field, validate_sort_field, validate_update,

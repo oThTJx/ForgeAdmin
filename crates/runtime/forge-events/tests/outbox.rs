@@ -20,19 +20,13 @@ async fn event_and_business_row_commit_together() {
     .await
     .unwrap();
     store
-        .append_in(
-            &tx,
-            EventEnvelope::new("demo.created", json!({"id": "1"})),
-        )
+        .append_in(&tx, EventEnvelope::new("demo.created", json!({"id": "1"})))
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     let biz = db
-        .fetch_one(Statement::new(
-            "GET",
-            vec![Value::String("biz:1".into())],
-        ))
+        .fetch_one(Statement::new("GET", vec![Value::String("biz:1".into())]))
         .await
         .unwrap();
     assert!(biz.is_some());
@@ -57,19 +51,13 @@ async fn rollback_removes_business_and_outbox() {
     .await
     .unwrap();
     store
-        .append_in(
-            &tx,
-            EventEnvelope::new("demo.created", json!({"id": "2"})),
-        )
+        .append_in(&tx, EventEnvelope::new("demo.created", json!({"id": "2"})))
         .await
         .unwrap();
     tx.rollback().await.unwrap();
 
     let biz = db
-        .fetch_one(Statement::new(
-            "GET",
-            vec![Value::String("biz:2".into())],
-        ))
+        .fetch_one(Statement::new("GET", vec![Value::String("biz:2".into())]))
         .await
         .unwrap();
     assert!(biz.is_none());

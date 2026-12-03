@@ -40,9 +40,7 @@ async fn approve_once_can_continue() {
     let mut reg = ToolRegistry::new();
     reg.register(
         ToolDefinition::new("transfer", "tools.transfer").idempotent(true),
-        Arc::new(CountingTool {
-            hits: hits.clone(),
-        }),
+        Arc::new(CountingTool { hits: hits.clone() }),
     );
     let exec = ApprovalExecutor::new(reg);
     let mut state = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);
@@ -80,9 +78,7 @@ async fn reject_yields_tool_result_without_execution() {
     let mut reg = ToolRegistry::new();
     reg.register(
         ToolDefinition::new("transfer", "tools.transfer"),
-        Arc::new(CountingTool {
-            hits: hits.clone(),
-        }),
+        Arc::new(CountingTool { hits: hits.clone() }),
     );
     let exec = ApprovalExecutor::new(reg);
     let mut state = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);
@@ -118,9 +114,7 @@ async fn checkpointed_success_skips_reexecution() {
     let mut reg = ToolRegistry::new();
     reg.register(
         ToolDefinition::new("transfer", "tools.transfer").idempotent(true),
-        Arc::new(CountingTool {
-            hits: hits.clone(),
-        }),
+        Arc::new(CountingTool { hits: hits.clone() }),
     );
     let exec = ApprovalExecutor::new(reg);
     let mut state = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);
@@ -165,9 +159,7 @@ async fn inflight_after_crash_becomes_unknown() {
     let mut reg = ToolRegistry::new();
     reg.register(
         ToolDefinition::new("transfer", "tools.transfer"), // non-idempotent
-        Arc::new(CountingTool {
-            hits: hits.clone(),
-        }),
+        Arc::new(CountingTool { hits: hits.clone() }),
     );
     let exec = ApprovalExecutor::new(reg);
     let mut state = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);
@@ -203,9 +195,7 @@ async fn idempotent_unknown_may_retry() {
     let mut reg = ToolRegistry::new();
     reg.register(
         ToolDefinition::new("transfer", "tools.transfer").idempotent(true),
-        Arc::new(CountingTool {
-            hits: hits.clone(),
-        }),
+        Arc::new(CountingTool { hits: hits.clone() }),
     );
     let exec = ApprovalExecutor::new(reg);
     let mut state = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);

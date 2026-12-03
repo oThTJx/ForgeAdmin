@@ -6,9 +6,7 @@
 use crate::captcha::CaptchaSettings;
 use crate::catalog::{CatalogStore, UserProfileExtra};
 use crate::notifications::NotificationStore;
-use forge_admin_runtime::{
-    mount_admin_meta, mount_audit_log, mount_saved_views, PermissionPolicy,
-};
+use forge_admin_runtime::{mount_admin_meta, mount_audit_log, mount_saved_views, PermissionPolicy};
 use forge_auth::{
     CurrentUser, PasswordHasher, SessionStore, UserAccount, UserDirectory, UserStatus,
 };

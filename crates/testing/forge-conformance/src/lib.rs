@@ -38,12 +38,7 @@ impl ConformanceReport {
         }
     }
 
-    pub fn check(
-        &mut self,
-        name: impl Into<String>,
-        passed: bool,
-        detail: impl Into<String>,
-    ) {
+    pub fn check(&mut self, name: impl Into<String>, passed: bool, detail: impl Into<String>) {
         self.checks.push(ConformanceCheck {
             name: name.into(),
             passed,

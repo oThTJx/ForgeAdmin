@@ -15,9 +15,12 @@ and primary mitigations already owned by platform contracts.
 
 - **Asset:** cookie-authenticated browser sessions mutating Admin state.
 - **Threats:** cross-site form posts or `fetch` with credentials.
-- **Mitigations:** Prefer Authorization bearer tokens for SPA shells; SameSite
-  cookies where cookies are used; nginx CSP `form-action 'self'`; no wildcard
-  production CORS.
+- **Mitigations:** Product Admin shells use HttpOnly `forge_session` with
+  `SameSite=Lax` and `credentials: "include"` (same-origin SPA). Bearer remains
+  for native/service clients and as middleware fallback. nginx CSP
+  `form-action 'self'`; no wildcard production CORS with credentials. Double-submit
+  CSRF tokens are deferred until a cross-site Cookie deployment is required
+  (see `docs/ROADMAP.md` / `docs/STANDARDS.md`).
 
 ## Tenant / row scope
 

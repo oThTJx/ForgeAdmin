@@ -56,7 +56,11 @@ impl AgentMessage {
         }
     }
 
-    pub fn tool(tool_call_id: impl Into<String>, name: impl Into<String>, content: impl Into<String>) -> Self {
+    pub fn tool(
+        tool_call_id: impl Into<String>,
+        name: impl Into<String>,
+        content: impl Into<String>,
+    ) -> Self {
         Self {
             role: "tool".into(),
             content: content.into(),
@@ -103,7 +107,8 @@ impl TokenUsage {
     }
 }
 
-pub type ModelFuture<'a> = Pin<Box<dyn Future<Output = AgentContractResult<ModelResponse>> + Send + 'a>>;
+pub type ModelFuture<'a> =
+    Pin<Box<dyn Future<Output = AgentContractResult<ModelResponse>> + Send + 'a>>;
 
 /// Host-implemented model gateway. Provider errors convert at the boundary.
 pub trait ModelGateway: Send + Sync {

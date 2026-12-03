@@ -1,19 +1,14 @@
 //! Testable host assembly — builds AdminRuntime / router / container without binding TCP.
 
 use crate::config::{AppConfig, CacheDriver};
+use crate::database::seeders::{product_seed_registry, ProductSeedInput};
 use crate::http::{DbPing, MetricsDoc, OpenApiDoc};
 use crate::jobs::EchoJob;
 use crate::openapi_catalog;
 use crate::runtime;
-use crate::database::seeders::{product_seed_registry, ProductSeedInput};
-use forge_seed::{context, SeedRunner, DEFAULT_SEED_LOCK_KEY, PgSeedStore};
 use forge_admin_runtime::{
     AdminRuntime, AdminUnitOfWork, AuditSink, MenuSeed, PermissionPolicy, PgAuditLog, SharedAudit,
 };
-use forge_cache::{Cache, MemoryCacheStore};
-use forge_cache_redis::RedisCacheStore;
-use forge_contracts::cache::CacheStore;
-use forge_events::{EventDispatcher, OutboxAppenderAdapter, OutboxRelay, PgOutboxStore};
 use forge_admin_storage::{PgFileStore, SharedStorage, StorageModule, StorageState};
 use forge_admin_system::{
     public_routes, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgIdempotencyStore,
@@ -27,17 +22,20 @@ use forge_auth::{
     LoginAttemptStore, PasswordHasher, PgLoginAttemptStore, PgSessionStore, PgUserDirectory,
     RedisLoginAttemptStore, RedisSessionStore, SessionStore, SharedAuth,
 };
+use forge_cache::{Cache, MemoryCacheStore};
+use forge_cache_redis::RedisCacheStore;
+use forge_contracts::cache::CacheStore;
 #[cfg(any(feature = "orders", feature = "crm"))]
 use forge_contracts::PLATFORM_API_VERSION;
 use forge_data_postgres::PgDatabase;
+use forge_events::{EventDispatcher, OutboxAppenderAdapter, OutboxRelay, PgOutboxStore};
 #[cfg(any(feature = "orders", feature = "crm"))]
 use forge_extension_host::ExtensionHost;
-use forge_jobs::{
-    JobDefinition, JobQueue, JobRegistry, PgJobQueue, ScheduleSpec,
-};
+use forge_jobs::{JobDefinition, JobQueue, JobRegistry, PgJobQueue, ScheduleSpec};
 use forge_kernel::di::{Container, ContainerBuilder};
 use forge_kernel::module::{ModuleApp, ModuleAppBuilder};
 use forge_kernel::runtime::RuntimeRolePlan;
+use forge_seed::{context, PgSeedStore, SeedRunner, DEFAULT_SEED_LOCK_KEY};
 use forge_web::{
     AccessLogMiddleware, CorsMiddleware, HandlerFn, Method, OpenApiBuilder, OpenApiInfo,
     OriginPolicy, RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware,
@@ -115,7 +113,10 @@ fn collect_capability_seeds() -> (Vec<MenuSeed>, Vec<String>, Router) {
 
 /// Build services, router, and DI container without binding a TCP listener.
 pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
-    let HostBuildInput { config, database: db } = input;
+    let HostBuildInput {
+        config,
+        database: db,
+    } = input;
     let role_plan = RuntimeRolePlan::for_role(config.process_role);
 
     let users = Arc::new(PgUserDirectory::new(db.clone()));
@@ -263,9 +264,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
 
     #[cfg(feature = "orders")]
     {
-        use forge_admin_orders::{
-            OrdersExtension, ORDERS_COLUMNS, RESOURCE_ID as ORDERS_RESOURCE,
-        };
+        use forge_admin_orders::{OrdersExtension, ORDERS_COLUMNS, RESOURCE_ID as ORDERS_RESOURCE};
         use forge_admin_runtime::{ColumnType, TableResourceProvider};
         use forge_data::Executor;
 
@@ -471,8 +470,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         api.with_metrics(http_metrics.clone())
     };
 
-    let mut urls = UrlGenerator::try_from_router(&router)
-        .map_err(|e| format!("named route URL map: {e}"))?;
+    let mut urls =
+        UrlGenerator::try_from_router(&router).map_err(|e| format!("named route URL map: {e}"))?;
     if let Some(base) = config.public_url.as_deref() {
         urls = urls
             .with_base(base)

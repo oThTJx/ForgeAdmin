@@ -62,15 +62,8 @@ pub async fn run_agent_conformance(adapter_name: &str) -> ConformanceReport {
     );
 
     let store = MemoryAgentRunStore::new();
-    let mut state = adapter.start(
-        "conf-agent",
-        "conv",
-        "hello",
-        vec![tool("echo", "echo-v1")],
-    );
-    let paused = adapter
-        .drive_until_pause_or_done(&store, &mut state)
-        .await;
+    let mut state = adapter.start("conf-agent", "conv", "hello", vec![tool("echo", "echo-v1")]);
+    let paused = adapter.drive_until_pause_or_done(&store, &mut state).await;
     let pause_ok = matches!(paused, Ok(AgentStep::AwaitApproval { .. }));
     report.check("approval_pause", pause_ok, format!("{paused:?}"));
 
@@ -127,17 +120,9 @@ pub async fn run_agent_conformance(adapter_name: &str) -> ConformanceReport {
         .drive_until_pause_or_done(&store2, &mut state2)
         .await;
     let drift = adapter2
-        .resume(
-            &store2,
-            "conf-drift",
-            &[tool("echo", "echo-v2")],
-        )
+        .resume(&store2, "conf-drift", &[tool("echo", "echo-v2")])
         .await;
-    report.check(
-        "tool_identity_drift",
-        drift.is_err(),
-        format!("{drift:?}"),
-    );
+    report.check("tool_identity_drift", drift.is_err(), format!("{drift:?}"));
 
     report
 }

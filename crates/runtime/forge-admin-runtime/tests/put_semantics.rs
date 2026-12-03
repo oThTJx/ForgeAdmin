@@ -139,10 +139,7 @@ fn required_title_runtime() -> AdminRuntime<PermissionPolicy> {
 #[tokio::test]
 async fn put_rejects_omitted_required_writable_field() {
     let rt = required_title_runtime();
-    let principal = AdminPrincipal::new(
-        "alice",
-        ["docs.access", "docs.update", "docs.scope.all"],
-    );
+    let principal = AdminPrincipal::new("alice", ["docs.access", "docs.update", "docs.scope.all"]);
     let err = rt
         .update(
             &principal,

@@ -1,8 +1,6 @@
 //! Extension manifest schema upgrade / rejection fixtures (Plan 06 Task 6).
 
-use forge_extension_api::{
-    ExtensionManifest, ManifestError, EXTENSION_MANIFEST_SCHEMA_VERSION,
-};
+use forge_extension_api::{ExtensionManifest, ManifestError, EXTENSION_MANIFEST_SCHEMA_VERSION};
 
 #[test]
 fn current_manifest_schema_round_trips() {

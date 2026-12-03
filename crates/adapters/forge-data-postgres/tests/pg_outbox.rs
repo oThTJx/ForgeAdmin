@@ -35,7 +35,7 @@ async fn pg_outbox_append_claim_publish_or_skip() {
     let claimed = store.claim_batch(10).await.expect("claim");
     assert!(claimed.iter().any(|e| e.id == event.id));
     store
-        .mark_published(&[event.id.clone()])
+        .mark_published(std::slice::from_ref(&event.id))
         .await
         .expect("publish");
 
@@ -74,10 +74,7 @@ async fn pg_outbox_and_row_roll_back_together_or_skip() {
     let mut tx = db.begin().await.expect("begin");
     tx.execute(Statement::new(
         "INSERT INTO forge_outbox_tx_probe (id, title) VALUES ($1, $2)",
-        vec![
-            Value::String(row_id.clone()),
-            Value::String("temp".into()),
-        ],
+        vec![Value::String(row_id.clone()), Value::String("temp".into())],
     ))
     .await
     .expect("insert row");
@@ -114,10 +111,9 @@ async fn pg_outbox_reclaims_expired_claims_or_skip() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let stale = EventEnvelope::new("lease.stale", json!({"n": 1}))
-        .with_id(format!("stale-{nanos}"));
-    let live = EventEnvelope::new("lease.live", json!({"n": 2}))
-        .with_id(format!("live-{nanos}"));
+    let stale =
+        EventEnvelope::new("lease.stale", json!({"n": 1})).with_id(format!("stale-{nanos}"));
+    let live = EventEnvelope::new("lease.live", json!({"n": 2})).with_id(format!("live-{nanos}"));
 
     let mut tx = db.begin().await.expect("begin");
     append_event_in(&tx, &stale).await.expect("append stale");
@@ -149,10 +145,7 @@ async fn pg_outbox_reclaims_expired_claims_or_skip() {
     .await
     .expect("expire stale lease");
 
-    let reclaimed = store
-        .claim_batch_with_lease(10, 30)
-        .await
-        .expect("reclaim");
+    let reclaimed = store.claim_batch_with_lease(10, 30).await.expect("reclaim");
     let stale_again = reclaimed
         .iter()
         .find(|e| e.id == stale.id)

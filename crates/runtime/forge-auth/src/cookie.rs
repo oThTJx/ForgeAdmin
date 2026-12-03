@@ -7,14 +7,20 @@ use http::HeaderValue;
 pub const SESSION_COOKIE_NAME: &str = "forge_session";
 
 fn secure_flag() -> bool {
-    matches!(
-        std::env::var("FORGE_COOKIE_SECURE")
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase()
-            .as_str(),
-        "1" | "true" | "on" | "yes"
-    )
+    match std::env::var("FORGE_COOKIE_SECURE")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "1" | "true" | "on" | "yes" => true,
+        "0" | "false" | "off" | "no" => false,
+        // Auto: Secure when public URL is HTTPS (production reverse-proxy posture).
+        _ => std::env::var("FORGE_PUBLIC_URL")
+            .ok()
+            .map(|u| u.trim().to_ascii_lowercase())
+            .is_some_and(|u| u.starts_with("https://")),
+    }
 }
 
 /// `Set-Cookie` for a new session (HttpOnly, SameSite=Lax, Path=/).
@@ -70,5 +76,25 @@ mod tests {
     #[test]
     fn missing_cookie_is_none() {
         assert!(session_token_from_cookie_header("a=1; b=2").is_none());
+    }
+
+    #[test]
+    fn secure_auto_from_public_https_url() {
+        // Isolate from ambient env for this process-local assertion.
+        std::env::remove_var("FORGE_COOKIE_SECURE");
+        std::env::set_var("FORGE_PUBLIC_URL", "https://admin.example.com");
+        let v = set_session_cookie("tok", 60);
+        assert!(
+            v.to_str().unwrap_or("").contains("Secure"),
+            "https public URL should set Secure"
+        );
+        std::env::set_var("FORGE_COOKIE_SECURE", "0");
+        let v = set_session_cookie("tok", 60);
+        assert!(
+            !v.to_str().unwrap_or("").contains("Secure"),
+            "explicit off must win"
+        );
+        std::env::remove_var("FORGE_COOKIE_SECURE");
+        std::env::remove_var("FORGE_PUBLIC_URL");
     }
 }

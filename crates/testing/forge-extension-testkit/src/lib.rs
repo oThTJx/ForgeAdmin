@@ -93,7 +93,12 @@ impl ExtensionHarness {
     pub fn contributions_valid(&self) -> HarnessResult<()> {
         self.manifest_valid()?;
 
-        let caps: BTreeSet<&str> = self.manifest.capabilities.iter().map(String::as_str).collect();
+        let caps: BTreeSet<&str> = self
+            .manifest
+            .capabilities
+            .iter()
+            .map(String::as_str)
+            .collect();
         if !caps.is_empty() {
             for contrib in &self.manifest.contributions {
                 let required = contrib.kind.required_capability();
@@ -141,10 +146,7 @@ impl ExtensionHarness {
         let known: BTreeSet<String> = self.resources.iter().map(|r| r.id.clone()).collect();
         for spec in &self.resources {
             spec.validate_in(&known).map_err(|e| {
-                HarnessError::failed(
-                    "broken_relation",
-                    format!("resource `{}`: {e}", spec.id),
-                )
+                HarnessError::failed("broken_relation", format!("resource `{}`: {e}", spec.id))
             })?;
         }
 
@@ -218,8 +220,7 @@ pub fn sample_manifest(id: &str) -> ExtensionManifest {
         ContributionKind::Menu,
         "sample.menu",
     )];
-    m.display_name_i18n
-        .insert("en".into(), "Sample".into());
+    m.display_name_i18n.insert("en".into(), "Sample".into());
     m
 }
 

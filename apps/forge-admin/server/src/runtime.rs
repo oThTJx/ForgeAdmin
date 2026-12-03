@@ -37,10 +37,7 @@ impl RoleRuntime {
 /// Start the transactional outbox relay when the role plan includes workers.
 pub fn start_outbox_relay(
     plan: &RuntimeRolePlan,
-    relay: forge_events::OutboxRelay<
-        forge_events::PgOutboxStore,
-        forge_events::EventDispatcher,
-    >,
+    relay: forge_events::OutboxRelay<forge_events::PgOutboxStore, forge_events::EventDispatcher>,
     batch: usize,
     roles: &mut RoleRuntime,
 ) {

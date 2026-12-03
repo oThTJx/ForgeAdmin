@@ -316,11 +316,7 @@ impl MemoryJobQueue {
 impl JobQueue for MemoryJobQueue {
     fn enqueue(&self, envelope: JobEnvelope) -> JobQueueFuture<'_, ()> {
         Box::pin(async move {
-            push_queued(
-                &mut self.inner.lock().expect("queue"),
-                envelope,
-                now_ms(),
-            );
+            push_queued(&mut self.inner.lock().expect("queue"), envelope, now_ms());
             Ok(())
         })
     }
@@ -335,9 +331,7 @@ impl JobQueue for MemoryJobQueue {
             let available_at_ms = options.available_at_ms.unwrap_or_else(now_ms);
             let mut guard = self.inner.lock().expect("queue");
             if let Some(key) = options.unique_key.as_deref() {
-                if let Some(existing) =
-                    find_unique_conflict(&guard, key, options.dedupe_running)
-                {
+                if let Some(existing) = find_unique_conflict(&guard, key, options.dedupe_running) {
                     return Ok(EnqueueResult::AlreadyPending {
                         job_id: existing.envelope.id.clone(),
                     });
@@ -581,9 +575,7 @@ impl JobQueue for FileJobQueue {
             let available_at_ms = options.available_at_ms.unwrap_or_else(now_ms);
             let mut guard = self.inner.lock().expect("queue");
             if let Some(key) = options.unique_key.as_deref() {
-                if let Some(existing) =
-                    find_unique_conflict(&guard, key, options.dedupe_running)
-                {
+                if let Some(existing) = find_unique_conflict(&guard, key, options.dedupe_running) {
                     return Ok(EnqueueResult::AlreadyPending {
                         job_id: existing.envelope.id.clone(),
                     });

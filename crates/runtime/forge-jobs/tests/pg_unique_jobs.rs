@@ -4,9 +4,7 @@
 #![cfg(feature = "postgres")]
 
 use forge_data_postgres::PgDatabase;
-use forge_jobs::{
-    EnqueueOptions, EnqueueResult, JobEnvelope, JobQueue, PgJobQueue,
-};
+use forge_jobs::{EnqueueOptions, EnqueueResult, JobEnvelope, JobQueue, PgJobQueue};
 use serde_json::json;
 use std::time::{Duration, SystemTime};
 
@@ -58,7 +56,10 @@ async fn pg_priority_and_delay() {
     let later = SystemTime::now() + Duration::from_secs(3600);
     queue
         .enqueue_with(
-            JobEnvelope::new("demo", json!({"when": "later", "tag": uuid::Uuid::new_v4().to_string()})),
+            JobEnvelope::new(
+                "demo",
+                json!({"when": "later", "tag": uuid::Uuid::new_v4().to_string()}),
+            ),
             EnqueueOptions::new().available_at(later).priority(100),
         )
         .await

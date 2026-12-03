@@ -224,8 +224,7 @@ impl WorkflowEngine for TemporalWorkflowEngine {
 
     fn cancel<'a>(&'a self, workflow_id: &'a str) -> WorkflowFuture<'a, WorkflowHandle> {
         Box::pin(async move {
-            self.client
-                .cancel_workflow(&self.namespace, workflow_id)?;
+            self.client.cancel_workflow(&self.namespace, workflow_id)?;
             self.inner.cancel(workflow_id).await
         })
     }
@@ -252,10 +251,7 @@ impl WorkflowEngine for TemporalWorkflowEngine {
         invocation: ActivityInvocation,
     ) -> WorkflowFuture<'a, ActivityInvocation> {
         Box::pin(async move {
-            let recorded = self
-                .inner
-                .invoke_activity(workflow_id, invocation)
-                .await?;
+            let recorded = self.inner.invoke_activity(workflow_id, invocation).await?;
             self.client.schedule_activity(TemporalScheduleActivity {
                 namespace: self.namespace.clone(),
                 workflow_id: workflow_id.to_string(),

@@ -1,16 +1,15 @@
 use forge_admin_runtime::{
-    build_admin_schema, export_admin_schema, AdminFieldSpec, AdminResourceSpec};
+    build_admin_schema, export_admin_schema, AdminFieldSpec, AdminResourceSpec,
+};
 use forge_contracts::admin::LocalizedText;
 
 fn base_specs() -> Vec<AdminResourceSpec> {
     let orders = AdminResourceSpec::new("orders", "orders.access")
         .named_action("create", "orders.create")
-        .text_fields(["id", "title"])
-        ;
+        .text_fields(["id", "title"]);
     let notes = AdminResourceSpec::new("notes", "notes.access")
         .named_action("create", "notes.create")
         .text_fields(["id", "title"])
-        
         .field({
             let mut f = AdminFieldSpec::text("body");
             f.labels = Some(LocalizedText::new("Body"));
@@ -48,10 +47,8 @@ fn checksum_changes_when_field_label_changes() {
 
 #[test]
 fn export_admin_schema_writes_json_file() {
-    let dir = std::env::temp_dir().join(format!(
-        "forge-admin-schema-export-{}",
-        std::process::id()
-    ));
+    let dir =
+        std::env::temp_dir().join(format!("forge-admin-schema-export-{}", std::process::id()));
     let path = dir.join("admin-schema.json");
     export_admin_schema(&path, &base_specs()).expect("write");
     let text = std::fs::read_to_string(&path).expect("read");

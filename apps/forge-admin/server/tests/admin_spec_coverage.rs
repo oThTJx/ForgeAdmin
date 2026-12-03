@@ -49,10 +49,7 @@ fn every_host_resource_has_complete_admin_spec() {
     let expected = expected_resource_ids();
 
     for id in &expected {
-        assert!(
-            known.contains(*id),
-            "missing AdminResourceSpec for `{id}`"
-        );
+        assert!(known.contains(*id), "missing AdminResourceSpec for `{id}`");
     }
 
     for spec in &resources {
@@ -64,21 +61,13 @@ fn every_host_resource_has_complete_admin_spec() {
         spec.validate_in(&known)
             .unwrap_or_else(|e| panic!("{}: {e}", spec.id));
 
-        assert!(
-            !spec.owner_id.is_empty(),
-            "{} missing owner_id",
-            spec.id
-        );
+        assert!(!spec.owner_id.is_empty(), "{} missing owner_id", spec.id);
         assert!(
             !spec.permissions.access.is_empty(),
             "{} missing access permission",
             spec.id
         );
-        assert!(
-            !spec.fields.is_empty(),
-            "{} must declare fields",
-            spec.id
-        );
+        assert!(!spec.fields.is_empty(), "{} must declare fields", spec.id);
         assert!(
             spec.views.list.enabled,
             "{} list view must be enabled",
@@ -115,7 +104,10 @@ fn every_host_resource_has_complete_admin_spec() {
         let schema = record_schema_from_spec(spec);
         assert_eq!(schema["type"], "object");
         assert!(
-            schema["properties"].as_object().map(|m| !m.is_empty()).unwrap_or(false),
+            schema["properties"]
+                .as_object()
+                .map(|m| !m.is_empty())
+                .unwrap_or(false),
             "{} OpenAPI schema empty",
             spec.id
         );
@@ -135,13 +127,11 @@ fn openapi_record_schema_emits_field_validation_constraints() {
                     ..Default::default()
                 }),
         )
-        .field(
-            FieldSpec::int("qty").with_validation(FieldValidation {
-                min: Some(1.0),
-                max: Some(99.0),
-                ..Default::default()
-            }),
-        )
+        .field(FieldSpec::int("qty").with_validation(FieldValidation {
+            min: Some(1.0),
+            max: Some(99.0),
+            ..Default::default()
+        }))
         .field(
             FieldSpec::new("status", FieldKind::Enum)
                 .required()

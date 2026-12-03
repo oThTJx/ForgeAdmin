@@ -10,7 +10,14 @@ use forge_jobs::{
     JobQueue, JobRegistry, JobWorker, PgJobQueue,
 };
 use serde_json::json;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use tokio::sync::{Mutex, MutexGuard};
+
+/// Serialize tests that truncate shared `forge_jobs*` tables.
+async fn pg_jobs_lock() -> MutexGuard<'static, ()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(())).lock().await
+}
 
 struct OkJob;
 
@@ -61,6 +68,7 @@ async fn reset_job_tables(db: &PgDatabase) {
 #[tokio::test]
 #[ignore = "requires FORGE_DATABASE_URL"]
 async fn pg_job_queue_enqueue_drain() {
+    let _guard = pg_jobs_lock().await;
     let url = database_url().expect("FORGE_DATABASE_URL");
     let db = PgDatabase::connect(&url).await.expect("connect");
     let queue = Arc::new(PgJobQueue::new(db.clone()));
@@ -85,6 +93,7 @@ async fn pg_job_queue_enqueue_drain() {
 #[tokio::test]
 #[ignore = "requires FORGE_DATABASE_URL"]
 async fn pg_terminal_failure_moves_to_dead_letter() {
+    let _guard = pg_jobs_lock().await;
     let url = database_url().expect("FORGE_DATABASE_URL");
     let db = PgDatabase::connect(&url).await.expect("connect");
     let queue = Arc::new(PgJobQueue::new(db.clone()));
@@ -115,6 +124,7 @@ async fn pg_terminal_failure_moves_to_dead_letter() {
 #[tokio::test]
 #[ignore = "requires FORGE_DATABASE_URL"]
 async fn pg_retry_requeues_with_backoff_then_dead_letters() {
+    let _guard = pg_jobs_lock().await;
     let url = database_url().expect("FORGE_DATABASE_URL");
     let db = PgDatabase::connect(&url).await.expect("connect");
     let queue = Arc::new(PgJobQueue::new(db.clone()));
@@ -157,6 +167,7 @@ async fn pg_retry_requeues_with_backoff_then_dead_letters() {
 #[tokio::test]
 #[ignore = "requires FORGE_DATABASE_URL"]
 async fn pg_renew_extends_lease_and_stale_worker_cannot_complete() {
+    let _guard = pg_jobs_lock().await;
     let url = database_url().expect("FORGE_DATABASE_URL");
     let db = PgDatabase::connect(&url).await.expect("connect");
     let queue = Arc::new(PgJobQueue::new(db.clone()).with_lease_secs(1));
@@ -192,6 +203,7 @@ async fn pg_renew_extends_lease_and_stale_worker_cannot_complete() {
 #[tokio::test]
 #[ignore = "requires FORGE_DATABASE_URL"]
 async fn pg_lease_prevents_double_claim() {
+    let _guard = pg_jobs_lock().await;
     let url = database_url().expect("FORGE_DATABASE_URL");
     let db = PgDatabase::connect(&url).await.expect("connect");
     let queue = Arc::new(PgJobQueue::new(db.clone()));

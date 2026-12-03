@@ -1,5 +1,5 @@
 use forge_agent::{
-    ApprovalDecision, AgentContractError, AgentMessage, AgentRunState, AgentRunStatus, AgentStep,
+    AgentContractError, AgentMessage, AgentRunState, AgentRunStatus, AgentStep, ApprovalDecision,
     ModelResponse, PendingToolCall, TokenUsage, ToolSchema, AGENT_RUN_FORMAT,
 };
 use serde_json::json;
@@ -46,10 +46,7 @@ fn completed_step_is_not_replayed() {
             raw: None,
         })
         .unwrap();
-    state
-        .tool_execution_ledger
-        .mark_inflight("call_1")
-        .unwrap();
+    state.tool_execution_ledger.mark_inflight("call_1").unwrap();
     state
         .tool_execution_ledger
         .mark_succeeded("call_1", json!("ok"))

@@ -17,8 +17,7 @@ fn runtime(fields: &[&str]) -> AdminRuntime<PermissionPolicy> {
     store.insert_with_attrs("n2", "alice", "B", false, &[("dept_id", "child")]);
     store.insert_with_attrs("n3", "alice", "C", false, &[("dept_id", "other")]);
     let mut rt = AdminRuntime::new(PermissionPolicy::new().scope_by_dept("dept_id"));
-    rt.register(dept_resource(fields), store)
-        .expect("register");
+    rt.register(dept_resource(fields), store).expect("register");
     rt
 }
 
@@ -61,7 +60,8 @@ async fn out_of_subtree_rows_are_invisible_and_unwritable() {
             "notes",
             Record {
                 id: RecordId::new("n9"),
-                data: serde_json::json!({ "id": "n9", "title": "X", "dept_id": "other" })},
+                data: serde_json::json!({ "id": "n9", "title": "X", "dept_id": "other" }),
+            },
         )
         .await;
     assert!(create.is_err(), "cannot create outside own subtree");
@@ -72,7 +72,8 @@ async fn out_of_subtree_rows_are_invisible_and_unwritable() {
             "notes",
             Record {
                 id: RecordId::new("n10"),
-                data: serde_json::json!({ "id": "n10", "title": "Y", "dept_id": "child" })},
+                data: serde_json::json!({ "id": "n10", "title": "Y", "dept_id": "child" }),
+            },
         )
         .await
         .expect("create inside subtree");

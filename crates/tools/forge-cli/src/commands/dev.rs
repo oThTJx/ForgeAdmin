@@ -13,8 +13,10 @@ pub struct RoleSpec {
 }
 
 pub fn load_roles(path: impl AsRef<std::path::Path>) -> CliResult<Vec<RoleSpec>> {
-    let raw = fs::read_to_string(path.as_ref()).map_err(|e| CliError::Operational(e.to_string()))?;
-    serde_json::from_str(&raw).map_err(|e| CliError::Validation(format!("invalid roles manifest: {e}")))
+    let raw =
+        fs::read_to_string(path.as_ref()).map_err(|e| CliError::Operational(e.to_string()))?;
+    serde_json::from_str(&raw)
+        .map_err(|e| CliError::Validation(format!("invalid roles manifest: {e}")))
 }
 
 pub fn run(manifest: Option<PathBuf>) -> CliResult<()> {

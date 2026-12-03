@@ -30,10 +30,7 @@ async fn sse_framing_multiline_id_and_retry() {
         response.headers.get(header::CACHE_CONTROL).unwrap(),
         "no-store"
     );
-    assert_eq!(
-        response.headers.get("x-accel-buffering").unwrap(),
-        "no"
-    );
+    assert_eq!(response.headers.get("x-accel-buffering").unwrap(), "no");
     assert!(!response.body.is_replayable());
 
     let ResponseBody::Stream(mut body) = response.body else {
@@ -76,8 +73,7 @@ async fn stream_forwards_source_errors_in_order() {
 fn idempotency_marks_stream_and_upgrade_non_replayable() {
     assert!(ResponseBody::Empty.is_replayable());
     assert!(ResponseBody::Bytes(Bytes::from_static(b"x")).is_replayable());
-    let stream: forge_web::ByteStream =
-        Box::pin(stream::empty::<Result<Bytes, WebError>>());
+    let stream: forge_web::ByteStream = Box::pin(stream::empty::<Result<Bytes, WebError>>());
     assert!(!ResponseBody::Stream(stream).is_replayable());
     assert!(!ResponseBody::Upgrade(forge_web::WebUpgrade::opaque(())).is_replayable());
 }

@@ -212,16 +212,13 @@ impl ConfigBuilder {
         if let Some(provider) = &self.secret_provider {
             let mut applied = false;
             for path in &self.secret_paths {
-                match provider.get(path).map_err(|e| match e {
+                if let Some(secret) = provider.get(path).map_err(|e| match e {
                     ConfigError::Secret(m) => ConfigError::Secret(m),
                     other => ConfigError::Secret(other.to_string()),
                 })? {
-                    Some(secret) => {
-                        snap.secrets.insert(path.clone(), secret.clone());
-                        snap.set_path(path, Value::String(secret.reveal().to_string()))?;
-                        applied = true;
-                    }
-                    None => {}
+                    snap.secrets.insert(path.clone(), secret.clone());
+                    snap.set_path(path, Value::String(secret.reveal().to_string()))?;
+                    applied = true;
                 }
             }
             if applied {

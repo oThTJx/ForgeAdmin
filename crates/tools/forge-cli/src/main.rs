@@ -8,7 +8,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[derive(Debug, Parser)]
-#[command(name = "forge", about = "Forge platform CLI", disable_help_subcommand = true)]
+#[command(
+    name = "forge",
+    about = "Forge platform CLI",
+    disable_help_subcommand = true
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -100,8 +104,8 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> CliResult<()> {
     match cli.command {
         Commands::Check => {
-            let rt = tokio::runtime::Runtime::new()
-                .map_err(|e| CliError::Operational(e.to_string()))?;
+            let rt =
+                tokio::runtime::Runtime::new().map_err(|e| CliError::Operational(e.to_string()))?;
             rt.block_on(check::run_default())
         }
         Commands::Doctor => doctor::run(),
@@ -112,15 +116,15 @@ fn run(cli: Cli) -> CliResult<()> {
         Commands::Migrate {
             command: MigrateCmd::Plan,
         } => {
-            let rt = tokio::runtime::Runtime::new()
-                .map_err(|e| CliError::Operational(e.to_string()))?;
+            let rt =
+                tokio::runtime::Runtime::new().map_err(|e| CliError::Operational(e.to_string()))?;
             rt.block_on(migrate::run_plan())
         }
         Commands::Migrate {
             command: MigrateCmd::Check,
         } => {
-            let rt = tokio::runtime::Runtime::new()
-                .map_err(|e| CliError::Operational(e.to_string()))?;
+            let rt =
+                tokio::runtime::Runtime::new().map_err(|e| CliError::Operational(e.to_string()))?;
             rt.block_on(migrate::run_check())
         }
         Commands::Extension {

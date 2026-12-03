@@ -1,9 +1,7 @@
 //! Job queue conformance (unique key + priority ordering).
 
 use crate::ConformanceReport;
-use forge_jobs::{
-    EnqueueOptions, EnqueueResult, JobEnvelope, JobQueue, MemoryJobQueue,
-};
+use forge_jobs::{EnqueueOptions, EnqueueResult, JobEnvelope, JobQueue, MemoryJobQueue};
 use serde_json::json;
 
 /// Run uniqueness + priority checks against a provided [`JobQueue`].

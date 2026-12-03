@@ -3,13 +3,9 @@
 use forge_obs_langfuse::{export_sample_spans, install_langfuse_otlp, LangfuseOtlpConfig};
 
 fn config() -> LangfuseOtlpConfig {
-    LangfuseOtlpConfig::new(
-        "http://127.0.0.1:4317",
-        "pk-test",
-        "sk-test",
-    )
-    .with_secret_field("custom_secret")
-    .trace_content(false)
+    LangfuseOtlpConfig::new("http://127.0.0.1:4317", "pk-test", "sk-test")
+        .with_secret_field("custom_secret")
+        .trace_content(false)
 }
 
 #[test]
@@ -31,7 +27,9 @@ fn run_model_tool_guardrail_relationships() {
         .skip(1)
         .map(|s| (s.name.as_str(), s.parent_span_id.as_deref()))
         .collect();
-    assert!(children.iter().all(|(_, p)| *p == Some(run.span_id.as_str())));
+    assert!(children
+        .iter()
+        .all(|(_, p)| *p == Some(run.span_id.as_str())));
     assert!(children.iter().any(|(n, _)| *n == "forge.agent.model"));
     assert!(children.iter().any(|(n, _)| *n == "forge.agent.tool"));
     assert!(children.iter().any(|(n, _)| *n == "forge.agent.guardrail"));
@@ -119,8 +117,8 @@ fn prompt_and_tool_content_omitted_by_default() {
         assert!(!span.attributes.contains_key("tool_output"));
     }
 
-    let with_content = LangfuseOtlpConfig::new("http://127.0.0.1:4317", "pk", "sk")
-        .trace_content(true);
+    let with_content =
+        LangfuseOtlpConfig::new("http://127.0.0.1:4317", "pk", "sk").trace_content(true);
     let spans = export_sample_spans(&with_content, "run-6");
     let model = spans
         .iter()

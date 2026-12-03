@@ -11,8 +11,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
-pub type WebSocketFuture<'a, T> =
-    Pin<Box<dyn Future<Output = Result<T, WebError>> + Send + 'a>>;
+pub type WebSocketFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, WebError>> + Send + 'a>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WebSocketMessage {
@@ -67,7 +66,8 @@ impl WebSocketUpgrade {
                     http::header::CONTENT_TYPE,
                     http::HeaderValue::from_static("text/plain"),
                 );
-                response.body = ResponseBody::Bytes(Bytes::from_static(b"upgrade already accepted"));
+                response.body =
+                    ResponseBody::Bytes(Bytes::from_static(b"upgrade already accepted"));
                 response
             }
         }

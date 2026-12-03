@@ -23,10 +23,7 @@ impl RigModelGateway {
     }
 
     pub fn push_response(&self, response: ModelResponse) {
-        self.scripted
-            .lock()
-            .expect("poison")
-            .push_back(response);
+        self.scripted.lock().expect("poison").push_back(response);
     }
 
     pub fn push_text(&self, text: impl Into<String>, usage: TokenUsage) {
@@ -56,9 +53,10 @@ impl RigModelGateway {
 impl ModelGateway for RigModelGateway {
     fn complete<'a>(&'a self, request: &'a ModelRequest) -> ModelFuture<'a> {
         Box::pin(async move {
-            let mut q = self.scripted.lock().map_err(|_| {
-                AgentContractError::Message("rig model gateway poisoned".into())
-            })?;
+            let mut q = self
+                .scripted
+                .lock()
+                .map_err(|_| AgentContractError::Message("rig model gateway poisoned".into()))?;
             let mut response = q.pop_front().ok_or_else(|| {
                 AgentContractError::Message(format!(
                     "rig model gateway exhausted for run {} turn {}",

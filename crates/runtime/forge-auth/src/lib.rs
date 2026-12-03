@@ -63,8 +63,9 @@ pub use user::{
     MemoryUserDirectory, PrincipalState, SessionValidator, UserAccount, UserDirectory, UserStatus,
 };
 pub use webauthn::{
-    WebAuthnAssertion, WebAuthnAssertionRequest, WebAuthnCredential, WebAuthnError,
-    WebAuthnRegistration, WebAuthnService, WebAuthnTestAuthenticator,
+    AssertionFinish, RegistrationFinish, WebAuthnAssertion, WebAuthnAssertionRequest,
+    WebAuthnCredential, WebAuthnError, WebAuthnRegistration, WebAuthnService,
+    WebAuthnTestAuthenticator,
 };
 
 #[cfg(feature = "web")]

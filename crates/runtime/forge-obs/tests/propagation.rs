@@ -19,11 +19,8 @@ fn invalid_traceparent_creates_root_trace() {
 
 #[test]
 fn valid_traceparent_is_preserved() {
-    let parent = TraceContext::from_parts(
-        "4bf92f3577b34da6a3ce929d0e0e4736",
-        "00f067aa0ba902b7",
-        true,
-    );
+    let parent =
+        TraceContext::from_parts("4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7", true);
     let mut headers = BTreeMap::new();
     parent.inject_headers(&mut headers);
     let restored =
@@ -35,11 +32,8 @@ fn valid_traceparent_is_preserved() {
 
 #[tokio::test]
 async fn http_to_job_to_worker_preserves_trace_id() {
-    let http_ctx = TraceContext::from_parts(
-        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "bbbbbbbbbbbbbbbb",
-        true,
-    );
+    let http_ctx =
+        TraceContext::from_parts("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", true);
     let mut outgoing = BTreeMap::<String, String>::new();
     http_ctx.inject_headers(&mut outgoing);
 

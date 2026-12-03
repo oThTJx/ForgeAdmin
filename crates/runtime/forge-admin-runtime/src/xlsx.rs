@@ -113,11 +113,7 @@ fn coerce_import_value(kind: FieldKind, value: Value) -> Value {
                 })
                 .map(|i| json!(i))
                 .unwrap_or(value),
-            Value::String(s) => s
-                .trim()
-                .parse::<i64>()
-                .map(|i| json!(i))
-                .unwrap_or(value),
+            Value::String(s) => s.trim().parse::<i64>().map(|i| json!(i)).unwrap_or(value),
             _ => value,
         },
         FieldKind::Bool => match &value {

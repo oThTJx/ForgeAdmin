@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 /// Structured agent-run events for sinks / exporters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TraceEvent {
-    RunStarted { run_id: String },
+    RunStarted {
+        run_id: String,
+    },
     StepStarted {
         run_id: String,
         seq: u64,
@@ -25,8 +27,12 @@ pub enum TraceEvent {
         tool: String,
         reason: &'static str,
     },
-    Cancelled { run_id: String },
-    RunFinished { run_id: String },
+    Cancelled {
+        run_id: String,
+    },
+    RunFinished {
+        run_id: String,
+    },
 }
 
 /// Sink for [`TraceEvent`] (obs adapters implement this without depending on Agent).
@@ -74,7 +80,11 @@ impl TraceContext {
         Self::from_parts(trace_id, span_id, true)
     }
 
-    pub fn from_parts(trace_id: impl Into<String>, span_id: impl Into<String>, sampled: bool) -> Self {
+    pub fn from_parts(
+        trace_id: impl Into<String>,
+        span_id: impl Into<String>,
+        sampled: bool,
+    ) -> Self {
         let trace_id = trace_id.into();
         let span_id = span_id.into();
         let flags = if sampled { "01" } else { "00" };
@@ -88,7 +98,7 @@ impl TraceContext {
     }
 
     /// Parse from carrier headers. Invalid / missing `traceparent` → new root.
-    pub fn from_headers<'a, I, K, V>(headers: I) -> Self
+    pub fn from_headers<I, K, V>(headers: I) -> Self
     where
         I: IntoIterator<Item = (K, V)>,
         K: AsRef<str>,

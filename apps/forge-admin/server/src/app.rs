@@ -1,10 +1,10 @@
 //! Host process entry — assembles modules/extensions and serves until shutdown.
 
 use crate::config::AppConfig;
+use crate::database::migrations;
 use crate::host::{self, HostBuildInput};
 use crate::obs::{install_observability, shutdown_signal};
 use crate::runtime;
-use crate::database::migrations;
 use forge_data_postgres::PgDatabase;
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_web_axum::ForgeAxumState;
@@ -37,10 +37,7 @@ pub async fn run(config: AppConfig) -> Result<(), String> {
 
     let state = ForgeAxumState::new(built.container, built.router).max_body_bytes(max_body);
     if role_plan.http {
-        println!(
-            "Forge Admin on http://{addr} (role={})",
-            process_role
-        );
+        println!("Forge Admin on http://{addr} (role={})", process_role);
         if expose_docs {
             println!("OpenAPI: http://{addr}/openapi.json");
         }

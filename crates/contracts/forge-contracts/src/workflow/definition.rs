@@ -47,7 +47,9 @@ impl ActivityDefinition {
 
     pub fn validate(&self) -> Result<(), WorkflowContractError> {
         if self.name.is_empty() {
-            return Err(WorkflowContractError::InvalidActivityName(self.name.clone()));
+            return Err(WorkflowContractError::InvalidActivityName(
+                self.name.clone(),
+            ));
         }
         if self.retry_enabled && self.idempotency == IdempotencyClass::None {
             return Err(WorkflowContractError::NonIdempotentRetry(self.name.clone()));

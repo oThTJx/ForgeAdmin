@@ -87,10 +87,7 @@ impl ObjectStore for S3ObjectStore {
         self.backend.delete(key)
     }
 
-    fn sign_upload<'a>(
-        &'a self,
-        req: SignUploadRequest,
-    ) -> ObjectStoreFuture<'a, SignedUpload> {
+    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
         // Prefer SDK presign when `live` is enabled; fake path delegates.
         self.backend.sign_upload(req)
     }
@@ -242,10 +239,7 @@ impl ObjectStore for LiveS3Backend {
         })
     }
 
-    fn sign_upload<'a>(
-        &'a self,
-        req: SignUploadRequest,
-    ) -> ObjectStoreFuture<'a, SignedUpload> {
+    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
         Box::pin(async move {
             let ttl = require_positive_ttl(req.ttl)?;
             let presigning = aws_sdk_s3::presigning::PresigningConfig::expires_in(ttl)

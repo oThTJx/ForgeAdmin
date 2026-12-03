@@ -2,8 +2,8 @@
 
 use forge_admin_runtime::{AdminRuntime, PermissionPolicy};
 use forge_admin_server::config::AppConfig;
-use forge_admin_server::host::{self, HostBuildInput};
 use forge_admin_server::database::migrations;
+use forge_admin_server::host::{self, HostBuildInput};
 use forge_data_postgres::PgDatabase;
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -33,12 +33,9 @@ async fn host_build_constructs_runtime_without_tcp_bind() {
         .await
         .expect("migrations for host_bindings");
 
-    let built = host::build(HostBuildInput {
-        config,
-        database,
-    })
-    .await
-    .expect("host::build");
+    let built = host::build(HostBuildInput { config, database })
+        .await
+        .expect("host::build");
 
     assert!(
         !built.router.routes().is_empty(),
@@ -54,8 +51,5 @@ async fn host_build_constructs_runtime_without_tcp_bind() {
 
     // If build bound the listen port, reclaiming it would fail.
     let reclaim = TcpListener::bind(format!("127.0.0.1:{port}"));
-    assert!(
-        reclaim.is_ok(),
-        "host::build must not bind the listen port"
-    );
+    assert!(reclaim.is_ok(), "host::build must not bind the listen port");
 }

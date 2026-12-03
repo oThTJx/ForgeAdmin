@@ -4,9 +4,7 @@ use crate::http::principal;
 use crate::policy::AdminPolicy;
 use crate::provider::AdminRuntime;
 use forge_auth::CurrentUser;
-use forge_web::{
-    HandlerFnBody, Headers, Inject, Json, Path, Router, WebError,
-};
+use forge_web::{HandlerFnBody, Headers, Inject, Json, Path, Router, WebError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;

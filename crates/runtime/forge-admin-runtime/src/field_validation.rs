@@ -25,12 +25,9 @@ impl CompiledFieldValidator {
             .validate_definition(&field.key)
             .map_err(|e| AdminError::BadRequest(e.to_string()))?;
         let pattern = match &field.validation.pattern {
-            Some(p) => Some(
-                Regex::new(p).map_err(|_| AdminError::BadRequest(format!(
-                    "invalid pattern for field {}",
-                    field.key
-                )))?,
-            ),
+            Some(p) => Some(Regex::new(p).map_err(|_| {
+                AdminError::BadRequest(format!("invalid pattern for field {}", field.key))
+            })?),
             None => None,
         };
         Ok(Self {
@@ -161,7 +158,9 @@ impl CompiledFieldValidator {
             _ => None,
         };
         let Some(f) = f else {
-            return Err(vec![self.issue("type", "must be a decimal number or string")]);
+            return Err(vec![
+                self.issue("type", "must be a decimal number or string")
+            ]);
         };
         self.check_range(f)
     }
@@ -267,7 +266,11 @@ fn is_rfc3339(s: &str) -> bool {
     }
     // YYYY-MM-DDTHH:MM:SS...
     let b = bytes;
-    if b[4] != b'-' || b[7] != b'-' || (b[10] != b'T' && b[10] != b't') || b[13] != b':' || b[16] != b':'
+    if b[4] != b'-'
+        || b[7] != b'-'
+        || (b[10] != b'T' && b[10] != b't')
+        || b[13] != b':'
+        || b[16] != b':'
     {
         return false;
     }

@@ -182,10 +182,7 @@ impl OutboxStore for MemoryOutboxStore {
 
     fn claim_batch(&self, limit: usize) -> OutboxFutureResult<'_, Vec<EventEnvelope>> {
         Box::pin(async move {
-            let rows = self
-                .db
-                .fetch_all(Statement::new("LIST", vec![]))
-                .await?;
+            let rows = self.db.fetch_all(Statement::new("LIST", vec![])).await?;
             let mut pending = Vec::new();
             for row in rows {
                 let Some(id) = row.get("id").and_then(|v| match v {

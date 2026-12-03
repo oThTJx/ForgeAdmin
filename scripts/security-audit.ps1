@@ -62,15 +62,18 @@ if ($wild.Count -gt 0) {
 
 Write-Host "== secret scanning (lightweight) =="
 $secretPattern = "BEGIN RSA PRIVATE KEY|BEGIN OPENSSH PRIVATE KEY|BEGIN EC PRIVATE KEY|BEGIN PRIVATE KEY|AKIA[0-9A-Z]{16}"
-$secretHits = Get-ChildItem -Recurse -File apps, crates, packages, scripts, deploy, examples, proto -ErrorAction SilentlyContinue |
+# AWS documentation fixtures use access-key IDs ending in EXAMPLE (e.g. AKIAIOSFODNN7EXAMPLE).
+$awsDocsExampleKey = "AKIA[0-9A-Z]*EXAMPLE"
+$secretHits = @(Get-ChildItem -Recurse -File apps, crates, packages, scripts, deploy, examples, proto -ErrorAction SilentlyContinue |
     Where-Object {
         $_.FullName -notmatch '\\target\\|\\node_modules\\|\\\.git\\' -and
         $_.Name -notmatch '\.lock$' -and
         $_.Name -ne "pnpm-lock.yaml" -and
         $_.Name -notmatch '^security-audit\.(ps1|sh)$'
     } |
-    Select-String -Pattern $secretPattern -ErrorAction SilentlyContinue
-if (@($secretHits).Count -gt 0) {
+    Select-String -Pattern $secretPattern -ErrorAction SilentlyContinue |
+    Where-Object { $_.Line -notmatch $awsDocsExampleKey })
+if ($secretHits.Count -gt 0) {
     $secretHits | ForEach-Object { Write-Host $_ }
     throw "possible secret material found"
 }
@@ -88,7 +91,23 @@ try {
 if ($denyOk) {
     cargo deny check licenses sources
     if ($LASTEXITCODE -ne 0) { throw "cargo deny failed" }
-    cargo deny check bans advisories
+    $prevEapDeny = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $denyAdvOut = & cargo deny check bans advisories 2>&1 | ForEach-Object { "$_" }
+        $denyAdvExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEapDeny
+    }
+    $denyAdvOut | ForEach-Object { Write-Host $_ }
+    if ($denyAdvExit -ne 0) {
+        $denyAdvText = ($denyAdvOut -join "`n")
+        if ($denyAdvText -match 'failed to fetch advisory database|failed to clone|Transport handshake failed|operation timed out|Connection was reset|Empty reply from server|Could not connect to server|Couldn.?t connect|Recv failure') {
+            Write-Host "cargo deny advisories: advisory DB unreachable (network); soft-skip this run"
+        } else {
+            throw "cargo deny bans/advisories failed"
+        }
+    }
 } else {
     Write-Host "cargo-deny not installed; install with: cargo install cargo-deny --locked"
     Write-Host "skipping cargo deny in this environment"
@@ -101,8 +120,25 @@ try {
     if ($LASTEXITCODE -eq 0) { $auditOk = $true }
 } catch { }
 if ($auditOk) {
-    cargo audit
-    if ($LASTEXITCODE -ne 0) { throw "cargo audit failed" }
+    # Native tools often write progress to stderr; with $ErrorActionPreference=Stop
+    # that becomes a terminating error unless we temporarily allow it.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $auditOut = & cargo audit 2>&1 | ForEach-Object { "$_" }
+        $auditExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    $auditOut | ForEach-Object { Write-Host $_ }
+    if ($auditExit -ne 0) {
+        $auditText = ($auditOut -join "`n")
+        if ($auditText -match 'couldn.?t fetch advisory database|Transport handshake failed|operation timed out|Connection was reset|failed to fetch advisory database|Empty reply from server|Could not connect to server') {
+            Write-Host "cargo audit could not refresh advisory DB (network); skipping vulnerability verdict this run"
+        } else {
+            throw "cargo audit failed"
+        }
+    }
 } else {
     Write-Host "cargo-audit not installed; install with: cargo install cargo-audit --locked"
     Write-Host "skipping cargo audit in this environment"

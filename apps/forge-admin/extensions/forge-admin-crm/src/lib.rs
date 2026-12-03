@@ -140,7 +140,7 @@ fn crm_base(id: &str) -> AdminResourceSpec {
         .action(AdminActionSpec::record("delete").permission(format!("{id}.delete")))
         .field(AdminFieldSpec::text("id").required().read_only())
         .field(AdminFieldSpec::bool("deleted").read_only())
-        // `optimistic_lock("version")` already inserts the int version field.
+    // `optimistic_lock("version")` already inserts the int version field.
 }
 
 fn table_provider(
@@ -412,7 +412,12 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
         .field(AdminFieldSpec::text("owner_id"))
         .field(AdminFieldSpec::text("dept_id"))
         .field(AdminFieldSpec::text("status"))
-        .relation(has_many_writable("contacts", "id", "contacts", "customer_id"))
+        .relation(has_many_writable(
+            "contacts",
+            "id",
+            "contacts",
+            "customer_id",
+        ))
         .relation(has_many_writable(
             "opportunities",
             "id",
@@ -426,7 +431,9 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
             "customer_id",
         ));
     customers.views = crm_views(
-        &["id", "name", "industry", "status", "owner_id", "dept_id", "version"],
+        &[
+            "id", "name", "industry", "status", "owner_id", "dept_id", "version",
+        ],
         &["name", "industry", "owner_id", "dept_id", "status"],
     );
 
@@ -629,9 +636,7 @@ impl Module for CrmExtension {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_admin_runtime::{
-        secure_query, AdminPrincipal, PermissionPolicy, UserQuery,
-    };
+    use forge_admin_runtime::{secure_query, AdminPrincipal, PermissionPolicy, UserQuery};
     use forge_data::{MemoryDatabase, Value as DataValue};
 
     #[test]

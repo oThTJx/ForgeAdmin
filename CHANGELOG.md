@@ -49,6 +49,13 @@
 
 ### Fixed
 
+- Workspace `clippy -D warnings` clean-up across contracts/config/web/auth/data/extensions (including WebAuthn finish args as structs, FilterExpr `Not` trait, TomlSource rename).
+- Login captcha no longer depends on the unlicensed `captcha` crate; Forge-owned PNG renderer uses `image`/`rand`/`base64`.
+- PG job-queue integration tests no longer flake under parallel workers (in-test mutex + `ci-pg.sh --test-threads=1`).
+- Regenerated drifted `packages/admin-spec/admin-schema.json` (+ generated types).
+- `CorsMiddleware::allow_origin("*")` now panics; session cookie `Secure` auto-enables when `FORGE_PUBLIC_URL` is `https://`.
+- `security-audit` secret scan no longer treats AWS documentation access-key fixtures (`…EXAMPLE`) as committed secrets; advisory-DB network fetch failures soft-skip instead of failing the whole gate.
+- Threat-model CSRF section aligned with Cookie SPA reality (`forge_session` + SameSite=Lax); Node engines relaxed to `>=20` while support/CI stay on 20/22.
 - CRM soft-delete list bound `deleted` as TEXT → Postgres `boolean = text` 500; providers now type `deleted`/`version`.
 - Duplicate usernames returned 500; now 409 conflict with a localized message.
 - System resources hid all create/edit/delete buttons because `resource/action` access checks 404; shells now evaluate explicit permission codes.

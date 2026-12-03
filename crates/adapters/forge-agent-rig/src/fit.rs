@@ -95,8 +95,7 @@ pub fn evaluate_rig_fit() -> RigFitReport {
     for cap in RigCapability::ALL {
         if !cap.supported() {
             blockers.push(format!(
-                "{}: Rig has no {} — Forge must own {}",
-                format!("{:?}", cap),
+                "{cap:?}: Rig has no {} — Forge must own {}",
                 cap.rig_surface(),
                 cap.forge_target()
             ));

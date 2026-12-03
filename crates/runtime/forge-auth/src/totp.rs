@@ -173,7 +173,7 @@ impl TotpVerifier {
 
         let totp = self
             .totp_from_raw(&raw, account_name)
-            .map_err(|e| TotpError::Message(e))?;
+            .map_err(TotpError::Message)?;
         let otpauth_uri = totp.get_url();
 
         let mut recovery_codes = Vec::with_capacity(RECOVERY_CODE_COUNT);

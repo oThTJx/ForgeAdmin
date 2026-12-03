@@ -14,9 +14,7 @@ mod tool;
 
 pub use adapter::{ledger_status, RigAgentAdapter, ToolFn};
 pub use fit::{evaluate_rig_fit, FitDecision, RigCapability, RigFitReport};
-pub use mapping::{
-    RigAgentRun, RigEntry, RigMessage, RigRunMapping, RigRunStatus, RigToolCall,
-};
+pub use mapping::{RigAgentRun, RigEntry, RigMessage, RigRunMapping, RigRunStatus, RigToolCall};
 pub use model::RigModelGateway;
 pub use tool::RigToolBridge;
 

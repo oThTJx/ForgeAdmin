@@ -7,14 +7,44 @@ use std::collections::HashSet;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentStreamEvent {
-    RunStarted { run_id: String },
-    TextDelta { run_id: String, seq: u64, text: String },
-    ToolCall { run_id: String, seq: u64, tool_call_id: String, name: String },
-    ToolResult { run_id: String, seq: u64, tool_call_id: String, output: Value },
-    ApprovalNeeded { run_id: String, seq: u64, tool_call_id: String },
-    RunFinished { run_id: String, seq: u64 },
-    Cancelled { run_id: String, seq: u64 },
-    Error { run_id: String, seq: u64, message: String },
+    RunStarted {
+        run_id: String,
+    },
+    TextDelta {
+        run_id: String,
+        seq: u64,
+        text: String,
+    },
+    ToolCall {
+        run_id: String,
+        seq: u64,
+        tool_call_id: String,
+        name: String,
+    },
+    ToolResult {
+        run_id: String,
+        seq: u64,
+        tool_call_id: String,
+        output: Value,
+    },
+    ApprovalNeeded {
+        run_id: String,
+        seq: u64,
+        tool_call_id: String,
+    },
+    RunFinished {
+        run_id: String,
+        seq: u64,
+    },
+    Cancelled {
+        run_id: String,
+        seq: u64,
+    },
+    Error {
+        run_id: String,
+        seq: u64,
+        message: String,
+    },
 }
 
 impl AgentStreamEvent {

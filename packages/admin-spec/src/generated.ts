@@ -2,12 +2,12 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: packages/admin-spec/admin-schema.json
- * SHA-256: f19f210ddc17d044c3af43ad1ad11c022965afbcf2df576919c9b2f21cdd35a5
+ * SHA-256: bfe23b0d48bffa6c424a785ef7db790d051ef3c1b7450976387920dfc5f39fa1
  */
 
 export const ADMIN_SCHEMA_VERSION = 1 as const;
-export const ADMIN_SCHEMA_CHECKSUM = "1b48ab279c11c960" as const;
-export const ADMIN_SCHEMA_SHA256 = "f19f210ddc17d044c3af43ad1ad11c022965afbcf2df576919c9b2f21cdd35a5" as const;
+export const ADMIN_SCHEMA_CHECKSUM = "291cdcfdd5010118" as const;
+export const ADMIN_SCHEMA_SHA256 = "bfe23b0d48bffa6c424a785ef7db790d051ef3c1b7450976387920dfc5f39fa1" as const;
 
 export const RESOURCE_IDS = [
   "activities",
@@ -54,6 +54,7 @@ export type ActivitiesInput = {
     opportunity_id?: string;
     owner_id?: string;
     subject: string;
+    version?: number;
 };
 
 export type ContactsRow = {
@@ -75,6 +76,7 @@ export type ContactsInput = {
     name: string;
     owner_id?: string;
     phone?: string;
+    version?: number;
 };
 
 export type CustomersRow = {
@@ -94,6 +96,7 @@ export type CustomersInput = {
     name: string;
     owner_id?: string;
     status?: string;
+    version?: number;
 };
 
 export type OpportunitiesRow = {
@@ -115,6 +118,7 @@ export type OpportunitiesInput = {
     owner_id?: string;
     stage?: string;
     title: string;
+    version?: number;
 };
 
 export type OrdersRow = {
@@ -134,6 +138,7 @@ export type OrdersInput = {
     qty?: number;
     site?: string;
     title: string;
+    version?: number;
 };
 
 export type ProductsRow = {
@@ -155,6 +160,7 @@ export type ProductsInput = {
     price?: number;
     sku: string;
     unit?: string;
+    version?: number;
 };
 
 export type StorageFilesRow = {

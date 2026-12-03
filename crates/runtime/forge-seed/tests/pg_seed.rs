@@ -4,8 +4,8 @@
 use forge_data_postgres::PgDatabase;
 use forge_kernel::di::ContainerBuilder;
 use forge_seed::{
-    context, SeedContext, SeedError, SeedFuture, SeedLedger, SeedRegistry, SeedReport,
-    SeedRunOutcome, SeedRunner, Seeder, DEFAULT_SEED_LOCK_KEY, PgSeedStore,
+    context, PgSeedStore, SeedContext, SeedError, SeedFuture, SeedLedger, SeedRegistry, SeedReport,
+    SeedRunOutcome, SeedRunner, Seeder, DEFAULT_SEED_LOCK_KEY,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;

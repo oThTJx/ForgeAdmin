@@ -23,7 +23,10 @@ impl std::fmt::Debug for Cache {
 }
 
 impl Cache {
-    pub fn new(namespace: impl Into<String>, store: Arc<dyn CacheStore>) -> Result<Self, CacheError> {
+    pub fn new(
+        namespace: impl Into<String>,
+        store: Arc<dyn CacheStore>,
+    ) -> Result<Self, CacheError> {
         let namespace = namespace.into();
         // Reuse key validation so empty / control / overlong namespaces fail the same way.
         let _ = CacheKey::new(namespace.clone())?;

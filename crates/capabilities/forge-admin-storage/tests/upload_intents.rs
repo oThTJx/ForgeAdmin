@@ -2,9 +2,7 @@
 //!
 //! Postgres cases soft-skip without `FORGE_DATABASE_URL` when built with `--features postgres`.
 
-use forge_admin_storage::{
-    FileRecord, FileStore, FileUploadIntent, MemoryFileStore, sha256_hex,
-};
+use forge_admin_storage::{sha256_hex, FileRecord, FileStore, FileUploadIntent, MemoryFileStore};
 
 fn sample_intent(id: &str, owner: &str) -> FileUploadIntent {
     FileUploadIntent {
@@ -75,7 +73,12 @@ async fn memory_complete_is_one_time() {
         .unwrap();
     assert!(done.completed_at_unix.is_some());
     assert_eq!(
-        store.get("file-2".into()).await.unwrap().unwrap().stored_name,
+        store
+            .get("file-2".into())
+            .await
+            .unwrap()
+            .unwrap()
+            .stored_name,
         intent.object_key
     );
     let err = store
@@ -160,7 +163,10 @@ mod postgres {
         assert!(got.completed_at_unix.is_none());
 
         store
-            .complete_upload_intent(intent_id.clone(), sample_record(&file_id, "dave", &intent.object_key))
+            .complete_upload_intent(
+                intent_id.clone(),
+                sample_record(&file_id, "dave", &intent.object_key),
+            )
             .await
             .expect("complete");
         let done = store.get_upload_intent(intent_id).await.unwrap().unwrap();
@@ -467,7 +473,12 @@ mod http {
             ),
         )
         .await;
-        assert_eq!(response.status, StatusCode::OK, "{:?}", response_json(&response));
+        assert_eq!(
+            response.status,
+            StatusCode::OK,
+            "{:?}",
+            response_json(&response)
+        );
         let v = response_json(&response);
         (
             v["intent_id"].as_str().unwrap().to_string(),

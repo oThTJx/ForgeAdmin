@@ -1,9 +1,7 @@
 //! `forge migrate plan|check` — reuse forge-data Migrator checksum rules.
 
 use crate::error::{CliError, CliResult};
-use forge_data::{
-    DataError, MemoryMigrationStore, Migration, MigrationStore, Migrator,
-};
+use forge_data::{DataError, MemoryMigrationStore, Migration, MigrationStore, Migrator};
 use std::collections::HashSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

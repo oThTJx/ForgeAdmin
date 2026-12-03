@@ -9,7 +9,6 @@ fn customers_spec() -> forge_admin_runtime::AdminResourceSpec {
     AdminResourceSpec::new("customers", "customers.access")
         .named_action("create", "customers.create")
         .text_fields(["id", "owner_id", "name"])
-        
 }
 
 fn orders_spec() -> forge_admin_runtime::AdminResourceSpec {
@@ -18,7 +17,6 @@ fn orders_spec() -> forge_admin_runtime::AdminResourceSpec {
         .named_action("update", "orders.update")
         .text_fields(["id", "owner_id", "customer_id", "title", "internal_score"])
         .field_read_permission("internal_score", "orders.field.internal_score")
-        
         .field(
             AdminFieldSpec::text("secret_note")
                 .hidden()
@@ -26,12 +24,7 @@ fn orders_spec() -> forge_admin_runtime::AdminResourceSpec {
         )
         .filter(FilterSpec::on_field("by_title", "title"))
         .filter(FilterSpec::on_field("by_secret", "secret_note"))
-        .relation(belongs_to_labeled(
-            "customer_id",
-            "customers",
-            "id",
-            "name",
-        ))
+        .relation(belongs_to_labeled("customer_id", "customers", "id", "name"))
         .action(
             AdminActionSpec::record("publish")
                 .permission("orders.publish")
@@ -112,11 +105,7 @@ fn hidden_fields_excluded_from_views_filters_and_imports() {
 
 #[test]
 fn actions_include_visible_and_accessible_state() {
-    let doc = AdminMeta::build(
-        &PermissionPolicy::new(),
-        &order_editor(),
-        &[orders_spec()],
-    );
+    let doc = AdminMeta::build(&PermissionPolicy::new(), &order_editor(), &[orders_spec()]);
     let orders = &doc.resources[0];
     let publish = orders
         .actions
@@ -184,25 +173,13 @@ fn relation_target_omitted_when_inaccessible() {
 
 #[test]
 fn document_includes_schema_version_and_checksum() {
-    let a = AdminMeta::build(
-        &PermissionPolicy::new(),
-        &order_editor(),
-        &[orders_spec()],
-    );
-    let b = AdminMeta::build(
-        &PermissionPolicy::new(),
-        &order_editor(),
-        &[orders_spec()],
-    );
+    let a = AdminMeta::build(&PermissionPolicy::new(), &order_editor(), &[orders_spec()]);
+    let b = AdminMeta::build(&PermissionPolicy::new(), &order_editor(), &[orders_spec()]);
     assert_eq!(a.schema_version, forge_admin_runtime::ADMIN_SPEC_VERSION);
     assert!(!a.checksum.is_empty());
     assert_eq!(a.checksum, b.checksum);
 
-    let viewer = AdminMeta::build(
-        &PermissionPolicy::new(),
-        &order_viewer(),
-        &[orders_spec()],
-    );
+    let viewer = AdminMeta::build(&PermissionPolicy::new(), &order_viewer(), &[orders_spec()]);
     // Different principal projection (field ACL) changes checksum.
     assert_ne!(a.checksum, viewer.checksum);
 }
@@ -220,7 +197,5 @@ async fn runtime_meta_resource_not_found_when_denied() {
     let doc = runtime.meta_document(&customer_only());
     assert_eq!(doc.resources.len(), 1);
     assert!(runtime.meta_resource(&customer_only(), "orders").is_err());
-    assert!(runtime
-        .meta_resource(&customer_only(), "customers")
-        .is_ok());
+    assert!(runtime.meta_resource(&customer_only(), "customers").is_ok());
 }

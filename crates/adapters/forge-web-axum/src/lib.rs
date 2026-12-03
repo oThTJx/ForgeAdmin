@@ -24,8 +24,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
-use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{NotForContentType, Predicate, SizeAbove};
+use tower_http::compression::CompressionLayer;
 
 #[derive(Clone, Copy, Debug)]
 struct RealtimeCompressPredicate;
@@ -169,19 +169,17 @@ async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, Strin
 
 fn to_axum_response(resp: WebResponse) -> Response {
     match resp.body {
-        ResponseBody::Upgrade(upgrade) => {
-            return match upgrade.into_inner::<AdapterUpgrade>() {
-                Some(AdapterUpgrade::Pending(pending)) => finish_ws_upgrade(pending),
-                Some(AdapterUpgrade::Duplicate) => Response::builder()
-                    .status(http::StatusCode::BAD_REQUEST)
-                    .body(Body::from("upgrade already accepted"))
-                    .unwrap_or_else(|_| Response::new(Body::empty())),
-                None => Response::builder()
-                    .status(http::StatusCode::INTERNAL_SERVER_ERROR)
-                    .body(Body::from("unknown upgrade payload"))
-                    .unwrap_or_else(|_| Response::new(Body::empty())),
-            };
-        }
+        ResponseBody::Upgrade(upgrade) => match upgrade.into_inner::<AdapterUpgrade>() {
+            Some(AdapterUpgrade::Pending(pending)) => finish_ws_upgrade(*pending),
+            Some(AdapterUpgrade::Duplicate) => Response::builder()
+                .status(http::StatusCode::BAD_REQUEST)
+                .body(Body::from("upgrade already accepted"))
+                .unwrap_or_else(|_| Response::new(Body::empty())),
+            None => Response::builder()
+                .status(http::StatusCode::INTERNAL_SERVER_ERROR)
+                .body(Body::from("unknown upgrade payload"))
+                .unwrap_or_else(|_| Response::new(Body::empty())),
+        },
         other => {
             let body = match other {
                 ResponseBody::Empty => Body::empty(),

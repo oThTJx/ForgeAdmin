@@ -16,10 +16,7 @@ struct CountingHandler {
 }
 
 impl EventHandler for CountingHandler {
-    fn handle<'a>(
-        &'a self,
-        _event: &'a EventEnvelope,
-    ) -> forge_events::EventFuture<'a, ()> {
+    fn handle<'a>(&'a self, _event: &'a EventEnvelope) -> forge_events::EventFuture<'a, ()> {
         Box::pin(async move {
             self.hits.fetch_add(1, Ordering::SeqCst);
             if self.fail {

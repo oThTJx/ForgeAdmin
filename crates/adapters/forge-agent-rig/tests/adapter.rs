@@ -190,9 +190,7 @@ async fn tool_identity_fails_closed_on_schema_drift() {
     let mut state = adapter.start("run-d", "c", "hi", vec![echo_tool()]);
     // Force drift before drive completes tools: mutate advertised hash in bridge via resume.
     // First apply model so pending exists, then resume with wrong hash.
-    let _ = adapter
-        .drive_until_pause_or_done(&store, &mut state)
-        .await; // may succeed fully if no pause — re-script path:
+    let _ = adapter.drive_until_pause_or_done(&store, &mut state).await; // may succeed fully if no pause — re-script path:
 
     // Dedicated path: save mid-tools by applying manually through approval-less tool with pause via store.
     let model2 = Arc::new(RigModelGateway::new());
@@ -270,8 +268,5 @@ fn mapping_round_trips_without_provider_objects() {
     assert!(raw.get("client").is_none());
     let restored = RigRunMapping::into_forge(&rig, "c").unwrap();
     assert_eq!(restored.run_id, "r");
-    assert!(matches!(
-        restored.next_step(),
-        AgentStep::CallModel { .. }
-    ));
+    assert!(matches!(restored.next_step(), AgentStep::CallModel { .. }));
 }

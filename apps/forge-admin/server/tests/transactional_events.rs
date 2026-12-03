@@ -58,14 +58,7 @@ mod live {
                 "orders",
                 "id",
                 [
-                    "id",
-                    "title",
-                    "qty",
-                    "owner_id",
-                    "site",
-                    "dept_id",
-                    "deleted",
-                    "version",
+                    "id", "title", "qty", "owner_id", "site", "dept_id", "deleted", "version",
                 ],
             )
             .with_column_types([
@@ -112,10 +105,7 @@ mod live {
             )
             .await
             .expect_err("outbox failure must abort");
-        assert!(
-            err.to_string().contains("forced outbox failure"),
-            "{err}"
-        );
+        assert!(err.to_string().contains("forced outbox failure"), "{err}");
 
         let row = db
             .fetch_one(Statement::new(
@@ -152,10 +142,7 @@ mod live {
 
         struct OkHandler;
         impl EventHandler for OkHandler {
-            fn handle<'a>(
-                &'a self,
-                _: &'a EventEnvelope,
-            ) -> forge_events::EventFuture<'a, ()> {
+            fn handle<'a>(&'a self, _: &'a EventEnvelope) -> forge_events::EventFuture<'a, ()> {
                 Box::pin(async { Ok(()) })
             }
         }

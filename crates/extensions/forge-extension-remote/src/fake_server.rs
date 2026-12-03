@@ -205,11 +205,7 @@ impl FakeRemoteExtension {
     pub async fn health(&self, req: HealthRequest) -> Result<RemoteHealth, FakeRemoteError> {
         self.maybe_delay().await?;
         let session = self.require_session(&req.session_id)?;
-        let status = if session.drained {
-            "stopped"
-        } else {
-            "ok"
-        };
+        let status = if session.drained { "stopped" } else { "ok" };
         Ok(RemoteHealth {
             status: status.into(),
             detail: None,

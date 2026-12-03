@@ -274,7 +274,11 @@ async fn transactional_table_writes_roll_back_or_skip() {
         .await
         .expect("create_in commit");
     tx.commit().await.expect("commit");
-    assert!(provider.find(&RecordId::new("tx1")).await.unwrap().is_some());
+    assert!(provider
+        .find(&RecordId::new("tx1"))
+        .await
+        .unwrap()
+        .is_some());
 
     let mut tx = db.begin().await.expect("begin3");
     provider
@@ -282,5 +286,9 @@ async fn transactional_table_writes_roll_back_or_skip() {
         .await
         .expect("delete_in");
     tx.commit().await.expect("commit delete");
-    assert!(provider.find(&RecordId::new("tx1")).await.unwrap().is_none());
+    assert!(provider
+        .find(&RecordId::new("tx1"))
+        .await
+        .unwrap()
+        .is_none());
 }

@@ -114,6 +114,10 @@ impl CorsMiddleware {
     }
 
     pub fn allow_origin(mut self, origin: &'static str) -> Self {
+        assert!(
+            origin != "*",
+            "wildcard Access-Control-Allow-Origin is forbidden for Forge Admin APIs"
+        );
         self.allow_origin = origin;
         self
     }

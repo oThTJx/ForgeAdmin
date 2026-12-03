@@ -126,9 +126,7 @@ impl Module for SampleExtension {{
     fs::write(dest.join("src/lib.rs"), lib).map_err(|e| CliError::Operational(e.to_string()))?;
 
     let mut manifest = ExtensionManifest::compiled(&id, "0.1.0");
-    manifest
-        .display_name_i18n
-        .insert("en".into(), safe.clone());
+    manifest.display_name_i18n.insert("en".into(), safe.clone());
     let json = serde_json::to_string_pretty(&manifest)
         .map_err(|e| CliError::Operational(e.to_string()))?;
     fs::write(dest.join("extension.manifest.json"), format!("{json}\n"))
@@ -185,9 +183,7 @@ pub fn test_extension(path: impl AsRef<Path>) -> CliResult<()> {
 
 pub fn run_new(path: &str) -> CliResult<()> {
     if path.trim().is_empty() {
-        return Err(CliError::Usage(
-            "usage: forge extension new <path>".into(),
-        ));
+        return Err(CliError::Usage("usage: forge extension new <path>".into()));
     }
     let dest = new_extension(path)?;
     println!("created {}", dest.display());
@@ -200,9 +196,7 @@ pub fn run_new(path: &str) -> CliResult<()> {
 
 pub fn run_test(path: &str) -> CliResult<()> {
     if path.trim().is_empty() {
-        return Err(CliError::Usage(
-            "usage: forge extension test <path>".into(),
-        ));
+        return Err(CliError::Usage("usage: forge extension test <path>".into()));
     }
     test_extension(path)
 }

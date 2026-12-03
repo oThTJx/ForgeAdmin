@@ -6,10 +6,7 @@ use serde_json::json;
 
 fn order_workflow() -> WorkflowDefinition {
     WorkflowDefinition::new("order.fulfill", "orders")
-        .activity(
-            ActivityDefinition::new("charge", IdempotencyClass::ExactlyOnce)
-                .with_retry(3),
-        )
+        .activity(ActivityDefinition::new("charge", IdempotencyClass::ExactlyOnce).with_retry(3))
         .activity(ActivityDefinition::new("notify", IdempotencyClass::AtLeastOnce).with_retry(2))
         .activity(ActivityDefinition::new("audit_log", IdempotencyClass::None))
 }
@@ -59,10 +56,7 @@ async fn start_query_signal_cancel_complete_fail() {
         })
         .await
         .expect("start2");
-    let failed = engine
-        .fail("wf-2", "boom".into())
-        .await
-        .expect("fail");
+    let failed = engine.fail("wf-2", "boom".into()).await.expect("fail");
     assert_eq!(failed.status, WorkflowStatus::Failed);
     assert_eq!(failed.error.as_deref(), Some("boom"));
 
@@ -85,9 +79,8 @@ async fn start_query_signal_cancel_complete_fail() {
 #[tokio::test]
 async fn activity_retry_requires_idempotency_class() {
     let engine = MemoryWorkflowEngine::new();
-    let bad = WorkflowDefinition::new("bad", "q").activity(
-        ActivityDefinition::new("side_effect", IdempotencyClass::None).with_retry(3),
-    );
+    let bad = WorkflowDefinition::new("bad", "q")
+        .activity(ActivityDefinition::new("side_effect", IdempotencyClass::None).with_retry(3));
     let err = engine.register(bad).expect_err("must reject");
     assert!(
         err.to_string().contains("idempotency") || err.to_string().contains("retry"),

@@ -883,12 +883,6 @@ checksum = "022dfe9eb35f19ebbcb51e0b40a5ab759f46ad60cadf7297e0bd085afb50e076"
 
 [[package]]
 name = "base64"
-version = "0.13.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e1b586273c5702936fe7b7d6896644d8be71e6314cfe09d3167c95f712589e8"
-
-[[package]]
-name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
@@ -1030,19 +1024,6 @@ dependencies = [
  "quick-xml",
  "serde",
  "zip",
-]
-
-[[package]]
-name = "captcha"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae9afd180651081c88cd709f87e16a55ba85a3e3c573355b2de84aa8b4e8f468"
-dependencies = [
- "base64 0.13.1",
- "image",
- "lodepng",
- "rand 0.9.5",
- "serde_json",
 ]
 
 [[package]]
@@ -1917,7 +1898,7 @@ dependencies = [
 name = "forge-admin-system"
 version = "0.1.0"
 dependencies = [
- "captcha",
+ "base64 0.22.1",
  "forge-admin-runtime",
  "forge-auth",
  "forge-contracts",
@@ -1925,6 +1906,8 @@ dependencies = [
  "forge-kernel",
  "forge-web",
  "http 1.5.0",
+ "image",
+ "rand 0.8.8",
  "redis",
  "serde",
  "serde_json",
@@ -3286,18 +3269,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lodepng"
-version = "3.12.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe7982db11054edc023a1b424dddcc65be18f71fa46ec6bde2efcfc1fb6b22da"
-dependencies = [
- "crc32fast",
- "flate2",
- "libc",
- "rgb",
-]
-
-[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4218,15 +4189,6 @@ checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
 dependencies = [
  "crypto-bigint 0.7.11",
  "hmac 0.13.0",
-]
-
-[[package]]
-name = "rgb"
-version = "0.8.53"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
-dependencies = [
- "bytemuck",
 ]
 
 [[package]]

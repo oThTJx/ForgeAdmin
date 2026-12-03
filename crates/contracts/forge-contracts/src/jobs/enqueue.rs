@@ -4,14 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::time::SystemTime;
 
 /// Higher values are claimed before lower ones among available jobs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct JobPriority(pub i32);
-
-impl Default for JobPriority {
-    fn default() -> Self {
-        Self(0)
-    }
-}
 
 impl From<i32> for JobPriority {
     fn from(value: i32) -> Self {

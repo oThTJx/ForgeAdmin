@@ -33,10 +33,7 @@ impl SeedRegistry {
         items
     }
 
-    pub fn pending<'a>(
-        &'a self,
-        ledger: &'a dyn SeedLedger,
-    ) -> SeedFuture<'a, Vec<String>> {
+    pub fn pending<'a>(&'a self, ledger: &'a dyn SeedLedger) -> SeedFuture<'a, Vec<String>> {
         Box::pin(async move {
             let mut out = Vec::new();
             for seeder in self.ordered() {

@@ -17,11 +17,11 @@ mod postgres;
 
 pub use actor::JobActor;
 pub use error::{JobError, JobResult};
+pub use forge_contracts::jobs::{EnqueueOptions, EnqueueResult, JobPriority};
 pub use job::{
     JobDefinition, JobFuture, JobHandler, JobInvokeContext, JobPrincipal, JobRegistry,
     RegisteredJob,
 };
-pub use forge_contracts::jobs::{EnqueueOptions, EnqueueResult, JobPriority};
 pub use queue::{
     retry_backoff_secs, DeadLetter, FileJobQueue, JobEnvelope, JobOutcome, JobQueue,
     JobQueueFuture, MemoryJobQueue,

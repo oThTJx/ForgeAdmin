@@ -130,15 +130,15 @@ async fn signed_manifest_checksum_verification() {
         .unwrap();
     client.exchange_manifest().await.expect("checksum ok");
 
-    let mut client =
-        RemoteExtensionClient::connect(remote).with_expected_checksum("deadbeef");
+    let mut client = RemoteExtensionClient::connect(remote).with_expected_checksum("deadbeef");
     client
         .handshake(&PLATFORM_API_VERSION.to_string())
         .await
         .unwrap();
     let err = client.exchange_manifest().await.expect_err("bad checksum");
     assert!(
-        matches!(err, RemoteClientError::Remote(_)) || matches!(err, RemoteClientError::ChecksumMismatch)
+        matches!(err, RemoteClientError::Remote(_))
+            || matches!(err, RemoteClientError::ChecksumMismatch)
             || err.to_string().contains("checksum")
     );
 }
@@ -265,8 +265,7 @@ async fn timeout_and_cancellation() {
         ))
         .with_force_timeout(true),
     );
-    let mut client =
-        RemoteExtensionClient::connect(remote).with_timeout(Duration::from_millis(50));
+    let mut client = RemoteExtensionClient::connect(remote).with_timeout(Duration::from_millis(50));
     let err = client
         .handshake(&PLATFORM_API_VERSION.to_string())
         .await

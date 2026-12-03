@@ -1,6 +1,6 @@
 use forge_agent::{
-    enforce, AgentRunContext, ConversationMemory, DenySubstring, Guardrail, GuardrailKind,
-    Handoff, RedactKeys,
+    enforce, AgentRunContext, ConversationMemory, DenySubstring, Guardrail, GuardrailKind, Handoff,
+    RedactKeys,
 };
 use forge_agent::{AgentRunState, ToolSchema};
 use forge_kernel::core::Cancellation;
@@ -23,7 +23,11 @@ fn output_redaction_strips_sensitive_keys() {
         name: "redact".into(),
         keys: vec!["password".into(), "token".into()],
     });
-    let results = enforce(&[g], &json!({"user":"a","password":"x","nested":{"token":"y"}})).unwrap();
+    let results = enforce(
+        &[g],
+        &json!({"user":"a","password":"x","nested":{"token":"y"}}),
+    )
+    .unwrap();
     let redacted = results[0].redacted.as_ref().unwrap();
     assert_eq!(redacted["password"], json!("[REDACTED]"));
     assert_eq!(redacted["nested"]["token"], json!("[REDACTED]"));

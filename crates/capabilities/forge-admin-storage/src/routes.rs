@@ -288,7 +288,9 @@ async fn complete_upload(
         return Err(WebError::Forbidden("upload_intent_not_owned".into()));
     }
     if intent.completed_at_unix.is_some() {
-        return Err(WebError::BadRequest("upload intent already completed".into()));
+        return Err(WebError::BadRequest(
+            "upload intent already completed".into(),
+        ));
     }
     if forge_auth::unix_now() > intent.expires_at_unix {
         return Err(WebError::BadRequest("upload intent expired".into()));
@@ -300,9 +302,7 @@ async fn complete_upload(
         Err(err) => return Err(map_object_err(err)),
     };
 
-    let max_allowed = intent
-        .expected_size
-        .min(state.config().max_bytes as u64);
+    let max_allowed = intent.expected_size.min(state.config().max_bytes as u64);
     if head.size > max_allowed {
         let _ = state.object_store().delete(&key).await;
         return Err(WebError::BadRequest("uploaded object too large".into()));
@@ -367,7 +367,10 @@ pub fn routes() -> Router {
     Router::new()
         .get("/admin/files", HandlerFn::new(list_files))
         .post("/admin/files", HandlerFnBody::new(upload_file))
-        .post("/admin/files/upload-url", HandlerFnBody::new(create_upload_url))
+        .post(
+            "/admin/files/upload-url",
+            HandlerFnBody::new(create_upload_url),
+        )
         .post(
             "/admin/files/{intent_id}/complete",
             HandlerFn::new(complete_upload),

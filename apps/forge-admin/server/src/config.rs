@@ -115,7 +115,7 @@ impl AppConfig {
         storage.direct_upload = matches!(storage_driver, StorageDriver::S3);
         if matches!(storage_driver, StorageDriver::S3) {
             // Fail closed early when bucket is missing (credentials still come from AWS chain).
-            let _ = forge_storage_s3_config_probe()?;
+            forge_storage_s3_config_probe()?;
         }
 
         let trust_forwarded = std::env::var("FORGE_TRUST_FORWARDED").as_deref() == Ok("1");
@@ -193,13 +193,11 @@ impl AppConfig {
             cache_namespace_raw.as_deref(),
         )?;
 
-        let event_relay_batch = parse_event_relay_batch(
-            std::env::var("FORGE_EVENT_RELAY_BATCH").ok().as_deref(),
-        )?;
+        let event_relay_batch =
+            parse_event_relay_batch(std::env::var("FORGE_EVENT_RELAY_BATCH").ok().as_deref())?;
 
-        let ws_origins = parse_ws_allowed_origins(
-            std::env::var("FORGE_WS_ALLOWED_ORIGINS").ok().as_deref(),
-        )?;
+        let ws_origins =
+            parse_ws_allowed_origins(std::env::var("FORGE_WS_ALLOWED_ORIGINS").ok().as_deref())?;
 
         let run_seeds = parse_env_bool(
             std::env::var("FORGE_RUN_SEEDS").ok().as_deref(),
@@ -285,13 +283,18 @@ pub fn parse_env_bool(raw: Option<&str>, default: bool, name: &str) -> Result<bo
     match raw.to_ascii_lowercase().as_str() {
         "1" | "true" | "on" | "yes" => Ok(true),
         "0" | "false" | "off" | "no" => Ok(false),
-        other => Err(format!("{name} must be 1|0|true|false|on|off|yes|no, got {other}")),
+        other => Err(format!(
+            "{name} must be 1|0|true|false|on|off|yes|no, got {other}"
+        )),
     }
 }
 
 /// Parse `FORGE_STORAGE_DRIVER` (`local` default, or `s3`).
 pub fn parse_storage_driver(raw: Option<&str>) -> Result<StorageDriver, String> {
-    let raw = raw.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("local");
+    let raw = raw
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("local");
     match raw.to_ascii_lowercase().as_str() {
         "local" | "fs" | "filesystem" => Ok(StorageDriver::Local),
         "s3" => Ok(StorageDriver::S3),
@@ -402,7 +405,10 @@ pub fn parse_cache_driver(
         .filter(|s| !s.is_empty())
         .unwrap_or("forge")
         .to_string();
-    let raw = driver.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("none");
+    let raw = driver
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("none");
     let driver = match raw.to_ascii_lowercase().as_str() {
         "none" | "off" | "0" => CacheDriver::None,
         "memory" | "mem" => CacheDriver::Memory,
@@ -540,12 +546,7 @@ mod tests {
 
         let cfg = AppConfig::for_test("postgres://x");
         assert!(cfg.public_url.is_none());
-        let router = Router::new().named(
-            "host.health",
-            Method::GET,
-            "/health",
-            HandlerFn::new(ok),
-        );
+        let router = Router::new().named("host.health", Method::GET, "/health", HandlerFn::new(ok));
         let gen = UrlGenerator::try_from_router(&router).unwrap();
         assert_eq!(gen.relative("host.health", &[]).unwrap(), "/health");
     }
@@ -559,12 +560,7 @@ mod tests {
             forge_web::Json(json!({ "ok": true }))
         }
 
-        let router = Router::new().named(
-            "host.ready",
-            Method::GET,
-            "/ready",
-            HandlerFn::new(ok),
-        );
+        let router = Router::new().named("host.ready", Method::GET, "/ready", HandlerFn::new(ok));
         let gen = UrlGenerator::try_from_router(&router)
             .unwrap()
             .with_base("https://example.com/app/")

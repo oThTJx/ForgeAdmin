@@ -1,7 +1,9 @@
 //! Host-side remote extension client.
 
 use crate::capability::{now_unix_ms, AuthMode, CapabilityToken};
-use crate::fake_server::{checksum_manifest, verify_manifest_signature, FakeRemoteError, FakeRemoteExtension};
+use crate::fake_server::{
+    checksum_manifest, verify_manifest_signature, FakeRemoteError, FakeRemoteExtension,
+};
 use crate::protocol::*;
 use forge_extension_api::ExtensionManifest;
 use std::sync::Arc;
@@ -89,15 +91,16 @@ impl RemoteExtensionClient {
             client_nonce: Uuid::new_v4().to_string(),
             trace_parent: Some("00-trace".into()),
         };
-        let resp = self
-            .with_deadline(self.remote.handshake(req))
-            .await?;
+        let resp = self.with_deadline(self.remote.handshake(req)).await?;
         self.session_id = Some(resp.session_id.clone());
         Ok(resp)
     }
 
     pub async fn exchange_manifest(&self) -> Result<ExtensionManifest, RemoteClientError> {
-        let session_id = self.session_id.clone().ok_or(RemoteClientError::NotConnected)?;
+        let session_id = self
+            .session_id
+            .clone()
+            .ok_or(RemoteClientError::NotConnected)?;
         let expected = self
             .expected_checksum
             .clone()
@@ -128,7 +131,10 @@ impl RemoteExtensionClient {
         capabilities: impl IntoIterator<Item = impl Into<String>>,
         ttl: Duration,
     ) -> Result<CapabilityToken, RemoteClientError> {
-        let session_id = self.session_id.clone().ok_or(RemoteClientError::NotConnected)?;
+        let session_id = self
+            .session_id
+            .clone()
+            .ok_or(RemoteClientError::NotConnected)?;
         let caps: Vec<String> = capabilities.into_iter().map(Into::into).collect();
         let resp = self
             .with_deadline(self.remote.grant_capabilities(CapabilityGrantRequest {
@@ -137,14 +143,16 @@ impl RemoteExtensionClient {
                 expires_unix_ms: now_unix_ms() + ttl.as_millis() as i64,
             }))
             .await?;
-        let token = CapabilityToken::decode(&resp.token)
-            .map_err(|e| FakeRemoteError::Capability(e))?;
+        let token = CapabilityToken::decode(&resp.token).map_err(FakeRemoteError::Capability)?;
         self.capability_token = Some(resp.token);
         Ok(token)
     }
 
     pub async fn health(&self) -> Result<RemoteHealth, RemoteClientError> {
-        let session_id = self.session_id.clone().ok_or(RemoteClientError::NotConnected)?;
+        let session_id = self
+            .session_id
+            .clone()
+            .ok_or(RemoteClientError::NotConnected)?;
         self.with_deadline(self.remote.health(HealthRequest { session_id }))
             .await
     }
@@ -156,11 +164,11 @@ impl RemoteExtensionClient {
         payload_json: &str,
         nonce: &str,
     ) -> Result<RemoteContributionResponse, RemoteClientError> {
-        let session_id = self.session_id.clone().ok_or(RemoteClientError::NotConnected)?;
-        let token = self
-            .capability_token
+        let session_id = self
+            .session_id
             .clone()
-            .unwrap_or_default();
+            .ok_or(RemoteClientError::NotConnected)?;
+        let token = self.capability_token.clone().unwrap_or_default();
         let req = RemoteContributionRequest {
             session_id,
             capability_token: token,
@@ -175,7 +183,10 @@ impl RemoteExtensionClient {
     }
 
     pub async fn drain(&mut self) -> Result<DrainResponse, RemoteClientError> {
-        let session_id = self.session_id.clone().ok_or(RemoteClientError::NotConnected)?;
+        let session_id = self
+            .session_id
+            .clone()
+            .ok_or(RemoteClientError::NotConnected)?;
         let resp = self
             .with_deadline(self.remote.drain(DrainRequest {
                 session_id,

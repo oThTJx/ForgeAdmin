@@ -50,11 +50,6 @@ impl OutboxStore for PgOutboxStore {
     }
 
     fn mark_failed<'a>(&'a self, id: &'a str, error: &'a str) -> OutboxFutureResult<'a, ()> {
-        Box::pin(async move {
-            self.inner
-                .mark_failed(id, error)
-                .await
-                .map_err(Into::into)
-        })
+        Box::pin(async move { self.inner.mark_failed(id, error).await.map_err(Into::into) })
     }
 }

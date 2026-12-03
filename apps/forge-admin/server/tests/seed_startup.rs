@@ -3,27 +3,23 @@
 mod support;
 
 use forge_admin_server::config::AppConfig;
-use forge_admin_server::host::{self, HostBuildInput};
 use forge_admin_server::database::migrations;
+use forge_admin_server::host::{self, HostBuildInput};
 use forge_data_postgres::PgDatabase;
 use forge_seed::{PgSeedStore, SeedLedger};
 
 async fn open_db() -> Option<(String, PgDatabase)> {
-    let Ok(url) = std::env::var("FORGE_DATABASE_URL") else {
+    let Some(url) = support::database_url_from_env() else {
         eprintln!("FORGE_DATABASE_URL unset -- explicit Postgres skip");
         return None;
     };
-    if url.trim().is_empty() {
-        eprintln!("FORGE_DATABASE_URL empty -- explicit Postgres skip");
-        return None;
-    }
     let db = PgDatabase::connect(&url).await.expect("connect");
     migrations::run(&db).await.expect("migrations");
     Some((url, db))
 }
 
 fn test_config(database_url: &str, run_seeds: bool) -> AppConfig {
-    let mut cfg = AppConfig::for_test(database_url);
+    let mut cfg = support::test_config(database_url);
     cfg.run_seeds = run_seeds;
     cfg.seed_force = false;
     cfg

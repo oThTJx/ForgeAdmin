@@ -163,7 +163,7 @@ pub fn normalize_route_path(path: &str) -> String {
     let mut chars = path.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '{' {
-            while let Some(n) = chars.next() {
+            for n in chars.by_ref() {
                 if n == '}' {
                     break;
                 }

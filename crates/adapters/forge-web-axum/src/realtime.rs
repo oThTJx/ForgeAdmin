@@ -81,7 +81,7 @@ pub(crate) struct PendingWsAccept {
 }
 
 pub(crate) enum AdapterUpgrade {
-    Pending(PendingWsAccept),
+    Pending(Box<PendingWsAccept>),
     Duplicate,
 }
 
@@ -113,12 +113,14 @@ impl WebSocketUpgradePort for SharedAxumUpgradePort {
         let connections = self.connections.clone();
         Ok(WebSocketUpgrade::from_factory(move |handler| {
             match slot.lock().expect("poison").take() {
-                Some(upgrade) => WebUpgrade::new(AdapterUpgrade::Pending(PendingWsAccept {
-                    upgrade,
-                    handler,
-                    limits,
-                    connections,
-                })),
+                Some(upgrade) => {
+                    WebUpgrade::new(AdapterUpgrade::Pending(Box::new(PendingWsAccept {
+                        upgrade,
+                        handler,
+                        limits,
+                        connections,
+                    })))
+                }
                 None => WebUpgrade::new(AdapterUpgrade::Duplicate),
             }
         }))

@@ -98,13 +98,28 @@ async fn pre_cutover_fixture_converts_to_canonical_ledger() {
     let db = PgDatabase::connect(&url).await.expect("connect");
 
     // Reset any prior cutover state for this smoke test.
-    sqlx::query("DROP TABLE IF EXISTS forge_schema_migration_attempts").execute(db.pool()).await.ok();
-    sqlx::query("DROP TABLE IF EXISTS forge_schema_migrations").execute(db.pool()).await.ok();
-    sqlx::query("DROP TABLE IF EXISTS forge_migrations").execute(db.pool()).await.ok();
-    sqlx::query("DROP TABLE IF EXISTS forge_plugin_migrations").execute(db.pool()).await.ok();
+    sqlx::query("DROP TABLE IF EXISTS forge_schema_migration_attempts")
+        .execute(db.pool())
+        .await
+        .ok();
+    sqlx::query("DROP TABLE IF EXISTS forge_schema_migrations")
+        .execute(db.pool())
+        .await
+        .ok();
+    sqlx::query("DROP TABLE IF EXISTS forge_migrations")
+        .execute(db.pool())
+        .await
+        .ok();
+    sqlx::query("DROP TABLE IF EXISTS forge_plugin_migrations")
+        .execute(db.pool())
+        .await
+        .ok();
 
     let fixture = include_str!("fixtures/pre-cutover-ledgers.sql");
-    sqlx::raw_sql(fixture).execute(db.pool()).await.expect("load fixture");
+    sqlx::raw_sql(fixture)
+        .execute(db.pool())
+        .await
+        .expect("load fixture");
 
     let store = PgMigrationStore::new(db.clone());
     store.ensure_table().await.expect("cutover");
@@ -112,11 +127,14 @@ async fn pre_cutover_fixture_converts_to_canonical_ledger() {
     let host_versions = store.applied_versions().await.unwrap();
     assert_eq!(host_versions, vec![1, 2]);
 
-    let system = PgMigrationStore::for_owner(db.clone(), MigrationOwner::module("forge.module.system"));
+    let system =
+        PgMigrationStore::for_owner(db.clone(), MigrationOwner::module("forge.module.system"));
     assert_eq!(system.applied_versions().await.unwrap(), vec![1]);
 
-    let orders =
-        PgMigrationStore::for_owner(db.clone(), MigrationOwner::extension("forge.extension.orders"));
+    let orders = PgMigrationStore::for_owner(
+        db.clone(),
+        MigrationOwner::extension("forge.extension.orders"),
+    );
     assert_eq!(orders.applied_versions().await.unwrap(), vec![100]);
 
     let legacy_host: (bool,) = sqlx::query_as(

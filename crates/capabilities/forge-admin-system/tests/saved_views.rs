@@ -1,7 +1,7 @@
 use forge_admin_runtime::{
     project_saved_view, AdminFieldSpec, AdminPrincipal, AdminResourceSpec, AdminRuntime,
-    MemoryJsonStore, MemorySavedViewStore, PermissionPolicy, SavedViewCreate,
-    SavedViewVisibility, SAVED_VIEW_SHARE_PERMISSION,
+    MemoryJsonStore, MemorySavedViewStore, PermissionPolicy, SavedViewCreate, SavedViewVisibility,
+    SAVED_VIEW_SHARE_PERMISSION,
 };
 use forge_admin_system::SharedSavedViews;
 use serde_json::json;
@@ -12,7 +12,6 @@ fn notes_spec() -> forge_admin_runtime::AdminResourceSpec {
         .named_action("create", "notes.create")
         .text_fields(["id", "owner_id", "title", "internal_score"])
         .field_read_permission("internal_score", "notes.field.internal_score")
-        
 }
 
 fn alice() -> AdminPrincipal {
@@ -52,7 +51,8 @@ async fn private_views_are_isolated_by_actor() {
                 visibility: Some(SavedViewVisibility::Private),
                 columns: vec!["title".into()],
                 filters: json!({}),
-                sort: vec!["title".into()]},
+                sort: vec!["title".into()],
+            },
         )
         .await
         .expect("create");
@@ -86,7 +86,8 @@ async fn shared_views_require_explicit_share_permission() {
                 visibility: Some(SavedViewVisibility::Shared),
                 columns: vec!["title".into()],
                 filters: json!({}),
-                sort: vec![]},
+                sort: vec![],
+            },
         )
         .await;
     assert!(denied.is_err(), "bob lacks share permission");
@@ -101,7 +102,8 @@ async fn shared_views_require_explicit_share_permission() {
                 visibility: Some(SavedViewVisibility::Shared),
                 columns: vec!["title".into()],
                 filters: json!({ "title": "hello" }),
-                sort: vec!["-title".into()]},
+                sort: vec!["-title".into()],
+            },
         )
         .await
         .expect("shared create");
@@ -126,7 +128,8 @@ async fn filter_and_sort_fields_revalidated() {
                 visibility: None,
                 columns: vec!["title".into()],
                 filters: json!({ "internal_score": 1 }),
-                sort: vec![]},
+                sort: vec![],
+            },
         )
         .await;
     // alice can read internal_score; create should succeed
@@ -142,7 +145,8 @@ async fn filter_and_sort_fields_revalidated() {
                 visibility: None,
                 columns: vec!["title".into()],
                 filters: json!({ "internal_score": 1 }),
-                sort: vec![]},
+                sort: vec![],
+            },
         )
         .await;
     assert!(denied.is_err(), "bob cannot filter on denied field");
@@ -157,7 +161,8 @@ async fn filter_and_sort_fields_revalidated() {
                 visibility: None,
                 columns: vec!["title".into()],
                 filters: json!({}),
-                sort: vec!["internal_score".into()]},
+                sort: vec!["internal_score".into()],
+            },
         )
         .await;
     assert!(bad_sort.is_err(), "bob cannot sort on denied field");
@@ -181,7 +186,8 @@ async fn hidden_field_fails_projection_safely() {
                 visibility: Some(SavedViewVisibility::Private),
                 columns: vec!["title".into()],
                 filters: json!({}),
-                sort: vec![]},
+                sort: vec![],
+            },
         )
         .await
         .expect("create");
@@ -190,7 +196,6 @@ async fn hidden_field_fails_projection_safely() {
         .named_action("create", "notes.create")
         .text_fields(["id", "owner_id", "internal_score"])
         .field_read_permission("internal_score", "notes.field.internal_score")
-        
         .field(AdminFieldSpec::text("title").hidden());
     let mut runtime2 = AdminRuntime::new(PermissionPolicy::new());
     runtime2
@@ -223,7 +228,8 @@ async fn deleting_resource_invalidates_saved_views() {
                 visibility: None,
                 columns: vec!["title".into()],
                 filters: json!({}),
-                sort: vec![]},
+                sort: vec![],
+            },
         )
         .await
         .expect("create");

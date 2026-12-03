@@ -1,6 +1,7 @@
-use forge_admin_runtime::{AdminResourceSpec, 
-    AdminError, AdminPrincipal, AdminRuntime, MemoryNotesStore, PermissionPolicy,
-    ResourceDataProvider, UserQuery};
+use forge_admin_runtime::{
+    AdminError, AdminPrincipal, AdminResourceSpec, AdminRuntime, MemoryNotesStore,
+    PermissionPolicy, ResourceDataProvider, UserQuery,
+};
 use std::sync::Arc;
 
 fn soft_resource() -> AdminResourceSpec {
@@ -23,10 +24,8 @@ fn runtime(soft: bool) -> (AdminRuntime<PermissionPolicy>, Arc<MemoryNotesStore>
         AdminResourceSpec::new("notes", "notes.access")
             .named_action("delete", "notes.delete")
             .text_fields(["id", "owner_id", "title"])
-            
     };
-    rt.register(resource, store.clone())
-        .expect("register");
+    rt.register(resource, store.clone()).expect("register");
     (rt, store)
 }
 
@@ -125,7 +124,8 @@ async fn clients_cannot_set_or_clear_the_flag() {
             "notes",
             forge_admin_runtime::Record {
                 id: n9.clone(),
-                data: serde_json::json!({ "id": "n9", "title": "X", "deleted": true })},
+                data: serde_json::json!({ "id": "n9", "title": "X", "deleted": true }),
+            },
         )
         .await
         .expect("create");

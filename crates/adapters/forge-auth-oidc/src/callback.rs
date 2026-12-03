@@ -106,7 +106,7 @@ pub(crate) fn validate_token_response(
     let mut validation = Validation::new(Algorithm::HS256);
     validation.validate_exp = false; // we apply `now_unix` ourselves for testability
     validation.validate_aud = false;
-    validation.set_issuer(&[config.issuer.clone()]);
+    validation.set_issuer(std::slice::from_ref(&config.issuer));
     validation.required_spec_claims.clear();
     validation.required_spec_claims.insert("iss".into());
     validation.required_spec_claims.insert("sub".into());

@@ -9,10 +9,12 @@ use tempfile::tempdir;
 
 #[test]
 fn valid_extension_passes_conformance() {
-    let harness = ExtensionHarness::new(sample_manifest("forge.extension.sample"))
-        .with_resources(vec![AdminResourceSpec::new("notes", "notes.access")
-            .field(FieldSpec::text("id"))
-            .field(FieldSpec::text("title"))]);
+    let harness =
+        ExtensionHarness::new(sample_manifest("forge.extension.sample")).with_resources(vec![
+            AdminResourceSpec::new("notes", "notes.access")
+                .field(FieldSpec::text("id"))
+                .field(FieldSpec::text("title")),
+        ]);
     assert_ok(harness.manifest_valid(), "manifest");
     assert_ok(harness.contributions_valid(), "contributions");
     assert_ok(harness.conformance(), "conformance");
@@ -47,7 +49,11 @@ fn duplicate_resource_fails() {
     ));
     let harness = ExtensionHarness::new(manifest);
     // Preflight catches duplicate contributions first.
-    assert_err_contains(harness.contributions_valid(), "orders", "duplicate resource");
+    assert_err_contains(
+        harness.contributions_valid(),
+        "orders",
+        "duplicate resource",
+    );
 }
 
 #[test]

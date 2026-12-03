@@ -13,7 +13,7 @@ fn source_precedence_later_wins() {
             "http": { "port": 3000, "host": "127.0.0.1" },
             "app": { "name": "defaults" }
         }))
-        .source(TomlSource::from_str(
+        .source(TomlSource::from_document(
             r#"
             [http]
             port = 3020
@@ -145,7 +145,8 @@ fn plugin_config_validates_against_manifest_schema() {
         }))
         .load()
         .unwrap();
-    snap.validate_extension("orders", &schema).expect("extension ok");
+    snap.validate_extension("orders", &schema)
+        .expect("extension ok");
 
     let bad = ConfigBuilder::new()
         .defaults(json!({

@@ -174,9 +174,9 @@ impl WorkflowEngine for MemoryWorkflowEngine {
                 if instance.handle.status != WorkflowStatus::Running {
                     return Err(WorkflowError::NotRunning(workflow_id.to_string()));
                 }
-                let activity = def.activity_named(&invocation.activity).ok_or_else(|| {
-                    WorkflowError::UnknownActivity(invocation.activity.clone())
-                })?;
+                let activity = def
+                    .activity_named(&invocation.activity)
+                    .ok_or_else(|| WorkflowError::UnknownActivity(invocation.activity.clone()))?;
                 validate_activity_attempt(activity, &invocation)?;
                 instance.activities.push(invocation.clone());
                 Ok(invocation)

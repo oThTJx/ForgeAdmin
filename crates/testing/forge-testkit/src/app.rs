@@ -118,13 +118,12 @@ impl TestApp {
 
     pub async fn shutdown(&mut self) -> ModuleResult<()> {
         self.trace.record_now(&self.clock, "app.stopping");
-        self.app.shutdown().await.map_err(|e| {
+        self.app.shutdown().await.inspect_err(|e| {
             self.trace.record_with(
                 "app.shutdown_failed",
                 self.clock.now(),
                 Some(json!({ "error": e.to_string() })),
             );
-            e
         })?;
         self.trace.record_now(&self.clock, "app.stopped");
         Ok(())

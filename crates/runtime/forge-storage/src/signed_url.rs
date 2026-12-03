@@ -25,8 +25,8 @@ pub fn sign_download_token(key: &[u8], object_key: &str, expires_at_unix_ms: u64
 pub fn verify_token(key: &[u8], token: &str) -> ObjectStoreResult<TokenClaims> {
     let bytes = base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, token)
         .map_err(|_| ObjectStoreError::Invalid("bad token encoding".into()))?;
-    let text = String::from_utf8(bytes)
-        .map_err(|_| ObjectStoreError::Invalid("bad token utf8".into()))?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| ObjectStoreError::Invalid("bad token utf8".into()))?;
     let (payload, sig) = text
         .rsplit_once('|')
         .ok_or_else(|| ObjectStoreError::Invalid("bad token shape".into()))?;

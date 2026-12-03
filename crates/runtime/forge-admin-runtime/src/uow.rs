@@ -27,9 +27,7 @@ impl MemoryAdminUnitOfWork {
 impl AdminUnitOfWork for MemoryAdminUnitOfWork {
     fn begin(&self) -> AdminUnitFuture<Box<dyn Transaction>> {
         let db = self.db.clone();
-        Box::pin(async move {
-            Ok(Box::new(MemoryDatabase::begin(&db)) as Box<dyn Transaction>)
-        })
+        Box::pin(async move { Ok(Box::new(MemoryDatabase::begin(&db)) as Box<dyn Transaction>) })
     }
 }
 

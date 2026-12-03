@@ -115,10 +115,7 @@ impl ObjectStore for FakeObjectStore {
         })
     }
 
-    fn sign_upload<'a>(
-        &'a self,
-        req: SignUploadRequest,
-    ) -> ObjectStoreFuture<'a, SignedUpload> {
+    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
         Box::pin(async move {
             Ok(SignedUpload {
                 key: req.key,
@@ -295,7 +292,12 @@ async fn base64_upload_calls_object_put() {
     assert_eq!(fx.objects.put_count(), 1);
     let data = body_json(&response)["data"].clone();
     assert_eq!(data["name"], "a.png");
-    assert!(fx.metadata.get(data["id"].as_str().unwrap().into()).await.unwrap().is_some());
+    assert!(fx
+        .metadata
+        .get(data["id"].as_str().unwrap().into())
+        .await
+        .unwrap()
+        .is_some());
 }
 
 #[tokio::test]
@@ -453,6 +455,12 @@ async fn backend_inconsistency_returns_500_without_metadata_leak() {
         forge_web::ResponseBody::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
         _ => String::new(),
     };
-    assert!(!body.contains("missing.png"), "must not leak object key: {body}");
-    assert!(!body.contains("boom"), "must not leak backend detail: {body}");
+    assert!(
+        !body.contains("missing.png"),
+        "must not leak object key: {body}"
+    );
+    assert!(
+        !body.contains("boom"),
+        "must not leak backend detail: {body}"
+    );
 }

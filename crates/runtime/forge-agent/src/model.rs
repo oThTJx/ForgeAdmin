@@ -62,15 +62,20 @@ pub struct FileAgentRunStore {
 impl FileAgentRunStore {
     pub fn new(root: impl Into<PathBuf>) -> AgentContractResult<Self> {
         let root = root.into();
-        std::fs::create_dir_all(&root)
-            .map_err(|e| AgentContractError::Message(e.to_string()))?;
+        std::fs::create_dir_all(&root).map_err(|e| AgentContractError::Message(e.to_string()))?;
         Ok(Self { root })
     }
 
     fn path_for(&self, run_id: &str) -> PathBuf {
         let safe: String = run_id
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         self.root.join(format!("{safe}.json"))
     }

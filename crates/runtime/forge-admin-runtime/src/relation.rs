@@ -150,8 +150,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
 
         let mut by_key: BTreeMap<String, Record> = BTreeMap::new();
         for record in loaded {
-            if let Some(allowed) =
-                filter_find(self.policy(), principal, &target_def, Some(record))?
+            if let Some(allowed) = filter_find(self.policy(), principal, &target_def, Some(record))?
             {
                 let key = json_key(allowed.data.get(&rel.remote_key))
                     .unwrap_or_else(|| allowed.id.0.clone());
@@ -250,7 +249,13 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             .require_parent_visible(principal, parent_resource, parent_id)
             .await?;
         let parent_def = self.resource(parent_resource)?;
-        authorize_action(self.policy(), principal, parent_def, "update", Some(&parent))?;
+        authorize_action(
+            self.policy(),
+            principal,
+            parent_def,
+            "update",
+            Some(&parent),
+        )?;
 
         let target = self.resource(&rel.target_resource)?.clone();
         authorize_action(self.policy(), principal, &target, "create", None)?;
@@ -278,7 +283,13 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             .require_parent_visible(principal, parent_resource, parent_id)
             .await?;
         let parent_def = self.resource(parent_resource)?;
-        authorize_action(self.policy(), principal, parent_def, "update", Some(&parent))?;
+        authorize_action(
+            self.policy(),
+            principal,
+            parent_def,
+            "update",
+            Some(&parent),
+        )?;
 
         let child = match self
             .view(principal, &rel.target_resource, &RecordId::new(related_id))
@@ -316,7 +327,13 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             .require_parent_visible(principal, parent_resource, parent_id)
             .await?;
         let parent_def = self.resource(parent_resource)?;
-        authorize_action(self.policy(), principal, parent_def, "update", Some(&parent))?;
+        authorize_action(
+            self.policy(),
+            principal,
+            parent_def,
+            "update",
+            Some(&parent),
+        )?;
 
         let child = match self
             .view(principal, &rel.target_resource, &RecordId::new(related_id))

@@ -61,7 +61,8 @@ pub struct ActivityInvocation {
     pub idempotency_key: Option<String>,
 }
 
-pub type WorkflowFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, WorkflowError>> + Send + 'a>>;
+pub type WorkflowFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, WorkflowError>> + Send + 'a>>;
 
 /// Engine-neutral durable workflow driver.
 pub trait WorkflowEngine: Send + Sync {

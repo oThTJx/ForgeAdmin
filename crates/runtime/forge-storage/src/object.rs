@@ -48,10 +48,10 @@ impl ObjectStore for MemoryObjectStore {
                 created_at_unix_ms: now_unix_ms(),
                 tags: Default::default(),
             };
-            self.inner
-                .lock()
-                .expect("poison")
-                .insert(object.key.as_str().to_string(), (meta.clone(), object.bytes));
+            self.inner.lock().expect("poison").insert(
+                object.key.as_str().to_string(),
+                (meta.clone(), object.bytes),
+            );
             Ok(meta)
         })
     }
@@ -89,10 +89,7 @@ impl ObjectStore for MemoryObjectStore {
         })
     }
 
-    fn sign_upload<'a>(
-        &'a self,
-        req: SignUploadRequest,
-    ) -> ObjectStoreFuture<'a, SignedUpload> {
+    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
         Box::pin(async move {
             let expires = now_unix_ms() + req.ttl.as_millis() as u64;
             let token = sign_upload_token(
@@ -144,10 +141,12 @@ pub struct LocalObjectStore {
 }
 
 impl LocalObjectStore {
-    pub fn new(root: impl Into<PathBuf>, signing_key: impl Into<Vec<u8>>) -> ObjectStoreResult<Self> {
+    pub fn new(
+        root: impl Into<PathBuf>,
+        signing_key: impl Into<Vec<u8>>,
+    ) -> ObjectStoreResult<Self> {
         let root = root.into();
-        std::fs::create_dir_all(&root)
-            .map_err(|e| ObjectStoreError::Backend(e.to_string()))?;
+        std::fs::create_dir_all(&root).map_err(|e| ObjectStoreError::Backend(e.to_string()))?;
         Ok(Self {
             root,
             signing_key: signing_key.into(),
@@ -223,10 +222,7 @@ impl ObjectStore for LocalObjectStore {
         })
     }
 
-    fn sign_upload<'a>(
-        &'a self,
-        req: SignUploadRequest,
-    ) -> ObjectStoreFuture<'a, SignedUpload> {
+    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
         Box::pin(async move {
             let expires = now_unix_ms() + req.ttl.as_millis() as u64;
             let token = sign_upload_token(

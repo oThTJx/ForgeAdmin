@@ -235,11 +235,10 @@ fn field_json_schema(field: &FieldSpec) -> Value {
                 schema["maximum"] = json!(max);
             }
         }
-        FieldKind::Enum => {
-            if !v.enum_values.is_empty() {
-                schema["enum"] = json!(v.enum_values);
-            }
+        FieldKind::Enum if !v.enum_values.is_empty() => {
+            schema["enum"] = json!(v.enum_values);
         }
+        FieldKind::Enum => {}
         _ => {}
     }
     schema
@@ -296,7 +295,7 @@ pub fn document_admin_specs_crud(
 
 fn pascal_case(resource: &str) -> String {
     resource
-        .split(|c: char| c == '-' || c == '_' || c == '.')
+        .split(['-', '_', '.'])
         .filter(|s| !s.is_empty())
         .map(|part| {
             let mut chars = part.chars();
@@ -1133,13 +1132,8 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         .operation(
             Method::PATCH,
             "/admin/saved-views/{id}",
-            protected(
-                "patchSavedView",
-                "Patch a saved view",
-                "system",
-                "session",
-            )
-            .json_response("200", "RecordEnvelope"),
+            protected("patchSavedView", "Patch a saved view", "system", "session")
+                .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::DELETE,

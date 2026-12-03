@@ -206,16 +206,12 @@ async fn outbox_failure_rolls_back_business_row() {
 
 #[test]
 fn with_outbox_requires_transaction_factory() {
-    let err = match AdminRuntime::new(PermissionPolicy::new())
-        .with_outbox(RecordingOutbox::shared())
-    {
-        Ok(_) => panic!("outbox without factory must fail"),
-        Err(e) => e,
-    };
-    assert!(
-        err.to_string().contains("transaction factory"),
-        "{err}"
-    );
+    let err =
+        match AdminRuntime::new(PermissionPolicy::new()).with_outbox(RecordingOutbox::shared()) {
+            Ok(_) => panic!("outbox without factory must fail"),
+            Err(e) => e,
+        };
+    assert!(err.to_string().contains("transaction factory"), "{err}");
 }
 
 #[test]

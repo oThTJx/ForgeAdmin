@@ -100,6 +100,12 @@ fn request_id_extension_roundtrip() {
     assert_eq!(ext.get::<RequestId>().unwrap().0, "abc");
 }
 
+#[test]
+#[should_panic(expected = "wildcard Access-Control-Allow-Origin is forbidden")]
+fn cors_rejects_wildcard_origin() {
+    let _ = CorsMiddleware::new().allow_origin("*");
+}
+
 #[tokio::test]
 async fn cors_sets_headers_and_handles_preflight() {
     let container = ContainerBuilder::new().build().unwrap();

@@ -1,12 +1,12 @@
 use crate::convert::map_sqlx;
 use crate::pool::PgDatabase;
 use forge_data::{
-    AppliedMigration, DataError, DataResult, MigrationChecksum, MigrationOwner,
-    MigrationOwnerKind, MigrationStore,
+    AppliedMigration, DataError, DataResult, MigrationChecksum, MigrationOwner, MigrationOwnerKind,
+    MigrationStore,
 };
 use sqlx::pool::PoolConnection;
-use sqlx::Row;
 use sqlx::Postgres;
+use sqlx::Row;
 use std::future::Future;
 use std::pin::Pin;
 use tokio::sync::Mutex;
@@ -70,31 +70,7 @@ fn split_sql_statements(sql: &str) -> Vec<&str> {
     out
 }
 
-#[cfg(test)]
-mod split_sql_tests {
-    use super::split_sql_statements;
-
-    #[test]
-    fn keeps_dollar_quoted_do_block_intact() {
-        let sql = r#"
-DO $$
-BEGIN
-  IF true THEN
-    PERFORM 1;
-  END IF;
-END $$;
-ALTER TABLE t ADD COLUMN IF NOT EXISTS x TEXT;
-"#;
-        let parts = split_sql_statements(sql);
-        assert_eq!(parts.len(), 2, "{parts:?}");
-        assert!(parts[0].starts_with("DO $$"), "{parts:?}");
-        assert!(parts[0].contains("PERFORM 1;"), "{parts:?}");
-        assert!(parts[1].starts_with("ALTER TABLE"), "{parts:?}");
-    }
-}
-
-const ENSURE_CANONICAL_SQL: &str =
-    include_str!("migration_ledger_cutover.sql");
+const ENSURE_CANONICAL_SQL: &str = include_str!("migration_ledger_cutover.sql");
 
 /// Stable advisory lock key for Forge migrations (arbitrary but fixed).
 const MIGRATE_LOCK_KEY: i64 = 0x466F_7267_654D_6967; // "ForgeMig"
@@ -146,16 +122,24 @@ async fn run_ledger_cutover(pool: &sqlx::PgPool) -> DataResult<()> {
 
     let mut tx = pool.begin().await.map_err(map_sqlx)?;
 
+    type HostMigrationRow = (i64, String, Option<Vec<u8>>, chrono::DateTime<chrono::Utc>);
+    type PluginMigrationRow = (
+        String,
+        i64,
+        String,
+        Option<Vec<u8>>,
+        chrono::DateTime<chrono::Utc>,
+    );
+
     if table_exists(pool, "forge_migrations").await? {
-        let rows: Vec<(i64, String, Option<Vec<u8>>, chrono::DateTime<chrono::Utc>)> =
-            sqlx::query_as(
-                "SELECT version, name, checksum, applied_at
+        let rows: Vec<HostMigrationRow> = sqlx::query_as(
+            "SELECT version, name, checksum, applied_at
                  FROM forge_migrations
                  ORDER BY version ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(map_sqlx)?;
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
         let host = MigrationOwner::host_admin();
         for (version, name, checksum, applied_at) in rows {
             sqlx::query(
@@ -181,13 +165,7 @@ async fn run_ledger_cutover(pool: &sqlx::PgPool) -> DataResult<()> {
     }
 
     if table_exists(pool, "forge_plugin_migrations").await? {
-        let rows: Vec<(
-            String,
-            i64,
-            String,
-            Option<Vec<u8>>,
-            chrono::DateTime<chrono::Utc>,
-        )> = sqlx::query_as(
+        let rows: Vec<PluginMigrationRow> = sqlx::query_as(
             "SELECT plugin_id, version, name, checksum, applied_at
              FROM forge_plugin_migrations
              ORDER BY plugin_id, version ASC",
@@ -533,5 +511,28 @@ impl MigrationStore for PgMigrationStore {
                 .map_err(map_sqlx)?;
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod split_sql_tests {
+    use super::split_sql_statements;
+
+    #[test]
+    fn keeps_dollar_quoted_do_block_intact() {
+        let sql = r#"
+DO $$
+BEGIN
+  IF true THEN
+    PERFORM 1;
+  END IF;
+END $$;
+ALTER TABLE t ADD COLUMN IF NOT EXISTS x TEXT;
+"#;
+        let parts = split_sql_statements(sql);
+        assert_eq!(parts.len(), 2, "{parts:?}");
+        assert!(parts[0].starts_with("DO $$"), "{parts:?}");
+        assert!(parts[0].contains("PERFORM 1;"), "{parts:?}");
+        assert!(parts[1].starts_with("ALTER TABLE"), "{parts:?}");
     }
 }
