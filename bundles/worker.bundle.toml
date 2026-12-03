@@ -1,0 +1,6 @@
+name = "worker"
+
+[[modules]]
+id = "task"
+module = "forge.module.task"
+enable = true

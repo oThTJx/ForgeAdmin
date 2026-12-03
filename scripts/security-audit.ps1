@@ -144,8 +144,15 @@ if ($auditOk) {
     Write-Host "skipping cargo audit in this environment"
 }
 
-Write-Host "== remote extension isolation suite =="
-cargo test -p forge-extension-remote --quiet
-if ($LASTEXITCODE -ne 0) { throw "forge-extension-remote tests failed" }
+Write-Host "== compose / profile isolation =="
+cargo test -p forge-compose --quiet
+if ($LASTEXITCODE -ne 0) { throw "forge-compose tests failed" }
+cargo tree -p forge-api-minimal 2>&1 | Out-String | ForEach-Object {
+    foreach ($banned in @("forge-admin-runtime", "forge-agent", "forge-extension-api")) {
+        if ($_ -match [regex]::Escape($banned)) {
+            throw "forge-api-minimal must not depend on $banned"
+        }
+    }
+}
 
 Write-Host "security-audit OK"

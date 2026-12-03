@@ -28,13 +28,24 @@ foreach ($shell in $shellRoots) {
     }
 }
 
-foreach ($cap in @("forge-admin-system", "forge-admin-task", "forge-admin-storage")) {
-    $toml = "crates/capabilities/$cap/Cargo.toml"
+foreach ($cap in @("forge-admin-system", "forge-admin-task", "forge-admin-storage", "forge-admin-orders", "forge-admin-crm")) {
+    $toml = "crates/modules/$cap/Cargo.toml"
     if (Test-Path $toml) {
         $raw = Get-Content -Raw $toml
         if ($raw -match 'forge-extension-api|forge-extension-host|forge-extension-remote') {
-            Add-Violation "$cap must not depend on extension infrastructure"
+            Add-Violation "$cap must not depend on deleted extension infrastructure"
         }
+    }
+}
+
+foreach ($p in @(
+        "crates/capabilities",
+        "crates/extensions",
+        "apps/forge-admin/extensions",
+        "crates/testing/forge-extension-testkit"
+    )) {
+    if (Test-Path $p) {
+        Add-Violation "forbidden legacy path exists: $p"
     }
 }
 

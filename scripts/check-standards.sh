@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# Structural standards from docs/STANDARDS.md
+# Structural standards from docs/STANDARDS.md (Module / Bundle / Profile).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 violations=()
 add() { violations+=("$1"); }
 
-core_caps=" forge-admin-system forge-admin-task forge-admin-storage "
+core_modules=(forge-admin-system forge-admin-task forge-admin-storage)
+sample_modules=(forge-admin-orders forge-admin-crm)
 
-for d in crates/capabilities/*/; do
+for d in crates/modules/*/; do
   [ -d "$d" ] || continue
-  name="$(basename "$d")"
-  case "$core_caps" in
-    *" $name "*) ;;
-    *) add "crates/capabilities/$name — only system/task/storage allowed under crates/capabilities" ;;
+  name=$(basename "$d")
+  case "$name" in
+    forge-admin-system|forge-admin-task|forge-admin-storage|forge-admin-orders|forge-admin-crm) ;;
+    *) add "crates/modules/$name — unexpected module crate" ;;
   esac
 done
 
@@ -21,52 +22,71 @@ while IFS= read -r -d '' p; do
   add "superseded plugin path must not exist: ${p#./}"
 done < <(find crates apps -type d -name 'forge-plugin-*' -print0 2>/dev/null || true)
 
-for p in crates/plugins apps/forge-admin/plugins plugins; do
-  [ -e "$p" ] && add "forbidden path exists: $p (use crates/capabilities, crates/extensions, apps/<host>/extensions)"
+for p in \
+  crates/plugins apps/forge-admin/plugins plugins \
+  crates/capabilities crates/extensions apps/forge-admin/extensions \
+  crates/testing/forge-extension-testkit
+do
+  [ -e "$p" ] && add "forbidden path exists: $p"
 done
 
 for p in \
-  crates/capabilities/forge-admin-system \
-  crates/capabilities/forge-admin-task \
-  crates/capabilities/forge-admin-storage \
-  crates/extensions/forge-extension-api \
-  crates/extensions/forge-extension-host \
-  apps/forge-admin/extensions/forge-admin-orders \
-  apps/forge-admin/extensions/forge-admin-crm \
+  crates/modules/forge-admin-system \
+  crates/modules/forge-admin-task \
+  crates/modules/forge-admin-storage \
+  crates/modules/forge-admin-orders \
+  crates/modules/forge-admin-crm \
+  crates/compose/forge-compose \
+  bundles/base.bundle.toml \
+  bundles/admin.bundle.toml \
+  apps/forge-admin/profile.toml \
+  apps/forge-admin/server/src/catalog.rs \
+  apps/api-minimal/profile.toml \
+  apps/worker/profile.toml \
+  bundles/README.md \
   docs/STANDARDS.md \
   AGENTS.md
 do
   [ -e "$p" ] || add "missing required path: $p"
 done
 
-root="$(cat Cargo.toml)"
+root=$(cat Cargo.toml)
 for needle in \
-  crates/capabilities/forge-admin-system \
-  crates/capabilities/forge-admin-task \
-  crates/capabilities/forge-admin-storage \
-  crates/extensions/forge-extension-api \
-  crates/extensions/forge-extension-host \
-  apps/forge-admin/extensions/forge-admin-orders \
-  apps/forge-admin/extensions/forge-admin-crm
+  crates/modules/forge-admin-system \
+  crates/modules/forge-admin-task \
+  crates/modules/forge-admin-storage \
+  crates/modules/forge-admin-orders \
+  crates/modules/forge-admin-crm \
+  crates/compose/forge-compose \
+  apps/api-minimal \
+  apps/worker
 do
-  echo "$root" | grep -Fq "$needle" || add "Cargo.toml members/deps missing path mention: $needle"
+  grep -Fq "$needle" Cargo.toml || add "Cargo.toml members/deps missing path mention: $needle"
 done
-echo "$root" | grep -Eq 'crates/plugins/|apps/forge-admin/plugins/|forge-plugin-' && \
-  add "Cargo.toml still references superseded plugins paths or package names" || true
+for banned in \
+  crates/capabilities/ \
+  crates/extensions/ \
+  apps/forge-admin/extensions/ \
+  crates/plugins/ \
+  forge-plugin- \
+  forge-extension-
+do
+  grep -Fq "$banned" Cargo.toml && add "Cargo.toml still references banned path/name: $banned" || true
+done
 
-for cap in forge-admin-system forge-admin-task forge-admin-storage; do
-  toml="crates/capabilities/$cap/Cargo.toml"
-  if [ -f "$toml" ] && grep -Eq 'forge-extension-api|forge-extension-host' "$toml"; then
-    add "$cap must not depend on extension infrastructure"
+for cap in "${core_modules[@]}"; do
+  toml="crates/modules/$cap/Cargo.toml"
+  if [ -f "$toml" ] && grep -Eq 'forge-admin-orders|forge-admin-crm' "$toml"; then
+    add "$cap must not depend on sample business modules"
   fi
 done
 
 registry="apps/forge-admin/web/src/registry.tsx"
-if [ ! -e "$registry" ]; then
+if [ ! -f "$registry" ]; then
   add "missing frontend registry: $registry"
 else
-  grep -q 'biz\.orders' "$registry" || add "$registry missing biz.orders (sample extension contract)"
-  grep -q 'biz\.crm\.customers' "$registry" || add "$registry missing biz.crm.customers (CRM extension contract)"
+  grep -q 'biz\.orders' "$registry" || add "$registry missing biz.orders (sample module contract)"
+  grep -q 'biz\.crm\.customers' "$registry" || add "$registry missing biz.crm.customers (CRM module contract)"
 fi
 for p in \
   apps/forge-admin/web/src/spec \
@@ -75,20 +95,37 @@ for p in \
 do
   [ -e "$p" ] || add "missing product frontend layer: $p"
 done
-[ -d packages ] && add "root packages/ must not exist (Admin frontend is inside apps/forge-admin/web)" || true
+[ -e packages ] && add "root packages/ must not exist (Admin frontend is inside apps/forge-admin/web)"
 for legacy in \
   apps/forge-admin/web-shadcn \
   apps/forge-admin/web-vben \
   apps/forge-admin/web-soybean \
-  apps/forge-admin/web-tailadmin
+  apps/forge-admin/web-tailadmin \
+  templates/minimal-api \
+  templates/worker-service \
+  templates/admin-app
 do
-  [ -e "$legacy" ] && add "legacy multi-shell path must not exist: $legacy" || true
+  [ -e "$legacy" ] && add "legacy path must not exist: $legacy"
 done
 
-if ((${#violations[@]} > 0)); then
-  echo "STANDARDS violations:" >&2
-  printf '  %s\n' "${violations[@]}" >&2
+while IFS= read -r line; do
+  [ -n "$line" ] && add "Extension worldview symbol: $line"
+done < <(
+  grep -RIn --include='*.rs' -E 'ExtensionHost|ExtensionManifest|forge_extension_|trait Extension\b' \
+    crates/modules apps crates/compose crates/tools/forge-cli 2>/dev/null \
+    | grep -v '/target/' || true
+)
+
+while IFS= read -r line; do
+  [ -n "$line" ] && add "public assembly bypass: $line"
+done < <(
+  grep -RIn --include='*.rs' -E '^\s*pub fn (menu_seeds|permission_codes|protected_routes|public_routes|audit_resources|default_menu_seeds|system_permission_codes)\b' \
+    crates/modules 2>/dev/null || true
+)
+
+if [ "${#violations[@]}" -gt 0 ]; then
+  echo "standards violations:"
+  printf '  %s\n' "${violations[@]}"
   exit 1
 fi
-
-echo "STANDARDS structural checks OK."
+echo "standards OK"

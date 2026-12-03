@@ -1,5 +1,6 @@
-use forge_cli::commands::{check, doctor, extension, migrate, schema};
+use forge_cli::commands::{check, doctor, migrate, schema};
 use forge_cli::{CliError, INCOMPATIBLE_STATE, VALIDATION};
+use forge_compose::ModuleRow;
 use forge_web::Method;
 use std::fs;
 use tempfile::tempdir;
@@ -16,17 +17,16 @@ fn check_exits_validation_for_duplicate_routes() {
 }
 
 #[test]
-fn check_exits_validation_for_extension_preflight_conflict() {
-    use forge_extension_api::contribution::ContributionDescriptor;
-    use forge_extension_api::manifest::ExtensionManifest;
-
-    let mut first = ExtensionManifest::compiled("forge.extension.a", "0.1.0");
-    first.contributions = vec![ContributionDescriptor::route("GET", "/users/{id}")];
-    let mut second = ExtensionManifest::compiled("forge.extension.b", "0.1.0");
-    second.contributions = vec![ContributionDescriptor::route("GET", "/users/{uid}")];
-    let err = check::run_extensions(&[first, second]).expect_err("conflict must fail");
+fn check_exits_validation_for_unknown_module_in_profile() {
+    let rows = vec![ModuleRow {
+        id: "ghost".into(),
+        module: "forge.module.missing".into(),
+        enable: true,
+        config: toml::Value::Table(Default::default()),
+    }];
+    let err = check::run_profile(&rows).expect_err("unknown module must fail");
     assert_eq!(err.exit_code(), VALIDATION);
-    assert!(err.to_string().contains("duplicate"), "{err}");
+    assert!(err.to_string().contains("unknown") || err.to_string().contains("missing"), "{err}");
 }
 
 #[test]
@@ -83,15 +83,4 @@ async fn migrate_check_rejects_changed_applied_checksum() {
         matches!(err, CliError::IncompatibleState(ref msg) if msg.contains("checksum")),
         "{err}"
     );
-}
-
-#[test]
-fn extension_new_generates_external_extension_that_compiles() {
-    let dir = tempdir().expect("temp");
-    let dest = dir.path().join("sample-ext");
-    extension::new_extension(&dest).expect("scaffold");
-    assert!(dest.join("Cargo.toml").is_file());
-    assert!(dest.join("src/lib.rs").is_file());
-    assert!(dest.join("extension.manifest.json").is_file());
-    extension::test_extension(&dest).expect("extension test / cargo check");
 }

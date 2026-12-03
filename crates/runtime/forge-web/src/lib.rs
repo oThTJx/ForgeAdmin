@@ -1,5 +1,6 @@
 //! HTTP-agnostic Web Runtime (ADR-005 / ADR-016 019). No Axum types in the public API.
 
+mod contribution;
 mod error;
 mod extensions;
 mod extract;
@@ -23,6 +24,7 @@ mod url;
 mod validate;
 mod websocket;
 
+pub use contribution::{PublicRouterContribution, RouterContribution};
 pub use error::{WebError, WebResult};
 pub use extensions::Extensions;
 pub use extract::{FromRequest, FromRequestParts, Headers, Json, Path, Query};

@@ -1,0 +1,16 @@
+[package]
+name = "forge-compose"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Bundle/Profile composition: TOML manifests, patch-by-id, preflight (ADR-021)"
+
+[dependencies]
+forge-kernel = { workspace = true }
+serde = { workspace = true }
+toml = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde = { workspace = true, features = ["derive"] }

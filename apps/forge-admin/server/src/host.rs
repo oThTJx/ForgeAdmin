@@ -7,11 +7,12 @@ use crate::jobs::EchoJob;
 use crate::openapi_catalog;
 use crate::runtime;
 use forge_admin_runtime::{
-    AdminRuntime, AdminUnitOfWork, AuditSink, MenuSeed, PermissionPolicy, PgAuditLog, SharedAudit,
+    AdminResourceContribution, AdminRuntime, AdminUnitOfWork, AuditSink, MenuContribution,
+    PermissionContribution, PermissionPolicy, PgAuditLog, SharedAudit,
 };
 use forge_admin_storage::{PgFileStore, SharedStorage, StorageModule, StorageState};
 use forge_admin_system::{
-    public_routes, CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgIdempotencyStore,
+    CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgIdempotencyStore,
     PgNotificationStore, PgSavedViewStore, RedisCaptchaStore, SharedCaptchas, SharedCatalog,
     SharedHasher, SharedInvalidation, SharedNotifications, SharedSavedViews, SharedSessions,
     SharedUsers, SystemModule,
@@ -24,13 +25,10 @@ use forge_auth::{
 };
 use forge_cache::{Cache, MemoryCacheStore};
 use forge_cache_redis::RedisCacheStore;
+use forge_compose::{dump_profile, load_profile_file, preflight_seams, resolve_profile};
 use forge_contracts::cache::CacheStore;
-#[cfg(any(feature = "orders", feature = "crm"))]
-use forge_contracts::PLATFORM_API_VERSION;
 use forge_data_postgres::PgDatabase;
 use forge_events::{EventDispatcher, OutboxAppenderAdapter, OutboxRelay, PgOutboxStore};
-#[cfg(any(feature = "orders", feature = "crm"))]
-use forge_extension_host::ExtensionHost;
 use forge_jobs::{JobDefinition, JobQueue, JobRegistry, PgJobQueue, ScheduleSpec};
 use forge_kernel::di::{Container, ContainerBuilder};
 use forge_kernel::module::{ModuleApp, ModuleAppBuilder};
@@ -38,9 +36,11 @@ use forge_kernel::runtime::RuntimeRolePlan;
 use forge_seed::{context, PgSeedStore, SeedRunner, DEFAULT_SEED_LOCK_KEY};
 use forge_web::{
     AccessLogMiddleware, CorsMiddleware, HandlerFn, Method, OpenApiBuilder, OpenApiInfo,
-    OriginPolicy, RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware,
-    TimeoutMiddleware, TracingAccessLog, UrlGenerator,
+    OriginPolicy, PublicRouterContribution, RateLimitMiddleware, RequestIdMiddleware, Router,
+    RouterContribution, SecurityHeadersMiddleware, TimeoutMiddleware, TracingAccessLog,
+    UrlGenerator,
 };
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -83,32 +83,10 @@ where
     (shared_auth(svc), invalidation, sessions)
 }
 
-fn collect_capability_seeds() -> (Vec<MenuSeed>, Vec<String>, Router) {
-    let mut menus = Vec::new();
-    menus.extend(forge_admin_system::menu_seeds());
-    menus.extend(forge_admin_task::menu_seeds());
-    menus.extend(forge_admin_storage::menu_seeds());
-
-    let mut permissions: Vec<String> = forge_admin_system::permission_codes()
-        .into_iter()
-        .map(str::to_string)
-        .collect();
-    permissions.extend(
-        forge_admin_task::permission_codes()
-            .into_iter()
-            .map(str::to_string),
-    );
-    permissions.extend(
-        forge_admin_storage::permission_codes()
-            .into_iter()
-            .map(str::to_string),
-    );
-
-    let routes = forge_admin_system::protected_routes()
-        .merge(forge_admin_task::routes())
-        .merge(forge_admin_storage::routes());
-
-    (menus, permissions, routes)
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("..")
 }
 
 /// Build services, router, and DI container without binding a TCP listener.
@@ -225,7 +203,16 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         objects,
     ));
 
-    let (mut menus, mut permission_codes, mut protected_routes) = collect_capability_seeds();
+    let root = repo_root();
+    let profile_path = root.join("apps/forge-admin/profile.toml");
+    let bundles_dir = root.join("bundles");
+    let profile = load_profile_file(&profile_path)
+        .map_err(|e| format!("load profile {}: {e}", profile_path.display()))?;
+    let resolved = resolve_profile(&profile, &bundles_dir)
+        .map_err(|e| format!("resolve profile: {e}"))?;
+    tracing::info!("{}", dump_profile(&resolved).trim_end());
+    preflight_seams(&resolved, crate::catalog::describe)
+        .map_err(|e| format!("profile preflight: {e}"))?;
 
     let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
     let audit: Arc<dyn AuditSink> = pg_audit;
@@ -236,35 +223,21 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .with_transaction_factory(uow)
         .with_outbox(outbox_appender)
         .map_err(|e| e.to_string())?;
-    for def in forge_admin_system::audit_resources() {
-        admin_rt
-            .register_audit_resource(def)
-            .expect("register system audit resource");
-    }
-    for def in forge_admin_task::audit_resources() {
-        admin_rt
-            .register_audit_resource(def)
-            .expect("register task audit resource");
-    }
-    for def in forge_admin_storage::audit_resources() {
-        admin_rt
-            .register_audit_resource(def)
-            .expect("register storage audit resource");
-    }
 
-    // Core capability modules always; business extensions are feature-gated.
-    #[cfg_attr(not(any(feature = "orders", feature = "crm")), allow(unused_mut))]
-    let mut module_builder = ModuleAppBuilder::new()
-        .module(SystemModule)
-        .module(TaskModule)
-        .module(StorageModule);
-
-    #[cfg(any(feature = "orders", feature = "crm"))]
-    let mut extension_host = ExtensionHost::new(PLATFORM_API_VERSION);
+    let mut module_builder = ModuleAppBuilder::new();
+    if crate::catalog::enabled(&resolved, forge_admin_system::MODULE_ID) {
+        module_builder = module_builder.module(SystemModule);
+    }
+    if crate::catalog::enabled(&resolved, forge_admin_task::MODULE_ID) {
+        module_builder = module_builder.module(TaskModule);
+    }
+    if crate::catalog::enabled(&resolved, forge_admin_storage::MODULE_ID) {
+        module_builder = module_builder.module(StorageModule);
+    }
 
     #[cfg(feature = "orders")]
-    {
-        use forge_admin_orders::{OrdersExtension, ORDERS_COLUMNS, RESOURCE_ID as ORDERS_RESOURCE};
+    if crate::catalog::enabled(&resolved, forge_admin_orders::MODULE_ID) {
+        use forge_admin_orders::ORDERS_COLUMNS;
         use forge_admin_runtime::{ColumnType, TableResourceProvider};
         use forge_data::Executor;
 
@@ -283,20 +256,13 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 orders_provider.clone(),
             )
             .expect("register orders resource");
-        menus.extend(forge_admin_orders::menu_seeds());
-        permission_codes.extend(
-            forge_admin_orders::permission_codes()
-                .into_iter()
-                .map(str::to_string),
-        );
-        protected_routes = protected_routes.merge(forge_admin_orders::routes());
-        let _ = ORDERS_RESOURCE;
-        extension_host.register(OrdersExtension::new(orders_provider));
+        module_builder =
+            module_builder.module(forge_admin_orders::OrdersModule::new(orders_provider));
     }
 
     #[cfg(feature = "crm")]
-    {
-        use forge_admin_crm::{providers_from_db, CrmExtension};
+    if crate::catalog::enabled(&resolved, forge_admin_crm::MODULE_ID) {
+        use forge_admin_crm::providers_from_db;
         use forge_data::Executor;
 
         let crm_db: Arc<dyn Executor> = Arc::new(db.clone());
@@ -314,22 +280,45 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 .register(def, provider)
                 .expect("register crm resource");
         }
-        menus.extend(forge_admin_crm::menu_seeds());
-        permission_codes.extend(forge_admin_crm::permission_codes());
-        protected_routes = protected_routes.merge(forge_admin_crm::routes());
-        extension_host.register(CrmExtension::new(providers));
-    }
-
-    #[cfg(any(feature = "orders", feature = "crm"))]
-    {
-        let catalog = extension_host.preflight().expect("extension preflight");
-        for module in catalog.into_modules() {
-            module_builder = module_builder.module_arc(module);
-        }
+        module_builder = module_builder.module(forge_admin_crm::CrmModule::new(providers));
     }
 
     let mut module_app = module_builder.build().expect("assemble modules (register)");
     module_app.start().await.expect("start modules");
+
+    let menus = module_app
+        .contributions_mut()
+        .take::<MenuContribution>()
+        .unwrap_or_default()
+        .seeds;
+    let permission_codes = module_app
+        .contributions_mut()
+        .take::<PermissionContribution>()
+        .unwrap_or_default()
+        .codes;
+    let protected_routes = module_app
+        .contributions_mut()
+        .take::<RouterContribution>()
+        .unwrap_or_default()
+        .router;
+    let public_routes = module_app
+        .contributions_mut()
+        .take::<PublicRouterContribution>()
+        .unwrap_or_default()
+        .router;
+    let resource_bag = module_app
+        .contributions_mut()
+        .take::<AdminResourceContribution>()
+        .unwrap_or_default();
+    // Provider-backed resources (orders/crm) are already registered above.
+    // Remaining Module contributions are audit/OpenAPI metadata only.
+    for def in resource_bag.resources {
+        if admin_rt.resource(def.id.as_str()).is_err() {
+            admin_rt
+                .register_audit_resource(def)
+                .expect("register module audit resource");
+        }
+    }
 
     let admin: AppAdmin = Arc::new(admin_rt);
     let permission_codes = Arc::new(permission_codes);
@@ -388,7 +377,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     // forge-web Router::merge also extends middleware onto the parent.
     let login_routes = Router::new()
         .layer(Arc::new(login_limit))
-        .merge(public_routes());
+        .merge(public_routes);
 
     let protected = Router::new()
         .layer(Arc::new(AuthSessionMiddleware::required()))
@@ -440,7 +429,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let mut openapi_docs = openapi_catalog::with_product_schemas(
         OpenApiBuilder::new(
             OpenApiInfo::new("forge-admin", "0.1.0")
-                .description("Forge Admin product host (capability modules + extensions)"),
+                .description("Forge Admin product host (Module / Bundle / Profile)"),
         )
         .with_bearer_auth()
         .with_error_envelope(),

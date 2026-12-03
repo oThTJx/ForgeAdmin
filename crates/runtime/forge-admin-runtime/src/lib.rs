@@ -8,6 +8,7 @@
 
 mod action;
 mod audit;
+mod contribution;
 mod error;
 pub mod field_validation;
 mod field_value;
@@ -41,6 +42,10 @@ mod saved_view_http;
 
 mod xlsx;
 
+pub use contribution::{
+    AdminResourceContribution, JobContribution, MenuContribution, MigrationContribution,
+    PermissionContribution,
+};
 pub use xlsx::{export_bytes, import_rows};
 
 pub use action::{visible_actions, ActionContext, ActionFuture, ActionHandler, ActionOutcome};

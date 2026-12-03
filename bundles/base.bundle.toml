@@ -1,0 +1,16 @@
+name = "base"
+
+[[modules]]
+id = "system"
+module = "forge.module.system"
+enable = true
+
+[[modules]]
+id = "task"
+module = "forge.module.task"
+enable = true
+
+[[modules]]
+id = "storage"
+module = "forge.module.storage"
+enable = true

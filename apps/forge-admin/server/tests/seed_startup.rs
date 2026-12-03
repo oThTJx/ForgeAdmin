@@ -50,9 +50,9 @@ async fn startup_twice_is_idempotent() {
         "forge.host.admin",
         "forge.module.system.menus",
         #[cfg(feature = "orders")]
-        "forge.extension.orders.sample",
+        "forge.module.orders.sample",
         #[cfg(feature = "crm")]
-        "forge.extension.crm.sample",
+        "forge.module.crm.sample",
     ] {
         let row = store.get(id).await.expect("ledger get");
         assert!(row.is_some(), "missing ledger row for {id}");

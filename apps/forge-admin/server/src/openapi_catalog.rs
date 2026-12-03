@@ -181,13 +181,26 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
 }
 
-/// Collect Admin specs registered by the product host (capabilities + extensions).
+/// Collect Admin specs from Module contributions (same path as host assembly).
 #[allow(dead_code)] // public for lib / export-admin-schema; host bin embeds this module too
 pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
-    let mut resources = Vec::new();
-    resources.extend(forge_admin_system::audit_resources());
-    resources.extend(forge_admin_task::audit_resources());
-    resources.extend(forge_admin_storage::audit_resources());
+    use forge_admin_runtime::AdminResourceContribution;
+    use forge_admin_storage::StorageModule;
+    use forge_admin_system::SystemModule;
+    use forge_admin_task::TaskModule;
+    use forge_kernel::module::ModuleAppBuilder;
+
+    let mut app = ModuleAppBuilder::new()
+        .module(SystemModule)
+        .module(TaskModule)
+        .module(StorageModule)
+        .build()
+        .expect("schema ModuleApp");
+    let mut resources = app
+        .contributions_mut()
+        .take::<AdminResourceContribution>()
+        .unwrap_or_default()
+        .resources;
     #[cfg(feature = "orders")]
     resources.push(forge_admin_orders::resource_definition());
     #[cfg(feature = "crm")]
@@ -1300,12 +1313,37 @@ pub fn document_storage_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
 mod tests {
     use super::*;
     use forge_admin_runtime::{mount_resource_crud, PermissionPolicy};
-    use forge_admin_system::{protected_routes, public_routes};
-    use forge_web::{HandlerFn, Json, OpenApiInfo, Router};
+    use forge_admin_storage::StorageModule;
+    use forge_admin_system::SystemModule;
+    use forge_admin_task::TaskModule;
+    use forge_kernel::module::ModuleAppBuilder;
+    use forge_web::{
+        HandlerFn, Json, OpenApiInfo, PublicRouterContribution, Router, RouterContribution,
+    };
     use serde_json::json;
 
     async fn ok() -> Json<serde_json::Value> {
         Json(json!({ "ok": true }))
+    }
+
+    fn module_routers() -> (Router, Router) {
+        let mut app = ModuleAppBuilder::new()
+            .module(SystemModule)
+            .module(TaskModule)
+            .module(StorageModule)
+            .build()
+            .expect("module routers");
+        let public = app
+            .contributions_mut()
+            .take::<PublicRouterContribution>()
+            .unwrap_or_default()
+            .router;
+        let protected = app
+            .contributions_mut()
+            .take::<RouterContribution>()
+            .unwrap_or_default()
+            .router;
+        (public, protected)
     }
 
     fn host_ops(expose_docs: bool) -> Router {
@@ -1321,11 +1359,10 @@ mod tests {
     }
 
     fn assemble_api(expose_docs: bool) -> Router {
+        let (public_routes, protected_routes) = module_routers();
         let mut api = host_ops(expose_docs)
-            .nest("", public_routes())
-            .nest("", protected_routes())
-            .merge(forge_admin_task::routes())
-            .merge(forge_admin_storage::routes());
+            .nest("", public_routes)
+            .nest("", protected_routes);
         #[cfg(feature = "orders")]
         {
             api = api.merge(mount_resource_crud::<PermissionPolicy>(

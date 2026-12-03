@@ -120,7 +120,14 @@ else
   echo "skipping cargo audit in this environment" >&2
 fi
 
-echo "== remote extension isolation suite =="
-cargo test -p forge-extension-remote --quiet
+echo "== compose / profile isolation =="
+cargo test -p forge-compose --quiet
+tree="$(cargo tree -p forge-api-minimal 2>&1 || true)"
+for banned in forge-admin-runtime forge-agent forge-extension-api; do
+  if echo "$tree" | grep -Fq "$banned"; then
+    echo "forge-api-minimal must not depend on $banned" >&2
+    exit 1
+  fi
+done
 
 echo "security-audit OK"

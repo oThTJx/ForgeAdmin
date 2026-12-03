@@ -18,7 +18,7 @@ Canonical matrix for Forge platform releases. CI and
 ## Platform API
 
 - `PLATFORM_API_VERSION` = `1.0.0` (`forge-contracts`)
-- Extension manifest schema = `forge.extension/v1`
+- Composition = Module / Bundle / Profile (`forge-compose`, ADR-021)
 - Admin spec = Stable **v1** (`ADMIN_SPEC_VERSION = 1`)
 - Agent run format = **1** (`AGENT_RUN_FORMAT`)
 

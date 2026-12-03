@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **ADR-021 Module / Bundle / Profile cutover**: all first-class packages live under
+  `crates/modules/`; composition via `forge-compose` + `bundles/*.bundle.toml` +
+  thin `apps/*/profile.toml` hosts. Deleted `forge-extension-*`, `ExtensionHost`,
+  `apps/*/extensions`, `crates/capabilities`, and duplicate `templates/{minimal-api,worker-service,admin-app}`
+  (replaced by `apps/api-minimal` and `apps/worker`). Host assembly consumes
+  Contribution slots only; standards/CI gates forbid Extension revival.
+
 ### Added
 
 - Named seeder runtime (`forge-seed`): ordered checksummed seeders, memory +

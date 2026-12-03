@@ -44,6 +44,6 @@ grep -Fq "1.85" .github/workflows/ci.yml
 echo "== platform contract versions documented =="
 grep -Fq "ADMIN_SPEC_VERSION" "$doc" || grep -Fq "Admin spec" "$doc"
 grep -Fq "AGENT_RUN_FORMAT" "$doc" || grep -Fq "Agent run format" "$doc"
-grep -Fq "forge.extension/v1" "$doc"
+grep -Eq "forge-compose|ADR-021|Module / Bundle / Profile" "$doc"
 
 echo "check-supported-versions OK"

@@ -1,0 +1,25 @@
+use thiserror::Error;
+
+pub type ComposeResult<T> = Result<T, ComposeError>;
+
+#[derive(Debug, Error)]
+pub enum ComposeError {
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("toml: {0}")]
+    Toml(#[from] toml::de::Error),
+    #[error("duplicate module row id after resolve: {0}")]
+    DuplicateId(String),
+    #[error("unknown module id in catalog: {0}")]
+    UnknownModule(String),
+    #[error("missing required seam {seam} (required by module {module})")]
+    MissingSeam { module: String, seam: String },
+    #[error("duplicate seam provider {seam}: {left} and {right}")]
+    DuplicateSeam {
+        seam: String,
+        left: String,
+        right: String,
+    },
+    #[error("{0}")]
+    Message(String),
+}

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Forge CLI: platform check/doctor/schema/migrate/extension tooling"
+description = "Forge CLI: platform check/doctor/schema/migrate tooling"
 publish = false
 
 [lib]
@@ -18,15 +18,15 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 forge-admin-runtime = { workspace = true }
+forge-compose = { workspace = true }
 forge-contracts = { workspace = true }
 forge-data = { workspace = true }
-forge-extension-api = { workspace = true }
-forge-extension-testkit = { workspace = true }
 forge-kernel = { workspace = true }
 forge-web = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+toml = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

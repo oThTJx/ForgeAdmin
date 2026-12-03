@@ -61,15 +61,14 @@ and primary mitigations already owned by platform contracts.
   downloads re-check authz before proxy or signed GET; browser PUT to S3
   requires bucket CORS for the Admin origin.
 
-## Remote extension isolation
+## Module / profile isolation
 
 - **Asset:** host database credentials, broad Admin capabilities.
-- **Threats:** remote extension reading `DATABASE_URL` / `PgPool`; capability
-  escalation; replayed mutations; unsigned production plugins.
-- **Mitigations:** scoped `CapabilityToken` (HMAC); mTLS or signed tokens;
-  signed manifest checksum; replay nonces; bounded deadlines; unsigned mode
-  requires explicit `allow_unsigned`; payloads rejecting database URLs
-  (`forge-extension-remote`).
+- **Threats:** a compromised business Module reading secrets outside its seams;
+  accidental Admin coupling in non-Admin profiles.
+- **Mitigations:** Modules are statically linked per Profile; `forge-compose`
+  preflight on seams; dep-edges ban Admin/Agent/Jobs on `forge-api-minimal`;
+  no dynamic `.so` / ExtensionHost / remote extension process (deleted).
 
 ## Agent prompt / tool secret leakage
 

@@ -1794,7 +1794,6 @@ dependencies = [
  "forge-admin-runtime",
  "forge-contracts",
  "forge-data",
- "forge-extension-api",
  "forge-kernel",
  "forge-web",
 ]
@@ -1806,7 +1805,6 @@ dependencies = [
  "forge-admin-runtime",
  "forge-contracts",
  "forge-data",
- "forge-extension-api",
  "forge-kernel",
  "forge-web",
 ]
@@ -1851,11 +1849,11 @@ dependencies = [
  "forge-auth",
  "forge-cache",
  "forge-cache-redis",
+ "forge-compose",
  "forge-contracts",
  "forge-data",
  "forge-data-postgres",
  "forge-events",
- "forge-extension-host",
  "forge-jobs",
  "forge-kernel",
  "forge-obs",
@@ -1987,6 +1985,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-api-minimal"
+version = "0.1.0"
+dependencies = [
+ "forge-compose",
+ "forge-kernel",
+ "forge-web",
+ "serde_json",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "forge-auth"
 version = "0.1.0"
 dependencies = [
@@ -2082,16 +2092,26 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "forge-admin-runtime",
+ "forge-compose",
  "forge-contracts",
  "forge-data",
- "forge-extension-api",
- "forge-extension-testkit",
  "forge-kernel",
  "forge-web",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "toml",
+]
+
+[[package]]
+name = "forge-compose"
+version = "0.1.0"
+dependencies = [
+ "forge-kernel",
+ "serde",
+ "thiserror",
+ "toml",
 ]
 
 [[package]]
@@ -2176,60 +2196,6 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "forge-extension-api"
-version = "0.1.0"
-dependencies = [
- "forge-contracts",
- "forge-kernel",
- "semver",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "forge-extension-host"
-version = "0.1.0"
-dependencies = [
- "forge-contracts",
- "forge-extension-api",
- "forge-kernel",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "forge-extension-remote"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "forge-contracts",
- "forge-extension-api",
- "hex",
- "hmac 0.12.1",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "forge-extension-testkit"
-version = "0.1.0"
-dependencies = [
- "forge-cli",
- "forge-contracts",
- "forge-extension-api",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
 ]
 
 [[package]]
@@ -2382,6 +2348,18 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-opentelemetry",
+]
+
+[[package]]
+name = "forge-worker"
+version = "0.1.0"
+dependencies = [
+ "forge-compose",
+ "forge-jobs",
+ "forge-kernel",
+ "serde_json",
+ "tokio",
+ "toml",
 ]
 
 [[package]]
@@ -4128,16 +4106,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
-name = "remote-extension-example"
-version = "0.1.0"
-dependencies = [
- "forge-contracts",
- "forge-extension-api",
- "forge-kernel",
- "serde_json",
-]
-
-[[package]]
 name = "reqwest"
 version = "0.12.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4445,10 +4413,6 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
-dependencies = [
- "serde",
- "serde_core",
-]
 
 [[package]]
 name = "serde"

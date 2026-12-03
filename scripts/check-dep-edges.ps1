@@ -1,4 +1,4 @@
-﻿# ADR-001: forbid Kernel→Capability and cross-capability cycles.
+﻿# ADR-001 / ADR-021: forbid Kernel→Module cycles and Extension* revival.
 # Usage: pwsh scripts/check-dep-edges.ps1
 
 $ErrorActionPreference = "Stop"
@@ -13,8 +13,6 @@ $meta = $metaJson | ConvertFrom-Json
 $pkgs = @{}
 foreach ($p in $meta.packages) {
     if ($p.source) { continue }
-    # Only non-optional, non-dev/build Cargo deps count as hard edges
-    # (optional/features and [dev-dependencies] are opt-in).
     $deps = @(
         $p.dependencies |
             Where-Object {
@@ -32,48 +30,46 @@ $capability = @(
     "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs", "forge-obs"
 )
 $adminModules = @(
-    "forge-extension-api", "forge-extension-host",
     "forge-admin-system", "forge-admin-task", "forge-admin-storage",
     "forge-admin-orders", "forge-admin-crm", "forge-admin-server"
 )
 $apps = @(
     "forge-admin-server", "forge-admin-orders", "forge-admin-crm",
+    "forge-api-minimal", "forge-worker",
     "agent-cli", "jobs-cli", "minimal-kernel", "forge-api", "golden-path"
 )
 $adapters = @("forge-web-axum", "forge-data-postgres", "forge-auth-oidc", "forge-auth-saml")
 $dbDrivers = @("sqlx", "redis", "diesel", "sea-orm", "tokio-postgres", "postgres", "mysql", "rusqlite")
 $uiFrameworks = @("leptos", "yew", "dioxus", "egui", "iced", "tauri")
-$frameworkNoHost = $capability + $adminModules + @("forge-contracts", "forge-testkit")
+$extensionDead = @(
+    "forge-extension-api", "forge-extension-host", "forge-extension-remote", "forge-extension-testkit"
+)
+$frameworkNoHost = $capability + $adminModules + @("forge-contracts", "forge-testkit", "forge-compose")
 
 $rules = @{
-    # Contracts stay free of runtimes, adapters, apps, drivers, and UI stacks.
-    "forge-contracts"     = $capability + $adapters + $adminModules + $apps + $dbDrivers + $uiFrameworks + @("forge-testkit")
-    "forge-kernel"        = $frameworkNoHost + $adapters + $apps + @("forge-extension-api", "forge-extension-host")
-    "forge-web"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules
-    "forge-config"        = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $apps
-    "forge-data"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres", "forge-obs") + $adminModules
-    "forge-data-postgres" = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-obs") + $adminModules
-    "forge-agent"         = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs", "forge-obs") + $adminModules
-    "forge-jobs"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-obs") + $adminModules
-    "forge-obs"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules
-    "forge-auth"          = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules
-    "forge-admin-runtime" = $adminModules
-    # Extension API stays free of capabilities, host apps, and heavy runtimes.
-    "forge-extension-api" = @(
-        "forge-data", "forge-data-postgres", "forge-jobs", "forge-agent", "forge-obs", "forge-config",
-        "forge-admin-system", "forge-admin-task", "forge-admin-storage",
-        "forge-admin-orders", "forge-admin-crm", "forge-admin-server", "forge-extension-host"
-    ) + $apps
-    # Core capability modules must not depend on extension infra or business samples.
-    "forge-admin-system"  = @("forge-extension-api", "forge-extension-host", "forge-admin-orders", "forge-admin-crm", "forge-admin-task", "forge-admin-storage", "forge-admin-server")
-    "forge-admin-task"    = @("forge-extension-api", "forge-extension-host", "forge-admin-orders", "forge-admin-crm", "forge-admin-system", "forge-admin-storage", "forge-admin-server")
-    "forge-admin-storage" = @("forge-extension-api", "forge-extension-host", "forge-admin-orders", "forge-admin-crm", "forge-admin-system", "forge-admin-task", "forge-admin-server")
-    "forge-admin-orders"  = @("forge-admin-system", "forge-admin-task", "forge-admin-storage", "forge-admin-crm", "forge-admin-server", "forge-extension-host")
-    "forge-admin-crm"     = @("forge-admin-system", "forge-admin-task", "forge-admin-storage", "forge-admin-orders", "forge-admin-server", "forge-extension-host")
-    "agent-cli"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs") + $adminModules
-    "jobs-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent") + $adminModules
-    "minimal-kernel"      = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $adminModules
-    "forge-api"           = @("forge-web", "forge-web-axum", "forge-auth", "forge-data", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres") + $adminModules
+    "forge-contracts"     = $capability + $adapters + $adminModules + $apps + $dbDrivers + $uiFrameworks + $extensionDead + @("forge-testkit", "forge-compose")
+    "forge-kernel"        = $frameworkNoHost + $adapters + $apps + $extensionDead
+    "forge-compose"       = $adminModules + $apps + $extensionDead + @("forge-web", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data")
+    "forge-web"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
+    "forge-config"        = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $apps + $extensionDead
+    "forge-data"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres", "forge-obs") + $adminModules + $extensionDead
+    "forge-data-postgres" = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-obs") + $adminModules + $extensionDead
+    "forge-agent"         = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
+    "forge-jobs"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-obs") + $adminModules + $extensionDead
+    "forge-obs"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $extensionDead
+    "forge-auth"          = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
+    "forge-admin-runtime" = $adminModules + $extensionDead
+    "forge-admin-system"  = @("forge-admin-orders", "forge-admin-crm", "forge-admin-task", "forge-admin-storage", "forge-admin-server") + $extensionDead
+    "forge-admin-task"    = @("forge-admin-orders", "forge-admin-crm", "forge-admin-system", "forge-admin-storage", "forge-admin-server") + $extensionDead
+    "forge-admin-storage" = @("forge-admin-orders", "forge-admin-crm", "forge-admin-system", "forge-admin-task", "forge-admin-server") + $extensionDead
+    "forge-admin-orders"  = @("forge-admin-system", "forge-admin-task", "forge-admin-storage", "forge-admin-crm", "forge-admin-server") + $extensionDead
+    "forge-admin-crm"     = @("forge-admin-system", "forge-admin-task", "forge-admin-storage", "forge-admin-orders", "forge-admin-server") + $extensionDead
+    "forge-api-minimal"   = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-admin-system", "forge-admin-task", "forge-admin-storage", "forge-admin-orders", "forge-admin-crm", "forge-admin-server") + $extensionDead
+    "forge-worker"        = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-admin-system", "forge-admin-storage", "forge-admin-orders", "forge-admin-crm", "forge-admin-server") + $extensionDead
+    "agent-cli"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs") + $adminModules + $extensionDead
+    "jobs-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent") + $adminModules + $extensionDead
+    "minimal-kernel"      = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $adminModules + $extensionDead
+    "forge-api"           = @("forge-web", "forge-web-axum", "forge-auth", "forge-data", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres") + $adminModules + $extensionDead
 }
 
 $violations = @()
@@ -83,6 +79,15 @@ foreach ($pkg in $rules.Keys) {
     foreach ($banned in $rules[$pkg]) {
         if ($actual -contains $banned) {
             $violations += "$pkg → $banned"
+        }
+    }
+}
+
+# Any local package still depending on deleted Extension crates is a hard fail.
+foreach ($pkg in $pkgs.Keys) {
+    foreach ($dead in $extensionDead) {
+        if ($pkgs[$pkg] -contains $dead) {
+            $violations += "$pkg → $dead (Extension worldview deleted)"
         }
     }
 }

@@ -9,8 +9,7 @@ Thin capability demos. **Not** the Forge Admin product.
 | `golden-path` | Auth + AdminRuntime HTTP smoke on `:3010` |
 | `agent-cli` / `jobs-cli` | Agent / jobs CLIs |
 | `admin-agent` | AdminRuntime notes + AgentRunState resume |
-| `remote-extension` | Remote-kind ExtensionManifest (no DB) |
 
-Templates (copy out of tree): `templates/minimal-api`, `templates/admin-app`, `templates/worker-service`.
+Profile hosts (not under `examples/`): `apps/api-minimal`, `apps/worker`, `apps/forge-admin`.
 
 Shipable middle-office product: `apps/forge-admin` (`:5180` / `:3020`).

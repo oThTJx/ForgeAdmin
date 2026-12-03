@@ -22,10 +22,16 @@ for shell in apps/forge-admin/web*; do
   done
 done
 
-for cap in forge-admin-system forge-admin-task forge-admin-storage; do
-  toml="crates/capabilities/$cap/Cargo.toml"
+for cap in forge-admin-system forge-admin-task forge-admin-storage forge-admin-orders forge-admin-crm; do
+  toml="crates/modules/$cap/Cargo.toml"
   if [[ -f "$toml" ]] && grep -Eq 'forge-extension-(api|host|remote)' "$toml"; then
-    violate "$cap must not depend on extension infrastructure"
+    violate "$cap must not depend on deleted extension infrastructure"
+  fi
+done
+
+for p in crates/capabilities crates/extensions apps/forge-admin/extensions crates/testing/forge-extension-testkit; do
+  if [[ -e "$p" ]]; then
+    violate "forbidden legacy path exists: $p"
   fi
 done
 

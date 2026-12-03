@@ -22,7 +22,6 @@ members = [
     # Testing
     "crates/testing/forge-testkit",
     "crates/testing/forge-conformance",
-    "crates/testing/forge-extension-testkit",
     "crates/testing/forge-bench",
     # Adapters
     "crates/adapters/forge-web-axum",
@@ -35,21 +34,21 @@ members = [
     "crates/adapters/forge-obs-langfuse",
     "crates/adapters/forge-storage-s3",
     "crates/adapters/forge-cache-redis",
-    # Core capability modules (framework base)
-    "crates/capabilities/forge-admin-system",
-    "crates/capabilities/forge-admin-task",
-    "crates/capabilities/forge-admin-storage",
-    # Optional extension infrastructure
-    "crates/extensions/forge-extension-api",
-    "crates/extensions/forge-extension-host",
-    "crates/extensions/forge-extension-remote",
+    # Platform modules (ADR-021)
+    "crates/modules/forge-admin-system",
+    "crates/modules/forge-admin-task",
+    "crates/modules/forge-admin-storage",
+    "crates/modules/forge-admin-orders",
+    "crates/modules/forge-admin-crm",
+    # Composition (Bundle/Profile)
+    "crates/compose/forge-compose",
     # Umbrella + tooling
     "crates/umbrella/forge",
     "crates/tools/forge-cli",
-    # Product host + host-owned business/sample extensions
+    # Profiles
     "apps/forge-admin/server",
-    "apps/forge-admin/extensions/forge-admin-orders",
-    "apps/forge-admin/extensions/forge-admin-crm",
+    "apps/api-minimal",
+    "apps/worker",
     # Capability examples (not the product)
     "examples/minimal-kernel",
     "examples/agent-cli",
@@ -57,7 +56,6 @@ members = [
     "examples/forge-api",
     "examples/golden-path",
     "examples/admin-agent",
-    "examples/remote-extension",
 ]
 default-members = [
     "crates/kernel/forge-kernel",
@@ -75,8 +73,8 @@ default-members = [
     "crates/runtime/forge-obs",
     "crates/testing/forge-testkit",
     "crates/umbrella/forge",
-    "crates/extensions/forge-extension-api",
-    "crates/capabilities/forge-admin-system",
+    "crates/compose/forge-compose",
+    "crates/modules/forge-admin-system",
 ]
 
 [workspace.package]
@@ -115,16 +113,13 @@ forge-storage = { path = "crates/runtime/forge-storage" }
 forge-storage-s3 = { path = "crates/adapters/forge-storage-s3" }
 forge-testkit = { path = "crates/testing/forge-testkit" }
 forge-conformance = { path = "crates/testing/forge-conformance" }
-forge-extension-testkit = { path = "crates/testing/forge-extension-testkit" }
 forge-bench = { path = "crates/testing/forge-bench" }
-forge-extension-api = { path = "crates/extensions/forge-extension-api" }
-forge-extension-host = { path = "crates/extensions/forge-extension-host" }
-forge-extension-remote = { path = "crates/extensions/forge-extension-remote" }
-forge-admin-system = { path = "crates/capabilities/forge-admin-system" }
-forge-admin-task = { path = "crates/capabilities/forge-admin-task" }
-forge-admin-storage = { path = "crates/capabilities/forge-admin-storage" }
-forge-admin-orders = { path = "apps/forge-admin/extensions/forge-admin-orders" }
-forge-admin-crm = { path = "apps/forge-admin/extensions/forge-admin-crm" }
+forge-compose = { path = "crates/compose/forge-compose" }
+forge-admin-system = { path = "crates/modules/forge-admin-system" }
+forge-admin-task = { path = "crates/modules/forge-admin-task" }
+forge-admin-storage = { path = "crates/modules/forge-admin-storage" }
+forge-admin-orders = { path = "crates/modules/forge-admin-orders" }
+forge-admin-crm = { path = "crates/modules/forge-admin-crm" }
 forge = { path = "crates/umbrella/forge", default-features = false }
 thiserror = "2"
 tracing = "0.1"

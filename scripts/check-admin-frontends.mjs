@@ -56,11 +56,11 @@ const RESOURCE_COMPONENT_MAP = {
 };
 
 const MENU_SEED_GLOBS = [
-  "crates/capabilities/forge-admin-system/src/lib.rs",
-  "crates/capabilities/forge-admin-task/src/lib.rs",
-  "crates/capabilities/forge-admin-storage/src/lib.rs",
-  "apps/forge-admin/extensions/forge-admin-orders/src/lib.rs",
-  "apps/forge-admin/extensions/forge-admin-crm/src/lib.rs",
+  "crates/modules/forge-admin-system/src/lib.rs",
+  "crates/modules/forge-admin-task/src/lib.rs",
+  "crates/modules/forge-admin-storage/src/lib.rs",
+  "crates/modules/forge-admin-orders/src/lib.rs",
+  "crates/modules/forge-admin-crm/src/lib.rs",
 ];
 
 const SCHEMA_JSON = "apps/forge-admin/web/src/spec/admin-schema.json";

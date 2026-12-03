@@ -10,7 +10,7 @@ pub struct OrdersSampleSeeder {
 #[cfg(feature = "orders")]
 impl Seeder for OrdersSampleSeeder {
     fn id(&self) -> &'static str {
-        "forge.extension.orders.sample"
+        "forge.module.orders.sample"
     }
 
     fn version(&self) -> u64 {
@@ -46,7 +46,7 @@ pub struct CrmSampleSeeder {
 #[cfg(feature = "crm")]
 impl Seeder for CrmSampleSeeder {
     fn id(&self) -> &'static str {
-        "forge.extension.crm.sample"
+        "forge.module.crm.sample"
     }
 
     fn version(&self) -> u64 {

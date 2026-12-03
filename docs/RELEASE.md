@@ -16,8 +16,8 @@ Deterministic gates before tagging a Forge platform release. Pair with
 6. [ ] **Admin schema checksum** — `apps/forge-admin/web/src/spec/admin-schema.json` matches
    `export-admin-schema` output (CI drift gate).
 7. [ ] **Agent run compatibility** — `cargo test -p forge-contracts --test upgrade_formats`.
-8. [ ] **Extension API range** — manifests accept `PLATFORM_API_VERSION`;
-   `cargo test -p forge-extension-api --test upgrade_manifest`.
+8. [ ] **Compose / profiles** — `cargo test -p forge-compose`;
+   `cargo run -p forge-api-minimal` and `cargo run -p forge-worker` smoke.
 
 ## Security & supply chain
 

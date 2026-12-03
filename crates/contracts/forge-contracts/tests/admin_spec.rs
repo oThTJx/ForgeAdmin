@@ -47,7 +47,7 @@ fn rejects_unsafe_field_keys() {
 #[test]
 fn valid_spec_passes() {
     let spec = AdminResourceSpec::new("orders", "orders.access")
-        .owner("forge.extension.orders")
+        .owner("forge.module.orders")
         .field(FieldSpec::text("id").required())
         .field(FieldSpec::text("title"))
         .action(ActionSpec::record("refund").permission("orders.refund"))

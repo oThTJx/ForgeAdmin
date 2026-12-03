@@ -1,7 +1,7 @@
 # Forge Admin
 
-开箱中后台产品：**平台 crates + 产品宿主（server / extensions / web）**。  
-前端是单一 Ant Design Pro SPA，内部分层为 `src/spec`（契约）→ `src/admin`（运行时）→ UI。详见 [docs/FRONTENDS.md](../../docs/FRONTENDS.md)。
+开箱中后台产品：**Admin Profile**（`profile.toml` + `server` + `web`），模块来自 `crates/modules/`。  
+前端是单一 Ant Design Pro SPA，内部分层为 `src/spec`（契约）→ `src/admin`（运行时）→ UI。详见 [docs/FRONTENDS.md](../../docs/FRONTENDS.md) 与 [ADR-021](../../docs/ADR/021-module-bundle-profile.md)。
 
 ## 5 分钟启动
 

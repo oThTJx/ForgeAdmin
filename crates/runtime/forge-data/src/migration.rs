@@ -90,7 +90,10 @@ impl MigrationOwnerKind {
     }
 }
 
-/// Stable migration owner identity (`forge.host.*` / `forge.module.*` / `forge.extension.*`).
+/// Stable migration owner identity (`forge.host.*` / `forge.module.*`).
+///
+/// `MigrationOwnerKind::Extension` remains only so historical ledger rows can still
+/// deserialize; new writes must use Module/Host.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MigrationOwner {
     pub kind: MigrationOwnerKind,
@@ -113,20 +116,29 @@ impl MigrationOwner {
         Self::new(MigrationOwnerKind::Module, id)
     }
 
+    /// Construct an Extension-kind owner for **historical ledger fixtures only**.
+    /// New registrations must use [`Self::module`].
     pub fn extension(id: impl Into<String>) -> Self {
         Self::new(MigrationOwnerKind::Extension, id)
     }
 
-    /// Map historical `forge.plugin.*` ledger ids onto module/extension owners.
+    /// Map historical `forge.plugin.*` / `forge.extension.*` ledger ids onto Module owners.
     pub fn from_legacy_plugin_id(plugin_id: &str) -> DataResult<Self> {
         match plugin_id {
             "forge.plugin.system" | "system" => Ok(Self::module("forge.module.system")),
             "forge.plugin.task" | "task" => Ok(Self::module("forge.module.task")),
             "forge.plugin.storage" | "storage" => Ok(Self::module("forge.module.storage")),
-            "forge.plugin.orders" | "orders" => Ok(Self::extension("forge.extension.orders")),
-            "forge.plugin.crm" | "crm" => Ok(Self::extension("forge.extension.crm")),
+            "forge.plugin.orders" | "orders" | "forge.extension.orders" => {
+                Ok(Self::module("forge.module.orders"))
+            }
+            "forge.plugin.crm" | "crm" | "forge.extension.crm" => {
+                Ok(Self::module("forge.module.crm"))
+            }
             other if other.starts_with("forge.module.") => Ok(Self::module(other)),
-            other if other.starts_with("forge.extension.") => Ok(Self::extension(other)),
+            other if other.starts_with("forge.extension.") => {
+                // Historical extension ids collapse onto module ids.
+                Ok(Self::module(other.replacen("forge.extension.", "forge.module.", 1)))
+            }
             other if other.starts_with("forge.host.") => {
                 Ok(Self::new(MigrationOwnerKind::Host, other))
             }

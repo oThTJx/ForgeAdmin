@@ -1,0 +1,12 @@
+name = "admin"
+
+# Admin profile adds business modules on top of base.
+[[modules]]
+id = "orders"
+module = "forge.module.orders"
+enable = true
+
+[[modules]]
+id = "crm"
+module = "forge.module.crm"
+enable = true

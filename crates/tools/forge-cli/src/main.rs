@@ -1,7 +1,7 @@
-//! Forge CLI — platform check/doctor/schema/migrate/extension tooling + optional app scaffold.
+//! Forge CLI — platform check/doctor/schema/migrate tooling + optional app scaffold.
 
 use clap::{Parser, Subcommand};
-use forge_cli::commands::{check, doctor, extension, extension_package, migrate, schema};
+use forge_cli::commands::{check, doctor, migrate, schema};
 use forge_cli::error::{CliError, CliResult};
 use forge_cli::{new_app, SUCCESS};
 use std::path::PathBuf;
@@ -39,11 +39,6 @@ enum Commands {
         #[command(subcommand)]
         command: MigrateCmd,
     },
-    /// Extension scaffold and validation.
-    Extension {
-        #[command(subcommand)]
-        command: ExtensionCmd,
-    },
     /// Scaffold a thin AdminRuntime host (`forge new app`).
     New {
         #[arg(value_name = "KIND")]
@@ -67,16 +62,6 @@ enum MigrateCmd {
     Plan,
     /// Reject changed applied migration checksums.
     Check,
-}
-
-#[derive(Debug, Subcommand)]
-enum ExtensionCmd {
-    /// Generate an external extension crate.
-    New { path: PathBuf },
-    /// Validate manifest + preflight (+ cargo check when present).
-    Test { path: PathBuf },
-    /// Build a validated extension package (manifest/schema/migrations/checksum).
-    Package { path: PathBuf },
 }
 
 fn main() -> ExitCode {
@@ -127,15 +112,6 @@ fn run(cli: Cli) -> CliResult<()> {
                 tokio::runtime::Runtime::new().map_err(|e| CliError::Operational(e.to_string()))?;
             rt.block_on(migrate::run_check())
         }
-        Commands::Extension {
-            command: ExtensionCmd::New { path },
-        } => extension::run_new(path.to_string_lossy().as_ref()),
-        Commands::Extension {
-            command: ExtensionCmd::Test { path },
-        } => extension::run_test(path.to_string_lossy().as_ref()),
-        Commands::Extension {
-            command: ExtensionCmd::Package { path },
-        } => extension_package::run(path.to_string_lossy().as_ref()),
         Commands::New { kind, name, out } => {
             let mut args = vec![kind];
             if let Some(n) = name {

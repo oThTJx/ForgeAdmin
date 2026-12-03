@@ -1,26 +1,24 @@
 ---
-description: Forge monorepo standards — layout, capabilities, extensions, authz, frontend (AI + humans)
+description: Forge monorepo standards — layout, modules, profiles, authz, frontend (AI + humans)
 alwaysApply: true
 ---
 
 # Forge standards
 
-Follow `docs/STANDARDS.md` and `AGENTS.md`.
+Follow `docs/STANDARDS.md` and `AGENTS.md`. Vocabulary: Module / Bundle / Profile / Seam / Contribution (ADR-021).
 
 ## Layout
 
-- Framework under `crates/` (kernel, contracts, runtime, adapters, umbrella, tools).
-- Core capability modules: `crates/capabilities/{forge-admin-system,forge-admin-task,forge-admin-storage}` (allowlist; no business extensions).
-- Optional extension infra: `crates/extensions/{forge-extension-api,forge-extension-host}`.
-- Product host: `apps/forge-admin/` (`server` + `extensions` + single `web`). Root/`crates`/`apps` `plugins/` paths are forbidden.
-- Wire modules only from `apps/forge-admin/server`.
+- Framework under `crates/` (kernel, contracts, runtime, adapters, compose, umbrella, tools).
+- All modules: `crates/modules/{forge-admin-system,forge-admin-task,forge-admin-storage,forge-admin-orders,forge-admin-crm}`.
+- Bundles: `bundles/*.bundle.toml`. Profiles: thin `apps/*` + `profile.toml`.
+- Admin product: `apps/forge-admin/` (`server` + single `web`). No `extensions/` / `capabilities/` / `plugins/` trees.
 - Frontend is one package: `apps/forge-admin/web` with layers `src/spec` → `src/admin` → UI. No root `packages/`, no multi-shell `web-*`.
 
-## Capabilities / extensions
+## Modules
 
-- Core modules implement `Module` with ids `forge.module.*`; host assembles their public seeds/routes.
-- Business extensions implement `Extension` + `ExtensionManifest`; register via `ExtensionHost` only.
-- Stable `forge.extension.*` ids; host-owned migration versions ≥ 100 when extending historical series.
+- Implement `Module` with ids `forge.module.*`; contribute via typed Contribution slots only.
+- Host assembles from profile resolve + `ModuleApp`; do not bypass with free-function seed/route APIs.
 - Permissions `{resource}.{action}`; scopes `{resource}.scope.dept|all`.
 - Menus need `component_key` + `title_i18n` + `owner_id`; register keys in `apps/forge-admin/web/src/registry.tsx`.
 
@@ -39,7 +37,8 @@ Follow `docs/STANDARDS.md` and `AGENTS.md`.
 
 ## Do not
 
-- Put business extensions in `crates/` or inside `server/src`
-- Recreate any `plugins/` tree or depend from framework crates onto `apps/`
+- Revive `Extension*` / `forge-extension-*` / `ExtensionHost` / `apps/*/extensions`
+- Recreate `plugins/` or `crates/capabilities/`
+- Depend from framework crates onto `apps/`
 - Add root `packages/` for product-only frontend code
 - Revive `forge generate` / `--wire` / Filament Form DSL / mini ORM / Temporal embed / mini Langfuse as product features

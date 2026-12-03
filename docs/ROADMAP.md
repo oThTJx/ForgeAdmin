@@ -11,7 +11,7 @@
 | S2 | 系统模块发行化（审计筛选导出、死信重试/丢弃、通知种子） | **完成** |
 | S3 | 可选 PG 集成测（`scripts/ci-pg.sh`，`FORGE_DATABASE_URL`） | **完成** |
 | S4 | OpenAPI 深度（资源/错误 schema 对齐） | **完成**（`openapi_catalog` + CRUD 文档） |
-| S5 | 用规范交付一个真实 3～5 表业务 | **完成**（`apps/forge-admin/extensions/forge-admin-crm`，feature `crm`） |
+| S5 | 用规范交付一个真实 3～5 表业务 | **完成**（`crates/modules/forge-admin-crm`，feature `crm`） |
 | S6 | 清扫传统路径（codegen / 双 SPA / Refine 多路由特例） | **完成** |
 | S7 | 五套自包含模板前端（Ant Design Pro / shadcn / vben / soybean / TailAdmin） | **完成** |
 | S8 | 平台 Superpowers（Admin meta、远程扩展、安全门禁、bench、templates、acceptance） | **完成**（Plan 06；证据见 `docs/superpowers/baselines/2026-12-01-platform-acceptance.md`） |
@@ -20,7 +20,7 @@
 
 P0–P2 历史项（Auth、Admin CRUD、Scope→SQL、字段权限、审计、多入口、Jobs PG、OpenAPI、分页过滤、obs、Agent Tool、ADR-028 冻结）均已落地，细节见 git 历史与 CHANGELOG。
 
-扩展 = 按 STANDARDS 写 `apps/forge-admin/extensions/forge-admin-*` 或客户独立仓库（AI 或人类）。`forge new app` 仅可选宿主脚手架；**已移除** `forge generate` / `--wire`。
+业务模块 = 按 STANDARDS 写 `crates/modules/forge-admin-*` 并挂到 Bundle/Profile（AI 或人类）。`forge new app` 仅可选宿主脚手架；**已移除** `forge generate` / `--wire` / Extension 世界观。
 
 ## 约束
 

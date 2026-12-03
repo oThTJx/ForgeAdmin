@@ -219,13 +219,36 @@ fn business_crud_openapi_is_spec_driven() {
         document_admin_specs_crud, document_host_ops, document_storage_routes,
         document_system_routes, document_task_routes, with_product_schemas,
     };
-    use forge_admin_system::{protected_routes, public_routes};
-    use forge_web::{HandlerFn, Json, OpenApiBuilder, OpenApiInfo, Router};
+    use forge_admin_storage::StorageModule;
+    use forge_admin_system::SystemModule;
+    use forge_admin_task::TaskModule;
+    use forge_kernel::module::ModuleAppBuilder;
+    use forge_web::{
+        HandlerFn, Json, OpenApiBuilder, OpenApiInfo, PublicRouterContribution, Router,
+        RouterContribution,
+    };
     use serde_json::json;
 
     async fn ok() -> Json<serde_json::Value> {
         Json(json!({ "ok": true }))
     }
+
+    let mut app = ModuleAppBuilder::new()
+        .module(SystemModule)
+        .module(TaskModule)
+        .module(StorageModule)
+        .build()
+        .expect("module routers");
+    let public_routes = app
+        .contributions_mut()
+        .take::<PublicRouterContribution>()
+        .unwrap_or_default()
+        .router;
+    let protected_routes = app
+        .contributions_mut()
+        .take::<RouterContribution>()
+        .unwrap_or_default()
+        .router;
 
     let mut api = Router::new()
         .get("/health", HandlerFn::new(ok))
@@ -233,10 +256,8 @@ fn business_crud_openapi_is_spec_driven() {
         .get("/metrics", HandlerFn::new(ok))
         .get("/docs", HandlerFn::new(ok))
         .get("/realtime/ws", HandlerFn::new(ok))
-        .nest("", public_routes())
-        .nest("", protected_routes())
-        .merge(forge_admin_task::routes())
-        .merge(forge_admin_storage::routes());
+        .nest("", public_routes)
+        .nest("", protected_routes);
 
     let mut business = Vec::new();
     #[cfg(feature = "orders")]

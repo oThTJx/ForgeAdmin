@@ -1,20 +1,23 @@
 # Forge
 
-Rust admin kernel + shippable product **Forge Admin**.
+Rust admin kernel + shippable product **Forge Admin**, composed as Module / Bundle / Profile.
 
 ```text
-apps/forge-admin/          ← product (API + extensions + web)
+apps/
+  forge-admin/             ← Admin profile (API + web + profile.toml)
+  api-minimal/             ← minimal API profile
+  worker/                  ← jobs-only profile
+bundles/                   ← TOML bundles only
 crates/
-  kernel/                  ← composition primitives
+  kernel/                  ← Module / Contribution / Seam
+  compose/                 ← forge-compose (resolve + preflight)
   contracts/               ← forge-contracts
   runtime/                 ← web/data/auth/admin-runtime/jobs/…
   adapters/                ← axum, postgres
-  capabilities/            ← core modules (system/task/storage)
-  extensions/              ← forge-extension-api + host + remote
+  modules/                 ← all first-class modules
   umbrella/forge           ← feature-gated re-exports
-  tools/forge-cli          ← check/doctor/schema/migrate/extension + optional `new app`
+  tools/forge-cli          ← check/doctor/schema/migrate + optional `new app`
 examples/                  ← capability slices (not the product)
-templates/                 ← minimal-api / admin-app / worker-service scaffolds
 deploy/                    ← compose + API Dockerfile + Jenkins
 docs/                      ← architecture / upgrading / security / roadmap
 scripts/                   ← CI and smoke gates
@@ -56,18 +59,17 @@ Login: username `admin`, password = `FORGE_ADMIN_PASSWORD`. Entry `admin`.
 
 Details: [`apps/forge-admin/README.md`](apps/forge-admin/README.md).
 
-## Examples & templates (not production)
+## Other profiles & examples
 
 ```bash
+cargo run -p forge-api-minimal           # profile resolve + /health (no Admin)
+cargo run -p forge-worker                # profile resolve + memory job queue
 cargo run -p golden-path                 # Auth + AdminRuntime HTTP slice → :3010
 cargo run -p forge-api                   # umbrella crate consumer proof
 cargo run -p admin-agent                 # Admin list + Agent run-state
-cargo run -p remote-extension-example    # remote ExtensionManifest only
 powershell -File scripts/smoke-examples.ps1
 powershell -File scripts/smoke-admin-platform.ps1
 ```
-
-Copyable scaffolds: `templates/minimal-api`, `templates/admin-app`, `templates/worker-service` — see [`docs/UPGRADING.md`](docs/UPGRADING.md).
 
 Product UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) — see [`docs/FRONTENDS.md`](docs/FRONTENDS.md).
 
@@ -75,11 +77,11 @@ Product UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) — see [`docs/FR
 
 | Put here | Do not put here |
 |----------|-----------------|
-| New runtime capability → `crates/runtime/` | Business extensions in `runtime/` |
+| New runtime capability → `crates/runtime/` | Business modules in `runtime/` |
 | New DB/HTTP driver → `crates/adapters/` | Second Admin SPA under `examples/` |
-| Core module → `crates/capabilities/` (system/task/storage) | Business extensions under `crates/` |
-| Host business / customer extension → `apps/forge-admin/extensions/` | Any `plugins/` tree |
-| Product frontend → `apps/forge-admin/web` (`src/spec` + `src/admin` + UI) | Root `packages/` / multi-shell `web-*` |
+| Module → `crates/modules/` | `Extension*` / `plugins/` / `capabilities/` / `extensions/` |
+| Profile host → `apps/<name>/` + `profile.toml` | Business code inside thin hosts beyond wiring |
+| Product frontend → `apps/forge-admin/web` | Root `packages/` / multi-shell `web-*` |
 | Deployables → `apps/` + `deploy/` | Deploy config scattered at repo root only |
 
 ## Commands
@@ -97,5 +99,3 @@ powershell -File scripts/security-audit.ps1
 bash scripts/e2e-admin.sh                   # needs dev-admin-stack.sh
 bash scripts/ci.sh
 ```
-
-Docs: [`docs/FRONTENDS.md`](docs/FRONTENDS.md) · [`docs/STANDARDS.md`](docs/STANDARDS.md) (AI/human norms) · [`docs/SUPPORTED-VERSIONS.md`](docs/SUPPORTED-VERSIONS.md) · [`docs/RELEASE.md`](docs/RELEASE.md) · [`docs/UPGRADING.md`](docs/UPGRADING.md) · [`docs/`](docs/README.md) · [`AGENTS.md`](AGENTS.md) · crate map: [`crates/README.md`](crates/README.md) · deploy: [`deploy/README.md`](deploy/README.md)

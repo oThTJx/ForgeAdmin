@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end foundation acceptance runner (Plan 06 Task 9).
+# End-to-end foundation acceptance runner (ADR-021).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -28,7 +28,7 @@ run_ps_or_sh scripts/check-supported-versions.ps1 scripts/check-supported-versio
 run "security audit"
 run_ps_or_sh scripts/security-audit.ps1 scripts/security-audit.sh
 
-run "examples + templates"
+run "examples + profiles"
 run_ps_or_sh scripts/smoke-examples.ps1 scripts/smoke-examples.sh
 
 run "admin platform smoke"
@@ -41,11 +41,8 @@ run "storage contracts"
 cargo test -q -p forge-storage --test object
 cargo test -q -p forge-storage-s3 --test s3
 
-run "remote extension protocol"
-cargo test -q -p forge-extension-remote
-
-run "extension testkit"
-cargo test -q -p forge-extension-testkit
+run "compose"
+cargo test -q -p forge-compose
 
 run "agent/jobs/obs conformance"
 cargo test -q -p forge-conformance --test jobs --test agent --test observability
@@ -55,6 +52,5 @@ cargo test -q -p forge-bench --test reliability
 
 run "upgrade fixtures"
 cargo test -q -p forge-contracts --test upgrade_formats
-cargo test -q -p forge-extension-api --test upgrade_manifest
 
 echo "e2e-platform-foundation OK"

@@ -38,8 +38,8 @@ echo "== cargo clippy =="
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 echo "== foundation crates =="
-cargo test -p forge-contracts -p forge-extension-api -p forge-extension-host -p forge-extension-remote -p forge-kernel -p forge-config -p forge-testkit
-cargo check -p forge-admin-server
+cargo test -p forge-contracts -p forge-kernel -p forge-compose -p forge-config -p forge-testkit
+cargo check -p forge-admin-server -p forge-api-minimal -p forge-worker
 
 echo "== security audit =="
 if command -v pwsh >/dev/null 2>&1; then

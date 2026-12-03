@@ -19,18 +19,20 @@ over silent dual-read when a major format is unknown.
 - Regenerate:
   `cargo run -p forge-admin-server --bin export-admin-schema -- apps/forge-admin/web/src/spec/admin-schema.json`.
 
-## Extension manifest
+## Module / Profile (ADR-021)
 
-- Current schema: `forge.extension/v1`.
-- Unknown `schema_version` fails deserialize / `ExtensionManifest::validate`.
-- Remote extensions additionally require signed checksum + capability tokens
-  (`forge-extension-remote`).
-- Tests: `cargo test -p forge-extension-api --test upgrade_manifest`.
+- Extension worldview (`forge-extension-*`, `ExtensionHost`, `apps/*/extensions`)
+  is deleted. Move packages into `crates/modules/` and assemble via
+  `profile.toml` + `bundles/*.bundle.toml`.
+- Hosts must consume Contribution slots from `ModuleApp`, not free-function
+  seed/route bypass APIs.
+- Profiles proving non-Admin base: `apps/api-minimal`, `apps/worker`.
 
 ## Migrations
 
 - Applied SQL checksums are immutable; `forge migrate check` rejects edits.
-- Host applies extension migrations; remote extensions never receive `PgPool`.
+- Profile process owns the linear migration ledger; Modules contribute fragments
+  through MigrationContribution (one mechanism).
 
 ## Named routes and URL generation
 
@@ -53,7 +55,7 @@ over silent dual-read when a major format is unknown.
 - `FORGE_SEED_FORCE=1` re-runs when a seeder checksum changes under the same
   version; without force, checksum drift fails closed.
 - Stable IDs: `forge.host.admin`, `forge.module.system.menus`,
-  `forge.extension.orders.sample`, `forge.extension.crm.sample`.
+  `forge.module.orders.sample`, `forge.module.crm.sample`.
 - Seeds must be idempotent. The ledger records success only after `Ok`; partial
   writes are author-owned — the advisory lock serializes hosts but does not
   wrap seed body SQL on other connections.
@@ -85,19 +87,19 @@ over silent dual-read when a major format is unknown.
 
 ## Application layout
 
-- Hosts and `templates/admin-app` follow [APPLICATION-LAYOUT.md](APPLICATION-LAYOUT.md):
-  `src/app.rs` for assembly, optional `http/` / `jobs/` / `events/` / `listeners/`,
-  and `database/migrations.rs` + `database/seeders/` when those surfaces exist.
+- Profile hosts follow [APPLICATION-LAYOUT.md](APPLICATION-LAYOUT.md):
+  `profile.toml` + thin `server`/`main`, optional `http/` / `jobs/` / `events/` /
+  `listeners/`, and `database/migrations.rs` + `database/seeders/` when needed.
 - Moving host modules must not change migration SQL text or checksums.
 - Do not introduce Laravel Rust `models/`, Inertia `resources/`, or SSR directories.
-- Business extensions stay under `apps/<host>/extensions/`.
+- Business Modules live under `crates/modules/`; assemble via Bundle/Profile.
 
-## Templates
+## Profiles (replace retired templates)
 
-| Template | Use |
-|----------|-----|
-| `templates/minimal-api` | Kernel + Web only |
-| `templates/admin-app` | Thin AdminRuntime host with application layout |
-| `templates/worker-service` | Jobs worker, no HTTP |
+| Profile | Use |
+|---------|-----|
+| `apps/api-minimal` | Kernel + Web health (no Admin) |
+| `apps/forge-admin` | Full Admin Profile |
+| `apps/worker` | Jobs worker, no HTTP |
 
-Copy a template, adjust path deps or publish versions, then `cargo check`.
+Copy a profile host, adjust path deps, then `cargo check` / `cargo run`.

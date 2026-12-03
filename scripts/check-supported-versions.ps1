@@ -38,6 +38,8 @@ if ($ci -notmatch '1\.85') { throw "ci.yml missing MSRV 1.85 job/pin" }
 Write-Host "== platform contract versions documented =="
 if ($docText -notmatch 'Admin spec') { throw "doc missing Admin spec" }
 if ($docText -notmatch 'Agent run format') { throw "doc missing Agent run format" }
-if ($docText -notmatch 'forge\.extension/v1') { throw "doc missing extension schema" }
+if ($docText -notmatch 'forge-compose|ADR-021|Module / Bundle / Profile') {
+    throw "doc missing Module/Bundle/Profile composition note"
+}
 
 Write-Host "check-supported-versions OK"

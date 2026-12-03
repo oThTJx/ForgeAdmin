@@ -3,6 +3,7 @@
 //! Test hosts should prefer [`config::AppConfig::for_test`] over mutating env vars.
 
 pub mod app;
+pub mod catalog;
 pub mod config;
 pub mod database;
 pub mod events;

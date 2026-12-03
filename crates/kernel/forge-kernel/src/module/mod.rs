@@ -11,7 +11,7 @@ mod registry;
 mod runner;
 
 pub use contribution::ContributionRegistry;
-pub use descriptor::{DependencyKind, ModuleDependency, ModuleDescriptor};
+pub use descriptor::{DependencyKind, ModuleDependency, ModuleDescriptor, SeamName};
 pub use error::{ModuleError, ModuleResult};
 pub use registrar::ModuleRegistrar;
 pub use registry::ModuleRegistry;
