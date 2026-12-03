@@ -17,6 +17,7 @@ mod worker;
 mod postgres;
 
 pub use actor::JobActor;
+pub use contribution::{JobHandlerContribution, JobHandlerEntry};
 pub use error::{JobError, JobResult};
 pub use forge_contracts::jobs::{EnqueueOptions, EnqueueResult, JobPriority};
 pub use job::{
