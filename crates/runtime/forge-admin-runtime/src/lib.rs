@@ -43,8 +43,8 @@ mod saved_view_http;
 mod xlsx;
 
 pub use contribution::{
-    AdminResourceContribution, JobContribution, MenuContribution, MigrationContribution,
-    PermissionContribution,
+    AdminResourceContribution, MenuContribution, MigrationContribution, MigrationFragment,
+    PermissionContribution, ResourceProviderContribution,
 };
 pub use xlsx::{export_bytes, import_rows};
 

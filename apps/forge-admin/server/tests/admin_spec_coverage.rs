@@ -219,9 +219,9 @@ fn business_crud_openapi_is_spec_driven() {
         document_admin_specs_crud, document_host_ops, document_storage_routes,
         document_system_routes, document_task_routes, with_product_schemas,
     };
-    use forge_admin_storage::StorageModule;
-    use forge_admin_system::SystemModule;
-    use forge_admin_task::TaskModule;
+    use forge_module_storage::StorageModule;
+    use forge_module_system::SystemModule;
+    use forge_module_task::TaskModule;
     use forge_kernel::module::ModuleAppBuilder;
     use forge_web::{
         HandlerFn, Json, OpenApiBuilder, OpenApiInfo, PublicRouterContribution, Router,
@@ -267,7 +267,7 @@ fn business_crud_openapi_is_spec_driven() {
             "/admin/orders",
             "orders",
         ));
-        business.push(forge_admin_orders::resource_definition());
+        business.push(forge_module_orders::resource_definition());
     }
     #[cfg(feature = "crm")]
     {
@@ -293,7 +293,7 @@ fn business_crud_openapi_is_spec_driven() {
                 "/admin/products",
                 "products",
             ));
-        business.extend(forge_admin_crm::resource_definitions());
+        business.extend(forge_module_crm::resource_definitions());
     }
 
     let mut docs = with_product_schemas(

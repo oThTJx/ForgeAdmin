@@ -4,11 +4,11 @@ First-class Forge modules (`forge.module.*`). Hosts assemble them via Profile â†
 
 | Crate (Cargo name) | Path | Module id | Role |
 |--------------------|------|-----------|------|
-| `forge-admin-system` | `crates/modules/forge-admin-system` | `forge.module.system` | Auth, catalog, menus, users |
-| `forge-admin-task` | `crates/modules/forge-admin-task` | `forge.module.task` | Jobs / schedules |
-| `forge-admin-storage` | `crates/modules/forge-admin-storage` | `forge.module.storage` | Object storage |
-| `forge-admin-orders` | `crates/modules/forge-admin-orders` | `forge.module.orders` | Sample business |
-| `forge-admin-crm` | `crates/modules/forge-admin-crm` | `forge.module.crm` | Sample CRM |
+| `forge-module-system` | `crates/modules/forge-module-system` | `forge.module.system` | Auth, catalog, menus, users |
+| `forge-module-task` | `crates/modules/forge-module-task` | `forge.module.task` | Jobs / schedules |
+| `forge-module-storage` | `crates/modules/forge-module-storage` | `forge.module.storage` | Object storage |
+| `forge-module-orders` | `crates/modules/forge-module-orders` | `forge.module.orders` | Sample business |
+| `forge-module-crm` | `crates/modules/forge-module-crm` | `forge.module.crm` | Sample CRM |
 
 Contribute only via `Module::register` â†’ Contribution slots. Do not export public
 `menu_seeds` / `permission_codes` / `*routes` / `audit_resources` for host assembly.

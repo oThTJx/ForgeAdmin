@@ -520,8 +520,8 @@ git commit -m "feat: return explicit authorization obligations"
 - Modify: `crates/runtime/forge-auth/src/session.rs`
 - Modify: `crates/runtime/forge-auth/src/postgres.rs`
 - Modify: `crates/runtime/forge-auth/src/redis.rs`
-- Modify: `crates/capabilities/forge-admin-system/src/routes/users.rs`
-- Modify: `crates/capabilities/forge-admin-system/src/routes/system.rs`
+- Modify: `crates/capabilities/forge-module-system/src/routes/users.rs`
+- Modify: `crates/capabilities/forge-module-system/src/routes/system.rs`
 - Create: `crates/runtime/forge-auth/tests/authoritative_invalidation.rs`
 
 **Interfaces:**
@@ -564,7 +564,7 @@ Run:
 
 ```bash
 cargo test -p forge-auth
-cargo test -p forge-admin-system
+cargo test -p forge-module-system
 ```
 
 Expected: PASS.
@@ -572,7 +572,7 @@ Expected: PASS.
 - [x] **Step 6: Commit**
 
 ```bash
-git add crates/runtime/forge-auth crates/capabilities/forge-admin-system/src/routes
+git add crates/runtime/forge-auth crates/capabilities/forge-module-system/src/routes
 git commit -m "fix: make session invalidation authoritative"
 ```
 

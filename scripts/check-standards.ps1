@@ -9,8 +9,8 @@ function Add-Violation([string]$msg) {
     $script:violations += $msg
 }
 
-$coreModules = @("forge-admin-system", "forge-admin-task", "forge-admin-storage")
-$sampleModules = @("forge-admin-orders", "forge-admin-crm")
+$coreModules = @("forge-module-system", "forge-module-task", "forge-module-storage")
+$sampleModules = @("forge-module-orders", "forge-module-crm")
 
 # 1) crates/modules must contain only known module crates
 $crateMods = Get-ChildItem "crates/modules" -Directory -ErrorAction SilentlyContinue
@@ -44,11 +44,11 @@ foreach ($p in @(
 
 # 4) Required ownership paths
 foreach ($p in @(
-        "crates/modules/forge-admin-system",
-        "crates/modules/forge-admin-task",
-        "crates/modules/forge-admin-storage",
-        "crates/modules/forge-admin-orders",
-        "crates/modules/forge-admin-crm",
+        "crates/modules/forge-module-system",
+        "crates/modules/forge-module-task",
+        "crates/modules/forge-module-storage",
+        "crates/modules/forge-module-orders",
+        "crates/modules/forge-module-crm",
         "crates/compose/forge-compose",
         "bundles/base.bundle.toml",
         "bundles/admin.bundle.toml",
@@ -68,11 +68,11 @@ foreach ($p in @(
 # 5) Root Cargo.toml must reference the canonical layout
 $root = Get-Content "Cargo.toml" -Raw
 foreach ($needle in @(
-        'crates/modules/forge-admin-system',
-        'crates/modules/forge-admin-task',
-        'crates/modules/forge-admin-storage',
-        'crates/modules/forge-admin-orders',
-        'crates/modules/forge-admin-crm',
+        'crates/modules/forge-module-system',
+        'crates/modules/forge-module-task',
+        'crates/modules/forge-module-storage',
+        'crates/modules/forge-module-orders',
+        'crates/modules/forge-module-crm',
         'crates/compose/forge-compose',
         'apps/api-minimal',
         'apps/worker'
@@ -97,7 +97,7 @@ foreach ($banned in @(
 # 6) Core modules must not depend on sample business modules
 foreach ($cap in $coreModules) {
     $toml = Get-Content "crates/modules/$cap/Cargo.toml" -Raw -ErrorAction SilentlyContinue
-    if ($toml -and ($toml -match 'forge-admin-orders' -or $toml -match 'forge-admin-crm')) {
+    if ($toml -and ($toml -match 'forge-module-orders' -or $toml -match 'forge-module-crm')) {
         Add-Violation "$cap must not depend on sample business modules"
     }
 }

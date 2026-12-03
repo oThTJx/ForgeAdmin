@@ -39,7 +39,7 @@ Baseline-era members included:
 - `crates/kernel/forge-kernel`
 - `crates/runtime/{forge-web,forge-data,forge-auth,forge-admin-runtime,forge-agent,forge-jobs,forge-obs}`
 - `crates/adapters/{forge-web-axum,forge-data-postgres}`
-- `crates/capabilities/{forge-admin-system,forge-admin-task,forge-admin-storage}` (extension API has since moved under `crates/extensions/`)
+- `crates/capabilities/{forge-module-system,forge-module-task,forge-module-storage}` (extension API has since moved under `crates/extensions/`)
 - `crates/umbrella/forge`, `crates/tools/forge-cli`
 - `apps/forge-admin/server` + host extensions `orders` / `crm`
 - examples: `minimal-kernel`, `agent-cli`, `jobs-cli`, `forge-api`, `golden-path`
@@ -55,7 +55,7 @@ Require `FORGE_DATABASE_URL` and `--ignored` (serialized via `scripts/ci-pg.sh`)
 | `forge-auth` | `tests/pg_auth_store.rs` (`--features postgres`) | `requires FORGE_DATABASE_URL` |
 | `forge-data-postgres` | `tests/pg_integration.rs` (2 cases) | `requires FORGE_DATABASE_URL` |
 | `forge-jobs` | `tests/pg_job_queue.rs` (5 cases, `--features postgres`) | `requires FORGE_DATABASE_URL` |
-| `forge-admin-system` | `tests/pg_catalog.rs` (`--features postgres`) | `requires FORGE_DATABASE_URL` |
+| `forge-module-system` | `tests/pg_catalog.rs` (`--features postgres`) | `requires FORGE_DATABASE_URL` |
 
 `scripts/ci-pg.sh` invocation when URL is set:
 
@@ -64,7 +64,7 @@ cargo test -p forge-admin-runtime --features postgres -- --ignored --test-thread
 cargo test -p forge-auth --features postgres -- --ignored --test-threads=1
 cargo test -p forge-data-postgres -- --ignored --test-threads=1
 cargo test -p forge-jobs --features postgres -- --ignored --test-threads=1
-cargo test -p forge-admin-system --features postgres -- --ignored --test-threads=1
+cargo test -p forge-module-system --features postgres -- --ignored --test-threads=1
 ```
 
 ## Frontend

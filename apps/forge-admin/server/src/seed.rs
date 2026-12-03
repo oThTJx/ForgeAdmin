@@ -1,6 +1,6 @@
 //! Idempotent product seed: admin role, root dept, admin user.
 
-use forge_admin_system::{
+use forge_module_system::{
     CatalogStore, DeptRecord, NotificationRecord, NotificationStore, RoleRecord, UserProfileExtra,
 };
 use forge_auth::{PasswordHasher, UserAccount, UserDirectory, UserStatus};
@@ -48,8 +48,8 @@ pub async fn seed_admin(
     {
         let password = hasher.hash(seed_password).map_err(|e| e.to_string())?;
         let attrs = forge_kernel::core::AttrMap::new()
-            .set(forge_admin_system::dept_scope::DEPT_ATTR, "root")
-            .set(forge_admin_system::dept_scope::DEPT_SCOPE_ATTR, "root");
+            .set(forge_module_system::dept_scope::DEPT_ATTR, "root")
+            .set(forge_module_system::dept_scope::DEPT_SCOPE_ATTR, "root");
         users
             .save(UserAccount {
                 id: admin_id.clone(),

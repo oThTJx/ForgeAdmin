@@ -1,4 +1,4 @@
-﻿# ADR-001 / ADR-021: forbid Kernel→Module cycles and Extension* revival.
+# ADR-001 / ADR-021: forbid Kernel→Module cycles and Extension* revival.
 # Usage: pwsh scripts/check-dep-edges.ps1
 
 $ErrorActionPreference = "Stop"
@@ -30,11 +30,11 @@ $capability = @(
     "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs", "forge-obs"
 )
 $adminModules = @(
-    "forge-admin-system", "forge-admin-task", "forge-admin-storage",
-    "forge-admin-orders", "forge-admin-crm", "forge-admin-server"
+    "forge-module-system", "forge-module-task", "forge-module-storage",
+    "forge-module-orders", "forge-module-crm", "forge-admin-server"
 )
 $apps = @(
-    "forge-admin-server", "forge-admin-orders", "forge-admin-crm",
+    "forge-admin-server", "forge-module-orders", "forge-module-crm",
     "forge-api-minimal", "forge-worker",
     "agent-cli", "jobs-cli", "minimal-kernel", "forge-api", "golden-path"
 )
@@ -59,13 +59,13 @@ $rules = @{
     "forge-obs"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $extensionDead
     "forge-auth"          = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
     "forge-admin-runtime" = $adminModules + $extensionDead
-    "forge-admin-system"  = @("forge-admin-orders", "forge-admin-crm", "forge-admin-task", "forge-admin-storage", "forge-admin-server") + $extensionDead
-    "forge-admin-task"    = @("forge-admin-orders", "forge-admin-crm", "forge-admin-system", "forge-admin-storage", "forge-admin-server") + $extensionDead
-    "forge-admin-storage" = @("forge-admin-orders", "forge-admin-crm", "forge-admin-system", "forge-admin-task", "forge-admin-server") + $extensionDead
-    "forge-admin-orders"  = @("forge-admin-system", "forge-admin-task", "forge-admin-storage", "forge-admin-crm", "forge-admin-server") + $extensionDead
-    "forge-admin-crm"     = @("forge-admin-system", "forge-admin-task", "forge-admin-storage", "forge-admin-orders", "forge-admin-server") + $extensionDead
-    "forge-api-minimal"   = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-admin-system", "forge-admin-task", "forge-admin-storage", "forge-admin-orders", "forge-admin-crm", "forge-admin-server") + $extensionDead
-    "forge-worker"        = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-admin-system", "forge-admin-storage", "forge-admin-orders", "forge-admin-crm", "forge-admin-server") + $extensionDead
+    "forge-module-system"  = @("forge-module-orders", "forge-module-crm", "forge-module-task", "forge-module-storage", "forge-admin-server") + $extensionDead
+    "forge-module-task"    = @("forge-module-orders", "forge-module-crm", "forge-module-system", "forge-module-storage", "forge-admin-server") + $extensionDead
+    "forge-module-storage" = @("forge-module-orders", "forge-module-crm", "forge-module-system", "forge-module-task", "forge-admin-server") + $extensionDead
+    "forge-module-orders"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-crm", "forge-admin-server") + $extensionDead
+    "forge-module-crm"     = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-admin-server") + $extensionDead
+    "forge-api-minimal"   = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
+    "forge-worker"        = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-module-system", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
     "agent-cli"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs") + $adminModules + $extensionDead
     "jobs-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent") + $adminModules + $extensionDead
     "minimal-kernel"      = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $adminModules + $extensionDead

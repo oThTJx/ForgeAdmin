@@ -6,14 +6,14 @@ cd "$(dirname "$0")/.."
 violations=()
 add() { violations+=("$1"); }
 
-core_modules=(forge-admin-system forge-admin-task forge-admin-storage)
-sample_modules=(forge-admin-orders forge-admin-crm)
+core_modules=(forge-module-system forge-module-task forge-module-storage)
+sample_modules=(forge-module-orders forge-module-crm)
 
 for d in crates/modules/*/; do
   [ -d "$d" ] || continue
   name=$(basename "$d")
   case "$name" in
-    forge-admin-system|forge-admin-task|forge-admin-storage|forge-admin-orders|forge-admin-crm) ;;
+    forge-module-system|forge-module-task|forge-module-storage|forge-module-orders|forge-module-crm) ;;
     *) add "crates/modules/$name — unexpected module crate" ;;
   esac
 done
@@ -31,11 +31,11 @@ do
 done
 
 for p in \
-  crates/modules/forge-admin-system \
-  crates/modules/forge-admin-task \
-  crates/modules/forge-admin-storage \
-  crates/modules/forge-admin-orders \
-  crates/modules/forge-admin-crm \
+  crates/modules/forge-module-system \
+  crates/modules/forge-module-task \
+  crates/modules/forge-module-storage \
+  crates/modules/forge-module-orders \
+  crates/modules/forge-module-crm \
   crates/compose/forge-compose \
   bundles/base.bundle.toml \
   bundles/admin.bundle.toml \
@@ -52,11 +52,11 @@ done
 
 root=$(cat Cargo.toml)
 for needle in \
-  crates/modules/forge-admin-system \
-  crates/modules/forge-admin-task \
-  crates/modules/forge-admin-storage \
-  crates/modules/forge-admin-orders \
-  crates/modules/forge-admin-crm \
+  crates/modules/forge-module-system \
+  crates/modules/forge-module-task \
+  crates/modules/forge-module-storage \
+  crates/modules/forge-module-orders \
+  crates/modules/forge-module-crm \
   crates/compose/forge-compose \
   apps/api-minimal \
   apps/worker
@@ -76,7 +76,7 @@ done
 
 for cap in "${core_modules[@]}"; do
   toml="crates/modules/$cap/Cargo.toml"
-  if [ -f "$toml" ] && grep -Eq 'forge-admin-orders|forge-admin-crm' "$toml"; then
+  if [ -f "$toml" ] && grep -Eq 'forge-module-orders|forge-module-crm' "$toml"; then
     add "$cap must not depend on sample business modules"
   fi
 done

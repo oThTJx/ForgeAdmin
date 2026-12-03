@@ -1,12 +1,9 @@
 //! Versioned product schema. Host versions 1–N are frozen snapshots.
 //!
-//! Business extension DDL that historically arrived via plugin fragments
-//! (CRM 100/101) is now owned by the host migrator under the same version
-//! numbers so existing databases keep a single linear history.
-//!
-//! Historical note: `orders` DDL landed in host migrations 1/4/5/8 while the
-//! sample still lived under `crates/`. Those versions stay frozen.
+//! Module-owned fragments arrive through [`MigrationContribution`] (CRM 100/101).
+//! Historical orders DDL remains in host versions 1/4/5/8 (checksum-frozen).
 
+use forge_admin_runtime::MigrationFragment;
 use forge_data::{Migration, Migrator};
 use forge_data_postgres::{PgDatabase, PgMigrationStore};
 
@@ -49,23 +46,29 @@ UPDATE forge_menus SET owner_id = 'forge.extension.crm'
  WHERE owner_id IN ('forge.plugin.crm', 'crm');
 "#;
 
+/// Remap historical extension owner ids onto Module ids (post ADR-021).
+const OWNER_ID_MODULE_REMAP_SQL: &str = r#"
+UPDATE forge_menus SET owner_id = 'forge.module.orders'
+ WHERE owner_id IN ('forge.extension.orders', 'forge.plugin.orders', 'orders');
+UPDATE forge_menus SET owner_id = 'forge.module.crm'
+ WHERE owner_id IN ('forge.extension.crm', 'forge.plugin.crm', 'crm');
+"#;
+
 fn product_schema_sql() -> String {
     [
         forge_auth::PG_SCHEMA_SQL,
         forge_admin_runtime::PG_AUDIT_SCHEMA_SQL,
         forge_jobs::PG_JOBS_SCHEMA_SQL,
-        forge_admin_storage::PG_FILES_SCHEMA_SQL,
-        forge_admin_system::PG_CATALOG_SCHEMA_SQL,
-        forge_admin_task::PG_SCHEDULES_SCHEMA_SQL,
+        forge_module_storage::PG_FILES_SCHEMA_SQL,
+        forge_module_system::PG_CATALOG_SCHEMA_SQL,
+        forge_module_task::PG_SCHEDULES_SCHEMA_SQL,
         ORDERS_SCHEMA_SQL,
     ]
     .join("\n")
 }
 
-/// Apply pending migrations (advisory-locked, version-recorded).
-pub async fn run(db: &PgDatabase) -> Result<(), String> {
-    let store = PgMigrationStore::new(db.clone());
-    let migrator = Migrator::new(vec![
+fn host_migrations() -> Vec<Migration> {
+    vec![
         Migration::new(1, "init", product_schema_sql()),
         Migration::new(
             2,
@@ -75,7 +78,7 @@ pub async fn run(db: &PgDatabase) -> Result<(), String> {
         Migration::new(
             3,
             "login-captcha",
-            forge_admin_system::PG_CAPTCHA_SCHEMA_SQL.to_string(),
+            forge_module_system::PG_CAPTCHA_SCHEMA_SQL.to_string(),
         ),
         Migration::new(
             4,
@@ -93,12 +96,12 @@ pub async fn run(db: &PgDatabase) -> Result<(), String> {
         Migration::new(
             6,
             "notifications",
-            forge_admin_system::PG_NOTIFICATIONS_SCHEMA_SQL.to_string(),
+            forge_module_system::PG_NOTIFICATIONS_SCHEMA_SQL.to_string(),
         ),
         Migration::new(
             7,
             "idempotency",
-            forge_admin_system::PG_IDEMPOTENCY_SCHEMA_SQL.to_string(),
+            forge_module_system::PG_IDEMPOTENCY_SCHEMA_SQL.to_string(),
         ),
         Migration::new(
             8,
@@ -109,13 +112,13 @@ pub async fn run(db: &PgDatabase) -> Result<(), String> {
         Migration::new(
             9,
             "job-schedule-fire-ledger",
-            forge_admin_task::PG_SCHEDULE_FIRES_SCHEMA_SQL.to_string(),
+            forge_module_task::PG_SCHEDULE_FIRES_SCHEMA_SQL.to_string(),
         ),
         Migration::new(10, "menu-owner-id-remap", OWNER_ID_REMAP_SQL.to_string()),
         Migration::new(
             11,
             "saved-views",
-            forge_admin_system::PG_SAVED_VIEWS_SCHEMA_SQL.to_string(),
+            forge_module_system::PG_SAVED_VIEWS_SCHEMA_SQL.to_string(),
         ),
         Migration::new(
             12,
@@ -130,22 +133,39 @@ pub async fn run(db: &PgDatabase) -> Result<(), String> {
         Migration::new(
             14,
             "file-upload-intents",
-            forge_admin_storage::PG_UPLOAD_INTENTS_SCHEMA_SQL.to_string(),
+            forge_module_storage::PG_UPLOAD_INTENTS_SCHEMA_SQL.to_string(),
         ),
-        #[cfg(feature = "crm")]
         Migration::new(
-            100,
-            "forge.extension.crm:crm-init",
-            forge_admin_crm::SCHEMA_SQL.to_string(),
+            15,
+            "menu-owner-id-module-remap",
+            OWNER_ID_MODULE_REMAP_SQL.to_string(),
         ),
-        #[cfg(feature = "crm")]
-        Migration::new(
-            101,
-            "forge.extension.crm:crm-scope-columns",
-            forge_admin_crm::SCOPE_COLUMNS_SQL.to_string(),
-        ),
-    ])
-    .map_err(|e| e.to_string())?;
+    ]
+}
+
+/// Module fragments compiled into this binary (used by tests / CLI without ModuleApp).
+pub fn compiled_module_fragments() -> Vec<MigrationFragment> {
+    let mut out = Vec::new();
+    #[cfg(feature = "crm")]
+    out.extend(forge_module_crm::migration_fragments());
+    out
+}
+
+/// Apply host ledger + optional Module fragments (advisory-locked, version-recorded).
+pub async fn run_with_fragments(
+    db: &PgDatabase,
+    module_fragments: impl IntoIterator<Item = MigrationFragment>,
+) -> Result<(), String> {
+    let mut migrations = host_migrations();
+    migrations.extend(module_fragments.into_iter().map(MigrationFragment::into_migration));
+    migrations.sort_by_key(|m| m.version);
+    let store = PgMigrationStore::new(db.clone());
+    let migrator = Migrator::new(migrations).map_err(|e| e.to_string())?;
     migrator.up(&store).await.map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Apply pending migrations using host ledger + all compiled Module fragments.
+pub async fn run(db: &PgDatabase) -> Result<(), String> {
+    run_with_fragments(db, compiled_module_fragments()).await
 }

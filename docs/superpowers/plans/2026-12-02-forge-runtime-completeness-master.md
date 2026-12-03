@@ -97,7 +97,7 @@ Run:
 cargo check -p forge-admin-server
 cargo test -p forge-contracts -p forge-web -p forge-web-axum -p forge-admin-runtime
 cargo test -p forge-events -p forge-jobs -p forge-cache -p forge-seed
-cargo test -p forge-admin-storage -p forge-storage
+cargo test -p forge-module-storage -p forge-storage
 cargo test -p forge-storage-s3 --features live
 cargo test -p forge-admin-server
 powershell -File scripts/check-standards.ps1

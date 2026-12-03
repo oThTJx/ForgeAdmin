@@ -1,4 +1,4 @@
-﻿# Canonical architecture invariant gate (Plan 06 Task 9).
+# Canonical architecture invariant gate (Plan 06 Task 9).
 # Fails on superseded plugin bags, local Admin SDK duplicates, and layout violations.
 # Immutable migration ledger SQL/fixtures that still name historical plugin_*
 # columns are excluded (data-transition artifacts only).
@@ -28,7 +28,7 @@ foreach ($shell in $shellRoots) {
     }
 }
 
-foreach ($cap in @("forge-admin-system", "forge-admin-task", "forge-admin-storage", "forge-admin-orders", "forge-admin-crm")) {
+foreach ($cap in @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-module-crm")) {
     $toml = "crates/modules/$cap/Cargo.toml"
     if (Test-Path $toml) {
         $raw = Get-Content -Raw $toml

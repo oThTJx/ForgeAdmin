@@ -27,7 +27,7 @@ impl Seeder for OrdersSampleSeeder {
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {
         Box::pin(async move {
-            forge_admin_orders::seed_sample(self.db.as_ref())
+            forge_module_orders::seed_sample(self.db.as_ref())
                 .await
                 .map_err(|e| forge_seed::SeedError::RunFailed {
                     id: self.id().into(),
@@ -63,7 +63,7 @@ impl Seeder for CrmSampleSeeder {
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {
         Box::pin(async move {
-            forge_admin_crm::seed_sample(self.db.as_ref())
+            forge_module_crm::seed_sample(self.db.as_ref())
                 .await
                 .map_err(|e| forge_seed::SeedError::RunFailed {
                     id: self.id().into(),

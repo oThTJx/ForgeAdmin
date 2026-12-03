@@ -35,11 +35,11 @@ members = [
     "crates/adapters/forge-storage-s3",
     "crates/adapters/forge-cache-redis",
     # Platform modules (ADR-021)
-    "crates/modules/forge-admin-system",
-    "crates/modules/forge-admin-task",
-    "crates/modules/forge-admin-storage",
-    "crates/modules/forge-admin-orders",
-    "crates/modules/forge-admin-crm",
+    "crates/modules/forge-module-system",
+    "crates/modules/forge-module-task",
+    "crates/modules/forge-module-storage",
+    "crates/modules/forge-module-orders",
+    "crates/modules/forge-module-crm",
     # Composition (Bundle/Profile)
     "crates/compose/forge-compose",
     # Umbrella + tooling
@@ -74,7 +74,7 @@ default-members = [
     "crates/testing/forge-testkit",
     "crates/umbrella/forge",
     "crates/compose/forge-compose",
-    "crates/modules/forge-admin-system",
+    "crates/modules/forge-module-system",
 ]
 
 [workspace.package]
@@ -115,11 +115,11 @@ forge-testkit = { path = "crates/testing/forge-testkit" }
 forge-conformance = { path = "crates/testing/forge-conformance" }
 forge-bench = { path = "crates/testing/forge-bench" }
 forge-compose = { path = "crates/compose/forge-compose" }
-forge-admin-system = { path = "crates/modules/forge-admin-system" }
-forge-admin-task = { path = "crates/modules/forge-admin-task" }
-forge-admin-storage = { path = "crates/modules/forge-admin-storage" }
-forge-admin-orders = { path = "crates/modules/forge-admin-orders" }
-forge-admin-crm = { path = "crates/modules/forge-admin-crm" }
+forge-module-system = { path = "crates/modules/forge-module-system" }
+forge-module-task = { path = "crates/modules/forge-module-task" }
+forge-module-storage = { path = "crates/modules/forge-module-storage" }
+forge-module-orders = { path = "crates/modules/forge-module-orders" }
+forge-module-crm = { path = "crates/modules/forge-module-crm" }
 forge = { path = "crates/umbrella/forge", default-features = false }
 thiserror = "2"
 tracing = "0.1"

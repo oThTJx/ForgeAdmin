@@ -6,6 +6,7 @@
 //! - feature `postgres`: [`PgJobQueue`]
 
 mod actor;
+mod contribution;
 mod error;
 mod job;
 mod queue;

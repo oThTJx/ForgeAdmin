@@ -415,10 +415,10 @@ git commit -m "feat: expose authorized admin metadata"
 **Files:**
 - Create: `crates/runtime/forge-admin-runtime/src/saved_view.rs`
 - Create: `crates/runtime/forge-admin-runtime/src/saved_view_http.rs`
-- Create: `crates/capabilities/forge-admin-system/src/saved_views.rs`
-- Create: `crates/capabilities/forge-admin-system/tests/saved_views.rs`
-- Modify: `crates/capabilities/forge-admin-system/src/lib.rs`
-- Modify: `crates/capabilities/forge-admin-system/src/pg_catalog.rs`
+- Create: `crates/capabilities/forge-module-system/src/saved_views.rs`
+- Create: `crates/capabilities/forge-module-system/tests/saved_views.rs`
+- Modify: `crates/capabilities/forge-module-system/src/lib.rs`
+- Modify: `crates/capabilities/forge-module-system/src/pg_catalog.rs`
 - Modify: `crates/runtime/forge-admin-runtime/src/http.rs`
 
 **Interfaces:**
@@ -443,7 +443,7 @@ Test:
 
 - [x] **Step 2: Run and verify failure**
 
-Run: `cargo test -p forge-admin-system --test saved_views`
+Run: `cargo test -p forge-module-system --test saved_views`
 
 Expected: FAIL.
 
@@ -454,14 +454,14 @@ timestamps. Do not persist raw SQL.
 
 - [x] **Step 4: Run tests**
 
-Run: `cargo test -p forge-admin-system --test saved_views`
+Run: `cargo test -p forge-module-system --test saved_views`
 
 Expected: PASS.
 
 - [x] **Step 5: Commit**
 
 ```bash
-git add crates/runtime/forge-admin-runtime crates/capabilities/forge-admin-system
+git add crates/runtime/forge-admin-runtime crates/capabilities/forge-module-system
 git commit -m "feat: add authorized admin saved views"
 ```
 
@@ -519,11 +519,11 @@ git commit -m "feat: export canonical admin schema"
 ### Task 9: Migrate First-Party Resources
 
 **Files:**
-- Modify: `crates/capabilities/forge-admin-system/src/lib.rs`
-- Modify: `crates/capabilities/forge-admin-task/src/lib.rs`
-- Modify: `crates/capabilities/forge-admin-storage/src/lib.rs`
-- Modify: `apps/forge-admin/extensions/forge-admin-orders/src/lib.rs`
-- Modify: `apps/forge-admin/extensions/forge-admin-crm/src/lib.rs`
+- Modify: `crates/capabilities/forge-module-system/src/lib.rs`
+- Modify: `crates/capabilities/forge-module-task/src/lib.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/lib.rs`
+- Modify: `apps/forge-admin/extensions/forge-module-orders/src/lib.rs`
+- Modify: `apps/forge-admin/extensions/forge-module-crm/src/lib.rs`
 - Modify: `apps/forge-admin/server/src/main.rs`
 - Modify: `apps/forge-admin/server/src/openapi_catalog.rs`
 - Create: `apps/forge-admin/server/tests/admin_spec_coverage.rs`
@@ -570,7 +570,7 @@ Run:
 ```bash
 cargo test -p forge-admin-server --features orders,crm --test admin_spec_coverage
 cargo test -p forge-admin-runtime
-cargo test -p forge-admin-system -p forge-admin-task -p forge-admin-storage
+cargo test -p forge-module-system -p forge-module-task -p forge-module-storage
 ```
 
 Expected: PASS.

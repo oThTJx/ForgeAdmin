@@ -520,7 +520,7 @@ git commit -m "chore: define supported versions and release gates"
 - Create: `crates/adapters/forge-storage-s3/Cargo.toml`
 - Create: `crates/adapters/forge-storage-s3/src/lib.rs`
 - Create: `crates/adapters/forge-storage-s3/tests/s3.rs`
-- Modify: `crates/capabilities/forge-admin-storage/src/store.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/store.rs`
 - Modify: `Cargo.toml`
 
 **Interfaces:**
@@ -572,7 +572,7 @@ Expected: PASS.
 - [x] **Step 6: Commit**
 
 ```bash
-git add Cargo.toml crates/runtime/forge-storage crates/adapters/forge-storage-s3 crates/capabilities/forge-admin-storage/src/store.rs
+git add Cargo.toml crates/runtime/forge-storage crates/adapters/forge-storage-s3 crates/capabilities/forge-module-storage/src/store.rs
 git commit -m "feat: add s3-compatible object storage"
 ```
 

@@ -1,0 +1,11 @@
+//! Host wiring slices — `host::build` only orchestrates.
+
+pub mod admin;
+pub mod auth;
+pub mod di;
+pub mod http;
+pub mod jobs;
+pub mod modules;
+pub mod outbox;
+pub mod seeds;
+pub mod storage;

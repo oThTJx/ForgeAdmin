@@ -15,7 +15,7 @@ pub use descriptor::{DependencyKind, ModuleDependency, ModuleDescriptor, SeamNam
 pub use error::{ModuleError, ModuleResult};
 pub use registrar::ModuleRegistrar;
 pub use registry::ModuleRegistry;
-pub use runner::{ModuleApp, ModuleAppBuilder, StartupReport};
+pub use runner::{ModuleApp, ModuleAppBuilder, ModuleRegistration, StartupReport};
 
 use crate::core::ModuleId;
 use crate::lifecycle::ResourceJournal;

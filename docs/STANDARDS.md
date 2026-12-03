@@ -53,7 +53,7 @@
 - 权限码：`{resource}.{action}`；数据范围 `{resource}.scope.dept` / `{resource}.scope.all`；审计读 `audit.read`。
 - 菜单：`component_key` 与 `web/src/registry.tsx` 同名；`title_i18n` 用 `i18n_map(zh, en)`。
 
-样板：[`crates/modules/forge-admin-orders`](../crates/modules/forge-admin-orders)、[`crates/modules/forge-admin-crm`](../crates/modules/forge-admin-crm)。列表页优先复用 `CrudTable`。
+样板：[`crates/modules/forge-module-orders`](../crates/modules/forge-module-orders)、[`crates/modules/forge-module-crm`](../crates/modules/forge-module-crm)。列表页优先复用 `CrudTable`。
 
 ---
 
@@ -120,7 +120,7 @@
 
 实现新业务资源时，按清单一次性交付：
 
-1. `crates/modules/forge-admin-<name>/`（`Module` + Contribution + Resource）
+1. `crates/modules/forge-module-<name>/`（`Module` + Contribution + Resource）
 2. 根 `Cargo.toml` members + workspace.dependency + 对应 `bundles/*.bundle.toml` 行
 3. Profile host 静态依赖 + feature（可选裁剪）
 4. 产品前端资源/i18n + registry/页面

@@ -74,10 +74,10 @@ git commit -m "fix: use real s3 presigned urls"
 ### Task 2: Add Upload Intent Metadata Contracts
 
 **Files:**
-- Modify: `crates/capabilities/forge-admin-storage/src/store.rs`
-- Modify: `crates/capabilities/forge-admin-storage/src/pg_store.rs`
-- Modify: `crates/capabilities/forge-admin-storage/src/lib.rs`
-- Test: `crates/capabilities/forge-admin-storage/tests/upload_intents.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/store.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/pg_store.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/lib.rs`
+- Test: `crates/capabilities/forge-module-storage/tests/upload_intents.rs`
 
 **Interfaces:**
 
@@ -112,7 +112,7 @@ fields. For Postgres, force an insert conflict and assert no `forge_files` row c
 
 - [x] **Step 2: Run tests to verify failure**
 
-Run: `cargo test -p forge-admin-storage --test upload_intents`
+Run: `cargo test -p forge-module-storage --test upload_intents`
 
 Expected: FAIL because intent methods/types do not exist.
 
@@ -123,24 +123,24 @@ intent in one SQL transaction with `WHERE completed_at_unix IS NULL`.
 
 - [x] **Step 4: Run tests to verify pass**
 
-Run: `cargo test -p forge-admin-storage --test upload_intents`
+Run: `cargo test -p forge-module-storage --test upload_intents`
 
 Expected: PASS; Postgres cases skip when unconfigured.
 
 - [x] **Step 5: Commit**
 
 ```bash
-git add crates/capabilities/forge-admin-storage/src/store.rs crates/capabilities/forge-admin-storage/src/pg_store.rs crates/capabilities/forge-admin-storage/src/lib.rs crates/capabilities/forge-admin-storage/tests/upload_intents.rs
+git add crates/capabilities/forge-module-storage/src/store.rs crates/capabilities/forge-module-storage/src/pg_store.rs crates/capabilities/forge-module-storage/src/lib.rs crates/capabilities/forge-module-storage/tests/upload_intents.rs
 git commit -m "feat: add file upload intents"
 ```
 
 ### Task 3: Route Bytes Through ObjectStore
 
 **Files:**
-- Modify: `crates/capabilities/forge-admin-storage/src/routes.rs`
-- Modify: `crates/capabilities/forge-admin-storage/src/lib.rs`
-- Modify: `crates/capabilities/forge-admin-storage/Cargo.toml`
-- Test: `crates/capabilities/forge-admin-storage/tests/object_routes.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/routes.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/lib.rs`
+- Modify: `crates/capabilities/forge-module-storage/Cargo.toml`
+- Test: `crates/capabilities/forge-module-storage/tests/object_routes.rs`
 
 **Interfaces:**
 
@@ -167,7 +167,7 @@ delete calls `delete`, authorization happens before both, and backend inconsiste
 
 - [x] **Step 2: Run test to verify failure**
 
-Run: `cargo test -p forge-admin-storage --test object_routes`
+Run: `cargo test -p forge-module-storage --test object_routes`
 
 Expected: FAIL because routes access local paths directly.
 
@@ -179,23 +179,23 @@ redirect only when the route explicitly issues a signed URL.
 
 - [x] **Step 4: Run test to verify pass**
 
-Run: `cargo test -p forge-admin-storage --test object_routes`
+Run: `cargo test -p forge-module-storage --test object_routes`
 
 Expected: PASS.
 
 - [x] **Step 5: Commit**
 
 ```bash
-git add crates/capabilities/forge-admin-storage/src/routes.rs crates/capabilities/forge-admin-storage/src/lib.rs crates/capabilities/forge-admin-storage/Cargo.toml crates/capabilities/forge-admin-storage/tests/object_routes.rs Cargo.lock
+git add crates/capabilities/forge-module-storage/src/routes.rs crates/capabilities/forge-module-storage/src/lib.rs crates/capabilities/forge-module-storage/Cargo.toml crates/capabilities/forge-module-storage/tests/object_routes.rs Cargo.lock
 git commit -m "feat: route admin files through object storage"
 ```
 
 ### Task 4: Add Direct Upload Intent Routes
 
 **Files:**
-- Modify: `crates/capabilities/forge-admin-storage/src/routes.rs`
-- Modify: `crates/capabilities/forge-admin-storage/src/lib.rs`
-- Test: `crates/capabilities/forge-admin-storage/tests/upload_intents.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/routes.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/lib.rs`
+- Test: `crates/capabilities/forge-module-storage/tests/upload_intents.rs`
 
 **Interfaces:**
 - Produces `POST /admin/files/upload-url`, returning
@@ -212,7 +212,7 @@ other invalid objects are deleted best-effort.
 
 - [x] **Step 2: Run test to verify failure**
 
-Run: `cargo test -p forge-admin-storage --test upload_intents`
+Run: `cargo test -p forge-module-storage --test upload_intents`
 
 Expected: FAIL because the routes do not exist.
 
@@ -225,14 +225,14 @@ after metadata exists.
 
 - [x] **Step 4: Run test to verify pass**
 
-Run: `cargo test -p forge-admin-storage --test upload_intents`
+Run: `cargo test -p forge-module-storage --test upload_intents`
 
 Expected: PASS.
 
 - [x] **Step 5: Commit**
 
 ```bash
-git add crates/capabilities/forge-admin-storage/src/routes.rs crates/capabilities/forge-admin-storage/src/lib.rs crates/capabilities/forge-admin-storage/tests/upload_intents.rs
+git add crates/capabilities/forge-module-storage/src/routes.rs crates/capabilities/forge-module-storage/src/lib.rs crates/capabilities/forge-module-storage/tests/upload_intents.rs
 git commit -m "feat: add direct file upload intents"
 ```
 

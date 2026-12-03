@@ -1,37 +1,51 @@
 //! Profile module catalog: `module_id → descriptor` (and enable checks).
 //!
-//! Instantiation of modules that need providers (orders/crm) stays in `host.rs`
-//! because factories require live DB-backed providers; this catalog owns the
-//! seam preflight map for every module the Admin profile may load.
+//! Descriptors come only from the Module implementations (single source).
 
-use forge_admin_storage::StorageModule;
-use forge_admin_system::SystemModule;
-use forge_admin_task::TaskModule;
+use forge_module_storage::StorageModule;
+use forge_module_system::SystemModule;
+use forge_module_task::TaskModule;
 use forge_compose::ResolvedProfile;
-use forge_kernel::module::{Module, ModuleDescriptor}; // Module for .descriptor()
+use forge_kernel::module::{Module, ModuleDescriptor};
 
-/// Descriptor lookup used by `forge_compose::preflight_seams`.
+/// Descriptor lookup used by `forge_compose::preflight_seams` and docs.
 pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
     match module_id {
-        forge_admin_system::MODULE_ID => Some(SystemModule.descriptor()),
-        forge_admin_task::MODULE_ID => Some(TaskModule.descriptor()),
-        forge_admin_storage::MODULE_ID => Some(StorageModule.descriptor()),
+        forge_module_system::MODULE_ID => Some(SystemModule.descriptor()),
+        forge_module_task::MODULE_ID => Some(TaskModule.descriptor()),
+        forge_module_storage::MODULE_ID => Some(StorageModule.descriptor()),
         #[cfg(feature = "orders")]
-        forge_admin_orders::MODULE_ID => Some(
-            ModuleDescriptor::new(forge_admin_orders::MODULE_ID)
-                .provides("biz.orders")
-                .requires("admin.system"),
-        ),
+        forge_module_orders::MODULE_ID => Some(forge_module_orders::OrdersModule::catalog_descriptor()),
         #[cfg(feature = "crm")]
-        forge_admin_crm::MODULE_ID => Some(
-            ModuleDescriptor::new(forge_admin_crm::MODULE_ID)
-                .provides("biz.crm")
-                .requires("admin.system"),
-        ),
+        forge_module_crm::MODULE_ID => Some(forge_module_crm::CrmModule::catalog_descriptor()),
         _ => None,
     }
 }
 
 pub fn enabled(resolved: &ResolvedProfile, module_id: &str) -> bool {
     resolved.modules.iter().any(|row| row.module == module_id)
+}
+
+/// Fail closed when the resolved profile asks for a module the binary omitted.
+pub fn require_feature(resolved: &ResolvedProfile) -> Result<(), String> {
+    if enabled(resolved, "forge.module.orders") {
+        #[cfg(not(feature = "orders"))]
+        {
+            return Err(
+                "profile enables forge.module.orders but forge-admin-server was built without `--features orders`"
+                    .into(),
+            );
+        }
+    }
+    if enabled(resolved, "forge.module.crm") {
+        #[cfg(not(feature = "crm"))]
+        {
+            return Err(
+                "profile enables forge.module.crm but forge-admin-server was built without `--features crm`"
+                    .into(),
+            );
+        }
+    }
+    let _ = resolved;
+    Ok(())
 }

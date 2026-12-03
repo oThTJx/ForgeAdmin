@@ -57,7 +57,7 @@ There is no Extension worldview (`forge-extension-*` deleted).
 | `forge-contracts` | Any Forge runtime / adapter / application / module host crate; DB drivers; UI frameworks |
 | `forge-kernel` | Adapters, capability runtimes, applications |
 | `forge-compose` | Admin modules, host apps, heavy runtimes beyond kernel |
-| `forge-admin-system` / `task` / `storage` | Sample business modules (`orders` / `crm`), deleted `forge-extension-*` |
+| `forge-module-system` / `task` / `storage` | Sample business modules (`orders` / `crm`), deleted `forge-extension-*` |
 | `forge-api-minimal` | Admin/Agent/Jobs runtimes |
 | Any local package | `forge-extension-api` / `host` / `remote` / `testkit` |
 

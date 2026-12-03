@@ -1,7 +1,7 @@
 //! Role-aware process orchestration for API / Worker / Scheduler.
 
-use forge_admin_system::SharedUsers;
-use forge_admin_task::{PgScheduleStore, ScheduleStore};
+use forge_module_system::SharedUsers;
+use forge_module_task::{PgScheduleStore, ScheduleStore};
 use forge_auth::DirectoryJobActorValidator;
 use forge_jobs::{JobEnvelope, JobPrincipal, JobQueue, JobRegistry, JobWorker};
 use forge_kernel::core::Cancellation;

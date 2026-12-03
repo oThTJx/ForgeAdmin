@@ -40,7 +40,7 @@
 - Product frontend layers inside `apps/forge-admin/web`: `src/spec` (schema contract) → `src/admin` (HTTP/auth/resources/i18n + Refine adapters) → UI; `src/shell/manifest.ts` schema checksum wiring.
 - `scripts/check-admin-frontends.mjs` consistency gate (checksum, menu/component keys, resource mapping, i18n parity, single-web layout) plus fixture regression under `scripts/fixtures/admin-frontends-missing-key`.
 - Platform foundation contracts: `forge-contracts`, versioned extension manifest + preflight (`forge-extension-api` / `forge-extension-host`), process roles, verified OpenAPI from route metadata, `forge-config` (typed multi-source config + `SecretString`), and `forge-testkit` (`TestApp` / `TestClock` / `TestTrace`).
-- Core capability modules under `crates/capabilities/` (`forge-admin-system` / `task` / `storage`) and host business extensions under `apps/forge-admin/extensions/` (`orders` / `crm`).
+- Core capability modules under `crates/capabilities/` (`forge-module-system` / `task` / `storage`) and host business extensions under `apps/forge-admin/extensions/` (`orders` / `crm`).
 - Auth adapters and MFA: secure API keys, OIDC+PKCE (`forge-auth-oidc`), TOTP + recovery codes, WebAuthn RP subset, invitations, optional SAML assertion validator (`forge-auth-saml`).
 - `docs/PLATFORM-CONTRACTS.md` — contract levels, extension API compatibility, and CI dependency policy; `scripts/check-dep-edges.*` extended for contracts/kernel/extension-api bans.
 - Single product UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) covering login/captcha, dynamic menus, RBAC, i18n, system pages, orders/CRM, XLSX, recycle bin, batch delete, optimistic lock, notifications, tabs and themes.

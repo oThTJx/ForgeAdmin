@@ -1788,28 +1788,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "forge-admin-crm"
-version = "0.1.0"
-dependencies = [
- "forge-admin-runtime",
- "forge-contracts",
- "forge-data",
- "forge-kernel",
- "forge-web",
-]
-
-[[package]]
-name = "forge-admin-orders"
-version = "0.1.0"
-dependencies = [
- "forge-admin-runtime",
- "forge-contracts",
- "forge-data",
- "forge-kernel",
- "forge-web",
-]
-
-[[package]]
 name = "forge-admin-runtime"
 version = "0.1.0"
 dependencies = [
@@ -1840,12 +1818,7 @@ version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
  "bytes",
- "forge-admin-crm",
- "forge-admin-orders",
  "forge-admin-runtime",
- "forge-admin-storage",
- "forge-admin-system",
- "forge-admin-task",
  "forge-auth",
  "forge-cache",
  "forge-cache-redis",
@@ -1856,6 +1829,11 @@ dependencies = [
  "forge-events",
  "forge-jobs",
  "forge-kernel",
+ "forge-module-crm",
+ "forge-module-orders",
+ "forge-module-storage",
+ "forge-module-system",
+ "forge-module-task",
  "forge-obs",
  "forge-seed",
  "forge-storage",
@@ -1869,69 +1847,6 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.26.2",
  "tracing",
-]
-
-[[package]]
-name = "forge-admin-storage"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "bytes",
- "forge-admin-runtime",
- "forge-auth",
- "forge-contracts",
- "forge-data-postgres",
- "forge-kernel",
- "forge-web",
- "http 1.5.0",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "forge-admin-system"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "forge-admin-runtime",
- "forge-auth",
- "forge-contracts",
- "forge-data-postgres",
- "forge-kernel",
- "forge-web",
- "http 1.5.0",
- "image",
- "rand 0.8.8",
- "redis",
- "serde",
- "serde_json",
- "sqlx",
- "sysinfo",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "forge-admin-task"
-version = "0.1.0"
-dependencies = [
- "forge-admin-runtime",
- "forge-auth",
- "forge-contracts",
- "forge-data-postgres",
- "forge-jobs",
- "forge-kernel",
- "forge-web",
- "serde",
- "serde_json",
- "sqlx",
- "tokio",
- "uuid",
 ]
 
 [[package]]
@@ -2222,6 +2137,91 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml",
+ "uuid",
+]
+
+[[package]]
+name = "forge-module-crm"
+version = "0.1.0"
+dependencies = [
+ "forge-admin-runtime",
+ "forge-contracts",
+ "forge-data",
+ "forge-kernel",
+ "forge-web",
+]
+
+[[package]]
+name = "forge-module-orders"
+version = "0.1.0"
+dependencies = [
+ "forge-admin-runtime",
+ "forge-contracts",
+ "forge-data",
+ "forge-kernel",
+ "forge-web",
+]
+
+[[package]]
+name = "forge-module-storage"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "forge-admin-runtime",
+ "forge-auth",
+ "forge-contracts",
+ "forge-data-postgres",
+ "forge-kernel",
+ "forge-web",
+ "http 1.5.0",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "forge-module-system"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "forge-admin-runtime",
+ "forge-auth",
+ "forge-contracts",
+ "forge-data-postgres",
+ "forge-kernel",
+ "forge-web",
+ "http 1.5.0",
+ "image",
+ "rand 0.8.8",
+ "redis",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "sysinfo",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "forge-module-task"
+version = "0.1.0"
+dependencies = [
+ "forge-admin-runtime",
+ "forge-auth",
+ "forge-contracts",
+ "forge-data-postgres",
+ "forge-jobs",
+ "forge-kernel",
+ "forge-web",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
  "uuid",
 ]
 

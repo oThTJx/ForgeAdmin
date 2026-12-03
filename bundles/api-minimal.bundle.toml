@@ -1,6 +1,6 @@
 name = "api-minimal"
 
 [[modules]]
-id = "system"
-module = "forge.module.system"
+id = "health"
+module = "forge.module.health"
 enable = true

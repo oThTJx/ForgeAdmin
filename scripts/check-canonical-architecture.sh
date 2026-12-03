@@ -22,7 +22,7 @@ for shell in apps/forge-admin/web*; do
   done
 done
 
-for cap in forge-admin-system forge-admin-task forge-admin-storage forge-admin-orders forge-admin-crm; do
+for cap in forge-module-system forge-module-task forge-module-storage forge-module-orders forge-module-crm; do
   toml="crates/modules/$cap/Cargo.toml"
   if [[ -f "$toml" ]] && grep -Eq 'forge-extension-(api|host|remote)' "$toml"; then
     violate "$cap must not depend on deleted extension infrastructure"

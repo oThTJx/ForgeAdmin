@@ -1,5 +1,5 @@
 use crate::seed::seed_admin;
-use forge_admin_system::{SharedCatalog, SharedNotifications};
+use forge_module_system::{SharedCatalog, SharedNotifications};
 use forge_auth::{PasswordHasher, UserDirectory};
 use forge_seed::{report, SeedContext, SeedFuture, SeedReport, Seeder};
 use std::sync::Arc;

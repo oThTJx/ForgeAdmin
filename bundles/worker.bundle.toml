@@ -1,6 +1,6 @@
 name = "worker"
 
 [[modules]]
-id = "task"
-module = "forge.module.task"
+id = "worker"
+module = "forge.module.worker"
 enable = true

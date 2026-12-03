@@ -14,13 +14,25 @@ pub struct StartupReport {
 
 pub struct ModuleAppBuilder {
     modules: Vec<Arc<dyn Module>>,
+    services: ContainerBuilder,
 }
 
 impl ModuleAppBuilder {
     pub fn new() -> Self {
         Self {
             modules: Vec::new(),
+            services: ContainerBuilder::new(),
         }
+    }
+
+    /// Seed host foundations (e.g. `Executor`) before module `register`.
+    pub fn with_services(mut self, services: ContainerBuilder) -> Self {
+        self.services = services;
+        self
+    }
+
+    pub fn services_mut(&mut self) -> &mut ContainerBuilder {
+        &mut self.services
     }
 
     pub fn module(mut self, module: impl Module) -> Self {
@@ -33,30 +45,123 @@ impl ModuleAppBuilder {
         self
     }
 
-    /// Describe ?? resolve DAG ?? register ?? freeze contributions + DI ?? Built.
-    pub fn build(self) -> ModuleResult<ModuleApp> {
+    /// Describe → resolve DAG → register contributions into the open ContainerBuilder.
+    ///
+    /// Host may bind additional seams on [`ModuleRegistration::services_mut`] before
+    /// [`ModuleRegistration::finish`].
+    pub fn register(self) -> ModuleResult<ModuleRegistration> {
         let registry = ModuleRegistry::from_modules(self.modules)?;
-        let mut services = ContainerBuilder::new();
+        let mut services = self.services;
         let mut contributions = ContributionRegistry::new();
         registry.register_all(&mut services, &mut contributions)?;
         contributions.freeze();
-        let container = services.build()?;
 
-        Ok(ModuleApp {
+        Ok(ModuleRegistration {
             registry,
-            container,
             contributions,
+            services,
             state: ApplicationState::Built,
             initialized: Vec::new(),
             journals: Vec::new(),
             shutdown: Arc::new(ShutdownCoordinator::new()),
         })
     }
+
+    /// Register modules and immediately seal the DI container (tests / simple hosts).
+    pub fn build(self) -> ModuleResult<ModuleApp> {
+        self.register()?.finish()
+    }
 }
 
 impl Default for ModuleAppBuilder {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Post-register, pre-seal assembly: contributions frozen, ContainerBuilder still open.
+pub struct ModuleRegistration {
+    registry: ModuleRegistry,
+    contributions: ContributionRegistry,
+    services: ContainerBuilder,
+    state: ApplicationState,
+    initialized: Vec<ModuleId>,
+    journals: Vec<(ModuleId, ResourceJournal)>,
+    shutdown: Arc<ShutdownCoordinator>,
+}
+
+impl ModuleRegistration {
+    pub fn contributions(&self) -> &ContributionRegistry {
+        &self.contributions
+    }
+
+    pub fn contributions_mut(&mut self) -> &mut ContributionRegistry {
+        &mut self.contributions
+    }
+
+    pub fn services_mut(&mut self) -> &mut ContainerBuilder {
+        &mut self.services
+    }
+
+    pub fn shutdown_coordinator(&self) -> Arc<ShutdownCoordinator> {
+        self.shutdown.clone()
+    }
+
+    /// Run module `initialize` hooks (does not require a sealed Container).
+    pub async fn start(&mut self) -> ModuleResult<StartupReport> {
+        self.state = self.state.transition(ApplicationState::Starting)?;
+        let order: Vec<ModuleId> = self.registry.order().to_vec();
+
+        for id in order {
+            let module = self.registry.get(&id).expect("module present").clone();
+            let ctx = ModuleInitContext::new(id.clone());
+            if let Err(e) = module.initialize(&ctx).await {
+                let mut journal = ctx.journal.into_inner().unwrap_or_else(|p| p.into_inner());
+                let _ = journal.release_all().await;
+                self.rollback().await;
+                self.state = ApplicationState::Failed;
+                return Err(ModuleError::Initialize {
+                    module: id,
+                    message: e.to_string(),
+                });
+            }
+            let journal = ctx.journal.into_inner().unwrap_or_else(|p| p.into_inner());
+            self.journals.push((id.clone(), journal));
+            self.initialized.push(id);
+        }
+
+        self.state = ApplicationState::Running;
+        Ok(StartupReport {
+            initialized: self.initialized.clone(),
+        })
+    }
+
+    async fn rollback(&mut self) {
+        while let Some((id, mut journal)) = self.journals.pop() {
+            let _ = journal.release_all().await;
+            if let Some(module) = self.registry.get(&id) {
+                let ctx = ModuleShutdownContext {
+                    module_id: id.clone(),
+                };
+                let _ = module.shutdown(&ctx).await;
+            }
+            self.initialized.retain(|x| x != &id);
+        }
+        self.initialized.clear();
+    }
+
+    /// Seal DI and produce a running [`ModuleApp`].
+    pub fn finish(self) -> ModuleResult<ModuleApp> {
+        let container = self.services.build()?;
+        Ok(ModuleApp {
+            registry: self.registry,
+            container,
+            contributions: self.contributions,
+            state: self.state,
+            initialized: self.initialized,
+            journals: self.journals,
+            shutdown: self.shutdown,
+        })
     }
 }
 

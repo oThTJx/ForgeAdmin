@@ -21,7 +21,7 @@ Recorded after plans 00–08 plus gate remediation.
 | `cargo check -p forge-admin-server` | PASS |
 | `cargo test -p forge-contracts -p forge-web -p forge-web-axum -p forge-admin-runtime` | PASS |
 | `cargo test -p forge-events -p forge-jobs -p forge-cache -p forge-seed` | PASS |
-| `cargo test -p forge-admin-storage -p forge-storage` | PASS |
+| `cargo test -p forge-module-storage -p forge-storage` | PASS |
 | `cargo test -p forge-storage-s3 --features live` | PASS (1 ignored: live S3) |
 | `cargo test -p forge-admin-server` | PASS with Postgres |
 | `cargo test -p forge-data-postgres --test pg_migration_checksum -- --ignored` | PASS |

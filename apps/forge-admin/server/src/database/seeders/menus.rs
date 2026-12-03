@@ -1,5 +1,5 @@
 use forge_admin_runtime::MenuSeed;
-use forge_admin_system::{apply_menu_seeds, SharedCatalog};
+use forge_module_system::{apply_menu_seeds, SharedCatalog};
 use forge_seed::{report, SeedContext, SeedFuture, SeedReport, Seeder};
 
 pub struct MenusSeeder {

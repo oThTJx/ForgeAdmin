@@ -369,9 +369,9 @@ crates/
     forge-obs-otlp/
     forge-cache-redis/
   capabilities/
-    forge-admin-system/
-    forge-admin-task/
-    forge-admin-storage/
+    forge-module-system/
+    forge-module-task/
+    forge-module-storage/
   extensions/
     forge-extension-api/
     forge-extension-host/
@@ -399,8 +399,8 @@ apps/
     web-soybean/
     web-tailadmin/
     extensions/
-      forge-admin-orders/
-      forge-admin-crm/
+      forge-module-orders/
+      forge-module-crm/
 
 references/
 docs/

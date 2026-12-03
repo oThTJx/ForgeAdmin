@@ -24,15 +24,20 @@ over silent dual-read when a major format is unknown.
 - Extension worldview (`forge-extension-*`, `ExtensionHost`, `apps/*/extensions`)
   is deleted. Move packages into `crates/modules/` and assemble via
   `profile.toml` + `bundles/*.bundle.toml`.
-- Hosts must consume Contribution slots from `ModuleApp`, not free-function
-  seed/route bypass APIs.
+- Hosts must consume Contribution slots from `ModuleApp` / `ModuleRegistration`,
+  not free-function seed/route bypass APIs.
+- Request DI is the sealed ModuleApp Container (host seeds + module `bind*` +
+  host Shared* on `ModuleRegistration::services_mut`); do not build a second graph.
 - Profiles proving non-Admin base: `apps/api-minimal`, `apps/worker`.
 
 ## Migrations
 
 - Applied SQL checksums are immutable; `forge migrate check` rejects edits.
 - Profile process owns the linear migration ledger; Modules contribute fragments
-  through MigrationContribution (one mechanism).
+  through `MigrationContribution` (one mechanism). Host `host::build` applies
+  host versions then contributed fragments before `ModuleApp::start`.
+- Host version **15** remaps menu `owner_id` from `forge.extension.*` to
+  `forge.module.*`. CRM fragments 100/101 keep historical names for checksums.
 
 ## Named routes and URL generation
 

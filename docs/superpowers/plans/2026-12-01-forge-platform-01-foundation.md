@@ -291,12 +291,12 @@ git commit -m "feat: validate extension contributions before startup"
 ### Task 4: Separate Core Modules From Optional Business Extensions
 
 **Files:**
-- Move: `crates/plugins/forge-plugin-system` → `crates/capabilities/forge-admin-system`
-- Move: `crates/plugins/forge-plugin-task` → `crates/capabilities/forge-admin-task`
-- Move: `crates/plugins/forge-plugin-storage` → `crates/capabilities/forge-admin-storage`
+- Move: `crates/plugins/forge-plugin-system` → `crates/capabilities/forge-module-system`
+- Move: `crates/plugins/forge-plugin-task` → `crates/capabilities/forge-module-task`
+- Move: `crates/plugins/forge-plugin-storage` → `crates/capabilities/forge-module-storage`
 - Move: `crates/plugins/forge-plugin-api` → `crates/extensions/forge-extension-api`
-- Move: `apps/forge-admin/plugins/forge-plugin-orders` → `apps/forge-admin/extensions/forge-admin-orders`
-- Move: `apps/forge-admin/plugins/forge-plugin-crm` → `apps/forge-admin/extensions/forge-admin-crm`
+- Move: `apps/forge-admin/plugins/forge-plugin-orders` → `apps/forge-admin/extensions/forge-module-orders`
+- Move: `apps/forge-admin/plugins/forge-plugin-crm` → `apps/forge-admin/extensions/forge-module-crm`
 - Create: `crates/extensions/forge-extension-host/Cargo.toml`
 - Create: `crates/extensions/forge-extension-host/src/lib.rs`
 - Create: `crates/extensions/forge-extension-host/src/catalog.rs`
@@ -309,11 +309,11 @@ git commit -m "feat: validate extension contributions before startup"
 - Create: `apps/forge-admin/extensions/README.md`
 - Modify: `crates/README.md`
 - Delete: `crates/plugins/README.md`
-- Modify: `crates/capabilities/forge-admin-system/src/lib.rs`
-- Modify: `crates/capabilities/forge-admin-task/src/lib.rs`
-- Modify: `crates/capabilities/forge-admin-storage/src/lib.rs`
-- Modify: `apps/forge-admin/extensions/forge-admin-orders/src/lib.rs`
-- Modify: `apps/forge-admin/extensions/forge-admin-crm/src/lib.rs`
+- Modify: `crates/capabilities/forge-module-system/src/lib.rs`
+- Modify: `crates/capabilities/forge-module-task/src/lib.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/lib.rs`
+- Modify: `apps/forge-admin/extensions/forge-module-orders/src/lib.rs`
+- Modify: `apps/forge-admin/extensions/forge-module-crm/src/lib.rs`
 - Modify: `apps/forge-admin/server/src/main.rs`
 - Modify: `apps/forge-admin/server/src/migrations.rs`
 - Modify: `Cargo.toml`
@@ -387,7 +387,7 @@ only `owner_id`; no SQL view, alias, fallback query, or dual write remains.
 
 - [x] **Step 6: Convert Orders and CRM to application extensions**
 
-Rename the crates to `forge-admin-orders` and `forge-admin-crm`, replace each
+Rename the crates to `forge-module-orders` and `forge-module-crm`, replace each
 `PLUGIN_ID` with `EXTENSION_ID`, implement `Extension`, and register them through
 `ExtensionHost`. Their IDs are `forge.extension.orders` and
 `forge.extension.crm`. Remove all `AdminPluginBag` construction.
@@ -406,7 +406,7 @@ Run:
 
 ```bash
 cargo test -p forge-extension-api -p forge-extension-host
-cargo test -p forge-admin-system -p forge-admin-task -p forge-admin-storage
+cargo test -p forge-module-system -p forge-module-task -p forge-module-storage
 cargo check -p forge-admin-server
 ```
 

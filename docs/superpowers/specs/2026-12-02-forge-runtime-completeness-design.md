@@ -536,7 +536,7 @@ Requirements:
 
 ### 13.2 Shared Admin Storage Path
 
-`forge-admin-storage` uses `Arc<dyn ObjectStore>` for bytes and `FileStore` only for metadata:
+`forge-module-storage` uses `Arc<dyn ObjectStore>` for bytes and `FileStore` only for metadata:
 
 - upload writes through `ObjectStore::put`
 - download either streams bytes through the proxy or redirects to a signed download URL

@@ -185,9 +185,9 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
 #[allow(dead_code)] // public for lib / export-admin-schema; host bin embeds this module too
 pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
     use forge_admin_runtime::AdminResourceContribution;
-    use forge_admin_storage::StorageModule;
-    use forge_admin_system::SystemModule;
-    use forge_admin_task::TaskModule;
+    use forge_module_storage::StorageModule;
+    use forge_module_system::SystemModule;
+    use forge_module_task::TaskModule;
     use forge_kernel::module::ModuleAppBuilder;
 
     let mut app = ModuleAppBuilder::new()
@@ -202,9 +202,9 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
         .unwrap_or_default()
         .resources;
     #[cfg(feature = "orders")]
-    resources.push(forge_admin_orders::resource_definition());
+    resources.push(forge_module_orders::resource_definition());
     #[cfg(feature = "crm")]
-    resources.extend(forge_admin_crm::resource_definitions());
+    resources.extend(forge_module_crm::resource_definitions());
     resources
 }
 
@@ -1313,9 +1313,9 @@ pub fn document_storage_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
 mod tests {
     use super::*;
     use forge_admin_runtime::{mount_resource_crud, PermissionPolicy};
-    use forge_admin_storage::StorageModule;
-    use forge_admin_system::SystemModule;
-    use forge_admin_task::TaskModule;
+    use forge_module_storage::StorageModule;
+    use forge_module_system::SystemModule;
+    use forge_module_task::TaskModule;
     use forge_kernel::module::ModuleAppBuilder;
     use forge_web::{
         HandlerFn, Json, OpenApiInfo, PublicRouterContribution, Router, RouterContribution,
@@ -1409,9 +1409,9 @@ mod tests {
         docs = document_storage_routes(docs);
         let mut business = Vec::new();
         #[cfg(feature = "orders")]
-        business.push(forge_admin_orders::resource_definition());
+        business.push(forge_module_orders::resource_definition());
         #[cfg(feature = "crm")]
-        business.extend(forge_admin_crm::resource_definitions());
+        business.extend(forge_module_crm::resource_definitions());
         document_admin_specs_crud(docs, &business)
     }
 

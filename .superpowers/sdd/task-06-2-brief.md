@@ -1,10 +1,10 @@
-﻿### Task 2: Add Upload Intent Metadata Contracts
+### Task 2: Add Upload Intent Metadata Contracts
 
 **Files:**
-- Modify: `crates/capabilities/forge-admin-storage/src/store.rs`
-- Modify: `crates/capabilities/forge-admin-storage/src/pg_store.rs`
-- Modify: `crates/capabilities/forge-admin-storage/src/lib.rs`
-- Test: `crates/capabilities/forge-admin-storage/tests/upload_intents.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/store.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/pg_store.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/lib.rs`
+- Test: `crates/capabilities/forge-module-storage/tests/upload_intents.rs`
 
 **Interfaces:**
 
@@ -39,7 +39,7 @@ fields. For Postgres, force an insert conflict and assert no `forge_files` row c
 
 - [ ] **Step 2: Run tests to verify failure**
 
-Run: `cargo test -p forge-admin-storage --test upload_intents`
+Run: `cargo test -p forge-module-storage --test upload_intents`
 
 Expected: FAIL because intent methods/types do not exist.
 
@@ -50,14 +50,14 @@ intent in one SQL transaction with `WHERE completed_at_unix IS NULL`.
 
 - [ ] **Step 4: Run tests to verify pass**
 
-Run: `cargo test -p forge-admin-storage --test upload_intents`
+Run: `cargo test -p forge-module-storage --test upload_intents`
 
 Expected: PASS; Postgres cases skip when unconfigured.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add crates/capabilities/forge-admin-storage/src/store.rs crates/capabilities/forge-admin-storage/src/pg_store.rs crates/capabilities/forge-admin-storage/src/lib.rs crates/capabilities/forge-admin-storage/tests/upload_intents.rs
+git add crates/capabilities/forge-module-storage/src/store.rs crates/capabilities/forge-module-storage/src/pg_store.rs crates/capabilities/forge-module-storage/src/lib.rs crates/capabilities/forge-module-storage/tests/upload_intents.rs
 git commit -m "feat: add file upload intents"
 ```
 

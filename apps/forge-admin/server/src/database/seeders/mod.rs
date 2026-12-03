@@ -5,7 +5,7 @@ mod menus;
 mod samples;
 
 use forge_admin_runtime::MenuSeed;
-use forge_admin_system::{CatalogStore, NotificationStore, SharedCatalog, SharedNotifications};
+use forge_module_system::{CatalogStore, NotificationStore, SharedCatalog, SharedNotifications};
 use forge_auth::{PasswordHasher, UserDirectory};
 use forge_data::Executor;
 use forge_seed::{SeedError, SeedRegistry};

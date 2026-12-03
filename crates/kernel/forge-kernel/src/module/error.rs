@@ -12,6 +12,9 @@ pub enum ModuleError {
         dependency: ModuleId,
     },
 
+    #[error("missing required seam `{seam}` for module {module}")]
+    MissingSeam { module: ModuleId, seam: String },
+
     #[error("module dependency cycle: {chain}")]
     DependencyCycle { chain: String },
 

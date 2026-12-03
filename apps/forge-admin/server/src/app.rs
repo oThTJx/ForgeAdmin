@@ -1,7 +1,6 @@
 //! Host process entry — assembles modules/extensions and serves until shutdown.
 
 use crate::config::AppConfig;
-use crate::database::migrations;
 use crate::host::{self, HostBuildInput};
 use crate::obs::{install_observability, shutdown_signal};
 use crate::runtime;
@@ -11,8 +10,8 @@ use forge_web_axum::ForgeAxumState;
 
 /// Assemble the product host and run until shutdown.
 ///
-/// Config loading and process exit stay in `main`; this owns connect/migrate,
-/// delegates service construction to [`host::build`], then binds and serves.
+/// Config loading and process exit stay in `main`; this owns connect,
+/// delegates migrate + service construction to [`host::build`], then binds and serves.
 pub async fn run(config: AppConfig) -> Result<(), String> {
     let role_plan = RuntimeRolePlan::for_role(config.process_role);
     install_observability(&config);
@@ -21,8 +20,6 @@ pub async fn run(config: AppConfig) -> Result<(), String> {
     let db = PgDatabase::connect(&config.database_url)
         .await
         .map_err(|e| format!("connect Postgres failed: {e}"))?;
-
-    migrations::run(&db).await.expect("migrations");
 
     let max_body = config.max_body_bytes();
     let addr = config.listen.socket_addr().expect("listen addr");

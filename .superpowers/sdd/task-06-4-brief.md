@@ -1,9 +1,9 @@
-﻿### Task 4: Add Direct Upload Intent Routes
+### Task 4: Add Direct Upload Intent Routes
 
 **Files:**
-- Modify: `crates/capabilities/forge-admin-storage/src/routes.rs`
-- Modify: `crates/capabilities/forge-admin-storage/src/lib.rs`
-- Test: `crates/capabilities/forge-admin-storage/tests/upload_intents.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/routes.rs`
+- Modify: `crates/capabilities/forge-module-storage/src/lib.rs`
+- Test: `crates/capabilities/forge-module-storage/tests/upload_intents.rs`
 
 **Interfaces:**
 - Produces `POST /admin/files/upload-url`, returning
@@ -20,7 +20,7 @@ other invalid objects are deleted best-effort.
 
 - [ ] **Step 2: Run test to verify failure**
 
-Run: `cargo test -p forge-admin-storage --test upload_intents`
+Run: `cargo test -p forge-module-storage --test upload_intents`
 
 Expected: FAIL because the routes do not exist.
 
@@ -33,14 +33,14 @@ after metadata exists.
 
 - [ ] **Step 4: Run test to verify pass**
 
-Run: `cargo test -p forge-admin-storage --test upload_intents`
+Run: `cargo test -p forge-module-storage --test upload_intents`
 
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add crates/capabilities/forge-admin-storage/src/routes.rs crates/capabilities/forge-admin-storage/src/lib.rs crates/capabilities/forge-admin-storage/tests/upload_intents.rs
+git add crates/capabilities/forge-module-storage/src/routes.rs crates/capabilities/forge-module-storage/src/lib.rs crates/capabilities/forge-module-storage/tests/upload_intents.rs
 git commit -m "feat: add direct file upload intents"
 ```
 

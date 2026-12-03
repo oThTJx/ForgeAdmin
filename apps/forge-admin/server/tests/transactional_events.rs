@@ -75,7 +75,7 @@ mod live {
             .with_outbox(outbox)
             .expect("factory");
         runtime
-            .register(forge_admin_orders::resource_definition(), provider)
+            .register(forge_module_orders::resource_definition(), provider)
             .expect("register");
 
         let id = format!(

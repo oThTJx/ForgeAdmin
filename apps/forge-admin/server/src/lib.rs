@@ -9,12 +9,12 @@ pub mod database;
 pub mod events;
 pub mod host;
 pub mod http;
-pub mod jobs;
 pub mod listeners;
 pub mod obs;
 pub mod openapi_catalog;
 pub mod runtime;
 pub mod seed;
+pub mod wiring;
 
 pub use openapi_catalog::{
     collect_host_admin_resources, document_admin_specs_crud, record_schema_from_spec,
