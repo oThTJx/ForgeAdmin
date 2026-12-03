@@ -21,7 +21,7 @@ config. Pair with [`THREAT-MODEL.md`](THREAT-MODEL.md) and
 - [ ] Row scope + field masking verified on new Admin resources.
 - [ ] Outbound URL policy reviewed for new egress clients.
 - [ ] Upload MIME/size limits match product requirements.
-- [ ] Remote extensions use signed tokens/mTLS in non-dev environments.
+- [ ] Module/profile boundaries remain fail-closed and non-Admin profiles retain dependency isolation.
 - [ ] Agent/tool traces redact secrets.
 - [ ] Job leases cannot double-fire for unique keys.
 - [ ] Migration checksum gate still enforced in CI / `forge migrate check`.

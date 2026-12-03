@@ -137,7 +137,11 @@ impl MigrationOwner {
             other if other.starts_with("forge.module.") => Ok(Self::module(other)),
             other if other.starts_with("forge.extension.") => {
                 // Historical extension ids collapse onto module ids.
-                Ok(Self::module(other.replacen("forge.extension.", "forge.module.", 1)))
+                Ok(Self::module(other.replacen(
+                    "forge.extension.",
+                    "forge.module.",
+                    1,
+                )))
             }
             other if other.starts_with("forge.host.") => {
                 Ok(Self::new(MigrationOwnerKind::Host, other))

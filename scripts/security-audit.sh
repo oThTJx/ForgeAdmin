@@ -16,7 +16,7 @@ required_sections=(
   "Field masking"
   "SSRF / outbound URL policy"
   "File upload and content type"
-  "Remote extension isolation"
+  "Module / profile isolation"
   "Agent prompt / tool secret leakage"
   "Queue lease duplication"
   "Migration checksum"
@@ -56,6 +56,16 @@ if [[ -n "$cors_hits" ]] && echo "$cors_hits" | grep -q '\*'; then
     echo "$cors_hits" >&2
     exit 1
   fi
+fi
+
+echo "== trusted proxy and API exposure =="
+if grep -q '\$proxy_add_x_forwarded_for' deploy/nginx-spa.conf; then
+  echo "nginx must overwrite X-Forwarded-For with \$remote_addr behind the single trusted proxy" >&2
+  exit 1
+fi
+if ! grep -q '127\.0\.0\.1:3020:3020' deploy/compose.yml; then
+  echo "compose must bind the API port to loopback; web reaches it over the service network" >&2
+  exit 1
 fi
 
 echo "== secret scanning (lightweight) =="

@@ -157,7 +157,11 @@ pub async fn run_with_fragments(
     module_fragments: impl IntoIterator<Item = MigrationFragment>,
 ) -> Result<(), String> {
     let mut migrations = host_migrations();
-    migrations.extend(module_fragments.into_iter().map(MigrationFragment::into_migration));
+    migrations.extend(
+        module_fragments
+            .into_iter()
+            .map(MigrationFragment::into_migration),
+    );
     migrations.sort_by_key(|m| m.version);
     let store = PgMigrationStore::new(db.clone());
     let migrator = Migrator::new(migrations).map_err(|e| e.to_string())?;

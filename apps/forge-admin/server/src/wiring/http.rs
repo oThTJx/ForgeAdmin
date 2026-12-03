@@ -2,13 +2,13 @@
 
 use crate::config::AppConfig;
 use crate::openapi_catalog;
-use forge_module_system::PgIdempotencyStore;
 use forge_auth::AuthSessionMiddleware;
 use forge_data_postgres::PgDatabase;
+use forge_module_system::PgIdempotencyStore;
 use forge_web::{
     AccessLogMiddleware, CorsMiddleware, HandlerFn, Method, OpenApiBuilder, OpenApiInfo,
-    RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware,
-    TimeoutMiddleware, TracingAccessLog, UrlGenerator,
+    RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware, TimeoutMiddleware,
+    TracingAccessLog, UrlGenerator,
 };
 use serde_json::Value;
 use std::sync::Arc;

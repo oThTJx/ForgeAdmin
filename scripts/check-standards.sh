@@ -156,6 +156,13 @@ if [ -f .cursor/rules/forge-standards.mdc ] && \
   add ".cursor/rules/forge-standards.mdc still references forge-admin-* module crate names"
 fi
 
+while IFS= read -r line; do
+  [ -n "$line" ] && add "CI references deleted extension crate: $line"
+done < <(
+  grep -RIn -E 'cargo[[:space:]]+(test|check|build|run).*forge-extension-' \
+    .github 2>/dev/null || true
+)
+
 if [ "${#violations[@]}" -gt 0 ]; then
   echo "standards violations:"
   printf '  %s\n' "${violations[@]}"

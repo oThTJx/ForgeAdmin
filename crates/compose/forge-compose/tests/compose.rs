@@ -1,6 +1,6 @@
 use forge_compose::{
-    apply_patches, dump_profile, preflight_seams, ModuleRow, ProfileManifest, ResolvedProfile,
-    resolve_profile,
+    apply_patches, dump_profile, preflight_seams, resolve_profile, ModuleRow, ProfileManifest,
+    ResolvedProfile,
 };
 use forge_kernel::module::ModuleDescriptor;
 use std::path::PathBuf;
@@ -87,24 +87,24 @@ fn preflight_rejects_missing_seam() {
         modules: vec![row("task", "forge.module.task")],
     };
     let err = preflight_seams(&resolved, |id| match id {
-        "forge.module.task" => Some(
-            ModuleDescriptor::new("forge.module.task").requires("admin.system"),
-        ),
+        "forge.module.task" => {
+            Some(ModuleDescriptor::new("forge.module.task").requires("admin.system"))
+        }
         _ => None,
     })
     .expect_err("missing seam");
     let msg = err.to_string();
-    assert!(msg.contains("admin.system") || msg.contains("missing"), "{msg}");
+    assert!(
+        msg.contains("admin.system") || msg.contains("missing"),
+        "{msg}"
+    );
 }
 
 #[test]
 fn preflight_rejects_duplicate_seam_provider() {
     let resolved = ResolvedProfile {
         name: "x".into(),
-        modules: vec![
-            row("a", "forge.module.a"),
-            row("b", "forge.module.b"),
-        ],
+        modules: vec![row("a", "forge.module.a"), row("b", "forge.module.b")],
     };
     let err = preflight_seams(&resolved, |id| match id {
         "forge.module.a" => Some(ModuleDescriptor::new("forge.module.a").provides("auth")),
@@ -112,7 +112,9 @@ fn preflight_rejects_duplicate_seam_provider() {
         _ => None,
     })
     .expect_err("duplicate seam");
-    assert!(err.to_string().contains("auth") || err.to_string().to_lowercase().contains("duplicate"));
+    assert!(
+        err.to_string().contains("auth") || err.to_string().to_lowercase().contains("duplicate")
+    );
 }
 
 #[test]
@@ -125,9 +127,9 @@ fn preflight_ok_when_requires_satisfied() {
         ],
     };
     preflight_seams(&resolved, |id| match id {
-        "forge.module.system" => Some(
-            ModuleDescriptor::new("forge.module.system").provides("admin.system"),
-        ),
+        "forge.module.system" => {
+            Some(ModuleDescriptor::new("forge.module.system").provides("admin.system"))
+        }
         "forge.module.task" => Some(
             ModuleDescriptor::new("forge.module.task")
                 .provides("admin.task")

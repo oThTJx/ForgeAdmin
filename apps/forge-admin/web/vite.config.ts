@@ -5,6 +5,15 @@ import react from "@vitejs/plugin-react";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
+function packageName(id: string) {
+  const normalized = id.replaceAll("\\", "/");
+  const marker = "/node_modules/";
+  const offset = normalized.lastIndexOf(marker);
+  if (offset < 0) return "";
+  const parts = normalized.slice(offset + marker.length).split("/");
+  return parts[0]?.startsWith("@") ? `${parts[0]}/${parts[1] ?? ""}` : (parts[0] ?? "");
+}
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -13,13 +22,31 @@ export default defineConfig({
     },
   },
   build: {
-    // Framework vendor (antd + pro-components + refine) is one chunk; admin pages
-    // are lazy route chunks. The limit reflects the framework floor, not app code.
-    chunkSizeWarningLimit: 3000,
+    // Keep independent framework families cacheable and avoid one multi-megabyte
+    // vendor chunk blocking first paint.
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes("node_modules")) return "vendor";
+          if (!id.includes("node_modules")) return;
+          const name = packageName(id);
+          if (name.startsWith("@refinedev/")) return "refine";
+          if (name.startsWith("@ant-design/pro-")) return "pro";
+          if (
+            name === "antd" ||
+            name === "sunflower-antd" ||
+            name.startsWith("@ant-design/") ||
+            name.startsWith("@rc-component/") ||
+            name.startsWith("rc-")
+          ) {
+            return "antd";
+          }
+          if (
+            ["react", "react-dom", "react-router", "react-router-dom", "scheduler"].includes(name) ||
+            name === "@remix-run/router"
+          ) {
+            return "react";
+          }
+          return "vendor";
         },
       },
     },

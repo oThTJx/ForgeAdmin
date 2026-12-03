@@ -1,10 +1,10 @@
 //! Auth store selection (Postgres vs Redis) behind shared traits.
 
-use forge_module_system::{SharedInvalidation, SharedSessions};
 use forge_auth::{
     shared_auth, AuthService, LoginAttemptStore, PasswordHasher, PgUserDirectory, SessionStore,
     SharedAuth,
 };
+use forge_module_system::{SharedInvalidation, SharedSessions};
 use std::sync::Arc;
 use std::time::Duration;
 

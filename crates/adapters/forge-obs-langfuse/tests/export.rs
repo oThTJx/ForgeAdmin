@@ -8,8 +8,8 @@ fn config() -> LangfuseOtlpConfig {
         .trace_content(false)
 }
 
-#[test]
-fn install_validates_config() {
+#[tokio::test(flavor = "multi_thread")]
+async fn install_validates_config() {
     assert!(install_langfuse_otlp(config()).is_ok());
     assert!(install_langfuse_otlp(LangfuseOtlpConfig::new("", "pk", "sk")).is_err());
 }

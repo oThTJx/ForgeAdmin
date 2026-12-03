@@ -71,7 +71,7 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "3020:3020"
+      - "127.0.0.1:3020:3020"
     volumes:
       - forge_files:/app/data/files
     restart: unless-stopped

@@ -464,7 +464,9 @@ fn audit_resources() -> Vec<AdminResourceSpec> {
 impl Module for TaskModule {
     fn descriptor(&self) -> ModuleDescriptor {
         // No hard require on admin.system so Profile `worker` can mount task alone.
-        ModuleDescriptor::new(MODULE_ID).provides("admin.task").provides("jobs.queue")
+        ModuleDescriptor::new(MODULE_ID)
+            .provides("admin.task")
+            .provides("jobs.queue")
     }
 
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
@@ -487,10 +489,9 @@ impl Module for TaskModule {
             ),
             |dst, src| dst.merge(src),
         )?;
-        registrar.contribute_merge(
-            MenuContribution::from_seeds(menu_seeds()),
-            |dst, src| dst.merge(src),
-        )?;
+        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
+            dst.merge(src)
+        })?;
         registrar.contribute_merge(
             PermissionContribution::from_codes(permission_codes()),
             |dst, src| dst.merge(src),
@@ -499,10 +500,9 @@ impl Module for TaskModule {
             AdminResourceContribution::from_resources(audit_resources()),
             |dst, src| dst.merge(src),
         )?;
-        registrar.contribute_merge(
-            RouterContribution::from_router(routes()),
-            |dst, src| dst.merge(src),
-        )?;
+        registrar.contribute_merge(RouterContribution::from_router(routes()), |dst, src| {
+            dst.merge(src)
+        })?;
         Ok(())
     }
 

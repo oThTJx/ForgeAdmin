@@ -1,8 +1,7 @@
 //! ObjectStore-backed admin file routes (Plan 06 Task 3).
 
-use forge_module_storage::{
-    routes, FileRecord, FileStore, MemoryFileStore, SharedStorage, StorageConfig, StorageState,
-};
+mod support;
+
 use forge_auth::{
     shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
     MemoryUserDirectory, UserAccount, UserStatus, SESSION_COOKIE_NAME,
@@ -13,11 +12,15 @@ use forge_contracts::storage::{
 };
 use forge_kernel::core::AttrMap;
 use forge_kernel::di::ContainerBuilder;
+use forge_module_storage::{
+    FileRecord, FileStore, MemoryFileStore, SharedStorage, StorageConfig, StorageState,
+};
 use forge_web::{execute_request, RequestParts, Router};
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use support::storage_router;
 
 #[derive(Default)]
 struct FakeObjectStore {
@@ -216,7 +219,7 @@ async fn fixture() -> Fixture {
     let container = b.build().unwrap();
     let router = Router::new()
         .layer(Arc::new(AuthSessionMiddleware::required()))
-        .merge(routes());
+        .merge(storage_router());
 
     Fixture {
         container,

@@ -2,23 +2,36 @@
 
 use crate::database::seeders::{product_seed_registry, ProductSeedInput};
 use forge_admin_runtime::MenuSeed;
-use forge_module_system::{SharedCatalog, SharedHasher, SharedNotifications, SharedUsers};
 use forge_data_postgres::PgDatabase;
 use forge_kernel::di::Container;
+use forge_module_system::{SharedCatalog, SharedHasher, SharedNotifications, SharedUsers};
 use forge_seed::{context, PgSeedStore, SeedRunner, DEFAULT_SEED_LOCK_KEY};
 use std::sync::Arc;
 
-pub async fn run(
-    db: &PgDatabase,
-    admin_password: String,
-    seed_force: bool,
-    catalog: SharedCatalog,
-    users: SharedUsers,
-    hasher: SharedHasher,
-    notifications: SharedNotifications,
-    menus: Vec<MenuSeed>,
-    container: Container,
-) -> Result<(), String> {
+pub(crate) struct SeedRunInput<'a> {
+    pub db: &'a PgDatabase,
+    pub admin_password: String,
+    pub seed_force: bool,
+    pub catalog: SharedCatalog,
+    pub users: SharedUsers,
+    pub hasher: SharedHasher,
+    pub notifications: SharedNotifications,
+    pub menus: Vec<MenuSeed>,
+    pub container: Container,
+}
+
+pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
+    let SeedRunInput {
+        db,
+        admin_password,
+        seed_force,
+        catalog,
+        users,
+        hasher,
+        notifications,
+        menus,
+        container,
+    } = input;
     let seed_store = PgSeedStore::new(db.clone());
     seed_store
         .ensure_schema()

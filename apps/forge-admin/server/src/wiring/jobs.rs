@@ -1,11 +1,13 @@
 //! Install Module-contributed job handlers; start workers/scheduler.
 
 use crate::runtime;
+use forge_data_postgres::PgDatabase;
+use forge_jobs::{
+    JobHandlerContribution, JobHandlerEntry, JobQueue, JobRegistry, PgJobQueue, ScheduleSpec,
+};
+use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_system::SharedUsers;
 use forge_module_task::{JobAdminState, PgScheduleStore, ScheduleStore, SharedJobAdmin};
-use forge_data_postgres::PgDatabase;
-use forge_jobs::{JobHandlerContribution, JobHandlerEntry, JobQueue, JobRegistry, PgJobQueue, ScheduleSpec};
-use forge_kernel::runtime::RuntimeRolePlan;
 use std::sync::Arc;
 
 pub struct JobsBundle {

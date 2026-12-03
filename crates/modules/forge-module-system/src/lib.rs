@@ -668,10 +668,9 @@ impl Module for SystemModule {
         registrar.contribute_merge(MigrationContribution::owner(MODULE_ID), |dst, src| {
             dst.merge(src)
         })?;
-        registrar.contribute_merge(
-            MenuContribution::from_seeds(menu_seeds()),
-            |dst, src| dst.merge(src),
-        )?;
+        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
+            dst.merge(src)
+        })?;
         registrar.contribute_merge(
             PermissionContribution::from_codes(permission_codes()),
             |dst, src| dst.merge(src),

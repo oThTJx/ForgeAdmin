@@ -6,15 +6,15 @@ use forge_admin_runtime::{
     MigrationContribution, MigrationFragment, PermissionContribution, ResourceDataProvider,
     ResourceProviderContribution,
 };
-use forge_jobs::JobHandlerContribution;
-use forge_module_storage::StorageModule;
-use forge_module_system::SystemModule;
-use forge_module_task::TaskModule;
 use forge_compose::{dump_profile, load_profile_file, preflight_seams, resolve_profile};
 use forge_data::Executor;
 use forge_data_postgres::PgDatabase;
+use forge_jobs::JobHandlerContribution;
 use forge_kernel::di::ContainerBuilder;
 use forge_kernel::module::{ModuleAppBuilder, ModuleRegistration};
+use forge_module_storage::StorageModule;
+use forge_module_system::SystemModule;
+use forge_module_task::TaskModule;
 use forge_web::{PublicRouterContribution, Router, RouterContribution};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -47,12 +47,11 @@ pub async fn assemble(db: &PgDatabase) -> Result<ModuleAssembly, String> {
     let bundles_dir = root.join("bundles");
     let profile = load_profile_file(&profile_path)
         .map_err(|e| format!("load profile {}: {e}", profile_path.display()))?;
-    let resolved = resolve_profile(&profile, &bundles_dir)
-        .map_err(|e| format!("resolve profile: {e}"))?;
+    let resolved =
+        resolve_profile(&profile, &bundles_dir).map_err(|e| format!("resolve profile: {e}"))?;
     tracing::info!("{}", dump_profile(&resolved).trim_end());
     catalog::require_feature(&resolved)?;
-    preflight_seams(&resolved, catalog::describe)
-        .map_err(|e| format!("profile preflight: {e}"))?;
+    preflight_seams(&resolved, catalog::describe).map_err(|e| format!("profile preflight: {e}"))?;
 
     let executor: Arc<dyn Executor> = Arc::new(db.clone());
     let mut services = ContainerBuilder::new();

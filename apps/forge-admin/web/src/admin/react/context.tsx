@@ -4,45 +4,21 @@ import {
   createAdminResourceRuntime,
   createAuthProvider,
   createSavedViewProvider,
-  type AccessProvider,
   type AdminApiClient,
-  type AdminResourceRuntime,
-  type AuthProvider,
   type CreateAdminClientOptions,
-  type SavedViewProvider,
 } from "@/admin";
-import {
-  createContext,
-  useContext,
-  useMemo,
-  type ReactNode,
-} from "react";
+import { useMemo, type ReactNode } from "react";
+import { AdminContext, type AdminServices } from "./context-store";
 import {
   createRefineAccessProvider,
-  type RefineAccessProvider,
 } from "./refine/access-provider";
 import {
   createRefineAuthProvider,
   type RefineAuthOptions,
-  type RefineAuthProvider,
 } from "./refine/auth-provider";
-import {
-  createRefineDataProvider,
-  type RefineDataProvider,
-} from "./refine/data-provider";
+import { createRefineDataProvider } from "./refine/data-provider";
 
-export type AdminServices = {
-  client: AdminApiClient;
-  auth: AuthProvider;
-  access: AccessProvider;
-  resources: AdminResourceRuntime;
-  savedViews: SavedViewProvider;
-  dataProvider: RefineDataProvider;
-  authProvider: RefineAuthProvider;
-  accessProvider: RefineAccessProvider;
-};
-
-const AdminContext = createContext<AdminServices | null>(null);
+export type { AdminServices } from "./context-store";
 
 export type AdminProviderProps = {
   children: ReactNode;
@@ -85,12 +61,4 @@ export function AdminProvider({
   return (
     <AdminContext.Provider value={value}>{children}</AdminContext.Provider>
   );
-}
-
-export function useAdmin(): AdminServices {
-  const ctx = useContext(AdminContext);
-  if (!ctx) {
-    throw new Error("useAdmin must be used within AdminProvider");
-  }
-  return ctx;
 }

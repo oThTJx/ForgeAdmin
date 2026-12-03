@@ -4,7 +4,7 @@ import {
   type AdminMetaResource,
 } from "@/admin";
 import { useCallback, useEffect, useState } from "react";
-import { useAdmin } from "./context";
+import { useAdmin } from "./use-admin";
 
 export type UseAdminResourceResult = {
   resource: AdminMetaResource | undefined;

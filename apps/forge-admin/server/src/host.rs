@@ -3,11 +3,6 @@
 use crate::config::AppConfig;
 use crate::wiring::{self, di::DiInputs};
 use forge_admin_runtime::{AdminRuntime, AdminUnitOfWork, AuditSink, PermissionPolicy, PgAuditLog};
-use forge_module_system::{
-    CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgNotificationStore, PgSavedViewStore,
-    RedisCaptchaStore, SharedCatalog, SharedHasher, SharedNotifications, SharedSavedViews,
-    SharedSessions, SharedUsers,
-};
 use forge_auth::{
     default_hasher, PgLoginAttemptStore, PgSessionStore, PgUserDirectory, RedisLoginAttemptStore,
     RedisSessionStore,
@@ -16,6 +11,11 @@ use forge_data_postgres::PgDatabase;
 use forge_kernel::di::Container;
 use forge_kernel::module::ModuleApp;
 use forge_kernel::runtime::RuntimeRolePlan;
+use forge_module_system::{
+    CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgNotificationStore,
+    PgSavedViewStore, RedisCaptchaStore, SharedCatalog, SharedHasher, SharedNotifications,
+    SharedSavedViews, SharedSessions, SharedUsers,
+};
 use forge_web::Router;
 use std::sync::Arc;
 
@@ -97,13 +97,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .map_err(|e| format!("start modules: {e}"))?;
 
     let users_dyn: SharedUsers = users.clone();
-    let mut jobs = wiring::jobs::build(
-        &db,
-        &role_plan,
-        modules.job_handlers,
-        users_dyn.clone(),
-    )
-    .await?;
+    let mut jobs =
+        wiring::jobs::build(&db, &role_plan, modules.job_handlers, users_dyn.clone()).await?;
     let outbox = wiring::outbox::build(
         &db,
         &role_plan,
@@ -119,7 +114,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         audit.clone(),
         uow,
         outbox.appender.clone(),
-        modules.resources.drain(..).collect(),
+        std::mem::take(&mut modules.resources),
         std::mem::take(&mut modules.providers),
     )?;
     let admin: AppAdmin = Arc::new(admin_rt);
@@ -184,17 +179,17 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
 
     // Seed after DI seal so SeedContext shares the ModuleApp Container.
     if run_seeds {
-        wiring::seeds::run(
-            &db,
+        wiring::seeds::run(wiring::seeds::SeedRunInput {
+            db: &db,
             admin_password,
             seed_force,
             catalog,
-            users_dyn,
-            hasher_bind,
+            users: users_dyn,
+            hasher: hasher_bind,
             notifications,
             menus,
-            container.clone(),
-        )
+            container: container.clone(),
+        })
         .await?;
     }
 

@@ -219,10 +219,10 @@ fn business_crud_openapi_is_spec_driven() {
         document_admin_specs_crud, document_host_ops, document_storage_routes,
         document_system_routes, document_task_routes, with_product_schemas,
     };
+    use forge_kernel::module::ModuleAppBuilder;
     use forge_module_storage::StorageModule;
     use forge_module_system::SystemModule;
     use forge_module_task::TaskModule;
-    use forge_kernel::module::ModuleAppBuilder;
     use forge_web::{
         HandlerFn, Json, OpenApiBuilder, OpenApiInfo, PublicRouterContribution, Router,
         RouterContribution,

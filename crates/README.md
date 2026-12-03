@@ -6,12 +6,10 @@
 | `contracts/` | `forge-contracts` — semver-versioned public platform contracts |
 | `runtime/` | Domain capabilities: web, data, auth, admin-runtime, jobs, agent, obs |
 | `adapters/` | Concrete drivers (`forge-web-axum`, `forge-data-postgres`) |
-| `capabilities/` | **First-party core modules** — `forge-module-system`, `task`, `storage` |
-| `extensions/` | Optional extension infra — `forge-extension-api`, `forge-extension-host` |
+| `modules/` | First-class Modules: `forge-module-system`, `task`, `storage`, `orders`, `crm` |
+| `compose/` | Bundle/Profile resolution and seam preflight |
 | `umbrella/` | `forge` feature-gated re-exports for consumers |
 | `tools/` | Optional `forge new app` scaffold (`forge-cli`; no codegen wizard) |
 
-Product host + 5 self-contained UIs: `apps/forge-admin/`.  
-Host business / sample extensions: `apps/forge-admin/extensions/`.  
-Core capability modules: `crates/capabilities/` (allowlist; business extensions never here).  
-`plugins/` trees are forbidden.
+Product host + single SPA: `apps/forge-admin/`. Non-Admin profiles: `apps/api-minimal/`
+and `apps/worker/`. Legacy `plugins/`, `extensions/`, and `capabilities/` trees are forbidden.

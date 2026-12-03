@@ -204,6 +204,14 @@ if ($rule -and $rule -match 'forge-admin-system|forge-admin-task|forge-admin-sto
     Add-Violation ".cursor/rules/forge-standards.mdc still references forge-admin-* module crate names"
 }
 
+# 12) CI must not invoke deleted crate names
+$ciHits = Get-ChildItem ".github" -Recurse -File -ErrorAction SilentlyContinue |
+    Select-String -Pattern 'cargo\s+(test|check|build|run).*forge-extension-' -ErrorAction SilentlyContinue
+foreach ($h in @($ciHits)) {
+    $rel = $h.Path.Substring((Get-Location).Path.Length + 1)
+    Add-Violation "CI references deleted extension crate in ${rel}:$($h.LineNumber)"
+}
+
 if ($violations.Count -gt 0) {
     Write-Host "standards violations:" -ForegroundColor Red
     $violations | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }

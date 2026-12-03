@@ -3,11 +3,11 @@
 //! `FORGE_DATABASE_URL=postgres://... cargo test -p forge-module-system --features postgres --test pg_catalog -- --ignored`
 #![cfg(feature = "postgres")]
 
+use forge_data_postgres::PgDatabase;
 use forge_module_system::{
     CatalogStore, DeptRecord, DictItemRecord, DictTypeRecord, LoginLogRecord, MenuRecord,
     ParamRecord, PgCatalog, RoleRecord, UserProfileExtra,
 };
-use forge_data_postgres::PgDatabase;
 
 fn menu() -> MenuRecord {
     MenuRecord {

@@ -51,7 +51,7 @@ profile.toml + bundles
 - **API** — HTTP Admin + system routes; may embed a worker for demos.
 - **Worker** — claims jobs (`forge-jobs`); `apps/worker` starts no HTTP.
 - **Scheduler** — UTC cron → enqueue; never bypasses unique job keys.
-- **api-minimal** — health ModuleApp only; proves base is not Admin-bound.
+- **api-minimal** — health Contribution smoke; proves base is not Admin-bound.
 
 ## Frontend
 

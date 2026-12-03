@@ -3,18 +3,18 @@
 use crate::config::{AppConfig, CacheDriver};
 use crate::http::{DbPing, MetricsDoc, OpenApiDoc};
 use forge_admin_runtime::{AdminRuntime, PermissionPolicy, SharedAudit};
-use forge_module_storage::SharedStorage;
-use forge_module_system::{
-    SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedNotifications,
-    SharedSavedViews, SharedSessions, SharedUsers,
-};
-use forge_module_task::SharedJobAdmin;
 use forge_auth::{AuthGateway, SharedAuth};
 use forge_cache::{Cache, MemoryCacheStore};
 use forge_cache_redis::RedisCacheStore;
 use forge_contracts::cache::CacheStore;
 use forge_data_postgres::PgDatabase;
 use forge_kernel::di::ContainerBuilder;
+use forge_module_storage::SharedStorage;
+use forge_module_system::{
+    SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedNotifications,
+    SharedSavedViews, SharedSessions, SharedUsers,
+};
+use forge_module_task::SharedJobAdmin;
 use forge_web::{OriginPolicy, UrlGenerator};
 use serde_json::Value;
 use std::sync::Arc;

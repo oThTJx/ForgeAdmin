@@ -1,4 +1,4 @@
-//! Profile `worker` — jobs queue only; no HTTP listener and no Admin modules.
+//! Profile `worker` — jobs composition smoke; no HTTP listener and no Admin modules.
 
 use forge_compose::{dump_profile, load_profile_file, preflight_seams, resolve_profile};
 use forge_jobs::{JobEnvelope, JobQueue, MemoryJobQueue};
@@ -57,7 +57,8 @@ fn describe(module_id: &str) -> Option<ModuleDescriptor> {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = workspace_root();
-    let profile = load_profile_file(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("profile.toml"))?;
+    let profile =
+        load_profile_file(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("profile.toml"))?;
     let resolved = resolve_profile(&profile, root.join("bundles"))?;
     print!("{}", dump_profile(&resolved));
     preflight_seams(&resolved, describe)?;

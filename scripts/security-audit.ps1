@@ -15,7 +15,7 @@ $required = @(
     "Field masking",
     "SSRF / outbound URL policy",
     "File upload and content type",
-    "Remote extension isolation",
+    "Module / profile isolation",
     "Agent prompt / tool secret leakage",
     "Queue lease duplication",
     "Migration checksum"
@@ -58,6 +58,16 @@ if ($wild.Count -gt 0) {
     if (@($cred).Count -gt 0) {
         throw "credentialed wildcard CORS detected"
     }
+}
+
+Write-Host "== trusted proxy and API exposure =="
+$nginx = Get-Content -Raw "deploy/nginx-spa.conf"
+if ($nginx -match '\$proxy_add_x_forwarded_for') {
+    throw "nginx must overwrite X-Forwarded-For with `$remote_addr behind the single trusted proxy"
+}
+$compose = Get-Content -Raw "deploy/compose.yml"
+if ($compose -notmatch '127\.0\.0\.1:3020:3020') {
+    throw "compose must bind the API port to loopback; web reaches it over the service network"
 }
 
 Write-Host "== secret scanning (lightweight) =="

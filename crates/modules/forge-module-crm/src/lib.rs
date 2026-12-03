@@ -553,7 +553,11 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
     vec![
         // Historical name prefix `forge.extension.crm` is immutable (applied checksums).
         MigrationFragment::new(100, "forge.extension.crm:crm-init", SCHEMA_SQL),
-        MigrationFragment::new(101, "forge.extension.crm:crm-scope-columns", SCOPE_COLUMNS_SQL),
+        MigrationFragment::new(
+            101,
+            "forge.extension.crm:crm-scope-columns",
+            SCOPE_COLUMNS_SQL,
+        ),
     ]
 }
 
@@ -603,10 +607,9 @@ impl Module for CrmModule {
             ResourceProviderContribution::from_map(provider_map),
             |dst, src| dst.merge(src),
         )?;
-        registrar.contribute_merge(
-            MenuContribution::from_seeds(menu_seeds()),
-            |dst, src| dst.merge(src),
-        )?;
+        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
+            dst.merge(src)
+        })?;
         registrar.contribute_merge(
             PermissionContribution::from_codes(permission_codes()),
             |dst, src| dst.merge(src),

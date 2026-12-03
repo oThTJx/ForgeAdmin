@@ -60,10 +60,7 @@ pub fn dump_profile(resolved: &ResolvedProfile) -> String {
 }
 
 /// Preflight: unknown modules + seam provides/requires using descriptor callbacks.
-pub fn preflight_seams<F>(
-    resolved: &ResolvedProfile,
-    mut describe: F,
-) -> ComposeResult<()>
+pub fn preflight_seams<F>(resolved: &ResolvedProfile, mut describe: F) -> ComposeResult<()>
 where
     F: FnMut(&str) -> Option<forge_kernel::module::ModuleDescriptor>,
 {

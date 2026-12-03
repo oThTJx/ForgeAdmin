@@ -26,7 +26,10 @@ fn check_exits_validation_for_unknown_module_in_profile() {
     }];
     let err = check::run_profile(&rows).expect_err("unknown module must fail");
     assert_eq!(err.exit_code(), VALIDATION);
-    assert!(err.to_string().contains("unknown") || err.to_string().contains("missing"), "{err}");
+    assert!(
+        err.to_string().contains("unknown") || err.to_string().contains("missing"),
+        "{err}"
+    );
 }
 
 #[test]

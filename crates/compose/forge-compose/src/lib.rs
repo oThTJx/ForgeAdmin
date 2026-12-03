@@ -13,6 +13,4 @@ pub use patch::{
     apply_patches, dump_profile, load_bundle_file, load_profile_file, preflight_seams,
     resolve_profile,
 };
-pub use types::{
-    BundleManifest, ModuleRow, PatchOp, ProfileManifest, ResolvedProfile,
-};
+pub use types::{BundleManifest, ModuleRow, PatchOp, ProfileManifest, ResolvedProfile};

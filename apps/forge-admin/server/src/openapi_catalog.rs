@@ -185,10 +185,10 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
 #[allow(dead_code)] // public for lib / export-admin-schema; host bin embeds this module too
 pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
     use forge_admin_runtime::AdminResourceContribution;
+    use forge_kernel::module::ModuleAppBuilder;
     use forge_module_storage::StorageModule;
     use forge_module_system::SystemModule;
     use forge_module_task::TaskModule;
-    use forge_kernel::module::ModuleAppBuilder;
 
     let mut app = ModuleAppBuilder::new()
         .module(SystemModule)
@@ -1313,10 +1313,10 @@ pub fn document_storage_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
 mod tests {
     use super::*;
     use forge_admin_runtime::{mount_resource_crud, PermissionPolicy};
+    use forge_kernel::module::ModuleAppBuilder;
     use forge_module_storage::StorageModule;
     use forge_module_system::SystemModule;
     use forge_module_task::TaskModule;
-    use forge_kernel::module::ModuleAppBuilder;
     use forge_web::{
         HandlerFn, Json, OpenApiInfo, PublicRouterContribution, Router, RouterContribution,
     };

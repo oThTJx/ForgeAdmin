@@ -1,9 +1,9 @@
 export {
   AdminProvider,
-  useAdmin,
   type AdminProviderProps,
   type AdminServices,
 } from "./context";
+export { useAdmin } from "./use-admin";
 export {
   useAdminAction,
   useAdminResource,

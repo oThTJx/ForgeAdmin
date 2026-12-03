@@ -115,10 +115,12 @@ async fn owned_ledgers_allow_same_version_under_different_owners() {
 }
 
 #[test]
-fn legacy_plugin_ids_map_to_module_and_extension_owners() {
+fn legacy_plugin_and_extension_ids_map_to_module_owners() {
     let system = MigrationOwner::from_legacy_plugin_id("forge.plugin.system").unwrap();
     assert_eq!(system.id, "forge.module.system");
     let orders = MigrationOwner::from_legacy_plugin_id("forge.plugin.orders").unwrap();
-    assert_eq!(orders.id, "forge.extension.orders");
+    assert_eq!(orders.id, "forge.module.orders");
+    let legacy_orders = MigrationOwner::from_legacy_plugin_id("forge.extension.orders").unwrap();
+    assert_eq!(legacy_orders.id, "forge.module.orders");
     assert!(MigrationOwner::from_legacy_plugin_id("forge.plugin.unknown").is_err());
 }

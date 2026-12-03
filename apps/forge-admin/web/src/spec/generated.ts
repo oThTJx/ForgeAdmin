@@ -2,12 +2,12 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 97ef52b05e4f71498aacce4df7356e0040c69213eeae6a5065734c57863a60f2
+ * SHA-256: 81f905df4cc44c9d139f1430d045f85add4e5e71133c34d7ed00018a9263b940
  */
 
 export const ADMIN_SCHEMA_VERSION = 1 as const;
-export const ADMIN_SCHEMA_CHECKSUM = "291cdcfdd5010118" as const;
-export const ADMIN_SCHEMA_SHA256 = "97ef52b05e4f71498aacce4df7356e0040c69213eeae6a5065734c57863a60f2" as const;
+export const ADMIN_SCHEMA_CHECKSUM = "eb328d2a28bd7522" as const;
+export const ADMIN_SCHEMA_SHA256 = "81f905df4cc44c9d139f1430d045f85add4e5e71133c34d7ed00018a9263b940" as const;
 
 export const RESOURCE_IDS = [
   "activities",
@@ -578,12 +578,12 @@ export type ResourceTypeMap = {
 };
 
 export const RESOURCES = {
-  "activities": {"id":"activities","accessPermission":"activities.access","ownerId":"forge.extension.crm","fields":["customer_id","deleted","due_at","id","kind","opportunity_id","owner_id","subject","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "contacts": {"id":"contacts","accessPermission":"contacts.access","ownerId":"forge.extension.crm","fields":["customer_id","deleted","dept_id","email","id","name","owner_id","phone","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "customers": {"id":"customers","accessPermission":"customers.access","ownerId":"forge.extension.crm","fields":["deleted","dept_id","id","industry","name","owner_id","status","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "opportunities": {"id":"opportunities","accessPermission":"opportunities.access","ownerId":"forge.extension.crm","fields":["amount","customer_id","deleted","dept_id","id","owner_id","stage","title","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "orders": {"id":"orders","accessPermission":"orders.access","ownerId":"forge.extension.orders","fields":["deleted","dept_id","id","owner_id","qty","site","title","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "products": {"id":"products","accessPermission":"products.access","ownerId":"forge.extension.crm","fields":["deleted","dept_id","id","name","owner_id","price","sku","unit","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
+  "activities": {"id":"activities","accessPermission":"activities.access","ownerId":"forge.module.crm","fields":["customer_id","deleted","due_at","id","kind","opportunity_id","owner_id","subject","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
+  "contacts": {"id":"contacts","accessPermission":"contacts.access","ownerId":"forge.module.crm","fields":["customer_id","deleted","dept_id","email","id","name","owner_id","phone","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
+  "customers": {"id":"customers","accessPermission":"customers.access","ownerId":"forge.module.crm","fields":["deleted","dept_id","id","industry","name","owner_id","status","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
+  "opportunities": {"id":"opportunities","accessPermission":"opportunities.access","ownerId":"forge.module.crm","fields":["amount","customer_id","deleted","dept_id","id","owner_id","stage","title","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
+  "orders": {"id":"orders","accessPermission":"orders.access","ownerId":"forge.module.orders","fields":["deleted","dept_id","id","owner_id","qty","site","title","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
+  "products": {"id":"products","accessPermission":"products.access","ownerId":"forge.module.crm","fields":["deleted","dept_id","id","name","owner_id","price","sku","unit","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "storage.files": {"id":"storage.files","accessPermission":"storage.access","ownerId":"forge.module.storage","fields":["content_type","created_at_unix","id","name","sha256","size","stored_name","uploaded_by"],"actions":["create","delete"],"componentKeys":[]} as const,
   "system.audit": {"id":"system.audit","accessPermission":"audit.read","ownerId":"forge.module.system","fields":["action","actor_user_id","after","at_unix","before","id","record_id","resource_id"],"actions":[],"componentKeys":[]} as const,
   "system.depts": {"id":"system.depts","accessPermission":"system.dept.access","ownerId":"forge.module.system","fields":["id","name","parent_id","sort","status"],"actions":["create","delete","update"],"componentKeys":[]} as const,

@@ -1,9 +1,9 @@
 //! Idempotent product seed: admin role, root dept, admin user.
 
+use forge_auth::{PasswordHasher, UserAccount, UserDirectory, UserStatus};
 use forge_module_system::{
     CatalogStore, DeptRecord, NotificationRecord, NotificationStore, RoleRecord, UserProfileExtra,
 };
-use forge_auth::{PasswordHasher, UserAccount, UserDirectory, UserStatus};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Create the admin role/dept/user only when missing, so restarts never clobber

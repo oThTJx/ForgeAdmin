@@ -56,7 +56,8 @@ impl AdminResourceContribution {
 /// CRUD data providers keyed by resource id (paired with [`AdminResourceContribution`]).
 #[derive(Default, Clone)]
 pub struct ResourceProviderContribution {
-    pub providers: std::collections::HashMap<String, std::sync::Arc<dyn crate::ResourceDataProvider>>,
+    pub providers:
+        std::collections::HashMap<String, std::sync::Arc<dyn crate::ResourceDataProvider>>,
 }
 
 impl ResourceProviderContribution {
@@ -70,7 +71,10 @@ impl ResourceProviderContribution {
     }
 
     pub fn from_map(
-        providers: std::collections::HashMap<String, std::sync::Arc<dyn crate::ResourceDataProvider>>,
+        providers: std::collections::HashMap<
+            String,
+            std::sync::Arc<dyn crate::ResourceDataProvider>,
+        >,
     ) -> Self {
         Self { providers }
     }
@@ -117,10 +121,7 @@ impl MigrationContribution {
         }
     }
 
-    pub fn from_fragments(
-        module_id: impl Into<String>,
-        fragments: Vec<MigrationFragment>,
-    ) -> Self {
+    pub fn from_fragments(module_id: impl Into<String>, fragments: Vec<MigrationFragment>) -> Self {
         Self {
             owners: vec![module_id.into()],
             fragments,
@@ -132,4 +133,3 @@ impl MigrationContribution {
         self.fragments.extend(other.fragments);
     }
 }
-

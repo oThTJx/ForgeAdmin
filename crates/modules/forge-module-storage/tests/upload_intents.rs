@@ -2,6 +2,8 @@
 //!
 //! Postgres cases soft-skip without `FORGE_DATABASE_URL` when built with `--features postgres`.
 
+mod support;
+
 use forge_module_storage::{sha256_hex, FileRecord, FileStore, FileUploadIntent, MemoryFileStore};
 
 fn sample_intent(id: &str, owner: &str) -> FileUploadIntent {
@@ -111,8 +113,8 @@ async fn memory_missing_intent_fails() {
 #[cfg(feature = "postgres")]
 mod postgres {
     use super::*;
-    use forge_module_storage::PgFileStore;
     use forge_data_postgres::PgDatabase;
+    use forge_module_storage::PgFileStore;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -219,10 +221,7 @@ mod postgres {
 }
 
 mod http {
-    use forge_module_storage::{
-        routes, FileStore, FileUploadIntent, MemoryFileStore, SharedStorage, StorageConfig,
-        StorageState,
-    };
+    use crate::support::storage_router;
     use forge_auth::{
         shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
         MemoryUserDirectory, UserAccount, UserStatus, SESSION_COOKIE_NAME,
@@ -233,6 +232,9 @@ mod http {
     };
     use forge_kernel::core::AttrMap;
     use forge_kernel::di::ContainerBuilder;
+    use forge_module_storage::{
+        FileStore, FileUploadIntent, MemoryFileStore, SharedStorage, StorageConfig, StorageState,
+    };
     use forge_web::{execute_request, RequestParts, Router};
     use http::{HeaderMap, HeaderValue, Method, StatusCode};
     use std::collections::HashMap;
@@ -401,7 +403,7 @@ mod http {
         let container = b.build().unwrap();
         let router = Router::new()
             .layer(Arc::new(AuthSessionMiddleware::required()))
-            .merge(routes());
+            .merge(storage_router());
         Fx {
             container,
             router,
