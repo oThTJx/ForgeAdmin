@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.1.0] — 2026-12-04
+
+Plan 0 Final Checkpoint: release readiness and contract fidelity.
+
 ### Changed
 
 - Product narrative and live-doc gates now match shipped reality: README leads

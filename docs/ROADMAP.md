@@ -4,10 +4,9 @@
 权威约定：[`STANDARDS.md`](STANDARDS.md) · [`AGENTS.md`](../AGENTS.md)。  
 对外叙事：类型化契约单源 + 编译期裁剪 + fail-closed + 单二进制。
 
-## 0.1.x — Release readiness（进行中）
+## 0.1.x — Release readiness（`v0.1.0`）
 
-Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-comprehensive-review-remediation.md)。  
-`v0.1.0` **只在** Plan 0 Final Checkpoint 打 tag；CHANGELOG 在此之前保持单一 `Unreleased`。
+Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-comprehensive-review-remediation.md) **已完成**；tag `v0.1.0`。
 
 | # | 项 | 状态 | 证据 |
 |---|---|---|---|
@@ -18,7 +17,10 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | R5 | SQL 错误分类 + CJK query decode | 已落地 | `forge-admin-runtime` / `forge-web` / axum adapter tests |
 | R6 | schema 派生 Admin 资源表 | 已落地 | `web/src/admin/resources/derive.ts` + i18n coverage |
 | R7 | 文档叙事与门禁诚实化 | 已落地 | `scripts/check-docs-links.mjs`；本文件；`scripts/ci.sh` |
-| R8–R11 | 登录锁定双桶、优雅关闭、安全审计硬失败、a11y | 未开始 | Plan 0 Tasks 8–11 |
+| R8 | 登录锁定按 `(username, IP)` + 硬锁升级 | 已落地 | `forge-auth` `login_lockout`；`PeerAddr` |
+| R9 | 优雅关闭 join 各 role 任务 | 已落地 | `RoleRuntime::shutdown`；`role_shutdown` |
+| R10 | 安全审计硬失败 | 已落地 | `scripts/security-audit.*` + self-test |
+| R11 | a11y 图标按钮与对比度门禁 | 已落地 | `web/tests/a11y/*` |
 
 ## 已落地底座（摘要，有测试/门禁）
 
@@ -33,7 +35,7 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 业务模块 = 按 STANDARDS 写 `crates/modules/forge-module-*` 并挂到 Bundle/Profile。  
 `forge new app` 仅可选宿主脚手架；**已移除** `forge generate` / `--wire` / Extension 世界观。
 
-## 0.2+（Plan 0 Final Checkpoint 之后）
+## 0.2+（进行中）
 
 | 版本 | 内容 | 计划 |
 |------|------|------|
@@ -42,7 +44,7 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | 0.3 | HTTP MCP、受控写入、助手 | 3A + 3B Tasks 8–12 |
 | 0.4 | KB | 3B Task 13 |
 
-程序总序见 [`superpowers/README.md`](superpowers/README.md)。**Plans 1–5 在 Plan 0 Final Checkpoint 前冻结。**
+程序总序见 [`superpowers/README.md`](superpowers/README.md)。Plan 0 已关闭；按序推进 0.2。
 
 ## 约束
 

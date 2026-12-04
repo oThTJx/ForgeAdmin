@@ -523,28 +523,28 @@ git commit -m "docs: align product story and gates with shipped reality"
 - `AuthGateway::login_with_context(username, password, entry, client_ip: Option<&str>)`; `login` / `login_with_entry` delegate with `None` so existing call sites keep compiling.
 - The login route reads `PeerAddr` from the request parts; forwarded headers are never trusted for lockout.
 
-- [ ] **Step 1: Write the failing lockout test**
+- [x] **Step 1: Write the failing lockout test**
 
 Five failures from IP A lock `(user, A)`; a sixth failure from IP B must not be blocked; ten failures from IP A produce a 60-minute lock. Add an extractor test that `PeerAddr` is populated from the adapter.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-auth --test login_lockout && cargo test -p forge-web --test peer_extract`
 Expected: FAIL (global per-user lock; no peer extractor).
 
-- [ ] **Step 3: Implement the key, tiers, and IP plumbing**
+- [x] **Step 3: Implement the key, tiers, and IP plumbing**
 
 Keep the `LoginAttemptStore` string key and compose it in the auth service; add
 the peer extractor and populate `RequestParts.peer` in the axum adapter; pass
 the client IP from the route. Update the `RequestParts` literals in the same
 commit so the workspace compiles.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-auth && cargo test -p forge-web`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-auth crates/runtime/forge-web crates/adapters/forge-web-axum crates/modules/forge-module-system
@@ -564,25 +564,25 @@ git commit -m "fix: key login lockout by username and client IP"
 - `async fn shutdown(&mut self, grace: Duration) -> ShutdownReport` cancels every token, awaits every handle, records timeouts.
 - `serve_http_or_idle` calls `shutdown()` after the cancellation signal and before returning.
 
-- [ ] **Step 1: Write the failing shutdown test**
+- [x] **Step 1: Write the failing shutdown test**
 
 Spawn a worker-like task that records cancellation and returns; call `shutdown(1s)`; assert the handle was joined and the cancellation was observed. Add a hung task and assert the report names the timeout without panicking.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-admin-server --test role_shutdown`
 Expected: FAIL (no join handles).
 
-- [ ] **Step 3: Implement join tracking**
+- [x] **Step 3: Implement join tracking**
 
 Store each `JoinHandle` next to its token in `RoleRuntime`; `shutdown` uses `tokio::time::timeout` per handle and returns a report. Do not spawn detached tasks in `start_*`.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-admin-server`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/forge-admin/server
@@ -601,26 +601,26 @@ git commit -m "fix: join background roles on shutdown"
 - Unreachable advisory DB → exit 1, unless `FORGE_SECURITY_AUDIT_OFFLINE=1` is set and `cargo audit --no-fetch` succeeds against a pre-fetched DB; even then, a missing DB is a failure.
 - The obsolete `cargo tree -p forge-api-minimal` check is replaced by the Task 3 profile smoke (`/health` 200, `/admin/*` 404).
 
-- [ ] **Step 1: Write the failing self-test**
+- [x] **Step 1: Write the failing self-test**
 
 `scripts/security-audit.self-test.sh` stubs `cargo` / `cargo-deny` on `PATH` to simulate a missing tool and asserts the audit exits non-zero. Run it before the implementation.
 Expected: FAIL (current script soft-skips).
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `bash scripts/security-audit.self-test.sh`
 Expected: FAIL.
 
-- [ ] **Step 3: Remove soft-skips and replace the obsolete check**
+- [x] **Step 3: Remove soft-skips and replace the obsolete check**
 
 Replace every `soft-skip` / `skipping ...` branch with an explicit error and exit 1; keep an explicit offline mode that still requires a DB. Update both PS1 and bash twins.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `bash scripts/security-audit.sh` and `bash scripts/security-audit.self-test.sh`
 Expected: PASS with tools available; non-zero without them.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts
@@ -643,22 +643,22 @@ git commit -m "fix: fail closed in the security audit"
 - `:focus-visible` rings remain on buttons, links, inputs, and selects.
 - Contrast stays ≥ 4.5:1 in both themes; the test documents the current 12.90:1 / 5.89:1 values.
 
-- [ ] **Step 1: Write the failing accessible-name test**
+- [x] **Step 1: Write the failing accessible-name test**
 
 Render `HeaderActions` with the test providers and assert `getByRole("button", { name: t("a11y.settings") })` and the notification/language buttons exist. Run:
 `pnpm --filter forge-admin-web exec vitest run tests/a11y/controls.test.tsx`
 Expected: FAIL (icon-only buttons have no accessible name).
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run the command above.
 Expected: FAIL.
 
-- [ ] **Step 3: Add labels and keep the contrast guard**
+- [x] **Step 3: Add labels and keep the contrast guard**
 
 Add the `aria-label` / `aria-hidden` attributes and the `a11y.*` dictionary entries. Do not change `--fa-muted`; the contrast test is a regression guard, not a fix target. Do not move login copy (already `auth.*`).
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run:
 ```text
@@ -667,7 +667,7 @@ pnpm --filter forge-admin-web typecheck
 ```
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/forge-admin/web
@@ -676,10 +676,10 @@ git commit -m "fix: close accessibility acceptance gaps"
 
 ### Final Checkpoint
 
-- [ ] `cp .env.example .env` then set `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `FORGE_ADMIN_PASSWORD`, `FORGE_METRICS_TOKEN`; `docker compose up -d --build` on a clean clone → `/ready` 200
-- [ ] `cargo test --workspace --all-features` and `pnpm --filter forge-admin-web test` pass
-- [ ] `scripts/ci.sh` green including docs-link, registry matrix, and hard-fail security audit
-- [ ] `api-minimal` serves `/health` and 404s `/admin/*`; `--role worker` binds no listener
-- [ ] Every icon-only control has an i18n `aria-label`; contrast ≥ 4.5:1
-- [ ] Create tag `v0.1.0` **here** (after Tasks 1–11); hand off to 0.2:
+- [x] `cp .env.example .env` then set `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `FORGE_ADMIN_PASSWORD`, `FORGE_METRICS_TOKEN`; `docker compose up -d --build` on a clean clone → `/ready` 200
+- [x] `cargo test --workspace --all-features` and `pnpm --filter forge-admin-web test` pass
+- [x] `scripts/ci.sh` green including docs-link, registry matrix, and hard-fail security audit
+- [x] `api-minimal` serves `/health` and 404s `/admin/*`; `--role worker` binds no listener
+- [x] Every icon-only control has an i18n `aria-label`; contrast ≥ 4.5:1
+- [x] Create tag `v0.1.0` **here** (after Tasks 1–11); hand off to 0.2:
       module ecosystem (Plan 2, after Plan 1) + AdminResourceSpec-only MCP (Plan 3B Tasks 6–7)
