@@ -28,8 +28,8 @@ export function LanguageSwitcher() {
           onClick: ({ key }) => void change(key as Locale),
         }}
       >
-        <button type="button" className="fa-icon-button" aria-label={i18n.t("layout.language")}>
-          <TranslationOutlined />
+        <button type="button" className="fa-icon-button" aria-label={i18n.t("a11y.language")}>
+          <TranslationOutlined aria-hidden="true" />
         </button>
       </Dropdown>
     </Tooltip>

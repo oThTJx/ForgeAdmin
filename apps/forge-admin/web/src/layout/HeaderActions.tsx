@@ -23,9 +23,10 @@ export function HeaderActions({
       <Tooltip title={`${t("common.search")} · Ctrl K`}>
         <Button
           type="text"
-          icon={<SearchOutlined />}
+          icon={<SearchOutlined aria-hidden="true" />}
           onClick={onOpenCommand}
           className="fa-header-action"
+          aria-label={t("a11y.search")}
         >
           <span className="fa-hide-sm">{t("common.search")}</span>
         </Button>
@@ -35,9 +36,10 @@ export function HeaderActions({
       <Tooltip title={t("layout.settings")}>
         <Button
           type="text"
-          icon={<SettingOutlined />}
+          icon={<SettingOutlined aria-hidden="true" />}
           className="fa-header-action"
           onClick={onOpenSettings}
+          aria-label={t("a11y.settings")}
         />
       </Tooltip>
       <Dropdown
@@ -45,14 +47,14 @@ export function HeaderActions({
           items: [
             {
               key: "profile",
-              icon: <UserOutlined />,
+              icon: <UserOutlined aria-hidden="true" />,
               label: t("layout.profile"),
               onClick: () => navigate("/profile"),
             },
             { type: "divider" },
             {
               key: "logout",
-              icon: <LogoutOutlined />,
+              icon: <LogoutOutlined aria-hidden="true" />,
               danger: true,
               label: t("auth.logout"),
               onClick: () => logout(),
@@ -62,7 +64,7 @@ export function HeaderActions({
       >
         <span className="fa-user-chip">
           <Space size={8}>
-            <Avatar size={28} icon={<UserOutlined />} />
+            <Avatar size={28} icon={<UserOutlined aria-hidden="true" />} />
             <span className="fa-hide-sm">{identity?.name || "user"}</span>
           </Space>
         </span>

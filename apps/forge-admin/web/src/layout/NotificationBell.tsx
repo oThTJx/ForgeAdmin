@@ -112,9 +112,9 @@ export function NotificationBell() {
       <Badge count={unread} size="small" offset={[-4, 4]}>
         <Button
           type="text"
-          icon={<BellOutlined />}
+          icon={<BellOutlined aria-hidden="true" />}
           className="fa-header-action"
-          aria-label={t("layout.notifications")}
+          aria-label={t("a11y.notifications")}
         />
       </Badge>
     </Popover>

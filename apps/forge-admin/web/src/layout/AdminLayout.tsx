@@ -18,7 +18,15 @@ import {
 import { menuTrail, type Locale, type NavNode } from "@/admin";
 import { ProLayout } from "@ant-design/pro-components";
 import { Breadcrumb, theme } from "antd";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { useMenus } from "../menu-context";
@@ -157,6 +165,12 @@ export function AdminLayout() {
         siderWidth={236}
         collapsed={collapsed}
         onCollapse={onCollapse}
+        collapsedButtonRender={(nextCollapsed, defaultDom) => {
+          if (!isValidElement(defaultDom)) return defaultDom;
+          return cloneElement(defaultDom as ReactElement<{ "aria-label"?: string }>, {
+            "aria-label": nextCollapsed ? t("a11y.expand") : t("a11y.collapse"),
+          });
+        }}
         location={{ pathname: location.pathname }}
         route={route}
         token={{

@@ -108,6 +108,14 @@ const en: Dict = {
     collapse: "Collapse sidebar",
     expand: "Expand sidebar",
   },
+  a11y: {
+    search: "Open search",
+    settings: "Open appearance settings",
+    notifications: "Open notifications",
+    language: "Switch language",
+    collapse: "Collapse sidebar",
+    expand: "Expand sidebar",
+  },
   notifications: {
     markAllRead: "Mark all read",
     empty: "No notifications",

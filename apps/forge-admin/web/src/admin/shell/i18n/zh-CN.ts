@@ -106,6 +106,14 @@ const zh = {
     collapse: "收起侧栏",
     expand: "展开侧栏",
   },
+  a11y: {
+    search: "打开搜索",
+    settings: "打开界面设置",
+    notifications: "打开通知",
+    language: "切换语言",
+    collapse: "收起侧栏",
+    expand: "展开侧栏",
+  },
   notifications: {
     markAllRead: "全部已读",
     empty: "暂无通知",
