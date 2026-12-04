@@ -14,10 +14,13 @@
    对外必须能回答“为什么不直接用 ABP / Loco / Refine”。
    边界：这只改变对外文案；代码、目录与结构文档仍只用五词
    （Module / Bundle / Profile / Seam / Contribution）。
-3. **MCP 只读投影进入 0.2，HTTP 传输与助手进入 0.3。** 0.1.x 不引入任何 LLM 运行时依赖；
-   0.2 与模块生态并行，以 `AdminResourceSpec` 为 tool schema 的天然来源，先只读；
-   0.3 再开 HTTP 与受控写入。
-   设计见 `docs/superpowers/specs/2026-12-04-ai-native-foundation-design.md`。
+3. **MCP 只读投影进入 0.2，HTTP 传输与助手进入 0.3。** 0.1.x 不引入任何 LLM 运行时依赖。
+   **0.2 MCP 裁决（2026-12-04 review）：** 只从 `AdminResourceSpec` 派生四个元工具
+   （`admin.list_resources` / `admin.describe_resource` / `admin.query_records` /
+   `admin.get_record`），**不依赖** Plan 1 `CapabilityCatalog`。任意 Query capability
+   投影为工具属于 Plan 1 + Plan 4A 之后。助手不进 0.2。
+   0.3 再开 HTTP MCP 与受控写入/助手。设计见
+   `docs/superpowers/specs/2026-12-04-ai-native-foundation-design.md`。
 
 ## 1. Why this round exists
 
@@ -28,7 +31,7 @@
 |------|------|------|
 | 声明与实现不一致 | 文档说 catalog 单源、feature fail-closed、Profile 驱动；代码是手写 `match`、只校验 2/7 模块、api-minimal `let _ = router` | 使用者无法信任任何“已完成” |
 | 发布路径断裂 | 运行时用 `CARGO_MANIFEST_DIR` 拼 profile；镜像只拷二进制；compose 不挂载 profile | `docker compose up --build` 无法启动 |
-| 契约未驱动 UI | `admin-schema.json` 21 资源 / 145 字段的 `editor`、`labels`、`visibility` 全为 0；`resources.ts` 735 行手写 | 契约变更不影响 UI；字段级权限无法落地 |
+| 契约未驱动 UI | `admin-schema.json` 21 资源 / 145 字段的 `editor`、`labels` 全为空，`list/form/detail` 全为默认 `read_write`；`resources.ts` 735 行手写 | 契约变更不影响 UI；字段级权限无法落地 |
 
 v1 计划中“Implementation complete and verified”的结论不成立，逐项校正见实施计划的状态表。
 
@@ -38,7 +41,7 @@ v1 计划中“Implementation complete and verified”的结论不成立，逐�
 - 组合真实性：link-time Module registry；catalog 无手写表；全量 feature fail-closed。
 - 非 Admin Profile：`api-minimal` / `worker` 从 `resolved.modules` 组装并真实监听。
 - 启动期 DI 校验：缺绑定在 `build()` 失败，不在第一个请求 500。
-- 错误契约：SQLSTATE → 409/422/503；适配器只回 JSON envelope。
+- 错误契约：SQLSTATE → 409/400/503；适配器只回 JSON envelope。
 - 中文查询：percent-decode 按字节收集后 UTF-8 解码。
 - Admin UI：资源表由 schema 派生；删除死适配层。
 - 文档与门禁：tracked proto 消失；文档索引/命令/路径真实；ROADMAP 不再全“完成”；
@@ -47,18 +50,20 @@ v1 计划中“Implementation complete and verified”的结论不成立，逐�
 
 ## 3. Acceptance (executable)
 
-1. 干净 clone 上 `docker compose up -d --build`，API `/ready` 返回 200；镜像内不含源码树。
+1. 干净 clone 上 `cp .env.example .env` 并填入 `POSTGRES_PASSWORD` /
+   `REDIS_PASSWORD` / `FORGE_ADMIN_PASSWORD` / `FORGE_METRICS_TOKEN` 后，
+   `docker compose up -d --build` 使 API `/ready` 返回 200；镜像内不含源码树。
 2. 把 `forge-admin` 二进制复制到任意目录运行，仍能解析 profile 并启动；`FORGE_PROFILE_DIR` 可覆盖。
 3. `catalog` 中不存在手写 `match module_id`；profile 引用未编译模块时启动返回带模块 id 的错误。
 4. 同一二进制以 `--profile api-minimal` 启动后 `GET /health` 返回 200；`--role worker` 不监听 HTTP，且模块集合来自 resolved profile。
 5. 移除一个 Shared 绑定后 `host::build` 在监听前失败，错误信息含缺失类型名。
-6. 唯一约束冲突返回 409；校验失败返回 400/`validation_failed`；数据库不可用返回 503；
+6. 唯一约束冲突返回 409；校验/外键失败返回 400/`validation_failed`；数据库不可用返回 503；
    axum 适配器不再输出 `text/plain`。
 7. `?q=%E8%AE%A2%E5%8D%95` 解码为“订单”，并有针对 CJK 的过滤测试。
 8. 在 Rust `AdminResourceSpec` 新增一个字段后，无需手改前端列定义即可出现在列表；
    对账测试能发现 schema 与 UI 的字段数不一致。
-9. `git ls-files` 中不存在 `proto/forge/extension/**`；根 `packages/`、`templates/`、
-   `examples/golden-path-ui/dist` 不再存在；`docs/` 链接门禁通过。
+9. `git ls-files` 中不存在 `proto/forge/extension/**`、根 `packages/`、`templates/`、
+   `examples/golden-path-ui/dist`；`docs/` 链接门禁有 fixture 级 RED/GREEN 证明，并接入 CI。
 10. 存在 `docs/ops/BACKUP.md`，包含 pg_dump/PITR 与恢复演练步骤；迁移包含两阶段变更规范。
 11. `ROADMAP.md` 不再把未验证项标记为“完成”；`CHANGELOG.md` 只有单一 `Unreleased`；
     存在 `v0.1.0` tag。
@@ -84,5 +89,5 @@ v1 计划中“Implementation complete and verified”的结论不成立，逐�
 
 ## 6. Open questions
 
-- MCP 服务端采用 `rmcp` 还是自实现 stdio JSON-RPC？（0.2 计划中决策，不阻塞 0.1.x）
+- ~~MCP 服务端采用 `rmcp` 还是自实现 stdio JSON-RPC？~~ **已决：`rmcp`**（Plan 3B Task 7）。
 - 对外开源时是否发布 `forge-kernel` / `forge-contracts` 到 crates.io？（影响 1.0 版本策略）

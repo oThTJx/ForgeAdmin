@@ -10,10 +10,10 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-04-module-ecosystem-design.md`
 
-**Depends on:** release-readiness plan Tasks 1–3 (embedded profile, link-time
-registry, single host) and Task 6 (schema-derived Admin resources); foundation
-contracts plan Tasks 3–6 (`CapabilityDescriptor`, `CapabilityBinding`, catalog).
-Do not start before those checkpoints pass.
+**Depends on:** Plan 0 Final Checkpoint (embedded profile, link-time registry,
+single host, schema-derived Admin resources); Plan 1 Tasks 3–6
+(`CapabilityDescriptor`, `CapabilityBinding`, catalog). Do not start before both
+pass.
 
 **Status:** 0.2 track. Tasks 1–10 are 0.2; Task 11 (metrics/analytics) is the
 0.3 seam that the assistant consumes. Optional dependencies, module links, and
@@ -81,6 +81,8 @@ requires = []
 
 - `node scripts/check-modules.mjs` exits non-zero when a Cargo member, host
   feature, bundle row, registry id, or contract version disagrees with the table.
+- `feature` is the exact Cargo feature name. Existing `orders` / `crm` keep their
+  names; new modules use `module-<name>` unless the table records an exception.
 
 - [ ] **Step 1: Write the failing check test**
 
@@ -95,8 +97,8 @@ Expected: FAIL.
 - [ ] **Step 3: Implement the table and checker**
 
 Parse `modules.toml`; read workspace members, host features, `bundles/*.bundle.toml`,
-and the registry id list (from `forge-compose` build output or a checked artifact);
-compare. No code generation.
+and the registry id list from `forge-admin --list-modules` (Plan 0 Task 2); compare.
+No code generation and no second registry source.
 
 - [ ] **Step 4: Wire into CI and verify**
 
@@ -115,6 +117,8 @@ git commit -m "chore: single module table with CI drift check"
 **Files:**
 - Create: `crates/kernel/forge-kernel/src/core/context.rs`
 - Modify: `crates/kernel/forge-kernel/src/core/mod.rs`
+- Modify: `crates/kernel/forge-kernel/src/core/id.rs` (`TenantId`)
+- Modify: `crates/kernel/forge-kernel/src/module/descriptor.rs` (`ModuleDependency`, `depends_on_contract`)
 - Modify: `crates/contracts/forge-contracts/src/capability/binding.rs` (add `ModuleContext::from_invoke`)
 - Test: `crates/kernel/forge-kernel/tests/module_context.rs`, `crates/contracts/forge-contracts/tests/context_bridge.rs`
 
@@ -123,10 +127,12 @@ git commit -m "chore: single module table with CI drift check"
 - Produces:
 
 ```rust
+pub struct TenantId(pub String); // kernel core::id, validated non-empty
+
 pub enum ActorKind { User, Job, Agent, System { module: ModuleId } }
 
 pub struct ModuleContext {
-    pub principal: Principal,
+    pub identity: forge_kernel::core::Identity,
     pub tenant: Option<TenantId>,
     pub trace_id: String,
     pub actor: ActorKind,
@@ -135,7 +141,17 @@ pub struct ModuleContext {
 impl ModuleContext {
     pub fn from_invoke(ctx: CapabilityInvokeContext, actor: ActorKind) -> Self;
     pub fn system(module: ModuleId, trace_id: impl Into<String>) -> Self;
-    pub fn require_user(&self) -> Result<&Principal, ModuleError>;
+    pub fn require_user(&self) -> Result<&forge_kernel::core::Identity, ModuleError>;
+}
+
+pub enum ModuleDependencyKind { Required, Optional }
+pub struct ModuleDependency {
+    pub id: ModuleId,
+    pub kind: ModuleDependencyKind,
+    pub contract_req: Option<String>,
+}
+impl ModuleDescriptor {
+    pub fn depends_on_contract(mut self, id: impl Into<ModuleId>, req: impl Into<String>) -> Self;
 }
 ```
 
@@ -235,6 +251,14 @@ git commit -m "feat: typed hook sets with purity rule"
 
 ```rust
 // -api
+pub enum ApiError {
+    Forbidden,
+    NotFound,
+    Invalid(String),
+    Conflict(String),
+    Internal(String),
+}
+
 pub trait DistributionService: Send + Sync {
     fn plan_for(&self, ctx: &ModuleContext, buyer_id: &str, total_cents: i64)
         -> Result<DistributionPlan, ApiError>;
@@ -247,6 +271,11 @@ pub trait DistributionHook: Send + Sync + 'static {
     fn commission_bps(&self, total_cents: i64, base_bps: u32) -> u32;
 }
 pub type DistributionHooks = HookSet<Arc<dyn DistributionHook>>;
+
+/// Explicit surface list so conformance can prove every public method has a binding.
+pub trait DistributionSurface {
+    fn capability_ids() -> &'static [&'static str];
+}
 ```
 
 - `accrue` is idempotent by `key`; duplicate key returns the original id.
@@ -261,7 +290,12 @@ pub type DistributionHooks = HookSet<Arc<dyn DistributionHook>>;
 - [ ] **Step 1: Write the failing contract test**
 
 Query returns 1000 bps; `accrue` twice with the same key returns one accrual row
-and the same id.
+and the same id. Implement `DistributionSurface::capability_ids()` with
+`["distribution.plan_for", "distribution.accrue"]`; the conformance test asserts
+every listed id has a `CapabilityBinding` in the catalog. Adding a third public
+method without updating the list and the binding fails the test (the
+module-level enforcement of the spec's "no public -api method without a
+binding" rule).
 
 - [ ] **Step 2: Run RED**
 
@@ -375,11 +409,10 @@ git commit -m "feat: affiliate extends distribution via pure policy"
 
 **Files:**
 - Modify: `crates/compose/forge-compose/src/{patch.rs,types.rs,error.rs,lib.rs}`
-- Modify: `crates/kernel/forge-kernel/src/module/descriptor.rs`
 - Test: `crates/compose/forge-compose/tests/dependencies.rs`
 
 **Interfaces:**
-- `ModuleDependency { id, kind, contract_req: Option<String> }` (additive).
+- Consumes Task 2: `ModuleDependency`, `depends_on_contract`.
 - `resolve_with_catalog(profile, bundles, describe)` expands required
   dependencies and appends auto-added modules.
 - Errors: `MissingDependency`, `DisabledDependency`, `ContractMismatch`.
@@ -417,7 +450,7 @@ git commit -m "feat: resolve module dependencies and contract versions"
 **Files:**
 - Modify: `crates/runtime/forge-data/src/migration.rs`
 - Modify: `apps/forge-admin/server/src/database/migrations.rs`
-- Modify: `crates/contracts/forge-contracts/src/` (MigrationFragment gains `module_id`, `local_version`)
+- Modify: `crates/runtime/forge-admin-runtime/src/contribution.rs` (`MigrationFragment` gains `module_id`, `local_version`)
 - Test: `crates/runtime/forge-data/tests/module_ledger.rs`, `apps/forge-admin/server/tests/removal_guard.rs`
 
 **Interfaces:**
@@ -456,7 +489,7 @@ git commit -m "feat: namespace module migrations and guard removal"
 
 **Files:**
 - Modify: `apps/forge-admin/server/Cargo.toml`, `src/wiring/modules.rs`
-- Move: `apps/forge-admin/web/src/admin/modules/<name>/` for mall/distribution UI
+- Create: `apps/forge-admin/web/src/admin/modules/<name>/` for mall/distribution UI
 - Modify: `apps/forge-admin/web/scripts/generate-admin-spec.mjs` (generated component registry)
 - Modify: `docs/STANDARDS.md` §4 and `scripts/check-admin-frontends.mjs`
 - Create: `scripts/check-strip-matrix.ps1` (+ `.sh` twin)
@@ -510,6 +543,10 @@ git commit -m "feat: prove module stripping end to end"
 **Interfaces:**
 - `UiSlotContribution { slot, component_key, order }`; schema gains additive
   `slots`; `<SlotRenderer slot="mall.order.detail" />`.
+- Adding `slots` changes the Admin schema checksum: regenerate
+  `apps/forge-admin/web/src/spec/admin-schema.json` with
+  `cargo run -p forge-admin-server --bin export-admin-schema --features orders,crm`
+  and commit it in this task. CI's checksum comparison is the proof.
 - Dep rule: `forge-module-*` may depend on platform crates and other modules'
   `-api` only.
 - Authoring guide: descriptor, contract, hook purity, metrics, assistant tool
@@ -558,9 +595,16 @@ git commit -m "feat: UI slots and enforced module boundaries"
 **Interfaces:**
 
 ```rust
+pub struct LocalizedText { pub default: String, pub zh_cn: Option<String>, pub en_us: Option<String> }
+pub enum MetricUnit { Count, Money, Ratio }
+pub enum MetricAgg { Count, Sum(String), Avg(String) }
+pub struct DimensionDescriptor { pub key: String, pub label: LocalizedText }
+pub struct FilterDescriptor { pub key: String, pub operators: Vec<String> }
+pub struct TimeRange { pub from_unix: i64, pub to_unix: i64, pub timezone: String }
+
 pub struct MetricDescriptor {
     pub id: String,                 // "mall.orders.count"
-    pub title_i18n: I18nText,
+    pub title: LocalizedText,
     pub synonyms: Vec<String>,
     pub unit: MetricUnit,           // Count | Money | Ratio
     pub aggregation: MetricAgg,     // Count | Sum(field) | Avg(field)
@@ -575,6 +619,18 @@ pub struct MetricContribution {
     pub handler: Arc<dyn MetricHandler>,
 }
 
+pub struct MetricQuery {
+    pub metric: String,
+    pub range: TimeRange,
+    pub dimensions: Vec<String>,
+    pub filters: Vec<(String, String, String)>, // field, operator, value
+}
+pub struct MetricResult {
+    pub metric: String,
+    pub value: serde_json::Value,
+    pub row_count: u64,
+    pub sql_hash: String,
+}
 pub trait MetricHandler: Send + Sync {
     fn query(&self, ctx: &ModuleContext, req: MetricQuery)
         -> Result<MetricResult, ApiError>;

@@ -242,6 +242,14 @@ optional consumer projection. It does not replace `JobHandlerContribution`,
 HTTP, Admin, CLI, and Agent Tool projections reference capabilities; they do not
 own separate business semantics.
 
+**Compatibility projection (0.1.x).** `AdminResourceSpec` CRUD is a
+compatibility contribution, not a Capability. The 0.2 MCP meta tools project
+`AdminResourceSpec` directly; they are read-only and route through `AdminPolicy`
+and `AuditSink`. This is the only exception to "Projection references a
+Capability"; it exists so 0.2 can ship before Plan 1, and it is retired when
+Plan 1 + Plan 4A expose the capability catalog. New business capabilities must
+not be added through `AdminResource`.
+
 ```text
 ProjectionDescriptor
   projection kind
@@ -326,29 +334,35 @@ Module conformance must prove:
 
 ## Addendum: MCP Projection (0.2)
 
-**Decision (2026-12-04):** MCP tools and an approval-gated assistant enter 0.2.
+**Decision (2026-12-04, amended after plan review):** **read-only MCP tools enter
+0.2; the approval-gated assistant enters 0.3** (see Agent Substrate addendum).
 The review found that `AdminResourceSpec` is already a tool schema in disguise;
-this addendum fixes the projection contract before implementation.
+this addendum fixes the 0.2 projection contract before implementation.
 
-### Projection kind
+### 0.2 scope (frozen tool names)
 
-`ProjectionKind` gains `mcp-tool`. An MCP tool is a projection of an existing
-Admin resource, not a new business surface.
+0.2 MCP does **not** wait on Plan 1 `CapabilityCatalog`. It exposes exactly four
+meta tools derived from `AdminResourceSpec`. Names below are **frozen** — do not
+invent `admin.resource.<id>.query` aliases in 0.2.
 
-| Tool | Capability | Effect |
-|------|------------|--------|
-| `admin.list_resources` | enumerate authorized resources | read |
-| `admin.describe_resource` | field/filter/permission metadata | read |
-| `admin.query_records` | list with declared filters | read |
-| `admin.get_record` | single record by id | read |
+| Tool | Input | Effect |
+|------|-------|--------|
+| `admin.list_resources` | (none beyond actor scope) | enumerate authorized resources |
+| `admin.describe_resource` | `{ resource }` | field/filter/permission metadata |
+| `admin.query_records` | `{ resource, filters, page… }` | list with declared filters |
+| `admin.get_record` | `{ resource, id }` | single record by id |
 
 Write tools are out of scope for 0.2. A future write tool must reference an
 approval policy and an idempotency contract before it can be registered.
 
+**After Plan 1:** additional `CapabilityKind::Query` tools may appear via the
+catalog (Plan 4A owns the Capability→tool projection adapter). Those tools use
+the capability id as the tool name. They are additive; the four meta tools stay.
+
 ### Derivation and invariants
 
-- The input schema is derived from `AdminResourceSpec` (`fields`, `filters`,
-  `permissions`); a hand-written tool list is a defect.
+- 0.2 input schemas are derived from `AdminResourceSpec` (`fields`, `filters`,
+  `permissions`); a hand-written per-resource tool list is a defect.
 - Filter fields and operators are enums taken from the spec; unknown values are
   rejected, never coerced or ignored.
 - Tool results pass through field and scope obligations: unauthorized fields are
@@ -375,15 +389,16 @@ approval policy and an idempotency contract before it can be registered.
 - Model access is feature-gated and unconfigured by default; a missing key
   disables the route rather than degrading to an unauthenticated one.
 
-### Acceptance for the addendum
+### Acceptance for the addendum (0.2 MCP)
 
-1. Adding a resource in Rust adds its tools after restart with no manual edits.
+1. Adding a resource in Rust makes it appear under `admin.query_records` /
+   `admin.describe_resource` after restart with no manual tool-list edits.
 2. An actor without `resource.read` gets an explicit error and leaves an audit
    row; no record data appears in the error.
-3. A feature-off build contains no MCP route, no MCP dependency, and no
-   assistant endpoint.
-4. Replaying the three transcripts (read, refused write, approved write)
-   produces identical tool-call sequences.
+3. A feature-off build contains no MCP route and no MCP dependency.
+   (Assistant endpoints are 0.3 — out of scope for this addendum.)
+4. `tools/list` returns exactly the four frozen names; unknown filter operators
+   are rejected, never coerced.
 
 ## Addendum: Agent Substrate (0.3)
 

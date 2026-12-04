@@ -35,8 +35,8 @@
 | `crates/compose/forge-compose` | Bundle / Profile resolve + seam preflight |
 | `bundles/` | 仅 TOML（无平行业务代码） |
 | `crates/runtime/*` + `crates/adapters/*` | 能力行为与驱动；**不**放产品 Profile 组装 |
-| `apps/forge-admin/` | **Admin Profile**：`server` + `web` + `profile.toml` |
-| `apps/api-minimal/`、`apps/worker/` | 非 Admin Profile（证明底座可裁剪） |
+| `apps/forge-admin/` | **Admin Profile**：`server` + `web` + `profile.toml`；**唯一**产品宿主二进制 |
+| `apps/api-minimal/`、`apps/worker/` | **仅** `profile.toml`（+ 可选本地配置）；由同一 `forge-admin` 二进制以 `--profile` / `--role` 启动，**不是**独立 host crate |
 | `apps/forge-admin/web` | 产品唯一前端：`src/spec` → `src/admin` → UI |
 | `examples/` | 能力切片，不是产品 |
 | `docs/archive/` | 历史研究，不指导现行实现 |

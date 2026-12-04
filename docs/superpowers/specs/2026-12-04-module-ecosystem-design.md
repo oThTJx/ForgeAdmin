@@ -102,7 +102,7 @@ pub trait DistributionService: Send + Sync {
 }
 ```
 
-- `ModuleContext` is the typed execution context (principal, tenant, trace,
+- `ModuleContext` is the typed execution context (identity, tenant, trace,
   actor); it converts from `CapabilityInvokeContext` at the JSON boundary.
 - Every public `-api` method registers a `CapabilityBinding` carrying kind
   (Command/Query/Event), effect class, idempotency, audit, and policy. The
@@ -123,7 +123,8 @@ Hard rules:
   DB transaction.
 - Events are versioned in the `-api` crate and published through the outbox.
 - A public `-api` method without a capability binding fails conformance review
-  and the conformance test in Task 2.
+  and the conformance test in Task 4 (the distribution provider is the first
+  fixture).
 - Anything needing IO cannot be a hook; it is a capability or an event
   consumer.
 
@@ -191,7 +192,7 @@ config, not in module code.
 **Single module table.** `modules.toml` at the repo root is the only place that
 declares id, crate, api crate, contract version, feature, and required features.
 CI (`scripts/check-modules.mjs`) verifies Cargo members, host features, bundle
-rows, registry ids, and contract versions all agree.
+rows, `forge-admin --list-modules` output, and contract versions all agree.
 
 **Cargo features mirror the table.** Host feature `module-<name>` enables the
 implementation crate and includes the features of its required modules. A profile
@@ -212,13 +213,17 @@ route, table, menu, and component-import sets differ exactly as declared.
 | `version` | implementation semver | compose preflight |
 | `depends_on_contract(id, "^0.2")` | consumer requirement | compose preflight |
 
+The `depends_on_contract` builder lives on `ModuleDescriptor` in the kernel
+(Task 2); compose owns only the resolution/validation pass (Task 7).
+
 Adding a method with a default is additive; removing or retyping is major.
 
 ## 9. Host
 
 One binary (`forge-admin-server`, renamed at 1.0) owns profile resolution, roles
-(api / worker / scheduler / mcp), and serving. `api-minimal` and `worker` become
-**profiles**, not crates. A new project adds a profile directory, not a host.
+(api / worker / scheduler), and serving. MCP is a separate `forge-mcp` binary.
+`api-minimal` and `worker` become **profiles**, not crates. A new project adds a
+profile directory, not a host.
 
 ## 10. Tracer bullet
 

@@ -16,6 +16,8 @@ PowerShell/Bash dependency gates.
 
 **Spec:** `docs/superpowers/specs/2026-12-04-ai-native-foundation-design.md`
 
+**Depends on:** Plan 0 Final Checkpoint.
+
 ## Global Constraints
 
 - Kernel does not depend on contracts, Modules, runtimes, adapters, or apps.
@@ -36,6 +38,20 @@ PowerShell/Bash dependency gates.
 - A Profile lacking a required capability must fail before DB mutation.
 - Module version incompatibility must fail deterministically.
 - Existing Seam topology behavior must not regress.
+
+## Risks and Mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Kernel accidentally grows a `forge-contracts` dependency | High | `check-dep-edges` fixture asserts Kernel→Contracts is rejected |
+| Catalog becomes a second source of truth | High | Catalog is built only from atomic contribution observations; no descriptor-only path |
+| Semver change ripples through module descriptors | Med | Task 5 enumerates every constructor/test; default stays `0.1.0` |
+| Preflight ordering regresses (migrations before validation) | High | Task 7 integration test uses a migration marker and a fake conflict |
+
+## Open Questions
+
+- Should capability ids be globally unique or namespaced per Module? Decided: globally unique; owner conflicts fail.
+- Is a schema checksum required for every capability? Decided: required for any non-`None` `SchemaRef`.
 
 ---
 
@@ -61,8 +77,9 @@ PowerShell/Bash dependency gates.
 
 - [ ] **Step 1: Write an ontology consistency checklist**
 
-The checklist must reject definitions that make Seam, Capability, Contribution,
-or Projection aliases of one another.
+Add it as a section of `docs/ADR/022-contribution-contract-metadata.md`. The
+checklist must reject definitions that make Seam, Capability, Contribution, or
+Projection aliases of one another.
 
 - [ ] **Step 2: Write ADR-022 and contract ownership**
 
@@ -85,6 +102,13 @@ git diff --check
 ```
 
 Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add docs/ADR/022-contribution-contract-metadata.md docs/PLATFORM-CONTRACTS.md docs/ARCHITECTURE.md docs/STANDARDS.md docs/ROADMAP.md AGENTS.md
+git commit -m "docs: ratify contribution-carried capability metadata"
+```
 
 ### Task 2: Enforce Layer Dependency Fixtures
 
@@ -123,6 +147,13 @@ powershell -File scripts/check-canonical-architecture.ps1
 
 Expected: repository passes and every illegal fixture is rejected.
 
+- [ ] **Step 5: Commit**
+
+```bash
+git add scripts
+git commit -m "test: enforce architecture layer fixtures"
+```
+
 ### Task 3: Add Capability Descriptor Contracts
 
 **Files:**
@@ -155,15 +186,21 @@ pub struct CapabilityDescriptor {
     pub trace: bool,
 }
 
+pub struct CapabilityPolicy {
+    /// Named policy requirement resolved by the Profile policy registry.
+    pub policy: String,
+    pub permissions: Vec<String>,
+    pub scopes: Vec<String>,
+    pub obligations: Vec<String>,
+}
+
 pub enum CapabilityKind { Command, Query, Event }
 pub enum EffectClass { ReadOnly, Mutating, Destructive, External }
 pub enum IdempotencyClass { NotApplicable, Supported, Required }
 pub enum AuditClass { NotApplicable, BestEffort, Required }
 ```
 
-`CapabilityPolicy` contains a named policy requirement and explicit
-permission/scope/obligation references. It must not contain only a flat
-permission string.
+`CapabilityPolicy` must not contain only a flat permission string.
 
 Freeze shared diagnostic codes before implementation:
 
@@ -178,6 +215,27 @@ pub enum CapabilityErrorCode {
     SchemaInvalid,
     SchemaVersionUnsupported,
     EffectContractInvalid,
+}
+
+impl CapabilityErrorCode {
+    pub fn as_code(&self) -> &'static str {
+        match self {
+            Self::Unknown => "CAPABILITY_UNKNOWN",
+            Self::Duplicate => "CAPABILITY_DUPLICATE",
+            Self::OwnerConflict => "CAPABILITY_OWNER_CONFLICT",
+            Self::VersionIncompatible => "CAPABILITY_VERSION_INCOMPATIBLE",
+            Self::BindingMissing => "CAPABILITY_BINDING_MISSING",
+            Self::PolicyUnknown => "CAPABILITY_POLICY_UNKNOWN",
+            Self::SchemaInvalid => "CAPABILITY_SCHEMA_INVALID",
+            Self::SchemaVersionUnsupported => "CAPABILITY_SCHEMA_VERSION_UNSUPPORTED",
+            Self::EffectContractInvalid => "CAPABILITY_EFFECT_CONTRACT_INVALID",
+        }
+    }
+}
+
+pub struct CapabilityError {
+    pub code: CapabilityErrorCode,
+    pub message: String,
 }
 ```
 
@@ -201,7 +259,7 @@ Use a builder returning `Result`; do not add a general schema DSL.
 
 Test current-major JSON round-trip and unknown-major rejection.
 
-- [ ] **Step 5: Verify GREEN and commit**
+- [ ] **Step 5: Verify GREEN**
 
 Run:
 
@@ -211,6 +269,20 @@ cargo clippy -p forge-contracts --all-targets -- -D warnings
 ```
 
 Expected: PASS.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add crates/contracts/forge-contracts
+git commit -m "feat: add capability descriptor contracts"
+```
+
+### Checkpoint: after Tasks 1–3
+
+- [ ] ADR-022 and the layer fixtures pass
+- [ ] `CapabilityDescriptor` validation rejects every frozen error case
+- [ ] `cargo test -p forge-contracts` and `check-dep-edges` pass
+- [ ] Human review of the descriptor ontology before binding work
 
 ### Task 4: Bind Descriptor and Invocation Atomically
 
@@ -268,12 +340,21 @@ handler lookup.
 Run: `cargo test -p forge-contracts`
 Expected: PASS.
 
+- [ ] **Step 5: Commit**
+
+```bash
+git add crates/contracts/forge-contracts
+git commit -m "feat: bind descriptors and invokers atomically"
+```
+
 ### Task 5: Version Module Contracts Without Capability Re-Declaration
 
 **Files:**
 - Modify: `crates/kernel/forge-kernel/src/module/descriptor.rs`
 - Modify: `crates/kernel/forge-kernel/src/module/registry.rs`
 - Modify: `crates/kernel/forge-kernel/src/module/runner.rs`
+- Modify: `crates/modules/forge-module-*/src/lib.rs` (7 modules)
+- Modify: `crates/testing/forge-conformance/tests/*.rs` (descriptor fixtures)
 - Modify: `crates/kernel/forge-kernel/tests/module_module_lifecycle.rs`
 - Create: `docs/CONTRACT-EVOLUTION.md`
 
@@ -311,6 +392,13 @@ Add additive/breaking/deprecation rules for Module and Seam contracts.
 Run: `cargo test -p forge-kernel`
 Expected: PASS.
 
+- [ ] **Step 6: Commit**
+
+```bash
+git add crates/kernel crates/modules crates/testing docs/CONTRACT-EVOLUTION.md
+git commit -m "feat: validate module versions without capability re-declaration"
+```
+
 ### Task 6: Build the Single Capability Catalog in Composition
 
 **Files:**
@@ -329,6 +417,11 @@ pub struct CapabilityObservation {
 }
 
 pub struct CapabilityCatalog { /* sorted by capability id */ }
+
+pub enum CapabilityCatalogError {
+    Code(CapabilityErrorCode, String),
+    Invalid(String),
+}
 
 pub fn build_capability_catalog(
     module_ids: &[ModuleId],
@@ -369,6 +462,13 @@ powershell -File scripts/check-dep-edges.ps1
 
 Expected: PASS.
 
+- [ ] **Step 6: Commit**
+
+```bash
+git add crates/compose/forge-compose
+git commit -m "feat: build the single capability catalog in composition"
+```
+
 ### Task 7: Prove Pre-Side-Effect Failure and Removal Safety
 
 **Files:**
@@ -407,3 +507,16 @@ cargo test -p forge-conformance --test removal
 
 Expected: PASS.
 
+- [ ] **Step 5: Commit**
+
+```bash
+git add apps/forge-admin/server crates/testing/forge-conformance
+git commit -m "test: prove preflight ordering and module removal safety"
+```
+
+### Final Checkpoint
+
+- [ ] `cargo test -p forge-contracts -p forge-kernel -p forge-compose` passes
+- [ ] `powershell -File scripts/check-dep-edges.ps1` and `check-standards.ps1` pass
+- [ ] Removing a module leaves no host branch; capability preflight runs before migrations
+- [ ] `forge inspect --json` can consume the same catalog objects

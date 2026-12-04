@@ -13,8 +13,8 @@ Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or mod
 - Contributions only (Menu / Permission / Router / AdminResource / ResourceProvider / Migration / JobHandler). No public host-assembly free functions on modules.
 - Single request DI graph: seed → module `bind*` → host Shared* on `ModuleRegistration` → `finish()`. Do not build a second `ContainerBuilder` for HTTP.
 - Prefer conventions + AI-authored code; do not revive `forge generate` / `--wire`. `forge new app` is optional host scaffold only.
-- `apps/forge-admin` = Admin profile (`server` + single `web`). Frontend: `web/src/spec` → `web/src/admin` → UI. No root `packages/`, no multi-shell `web-*`.
-- Additional profiles: `apps/api-minimal`, `apps/worker` — prove the base is not Admin-only.
+- `apps/forge-admin` = Admin profile (`server` + single `web`) and the **only** product host binary. Frontend: `web/src/spec` → `web/src/admin` → UI. No root `packages/`, no multi-shell `web-*`.
+- Additional profiles: `apps/api-minimal`, `apps/worker` are **profile directories only** (no separate `main.rs`); prove the base is not Admin-only via `--profile` / `--role`.
 - Do not add: Temporal History embed, mini Langfuse, mini ORM, second HTTP framework as product features.
 - After structural changes: `powershell -File scripts/check-standards.ps1` and `powershell -File scripts/check-dep-edges.ps1` (plus `node scripts/check-admin-frontends.mjs` for frontend).
 

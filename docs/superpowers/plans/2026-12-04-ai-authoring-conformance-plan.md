@@ -10,26 +10,36 @@ assistant.
 **Architecture:** `forge inspect --json` and the Module conformance kit consume
 the exact graph/catalog used by startup. Authoring guidance describes decisions,
 not templates. Acceptance runs an AI agent against clean fixtures for CRUD and
-non-CRUD scenarios. The MCP projection reuses the **capability catalog**,
-`AdminPolicy`, and `AuditSink`; Admin resources are synthesized into query
-capabilities, so there is no second tool schema.
+non-CRUD scenarios. **0.2 MCP** projects four frozen meta tools from
+`AdminResourceSpec` through `AdminPolicy` + `AuditSink` — it does **not** require
+Plan 1 `CapabilityCatalog`. **Post–Plan 1** Query capability tools (tool name =
+capability id) are owned by Plan 4A; Plan 3B consumes that adapter for assistant
+`ToolSource`s. No second business schema.
 
 **Tech Stack:** Rust 1.85+, forge-cli, forge-conformance, serde_json, `rmcp`
-(MCP SDK, feature-gated), forge-agent/rig, Vitest only where Admin projection is
-exercised.
+(MCP SDK, feature-gated — **decided**), forge-agent/rig, Vitest only where Admin
+projection is exercised.
 
 **Spec:** `docs/superpowers/specs/2026-12-04-ai-native-foundation-design.md`
 
-**Depends on:** Plan 3A (`2026-12-04-model-gateway-plan.md`) for purpose-based
-model resolution, eligibility, budgets, and telemetry. Assistant tasks call
-`Purpose::ToolUse`; no model name appears in product code.
+**Depends on:**
+- Tasks 1–5 / 6–7: Plan 0 Final Checkpoint (Tasks 6–7 do **not** need Plan 1 or 3A).
+- Tasks 8–12 (assistant / HTTP MCP): Plan 0 + Plan 2 Task 2 (`ModuleContext`,
+  `ActorKind`) + Plan 3A (`ModelGateway`); consume Plan 4A capability tool
+  adapter when projecting non-Admin Query capabilities.
+- Task 13 (KB): 0.4; after 0.3 assistant checkpoints.
 
-**Status:** 0.2/0.3/0.4 track (Plan 3B). Tasks 1–5 (authoring/conformance) are unchanged.
-Tasks 6–7 (read-only MCP) ship in 0.2 alongside the module ecosystem; Tasks 8–12
-(HTTP MCP, agent substrate, skills/sources, customer surface, assistant eval) are
-0.3; Task 13 (knowledge base) is 0.4. Every call acts as the current principal and
-is audited; no runtime LLM-generated SQL or policy. Do not start before the
-0.1.x release gate passes.
+**Status:** Multi-train Plan 3B (do not treat as one sprint):
+
+| Train | Tasks | Gate |
+|---|---|---|
+| **0.2 MCP** | 6–7 | After Plan 0 Final Checkpoint; parallel with Plan 2 |
+| **0.2/0.3 authoring** | 1–5 | After Plan 0 Final Checkpoint; benefits from Plan 1 catalog for inspect |
+| **0.3 assistant** | 8–12 | After Plan 0 Final Checkpoint + Plan 2 Task 2 + 3A; assistant **not** in 0.2 |
+| **0.4 KB** | 13 | After 0.3 assistant checkpoints |
+
+Every call acts as the current principal and is audited; no runtime LLM-generated
+SQL or policy.
 
 ## Global Constraints
 
@@ -41,10 +51,13 @@ is audited; no runtime LLM-generated SQL or policy. Do not start before the
 - CRUD is one scenario, not the dominant path.
 - MCP tools are read-only in 0.2; write tools require an approval flow and are
   out of scope here.
+- **0.2 frozen tool names only:** `admin.list_resources`,
+  `admin.describe_resource`, `admin.query_records`, `admin.get_record`.
+  Do not ship `admin.resource.<id>.*` aliases in 0.2.
 - Every tool invocation runs `AdminPolicy` and writes an audit row; no bypass.
 - No LLM-generated SQL, endpoints, or authorization decisions.
-- The Admin schema stays the only tool-schema source; a hand-written tool list
-  fails review.
+- 0.2 tool schemas derive from `AdminResourceSpec` only; a hand-written
+  per-resource tool list fails review. Capability-id tools come later via Plan 4A.
 - MCP and assistant dependencies are feature-gated and absent from the 0.1.x
   binary.
 - The assistant acts **as the current principal** (`ActorKind::Agent`), never as
@@ -68,9 +81,26 @@ is audited; no runtime LLM-generated SQL or policy. Do not start before the
 - Duplicate descriptors and unknown fields must fail closed.
 - Non-CRUD reference must not expose Admin metadata accidentally.
 - An actor without `resource.read` cannot read records through MCP.
-- A resource added in Rust appears as an MCP tool after restart, with no edits.
+- A resource added in Rust appears under `admin.query_records` /
+  `admin.describe_resource` after restart, with no hand-written tool edits.
 - Tool input outside declared filters/operators is rejected, not coerced.
-- An assistant write attempt without approval never reaches the database.
+- An assistant write attempt without approval never reaches the database
+  (0.3 only — assistant is not in 0.2).
+
+## Risks and Mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Inspect output drifts from startup validation | High | Inspect is built from the same registry/catalog objects; golden fixtures assert exact output |
+| MCP becomes a second authorization path | High | Every tool call goes through `AdminPolicy` + `AuditSink`; no SQL or policy in the tool layer |
+| Assistant tool schemas drift from capabilities | High | Plan 4A owns Capability→Tool; 3B consumes, never re-declares |
+| External MCP server tools bypass audit | High | `McpToolSource` wraps every call in the same audit/policy envelope |
+| 0.2 MCP accidentally depends on Plan 1 | High | 0.2 `mcp_admin_tools` compiles against `AdminSchemaArtifact` only; dependency gate asserts no `CapabilityCatalog` import |
+
+## Open Questions
+
+- Does `forge-mcp` need a separate binary from the host? Decided: yes, stdio binary; HTTP transport lives in the host behind `mcp-http`.
+- Is the assistant a separate crate or part of `forge-agent`? Decided: `forge-assistant` (engine/composition), reusing `forge-agent` primitives.
 
 ---
 
@@ -278,51 +308,45 @@ Expected: PASS.
 - [ ] `forge inspect --json` output is stable across runs
 - [ ] Human review before the MCP projection work
 
-### Task 6: Capability Tool Projection (Read-Only)
+### Task 6: AdminResourceSpec MCP Tool Projection (Read-Only, 0.2)
 
 **Files:**
 - Create: `crates/runtime/forge-admin-runtime/src/tools.rs`
 - Modify: `crates/runtime/forge-admin-runtime/src/lib.rs`
-- Modify: `crates/runtime/forge-admin-runtime/src/meta.rs` (synthesize CRUD query capabilities)
+- Modify: `crates/runtime/forge-admin-runtime/src/meta.rs`
 - Test: `crates/runtime/forge-admin-runtime/tests/tools.rs`
 
 **Interfaces:**
-- Consumes: `CapabilityCatalog` (Plan 1) and `AdminResourceSpec` only to
-  synthesize `admin.resource.<id>.query` / `.get` query capabilities.
-- Produces:
+- Consumes: `AdminSchemaArtifact` (`schema_version`, `resources: AdminResourceSpec[]`) **only** (no `CapabilityCatalog`).
+- Produces exactly four frozen meta tools:
 
 ```rust
 pub struct McpToolSpec {
-    pub name: String,              // capability id, verbatim
+    pub name: String, // one of the four frozen names
     pub description: String,
-    pub input_schema: serde_json::Value, // descriptor input SchemaRef
-    pub capability_id: String,
-    pub read_only: bool,
+    pub input_schema: serde_json::Value, // derived from AdminResourceSpec
+    pub read_only: bool,                 // always true in 0.2
 }
 
-pub fn mcp_tools(catalog: &CapabilityCatalog) -> Vec<McpToolSpec>;
+pub fn mcp_admin_tools(schema: &AdminSchemaArtifact) -> Vec<McpToolSpec>;
+// names: admin.list_resources | admin.describe_resource
+//        | admin.query_records | admin.get_record
 ```
 
-- Only `CapabilityKind::Query` + `EffectClass::ReadOnly` + non-`External`
-  capabilities become tools; mutating/destructive capabilities are excluded in 0.2.
-- `analytics.snapshot` and `analytics.query` (Plan 2 Task 11) are Query
-  capabilities and therefore appear as tools with no extra projection code.
-- Meta tools (`admin.list_resources`, `admin.describe_resource`) are the only
-  hand-written tools and expose catalog metadata, not data.
-- There is no parallel tool schema: a capability without an input schema is not
-  exposed as a tool.
+- `admin.query_records` / `admin.get_record` take `{ resource, … }`; schemas for
+  filters/fields are looked up from the named resource in `AdminResourceSpec`.
+- No per-resource tool names (`admin.resource.<id>.*` is forbidden in 0.2).
+- Capability-id tools (`distribution.plan_for`, `analytics.snapshot`, …) are
+  **out of scope here** — Plan 4A owns that adapter after Plan 1.
 
 - [ ] **Step 1: Write the failing projection test**
 
 ```rust
-let tools = mcp_tools(&catalog_with(
-    query("distribution.plan_for"),
-    query("admin.resource.orders.query"),
-    command("mall.order.create"),
-));
-assert_eq!(tools.len(), 2);                      // command excluded
-assert_eq!(tools[0].name, "distribution.plan_for");
-assert_eq!(tools[0].input_schema, descriptor_input("distribution.plan_for"));
+let tools = mcp_admin_tools(&schema_with_orders_and_crm());
+assert_eq!(tools.len(), 4);
+assert_eq!(tools[0].name, "admin.list_resources");
+assert!(tools.iter().any(|t| t.name == "admin.query_records"));
+assert!(!tools.iter().any(|t| t.name.contains("admin.resource.")));
 ```
 
 - [ ] **Step 2: Run RED**
@@ -330,10 +354,10 @@ assert_eq!(tools[0].input_schema, descriptor_input("distribution.plan_for"));
 Run: `cargo test -p forge-admin-runtime --test tools`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement projection from the catalog**
+- [ ] **Step 3: Implement projection from AdminResourceSpec**
 
-No per-resource tool list. CRUD query capabilities are synthesized from
-`AdminResourceSpec` at registration and then flow through the same catalog.
+Derive input JSON Schema from resource `fields` / `filters` / `permissions`.
+No hand-written per-resource tool table.
 
 - [ ] **Step 4: Verify**
 
@@ -344,7 +368,7 @@ Expected: PASS.
 
 ```bash
 git add crates/runtime/forge-admin-runtime
-git commit -m "feat: project capabilities as read-only MCP tools"
+git commit -m "feat: project AdminResourceSpec as read-only MCP meta tools"
 ```
 
 ### Task 7: MCP Stdio Server With Policy and Audit
@@ -363,9 +387,10 @@ git commit -m "feat: project capabilities as read-only MCP tools"
 
 - [ ] **Step 1: Write the failing stdio test**
 
-Start the binary with a fixture DB; assert `tools/list` contains
-`admin.query_records`; call it as an actor lacking `orders.read` and assert a
-JSON-RPC error plus one audit row.
+Start the binary with a fixture DB; assert `tools/list` contains exactly the
+four frozen names including `admin.query_records`; call
+`admin.query_records` with `resource=orders` as an actor lacking `orders.read`
+and assert a JSON-RPC error plus one audit row (no record payload).
 
 - [ ] **Step 2: Run RED**
 
@@ -389,11 +414,12 @@ git add crates/tools/forge-mcp Cargo.toml scripts
 git commit -m "feat: add read-only MCP stdio server"
 ```
 
-### Checkpoint: after Tasks 6–7
+### Checkpoint: after Tasks 6–7 (0.2 MCP)
 
-- [ ] Tools are derived from `AdminResourceSpec` only
+- [ ] Exactly four tools; names match the frozen set; schemas from `AdminResourceSpec` only
 - [ ] Unauthorized tool calls fail closed and leave audit rows
-- [ ] Human review before exposing HTTP transport
+- [ ] No dependency on Plan 1 `CapabilityCatalog` in the 0.2 binary path
+- [ ] Human review before exposing HTTP transport (Task 8 / 0.3)
 
 ### Task 8: HTTP MCP Endpoint (0.3, Feature `mcp-http`)
 
@@ -453,10 +479,19 @@ git commit -m "feat: expose read-only MCP over HTTP"
 ```rust
 pub enum Audience { Operator, Customer }
 
+pub struct SessionId(pub String);
+pub struct ToolResult { pub value: serde_json::Value }
+pub enum ToolSourceError {
+    Denied(String),
+    Invalid(String),
+    Unavailable(String),
+    Internal(String),
+}
+
 pub trait ToolSource: Send + Sync {
-    fn tools(&self, profile: &AssistantProfile) -> Vec<ToolSpec>;
-    fn invoke<'a>(&'a self, ctx: ModuleContext, call: ToolCall)
-        -> Pin<Box<dyn Future<Output = Result<ToolResult, ApiError>> + Send + 'a>>;
+    fn tools(&self, profile: &AssistantProfile) -> Vec<forge_agent::ToolDefinition>;
+    fn invoke<'a>(&'a self, ctx: ModuleContext, call: forge_model::ToolCall)
+        -> Pin<Box<dyn Future<Output = Result<ToolResult, ToolSourceError>> + Send + 'a>>;
 }
 
 pub struct AssistantSkill {
@@ -481,7 +516,28 @@ pub struct AssistantProfile {
     pub escalation: EscalationPolicy,
 }
 
+pub struct EscalationPolicy { pub max_turns: u32, pub handoff_queue: String }
+
 pub fn load_profiles(profile: &ProfileManifest) -> Result<Vec<AssistantProfile>, String>;
+
+pub struct AssistantRuntime {
+    pub model: Arc<forge_model::ModelGateway>,
+    pub sources: Vec<Arc<dyn ToolSource>>,
+    pub store: Arc<dyn ConversationStore>,
+}
+pub struct AssistantSession {
+    pub id: SessionId,
+    pub principal: forge_kernel::core::Identity,
+    pub profile: AssistantProfile,
+}
+pub struct ChatInput { pub message: String, pub confirmation_token: Option<String> }
+pub enum ChatReply { Message(String), PendingConfirmation { token: String } }
+pub enum AssistantError {
+    Model(String),
+    Forbidden,
+    Invalid(String),
+    Store(String),
+}
 
 pub async fn chat(
     runtime: &AssistantRuntime,
@@ -491,6 +547,10 @@ pub async fn chat(
 
 pub struct ContextBudget { pub max_tokens: usize, pub summary_tokens: usize }
 
+pub struct ConversationState { pub summary: String, pub turns: Vec<Turn> }
+pub struct Turn { pub role: TurnRole, pub content: String }
+pub enum TurnRole { User, Assistant, Tool }
+pub enum StoreError { Unavailable(String), NotFound }
 pub trait ConversationStore: Send + Sync {
     fn load(&self, id: &SessionId) -> Result<Option<ConversationState>, StoreError>;
     fn append(&self, id: &SessionId, turn: Turn) -> Result<(), StoreError>;
@@ -500,7 +560,7 @@ pub trait ConversationStore: Send + Sync {
 
 - Tools = union of the profile's sources, filtered by skill allowlist and
   audience annotations. Every call builds
-  `ModuleContext { principal: session.principal, actor: ActorKind::Agent }`.
+  `ModuleContext { identity: session.principal, actor: ActorKind::Agent, .. }`.
 - Reads execute inline. Writes return `pending_confirmation { token }` bound to
   (session, capability, args hash, TTL); confirmation executes the Command with
   an idempotency key. Both paths write one `assistant.tool_call` audit row.
@@ -530,8 +590,9 @@ Expected: FAIL (route and engine missing).
 
 - [ ] **Step 3: Implement profile loading, tool loop, and confirmation**
 
-Reuse `forge-agent` + rig for the model loop, Task 6 tools, and the existing
-Command/idempotency path. Do not add a second authorization check.
+Reuse `forge-agent` + rig for the model loop, Task 6 meta tools plus Plan 4A
+capability-id tool adapter (when present), and the existing Command/idempotency
+path. Do not add a second authorization check.
 
 - [ ] **Step 4: Verify**
 
@@ -560,7 +621,8 @@ git commit -m "feat: assistant engine with operator profile"
 ```rust
 pub fn load_skills(
     profile: &ProfileManifest,
-    catalog: &CapabilityCatalog,
+    // 0.3: meta tools + Plan 4A capability-id tools (requires Plan 1 catalog)
+    tools: &[forge_agent::ToolDefinition],
 ) -> Result<Vec<AssistantSkill>, String>;
 
 pub struct McpToolSource { /* configured external MCP server */ }
@@ -753,7 +815,9 @@ git commit -m "feat: audienced knowledge base tool source"
 
 ### Final Checkpoint (0.3 + 0.4)
 
-- [ ] `cargo test --workspace --features mcp-http,assistant` passes
+- [ ] `cargo test -p forge-assistant --features kb` and
+      `cargo test -p forge-admin-server --features mcp-http,assistant` pass;
+      `cargo test --workspace --all-features` passes
 - [ ] Feature-off builds contain no MCP/assistant routes or dependencies
 - [ ] Operator, customer, and skill-enabled transcripts replay deterministically
 - [ ] Adding a tool source or skill needs no engine edit; docs list the contracts

@@ -1,4 +1,4 @@
-# Durable Agent Runs Implementation Plan (0.5)
+# Durable Agent Runs Implementation Plan (Plan 5 / 0.5)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:executing-plans` in this session. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -10,9 +10,13 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-04-ai-native-foundation-design.md` (Agent Substrate: Execution modes, Pluggability)
 
-**Depends on:** Plan 1 (capability contracts), Plan 2 (modules, migrations, metrics), Plan 3 (tool sources, policy, audit). Do not start before 0.3 assistant checkpoints pass.
+**Depends on:** Plan 1 (capability contracts), Plan 2 (modules, migrations,
+metrics), Plan 3A (`ModelGateway`), Plan 3B Tasks 8–13 (assistant, tool sources,
+KB retrieval), and Plan 4A (capability tool adapter). Do not start before the 0.3
+assistant checkpoints pass.
 
-**Status:** 0.5 track. Blocked by Plans 0–3. Optional capability: absent feature/profile means no run routes, tables, or dependencies.
+**Status:** 0.5 track. Blocked by Plans 0–4. Optional capability: absent
+feature/profile means no run routes, tables, or dependencies.
 
 ## Global Constraints
 
@@ -63,7 +67,22 @@
 **Interfaces:**
 
 ```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunStatus { Pending, Running, WaitingReview, Succeeded, Failed, Cancelled }
+
+pub struct RunId(pub String);
+pub struct ArtifactRef { pub id: String, pub name: String, pub version: u32 }
+pub struct NewRun {
+    pub kind: String,
+    pub input: serde_json::Value,
+    pub created_by: forge_kernel::core::Identity,
+    pub tenant: Option<forge_kernel::core::TenantId>,
+}
+pub enum RunError {
+    NotFound,
+    IllegalTransition { from: RunStatus, to: RunStatus },
+    Conflict(String),
+}
 
 pub struct AgentRun {
     pub id: RunId,
@@ -72,8 +91,8 @@ pub struct AgentRun {
     pub input: serde_json::Value,
     pub current_step: u32,
     pub artifacts: Vec<ArtifactRef>,
-    pub created_by: Principal,
-    pub tenant: Option<TenantId>,
+    pub created_by: forge_kernel::core::Identity,
+    pub tenant: Option<forge_kernel::core::TenantId>,
 }
 
 pub trait RunStore: Send + Sync {

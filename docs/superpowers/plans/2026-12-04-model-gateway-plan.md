@@ -10,7 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-04-ai-native-foundation-design.md` (Agent Substrate: Model policy)
 
-**Depends on:** Plan 0 release gate. Independent of Plans 1–2; required by Plan 3B (assistant).
+**Depends on:** Plan 0 Final Checkpoint. Independent of Plans 1–2; required by
+Plan 3B (assistant).
 
 **Status:** 0.3 track, Plan 3A. Optional for projects with no AI: feature `ai` off means no clients, no keys, no tables.
 
@@ -29,7 +30,8 @@
 
 - A tool-use request never lands on a non-tool model.
 - A model whose context is too small is filtered before the call.
-- A 429 on the primary provider falls back once, then surfaces the error.
+- A 429 gets one same-model retry; if it repeats, the next eligible fallback runs
+  once; if it also fails, the original error surfaces with the fallback reason.
 - Over-budget requests are rejected before spending tokens.
 - Keys never appear in logs or error bodies.
 
@@ -63,6 +65,7 @@
 
 ```rust
 pub enum Purpose { Chat, ToolUse, Summarize, Embed, Rerank, Extract, Judge }
+pub struct ModelId(pub String);
 
 pub struct ModelCapabilities {
     pub tools: bool,
@@ -87,6 +90,20 @@ pub struct AiConfig {
     pub fallback: HashMap<Purpose, Vec<ModelId>>,
     pub limits: AiLimits,
     pub gateway_url: Option<String>,
+}
+
+pub struct ProviderConfig {
+    pub base_url: String,
+    pub api_key_env: String,
+    pub gateway_url: Option<String>,
+}
+pub struct AiLimits {
+    pub max_cost_per_run_micros: u64,
+    pub max_tokens_per_call: u32,
+}
+pub enum ConfigError {
+    UnknownModel { purpose: String, model: String },
+    Invalid(String),
 }
 
 pub fn load_ai_config(profile: &ProfileManifest) -> Result<AiConfig, ConfigError>;
@@ -131,6 +148,22 @@ git commit -m "feat: model registry and ai config"
 **Interfaces:**
 
 ```rust
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub parameters: serde_json::Value,
+}
+
+pub enum MessageRole { System, User, Assistant, Tool }
+pub struct Message { pub role: MessageRole, pub content: String }
+pub struct ToolCall { pub id: String, pub name: String, pub arguments: serde_json::Value }
+pub struct Usage { pub input_tokens: u32, pub output_tokens: u32 }
+pub struct Completion {
+    pub content: String,
+    pub tool_calls: Vec<ToolCall>,
+    pub usage: Usage,
+}
+
 pub struct CompletionRequest {
     pub model: String,
     pub messages: Vec<Message>,
@@ -142,6 +175,15 @@ pub struct CompletionRequest {
 pub trait Provider: Send + Sync {
     fn complete<'a>(&'a self, req: CompletionRequest)
         -> Pin<Box<dyn Future<Output = Result<Completion, ProviderError>> + Send + 'a>>;
+}
+```
+
+```rust
+pub enum ProviderError {
+    RateLimited,
+    Server(String),
+    Timeout,
+    Invalid(String),
 }
 ```
 
@@ -196,6 +238,13 @@ pub fn resolve(config: &AiConfig, purpose: Purpose, req: Requirements)
     -> Result<ModelId, RouteError>;
 ```
 
+```rust
+pub enum RouteError {
+    NoEligibleModel { purpose: Purpose, missing: Vec<&'static str> },
+    UnknownModel(String),
+}
+```
+
 - Deterministic: purpose mapping → eligibility filter → fallback chain.
 - `NoEligibleModel { purpose, missing: ["tools"] }` is explicit.
 - Tenant/profile override, when present, is applied before global defaults.
@@ -241,10 +290,30 @@ git commit -m "feat: deterministic purpose routing"
 - Test: `crates/runtime/forge-model/tests/fallback.rs`
 
 **Interfaces:**
-- One retry for `429`/`5xx` on the same model, then the next eligible fallback.
+- One retry for `429`/`5xx` on the same model, then one attempt on the next
+  eligible fallback; no unbounded retry loop.
 - Circuit opens after 3 consecutive failures for 30s; half-open probe.
 - Timeout per call; cancellation propagates.
-- Fallback reason is part of the result metadata.
+- Fallback reason (`rate_limited`, `server_error`, `timeout`) and the attempted
+  model ids are part of the result metadata.
+- Produces the facade used by the assistant and runs:
+
+```rust
+pub struct ModelGateway { /* AiConfig + providers + executor */ }
+pub enum GatewayError {
+    Route(RouteError),
+    BudgetExceeded,
+    Provider(ProviderError),
+}
+impl ModelGateway {
+    pub fn new(config: AiConfig) -> Result<Self, ConfigError>;
+    pub async fn complete(
+        &self,
+        purpose: Purpose,
+        req: CompletionRequest,
+    ) -> Result<Completion, GatewayError>;
+}
+```
 
 - [ ] **Step 1: Write the failing fallback test**
 
@@ -279,7 +348,11 @@ git commit -m "feat: retries, fallback, and circuit breaker"
 
 **Interfaces:**
 - `UsageRecord { purpose, provider, model, input_tokens, output_tokens, cost, latency_ms, fallback_reason, run_id? }`.
-- Budget check before the call; over-budget returns `BudgetExceeded`, no request.
+- `BudgetCheck { spent_micros: u64, reserved_micros: u64 }`; before the call the
+  executor estimates `prompt_tokens` with the provider's tokenizer (fallback:
+  `ceil(input_bytes / 4)`, recorded as `estimated: true`) and reserves
+  `prompt_tokens * cost_per_1k_input + max_tokens * cost_per_1k_output`.
+  Over-budget returns `BudgetExceeded` before the provider call.
 - OTel span attributes + Langfuse event reuse `forge-obs`; no second telemetry stack.
 
 - [ ] **Step 1: Write the failing budget test**
@@ -315,7 +388,8 @@ git commit -m "feat: usage accounting and budgets"
 
 **Interfaces:**
 - Per-purpose golden cases: tool-call correctness, JSON validity, answer value.
-- A model change requires the eval to pass for the affected purpose.
+- A model change requires the eval to pass for the affected purpose. CI runs the
+  deterministic fixture suite; the live-model run is a recorded evidence package.
 - `gateway_url` set → all requests go to that base URL; local budget becomes
   advisory and the owner is recorded in the config.
 
