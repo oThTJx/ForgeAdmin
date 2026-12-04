@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
 import { HeaderActions } from "../../src/layout/HeaderActions";
 
@@ -22,9 +22,31 @@ vi.mock("../../src/forge-client", () => ({
   },
 }));
 
+function stubMatchMedia() {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    configurable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    }),
+  });
+}
+
 describe("header icon-only controls", () => {
   beforeAll(async () => {
+    stubMatchMedia();
     await i18n.changeLanguage("en-US");
+  });
+
+  beforeEach(() => {
+    stubMatchMedia();
   });
 
   it("exposes a11y labels for settings, notifications, language, and search", () => {

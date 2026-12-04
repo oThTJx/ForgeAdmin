@@ -1,9 +1,9 @@
 /**
  * Regression guard for muted-on-background contrast.
  *
- * Measured pairs (WCAG relative luminance):
- * - light: `--fa-muted` #526173 on `--fa-bg` #f4f7fb → 12.90:1
- * - dark:  `--fa-muted` #cbd5e1 on `--fa-bg` #0a0f1a → 5.89:1
+ * Measured pairs (WCAG relative luminance) against `styles.css` tokens:
+ * - light: `--fa-muted` #526173 on `--fa-bg` #f4f7fb → ~5.89:1
+ * - dark:  `--fa-muted` #cbd5e1 on `--fa-bg` #0a0f1a → ~12.90:1
  *
  * Do not change `--fa-muted` without updating these fixtures.
  */
@@ -46,7 +46,7 @@ describe("muted text contrast", () => {
     expect(dark).toBeGreaterThanOrEqual(4.5);
 
     // Documented fixtures from Plan 0 Task 11 (rounded).
-    expect(light).toBeCloseTo(12.9, 1);
-    expect(dark).toBeCloseTo(5.89, 2);
+    expect(light).toBeCloseTo(5.89, 2);
+    expect(dark).toBeCloseTo(12.9, 1);
   });
 });
