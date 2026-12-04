@@ -1,9 +1,12 @@
 //! Forge Admin host binary — config/env failure reporting and process exit.
 
 use forge_admin_server::{app, config, profile};
+use forge_compose::HostKind;
+use forge_kernel::runtime::ProcessRole;
 use std::env;
 use std::path::PathBuf;
 use std::process;
+use std::str::FromStr;
 
 #[derive(Debug, Default)]
 struct BootFlags {
@@ -11,6 +14,7 @@ struct BootFlags {
     list_modules: bool,
     profile: Option<PathBuf>,
     bundles_dir: Option<PathBuf>,
+    role: Option<ProcessRole>,
 }
 
 fn parse_boot_flags(args: &[String]) -> Result<BootFlags, String> {
@@ -40,11 +44,17 @@ fn parse_boot_flags(args: &[String]) -> Result<BootFlags, String> {
                 flags.bundles_dir = Some(PathBuf::from(path));
                 i += 2;
             }
+            "--role" => {
+                let raw = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--role requires api|worker|scheduler|all".to_string())?;
+                flags.role = Some(ProcessRole::from_str(raw).map_err(|e| e.to_string())?);
+                i += 2;
+            }
             other if other.starts_with('-') => {
                 return Err(format!("unknown flag: {other}"));
             }
             _ => {
-                // Positional args reserved for later; ignore for now.
                 i += 1;
             }
         }
@@ -86,12 +96,32 @@ async fn main() {
         }
     }
 
-    let mut cfg = config::AppConfig::from_env().unwrap_or_else(|e| {
+    let resolved = profile::load_boot_profile(flags.profile.clone(), flags.bundles_dir.clone())
+        .unwrap_or_else(|e| {
+            eprintln!("profile error: {e}");
+            process::exit(1);
+        });
+
+    let role = flags.role.unwrap_or(match resolved.kind {
+        HostKind::Admin => ProcessRole::All,
+        HostKind::Minimal => ProcessRole::Api,
+    });
+
+    let mut cfg = match resolved.kind {
+        HostKind::Admin => config::AppConfig::from_env(),
+        HostKind::Minimal => config::AppConfig::from_env_minimal(role),
+    }
+    .unwrap_or_else(|e| {
         eprintln!("config error: {e}");
         process::exit(1);
     });
     cfg.profile_path = flags.profile;
     cfg.bundles_dir = flags.bundles_dir;
+    if flags.role.is_some() {
+        cfg.process_role = role;
+    } else if matches!(resolved.kind, HostKind::Minimal) {
+        cfg.process_role = role;
+    }
 
     if let Err(e) = app::run(cfg).await {
         eprintln!("{e}");

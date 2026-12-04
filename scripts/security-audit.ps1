@@ -157,12 +157,9 @@ if ($auditOk) {
 Write-Host "== compose / profile isolation =="
 cargo test -p forge-compose --quiet
 if ($LASTEXITCODE -ne 0) { throw "forge-compose tests failed" }
-cargo tree -p forge-api-minimal 2>&1 | Out-String | ForEach-Object {
-    foreach ($banned in @("forge-admin-runtime", "forge-agent", "forge-extension-api")) {
-        if ($_ -match [regex]::Escape($banned)) {
-            throw "forge-api-minimal must not depend on $banned"
-        }
-    }
-}
+$dump = cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/api-minimal/profile.toml --check-profile 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { throw "api-minimal check-profile failed: $dump" }
+if ($dump -notmatch "forge.module.health") { throw "api-minimal dump missing health" }
+if ($dump -match "forge.module.system") { throw "api-minimal must not enable system" }
 
 Write-Host "security-audit OK"

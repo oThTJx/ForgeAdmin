@@ -12,8 +12,8 @@ fn for_test_uses_loopback_safe_defaults_without_real_secrets() {
     assert_eq!(cfg.listen.host, "127.0.0.1");
     assert_eq!(cfg.listen.port, 0);
     assert_eq!(
-        cfg.database_url,
-        "postgres://forge:forge@127.0.0.1:5432/forge_test"
+        cfg.database_url.as_deref(),
+        Some("postgres://forge:forge@127.0.0.1:5432/forge_test")
     );
 
     assert!(!cfg.expose_docs, "docs must be off in test config");

@@ -17,7 +17,8 @@ Deterministic gates before tagging a Forge platform release. Pair with
    `export-admin-schema` output (CI drift gate).
 7. [ ] **Agent run compatibility** — `cargo test -p forge-contracts --test upgrade_formats`.
 8. [ ] **Compose / profiles** — `cargo test -p forge-compose`;
-   `cargo run -p forge-api-minimal` and `cargo run -p forge-worker` smoke.
+   `forge-admin --profile apps/api-minimal/profile.toml --check-profile` and
+   `forge-admin --profile apps/worker/profile.toml --role worker --check-profile`.
 
 ## Security & supply chain
 

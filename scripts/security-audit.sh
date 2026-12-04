@@ -132,12 +132,11 @@ fi
 
 echo "== compose / profile isolation =="
 cargo test -p forge-compose --quiet
-tree="$(cargo tree -p forge-api-minimal 2>&1 || true)"
-for banned in forge-admin-runtime forge-agent forge-extension-api; do
-  if echo "$tree" | grep -Fq "$banned"; then
-    echo "forge-api-minimal must not depend on $banned" >&2
-    exit 1
-  fi
-done
+dump="$(cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/api-minimal/profile.toml --check-profile)"
+echo "$dump" | grep -Fq "forge.module.health"
+if echo "$dump" | grep -Fq "forge.module.system"; then
+  echo "api-minimal must not enable system" >&2
+  exit 1
+fi
 
 echo "security-audit OK"

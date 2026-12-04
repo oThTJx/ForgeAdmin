@@ -62,8 +62,8 @@ Details: [`apps/forge-admin/README.md`](apps/forge-admin/README.md).
 ## Other profiles & examples
 
 ```bash
-cargo run -p forge-api-minimal           # profile resolve + /health contribution smoke
-cargo run -p forge-worker                # profile resolve + in-memory queue smoke
+cargo run -p forge-admin-server --bin forge-admin -- --profile apps/api-minimal/profile.toml --role api
+cargo run -p forge-admin-server --bin forge-admin -- --profile apps/worker/profile.toml --role worker
 cargo run -p golden-path                 # Auth + AdminRuntime HTTP slice → :3010
 cargo run -p forge-api                   # umbrella crate consumer proof
 cargo run -p admin-agent                 # Admin list + Agent run-state

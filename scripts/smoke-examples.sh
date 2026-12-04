@@ -4,31 +4,20 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "== examples compile =="
-cargo build -q -p minimal-kernel -p agent-cli -p jobs-cli -p forge-api -p admin-agent -p forge-api-minimal -p forge-worker
+cargo build -q -p minimal-kernel -p agent-cli -p jobs-cli -p forge-api -p admin-agent -p forge-admin-server
 
 echo "== upgrade fixtures =="
 cargo test -q -p forge-contracts --test upgrade_formats
 
-echo "== profile: api-minimal =="
-cargo check -p forge-api-minimal -q
-tree="$(cargo tree -p forge-api-minimal 2>&1 || true)"
-for banned in forge-admin-runtime forge-agent forge-jobs forge-workflow; do
-  if echo "$tree" | grep -Fq "$banned"; then
-    echo "api-minimal must not depend on $banned" >&2
-    exit 1
-  fi
-done
-cargo run -q -p forge-api-minimal | tee /tmp/api-minimal.out
-grep -q "api-minimal ready" /tmp/api-minimal.out
+echo "== profile: api-minimal (check-profile) =="
+out="$(cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/api-minimal/profile.toml --check-profile)"
+echo "$out" | grep -Fq "forge.module.health"
+! echo "$out" | grep -Fq "forge.module.system"
 
-echo "== profile: worker =="
-cargo check -p forge-worker -q
-if grep -Eq 'TcpListener|axum::Server|hyper::Server|\.listen\(|HttpServer' apps/worker/src/main.rs; then
-  echo "worker must not start an HTTP server" >&2
-  exit 1
-fi
-cargo run -q -p forge-worker | tee /tmp/worker.out
-grep -q "worker claimed" /tmp/worker.out
+echo "== profile: worker (check-profile) =="
+out="$(cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/worker/profile.toml --role worker --check-profile)"
+echo "$out" | grep -Fq "forge.module.worker"
+! echo "$out" | grep -Fq "forge.module.system"
 
 echo "== example binaries smoke =="
 cargo run -q -p minimal-kernel | tee /tmp/minimal-kernel.out

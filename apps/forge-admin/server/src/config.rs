@@ -38,8 +38,15 @@ pub enum StorageDriver {
     S3,
 }
 
+#[derive(Clone, Copy)]
+enum EnvMode {
+    Admin,
+    Minimal { role: ProcessRole },
+}
+
 pub struct AppConfig {
-    pub database_url: String,
+    /// Required for Admin and for Minimal worker/scheduler roles.
+    pub database_url: Option<String>,
     pub listen: HttpListenConfig,
     pub admin_password: String,
     pub storage: StorageConfig,
@@ -79,35 +86,79 @@ pub struct AppConfig {
 
 impl AppConfig {
     pub fn from_env() -> Result<Self, String> {
-        let database_url = std::env::var("FORGE_DATABASE_URL").map_err(|_| {
-            "FORGE_DATABASE_URL is required (Postgres), e.g. postgres://postgres:postgres@127.0.0.1:5432/forge".to_string()
-        })?;
-        if database_url.trim().is_empty() {
-            return Err("FORGE_DATABASE_URL is empty".into());
-        }
+        Self::from_env_with(EnvMode::Admin)
+    }
+
+    /// Load config for a Minimal profile. Database is optional unless `role` needs workers.
+    pub fn from_env_minimal(role: ProcessRole) -> Result<Self, String> {
+        Self::from_env_with(EnvMode::Minimal { role })
+    }
+
+    fn from_env_with(mode: EnvMode) -> Result<Self, String> {
+        let database_url = match mode {
+            EnvMode::Admin => {
+                let database_url = std::env::var("FORGE_DATABASE_URL").map_err(|_| {
+                    "FORGE_DATABASE_URL is required (Postgres), e.g. postgres://postgres:postgres@127.0.0.1:5432/forge".to_string()
+                })?;
+                if database_url.trim().is_empty() {
+                    return Err("FORGE_DATABASE_URL is empty".into());
+                }
+                Some(database_url)
+            }
+            EnvMode::Minimal { role } => {
+                let raw = std::env::var("FORGE_DATABASE_URL").ok();
+                let trimmed = raw
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string());
+                if role.starts_workers() || role.starts_scheduler() {
+                    if trimmed.is_none() {
+                        return Err(
+                            "FORGE_DATABASE_URL is required for worker/scheduler roles".into(),
+                        );
+                    }
+                }
+                trimmed
+            }
+        };
 
         let listen = HttpListenConfig::from_env_or("127.0.0.1", 3020)?;
         let loopback = is_loopback_host(&listen.host);
 
-        let admin_password = std::env::var("FORGE_ADMIN_PASSWORD")
-            .map_err(|_| {
-                "FORGE_ADMIN_PASSWORD is required (no default). Set a strong seed password for the admin user."
-                    .to_string()
-            })?
-            .trim()
-            .to_string();
-        if admin_password.is_empty() {
-            return Err("FORGE_ADMIN_PASSWORD is empty".into());
-        }
-        if WEAK_ADMIN_PASSWORDS
-            .iter()
-            .any(|w| admin_password.eq_ignore_ascii_case(w))
-        {
-            return Err(
-                "FORGE_ADMIN_PASSWORD is a known weak default; choose a stronger secret".into(),
-            );
-        }
-        validate_password(&admin_password)?;
+        let admin_password = match mode {
+            EnvMode::Admin => {
+                let admin_password = std::env::var("FORGE_ADMIN_PASSWORD")
+                    .map_err(|_| {
+                        "FORGE_ADMIN_PASSWORD is required (no default). Set a strong seed password for the admin user."
+                            .to_string()
+                    })?
+                    .trim()
+                    .to_string();
+                if admin_password.is_empty() {
+                    return Err("FORGE_ADMIN_PASSWORD is empty".into());
+                }
+                if WEAK_ADMIN_PASSWORDS
+                    .iter()
+                    .any(|w| admin_password.eq_ignore_ascii_case(w))
+                {
+                    return Err(
+                        "FORGE_ADMIN_PASSWORD is a known weak default; choose a stronger secret"
+                            .into(),
+                    );
+                }
+                validate_password(&admin_password)?;
+                admin_password
+            }
+            EnvMode::Minimal { .. } => {
+                // Unused by minimal hosts; allow absence.
+                std::env::var("FORGE_ADMIN_PASSWORD")
+                    .ok()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "unused-minimal-host".into())
+            }
+        };
 
         let storage_driver =
             parse_storage_driver(std::env::var("FORGE_STORAGE_DRIVER").ok().as_deref())?;
@@ -169,11 +220,14 @@ impl AppConfig {
             Err(_) => loopback,
         };
 
-        let process_role = match std::env::var("FORGE_PROCESS_ROLE") {
-            Ok(raw) if !raw.trim().is_empty() => {
-                ProcessRole::from_str(raw.trim()).map_err(|e| e.to_string())?
-            }
-            _ => ProcessRole::All,
+        let process_role = match mode {
+            EnvMode::Minimal { role } => role,
+            EnvMode::Admin => match std::env::var("FORGE_PROCESS_ROLE") {
+                Ok(raw) if !raw.trim().is_empty() => {
+                    ProcessRole::from_str(raw.trim()).map_err(|e| e.to_string())?
+                }
+                _ => ProcessRole::All,
+            },
         };
 
         let public_url = match std::env::var("FORGE_PUBLIC_URL") {
@@ -205,7 +259,7 @@ impl AppConfig {
 
         let run_seeds = parse_env_bool(
             std::env::var("FORGE_RUN_SEEDS").ok().as_deref(),
-            true,
+            matches!(mode, EnvMode::Admin),
             "FORGE_RUN_SEEDS",
         )?;
         let seed_force = parse_env_bool(
@@ -246,7 +300,7 @@ impl AppConfig {
     /// Does not read or write process environment variables.
     pub fn for_test(database_url: impl Into<String>) -> Self {
         Self {
-            database_url: database_url.into(),
+            database_url: Some(database_url.into()),
             listen: HttpListenConfig::new("127.0.0.1", 0),
             admin_password: TEST_ADMIN_PASSWORD.to_string(),
             storage: StorageConfig {
@@ -458,7 +512,7 @@ mod tests {
     #[test]
     fn max_body_adds_base64_overhead() {
         let cfg = AppConfig {
-            database_url: "postgres://x".into(),
+            database_url: Some("postgres://x".into()),
             listen: HttpListenConfig::new("127.0.0.1", 1),
             admin_password: "x".into(),
             storage: StorageConfig {

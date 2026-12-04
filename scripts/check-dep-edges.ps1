@@ -37,7 +37,6 @@ $profileModules = @("forge-module-health", "forge-module-worker")
 $apps = @(
     "forge-admin-server", "forge-module-orders", "forge-module-crm",
     "forge-module-health", "forge-module-worker",
-    "forge-api-minimal", "forge-worker",
     "agent-cli", "jobs-cli", "minimal-kernel", "forge-api", "golden-path"
 )
 $adapters = @("forge-web-axum", "forge-data-postgres", "forge-auth-oidc", "forge-auth-saml")
@@ -68,8 +67,6 @@ $rules = @{
     "forge-module-crm"     = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-admin-server") + $extensionDead
     "forge-module-health"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-module-worker", "forge-admin-server") + $extensionDead
     "forge-module-worker"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-module-health", "forge-admin-server") + $extensionDead
-    "forge-api-minimal"   = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-module-worker", "forge-admin-server") + $extensionDead
-    "forge-worker"        = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-module-system", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-module-health", "forge-admin-server") + $extensionDead
     "agent-cli"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs") + $adminModules + $extensionDead
     "jobs-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent") + $adminModules + $extensionDead
     "minimal-kernel"      = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $adminModules + $extensionDead

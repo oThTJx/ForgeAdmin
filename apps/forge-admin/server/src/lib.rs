@@ -10,6 +10,7 @@ pub mod events;
 pub mod host;
 pub mod http;
 pub mod listeners;
+pub mod minimal;
 pub mod obs;
 pub mod openapi_catalog;
 pub mod profile;

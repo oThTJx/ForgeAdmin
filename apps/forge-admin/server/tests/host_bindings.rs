@@ -26,7 +26,7 @@ async fn host_build_constructs_runtime_without_tcp_bind() {
 
     let mut config = AppConfig::for_test(database_url);
     config.listen = forge_web::HttpListenConfig::new("127.0.0.1", port);
-    let database = PgDatabase::connect(&config.database_url)
+    let database = PgDatabase::connect(config.database_url.as_deref().expect("test database_url"))
         .await
         .expect("connect Postgres for host_bindings");
     migrations::run(&database)

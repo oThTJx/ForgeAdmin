@@ -83,12 +83,20 @@ foreach ($needle in @(
         'crates/modules/forge-module-health',
         'crates/modules/forge-module-worker',
         'crates/compose/forge-compose',
-        'apps/api-minimal',
-        'apps/worker'
+        'apps/forge-admin/server'
     )) {
     if ($root -notmatch [regex]::Escape($needle)) {
         Add-Violation "Cargo.toml members/deps missing path mention: $needle"
     }
+}
+# api-minimal / worker are profile directories only (no workspace members).
+foreach ($profileDir in @('apps/api-minimal/profile.toml', 'apps/worker/profile.toml')) {
+    if (-not (Test-Path $profileDir)) {
+        Add-Violation "missing profile-only path: $profileDir"
+    }
+}
+if ($root -match 'apps/api-minimal"|apps/worker"') {
+    Add-Violation "Cargo.toml must not list apps/api-minimal or apps/worker as workspace members"
 }
 foreach ($banned in @(
         'crates/capabilities/',

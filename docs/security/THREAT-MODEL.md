@@ -67,7 +67,7 @@ and primary mitigations already owned by platform contracts.
 - **Threats:** a compromised business Module reading secrets outside its seams;
   accidental Admin coupling in non-Admin profiles.
 - **Mitigations:** Modules are statically linked per Profile; `forge-compose`
-  preflight on seams; dep-edges ban Admin/Agent/Jobs on `forge-api-minimal`;
+  preflight on seams; Minimal profiles enable only declared modules (health/worker);
   no dynamic `.so` / ExtensionHost / remote extension process (deleted).
 
 ## Agent prompt / tool secret leakage

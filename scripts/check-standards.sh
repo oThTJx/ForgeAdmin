@@ -63,11 +63,17 @@ for needle in \
   crates/modules/forge-module-health \
   crates/modules/forge-module-worker \
   crates/compose/forge-compose \
-  apps/api-minimal \
-  apps/worker
+  apps/forge-admin/server
 do
   grep -Fq "$needle" Cargo.toml || add "Cargo.toml members/deps missing path mention: $needle"
 done
+# api-minimal / worker are profile directories only (no workspace members).
+for p in apps/api-minimal/profile.toml apps/worker/profile.toml; do
+  [ -e "$p" ] || add "missing profile-only path: $p"
+done
+if grep -Eq 'apps/api-minimal"|apps/worker"' Cargo.toml; then
+  add "Cargo.toml must not list apps/api-minimal or apps/worker as workspace members"
+fi
 for banned in \
   crates/capabilities/ \
   crates/extensions/ \

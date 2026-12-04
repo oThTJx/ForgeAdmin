@@ -39,7 +39,9 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 echo "== foundation crates =="
 cargo test -p forge-contracts -p forge-kernel -p forge-compose -p forge-config -p forge-testkit
-cargo check -p forge-admin-server -p forge-api-minimal -p forge-worker
+cargo check -p forge-admin-server
+cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/api-minimal/profile.toml --check-profile >/dev/null
+cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/worker/profile.toml --role worker --check-profile >/dev/null
 
 echo "== security audit =="
 if command -v pwsh >/dev/null 2>&1; then

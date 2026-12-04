@@ -254,7 +254,7 @@ git commit -m "refactor: register modules at link time, drop hand-written catalo
   `build_admin_host`; `HostKind::Minimal` uses `run_minimal_host`. Do not infer
   the host from whether contributions happen to exist.
 
-- [ ] **Step 1: Write the failing profile-host test**
+- [x] **Step 1: Write the failing profile-host test**
 
 Spawn the binary with `--profile apps/api-minimal/profile.toml --role api` on an
 ephemeral port with `FORGE_DATABASE_URL` removed from the child environment;
@@ -264,16 +264,16 @@ assert `GET /health` 200 and `GET /admin/users` 404. Spawn with
 `[forge.module.worker]`. When no test database is configured, assert instead
 that the worker build fails before binding with a clear missing-database error.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-admin-server --test profile_hosts --test worker_role`
 Expected: FAIL — the flags and unified assembly do not exist.
 
-- [ ] **Step 3: Implement profile and role selection**
+- [x] **Step 3: Implement profile and role selection**
 
 Resolve profile → `require_feature` → `ServiceBag` (insert `SharedExecutor` only when `FORGE_DATABASE_URL` is set) → `build_modules` → branch on `resolved.kind`. Admin behavior is byte-for-byte the current host path. Minimal profiles skip auth, sessions, admin runtime, seeds, and the Admin router.
 
-- [ ] **Step 4: Delete the duplicate hosts and update every gate**
+- [x] **Step 4: Delete the duplicate hosts and update every gate**
 
 Remove both crates from the workspace and delete their `Cargo.toml` files (a crate with only `profile.toml` has no target and breaks `cargo metadata`). Update:
 - `scripts/ci.sh`: replace `cargo check -p forge-api-minimal -p forge-worker` with `cargo check -p forge-admin-server` and the profile checks below.
@@ -282,7 +282,7 @@ Remove both crates from the workspace and delete their `Cargo.toml` files (a cra
 - `scripts/security-audit.*`: replace `cargo tree -p forge-api-minimal` with `forge-admin --profile apps/api-minimal/profile.toml --check-profile` plus an HTTP smoke asserting `/health` 200 and `/admin/*` 404.
 - `scripts/smoke-examples.*`: use the single binary and profiles, not deleted packages.
 
-- [ ] **Step 5: Verify**
+- [x] **Step 5: Verify**
 
 ```text
 cargo run -p forge-admin-server -- --profile apps/worker/profile.toml --role worker --check-profile
@@ -292,7 +292,7 @@ cargo test -p forge-admin-server -p forge-compose
 
 Expected: PASS; one host, three profiles, no duplicate host crates.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps Cargo.toml scripts
@@ -301,10 +301,10 @@ git commit -m "refactor: one host binary with profile and role selection"
 
 ### Checkpoint: after Tasks 1–3
 
-- [ ] `cargo test -p forge-compose -p forge-admin-server` passes
-- [ ] Binary copied outside the repo boots with `--check-profile`
-- [ ] No duplicate host crates remain; profiles cover admin, api-minimal, worker
-- [ ] `scripts/ci.sh` still references only existing packages
+- [x] `cargo test -p forge-compose -p forge-admin-server` passes
+- [x] Binary copied outside the repo boots with `--check-profile`
+- [x] No duplicate host crates remain; profiles cover admin, api-minimal, worker
+- [x] `scripts/ci.sh` still references only existing packages
 - [ ] Human review before contract/UI work
 
 ### Task 4: Declare Host DI Dependencies (P1)

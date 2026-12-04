@@ -1902,19 +1902,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "forge-api-minimal"
-version = "0.1.0"
-dependencies = [
- "forge-compose",
- "forge-kernel",
- "forge-module-health",
- "forge-web",
- "serde_json",
- "tokio",
- "toml",
-]
-
-[[package]]
 name = "forge-auth"
 version = "0.1.0"
 dependencies = [
@@ -2373,19 +2360,6 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-opentelemetry",
-]
-
-[[package]]
-name = "forge-worker"
-version = "0.1.0"
-dependencies = [
- "forge-compose",
- "forge-jobs",
- "forge-kernel",
- "forge-module-worker",
- "serde_json",
- "tokio",
- "toml",
 ]
 
 [[package]]

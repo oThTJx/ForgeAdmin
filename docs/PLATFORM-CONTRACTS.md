@@ -58,7 +58,7 @@ There is no Extension worldview (`forge-extension-*` deleted).
 | `forge-kernel` | Adapters, capability runtimes, applications |
 | `forge-compose` | Admin modules, host apps, heavy runtimes beyond kernel |
 | `forge-module-system` / `task` / `storage` | Sample business modules (`orders` / `crm`), deleted `forge-extension-*` |
-| `forge-api-minimal` | Admin/Agent/Jobs runtimes |
+| Minimal profiles (`api-minimal` / `worker`) | Admin/Agent product wiring (feature-trim + profile selection) |
 | Any local package | `forge-extension-api` / `host` / `remote` / `testkit` |
 
 Hard edges ignore optional / dev / build dependencies.

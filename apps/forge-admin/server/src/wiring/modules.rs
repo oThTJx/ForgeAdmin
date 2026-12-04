@@ -32,25 +32,15 @@ pub struct ModuleAssembly {
     pub job_handlers: JobHandlerContribution,
 }
 
-/// Register modules for an already-resolved profile into a shared ContainerBuilder.
-pub async fn assemble(
-    db: &PgDatabase,
+/// Build modules from the resolved profile using a factory context (no hard-coded sets).
+pub fn build_modules(
     resolved: &ResolvedProfile,
+    ctx: &ModuleBuildContext,
+    services: ContainerBuilder,
 ) -> Result<ModuleAssembly, String> {
     tracing::info!("{}", dump_profile(resolved).trim_end());
     catalog::require_feature(resolved)?;
     preflight_seams(resolved, catalog::describe).map_err(|e| format!("profile preflight: {e}"))?;
-
-    let executor: Arc<dyn Executor> = Arc::new(db.clone());
-    let mut services = ContainerBuilder::new();
-    let exec_bind = executor.clone();
-    services
-        .bind::<dyn Executor>(move || Ok(exec_bind.clone()))
-        .map_err(|e| format!("bind Executor: {e}"))?;
-
-    let mut bag = ServiceBag::new();
-    bag.insert(Arc::new(SharedExecutor(executor)));
-    let build_ctx = ModuleBuildContext::new(Arc::new(bag));
 
     let mut module_builder = ModuleAppBuilder::new().with_services(services);
     for row in &resolved.modules {
@@ -59,9 +49,8 @@ pub async fn assemble(
         }
         let entry = compiled(&row.module)
             .ok_or_else(|| format!("module not compiled: {}", row.module))?;
-        let module = (entry.build)(&build_ctx).map_err(|e| {
-            format!("build module {}: {e}", row.module)
-        })?;
+        let module = (entry.build)(ctx)
+            .map_err(|e| format!("build module {}: {e}", row.module))?;
         module_builder = module_builder.module_arc(module);
     }
 
@@ -120,4 +109,30 @@ pub async fn assemble(
         migration_owners: migrations.owners,
         job_handlers,
     })
+}
+
+/// Admin host path: bind Executor into DI + ServiceBag, then [`build_modules`].
+pub async fn assemble(
+    db: &PgDatabase,
+    resolved: &ResolvedProfile,
+) -> Result<ModuleAssembly, String> {
+    let executor: Arc<dyn Executor> = Arc::new(db.clone());
+    let mut services = ContainerBuilder::new();
+    let exec_bind = executor.clone();
+    services
+        .bind::<dyn Executor>(move || Ok(exec_bind.clone()))
+        .map_err(|e| format!("bind Executor: {e}"))?;
+
+    let mut bag = ServiceBag::new();
+    bag.insert(Arc::new(SharedExecutor(executor)));
+    let build_ctx = ModuleBuildContext::new(Arc::new(bag));
+    build_modules(resolved, &build_ctx, services)
+}
+
+/// Minimal host path: no Admin DB bindings unless the caller inserted them into `ctx`.
+pub fn assemble_minimal(
+    resolved: &ResolvedProfile,
+    ctx: &ModuleBuildContext,
+) -> Result<ModuleAssembly, String> {
+    build_modules(resolved, ctx, ContainerBuilder::new())
 }

@@ -3,34 +3,24 @@ $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
 Write-Host "== examples compile =="
-cargo build -q -p minimal-kernel -p agent-cli -p jobs-cli -p forge-api -p admin-agent -p forge-api-minimal -p forge-worker
+cargo build -q -p minimal-kernel -p agent-cli -p jobs-cli -p forge-api -p admin-agent -p forge-admin-server
 if ($LASTEXITCODE -ne 0) { throw "example/profile build failed" }
 
 Write-Host "== upgrade fixtures =="
 cargo test -q -p forge-contracts --test upgrade_formats
 if ($LASTEXITCODE -ne 0) { throw "upgrade_formats failed" }
 
-Write-Host "== profile: api-minimal =="
-cargo check -p forge-api-minimal -q
-if ($LASTEXITCODE -ne 0) { throw "api-minimal check failed" }
-$tree = cargo tree -p forge-api-minimal 2>&1 | Out-String
-foreach ($banned in @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-workflow")) {
-    if ($tree -match [regex]::Escape($banned)) {
-        throw "api-minimal must not depend on $banned"
-    }
-}
-$out = cargo run -q -p forge-api-minimal 2>&1 | Out-String
-if ($out -notmatch "api-minimal ready") { throw "api-minimal smoke failed" }
+Write-Host "== profile: api-minimal (check-profile) =="
+$out = cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/api-minimal/profile.toml --check-profile 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { throw "api-minimal check-profile failed: $out" }
+if ($out -notmatch "forge.module.health") { throw "api-minimal dump missing health module" }
+if ($out -match "forge.module.system") { throw "api-minimal must not enable system" }
 
-Write-Host "== profile: worker =="
-cargo check -p forge-worker -q
-if ($LASTEXITCODE -ne 0) { throw "worker check failed" }
-$src = Get-Content -Raw apps/worker/src/main.rs
-if ($src -match 'TcpListener|axum::Server|hyper::Server|\.listen\(|HttpServer') {
-    throw "worker must not start an HTTP server"
-}
-$out = cargo run -q -p forge-worker 2>&1 | Out-String
-if ($out -notmatch "worker handled") { throw "worker output missing handled job" }
+Write-Host "== profile: worker (check-profile) =="
+$out = cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/worker/profile.toml --role worker --check-profile 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { throw "worker check-profile failed: $out" }
+if ($out -notmatch "forge.module.worker") { throw "worker dump missing worker module" }
+if ($out -match "forge.module.system") { throw "worker must not enable system" }
 
 Write-Host "== example binaries smoke =="
 $out = cargo run -q -p minimal-kernel 2>&1 | Out-String
