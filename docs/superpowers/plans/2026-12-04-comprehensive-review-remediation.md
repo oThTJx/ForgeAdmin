@@ -15,15 +15,15 @@
 **Status:** v2. Replaces the v1 claim of completion. v1 status re-checked
 against `0b4ae4b` + working tree (2026-12-04):
 
-| v1 task | Actual | Evidence |
-|---|---|---|
-| 1 CRLF invariance | Done | schema tests pass; `.gitattributes` tracked in `0b4ae4b` |
-| 2 Remove Extension worldview | Done | `proto/forge/extension/**` absent from `git ls-files`; standards gate rejects the path |
-| 3 Dashboard aggregates | Done | aggregate endpoint + charts |
-| 4 Typed filters + saved views | **Partial** | filters done; saved views are localStorage-only, sharing unused |
-| 5 Non-Admin Modules | **Partial** | `forge-module-health` / `forge-module-worker` tracked; hosts still hard-code modules (ignore `resolved.modules`); `api-minimal` takes then discards the `/health` router without listening |
-| 6 Accessibility + product docs | **Partial** | dark muted contrast and product copy still need Task 7/8 follow-through |
-| 7 Cleanup | **Not done** | local `packages/`, `templates/`, `examples/golden-path-ui/dist` still present |
+| v1 item | Actual | Covered by (v2) | Evidence |
+|---|---|---|---|
+| 1 CRLF invariance | Done | — | `pnpm --filter forge-admin-web test` (schema suite); `.gitattributes` tracked in `0b4ae4b` |
+| 2 Remove Extension worldview | Done | — | `git ls-files proto` empty; standards gate rejects the path |
+| 3 Dashboard aggregates | Done | — | aggregate endpoint + charts |
+| 4 Typed filters + saved views | **Partial** | Task 6 (schema-driven UI); saved-view sharing deferred to 0.3 | filters done; saved views are localStorage-only, sharing unused |
+| 5 Non-Admin Modules | **Partial** | **Task 3** (single host + profile assembly) | `forge-module-health` / `forge-module-worker` tracked; hosts still hard-code modules; `api-minimal` takes then discards the `/health` router |
+| 6 Accessibility + product docs | **Partial** | **Task 9** (a11y) + Task 7 (docs) | dark muted ≈2.5:1; icon-only buttons lack `aria-label`; login copy is hard-coded |
+| 7 Cleanup | **Not done** | Task 7 | local `packages/`, `templates/`, `examples/golden-path-ui/dist` still present |
 
 ## Global Constraints
 
@@ -434,9 +434,53 @@ git add docs/ops apps/forge-admin/server crates/runtime/forge-auth scripts
 git commit -m "fix: operational safety for release"
 ```
 
+### Task 9: Accessibility Closure (P1)
+
+**Files:**
+- Modify: `apps/forge-admin/web/src/styles.css` (dark-theme muted token)
+- Modify: `apps/forge-admin/web/src/layout/HeaderActions.tsx`, `src/layout/AdminLayout.tsx`
+- Modify: `apps/forge-admin/web/src/pages/login.tsx`
+- Modify: `apps/forge-admin/web/src/admin/shell/i18n/zh-CN.ts`, `en-US.ts`
+- Test: `apps/forge-admin/web/tests/a11y/contrast.test.ts`
+
+**Interfaces:**
+- `--fa-muted` in the dark theme reaches **≥ 4.5:1** against `--fa-bg` in both
+  themes; light theme must not regress below 4.5:1.
+- Every icon-only control has an `aria-label` sourced from i18n (`common.*`).
+- Login copy uses `t("login.tagline")` / `t("login.hint")`; no literal strings.
+- `:focus-visible` rings remain on buttons, links, inputs, and selects.
+
+- [ ] **Step 1: Write the failing contrast test**
+
+Parse the two custom properties from `styles.css`, compute the WCAG ratio, and
+assert both themes are ≥ 4.5:1. Current dark ratio is ≈ 2.5:1.
+
+- [ ] **Step 2: Run RED**
+
+Run: `pnpm --filter forge-admin-web exec vitest run tests/a11y/contrast.test.ts`
+Expected: FAIL on the dark pair.
+
+- [ ] **Step 3: Fix tokens, labels, and copy**
+
+Darken/lighten `--fa-muted` per theme; add `aria-label` to icon-only buttons;
+move login copy into the i18n dicts. Do not remove the focus-visible rings.
+
+- [ ] **Step 4: Verify**
+
+Run: `pnpm --filter forge-admin-web test && pnpm --filter forge-admin-web typecheck`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add apps/forge-admin/web
+git commit -m "fix: close accessibility acceptance gaps"
+```
+
 ### Final Checkpoint
 
 - [ ] `docker compose up -d --build` → `/ready` 200 (fresh clone)
 - [ ] `cargo test --workspace --all-features` and `pnpm --filter forge-admin-web test` pass
 - [ ] `scripts/ci.sh` green including docs-link and hard-fail security audit
+- [ ] Dark muted text ≥ 4.5:1; icon-only buttons have `aria-label`; login copy is i18n
 - [ ] Tag `v0.1.0` exists; hand off to 0.2 MCP plan

@@ -13,6 +13,9 @@ starts `JobWorker::run_forever`, and shuts down on cancellation without HTTP.
 
 **Spec:** `docs/superpowers/specs/2026-12-04-ai-native-foundation-design.md`
 
+**Depends on:** release-readiness plan Task 3 (single host with `--profile` and
+`--role`); the worker plan assumes `apps/worker` is a profile, not a crate.
+
 ## Global Constraints
 
 - No HTTP listener.

@@ -68,7 +68,7 @@ Expected: PASS except documented network-only advisory limitations.
 
 **Files:**
 - Create: `docs/superpowers/baselines/2026-12-04-ai-native-foundation-acceptance.md`
-- Modify: `docs/superpowers/baselines/README.md` (index only; ROADMAP/CHANGELOG/README
+- Create: `docs/superpowers/baselines/README.md` (index only; ROADMAP/CHANGELOG/README
   are owned by the release-readiness plan Task 7 and the module plan)
 
 - [ ] **Step 1: Record evidence**
