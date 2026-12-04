@@ -2132,6 +2132,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-mcp"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "forge-admin-runtime",
+ "forge-contracts",
+ "forge-kernel",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "forge-module-crm"
 version = "0.1.0"
 dependencies = [

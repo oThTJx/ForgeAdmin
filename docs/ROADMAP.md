@@ -39,7 +39,7 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 
 | 版本 | 内容 | 计划 |
 |------|------|------|
-| 0.2 | 只读 MCP 元工具（`AdminResourceSpec` → `admin.list_resources` 等；`rmcp`） | [3B](superpowers/plans/2026-12-04-ai-authoring-conformance-plan.md) Tasks 6–7；不依赖 Capability catalog |
+| 0.2 | 只读 MCP 元工具（`AdminResourceSpec` → `admin.list_resources` 等） | **已落地**：`mcp_admin_tools` + `forge-mcp` stdio；不依赖 Capability catalog |
 | 0.2 | Capability catalog / 模块生态 | [Plan 1](superpowers/plans/2026-12-04-foundation-contracts-plan.md) · [Plan 2](superpowers/plans/2026-12-04-module-ecosystem-plan.md) |
 | 0.3 | HTTP MCP、受控写入、助手 | 3A + 3B Tasks 8–12 |
 | 0.4 | KB | 3B Task 13 |

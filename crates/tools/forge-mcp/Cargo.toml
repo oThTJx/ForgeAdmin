@@ -1,0 +1,33 @@
+[package]
+name = "forge-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# Package tracks workspace MSRV. Official `rmcp` 3.x requires Rust 1.88+; until
+# the workspace MSRV rises we speak MCP stdio (Content-Length JSON-RPC) directly
+# while keeping the same four AdminResourceSpec tools and policy/audit path.
+rust-version.workspace = true
+description = "Read-only MCP stdio server projecting AdminResourceSpec meta tools (0.2)"
+publish = false
+
+[[bin]]
+name = "forge-mcp"
+path = "src/main.rs"
+
+[lib]
+name = "forge_mcp"
+path = "src/lib.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+forge-admin-runtime = { workspace = true }
+forge-contracts = { workspace = true }
+forge-kernel = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-util", "io-std"] }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "io-util"] }

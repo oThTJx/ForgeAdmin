@@ -71,6 +71,8 @@ $rules = @{
     "jobs-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent") + $adminModules + $extensionDead
     "minimal-kernel"      = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $adminModules + $extensionDead
     "forge-api"           = @("forge-web", "forge-web-axum", "forge-auth", "forge-data", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres") + $adminModules + $extensionDead
+    # 0.2 MCP: AdminResourceSpec path only — no modules/apps; Capability catalog packages banned when they appear.
+    "forge-mcp"           = $adminModules + $apps + $extensionDead + @("forge-agent", "forge-jobs", "forge-obs", "forge-compose", "forge-capability-catalog", "forge-capabilities")
 }
 
 $violations = @()
@@ -89,6 +91,18 @@ foreach ($pkg in $pkgs.Keys) {
     foreach ($dead in $extensionDead) {
         if ($pkgs[$pkg] -contains $dead) {
             $violations += "$pkg → $dead (Extension worldview deleted)"
+        }
+    }
+}
+
+# 0.2 MCP must not reference Capability catalog types (Plan 1) in source.
+$mcpRoot = "crates/tools/forge-mcp"
+if (Test-Path $mcpRoot) {
+    $hits = Get-ChildItem -Path $mcpRoot -Recurse -Include *.rs -ErrorAction SilentlyContinue |
+        Select-String -Pattern 'CapabilityCatalog|forge_capability' -ErrorAction SilentlyContinue
+    if ($hits) {
+        foreach ($h in $hits) {
+            $violations += "forge-mcp source references Capability catalog: $($h.Path):$($h.LineNumber)"
         }
     }
 }

@@ -47,6 +47,7 @@ members = [
     # Umbrella + tooling
     "crates/umbrella/forge",
     "crates/tools/forge-cli",
+    "crates/tools/forge-mcp",
     # Profiles (single host binary; api-minimal/worker are profile dirs only)
     "apps/forge-admin/server",
     # Capability examples (not the product)

@@ -339,7 +339,7 @@ pub fn mcp_admin_tools(schema: &AdminSchemaArtifact) -> Vec<McpToolSpec>;
 - Capability-id tools (`distribution.plan_for`, `analytics.snapshot`, …) are
   **out of scope here** — Plan 4A owns that adapter after Plan 1.
 
-- [ ] **Step 1: Write the failing projection test**
+- [x] **Step 1: Write the failing projection test**
 
 ```rust
 let tools = mcp_admin_tools(&schema_with_orders_and_crm());
@@ -349,22 +349,22 @@ assert!(tools.iter().any(|t| t.name == "admin.query_records"));
 assert!(!tools.iter().any(|t| t.name.contains("admin.resource.")));
 ```
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-admin-runtime --test tools`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement projection from AdminResourceSpec**
+- [x] **Step 3: Implement projection from AdminResourceSpec**
 
 Derive input JSON Schema from resource `fields` / `filters` / `permissions`.
 No hand-written per-resource tool table.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-admin-runtime --test tools`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime
@@ -385,29 +385,29 @@ git commit -m "feat: project AdminResourceSpec as read-only MCP meta tools"
 - Every call: resolve actor → `AdminPolicy` check → query → `AuditSink` row
   `mcp.tool_call` with actor, tool, resource, decision.
 
-- [ ] **Step 1: Write the failing stdio test**
+- [x] **Step 1: Write the failing stdio test**
 
 Start the binary with a fixture DB; assert `tools/list` contains exactly the
 four frozen names including `admin.query_records`; call
 `admin.query_records` with `resource=orders` as an actor lacking `orders.read`
 and assert a JSON-RPC error plus one audit row (no record payload).
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-mcp --test stdio`
 Expected: FAIL (binary missing).
 
-- [ ] **Step 3: Implement the stdio server**
+- [x] **Step 3: Implement the stdio server**
 
 Reuse `admin_tools`, `AdminRuntime`, and `AuditSink`; do not re-implement SQL or
 authorization. Pin the `rmcp` version in `Cargo.toml`.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-mcp && cargo run -p forge-mcp -- --help`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/tools/forge-mcp Cargo.toml scripts
@@ -416,10 +416,10 @@ git commit -m "feat: add read-only MCP stdio server"
 
 ### Checkpoint: after Tasks 6–7 (0.2 MCP)
 
-- [ ] Exactly four tools; names match the frozen set; schemas from `AdminResourceSpec` only
-- [ ] Unauthorized tool calls fail closed and leave audit rows
-- [ ] No dependency on Plan 1 `CapabilityCatalog` in the 0.2 binary path
-- [ ] Human review before exposing HTTP transport (Task 8 / 0.3)
+- [x] Exactly four tools; names match the frozen set; schemas from `AdminResourceSpec` only
+- [x] Unauthorized tool calls fail closed and leave audit rows
+- [x] No dependency on Plan 1 `CapabilityCatalog` in the 0.2 binary path
+- [x] Human review before exposing HTTP transport (Task 8 / 0.3)
 
 ### Task 8: HTTP MCP Endpoint (0.3, Feature `mcp-http`)
 
