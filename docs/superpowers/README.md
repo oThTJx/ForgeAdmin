@@ -4,12 +4,12 @@
 
 **Only Plan 0 is approved to execute.** Plans 1–5 are frozen until Plan 0's
 Final Checkpoint passes; starting them early would build contracts on an
-unverified composition layer. Plan 0 itself is authorized but not started
-(2026-12-04 review revision).
+unverified composition layer. Plan 0 Tasks 1–6 are landed; remaining work is
+docs/gates, ops safety, a11y, then Final Checkpoint (2026-12-04 review revision).
 
 | Order | Plan | Status |
 |---|---|---|
-| 0 | [Release Readiness and Contract Fidelity](plans/2026-12-04-comprehensive-review-remediation.md) | **Authorized, not started** — v3 after the 2026-12-04 review; `v0.1.0` only at Final Checkpoint |
+| 0 | [Release Readiness and Contract Fidelity](plans/2026-12-04-comprehensive-review-remediation.md) | **In progress** — Tasks 1–6 landed; docs/gates (Task 7+) next; `v0.1.0` only at Final Checkpoint |
 | 1 | [Foundation Contracts](plans/2026-12-04-foundation-contracts-plan.md) | Blocked by Plan 0 |
 | 2 | [Module Ecosystem](plans/2026-12-04-module-ecosystem-plan.md) | Blocked by Plan 0 Final Checkpoint and Plan 1 |
 | 3A | [Model Gateway and Policy](plans/2026-12-04-model-gateway-plan.md) | 0.3; after Plan 0 Final Checkpoint; independent of Plans 1–2 |

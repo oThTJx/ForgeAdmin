@@ -1,23 +1,25 @@
 # Forge
 
-Rust admin kernel + shippable product **Forge Admin**, composed as Module / Bundle / Profile.
+Rust + Postgres 的类型化中后台底座：契约单源、编译期裁剪、fail-closed、单二进制。
+
+产品面是可裁剪的 **Forge Admin**（Module / Bundle / Profile 是实现词汇，不是对外第一句话）。
 
 ```text
 apps/
-  forge-admin/             ← Admin profile (API + web + profile.toml)
-  api-minimal/             ← minimal API profile
-  worker/                  ← jobs-only profile
+  forge-admin/             ← Admin profile（API + 单一 web + profile.toml）
+  api-minimal/             ← minimal API profile（目录 + profile.toml）
+  worker/                  ← jobs-only profile（目录 + profile.toml）
 bundles/                   ← TOML bundles only
 crates/
   kernel/                  ← Module / Contribution / Seam
-  compose/                 ← forge-compose (resolve + preflight)
+  compose/                 ← forge-compose（resolve + preflight）
   contracts/               ← forge-contracts
   runtime/                 ← web/data/auth/admin-runtime/jobs/…
   adapters/                ← axum, postgres
   modules/                 ← system/task/storage/orders/crm + profile health/worker
   umbrella/forge           ← feature-gated re-exports
   tools/forge-cli          ← check/doctor/schema/migrate + optional `new app`
-examples/                  ← capability slices (not the product)
+examples/                  ← capability slices（不是产品）
 deploy/                    ← compose + API Dockerfile + Jenkins
 docs/                      ← architecture / upgrading / security / roadmap
 scripts/                   ← CI and smoke gates
@@ -61,6 +63,8 @@ Details: [`apps/forge-admin/README.md`](apps/forge-admin/README.md).
 
 ## Other profiles & examples
 
+同一二进制按 profile / role 裁剪：
+
 ```bash
 cargo run -p forge-admin-server --bin forge-admin -- --profile apps/api-minimal/profile.toml --role api
 cargo run -p forge-admin-server --bin forge-admin -- --profile apps/worker/profile.toml --role worker
@@ -71,7 +75,7 @@ powershell -File scripts/smoke-examples.ps1
 powershell -File scripts/smoke-admin-platform.ps1
 ```
 
-Product UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) — see [`docs/FRONTENDS.md`](docs/FRONTENDS.md).
+Product UI: 单一 Ant Design Pro SPA at `apps/forge-admin/web` (`:5180`) — see [`docs/FRONTENDS.md`](docs/FRONTENDS.md).
 
 ## Layout rules
 
@@ -95,6 +99,7 @@ powershell -File scripts/check-frontend-isolation.ps1
 powershell -File scripts/check-dep-edges.ps1
 powershell -File scripts/check-standards.ps1
 powershell -File scripts/security-audit.ps1
+node scripts/check-docs-links.mjs
 # Unix twins also exist (*.sh); e2e still bash-oriented:
 bash scripts/e2e-admin.sh                   # needs dev-admin-stack.sh
 bash scripts/ci.sh

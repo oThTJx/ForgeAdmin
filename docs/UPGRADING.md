@@ -32,7 +32,10 @@ over silent dual-read when a major format is unknown.
 
 ## Migrations
 
-- Applied SQL checksums are immutable; `forge migrate check` rejects edits.
+- Applied SQL checksums are immutable; `Migrator::check` / host ledger suites
+  reject edits (`cargo test -p forge-data --test migration_checksum`). The CLI
+  `forge migrate check` path exercises **sample** migrations only and is not
+  product release evidence.
 - Profile process owns the linear migration ledger; Modules contribute fragments
   through `MigrationContribution` (one mechanism). Host applies host versions +
   contributed fragments after `ModuleAppBuilder::register` and before

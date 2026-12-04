@@ -31,7 +31,7 @@ Get-ChildItem "crates", "apps" -Recurse -Directory -Filter "forge-plugin-*" -Err
         Add-Violation "superseded plugin path must not exist: $($_.FullName.Substring((Get-Location).Path.Length + 1))"
     }
 
-# 3) Forbidden legacy directories
+# 3) Forbidden legacy paths — tracked only (`git ls-files`), not local leftovers
 foreach ($p in @(
         "crates/plugins",
         "apps/forge-admin/plugins",
@@ -40,14 +40,14 @@ foreach ($p in @(
         "crates/extensions",
         "apps/forge-admin/extensions",
         "crates/testing/forge-extension-testkit",
-        "proto/forge/extension/v1/extension.proto"
+        "proto/forge/extension"
     )) {
-    if (Test-Path $p) {
-        Add-Violation "forbidden path exists: $p"
+    if (Has-TrackedContent $p) {
+        Add-Violation "forbidden tracked path exists: $p"
     }
 }
 
-# 4) Required ownership paths
+# 4) Required ownership paths — must be tracked in git
 foreach ($p in @(
         "crates/modules/forge-module-system",
         "crates/modules/forge-module-task",
@@ -67,8 +67,8 @@ foreach ($p in @(
         "docs/STANDARDS.md",
         "AGENTS.md"
     )) {
-    if (-not (Test-Path $p)) {
-        Add-Violation "missing required path: $p"
+    if (-not (Has-TrackedContent $p)) {
+        Add-Violation "missing required tracked path: $p"
     }
 }
 
@@ -89,10 +89,10 @@ foreach ($needle in @(
         Add-Violation "Cargo.toml members/deps missing path mention: $needle"
     }
 }
-# api-minimal / worker are profile directories only (no workspace members).
+# api-minimal / worker are profile directories only — never workspace members / Cargo needles.
 foreach ($profileDir in @('apps/api-minimal/profile.toml', 'apps/worker/profile.toml')) {
-    if (-not (Test-Path $profileDir)) {
-        Add-Violation "missing profile-only path: $profileDir"
+    if (-not (Has-TrackedContent $profileDir)) {
+        Add-Violation "missing tracked profile-only path: $profileDir"
     }
 }
 if ($root -match 'apps/api-minimal"|apps/worker"') {
@@ -121,8 +121,8 @@ foreach ($cap in $coreModules) {
 
 # 7) Product web must register sample module pages and keep layered frontend
 $registryPath = "apps/forge-admin/web/src/registry.tsx"
-if (-not (Test-Path $registryPath)) {
-    Add-Violation "missing frontend registry: $registryPath"
+if (-not (Has-TrackedContent $registryPath)) {
+    Add-Violation "missing tracked frontend registry: $registryPath"
 }
 else {
     $registry = Get-Content $registryPath -Raw
@@ -138,8 +138,8 @@ foreach ($p in @(
         "apps/forge-admin/web/src/admin",
         "apps/forge-admin/web/src/spec/admin-schema.json"
     )) {
-    if (-not (Test-Path $p)) {
-        Add-Violation "missing product frontend layer: $p"
+    if (-not (Has-TrackedContent $p)) {
+        Add-Violation "missing tracked product frontend layer: $p"
     }
 }
 if ((Test-Path "packages") -and (Has-TrackedContent "packages")) {
@@ -203,8 +203,8 @@ foreach ($p in @(
         "crates/kernel/forge-kernel/src/module/graph.rs",
         "crates/runtime/forge-jobs/src/contribution.rs"
     )) {
-    if (-not (Test-Path $p)) {
-        Add-Violation "missing required assembly path: $p"
+    if (-not (Has-TrackedContent $p)) {
+        Add-Violation "missing tracked assembly path: $p"
     }
 }
 $catalog = Get-Content "apps/forge-admin/server/src/catalog.rs" -Raw -ErrorAction SilentlyContinue

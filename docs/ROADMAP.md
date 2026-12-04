@@ -1,26 +1,48 @@
 # 优先级矩阵（Forge Admin）
 
-指标：**规范可执行、AI 可复现、产品模块可上线**（不以 codegen / 向导为主路径）。  
-权威约定：[`STANDARDS.md`](STANDARDS.md) · [`AGENTS.md`](../AGENTS.md)。
+指标：**规范可执行、AI 可复现、产品可启动**（不以 codegen / 向导为主路径）。  
+权威约定：[`STANDARDS.md`](STANDARDS.md) · [`AGENTS.md`](../AGENTS.md)。  
+对外叙事：类型化契约单源 + 编译期裁剪 + fail-closed + 单二进制。
 
-## 当前主线
+## 0.1.x — Release readiness（进行中）
 
-| # | 项 | 状态 |
-|---|---|------|
-| S1 | 标准文档 + Cursor/Agent 规则 + `check-standards` | **完成** |
-| S2 | 系统模块发行化（审计筛选导出、死信重试/丢弃、通知种子） | **完成** |
-| S3 | 可选 PG 集成测（`scripts/ci-pg.sh`，`FORGE_DATABASE_URL`） | **完成** |
-| S4 | OpenAPI 深度（资源/错误 schema 对齐） | **完成**（`openapi_catalog` + CRUD 文档） |
-| S5 | 用规范交付一个真实 3～5 表业务 | **完成**（`crates/modules/forge-module-crm`，feature `crm`） |
-| S6 | 清扫传统路径（codegen / 双 SPA / Refine 多路由特例） | **完成** |
-| S7 | 单一 Ant Design Pro 产品前端；旧多壳实验已移除 | **完成** |
-| S8 | 平台 Superpowers（Admin meta、远程扩展、安全门禁、bench、templates、acceptance） | **完成**（Plan 06；证据见 `docs/superpowers/baselines/2026-12-01-platform-acceptance.md`） |
+Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-comprehensive-review-remediation.md)。  
+`v0.1.0` **只在** Plan 0 Final Checkpoint 打 tag；CHANGELOG 在此之前保持单一 `Unreleased`。
 
-## 已完成底座（摘要）
+| # | 项 | 状态 | 证据 |
+|---|---|---|---|
+| R1 | 内嵌 profile / 任意 CWD 启动 | 已落地 | `forge-compose` embedded profile；host `--profile` / `FORGE_PROFILE_DIR` |
+| R2 | link-time Module registry + feature fail-closed | 已落地 | `forge-kernel` inventory；`scripts/check-registry-matrix.*` |
+| R3 | 单一 host：`--profile` / `--role`（Admin \| Minimal） | 已落地 | `apps/forge-admin/server`；`apps/api-minimal` / `apps/worker` 为 profile 目录 |
+| R4 | 启动期 DI 校验 | 已落地 | host `build` 缺绑定失败 |
+| R5 | SQL 错误分类 + CJK query decode | 已落地 | `forge-admin-runtime` / `forge-web` / axum adapter tests |
+| R6 | schema 派生 Admin 资源表 | 已落地 | `web/src/admin/resources/derive.ts` + i18n coverage |
+| R7 | 文档叙事与门禁诚实化 | 已落地 | `scripts/check-docs-links.mjs`；本文件；`scripts/ci.sh` |
+| R8–R11 | 登录锁定双桶、优雅关闭、安全审计硬失败、a11y | 未开始 | Plan 0 Tasks 8–11 |
 
-P0–P2 历史项（Auth、Admin CRUD、Scope→SQL、字段权限、审计、多入口、Jobs PG、OpenAPI、分页过滤、obs、Agent Tool、ADR-028 冻结）均已落地，细节见 git 历史与 CHANGELOG。
+## 已落地底座（摘要，有测试/门禁）
 
-业务模块 = 按 STANDARDS 写 `crates/modules/forge-module-*` 并挂到 Bundle/Profile（AI 或人类）。`forge new app` 仅可选宿主脚手架；**已移除** `forge generate` / `--wire` / Extension 世界观。
+| 域 | 说明 | 证据入口 |
+|----|------|----------|
+| Auth / RBAC / Scope→SQL / 字段权限 / 审计 | deny-by-default AdminRuntime 写路径 | `cargo test -p forge-auth -p forge-admin-runtime` |
+| Jobs PG / OpenAPI / 分页过滤 / obs | 运行时能力 | workspace tests + `scripts/ci.sh` |
+| 样本业务 | `forge-module-orders` + `forge-module-crm` | Admin registry + schema drift gate |
+| 组合词汇 | Module / Bundle / Profile / Seam / Contribution | [`STANDARDS.md`](STANDARDS.md)；`scripts/check-standards.*` |
+| 单一产品前端 | Ant Design Pro at `apps/forge-admin/web` | [`FRONTENDS.md`](FRONTENDS.md)；`node scripts/check-admin-frontends.mjs` |
+
+业务模块 = 按 STANDARDS 写 `crates/modules/forge-module-*` 并挂到 Bundle/Profile。  
+`forge new app` 仅可选宿主脚手架；**已移除** `forge generate` / `--wire` / Extension 世界观。
+
+## 0.2+（Plan 0 Final Checkpoint 之后）
+
+| 版本 | 内容 | 计划 |
+|------|------|------|
+| 0.2 | 只读 MCP 元工具（`AdminResourceSpec` → `admin.list_resources` 等；`rmcp`） | [3B](superpowers/plans/2026-12-04-ai-authoring-conformance-plan.md) Tasks 6–7；不依赖 Capability catalog |
+| 0.2 | Capability catalog / 模块生态 | [Plan 1](superpowers/plans/2026-12-04-foundation-contracts-plan.md) · [Plan 2](superpowers/plans/2026-12-04-module-ecosystem-plan.md) |
+| 0.3 | HTTP MCP、受控写入、助手 | 3A + 3B Tasks 8–12 |
+| 0.4 | KB | 3B Task 13 |
+
+程序总序见 [`superpowers/README.md`](superpowers/README.md)。**Plans 1–5 在 Plan 0 Final Checkpoint 前冻结。**
 
 ## 约束
 
@@ -30,9 +52,8 @@ P0–P2 历史项（Auth、Admin CRUD、Scope→SQL、字段权限、审计、�
 | Filament Form DSL / 在线低代码向导 / codegen 主路径 | **不做**（规范 + AI 生成替代） |
 | 多套 `web-*` 壳 / 根 `packages/admin-*` | **不做**（已删除，禁止回潮） |
 | examples 下第二套产品 SPA | **不做**（仅保留 HTTP smoke） |
-| 审计与业务同事务 / 哈希链 | 仍推迟（P3） |
+| 审计与业务同事务 / 哈希链 | 仍推迟 |
 | 双提交 CSRF | 同源 Cookie 场景已够用；跨站再补 |
-| Jobs↔Auth Directory 适配器 | 已解锁 |
 
 ## 刻意不做（持续）
 
@@ -40,3 +61,4 @@ P0–P2 历史项（Auth、Admin CRUD、Scope→SQL、字段权限、审计、�
 - Extension / plugins / capabilities 世界观
 - 审计失败回滚业务写
 - 以代码生成器 / Web 向导作为产品卖点
+- 0.1.x 引入任何 LLM 运行时依赖

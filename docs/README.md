@@ -1,16 +1,20 @@
 # Documentation
 
+Live docs only. Historical research and completed plans live under `archive/`.
+
 | Path | Content |
 |------|---------|
-| [FRONTENDS.md](FRONTENDS.md) | Five shells, shared core, ports, e2e |
-| [STANDARDS.md](STANDARDS.md) | **Norms for AI + humans** (layout, plugins, authz, frontend) |
+| [FRONTENDS.md](FRONTENDS.md) | Single Admin SPA layout, ports, e2e |
+| [STANDARDS.md](STANDARDS.md) | **Norms for AI + humans** (layout, modules, authz, frontend) |
 | [APPLICATION-LAYOUT.md](APPLICATION-LAYOUT.md) | Host/template layout vs Laravel Rust (No ORM, no SSR) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | One-page architecture |
-| [ROADMAP.md](ROADMAP.md) | Priority matrix |
+| [ROADMAP.md](ROADMAP.md) | Priority matrix (evidence-linked; no blanket “完成”) |
 | [STABILITY.md](STABILITY.md) | API stability grades |
 | [PLATFORM-CONTRACTS.md](PLATFORM-CONTRACTS.md) | Contract levels, Module compatibility, dependency gates |
-| [superpowers/specs/2026-12-01-forge-platform-foundation-design.md](superpowers/specs/2026-12-01-forge-platform-foundation-design.md) | Forge platform foundation design |
-| [superpowers/plans/2026-12-01-forge-platform-foundation-master.md](superpowers/plans/2026-12-01-forge-platform-foundation-master.md) | Platform foundation master implementation plan |
+| [RELEASE.md](RELEASE.md) | Release checklist |
+| [UPGRADING.md](UPGRADING.md) | Format / MSRV / dependency upgrades |
+| [SUPPORTED-VERSIONS.md](SUPPORTED-VERSIONS.md) | Pinned toolchain floors |
+| [superpowers/README.md](superpowers/README.md) | Current program index (Plan 0 authorized) |
 | `archive/research/` | Historical design research (ADR drafts, reviews) |
 | `archive/references/` | Third-party source samples used during research |
 | `archive/superpowers/` | Completed implementation plans (historical) |

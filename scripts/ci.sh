@@ -94,6 +94,18 @@ rm -f "$next_schema"
 echo "== cargo test =="
 cargo test --workspace --all-features
 
+echo "== docs links =="
+node scripts/check-docs-links.mjs
+if node scripts/check-docs-links.mjs --fixture dead-link; then
+  echo "docs-link dead-link fixture must fail" >&2
+  exit 1
+fi
+if node scripts/check-docs-links.mjs --fixture dead-command; then
+  echo "docs-link dead-command fixture must fail" >&2
+  exit 1
+fi
+node scripts/check-docs-links.mjs --fixture valid
+
 echo "== dependency edges =="
 # Enforces PLATFORM-CONTRACTS.md edges (contracts / kernel / plugin-api bans).
 # Prefer PowerShell when present (Windows agents); otherwise bash+jq twin for Linux CI.

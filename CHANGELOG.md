@@ -6,6 +6,10 @@
 
 ### Changed
 
+- Product narrative and live-doc gates now match shipped reality: README leads
+  with typed contracts / compile-time trim / fail-closed / single binary;
+  ROADMAP drops blanket “完成”; `scripts/check-docs-links.mjs` guards the
+  live-doc allowlist; standards paths use `git ls-files` (tracked) honesty.
 - Public Extension/plugin terminology is removed from current product surfaces.
   The tracked remote-extension protobuf is deleted, UI copy refers to Modules,
   and standards gates reject the superseded vocabulary.
@@ -184,19 +188,18 @@
 - Admin 过滤按列类型绑定（BOOLEAN/BIGINT），NULL 使用 SQL 字面量
 - CLI 复数修正（`category` → `categories`）
 
-## [0.1.0] — 2026-11-27
+### Historical notes (pre-tag; not a released `v0.1.0`)
 
-### Added
+Early demo-era notes (2026-11). The annotated `v0.1.0` tag is reserved for
+Plan 0 Final Checkpoint — do not treat this subsection as a shipped release.
 
 - Kernel：DI / Lifecycle / Module / Config / Context
-- Capabilities：Web、Data、Auth、Admin、Agent、Jobs
+- Runtime：Web、Data、Auth、Admin、Agent、Jobs（Module 世界观；非 Extension）
 - Adapters：Axum、Postgres、可选 OTLP（`forge-obs`）
-- CLI：`forge new app`、`forge generate resource`
-- 黄金路径 `golden-path`：Auth + Refine CRUD + Access + Audit + OpenAPI
-- Admin：Scope→SQL、字段权限、写审计（内存 / `PgAuditLog`）、list 分页过滤排序、Entry 闸
+- CLI：`forge new app`（可选）；`forge generate` 已移除
+- 黄金路径 `golden-path`：Auth + AdminRuntime CRUD + Access + Audit + OpenAPI
+- Admin：Scope→SQL、字段权限、写审计、list 分页过滤排序、Entry 闸
 - Jobs：`PgJobQueue`、`JobActor` 发起人快照
 - CI：fmt / test / Postgres 集成测 / dep-edges
 
-### Notes
-
-- `0.1` 为快速开发底座首个可演示版本；API 稳定性分级见 `STABILITY.md`。
+API 稳定性分级见 `docs/STABILITY.md`。

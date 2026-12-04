@@ -74,12 +74,13 @@ pub async fn run_check() -> CliResult<()> {
     let store = MemoryMigrationStore::new();
     let migrator = sample_migrations()?;
     // Seed applied rows so check is meaningful against a clean sample store.
+    // Demo only — not host/product ledger evidence (see forge-data tests).
     migrator
         .up(&store)
         .await
         .map_err(|e| CliError::Operational(e.to_string()))?;
     check(&migrator, &store).await?;
-    println!("migrate check: ok");
+    println!("migrate check: ok (sample migrations)");
     Ok(())
 }
 

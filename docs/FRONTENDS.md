@@ -1,6 +1,6 @@
 # Frontend（Forge Admin 产品 UI）
 
-`apps/forge-admin` 是独立产品。前端是**单一** Ant Design Pro SPA（`:5180`），与同一套 REST + HttpOnly Cookie 会话契约对接。
+`apps/forge-admin` 是独立产品。前端是**单一** Ant Design Pro SPA（`:5180`），与同一套 REST + HttpOnly Cookie 会话契约对接。没有第二套 `web-*` 壳，也没有根 `packages/`。
 
 功能覆盖：登录/验证码、动态菜单、RBAC 按钮权限、i18n、系统页、orders/CRM、字段级筛选、带筛选条件的保存视图、Excel 导入导出、回收站、批量删除、乐观锁、通知、多标签、主题。
 
@@ -10,19 +10,19 @@
 apps/forge-admin/web/          # 唯一前端 package
   src/
     spec/                      # Admin 契约：admin-schema.json + 生成类型
-    admin/                     # Admin 运行时：HTTP/鉴权/资源/i18n + React 适配
-      react/                   # Refine providers / hooks
-    pages/ layout/ shell/ ...  # UI（Ant Design Pro）
+    admin/                     # Admin 运行时：HTTP/鉴权/资源派生/i18n
+    pages/ layout/ shell/ ...  # UI（Ant Design Pro + Refine hooks）
 ```
 
 | 层 | 路径 | 职责 |
 |----|------|------|
 | 契约 | `src/spec` | 后端导出的 `admin-schema.json`、`ADMIN_SCHEMA_CHECKSUM`、生成类型 |
-| 运行时 | `src/admin` | HTTP 客户端、鉴权、菜单、资源定义、i18n、saved views |
-| React 适配 | `src/admin/react` | Refine data/auth/access providers + hooks |
+| 运行时 | `src/admin` | HTTP 客户端、鉴权、菜单、`deriveResources`、i18n、saved views |
 | UI | `src/pages` 等 | 布局、主题、registry、页面 |
 
-导入使用产品内别名：`@/spec`、`@/admin`、`@/admin/react`。禁止根目录 `packages/`，禁止再引入 `@forge/admin-*` workspace 包。
+导入使用产品内别名：`@/spec`、`@/admin`。禁止根目录 `packages/`，禁止再引入 `@forge/admin-*` workspace 包。
+
+资源表由 `admin-schema.json` + i18n 字典派生（`src/admin/resources/derive.ts`）；per-resource override 仅用于自定义 cell / route。
 
 后端归属：全部 Module 在 `crates/modules/forge-module-*`（id `forge.module.*`）；Admin 只是 Profile 宿主。任何 `plugins/` / `extensions/` / `capabilities/` 路径禁止存在。见 [STANDARDS.md](STANDARDS.md)。
 
@@ -31,7 +31,7 @@ apps/forge-admin/web/          # 唯一前端 package
 1. **内部分层**：契约 / 运行时 / UI 分目录；不要把资源定义、i18n、HTTP 客户端散落到页面文件里重复实现。
 2. **schema checksum**：`src/shell/manifest.ts` 必须导出 `schemaChecksum: ADMIN_SCHEMA_CHECKSUM`。
 3. **菜单契约**：服务端 `component_key` 必须存在于 `src/registry.tsx`。
-4. **验收**：`node scripts/check-admin-frontends.mjs` + `scripts/check-frontend-isolation.sh`；可保留 `ui-check.mjs` / `ui-crud-check.mjs`。
+4. **验收**：`node scripts/check-admin-frontends.mjs` + `scripts/check-frontend-isolation.sh`（或 `.ps1`）+ `pnpm` lint/typecheck/test/build。本地 Playwright 辅助脚本（`apps/forge-admin/web/scripts/ui-*.mjs`）不是 CI 门禁。
 
 ## 本地开发
 

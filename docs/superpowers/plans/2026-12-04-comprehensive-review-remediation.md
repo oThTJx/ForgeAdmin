@@ -474,20 +474,20 @@ git commit -m "feat: derive admin resources from the stable schema and i18n"
 - `node scripts/check-docs-links.mjs --fixture dead-link` / `--fixture dead-command` exits 1; the repo run exits 0.
 - Standards gate reads `git ls-files` (tracked), not `Test-Path`, and no longer requires `apps/api-minimal` / `apps/worker` to appear in `Cargo.toml`.
 
-- [ ] **Step 1: Add the failing fixture-based docs gate**
+- [x] **Step 1: Add the failing fixture-based docs gate**
 
 Run: `node scripts/check-docs-links.mjs --fixture dead-link`
 Expected: FAIL (fixture missing target).
 
-- [ ] **Step 2: Rewrite the story**
+- [x] **Step 2: Rewrite the story**
 
 README first line: “Rust + Postgres 的类型化中后台底座：契约单源、编译期裁剪、fail-closed、单二进制”。ROADMAP drops blanket “完成”, lists 0.1.x/0.2 with evidence links; CHANGELOG stays a single `Unreleased`; `docs/README.md` indexes only live docs and says “single shell” (not “Five shells”); `docs/RELEASE.md` no longer cites demo-only `forge migrate check` as evidence; `docs/FRONTENDS.md` stops referring to the removed `ui-check.mjs` as a live command.
 
-- [ ] **Step 3: Make the gates honest**
+- [x] **Step 3: Make the gates honest**
 
 If `git ls-files proto/forge/extension` is non-empty, `git rm` it; otherwise leave it. Switch standards to `git ls-files` and remove the deleted-crate Cargo needles. Wire the docs-link gate into `scripts/ci.sh`.
 
-- [ ] **Step 4: Verify docs and standards**
+- [x] **Step 4: Verify docs and standards**
 
 ```text
 node scripts/check-docs-links.mjs
@@ -496,7 +496,7 @@ powershell -File scripts/check-standards.ps1
 
 Expected: PASS. **Do not tag here** — `v0.1.0` is created only at Final Checkpoint after Tasks 1–11.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add -A

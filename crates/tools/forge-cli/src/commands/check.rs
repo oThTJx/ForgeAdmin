@@ -155,7 +155,9 @@ pub async fn run_default() -> CliResult<()> {
         errors.extend(role.errors);
     }
 
-    // Same Migrator::check path as `forge migrate check` / host migrate gate.
+    // Sample-migration smoke only: exercises Migrator::check mechanics with
+    // fixture SQL. Product release evidence is `forge-data` migration_checksum
+    // tests + the host ledger apply path — not this CLI demo.
     {
         use forge_data::MemoryMigrationStore;
         let store = MemoryMigrationStore::new();
@@ -172,7 +174,9 @@ pub async fn run_default() -> CliResult<()> {
     }
 
     if errors.is_empty() {
-        println!("check: ok (routes + profile + process-role + migrate)");
+        println!(
+            "check: ok (routes + profile + process-role + sample-migrate)"
+        );
         Ok(())
     } else {
         Err(CliError::Validation(errors.join("; ")))

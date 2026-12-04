@@ -23,12 +23,14 @@ while IFS= read -r -d '' p; do
   add "superseded plugin path must not exist: ${p#./}"
 done < <(find crates apps -type d -name 'forge-plugin-*' -print0 2>/dev/null || true)
 
+tracked() { git ls-files -- "$1" | grep -q .; }
+
 for p in \
   crates/plugins apps/forge-admin/plugins plugins \
   crates/capabilities crates/extensions apps/forge-admin/extensions \
-  crates/testing/forge-extension-testkit proto/forge/extension/v1/extension.proto
+  crates/testing/forge-extension-testkit proto/forge/extension
 do
-  [ -e "$p" ] && add "forbidden path exists: $p"
+  tracked "$p" && add "forbidden tracked path exists: $p"
 done
 
 for p in \
@@ -50,7 +52,7 @@ for p in \
   docs/STANDARDS.md \
   AGENTS.md
 do
-  [ -e "$p" ] || add "missing required path: $p"
+  tracked "$p" || add "missing required tracked path: $p"
 done
 
 root=$(cat Cargo.toml)
@@ -67,9 +69,9 @@ for needle in \
 do
   grep -Fq "$needle" Cargo.toml || add "Cargo.toml members/deps missing path mention: $needle"
 done
-# api-minimal / worker are profile directories only (no workspace members).
+# api-minimal / worker are profile directories only — never workspace members / Cargo needles.
 for p in apps/api-minimal/profile.toml apps/worker/profile.toml; do
-  [ -e "$p" ] || add "missing profile-only path: $p"
+  tracked "$p" || add "missing tracked profile-only path: $p"
 done
 if grep -Eq 'apps/api-minimal"|apps/worker"' Cargo.toml; then
   add "Cargo.toml must not list apps/api-minimal or apps/worker as workspace members"
@@ -93,8 +95,8 @@ for cap in "${core_modules[@]}"; do
 done
 
 registry="apps/forge-admin/web/src/registry.tsx"
-if [ ! -f "$registry" ]; then
-  add "missing frontend registry: $registry"
+if ! tracked "$registry"; then
+  add "missing tracked frontend registry: $registry"
 else
   grep -q 'biz\.orders' "$registry" || add "$registry missing biz.orders (sample module contract)"
   grep -q 'biz\.crm\.customers' "$registry" || add "$registry missing biz.crm.customers (CRM module contract)"
@@ -104,9 +106,8 @@ for p in \
   apps/forge-admin/web/src/admin \
   apps/forge-admin/web/src/spec/admin-schema.json
 do
-  [ -e "$p" ] || add "missing product frontend layer: $p"
+  tracked "$p" || add "missing tracked product frontend layer: $p"
 done
-tracked() { git ls-files -- "$1" | grep -q .; }
 tracked packages && add "tracked root packages/ must not exist (Admin frontend is inside apps/forge-admin/web)"
 for legacy in \
   apps/forge-admin/web-shadcn \
@@ -158,7 +159,7 @@ for p in \
   crates/kernel/forge-kernel/src/module/graph.rs \
   crates/runtime/forge-jobs/src/contribution.rs
 do
-  [ -e "$p" ] || add "missing required assembly path: $p"
+  tracked "$p" || add "missing tracked assembly path: $p"
 done
 grep -q 'fn require_feature' apps/forge-admin/server/src/catalog.rs \
   || add "apps/forge-admin/server/src/catalog.rs must define require_feature (profile/feature fail-closed)"
