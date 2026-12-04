@@ -23,6 +23,7 @@ mod resource;
 mod saved_view;
 mod schema_export;
 mod sql;
+mod tools;
 mod uow;
 mod validation;
 
@@ -94,6 +95,7 @@ pub use saved_view::{
 pub use schema_export::{
     admin_schema_json, build_admin_schema, export_admin_schema, AdminSchemaArtifact,
 };
+pub use tools::{mcp_admin_tools, McpToolSpec, MCP_ADMIN_TOOL_NAMES};
 pub use sql::{ColumnType, TableResourceProvider};
 pub use uow::{memory_unit_of_work, AdminUnitFuture, AdminUnitOfWork, MemoryAdminUnitOfWork};
 pub use validation::{
