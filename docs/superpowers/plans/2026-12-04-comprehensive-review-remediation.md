@@ -411,24 +411,24 @@ git commit -m "fix: classify SQL errors and decode UTF-8 queries"
 - Editor mapping: `text → text`, `int → number`, `bool → switch`, `json → textarea`, `timestamp → datetime`, non-empty `validation.enum_values → select`; an explicit `FieldSpec.editor` wins over the kind mapping; an override wins over both.
 - Visibility: `list !== hidden` → column; `form !== hidden` → editor; `detail` drives the detail view.
 
-- [ ] **Step 1: Write the failing derivation test**
+- [x] **Step 1: Write the failing derivation test**
 
 Use a real-shaped fixture: three fields with `kind: "text"` (`list: "read_write"`), `kind: "text"` (`list: "hidden"`), and `kind: "bool"`; assert 2 columns, editors `text` / `switch`, and `labelKey === "orders.status"`. Add an override fixture and assert the override wins.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `pnpm --filter forge-admin-web exec vitest run tests/admin/resources-derive.test.ts`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement derivation and shrink `resources.ts`**
+- [x] **Step 3: Implement derivation and shrink `resources.ts`**
 
 Move column/editor construction into `derive.ts`; keep only overrides in `resources.ts`; remove the dead Refine adapter tree and its tests. Delete the old hand-written label/editor maps, but keep every existing i18n entry.
 
-- [ ] **Step 4: Add the i18n coverage test**
+- [x] **Step 4: Add the i18n coverage test**
 
 Enumerate every resource and every non-hidden field; assert `${resource}.title` and `${resource}.${field.key}` exist in `zh-CN` and `en-US`. The test failure message lists the missing keys; add those entries in the same commit. Fallback to the field key is allowed only for a field explicitly marked `untranslated` in the override file.
 
-- [ ] **Step 5: Verify schema/UI accounting**
+- [x] **Step 5: Verify schema/UI accounting**
 
 Assert `deriveResources(spec).length === spec.resources.length`, every visible field appears as a column, and every editor kind is one of the `EditorType` values. Run:
 
@@ -439,7 +439,7 @@ pnpm --filter forge-admin-web typecheck
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/forge-admin/web/src apps/forge-admin/web/tests
@@ -448,9 +448,9 @@ git commit -m "feat: derive admin resources from the stable schema and i18n"
 
 ### Checkpoint: after Tasks 4–6
 
-- [ ] Rust and web suites pass
-- [ ] Removing a binding fails at boot; adding a schema field changes the list without hand edits
-- [ ] Every visible field has a translated label (no raw-key fallback)
+- [x] Rust and web suites pass
+- [x] Removing a binding fails at boot; adding a schema field changes the list without hand edits
+- [x] Every visible field has a translated label (no raw-key fallback)
 - [ ] Human review before docs/release work
 
 ### Task 7: Narrative, Docs, and Gate Honesty (P1)

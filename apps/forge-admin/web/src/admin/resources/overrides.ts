@@ -1,0 +1,583 @@
+/**
+ * Per-resource escape hatches on top of schema derivation.
+ * Labels prefer existing i18n keys via titleKey / field.labelKey overrides.
+ */
+
+import type { ResourceOverrides } from "./derive";
+
+const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const orNull = (value: unknown): unknown =>
+  value === undefined || value === "" ? null : value;
+const orUndefined = (value: unknown): unknown =>
+  value === undefined || value === "" ? undefined : value;
+
+export type ResourceBehavior = {
+  initialValues?: Record<string, unknown>;
+  prepareInitial?: (row: Record<string, unknown>) => Record<string, unknown>;
+  toBody?: (
+    values: Record<string, unknown>,
+    ctx: { mode: "create" | "edit"; row?: Record<string, unknown> },
+  ) => Record<string, unknown>;
+  resetPasswordPath?: (id: string) => string;
+  pageSize?: number;
+  softDelete?: boolean;
+  excel?: boolean;
+  batchDelete?: boolean;
+  versionField?: string;
+};
+
+/**
+ * Schema resource id → i18n dictionary namespace when they differ
+ * (e.g. `system.users` → `users`, `customers` → `crm`).
+ */
+export const I18N_NAMESPACE_ALIAS: Record<string, string> = {
+  "system.users": "users",
+  "system.roles": "roles",
+  "system.menus": "menus",
+  "system.depts": "depts",
+  "system.dict_types": "dicts",
+  "system.dict_items": "dicts",
+  "system.params": "params",
+  "system.sessions": "sessions",
+  "system.login_logs": "loginLogs",
+  "system.audit": "audit",
+  "system.notifications": "common",
+  "system.monitor": "monitor",
+  "storage.files": "files",
+  "task.jobs": "jobs",
+  "task.schedules": "jobs",
+  customers: "crm",
+  contacts: "crm",
+  opportunities: "crm",
+  activities: "crm",
+  products: "crm",
+};
+
+/** Schema resource id → product menu / registry component key when they differ. */
+export const SCHEMA_TO_MENU_KEY: Record<string, string> = {
+  orders: "biz.orders",
+  customers: "biz.crm.customers",
+  contacts: "biz.crm.contacts",
+  opportunities: "biz.crm.opportunities",
+  activities: "biz.crm.activities",
+  products: "biz.crm.products",
+  "system.dict_types": "system.dicts",
+  "system.sessions": "monitor.sessions",
+  "system.login_logs": "monitor.login_logs",
+  "system.audit": "monitor.audit",
+  "system.monitor": "monitor.server",
+  "task.jobs": "ops.jobs",
+  "task.schedules": "ops.jobs",
+  "storage.files": "ops.files",
+};
+
+const TECH_FIELDS = ["id", "version", "deleted", "owner_id", "dept_id", "attrs", "perm_version"];
+
+export const RESOURCE_OVERRIDES: ResourceOverrides = {
+  "system.users": {
+    titleKey: "users.title",
+    untranslated: [...TECH_FIELDS, "permissions", "locale", "password_hash"],
+    fields: {
+      id: { hideInForm: true },
+      username: { labelKey: "users.username" },
+      status: {
+        labelKey: "users.status",
+        editor: {
+          type: "select",
+          options: [
+            { labelKey: "users.active", value: "active" },
+            { labelKey: "users.disabled", value: "disabled" },
+          ],
+        },
+        format: "status",
+      },
+      dept_id: {
+        labelKey: "users.dept",
+        editor: {
+          type: "asyncSelect",
+          endpoint: "/admin/depts",
+          labelField: "name",
+          valueField: "id",
+        },
+      },
+      role_ids: {
+        labelKey: "users.roles",
+        format: "tags",
+        editor: {
+          type: "asyncSelect",
+          endpoint: "/admin/roles",
+          labelField: "name",
+          valueField: "id",
+          multiple: true,
+        },
+      },
+      allowed_entries: {
+        labelKey: "users.entries",
+        hideInTable: true,
+        format: "tags",
+        editor: { type: "tags", options: [{ label: "admin", value: "admin" }] },
+      },
+    },
+    extraColumns: [
+      {
+        key: "password",
+        labelKey: "users.password",
+        format: "password",
+        hideInTable: true,
+        onlyCreate: true,
+        editor: { type: "password" },
+      },
+    ],
+  },
+  "system.roles": {
+    titleKey: "roles.title",
+    untranslated: TECH_FIELDS,
+    fields: {
+      id: { hideInForm: true },
+      name: { labelKey: "roles.name" },
+      remark: { labelKey: "roles.remark" },
+      permissions: {
+        labelKey: "roles.permissions",
+        format: "tags",
+        editor: { type: "permissionCodes", multiple: true },
+        required: true,
+      },
+      menu_ids: {
+        labelKey: "roles.menus",
+        format: "number",
+        display: (row) => `${asArray(row.menu_ids).length}`,
+        editor: { type: "menuTree" },
+      },
+    },
+  },
+  "system.menus": {
+    titleKey: "menus.title",
+    untranslated: [...TECH_FIELDS, "title_i18n", "owner_id"],
+    fields: {
+      id: { hideInForm: true },
+      title: { labelKey: "menus.titleLabel" },
+      path: { labelKey: "menus.path" },
+      component_key: { labelKey: "menus.componentKey" },
+      permission: { labelKey: "menus.permission" },
+      sort: { labelKey: "menus.sort" },
+      visible: { labelKey: "menus.visible" },
+      parent_id: {
+        labelKey: "menus.parent",
+        editor: {
+          type: "asyncSelect",
+          endpoint: "/admin/menus",
+          labelField: "title",
+          valueField: "id",
+        },
+      },
+      menu_type: {
+        labelKey: "menus.type",
+        format: "status",
+        editor: {
+          type: "select",
+          options: [
+            { labelKey: "menus.dir", value: "dir" },
+            { labelKey: "menus.menu", value: "menu" },
+            { labelKey: "menus.button", value: "button" },
+          ],
+        },
+      },
+      title_i18n: { hideInTable: true, hideInForm: true },
+    },
+    extraColumns: [
+      {
+        key: "title_i18n_en",
+        labelKey: "menus.englishTitle",
+        hideInForm: true,
+        display: (row: Record<string, unknown>) =>
+          (row.title_i18n as Record<string, string> | undefined)?.["en-US"] ?? "",
+      },
+    ],
+  },
+  "system.depts": {
+    titleKey: "depts.title",
+    untranslated: TECH_FIELDS,
+    fields: {
+      id: { hideInForm: true },
+      name: { labelKey: "depts.name" },
+      sort: { labelKey: "depts.sort" },
+      status: { labelKey: "depts.status" },
+      parent_id: {
+        labelKey: "depts.parent",
+        editor: {
+          type: "asyncSelect",
+          endpoint: "/admin/depts",
+          labelField: "name",
+          valueField: "id",
+        },
+      },
+    },
+  },
+  "system.dict_types": {
+    titleKey: "dicts.types",
+    untranslated: TECH_FIELDS,
+    fields: {
+      id: { hideInForm: true },
+      name: { labelKey: "dicts.name" },
+      code: { labelKey: "dicts.code" },
+      type_code: { labelKey: "dicts.typeCode" },
+    },
+  },
+  "system.dict_items": {
+    titleKey: "dicts.items",
+    untranslated: TECH_FIELDS,
+    fields: {
+      id: { hideInForm: true },
+      dict_type: { labelKey: "dicts.typeCode", required: true },
+      type_code: { labelKey: "dicts.typeCode" },
+      label: { labelKey: "dicts.label" },
+      label_i18n: { labelKey: "dicts.labelEn" },
+      value: { labelKey: "dicts.value" },
+      sort: { labelKey: "dicts.sort" },
+    },
+  },
+  "system.params": {
+    titleKey: "params.title",
+    untranslated: TECH_FIELDS,
+    fields: {
+      id: { hideInForm: true },
+      key: { labelKey: "params.key" },
+      value: { labelKey: "params.value" },
+      remark: { labelKey: "params.remark" },
+    },
+  },
+  "system.sessions": {
+    titleKey: "sessions.title",
+    untranslated: [
+      ...TECH_FIELDS,
+      "created_at_unix",
+      "entry_id",
+      "expires_at_unix",
+      "user_id",
+      "session_id",
+    ],
+  },
+  "system.login_logs": {
+    titleKey: "loginLogs.title",
+    untranslated: [...TECH_FIELDS, "at_unix", "user_id"],
+    fields: {
+      message: { labelKey: "loginLogs.message" },
+    },
+  },
+  "system.audit": {
+    titleKey: "audit.title",
+    untranslated: [
+      ...TECH_FIELDS,
+      "actor_user_id",
+      "after",
+      "at_unix",
+      "before",
+      "record_id",
+      "resource_id",
+    ],
+  },
+  "system.notifications": {
+    titleKey: "common.message",
+    untranslated: [
+      ...TECH_FIELDS,
+      "body",
+      "read_at",
+      "user_id",
+      "created_at_unix",
+      "level",
+      "link",
+      "read_at_unix",
+      "title",
+    ],
+  },
+  "system.monitor": {
+    titleKey: "server.title",
+    untranslated: [...TECH_FIELDS, "collected_at_unix", "metrics", "title"],
+  },
+  "storage.files": {
+    titleKey: "files.title",
+    untranslated: [
+      ...TECH_FIELDS,
+      "content_type",
+      "created_at_unix",
+      "sha256",
+      "stored_name",
+      "uploaded_by",
+      "size_bytes",
+    ],
+    fields: {
+      name: { labelKey: "files.fileName" },
+    },
+  },
+  "task.jobs": {
+    titleKey: "jobs.title",
+    untranslated: [...TECH_FIELDS, "enqueued_by"],
+    fields: {
+      name: { labelKey: "jobs.job" },
+    },
+  },
+  "task.schedules": {
+    titleKey: "jobs.schedules",
+    untranslated: [...TECH_FIELDS, "enqueued_by"],
+    fields: {
+      name: { labelKey: "jobs.job" },
+    },
+  },
+  orders: {
+    titleKey: "orders.title",
+    untranslated: TECH_FIELDS,
+    fields: {
+      id: { hideInForm: true },
+      title: { labelKey: "orders.fieldTitle" },
+      qty: { labelKey: "orders.qty", format: "number" },
+      owner_id: { labelKey: "orders.owner" },
+      site: { labelKey: "orders.site" },
+      dept_id: { labelKey: "orders.dept" },
+    },
+  },
+  customers: {
+    titleKey: "crm.customers",
+    untranslated: TECH_FIELDS,
+    fields: {
+      id: { hideInForm: true },
+      name: { labelKey: "crm.name" },
+      industry: { labelKey: "crm.industry" },
+      owner_id: { labelKey: "crm.owner" },
+      dept_id: { labelKey: "crm.dept" },
+      status: { labelKey: "common.status", format: "status" },
+    },
+  },
+  contacts: {
+    titleKey: "crm.contacts",
+    untranslated: TECH_FIELDS,
+    fields: {
+      id: { hideInForm: true },
+      name: { labelKey: "crm.name" },
+      customer_id: {
+        labelKey: "crm.customerId",
+        editor: {
+          type: "asyncSelect",
+          endpoint: "/admin/customers",
+          labelField: "name",
+          valueField: "id",
+        },
+      },
+      phone: { labelKey: "crm.phone" },
+      email: { labelKey: "crm.email" },
+    },
+  },
+  opportunities: {
+    titleKey: "crm.opportunities",
+    untranslated: TECH_FIELDS,
+    fields: {
+      id: { hideInForm: true },
+      name: { labelKey: "crm.name" },
+      customer_id: {
+        labelKey: "crm.customerId",
+        editor: {
+          type: "asyncSelect",
+          endpoint: "/admin/customers",
+          labelField: "name",
+          valueField: "id",
+        },
+      },
+      stage: { labelKey: "crm.stage", format: "status" },
+      amount: { labelKey: "crm.amount", format: "number" },
+    },
+  },
+  activities: {
+    titleKey: "crm.activities",
+    untranslated: TECH_FIELDS,
+    fields: {
+      id: { hideInForm: true },
+      subject: { labelKey: "crm.subject" },
+      kind: { labelKey: "crm.kind" },
+      customer_id: { labelKey: "crm.customerId" },
+      opportunity_id: { labelKey: "crm.opportunityId" },
+      due_at: { labelKey: "crm.dueAt" },
+    },
+  },
+  products: {
+    titleKey: "crm.products",
+    untranslated: TECH_FIELDS,
+    fields: {
+      id: { hideInForm: true },
+      name: { labelKey: "crm.name" },
+      sku: { labelKey: "crm.sku" },
+      price: { labelKey: "crm.price", format: "number" },
+      unit: { labelKey: "crm.unit" },
+    },
+  },
+};
+
+export const RESOURCE_BEHAVIORS: Record<string, ResourceBehavior> = {
+  "system.users": {
+    initialValues: { status: "active", role_ids: [], allowed_entries: ["admin"] },
+    resetPasswordPath: (id) =>
+      `/admin/users/${encodeURIComponent(id)}/reset-password`,
+    toBody: (values, { mode }) => ({
+      username: values.username,
+      ...(mode === "create" && values.password ? { password: values.password } : {}),
+      status: values.status || "active",
+      dept_id: orUndefined(values.dept_id),
+      role_ids: asArray(values.role_ids),
+      allowed_entries: asArray(values.allowed_entries).length
+        ? asArray(values.allowed_entries)
+        : ["admin"],
+      locale: orUndefined(values.locale),
+    }),
+  },
+  "system.roles": {
+    initialValues: { permissions: [], menu_ids: [] },
+    toBody: (values) => ({
+      id: values.id || undefined,
+      name: values.name,
+      permissions: asArray(values.permissions),
+      menu_ids: asArray(values.menu_ids),
+      remark: orNull(values.remark),
+    }),
+  },
+  "system.menus": {
+    toBody: (values) => ({
+      id: values.id || undefined,
+      parent_id: orNull(values.parent_id),
+      title: values.title,
+      title_i18n: {
+        "zh-CN": String(values.title ?? ""),
+        "en-US": String(values.title_i18n_en ?? values.title ?? ""),
+      },
+      path: orNull(values.path),
+      component_key: orNull(values.component_key),
+      permission: orNull(values.permission),
+      menu_type: values.menu_type || "menu",
+      sort: Number(values.sort ?? 0),
+      visible: values.visible ?? true,
+      owner_id: orNull(values.owner_id),
+    }),
+    prepareInitial: (row) => ({
+      ...row,
+      title_i18n_en:
+        (row.title_i18n as Record<string, string> | undefined)?.["en-US"] ?? "",
+    }),
+  },
+  "system.depts": {
+    initialValues: { status: "active", sort: 0 },
+    toBody: (values) => ({
+      id: values.id || undefined,
+      parent_id: orNull(values.parent_id),
+      name: values.name,
+      sort: Number(values.sort ?? 0),
+      status: values.status || "active",
+    }),
+  },
+  "system.dict_types": {
+    toBody: (values) => ({
+      id: values.id || undefined,
+      name: values.name,
+      code: values.code,
+      remark: orNull(values.remark),
+    }),
+  },
+  "system.dict_items": {
+    toBody: (values) => ({
+      id: values.id || undefined,
+      dict_type: values.dict_type,
+      label: values.label,
+      value: values.value,
+      sort: Number(values.sort ?? 0),
+    }),
+  },
+  "system.params": {
+    toBody: (values) => ({
+      id: values.id || undefined,
+      key: values.key,
+      value: values.value,
+      remark: orNull(values.remark),
+    }),
+  },
+  orders: {
+    softDelete: true,
+    excel: true,
+    batchDelete: true,
+    versionField: "version",
+    toBody: (values) => ({
+      id: values.id || undefined,
+      title: values.title,
+      qty: Number(values.qty ?? 0),
+      owner_id: orNull(values.owner_id),
+      site: orNull(values.site),
+      dept_id: orNull(values.dept_id),
+      version: values.version,
+    }),
+  },
+  customers: {
+    softDelete: true,
+    excel: true,
+    batchDelete: true,
+    versionField: "version",
+    toBody: (values) => ({
+      id: values.id || undefined,
+      name: values.name,
+      status: values.status,
+      industry: orNull(values.industry),
+      owner_id: orNull(values.owner_id),
+      dept_id: orNull(values.dept_id),
+      version: values.version,
+    }),
+  },
+  contacts: {
+    softDelete: true,
+    versionField: "version",
+    toBody: (values) => ({
+      id: values.id || undefined,
+      customer_id: values.customer_id,
+      name: values.name,
+      email: orNull(values.email),
+      phone: orNull(values.phone),
+      owner_id: orNull(values.owner_id),
+      dept_id: orNull(values.dept_id),
+      version: values.version,
+    }),
+  },
+  opportunities: {
+    softDelete: true,
+    versionField: "version",
+    toBody: (values) => ({
+      id: values.id || undefined,
+      customer_id: values.customer_id,
+      name: values.name,
+      stage: values.stage,
+      amount: Number(values.amount ?? 0),
+      owner_id: orNull(values.owner_id),
+      dept_id: orNull(values.dept_id),
+      version: values.version,
+    }),
+  },
+  activities: {
+    softDelete: true,
+    versionField: "version",
+    toBody: (values) => ({
+      id: values.id || undefined,
+      subject: values.subject,
+      kind: orNull(values.kind),
+      customer_id: orNull(values.customer_id),
+      opportunity_id: orNull(values.opportunity_id),
+      due_at: orNull(values.due_at),
+      owner_id: orNull(values.owner_id),
+      version: values.version,
+    }),
+  },
+  products: {
+    softDelete: true,
+    versionField: "version",
+    initialValues: { price: 0, unit: "ea" },
+    toBody: (values) => ({
+      id: values.id || undefined,
+      sku: values.sku,
+      name: values.name,
+      price: Number(values.price ?? 0),
+      unit: values.unit || "ea",
+      version: values.version,
+    }),
+  },
+};

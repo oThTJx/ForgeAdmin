@@ -306,6 +306,7 @@ const en: Dict = {
     success: "Success",
     failed: "Failed",
     entry: "Entry",
+    message: "Message",
   },
   crm: {
     customers: "Customers",

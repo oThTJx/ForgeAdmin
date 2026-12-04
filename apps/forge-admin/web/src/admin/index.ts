@@ -58,6 +58,12 @@ export type {
   AdminMetaResource,
 } from "./resources/meta-types";
 export {
+  deriveResources,
+  type AdminSchemaArtifact,
+  type ResourceMeta,
+  type ResourceOverrides,
+} from "./resources/derive";
+export {
   createSavedViewProvider,
   validateSavedViewAgainstMeta,
   type SavedView,

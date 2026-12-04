@@ -304,6 +304,7 @@ const zh = {
     success: "成功",
     failed: "失败",
     entry: "入口",
+    message: "消息",
   },
   crm: {
     customers: "客户",
