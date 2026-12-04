@@ -133,35 +133,37 @@ fn coerce_query_json(s: &str) -> serde_json::Value {
     serde_json::Value::String(s.to_string())
 }
 
-fn percent_decode(s: &str) -> String {
-    // Decode %XX and application/x-www-form-urlencoded '+'.
-    let mut out = String::with_capacity(s.len());
+/// Percent-decode form/query bytes, then UTF-8 decode (CJK-safe).
+pub fn percent_decode(s: &str) -> String {
+    // Decode %XX and application/x-www-form-urlencoded '+' into raw bytes first;
+    // pushing Latin-1 chars one-by-one breaks multi-byte UTF-8 (e.g. 订单).
+    let mut out = Vec::with_capacity(s.len());
     let bytes = s.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
             b'+' => {
-                out.push(' ');
+                out.push(b' ');
                 i += 1;
             }
             b'%' if i + 2 < bytes.len() => {
                 let h = (bytes[i + 1] as char).to_digit(16);
                 let l = (bytes[i + 2] as char).to_digit(16);
                 if let (Some(h), Some(l)) = (h, l) {
-                    out.push(char::from((h * 16 + l) as u8));
+                    out.push((h * 16 + l) as u8);
                     i += 3;
                 } else {
-                    out.push('%');
+                    out.push(b'%');
                     i += 1;
                 }
             }
             c => {
-                out.push(char::from(c));
+                out.push(c);
                 i += 1;
             }
         }
     }
-    out
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 pub struct Json<T>(pub T);

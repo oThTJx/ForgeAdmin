@@ -8,6 +8,7 @@ mod migration;
 mod outbox;
 mod pool;
 
+pub use convert::map_sqlx;
 pub use error::{PgAdaptError, PgAdaptResult};
 pub use migration::{PgMigrationStore, PgOwnedMigrationStore};
 pub use outbox::{

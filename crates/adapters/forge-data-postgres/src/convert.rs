@@ -119,5 +119,19 @@ pub fn row_from_pg(row: &PgRow) -> DataResult<Row> {
 }
 
 pub fn map_sqlx(err: sqlx::Error) -> DataError {
-    DataError::Message(err.to_string())
+    match &err {
+        sqlx::Error::Database(db) => match db.code().as_deref() {
+            Some("23505") => DataError::UniqueViolation(err.to_string()),
+            Some("23503") => DataError::ForeignKeyViolation(err.to_string()),
+            Some("08000" | "08001" | "08003" | "08004" | "08006" | "57P01" | "57P02" | "57P03") => {
+                DataError::Unavailable(err.to_string())
+            }
+            _ => DataError::Message(err.to_string()),
+        },
+        sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed => {
+            DataError::Unavailable(err.to_string())
+        }
+        sqlx::Error::Io(_) | sqlx::Error::Tls(_) => DataError::Unavailable(err.to_string()),
+        _ => DataError::Message(err.to_string()),
+    }
 }

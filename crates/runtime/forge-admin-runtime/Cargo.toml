@@ -40,4 +40,9 @@ bytes.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 forge-data-postgres = { workspace = true }
+forge-web = { workspace = true }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+] }
 rust_xlsxwriter = "0.96.0"

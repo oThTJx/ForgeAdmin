@@ -27,7 +27,7 @@ mod websocket;
 pub use contribution::{PublicRouterContribution, RouterContribution};
 pub use error::{WebError, WebResult};
 pub use extensions::Extensions;
-pub use extract::{FromRequest, FromRequestParts, Headers, Json, Path, Query};
+pub use extract::{percent_decode, FromRequest, FromRequestParts, Headers, Json, Path, Query};
 pub use forge_contracts::web::{RouteDoc, RouteDocBuilder, RouteDocError};
 pub use handler::{ErasedHandler, HandlerFn, HandlerFnBody};
 pub use health::{HealthCheck, HealthReport, HealthStatus, ProbeGate, ReadyReport};

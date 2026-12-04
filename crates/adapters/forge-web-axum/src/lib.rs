@@ -10,7 +10,7 @@ pub use realtime::{ConnectionRegistry, RealtimeLimits, SharedAxumUpgradePort};
 
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use forge_kernel::di::Container;
 use forge_web::{
     execute_request, request_env, PeerAddr, ProbeGate, RequestParts, ResponseBody, Router,
@@ -92,7 +92,7 @@ impl ForgeAxumState {
 pub async fn forge_axum_handler(State(state): State<ForgeAxumState>, req: Request) -> Response {
     match dispatch(state, req).await {
         Ok(resp) => resp,
-        Err(e) => (http::StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        Err(e) => to_axum_response(WebResponse::from_error(&WebError::Internal(e))),
     }
 }
 

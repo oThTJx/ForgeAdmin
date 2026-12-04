@@ -358,7 +358,7 @@ git commit -m "fix: validate host DI graph at build time"
 - `percent_decode(&str) -> String` decodes bytes first, then `String::from_utf8_lossy`.
 - The axum outer error path returns `WebResponse::from_error(...)` (JSON envelope), never `(500, String)` text/plain.
 
-- [ ] **Step 1: Write failing mapping and decode tests**
+- [x] **Step 1: Write failing mapping and decode tests**
 
 ```rust
 assert_eq!(status_for(sqlstate("23505")), 409);
@@ -369,21 +369,21 @@ assert_eq!(percent_decode("%E8%AE%A2%E5%8D%95"), "订单");
 
 Add an adapter-level test: a handler that echoes `Query<Search { q: String }>` returns `订单` for `?q=%E8%AE%A2%E5%8D%95`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-admin-runtime --test error_mapping && cargo test -p forge-web --test query_decode && cargo test -p forge-admin-server --test query_cjk`
 Expected: FAIL (500 / mojibake).
 
-- [ ] **Step 3: Implement the mapping and byte-accurate decoding**
+- [x] **Step 3: Implement the mapping and byte-accurate decoding**
 
 Add `WebError::Unavailable` (status 503, code `unavailable`, message preserved). Replace `AdminError::Message(e.to_string())` at SQL call sites with `from_sqlx`; fix `extract.rs`; convert the axum outer error to the JSON envelope.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run the three focused suites plus `cargo test -p forge-web-axum`.
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime crates/runtime/forge-web crates/adapters/forge-web-axum apps/forge-admin/server

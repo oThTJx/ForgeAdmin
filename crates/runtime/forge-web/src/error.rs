@@ -37,6 +37,9 @@ pub enum WebError {
     #[error("gateway timeout: {0}")]
     GatewayTimeout(String),
 
+    #[error("unavailable: {0}")]
+    Unavailable(String),
+
     #[error("internal: {0}")]
     Internal(String),
 
@@ -57,6 +60,7 @@ impl WebError {
             Self::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
             Self::RequestTimeout(_) => StatusCode::REQUEST_TIMEOUT,
             Self::GatewayTimeout(_) => StatusCode::GATEWAY_TIMEOUT,
+            Self::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal(_) | Self::Di(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -75,6 +79,7 @@ impl WebError {
             Self::PayloadTooLarge(_) => "payload_too_large",
             Self::RequestTimeout(_) => "request_timeout",
             Self::GatewayTimeout(_) => "gateway_timeout",
+            Self::Unavailable(_) => "unavailable",
             Self::Internal(_) | Self::Di(_) => "internal",
         }
     }

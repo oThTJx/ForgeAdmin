@@ -570,7 +570,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             }
             tx.commit()
                 .await
-                .map_err(|e| AdminError::Message(e.to_string()))?;
+                .map_err(AdminError::from)?;
         } else {
             provider.create(record.clone()).await?;
             self.emit_audit(
@@ -729,7 +729,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             }
             tx.commit()
                 .await
-                .map_err(|e| AdminError::Message(e.to_string()))?;
+                .map_err(AdminError::from)?;
         } else {
             let guard = guard_owned
                 .as_ref()
@@ -878,7 +878,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             }
             tx.commit()
                 .await
-                .map_err(|e| AdminError::Message(e.to_string()))?;
+                .map_err(AdminError::from)?;
         } else {
             let guard = guard_owned
                 .as_ref()
@@ -967,7 +967,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             }
             tx.commit()
                 .await
-                .map_err(|e| AdminError::Message(e.to_string()))?;
+                .map_err(AdminError::from)?;
         } else if let Some(field) = soft_field {
             let mut data = existing.data;
             if let Some(obj) = data.as_object_mut() {
@@ -1463,7 +1463,7 @@ impl ResourceDataProvider for MemoryKvProvider {
                 .db
                 .fetch_all(Statement::new("SELECT", vec![]))
                 .await
-                .map_err(|e| AdminError::Message(e.to_string()))?;
+                .map_err(AdminError::from)?;
             let out: Vec<Record> = rows
                 .into_iter()
                 .filter_map(|row| {
@@ -1484,7 +1484,7 @@ impl ResourceDataProvider for MemoryKvProvider {
                 .db
                 .fetch_one(Statement::new("GET", vec![DataValue::String(id.0.clone())]))
                 .await
-                .map_err(|e| AdminError::Message(e.to_string()))?;
+                .map_err(AdminError::from)?;
             Ok(row.map(|r| MemoryKvProvider::row_to_record(id.0.clone(), r)))
         })
     }
@@ -1500,7 +1500,7 @@ impl ResourceDataProvider for MemoryKvProvider {
                     ],
                 ))
                 .await
-                .map_err(|e| AdminError::Message(e.to_string()))?;
+                .map_err(AdminError::from)?;
             Ok(())
         })
     }
@@ -1519,7 +1519,7 @@ impl ResourceDataProvider for MemoryKvProvider {
                 ],
             ))
             .await
-            .map_err(|e| AdminError::Message(e.to_string()))?;
+            .map_err(AdminError::from)?;
             Ok(())
         })
     }
@@ -1533,7 +1533,7 @@ impl ResourceDataProvider for MemoryKvProvider {
                     vec![DataValue::String(record.id.0.clone())],
                 ))
                 .await
-                .map_err(|e| AdminError::Message(e.to_string()))?;
+                .map_err(AdminError::from)?;
             self.db
                 .execute(Statement::new(
                     "INSERT",
@@ -1543,7 +1543,7 @@ impl ResourceDataProvider for MemoryKvProvider {
                     ],
                 ))
                 .await
-                .map_err(|e| AdminError::Message(e.to_string()))?;
+                .map_err(AdminError::from)?;
             Ok(())
         })
     }
@@ -1559,7 +1559,7 @@ impl ResourceDataProvider for MemoryKvProvider {
                 vec![DataValue::String(record.id.0.clone())],
             ))
             .await
-            .map_err(|e| AdminError::Message(e.to_string()))?;
+            .map_err(AdminError::from)?;
             tx.execute(Statement::new(
                 "INSERT",
                 vec![
@@ -1568,7 +1568,7 @@ impl ResourceDataProvider for MemoryKvProvider {
                 ],
             ))
             .await
-            .map_err(|e| AdminError::Message(e.to_string()))?;
+            .map_err(AdminError::from)?;
             Ok(())
         })
     }
@@ -1581,7 +1581,7 @@ impl ResourceDataProvider for MemoryKvProvider {
                     vec![DataValue::String(id.0.clone())],
                 ))
                 .await
-                .map_err(|e| AdminError::Message(e.to_string()))?;
+                .map_err(AdminError::from)?;
             Ok(())
         })
     }
@@ -1597,7 +1597,7 @@ impl ResourceDataProvider for MemoryKvProvider {
                 vec![DataValue::String(id.0.clone())],
             ))
             .await
-            .map_err(|e| AdminError::Message(e.to_string()))?;
+            .map_err(AdminError::from)?;
             Ok(())
         })
     }
@@ -1616,7 +1616,7 @@ impl ResourceDataProvider for MemoryKvProvider {
                         vec![DataValue::String(record.id.0.clone())],
                     ))
                     .await
-                    .map_err(|e| AdminError::Message(e.to_string()))?
+                    .map_err(AdminError::from)?
                     .ok_or(AdminError::RecordNotFound)?;
                 let matches = current
                     .get(field)
