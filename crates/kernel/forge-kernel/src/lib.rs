@@ -10,3 +10,7 @@ pub mod di;
 pub mod lifecycle;
 pub mod module;
 pub mod runtime;
+
+/// Re-export so Module crates can submit via [`forge_module_registration!`] without
+/// a direct `inventory` dependency.
+pub use inventory;

@@ -196,6 +196,7 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
         .module(StorageModule)
         .build()
         .expect("schema ModuleApp");
+    #[allow(unused_mut)] // extended under `orders` / `crm`
     let mut resources = app
         .contributions_mut()
         .take::<AdminResourceContribution>()

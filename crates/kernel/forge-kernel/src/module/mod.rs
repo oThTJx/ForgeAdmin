@@ -5,6 +5,7 @@
 mod contribution;
 mod descriptor;
 mod error;
+mod factory;
 mod graph;
 mod registrar;
 mod registry;
@@ -13,6 +14,9 @@ mod runner;
 pub use contribution::ContributionRegistry;
 pub use descriptor::{DependencyKind, ModuleDependency, ModuleDescriptor, SeamName};
 pub use error::{ModuleError, ModuleResult};
+pub use factory::{
+    compiled, compiled_ids, ModuleBuildContext, ModuleRegistrationEntry, ServiceBag,
+};
 pub use registrar::ModuleRegistrar;
 pub use registry::ModuleRegistry;
 pub use runner::{ModuleApp, ModuleAppBuilder, ModuleRegistration, StartupReport};

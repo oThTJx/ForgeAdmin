@@ -22,13 +22,24 @@ impl JobHandler for EchoJob {
     }
 }
 
+/// Catalog / preflight descriptor (same body as [`Module::descriptor`]).
+pub fn catalog_descriptor() -> ModuleDescriptor {
+    ModuleDescriptor::new(MODULE_ID).provides("jobs.worker")
+}
+
+forge_kernel::forge_module_registration!(
+    MODULE_ID,
+    catalog_descriptor,
+    |_| Ok(std::sync::Arc::new(WorkerModule) as std::sync::Arc<dyn Module>)
+);
+
 pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
-    (module_id == MODULE_ID).then(|| WorkerModule.descriptor())
+    (module_id == MODULE_ID).then(catalog_descriptor)
 }
 
 impl Module for WorkerModule {
     fn descriptor(&self) -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID).provides("jobs.worker")
+        catalog_descriptor()
     }
 
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {

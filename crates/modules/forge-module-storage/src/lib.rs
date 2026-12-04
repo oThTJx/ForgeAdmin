@@ -31,6 +31,19 @@ pub const MODULE_ID: &str = "forge.module.storage";
 
 pub struct StorageModule;
 
+/// Catalog / preflight descriptor (same body as [`Module::descriptor`]).
+pub fn catalog_descriptor() -> ModuleDescriptor {
+    ModuleDescriptor::new(MODULE_ID)
+        .provides("admin.storage")
+        .requires("admin.system")
+}
+
+forge_kernel::forge_module_registration!(
+    MODULE_ID,
+    catalog_descriptor,
+    |_| Ok(std::sync::Arc::new(StorageModule) as std::sync::Arc<dyn Module>)
+);
+
 fn permission_codes() -> Vec<&'static str> {
     vec![
         "storage.access",
@@ -123,9 +136,7 @@ fn audit_resources() -> Vec<AdminResourceSpec> {
 
 impl Module for StorageModule {
     fn descriptor(&self) -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID)
-            .provides("admin.storage")
-            .requires("admin.system")
+        catalog_descriptor()
     }
 
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {

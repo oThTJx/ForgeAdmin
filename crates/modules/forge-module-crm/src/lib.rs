@@ -574,6 +574,15 @@ impl CrmModule {
     }
 }
 
+forge_kernel::forge_module_registration!(
+    MODULE_ID,
+    CrmModule::catalog_descriptor,
+    |ctx| {
+        let exec = ctx.require::<forge_data::SharedExecutor>()?;
+        Ok(std::sync::Arc::new(CrmModule::new(exec.0.clone())) as std::sync::Arc<dyn Module>)
+    }
+);
+
 impl Module for CrmModule {
     fn descriptor(&self) -> ModuleDescriptor {
         Self::catalog_descriptor()

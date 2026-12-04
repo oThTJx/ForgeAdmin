@@ -39,6 +39,9 @@ pub enum ModuleError {
     #[error(transparent)]
     Lifecycle(#[from] crate::lifecycle::LifecycleError),
 
+    #[error("required service missing: {0}")]
+    MissingService(&'static str),
+
     #[error("{0}")]
     Message(String),
 }

@@ -193,36 +193,36 @@ macro_rules! forge_module_registration {
   calling it, or the existing `catalog_descriptor` that `Module::descriptor`
   delegates to). No second descriptor body.
 
-- [ ] **Step 1: Write the failing factory test**
+- [x] **Step 1: Write the failing factory test**
 
 Register a test module with a factory that requires a test service; assert `compiled(id)` returns the entry, `(entry.descriptor)()` works, and a missing service returns a typed error naming the service.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-kernel --test module_factory`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement `ServiceBag`, factory, registry, and the macro**
+- [x] **Step 3: Implement `ServiceBag`, factory, registry, and the macro**
 
 Add `inventory::collect!`; keep the registry `Sync` (fn pointers only); no runtime reflection and no `ModuleRegistration` name (that name already belongs to `forge_kernel::module::ModuleRegistration`).
 
-- [ ] **Step 4: Submit from every Module and delete the hand-written catalog**
+- [x] **Step 4: Submit from every Module and delete the hand-written catalog**
 
 Each module adds one `forge_module_registration!(MODULE_ID, descriptor_expr, build_expr);`.
 `catalog::describe` delegates to `compiled(id).map(|r| (r.descriptor)())`;
 `require_feature` iterates every enabled `resolved.modules` row and errors with
 `module not compiled: <id>`. Remove `let _ = resolved;`.
 
-- [ ] **Step 5: Add `--list-modules` and the feature matrix**
+- [x] **Step 5: Add `--list-modules` and the feature matrix**
 
 `--list-modules` prints one id per line, sorted. `scripts/check-registry-matrix.ps1` runs the binary with `--no-default-features`, `--no-default-features --features profile-health`, `--no-default-features --features profile-worker`, `--no-default-features --features orders`, and `--all-features`, comparing each output with the expected set; wire it into `scripts/ci.sh`.
 
-- [ ] **Step 6: Verify feature fail-closed**
+- [x] **Step 6: Verify feature fail-closed**
 
 Run: `cargo test -p forge-admin-server --test catalog`
 Expected: PASS; a profile row absent from the binary produces `module not compiled: <id>`.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/kernel crates/runtime/forge-data crates/modules apps/forge-admin/server scripts

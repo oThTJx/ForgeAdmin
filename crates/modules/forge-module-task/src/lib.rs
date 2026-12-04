@@ -373,6 +373,20 @@ fn routes() -> Router {
 
 pub struct TaskModule;
 
+/// Catalog / preflight descriptor (same body as [`Module::descriptor`]).
+pub fn catalog_descriptor() -> ModuleDescriptor {
+    // No hard require on admin.system so Profile `worker` can mount task alone.
+    ModuleDescriptor::new(MODULE_ID)
+        .provides("admin.task")
+        .provides("jobs.queue")
+}
+
+forge_kernel::forge_module_registration!(
+    MODULE_ID,
+    catalog_descriptor,
+    |_| Ok(std::sync::Arc::new(TaskModule) as std::sync::Arc<dyn Module>)
+);
+
 fn permission_codes() -> Vec<&'static str> {
     vec!["task.access", "task.enqueue", "task.run", "task.schedule"]
 }
@@ -463,10 +477,7 @@ fn audit_resources() -> Vec<AdminResourceSpec> {
 
 impl Module for TaskModule {
     fn descriptor(&self) -> ModuleDescriptor {
-        // No hard require on admin.system so Profile `worker` can mount task alone.
-        ModuleDescriptor::new(MODULE_ID)
-            .provides("admin.task")
-            .provides("jobs.queue")
+        catalog_descriptor()
     }
 
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {

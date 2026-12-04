@@ -8,6 +8,7 @@ use std::process;
 #[derive(Debug, Default)]
 struct BootFlags {
     check_profile: bool,
+    list_modules: bool,
     profile: Option<PathBuf>,
     bundles_dir: Option<PathBuf>,
 }
@@ -19,6 +20,10 @@ fn parse_boot_flags(args: &[String]) -> Result<BootFlags, String> {
         match args[i].as_str() {
             "--check-profile" => {
                 flags.check_profile = true;
+                i += 1;
+            }
+            "--list-modules" => {
+                flags.list_modules = true;
                 i += 1;
             }
             "--profile" => {
@@ -47,6 +52,14 @@ fn parse_boot_flags(args: &[String]) -> Result<BootFlags, String> {
     Ok(flags)
 }
 
+fn print_compiled_modules() {
+    // Touch catalog so optional Module crates are linked before inventory iter.
+    let _ = forge_admin_server::catalog::describe("forge.module.system");
+    for id in forge_kernel::module::compiled_ids() {
+        println!("{id}");
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = env::args().collect();
@@ -54,6 +67,11 @@ async fn main() {
         eprintln!("cli error: {e}");
         process::exit(2);
     });
+
+    if flags.list_modules {
+        print_compiled_modules();
+        process::exit(0);
+    }
 
     if flags.check_profile {
         match profile::check_profile_text(flags.profile, flags.bundles_dir) {

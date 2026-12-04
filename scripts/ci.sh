@@ -129,6 +129,15 @@ else
   bash scripts/check-frontend-isolation.sh
 fi
 
+echo "== module registry matrix =="
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File scripts/check-registry-matrix.ps1
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -File scripts/check-registry-matrix.ps1
+else
+  bash scripts/check-registry-matrix.sh
+fi
+
 echo "== compose config =="
 if command -v docker >/dev/null 2>&1; then
   # Required vars for compose interpolation (values are CI placeholders only).

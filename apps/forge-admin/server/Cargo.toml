@@ -14,10 +14,13 @@ name = "export-admin-schema"
 path = "src/bin/export-admin-schema.rs"
 
 [features]
-default = ["orders", "crm"]
+default = ["orders", "crm", "profile-health", "profile-worker"]
 # Sample business modules (crates/modules); feature only trims binary size.
 orders = ["dep:forge-module-orders"]
 crm = ["dep:forge-module-crm"]
+# Non-admin profile modules (compiled into the single host binary).
+profile-health = ["dep:forge-module-health"]
+profile-worker = ["dep:forge-module-worker"]
 # Build with OTLP export + W3C trace propagation; enable at runtime via FORGE_OTLP_ENDPOINT.
 otel = ["forge-obs/otel", "forge-web-axum/otel"]
 # Enable live AWS SDK S3 object storage (`FORGE_STORAGE_DRIVER=s3`).
@@ -46,6 +49,8 @@ forge-storage-s3 = { workspace = true, optional = true }
 forge-seed = { workspace = true, features = ["postgres"] }
 forge-module-orders = { workspace = true, optional = true }
 forge-module-crm = { workspace = true, optional = true }
+forge-module-health = { workspace = true, optional = true }
+forge-module-worker = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 bytes = { workspace = true }

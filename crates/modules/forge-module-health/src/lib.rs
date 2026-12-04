@@ -14,13 +14,24 @@ pub const MODULE_ID: &str = "forge.module.health";
 #[derive(Debug, Default, Clone, Copy)]
 pub struct HealthModule;
 
+/// Catalog / preflight descriptor (same body as [`Module::descriptor`]).
+pub fn catalog_descriptor() -> ModuleDescriptor {
+    ModuleDescriptor::new(MODULE_ID).provides("http.health")
+}
+
+forge_kernel::forge_module_registration!(
+    MODULE_ID,
+    catalog_descriptor,
+    |_| Ok(std::sync::Arc::new(HealthModule) as std::sync::Arc<dyn Module>)
+);
+
 pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
-    (module_id == MODULE_ID).then(|| HealthModule.descriptor())
+    (module_id == MODULE_ID).then(catalog_descriptor)
 }
 
 impl Module for HealthModule {
     fn descriptor(&self) -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID).provides("http.health")
+        catalog_descriptor()
     }
 
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {

@@ -126,6 +126,7 @@ forge-module-orders = { path = "crates/modules/forge-module-orders" }
 forge-module-crm = { path = "crates/modules/forge-module-crm" }
 forge = { path = "crates/umbrella/forge", default-features = false }
 thiserror = "2"
+inventory = "0.3"
 tracing = "0.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net", "signal"] }
 serde = { version = "1", features = ["derive"] }

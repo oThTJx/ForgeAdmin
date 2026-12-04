@@ -641,6 +641,20 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
 /// Platform module: auth/org/menus/dicts/params/sessions/audit.
 pub struct SystemModule;
 
+/// Catalog / preflight descriptor (same body as [`Module::descriptor`]).
+pub fn catalog_descriptor() -> ModuleDescriptor {
+    ModuleDescriptor::new(MODULE_ID)
+        .provides("admin.system")
+        .provides("menus")
+        .provides("permissions")
+}
+
+forge_kernel::forge_module_registration!(
+    MODULE_ID,
+    catalog_descriptor,
+    |_| Ok(std::sync::Arc::new(SystemModule) as std::sync::Arc<dyn Module>)
+);
+
 fn permission_codes() -> Vec<&'static str> {
     system_permission_codes()
 }
@@ -651,10 +665,7 @@ fn menu_seeds() -> Vec<MenuSeed> {
 
 impl Module for SystemModule {
     fn descriptor(&self) -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID)
-            .provides("admin.system")
-            .provides("menus")
-            .provides("permissions")
+        catalog_descriptor()
     }
 
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {

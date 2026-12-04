@@ -7,14 +7,13 @@ use forge_admin_runtime::{
     ResourceProviderContribution,
 };
 use forge_compose::{dump_profile, preflight_seams, ResolvedProfile};
-use forge_data::Executor;
+use forge_data::{Executor, SharedExecutor};
 use forge_data_postgres::PgDatabase;
 use forge_jobs::JobHandlerContribution;
 use forge_kernel::di::ContainerBuilder;
-use forge_kernel::module::{ModuleAppBuilder, ModuleRegistration};
-use forge_module_storage::StorageModule;
-use forge_module_system::SystemModule;
-use forge_module_task::TaskModule;
+use forge_kernel::module::{
+    compiled, ModuleAppBuilder, ModuleBuildContext, ModuleRegistration, ServiceBag,
+};
 use forge_web::{PublicRouterContribution, Router, RouterContribution};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -49,27 +48,21 @@ pub async fn assemble(
         .bind::<dyn Executor>(move || Ok(exec_bind.clone()))
         .map_err(|e| format!("bind Executor: {e}"))?;
 
+    let mut bag = ServiceBag::new();
+    bag.insert(Arc::new(SharedExecutor(executor)));
+    let build_ctx = ModuleBuildContext::new(Arc::new(bag));
+
     let mut module_builder = ModuleAppBuilder::new().with_services(services);
-
-    if catalog::enabled(&resolved, forge_module_system::MODULE_ID) {
-        module_builder = module_builder.module(SystemModule);
-    }
-    if catalog::enabled(&resolved, forge_module_task::MODULE_ID) {
-        module_builder = module_builder.module(TaskModule);
-    }
-    if catalog::enabled(&resolved, forge_module_storage::MODULE_ID) {
-        module_builder = module_builder.module(StorageModule);
-    }
-
-    #[cfg(feature = "orders")]
-    if catalog::enabled(&resolved, forge_module_orders::MODULE_ID) {
-        module_builder =
-            module_builder.module(forge_module_orders::OrdersModule::new(executor.clone()));
-    }
-
-    #[cfg(feature = "crm")]
-    if catalog::enabled(&resolved, forge_module_crm::MODULE_ID) {
-        module_builder = module_builder.module(forge_module_crm::CrmModule::new(executor.clone()));
+    for row in &resolved.modules {
+        if !row.enable {
+            continue;
+        }
+        let entry = compiled(&row.module)
+            .ok_or_else(|| format!("module not compiled: {}", row.module))?;
+        let module = (entry.build)(&build_ctx).map_err(|e| {
+            format!("build module {}: {e}", row.module)
+        })?;
+        module_builder = module_builder.module_arc(module);
     }
 
     let mut registration = module_builder

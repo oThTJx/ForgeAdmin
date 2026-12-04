@@ -92,6 +92,7 @@ pub fn assemble(
     openapi_docs = openapi_catalog::document_task_routes(openapi_docs);
     openapi_docs = openapi_catalog::document_storage_routes(openapi_docs);
     {
+        #[allow(unused_mut)] // pushed under `orders` / `crm`
         let mut business = Vec::new();
         #[cfg(feature = "orders")]
         business.push(forge_module_orders::resource_definition());

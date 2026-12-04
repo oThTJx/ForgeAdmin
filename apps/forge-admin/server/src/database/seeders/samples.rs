@@ -1,5 +1,8 @@
+#[cfg(any(feature = "orders", feature = "crm"))]
 use forge_data::Executor;
+#[cfg(any(feature = "orders", feature = "crm"))]
 use forge_seed::{report, SeedContext, SeedFuture, SeedReport, Seeder};
+#[cfg(any(feature = "orders", feature = "crm"))]
 use std::sync::Arc;
 
 #[cfg(feature = "orders")]

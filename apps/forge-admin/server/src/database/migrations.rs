@@ -145,6 +145,7 @@ fn host_migrations() -> Vec<Migration> {
 
 /// Module fragments compiled into this binary (used by tests / CLI without ModuleApp).
 pub fn compiled_module_fragments() -> Vec<MigrationFragment> {
+    #[allow(unused_mut)] // extended under `crm`
     let mut out = Vec::new();
     #[cfg(feature = "crm")]
     out.extend(forge_module_crm::migration_fragments());
