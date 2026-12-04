@@ -317,25 +317,25 @@ git commit -m "refactor: one host binary with profile and role selection"
 - Consumes: `ContainerBuilder::depend::<Consumer, Dependency>()` (already in kernel; `DiError::MissingDependency` exists).
 - Produces: every shared binding declares its consumers' dependencies so `ContainerBuilder::build()` validates a real graph.
 
-- [ ] **Step 1: Write the failing missing-binding test**
+- [x] **Step 1: Write the failing missing-binding test**
 
 Build a `ContainerBuilder` with `AdminRuntime` registered and its `Executor` dependency removed; assert `build()` returns `DiError::MissingDependency` (not a request-time 500).
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-admin-server --test di_missing_binding`
 Expected: FAIL — `build()` succeeds without the dependency edge.
 
-- [ ] **Step 3: Declare dependencies at each bind site**
+- [x] **Step 3: Declare dependencies at each bind site**
 
 Add `depend::<A, B>()` after the corresponding `bind*` calls (AdminRuntime→Executor, catalog→database, sessions→directory, jobs→outbox, etc.). Keep optional services out of the required set.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-admin-server`
 Expected: PASS; removing any required binding fails at `host::build`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/forge-admin/server
