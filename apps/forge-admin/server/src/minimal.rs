@@ -142,14 +142,14 @@ fn start_minimal_worker(
     let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
     let worker = JobWorker::new(registry, queue);
     let cancel = worker.cancellation().clone();
-    roles.worker_cancel = Some(cancel);
-    tokio::spawn(async move {
+    let handle = tokio::spawn(async move {
         let system = JobPrincipal {
             permissions: vec!["*".into()],
             ..Default::default()
         };
         worker.run_forever(&system, Duration::from_secs(1)).await;
     });
+    roles.worker = Some((cancel, handle));
     tracing::info!("minimal host: memory job worker started");
     Ok(())
 }

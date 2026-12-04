@@ -11,26 +11,56 @@ use forge_web_axum::{serve_with_shutdown, ForgeAxumState};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::task::JoinHandle;
 
-/// Cancellation tokens for background roles started by this process.
+/// Cancellation + join handle for each background role started by this process.
 #[derive(Default)]
 pub struct RoleRuntime {
-    pub worker_cancel: Option<Cancellation>,
-    pub outbox_cancel: Option<Cancellation>,
-    pub scheduler_cancel: Option<Cancellation>,
+    pub worker: Option<(Cancellation, JoinHandle<()>)>,
+    pub outbox: Option<(Cancellation, JoinHandle<()>)>,
+    pub scheduler: Option<(Cancellation, JoinHandle<()>)>,
+}
+
+/// Outcome of [`RoleRuntime::shutdown`].
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ShutdownReport {
+    pub joined: usize,
+    pub timed_out: Vec<&'static str>,
 }
 
 impl RoleRuntime {
-    pub fn cancel_all(&self) {
-        if let Some(c) = &self.worker_cancel {
-            c.cancel();
+    /// Cancel every role token, then await each join handle within `grace`.
+    pub async fn shutdown(&mut self, grace: Duration) -> ShutdownReport {
+        if let Some((cancel, _)) = &self.worker {
+            cancel.cancel();
         }
-        if let Some(c) = &self.outbox_cancel {
-            c.cancel();
+        if let Some((cancel, _)) = &self.outbox {
+            cancel.cancel();
         }
-        if let Some(c) = &self.scheduler_cancel {
-            c.cancel();
+        if let Some((cancel, _)) = &self.scheduler {
+            cancel.cancel();
         }
+
+        let mut report = ShutdownReport::default();
+        join_role(&mut report, "worker", self.worker.take(), grace).await;
+        join_role(&mut report, "outbox", self.outbox.take(), grace).await;
+        join_role(&mut report, "scheduler", self.scheduler.take(), grace).await;
+        report
+    }
+}
+
+async fn join_role(
+    report: &mut ShutdownReport,
+    name: &'static str,
+    slot: Option<(Cancellation, JoinHandle<()>)>,
+    grace: Duration,
+) {
+    let Some((_, handle)) = slot else {
+        return;
+    };
+    match tokio::time::timeout(grace, handle).await {
+        Ok(_) => report.joined += 1,
+        Err(_) => report.timed_out.push(name),
     }
 }
 
@@ -46,11 +76,12 @@ pub fn start_outbox_relay(
         return;
     }
     let cancel = Cancellation::new();
-    roles.outbox_cancel = Some(cancel.clone());
+    let cancel_loop = cancel.clone();
     let idle = Duration::from_secs(1);
-    tokio::spawn(async move {
-        relay.run_forever(batch, idle, cancel).await;
+    let handle = tokio::spawn(async move {
+        relay.run_forever(batch, idle, cancel_loop).await;
     });
+    roles.outbox = Some((cancel, handle));
     tracing::info!(batch, "process role: outbox relay started");
 }
 
@@ -70,14 +101,14 @@ pub fn start_worker(
     let worker = JobWorker::new((*registry).clone(), job_queue)
         .with_actor_validator(DirectoryJobActorValidator::shared(users));
     let worker_cancel = worker.cancellation().clone();
-    roles.worker_cancel = Some(worker_cancel);
-    tokio::spawn(async move {
+    let handle = tokio::spawn(async move {
         let system = JobPrincipal {
             permissions: vec!["*".into()],
             ..Default::default()
         };
         worker.run_forever(&system, Duration::from_secs(1)).await;
     });
+    roles.worker = Some((worker_cancel, handle));
     tracing::info!("process role: worker started");
 }
 
@@ -95,8 +126,7 @@ pub fn start_scheduler(
 
     let sched_cancel = Cancellation::new();
     let sched_cancel_loop = sched_cancel.clone();
-    roles.scheduler_cancel = Some(sched_cancel);
-    tokio::spawn(async move {
+    let handle = tokio::spawn(async move {
         let mut last_minute: Option<u64> = None;
         loop {
             if sched_cancel_loop.is_cancelled() {
@@ -140,6 +170,7 @@ pub fn start_scheduler(
             }
         }
     });
+    roles.scheduler = Some((sched_cancel, handle));
     tracing::info!("process role: scheduler started");
 }
 
@@ -149,13 +180,18 @@ pub async fn serve_http_or_idle(
     addr: SocketAddr,
     state: ForgeAxumState,
     mut module_app: ModuleApp,
-    roles: RoleRuntime,
+    mut roles: RoleRuntime,
     shutdown_signal: impl std::future::Future<Output = ()> + Send + 'static,
 ) {
     let shutdown = async move {
         shutdown_signal.await;
         tracing::info!("shutdown signal received");
-        roles.cancel_all();
+        let report = roles.shutdown(Duration::from_secs(10)).await;
+        tracing::info!(
+            joined = report.joined,
+            timed_out = ?report.timed_out,
+            "role tasks joined"
+        );
         match module_app
             .shutdown_with_timeout(Duration::from_secs(10))
             .await
