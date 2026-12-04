@@ -93,7 +93,7 @@
 - `load_resolved(source: ProfileSource) -> Result<ResolvedProfile, String>`; `config.rs` selects the source with the precedence in Global Constraints.
 - `--check-profile` prints `dump_profile` and exits 0. `--list-modules` prints sorted compiled ids and exits 0 (used by Task 2).
 
-- [ ] **Step 1: Write the failing embedded-resolution test**
+- [x] **Step 1: Write the failing embedded-resolution test**
 
 ```rust
 let resolved = resolve_embedded(EmbeddedProfile {
@@ -103,31 +103,31 @@ let resolved = resolve_embedded(EmbeddedProfile {
 assert_eq!(resolved.modules[0].module, "forge.module.system");
 ```
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-compose --test embedded`
 Expected: FAIL — `resolve_embedded` not found.
 
-- [ ] **Step 3: Implement `resolve_from_parts` and `resolve_embedded`**
+- [x] **Step 3: Implement `resolve_from_parts` and `resolve_embedded`**
 
 Parse the profile string, index bundles by `name`, and reuse the existing patch/merge path; no filesystem access in either function.
 
-- [ ] **Step 4: Replace `repo_root()` in the host**
+- [x] **Step 4: Replace `repo_root()` in the host**
 
 `include_str!` the admin profile and the four bundle files (base, admin, api-minimal, worker). Default to embedded; `FORGE_PROFILE_DIR` reads `<dir>/profile.toml` + `<dir>/bundles/*.bundle.toml`; `--profile` reads one file and uses embedded bundles unless `--bundles-dir` / `FORGE_BUNDLES_DIR` is set. Delete `fn repo_root()`.
 
-- [ ] **Step 5: Add `--check-profile` and verify**
+- [x] **Step 5: Add `--check-profile` and verify**
 
 `main.rs` parses CLI flags before `AppConfig::from_env` and handles `--check-profile` by loading the resolved profile, printing `dump_profile`, and exiting 0. Test runs the built binary from `std::env::temp_dir()` and asserts exit 0.
 
 Run: `cargo test -p forge-admin-server --test profile_boot`
 Expected: PASS.
 
-- [ ] **Step 6: Add the container smoke**
+- [x] **Step 6: Add the container smoke**
 
 Create `scripts/check-admin-image.sh`: build `deploy/Dockerfile.api`, then run `docker run --rm <image> --check-profile` and assert exit 0. Wire it into `scripts/ci.sh` behind a `docker` availability check.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/compose/forge-compose apps/forge-admin/server scripts

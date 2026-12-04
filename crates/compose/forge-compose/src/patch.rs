@@ -29,27 +29,48 @@ pub fn load_profile_file(path: impl AsRef<Path>) -> ComposeResult<ProfileManifes
     Ok(toml::from_str(&raw)?)
 }
 
+/// Shared merge/patch path with no filesystem access.
+pub fn resolve_from_parts(
+    profile: ProfileManifest,
+    bundles: &[BundleManifest],
+) -> ComposeResult<ResolvedProfile> {
+    let by_name: BTreeMap<&str, &BundleManifest> =
+        bundles.iter().map(|b| (b.name.as_str(), b)).collect();
+    let mut rows: Vec<ModuleRow> = Vec::new();
+    for name in &profile.bundles {
+        let bundle = by_name.get(name.as_str()).ok_or_else(|| {
+            ComposeError::Message(format!("unknown bundle in profile: {name}"))
+        })?;
+        rows = apply_patches(&rows, &bundle.modules);
+    }
+    rows = apply_patches(&rows, &profile.modules);
+    Ok(ResolvedProfile {
+        name: profile.name,
+        kind: profile.kind,
+        modules: rows,
+    })
+}
+
 /// Resolve a profile by loading named bundles from `bundles_dir`.
 pub fn resolve_profile(
     profile: &ProfileManifest,
     bundles_dir: impl AsRef<Path>,
 ) -> ComposeResult<ResolvedProfile> {
-    let mut rows: Vec<ModuleRow> = Vec::new();
+    let mut loaded = Vec::with_capacity(profile.bundles.len());
     for name in &profile.bundles {
         let path = bundles_dir.as_ref().join(format!("{name}.bundle.toml"));
-        let bundle = load_bundle_file(&path)?;
-        rows = apply_patches(&rows, &bundle.modules);
+        loaded.push(load_bundle_file(&path)?);
     }
-    rows = apply_patches(&rows, &profile.modules);
-    Ok(ResolvedProfile {
-        name: profile.name.clone(),
-        modules: rows,
-    })
+    resolve_from_parts(profile.clone(), &loaded)
 }
 
 /// Human-readable dump of the resolved module tree (dsh `--dump-config` analogue).
 pub fn dump_profile(resolved: &ResolvedProfile) -> String {
-    let mut out = format!("profile: {}\nmodules:\n", resolved.name);
+    let kind = match resolved.kind {
+        crate::types::HostKind::Admin => "admin",
+        crate::types::HostKind::Minimal => "minimal",
+    };
+    let mut out = format!("profile: {}\nkind: {}\nmodules:\n", resolved.name, kind);
     for row in &resolved.modules {
         out.push_str(&format!(
             "  - id={} module={} enable={}\n",

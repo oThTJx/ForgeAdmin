@@ -1,15 +1,82 @@
 //! Forge Admin host binary — config/env failure reporting and process exit.
 
-use forge_admin_server::{app, config};
+use forge_admin_server::{app, config, profile};
+use std::env;
+use std::path::PathBuf;
+use std::process;
+
+#[derive(Debug, Default)]
+struct BootFlags {
+    check_profile: bool,
+    profile: Option<PathBuf>,
+    bundles_dir: Option<PathBuf>,
+}
+
+fn parse_boot_flags(args: &[String]) -> Result<BootFlags, String> {
+    let mut flags = BootFlags::default();
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--check-profile" => {
+                flags.check_profile = true;
+                i += 1;
+            }
+            "--profile" => {
+                let path = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--profile requires a path".to_string())?;
+                flags.profile = Some(PathBuf::from(path));
+                i += 2;
+            }
+            "--bundles-dir" => {
+                let path = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--bundles-dir requires a path".to_string())?;
+                flags.bundles_dir = Some(PathBuf::from(path));
+                i += 2;
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("unknown flag: {other}"));
+            }
+            _ => {
+                // Positional args reserved for later; ignore for now.
+                i += 1;
+            }
+        }
+    }
+    Ok(flags)
+}
 
 #[tokio::main]
 async fn main() {
-    let config = config::AppConfig::from_env().unwrap_or_else(|e| {
-        eprintln!("config error: {e}");
-        std::process::exit(1);
+    let args: Vec<String> = env::args().collect();
+    let flags = parse_boot_flags(&args).unwrap_or_else(|e| {
+        eprintln!("cli error: {e}");
+        process::exit(2);
     });
-    if let Err(e) = app::run(config).await {
+
+    if flags.check_profile {
+        match profile::check_profile_text(flags.profile, flags.bundles_dir) {
+            Ok(text) => {
+                print!("{text}");
+                process::exit(0);
+            }
+            Err(e) => {
+                eprintln!("check-profile failed: {e}");
+                process::exit(1);
+            }
+        }
+    }
+
+    let mut cfg = config::AppConfig::from_env().unwrap_or_else(|e| {
+        eprintln!("config error: {e}");
+        process::exit(1);
+    });
+    cfg.profile_path = flags.profile;
+    cfg.bundles_dir = flags.bundles_dir;
+
+    if let Err(e) = app::run(cfg).await {
         eprintln!("{e}");
-        std::process::exit(1);
+        process::exit(1);
     }
 }

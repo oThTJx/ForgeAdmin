@@ -76,11 +76,13 @@ pub fn check_routes(paths: &[(&str, Method)]) -> CheckReport {
 pub fn check_profile_compose(rows: &[ModuleRow]) -> CheckReport {
     let profile = ProfileManifest {
         name: "check".into(),
+        kind: forge_compose::HostKind::Admin,
         bundles: Vec::new(),
         modules: rows.to_vec(),
     };
     let resolved = ResolvedProfile {
         name: profile.name.clone(),
+        kind: profile.kind,
         modules: apply_patches(&[], &profile.modules),
     };
     let _ = dump_profile(&resolved);

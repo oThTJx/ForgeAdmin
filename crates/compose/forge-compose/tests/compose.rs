@@ -1,6 +1,6 @@
 use forge_compose::{
-    apply_patches, dump_profile, preflight_seams, resolve_profile, ModuleRow, ProfileManifest,
-    ResolvedProfile,
+    apply_patches, dump_profile, preflight_seams, resolve_profile, HostKind, ModuleRow,
+    ProfileManifest, ResolvedProfile,
 };
 use forge_kernel::module::ModuleDescriptor;
 use std::path::PathBuf;
@@ -54,6 +54,7 @@ fn profile_loads_repo_bundles() {
         .expect("repo root");
     let profile = ProfileManifest {
         name: "admin".into(),
+        kind: HostKind::Admin,
         bundles: vec!["base".into(), "admin".into()],
         modules: vec![],
     };
@@ -74,6 +75,7 @@ fn profile_loads_repo_bundles() {
 fn preflight_rejects_unknown_module() {
     let resolved = ResolvedProfile {
         name: "x".into(),
+        kind: HostKind::Admin,
         modules: vec![row("ghost", "forge.module.missing")],
     };
     let err = preflight_seams(&resolved, |_| None).expect_err("unknown");
@@ -84,6 +86,7 @@ fn preflight_rejects_unknown_module() {
 fn preflight_rejects_missing_seam() {
     let resolved = ResolvedProfile {
         name: "x".into(),
+        kind: HostKind::Minimal,
         modules: vec![row("task", "forge.module.task")],
     };
     let err = preflight_seams(&resolved, |id| match id {
@@ -104,6 +107,7 @@ fn preflight_rejects_missing_seam() {
 fn preflight_rejects_duplicate_seam_provider() {
     let resolved = ResolvedProfile {
         name: "x".into(),
+        kind: HostKind::Admin,
         modules: vec![row("a", "forge.module.a"), row("b", "forge.module.b")],
     };
     let err = preflight_seams(&resolved, |id| match id {
@@ -121,6 +125,7 @@ fn preflight_rejects_duplicate_seam_provider() {
 fn preflight_ok_when_requires_satisfied() {
     let resolved = ResolvedProfile {
         name: "x".into(),
+        kind: HostKind::Admin,
         modules: vec![
             row("system", "forge.module.system"),
             row("task", "forge.module.task"),

@@ -71,6 +71,10 @@ pub struct AppConfig {
     pub run_seeds: bool,
     /// Force re-run when checksum changes (`FORGE_SEED_FORCE`, default `0`).
     pub seed_force: bool,
+    /// Optional `--profile <path>` override (wins over `FORGE_PROFILE_DIR`).
+    pub profile_path: Option<std::path::PathBuf>,
+    /// Optional `--bundles-dir` / pairs with a file profile.
+    pub bundles_dir: Option<std::path::PathBuf>,
 }
 
 impl AppConfig {
@@ -231,6 +235,8 @@ impl AppConfig {
             ws_origins,
             run_seeds,
             seed_force,
+            profile_path: None,
+            bundles_dir: None,
         })
     }
 
@@ -266,6 +272,8 @@ impl AppConfig {
             ws_origins: OriginPolicy::same_origin(),
             run_seeds: true,
             seed_force: false,
+            profile_path: None,
+            bundles_dir: None,
         }
     }
 
@@ -476,6 +484,8 @@ mod tests {
             ws_origins: OriginPolicy::same_origin(),
             run_seeds: true,
             seed_force: false,
+            profile_path: None,
+            bundles_dir: None,
         };
         assert_eq!(cfg.max_body_bytes(), 100 * 2 + 256 * 1024);
     }

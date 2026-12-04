@@ -1,2 +1,3 @@
 name = "admin"
+kind = "admin"
 bundles = ["base", "admin"]

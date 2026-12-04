@@ -22,6 +22,15 @@ fn empty_table() -> toml::Value {
     toml::Value::Table(Default::default())
 }
 
+/// Host surface kind declared by a profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum HostKind {
+    #[default]
+    Admin,
+    Minimal,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct BundleManifest {
     pub name: String,
@@ -32,6 +41,9 @@ pub struct BundleManifest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfileManifest {
     pub name: String,
+    /// Host surface (`admin` default for back-compat).
+    #[serde(default)]
+    pub kind: HostKind,
     /// Ordered bundle names (files: `bundles/{name}.bundle.toml`).
     pub bundles: Vec<String>,
     /// Optional profile-local overrides applied after bundles.
@@ -49,5 +61,6 @@ pub enum PatchOp {
 #[derive(Debug, Clone)]
 pub struct ResolvedProfile {
     pub name: String,
+    pub kind: HostKind,
     pub modules: Vec<ModuleRow>,
 }

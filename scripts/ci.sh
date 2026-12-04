@@ -137,8 +137,10 @@ if command -v docker >/dev/null 2>&1; then
   FORGE_ADMIN_PASSWORD=ci-admin-pass1 \
   FORGE_METRICS_TOKEN=ci-metrics-token1 \
   docker compose -f deploy/compose.yml config >/dev/null
+  echo "== admin image --check-profile =="
+  bash scripts/check-admin-image.sh
 else
-  echo "docker not found; skipping compose config"
+  echo "docker not found; skipping compose config / check-admin-image"
 fi
 
 echo "== golden-path smoke =="

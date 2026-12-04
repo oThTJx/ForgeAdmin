@@ -1,0 +1,56 @@
+//! Embedded admin profile resolution for released binaries.
+
+use forge_compose::{
+    dump_profile, load_resolved, select_profile_source, EmbeddedProfile, ResolvedProfile,
+};
+use std::path::PathBuf;
+
+const ADMIN_PROFILE_TOML: &str =
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../profile.toml"));
+const BUNDLE_BASE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../bundles/base.bundle.toml"
+));
+const BUNDLE_ADMIN: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../bundles/admin.bundle.toml"
+));
+const BUNDLE_API_MINIMAL: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../bundles/api-minimal.bundle.toml"
+));
+const BUNDLE_WORKER: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../bundles/worker.bundle.toml"
+));
+
+/// Default embedded payload compiled into `forge-admin`.
+pub fn admin_embedded() -> EmbeddedProfile {
+    EmbeddedProfile {
+        profile_toml: ADMIN_PROFILE_TOML,
+        bundles: &[
+            ("base", BUNDLE_BASE),
+            ("admin", BUNDLE_ADMIN),
+            ("api-minimal", BUNDLE_API_MINIMAL),
+            ("worker", BUNDLE_WORKER),
+        ],
+    }
+}
+
+/// Resolve the boot profile: `--profile` > `FORGE_PROFILE_DIR` > embedded admin.
+pub fn load_boot_profile(
+    profile_cli: Option<PathBuf>,
+    bundles_cli: Option<PathBuf>,
+) -> Result<ResolvedProfile, String> {
+    let source = select_profile_source(profile_cli, bundles_cli);
+    load_resolved(source, admin_embedded())
+}
+
+/// Format for `--check-profile`.
+pub fn check_profile_text(
+    profile_cli: Option<PathBuf>,
+    bundles_cli: Option<PathBuf>,
+) -> Result<String, String> {
+    let resolved = load_boot_profile(profile_cli, bundles_cli)?;
+    Ok(dump_profile(&resolved))
+}
