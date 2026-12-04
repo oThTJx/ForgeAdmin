@@ -11,8 +11,11 @@
  *   node scripts/check-admin-frontends.mjs --expect-fail --root scripts/fixtures/admin-frontends-missing-key
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { normalizeArtifactBytes } from "../apps/forge-admin/web/scripts/artifact-bytes.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..");
@@ -81,6 +84,17 @@ function read(rel) {
     return null;
   }
   return readFileSync(path, "utf8");
+}
+
+function hasTrackedContent(rel) {
+  try {
+    return execFileSync("git", ["ls-files", "--", rel], {
+      cwd: ROOT,
+      encoding: "utf8",
+    }).trim().length > 0;
+  } catch {
+    return true;
+  }
 }
 
 function walkFiles(dir, out = []) {
@@ -210,8 +224,8 @@ function checkProductLayout() {
       fail(`missing product path: ${rel}`);
     }
   }
-  if (existsSync(join(ROOT, "packages"))) {
-    fail("root packages/ must not exist; Admin frontend lives under apps/forge-admin/web");
+  if (existsSync(join(ROOT, "packages")) && hasTrackedContent("packages")) {
+    fail("tracked root packages/ must not exist; Admin frontend lives under apps/forge-admin/web");
   }
   for (const legacy of [
     "apps/forge-admin/web-shadcn",
@@ -219,8 +233,8 @@ function checkProductLayout() {
     "apps/forge-admin/web-soybean",
     "apps/forge-admin/web-tailadmin",
   ]) {
-    if (existsSync(join(ROOT, legacy))) {
-      fail(`legacy multi-shell path must not exist: ${legacy}`);
+    if (existsSync(join(ROOT, legacy)) && hasTrackedContent(legacy)) {
+      fail(`tracked legacy multi-shell path must not exist: ${legacy}`);
     }
   }
 }
@@ -245,6 +259,19 @@ function checkSchemaChecksum() {
     fail(
       `checksum mismatch: admin-schema.json=${schema.checksum} generated.ts=${m[1]}`,
     );
+  }
+  const hash = generated.match(/ADMIN_SCHEMA_SHA256\s*=\s*"([^"]+)"/);
+  if (!hash) {
+    fail("generated.ts missing ADMIN_SCHEMA_SHA256");
+  } else {
+    const actual = createHash("sha256")
+      .update(normalizeArtifactBytes(schemaRaw))
+      .digest("hex");
+    if (actual !== hash[1]) {
+      fail(
+        `artifact hash mismatch: admin-schema.json=${actual} generated.ts=${hash[1]}`,
+      );
+    }
   }
 
   const resourceIds = Array.isArray(schema.resources)

@@ -6,13 +6,16 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { normalizeArtifactBytes } from "./artifact-bytes.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const schemaPath = join(root, "src", "spec", "admin-schema.json");
 const outPath = join(root, "src", "spec", "generated.ts");
 
 const raw = readFileSync(schemaPath);
-const sha256 = createHash("sha256").update(raw).digest("hex");
+const sha256 = createHash("sha256")
+  .update(normalizeArtifactBytes(raw))
+  .digest("hex");
 const doc = JSON.parse(raw.toString("utf8"));
 
 if (typeof doc.schema_version !== "number") {

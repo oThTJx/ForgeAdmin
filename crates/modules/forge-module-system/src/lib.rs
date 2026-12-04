@@ -1,4 +1,4 @@
-//! System plugin: auth + org + menus + dicts + params + sessions + audit.
+//! System Module: auth + org + menus + dicts + params + sessions + audit.
 
 mod captcha;
 mod catalog;

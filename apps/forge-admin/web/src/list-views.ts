@@ -6,12 +6,13 @@ import {
   saveListViews,
   toggleColumn,
   type ListViewColumn,
+  type ListViewFilters,
   type ListViewsState,
   type SavedListView,
 } from "@/admin";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-export type { ListViewColumn, SavedListView };
+export type { ListViewColumn, ListViewFilters, SavedListView };
 
 /**
  * Per-browser column visibility + named saved views for a list page.
@@ -44,6 +45,16 @@ export function useListViews(key: string, columns: ListViewColumn[]) {
     [persist, state],
   );
 
+  const setFilters = useCallback(
+    (next: ListViewFilters) => {
+      const current = state.filters;
+      const keys = new Set([...Object.keys(current), ...Object.keys(next)]);
+      if ([...keys].every((key) => current[key] === next[key])) return;
+      persist({ ...state, filters: next });
+    },
+    [persist, state],
+  );
+
   const saveView = useCallback(
     (name: string) => persist(addSavedView(state, name)),
     [persist, state],
@@ -59,7 +70,10 @@ export function useListViews(key: string, columns: ListViewColumn[]) {
     [persist, state],
   );
 
-  const reset = useCallback(() => persist({ ...state, visible: defaults }), [defaults, persist, state]);
+  const reset = useCallback(
+    () => persist({ ...state, visible: defaults, filters: {} }),
+    [defaults, persist, state],
+  );
 
   const toggle = useCallback(
     (columnKey: string) => {
@@ -72,8 +86,10 @@ export function useListViews(key: string, columns: ListViewColumn[]) {
   return {
     columns,
     visible: state.visible,
+    filters: state.filters,
     views: state.views,
     setVisible,
+    setFilters,
     toggle,
     saveView,
     applyView,

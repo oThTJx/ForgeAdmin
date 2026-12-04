@@ -5,50 +5,10 @@
 //! Contribution, and exits. The product HTTP profile is `forge-admin`.
 
 use forge_compose::{dump_profile, load_profile_file, preflight_seams, resolve_profile};
-use forge_kernel::module::{
-    Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
-    ModuleShutdownContext,
-};
-use forge_web::{HandlerFn, Json, Router, RouterContribution, WebError};
-use serde_json::json;
-use std::future::Future;
+use forge_kernel::module::ModuleAppBuilder;
+use forge_module_health::{describe, HealthModule};
+use forge_web::RouterContribution;
 use std::path::PathBuf;
-use std::pin::Pin;
-
-pub const MODULE_ID: &str = "forge.module.health";
-
-struct HealthModule;
-
-impl Module for HealthModule {
-    fn descriptor(&self) -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID).provides("http.health")
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        let router = Router::new().get(
-            "/health",
-            HandlerFn::new(|| async move { Ok::<_, WebError>(Json(json!({ "ok": true }))) }),
-        );
-        registrar.contribute_merge(RouterContribution::from_router(router), |dst, src| {
-            dst.merge(src)
-        })?;
-        Ok(())
-    }
-
-    fn initialize<'a>(
-        &'a self,
-        _ctx: &'a ModuleInitContext,
-    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
-
-    fn shutdown<'a>(
-        &'a self,
-        _ctx: &'a ModuleShutdownContext,
-    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
-}
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -56,13 +16,6 @@ fn workspace_root() -> PathBuf {
         .nth(2)
         .expect("apps/api-minimal → workspace root")
         .to_path_buf()
-}
-
-fn describe(module_id: &str) -> Option<ModuleDescriptor> {
-    match module_id {
-        MODULE_ID => Some(HealthModule.descriptor()),
-        _ => None,
-    }
 }
 
 #[tokio::main]
@@ -82,6 +35,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_default()
         .router;
     let _ = router;
-    println!("api-minimal ready (ModuleApp + /health; no Admin/Agent/Jobs deps)");
+    println!("api-minimal ready (forge-module-health; no Admin/Agent/Jobs deps)");
     Ok(())
 }

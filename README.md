@@ -14,7 +14,7 @@ crates/
   contracts/               ← forge-contracts
   runtime/                 ← web/data/auth/admin-runtime/jobs/…
   adapters/                ← axum, postgres
-  modules/                 ← all first-class modules
+  modules/                 ← system/task/storage/orders/crm + profile health/worker
   umbrella/forge           ← feature-gated re-exports
   tools/forge-cli          ← check/doctor/schema/migrate + optional `new app`
 examples/                  ← capability slices (not the product)

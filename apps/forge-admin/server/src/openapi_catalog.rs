@@ -696,7 +696,7 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             "/admin/dashboard",
             protected(
                 "adminDashboard",
-                "Dashboard counters",
+                "Dashboard counters, exact login trend, role distribution, and recent logins",
                 "system",
                 "system.monitor.access",
             )

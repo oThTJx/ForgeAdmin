@@ -3,6 +3,7 @@ import { buildListQueryString } from "../query/filters";
 import type {
   AuditRow,
   BatchDeleteResult,
+  DashboardStats,
   FileRow,
   ImportResult,
   JobEnvelope,
@@ -46,7 +47,7 @@ function shellListQuery(query: {
 
 export function createAdminApi(client: AdminApiHttpClient) {
   return {
-    dashboard: () => client.get<{ data: Record<string, number> }>("/admin/dashboard"),
+    dashboard: () => client.get<{ data: DashboardStats }>("/admin/dashboard"),
     monitor: () => client.get<MonitorSnapshot>("/admin/system/monitor"),
     ready: () => client.get<{ status?: string }>("/ready"),
 

@@ -1,6 +1,8 @@
 //! Default CatalogStore::login_logs_page slices + searches (newest first).
 
-use forge_module_system::{CatalogStore, LoginLogRecord, MemoryCatalog, MenuRecord};
+use forge_module_system::{
+    CatalogStore, LoginLogRecord, MemoryCatalog, MenuRecord, RoleRecord, UserProfileExtra,
+};
 
 fn log(id: &str, username: &str, message: &str) -> LoginLogRecord {
     LoginLogRecord {
@@ -84,4 +86,83 @@ async fn menu_backfill_only_fills_empty_map() {
             .title_i18n["en-US"],
         "Dashboard"
     );
+}
+
+#[tokio::test]
+async fn dashboard_aggregates_beyond_detail_page_limits() {
+    let cat = MemoryCatalog::new();
+    cat.save_role(RoleRecord {
+        id: "ops".into(),
+        name: "Operations".into(),
+        permissions: Vec::new(),
+        menu_ids: Vec::new(),
+        remark: None,
+    })
+    .await
+    .unwrap();
+    cat.save_role(RoleRecord {
+        id: "sales".into(),
+        name: "Sales".into(),
+        permissions: Vec::new(),
+        menu_ids: Vec::new(),
+        remark: None,
+    })
+    .await
+    .unwrap();
+
+    for index in 0..205 {
+        cat.set_user_extra(
+            format!("u-{index}"),
+            UserProfileExtra {
+                role_ids: vec![if index < 200 { "ops" } else { "sales" }.into()],
+                dept_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    let today = forge_auth::unix_now() / 86_400 * 86_400;
+    for index in 0..201 {
+        let (success, at_unix) = if index < 120 {
+            (true, today + 10)
+        } else if index < 150 {
+            (false, today - 86_400 + 10)
+        } else {
+            (true, today - 2 * 86_400 + 10)
+        };
+        cat.append_login_log(LoginLogRecord {
+            id: format!("login-{index}"),
+            username: format!("user-{index}"),
+            user_id: Some(format!("u-{index}")),
+            success,
+            message: if success { "ok" } else { "denied" }.into(),
+            at_unix,
+            entry: Some("admin".into()),
+        })
+        .await
+        .unwrap();
+    }
+
+    let dashboard = cat.dashboard_stats(205, 9).await.unwrap();
+    let roles = dashboard["role_distribution"].as_array().unwrap();
+    assert_eq!(roles.len(), 2);
+    assert_eq!(
+        roles
+            .iter()
+            .map(|role| role["value"].as_u64().unwrap())
+            .sum::<u64>(),
+        205
+    );
+
+    let trend = dashboard["login_trend"].as_array().unwrap();
+    assert_eq!(trend.len(), 7);
+    assert_eq!(
+        trend
+            .iter()
+            .map(|day| { day["success"].as_u64().unwrap() + day["failed"].as_u64().unwrap() })
+            .sum::<u64>(),
+        201
+    );
+    assert_eq!(dashboard["recent_logins"].as_array().unwrap().len(), 8);
 }

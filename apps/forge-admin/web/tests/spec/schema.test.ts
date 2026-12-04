@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { normalizeArtifactBytes } from "../../scripts/artifact-bytes.mjs";
 import {
   ADMIN_SCHEMA_CHECKSUM,
   ADMIN_SCHEMA_SHA256,
@@ -29,9 +30,17 @@ describe("admin spec", () => {
     };
     expect(doc.schema_version).toBe(ADMIN_SCHEMA_VERSION);
     expect(doc.checksum).toBe(ADMIN_SCHEMA_CHECKSUM);
-    expect(createHash("sha256").update(raw).digest("hex")).toBe(
+    expect(createHash("sha256").update(normalizeArtifactBytes(raw)).digest("hex")).toBe(
       ADMIN_SCHEMA_SHA256,
     );
+  });
+
+  it("hashes LF and CRLF artifacts identically", () => {
+    const raw = readFileSync(schemaPath, "utf8");
+    const crlf = Buffer.from(raw.replace(/\r\n/g, "\n").replace(/\n/g, "\r\n"));
+    expect(
+      createHash("sha256").update(normalizeArtifactBytes(crlf)).digest("hex"),
+    ).toBe(ADMIN_SCHEMA_SHA256);
   });
 
   it("generated resource constants expose typed IDs, fields, actions, and component keys", () => {

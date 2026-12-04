@@ -13,7 +13,7 @@
 | S4 | OpenAPI 深度（资源/错误 schema 对齐） | **完成**（`openapi_catalog` + CRUD 文档） |
 | S5 | 用规范交付一个真实 3～5 表业务 | **完成**（`crates/modules/forge-module-crm`，feature `crm`） |
 | S6 | 清扫传统路径（codegen / 双 SPA / Refine 多路由特例） | **完成** |
-| S7 | 五套自包含模板前端（Ant Design Pro / shadcn / vben / soybean / TailAdmin） | **完成** |
+| S7 | 单一 Ant Design Pro 产品前端；旧多壳实验已移除 | **完成** |
 | S8 | 平台 Superpowers（Admin meta、远程扩展、安全门禁、bench、templates、acceptance） | **完成**（Plan 06；证据见 `docs/superpowers/baselines/2026-12-01-platform-acceptance.md`） |
 
 ## 已完成底座（摘要）

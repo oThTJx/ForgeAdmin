@@ -1,43 +1,12 @@
 //! Profile `worker` — jobs composition smoke; no HTTP listener and no Admin modules.
 
 use forge_compose::{dump_profile, load_profile_file, preflight_seams, resolve_profile};
-use forge_jobs::{JobEnvelope, JobQueue, MemoryJobQueue};
-use forge_kernel::module::{
-    Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
-    ModuleShutdownContext,
-};
+use forge_jobs::{JobEnvelope, JobPrincipal, JobQueue, JobRegistry, JobWorker, MemoryJobQueue};
+use forge_kernel::module::ModuleAppBuilder;
+use forge_module_worker::{describe, WorkerModule};
 use serde_json::json;
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
-
-pub const MODULE_ID: &str = "forge.module.worker";
-
-struct WorkerModule;
-
-impl Module for WorkerModule {
-    fn descriptor(&self) -> ModuleDescriptor {
-        ModuleDescriptor::new(MODULE_ID).provides("jobs.queue")
-    }
-
-    fn register(&self, _registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        Ok(())
-    }
-
-    fn initialize<'a>(
-        &'a self,
-        _ctx: &'a ModuleInitContext,
-    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
-
-    fn shutdown<'a>(
-        &'a self,
-        _ctx: &'a ModuleShutdownContext,
-    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
-}
+use std::sync::Arc;
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -45,13 +14,6 @@ fn workspace_root() -> PathBuf {
         .nth(2)
         .expect("apps/worker → workspace root")
         .to_path_buf()
-}
-
-fn describe(module_id: &str) -> Option<ModuleDescriptor> {
-    match module_id {
-        MODULE_ID => Some(WorkerModule.descriptor()),
-        _ => None,
-    }
 }
 
 #[tokio::main]
@@ -65,12 +27,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut app = ModuleAppBuilder::new().module(WorkerModule).build()?;
     app.start().await?;
+    let handlers = app
+        .contributions_mut()
+        .take::<forge_jobs::JobHandlerContribution>()
+        .unwrap_or_default();
+    let mut registry = JobRegistry::new();
+    for entry in handlers.entries {
+        registry.register(entry.definition, entry.handler);
+    }
 
-    let queue = MemoryJobQueue::new();
+    let queue = Arc::new(MemoryJobQueue::new());
     queue
         .enqueue(JobEnvelope::new("demo.echo", json!({ "msg": "worker" })))
         .await?;
-    let job = queue.dequeue().await?.expect("one job");
-    println!("worker claimed {}", job.id);
+    let worker = JobWorker::new(registry, queue);
+    let principal = JobPrincipal::new("profile.worker", ["task.run"]);
+    let outcome = worker
+        .run_once(&principal)
+        .await
+        .ok_or("worker did not claim demo.echo")?;
+    println!("worker handled {outcome:?}");
     Ok(())
 }

@@ -1,4 +1,4 @@
-//! Host process entry — assembles modules/extensions and serves until shutdown.
+//! Host process entry — assembles Modules and serves until shutdown.
 
 use crate::config::AppConfig;
 use crate::host::{self, HostBuildInput};

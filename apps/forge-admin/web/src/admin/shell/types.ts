@@ -161,6 +161,30 @@ export type LoginLogRow = {
   entry?: string | null;
 };
 
+export type DashboardTrendPoint = {
+  day_unix: number;
+  success: number;
+  failed: number;
+};
+
+export type DashboardRoleCount = {
+  id: string;
+  name: string;
+  value: number;
+};
+
+export type DashboardStats = {
+  users: number;
+  roles: number;
+  menus: number;
+  sessions: number;
+  login_today: number;
+  login_logs: number;
+  login_trend: DashboardTrendPoint[];
+  role_distribution: DashboardRoleCount[];
+  recent_logins: LoginLogRow[];
+};
+
 export type AuditRow = {
   id: string;
   at?: string | number;

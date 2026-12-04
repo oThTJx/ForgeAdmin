@@ -1,6 +1,6 @@
 # Security review checklist
 
-Use before releases and when changing authz, extensions, storage, or deploy
+Use before releases and when changing authz, Modules, storage, or deploy
 config. Pair with [`THREAT-MODEL.md`](THREAT-MODEL.md) and
 `scripts/security-audit.sh`.
 
@@ -21,7 +21,7 @@ config. Pair with [`THREAT-MODEL.md`](THREAT-MODEL.md) and
 - [ ] Row scope + field masking verified on new Admin resources.
 - [ ] Outbound URL policy reviewed for new egress clients.
 - [ ] Upload MIME/size limits match product requirements.
-- [ ] Module/profile boundaries remain fail-closed and non-Admin profiles retain dependency isolation.
+- [ ] Module / Profile boundaries remain fail-closed and non-Admin Profiles retain dependency isolation.
 - [ ] Agent/tool traces redact secrets.
 - [ ] Job leases cannot double-fire for unique keys.
 - [ ] Migration checksum gate still enforced in CI / `forge migrate check`.

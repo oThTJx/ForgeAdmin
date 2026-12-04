@@ -31,7 +31,7 @@ const STORAGE_KEY = "forge_theme";
 
 const DEFAULT_SETTINGS: ThemeSettings = {
   mode: "light",
-  primary: "#1677ff",
+  primary: "#0958d9",
   compact: false,
   nav: "side",
 };
@@ -50,7 +50,10 @@ function loadSettings(): ThemeSettings {
     const parsed = JSON.parse(raw) as Partial<ThemeSettings>;
     return {
       mode: parsed.mode === "dark" || parsed.mode === "system" ? parsed.mode : "light",
-      primary: typeof parsed.primary === "string" ? parsed.primary : DEFAULT_SETTINGS.primary,
+      primary:
+        typeof parsed.primary === "string" && parsed.primary !== "#1677ff"
+          ? parsed.primary
+          : DEFAULT_SETTINGS.primary,
       compact: Boolean(parsed.compact),
       nav: parsed.nav === "top" || parsed.nav === "mix" ? parsed.nav : "side",
     };

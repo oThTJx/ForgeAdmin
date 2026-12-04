@@ -46,6 +46,7 @@ function LocaleShell({ children }: { children: React.ReactNode }) {
         algorithm,
         token: {
           colorPrimary: settings.primary,
+          colorLink: settings.primary,
           borderRadius: 8,
           fontFamily:
             '"Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif',

@@ -6,6 +6,22 @@
 
 ### Changed
 
+- Public Extension/plugin terminology is removed from current product surfaces.
+  The tracked remote-extension protobuf is deleted, UI copy refers to Modules,
+  and standards gates reject the superseded vocabulary.
+- Generated Admin schema hashing is line-ending invariant; Windows CRLF
+  checkouts now validate against the same content hash as LF CI checkouts.
+- Dashboard analytics are aggregate-backed: exact 7-day login trend, role
+  distribution, and recent rows no longer depend on 200-row client samples.
+- CRUD list pages expose typed field filters and saved views persist columns and
+  filters together.
+- `api-minimal` and `worker` use first-class `forge-module-health` and
+  `forge-module-worker` crates instead of app-local Module implementations.
+- Login uses accessible action/link colors, stronger muted text, explicit
+  focus-visible styling, and the purple/glow decorative treatment is removed.
+- Product and design truth now live in `apps/forge-admin/web/PRODUCT.md` and
+  `DESIGN.md`.
+
 - **ADR-021 Module / Bundle / Profile cutover**: all first-class packages live under
   `crates/modules/`; composition via `forge-compose` + `bundles/*.bundle.toml` +
   thin `apps/*/profile.toml` hosts. Deleted `forge-extension-*`, `ExtensionHost`,
@@ -39,8 +55,11 @@
 - **Admin resource specification Stable v1** (`AdminResourceSpec` / `ADMIN_SPEC_VERSION`): fields, views, filters, relations, actions; authorized metadata (`GET /admin/meta*`); saved views; deterministic schema export to `apps/forge-admin/web/src/spec/admin-schema.json` with CI drift gate. Evolution policy in `docs/STABILITY.md`.
 - Product frontend layers inside `apps/forge-admin/web`: `src/spec` (schema contract) → `src/admin` (HTTP/auth/resources/i18n + Refine adapters) → UI; `src/shell/manifest.ts` schema checksum wiring.
 - `scripts/check-admin-frontends.mjs` consistency gate (checksum, menu/component keys, resource mapping, i18n parity, single-web layout) plus fixture regression under `scripts/fixtures/admin-frontends-missing-key`.
-- Platform foundation contracts: `forge-contracts`, versioned extension manifest + preflight (`forge-extension-api` / `forge-extension-host`), process roles, verified OpenAPI from route metadata, `forge-config` (typed multi-source config + `SecretString`), and `forge-testkit` (`TestApp` / `TestClock` / `TestTrace`).
-- Core capability modules under `crates/capabilities/` (`forge-module-system` / `task` / `storage`) and host business extensions under `apps/forge-admin/extensions/` (`orders` / `crm`).
+- Platform foundation contracts: `forge-contracts`, process roles, verified
+  OpenAPI from route metadata, `forge-config` (typed multi-source config +
+  `SecretString`), and `forge-testkit` (`TestApp` / `TestClock` / `TestTrace`).
+- First-class Modules live under `crates/modules/`: core system/task/storage,
+  business orders/CRM, and profile health/worker.
 - Auth adapters and MFA: secure API keys, OIDC+PKCE (`forge-auth-oidc`), TOTP + recovery codes, WebAuthn RP subset, invitations, optional SAML assertion validator (`forge-auth-saml`).
 - `docs/PLATFORM-CONTRACTS.md` — contract levels, extension API compatibility, and CI dependency policy; `scripts/check-dep-edges.*` extended for contracts/kernel/extension-api bans.
 - Single product UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) covering login/captcha, dynamic menus, RBAC, i18n, system pages, orders/CRM, XLSX, recycle bin, batch delete, optimistic lock, notifications, tabs and themes.
@@ -55,7 +74,9 @@
 - Ant Design Pro UI rebuilt: light/dark + compact themes, theme drawer, command palette, breadcrumb topbar, multi-tabs, charts dashboard, config-driven CRUD, tree menus/depts, role→menu assignment, user password reset.
 - CI frontend gate uses workspace `pnpm install --frozen-lockfile` + lint/typecheck/test/build + `check-admin-frontends` for the single product web.
 - Isolation checks forbid root `packages/`, legacy `@forge/admin-*` imports, and resurrected `web-*` shells.
-- Ownership clarified: `crates/capabilities/` = core modules; `crates/extensions/` = optional extension infra; `apps/forge-admin/` = product (`server` + `extensions` + `web`). Superseded `plugins/` paths are forbidden.
+- Ownership clarified: `crates/modules/` = first-class Modules;
+  `crates/runtime/` and `crates/adapters/` = capability behavior/drivers;
+  `apps/forge-admin/` = Admin Profile (`server` + `web`).
 
 ### Fixed
 
@@ -75,7 +96,7 @@
 
 ### Removed
 
-- `forge generate` / `--wire` codegen path (extension = STANDARDS + plugins only; `forge new app` remains).
+- `forge generate` / `--wire` codegen path (`forge new app` remains).
 - Duplicate Admin SPA `examples/golden-path/ui` and overlapping example `examples/basic-api`.
 - Orders Refine create/edit/show multi-route special cases (`App` resources, `tab-context`, registry keys).
 - Legacy `localStorage.forge_token` cleanup shim.

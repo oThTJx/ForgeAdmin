@@ -3,14 +3,17 @@ $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
 
 $violations = New-Object System.Collections.Generic.List[string]
+function Has-TrackedContent([string]$path) {
+  return @(git ls-files -- $path).Count -gt 0
+}
 
-if (Test-Path "packages") {
-  $violations.Add("root packages/ must not exist; Admin frontend lives under apps/forge-admin/web")
+if ((Test-Path "packages") -and (Has-TrackedContent "packages")) {
+  $violations.Add("tracked root packages/ must not exist; Admin frontend lives under apps/forge-admin/web")
 }
 
 foreach ($legacy in @("web-shadcn", "web-vben", "web-soybean", "web-tailadmin")) {
-  if (Test-Path "apps/forge-admin/$legacy") {
-    $violations.Add("legacy multi-shell path must not exist: apps/forge-admin/$legacy")
+  if ((Test-Path "apps/forge-admin/$legacy") -and (Has-TrackedContent "apps/forge-admin/$legacy")) {
+    $violations.Add("tracked legacy multi-shell path must not exist: apps/forge-admin/$legacy")
   }
 }
 

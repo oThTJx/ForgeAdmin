@@ -59,8 +59,6 @@ export function LoginPage() {
   return (
     <div className="fa-login">
       <section className="fa-login-brand">
-        <div className="fa-login-orb fa-login-orb-a" />
-        <div className="fa-login-orb fa-login-orb-b" />
         <div className="fa-login-brand-inner">
           <div className="fa-login-logo">F</div>
           <Typography.Title level={1} className="fa-login-title">
@@ -71,7 +69,7 @@ export function LoginPage() {
           </Typography.Paragraph>
           <ul className="fa-login-features">
             <li>
-              <ThunderboltOutlined /> Rust kernel · compile-time plugins
+              <ThunderboltOutlined /> Rust 服务端 · 组合式模块
             </li>
             <li>
               <SafetyOutlined /> RBAC · field & record scope · audit

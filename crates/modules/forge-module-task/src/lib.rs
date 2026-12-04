@@ -1,4 +1,4 @@
-//! Optional task/jobs plugin: queue, registered jobs, cron schedules, dead letters.
+//! Optional task/jobs Module: queue, registered jobs, cron schedules, dead letters.
 
 mod echo;
 mod schedules;

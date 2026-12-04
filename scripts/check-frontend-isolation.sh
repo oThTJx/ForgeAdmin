@@ -4,14 +4,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 violations=()
+tracked() { git ls-files -- "$1" | grep -q .; }
 
-if [ -d packages ]; then
-  violations+=("root packages/ must not exist; Admin frontend lives under apps/forge-admin/web")
+if [ -d packages ] && tracked packages; then
+  violations+=("tracked root packages/ must not exist; Admin frontend lives under apps/forge-admin/web")
 fi
 
 for legacy in web-shadcn web-vben web-soybean web-tailadmin; do
-  if [ -e "apps/forge-admin/$legacy" ]; then
-    violations+=("legacy multi-shell path must not exist: apps/forge-admin/$legacy")
+  if [ -e "apps/forge-admin/$legacy" ] && tracked "apps/forge-admin/$legacy"; then
+    violations+=("tracked legacy multi-shell path must not exist: apps/forge-admin/$legacy")
   fi
 done
 

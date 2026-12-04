@@ -4,7 +4,7 @@
 //! [`MemoryCatalog`] backs examples and unit tests with the same async contract.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
@@ -109,7 +109,7 @@ pub trait CatalogStore: Send + Sync {
     fn get_menu(&self, id: String) -> CatalogFuture<'_, Option<MenuRecord>>;
     fn save_menu(&self, menu: MenuRecord) -> CatalogFuture<'_, ()>;
     fn delete_menu(&self, id: String) -> CatalogFuture<'_, ()>;
-    /// Seed insert: keep an existing row (user edits win over plugin defaults).
+    /// Seed insert: keep an existing row (user edits win over Module defaults).
     fn upsert_menu_seed(&self, menu: MenuRecord) -> CatalogFuture<'_, ()>;
     /// Fill `title_i18n` only when the stored map is empty (never overwrite edits).
     fn backfill_menu_i18n(
@@ -506,6 +506,51 @@ impl CatalogStore for MemoryCatalog {
                 .iter()
                 .filter(|l| l.success && l.at_unix / 86_400 == today)
                 .count();
+            let mut role_counts: BTreeMap<String, (String, usize)> = BTreeMap::new();
+            for extra in g.user_extras.values() {
+                for role_id in &extra.role_ids {
+                    if let Some(role) = g.roles.get(role_id) {
+                        role_counts
+                            .entry(role_id.clone())
+                            .or_insert_with(|| (role.name.clone(), 0))
+                            .1 += 1;
+                    }
+                }
+            }
+            let mut role_distribution: Vec<_> = role_counts
+                .into_iter()
+                .map(|(id, (name, value))| json!({ "id": id, "name": name, "value": value }))
+                .collect();
+            role_distribution.sort_by(|a, b| {
+                b["value"]
+                    .as_u64()
+                    .cmp(&a["value"].as_u64())
+                    .then_with(|| a["name"].as_str().cmp(&b["name"].as_str()))
+            });
+            let login_trend: Vec<Value> = (0..7)
+                .map(|offset| {
+                    let day_unix = today.saturating_sub(6 - offset);
+                    let (success, failed) = g
+                        .login_logs
+                        .iter()
+                        .filter(|log| log.at_unix / 86_400 == day_unix)
+                        .fold((0usize, 0usize), |(success, failed), log| {
+                            if log.success {
+                                (success + 1, failed)
+                            } else {
+                                (success, failed + 1)
+                            }
+                        });
+                    json!({
+                        "day_unix": day_unix,
+                        "success": success,
+                        "failed": failed,
+                    })
+                })
+                .collect();
+            let mut recent_logins = g.login_logs.clone();
+            recent_logins.sort_by_key(|log| std::cmp::Reverse(log.at_unix));
+            recent_logins.truncate(8);
             Ok(serde_json::json!({
                 "users": user_count,
                 "roles": g.roles.len(),
@@ -513,6 +558,9 @@ impl CatalogStore for MemoryCatalog {
                 "sessions": session_count,
                 "login_today": login_today,
                 "login_logs": g.login_logs.len(),
+                "login_trend": login_trend,
+                "role_distribution": role_distribution,
+                "recent_logins": recent_logins,
             }))
         })
     }

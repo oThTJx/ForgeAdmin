@@ -15,7 +15,7 @@ import {
   formatDateTime,
   formatUptime,
   percentUsed,
-  type LoginLogRow,
+  type DashboardStats,
   type MonitorSnapshot,
 } from "@/admin";
 import { useGetIdentity } from "@refinedev/core";
@@ -47,23 +47,10 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { adminApi, authApi, client } from "../forge-client";
-
-type RoleRow = { id: string; name: string };
-type UserRow = { id: string; role_ids?: string[] };
+import { adminApi, authApi } from "../forge-client";
+import { dashboardViewData } from "./dashboard-view";
 
 const PIE_COLORS = ["#1677ff", "#36cfc9", "#9254de", "#faad14", "#ff7a45", "#73d13d"];
-
-function daysBack(count: number) {
-  const items: Array<{ key: string; label: string }> = [];
-  for (let index = count - 1; index >= 0; index -= 1) {
-    const date = new Date();
-    date.setDate(date.getDate() - index);
-    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-    items.push({ key, label: `${date.getMonth() + 1}/${date.getDate()}` });
-  }
-  return items;
-}
 
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
@@ -71,10 +58,7 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const { token } = theme.useToken();
   const { data: identity } = useGetIdentity<{ name?: string; id?: string }>();
-  const [stats, setStats] = useState<Record<string, number>>({});
-  const [logs, setLogs] = useState<LoginLogRow[]>([]);
-  const [roles, setRoles] = useState<RoleRow[]>([]);
-  const [users, setUsers] = useState<UserRow[]>([]);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
   const [monitor, setMonitor] = useState<MonitorSnapshot | null>(null);
   const [dbOk, setDbOk] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(false);
@@ -82,19 +66,13 @@ export function DashboardPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [dashboard, loginLogs, roleRows, userRows, snapshot, ready] = await Promise.allSettled([
+    const [dashboard, snapshot, ready] = await Promise.allSettled([
       adminApi.dashboard(),
-      adminApi.loginLogs({ start: 0, limit: 200 }),
-      client.get<{ data: RoleRow[] }>("/admin/roles?_limit=200"),
-      client.get<{ data: UserRow[] }>("/admin/users?_limit=200"),
       adminApi.monitor(),
       adminApi.ready(),
     ]);
-    if (dashboard.status === "fulfilled") setStats(dashboard.value.data ?? {});
+    if (dashboard.status === "fulfilled") setStats(dashboard.value.data);
     else message.error((dashboard.reason as Error).message || t("dashboard.loadFailed"));
-    setLogs(loginLogs.status === "fulfilled" ? (loginLogs.value.data ?? []) : []);
-    setRoles(roleRows.status === "fulfilled" ? (roleRows.value.data ?? []) : []);
-    setUsers(userRows.status === "fulfilled" ? (userRows.value.data ?? []) : []);
     setMonitor(snapshot.status === "fulfilled" ? snapshot.value : null);
     setDbOk(ready.status === "fulfilled");
     setLoading(false);
@@ -105,45 +83,19 @@ export function DashboardPage() {
     void authApi.me().catch(() => undefined);
   }, [load, identity?.id]);
 
-  const trend = useMemo(() => {
-    const days = daysBack(7);
-    const index = new Map(days.map((day) => [day.key, day]));
-    const data = days.map((day) => ({ label: day.label, success: 0, failed: 0 }));
-    for (const log of logs) {
-      if (!log.at_unix) continue;
-      const date = new Date(log.at_unix * 1000);
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-      const day = index.get(key);
-      if (!day) continue;
-      const entry = data[days.indexOf(day)];
-      if (log.success) entry.success += 1;
-      else entry.failed += 1;
-    }
-    return data;
-  }, [logs]);
-
-  const roleData = useMemo(() => {
-    if (!roles.length && !users.length) return [];
-    const counts = new Map<string, number>();
-    for (const user of users) {
-      const ids = Array.isArray(user.role_ids) && user.role_ids.length ? user.role_ids : ["__none__"];
-      for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
-    }
-    const names = new Map(roles.map((role) => [role.id, role.name]));
-    return [...counts.entries()].map(([id, value]) => ({
-      name: id === "__none__" ? t("dashboard.unassigned") : (names.get(id) ?? id),
-      value,
-    }));
-  }, [roles, users, t]);
-
-  const recent = useMemo(
+  const view = useMemo(
     () =>
-      [...logs]
-        .filter((log) => log.at_unix)
-        .sort((a, b) => (b.at_unix ?? 0) - (a.at_unix ?? 0))
-        .slice(0, 8),
-    [logs],
+      stats
+        ? dashboardViewData(stats)
+        : {
+            stats: null,
+            roleData: [],
+            trend: [],
+            recent: [],
+          },
+    [stats],
   );
+  const { roleData, trend, recent } = view;
 
   const cards: Array<{ key: string; labelKey: string; tipKey: string; icon: ReactNode; to: string }> = [
     { key: "users", labelKey: "dashboard.users", tipKey: "dashboard.usersTip", icon: <UserOutlined />, to: "/system/users" },
@@ -172,10 +124,10 @@ export function DashboardPage() {
               {t("server.db")}: {dbOk === null ? "-" : dbOk ? t("dashboard.healthy") : t("dashboard.attention")}
             </Tag>
             <Tag color="processing" icon={<CloudServerOutlined />}>
-              {t("dashboard.sessions")}: {stats.sessions ?? 0}
+              {t("dashboard.sessions")}: {stats?.sessions ?? 0}
             </Tag>
             <Tag color="gold" icon={<SafetyOutlined />}>
-              {t("dashboard.loginToday")}: {stats.login_today ?? 0}
+              {t("dashboard.loginToday")}: {stats?.login_today ?? 0}
             </Tag>
           </Space>
         </div>
@@ -200,7 +152,10 @@ export function DashboardPage() {
           <Col xs={12} sm={12} md={8} xl={4} key={card.key}>
             <Card hoverable variant="borderless" className="fa-stat-card" onClick={() => navigate(card.to)}>
               <div className="fa-stat-icon">{card.icon}</div>
-              <Statistic title={t(card.labelKey)} value={stats[card.key] ?? 0} />
+              <Statistic
+                title={t(card.labelKey)}
+                value={stats ? stats[card.key as keyof DashboardStats] as number : 0}
+              />
               <Typography.Text type="secondary" className="fa-stat-tip">
                 {t(card.tipKey)}
               </Typography.Text>
@@ -346,11 +301,11 @@ export function DashboardPage() {
         </Col>
       </Row>
 
-      <Card variant="borderless" className="fa-card fa-extension-card" style={{ marginTop: 16 }}>
+      <Card variant="borderless" className="fa-card fa-module-card" style={{ marginTop: 16 }}>
         <Space size={12} wrap>
           <Tag color="blue">{t("dashboard.productDesc")}</Tag>
-          <Typography.Text>{t("dashboard.extensionTitle")}</Typography.Text>
-          <Typography.Text type="secondary">{t("dashboard.extensionValue")}</Typography.Text>
+          <Typography.Text>{t("dashboard.moduleTitle")}</Typography.Text>
+          <Typography.Text type="secondary">{t("dashboard.moduleValue")}</Typography.Text>
         </Space>
       </Card>
     </div>

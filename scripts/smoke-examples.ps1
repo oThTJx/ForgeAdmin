@@ -30,7 +30,7 @@ if ($src -match 'TcpListener|axum::Server|hyper::Server|\.listen\(|HttpServer') 
     throw "worker must not start an HTTP server"
 }
 $out = cargo run -q -p forge-worker 2>&1 | Out-String
-if ($out -notmatch "worker claimed") { throw "worker output missing claim" }
+if ($out -notmatch "worker handled") { throw "worker output missing handled job" }
 
 Write-Host "== example binaries smoke =="
 $out = cargo run -q -p minimal-kernel 2>&1 | Out-String

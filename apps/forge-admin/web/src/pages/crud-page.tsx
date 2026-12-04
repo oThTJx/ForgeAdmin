@@ -13,15 +13,19 @@ import {
   type ProColumns,
 } from "@ant-design/pro-components";
 import {
+  buildListQueryString,
   columnLabel,
   downloadBlob,
   editorLabel,
   fileToBase64,
+  filterableColumns,
   formatBytes,
   formatDateTime,
   formatNumber,
   formColumns,
   hasPermission,
+  listFilterValues,
+  listRequestFilters,
   newIdempotencyKey,
   resourcePermissionPrefix,
   tableColumns,
@@ -56,6 +60,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { ProFormInstance } from "@ant-design/pro-components";
 import { useTranslation } from "react-i18next";
 import { client } from "../forge-client";
 import { useListViews } from "../list-views";
@@ -72,6 +77,19 @@ function clearRelationCache() {
 
 function editorOptions(editor: FieldEditor | undefined): SelectOption[] {
   return editor?.type === "select" || editor?.type === "tags" ? (editor.options ?? []) : [];
+}
+
+function filterTreeRows(
+  rows: Row[],
+  filters: Record<string, string | number | boolean>,
+): Row[] {
+  const entries = Object.entries(filters);
+  if (!entries.length) return rows;
+  return rows.filter((row) =>
+    entries.every(([key, value]) =>
+      String(row[key] ?? "").toLowerCase().includes(String(value).toLowerCase()),
+    ),
+  );
 }
 
 function loadRelationOptions(editor: FieldEditor): Promise<SelectOption[]> {
@@ -454,6 +472,7 @@ export function CrudPage({
   const { message, modal } = useContextMenu();
   const { data: identity } = useGetIdentity<{ id?: string; permissions?: string[] }>();
   const actionRef = useRef<ActionType>();
+  const searchFormRef = useRef<ProFormInstance>();
   const [form] = Form.useForm();
   const [drawer, setDrawer] = useState<{ open: boolean; mode: Mode; row?: Row; extra?: Row }>({
     open: false,
@@ -469,7 +488,10 @@ export function CrudPage({
   });
   const [passwordRow, setPasswordRow] = useState<Row | null>(null);
   const [passwordForm] = Form.useForm();
-  const lastQuery = useRef<{ q?: string; filters?: Record<string, string> }>({});
+  const lastQuery = useRef<{
+    q?: string;
+    filters?: Record<string, string | number | boolean>;
+  }>({});
 
   const resourceName = useMemo(
     () => resource.listPath.replace(/^\/admin\//, "").split(/[/?]/)[0] ?? resource.listPath,
@@ -485,6 +507,7 @@ export function CrudPage({
   const allowDelete = hasPermissionCode("delete");
 
   const columns = useMemo(() => tableColumns(resource), [resource]);
+  const searchColumns = useMemo(() => filterableColumns(resource), [resource]);
   const viewColumns = useMemo(
     () => columns.map((column) => ({ key: column.key, label: columnLabel(column, tr) })),
     [columns, tr],
@@ -529,12 +552,31 @@ export function CrudPage({
       defs.push({ title: t("common.search"), dataIndex: "q", hideInTable: true });
     }
     for (const column of visibleColumns) {
+      const searchable = searchColumns.some((candidate) => candidate.key === column.key);
+      const options = editorOptions(column.editor);
       defs.push({
         title: columnLabel(column, tr),
         dataIndex: column.key,
         width: column.width,
         ellipsis: true,
-        hideInSearch: true,
+        hideInSearch: !searchable,
+        valueType:
+          searchable && (column.editor?.type === "select" || column.editor?.type === "switch" || column.format === "boolean")
+            ? "select"
+            : searchable && column.editor?.type === "number"
+              ? "digit"
+              : undefined,
+        valueEnum:
+          searchable && options.length
+            ? Object.fromEntries(
+                options.map((option) => [
+                  String(option.value),
+                  { text: editorLabel(option, tr) },
+                ]),
+              )
+            : column.format === "boolean"
+              ? { true: { text: t("common.yes") }, false: { text: t("common.no") } }
+              : undefined,
         sorter: !tree,
         render: (_: unknown, row: Row) => renderCell(column, row, tr, relations[column.key]),
       });
@@ -613,6 +655,7 @@ export function CrudPage({
     relations,
     tree,
     parentField,
+    searchColumns,
     allowEdit,
     allowDelete,
     extraActions,
@@ -664,7 +707,7 @@ export function CrudPage({
     setBusy(true);
     try {
       const blob = await client.blob(
-        `${resource.writePath}/export.xlsx${lastQuery.current.q ? `?q=${encodeURIComponent(lastQuery.current.q)}` : ""}`,
+        `${resource.writePath}/export.xlsx${buildListQueryString(lastQuery.current)}`,
       );
       downloadBlob(blob, `${resource.key}.xlsx`);
     } catch (error) {
@@ -772,6 +815,7 @@ export function CrudPage({
         }
         rowKey={(row) => String(row[resource.idField])}
         actionRef={actionRef}
+        formRef={searchFormRef}
         columns={tableColumnsDef}
         columnsState={columnsState}
         scroll={tree ? { x: "max-content" } : undefined}
@@ -787,7 +831,18 @@ export function CrudPage({
         search={hideSearch ? false : { labelWidth: "auto", defaultCollapsed: true }}
         options={{ density: false, reload: true, setting: false, fullScreen: false }}
         toolBarRender={() => [
-          <ListViewBar key="views" api={listViews} />,
+          <ListViewBar
+            key="views"
+            api={listViews}
+            onApply={(filters) => {
+              searchFormRef.current?.setFieldsValue({ q: undefined, ...filters });
+              actionRef.current?.reload();
+            }}
+            onReset={() => {
+              searchFormRef.current?.resetFields();
+              actionRef.current?.reload();
+            }}
+          />,
           resource.capabilities.excel ? (
             <Button key="export" icon={<DownloadOutlined />} loading={busy} onClick={() => void exportXlsx()}>
               {t("common.exportXlsx")}
@@ -818,7 +873,10 @@ export function CrudPage({
         ]}
         request={async (params, sort) => {
           const q = params.q ? String(params.q) : undefined;
-          lastQuery.current = { q };
+          const filters = listFilterValues(searchColumns, params);
+          const queryFilters = listRequestFilters(searchColumns, filters);
+          lastQuery.current = { q, filters: queryFilters };
+          listViews.setFilters(filters);
           if (tree) {
             try {
               const body = await client.get<{ data: Row[] }>(`${resource.listPath}?_limit=200`);
@@ -833,6 +891,7 @@ export function CrudPage({
               } else {
                 rows = buildTree(rows, resource.idField, parentField);
               }
+              rows = filterTreeRows(rows, filters);
               return { data: rows, total: rows.length, success: true };
             } catch (error) {
               message.error((error as Error).message);
@@ -844,14 +903,14 @@ export function CrudPage({
           const sorter = Object.entries(sort ?? {})[0];
           try {
             const body = await client.get<{ data: Row[]; total: number }>(
-              `${resource.listPath}?${new URLSearchParams({
-                _start: String((current - 1) * pageSize),
-                _end: String(current * pageSize),
-                ...(q ? { q } : {}),
-                ...(sorter
-                  ? { _sort: sorter[0], _order: sorter[1] === "descend" ? "desc" : "asc" }
-                  : {}),
-              }).toString()}`,
+              `${resource.listPath}${buildListQueryString({
+                start: (current - 1) * pageSize,
+                limit: pageSize,
+                q,
+                filters: queryFilters,
+                sort: sorter?.[0],
+                order: sorter?.[1] === "descend" ? "desc" : "asc",
+              })}`,
             );
             return { data: body.data ?? [], total: body.total ?? 0, success: true };
           } catch (error) {

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  addSavedView,
+  applySavedView,
+  loadListViews,
   validateSavedViewAgainstMeta,
   type AdminMetaResource,
 } from "@/admin";
@@ -54,5 +57,48 @@ describe("saved views", () => {
     expect(badCol.ok).toBe(false);
     const badFilter = validateSavedViewAgainstMeta(meta, ["title"], ["secret"]);
     expect(badFilter.ok).toBe(false);
+  });
+
+  it("round-trips filters with a named view", () => {
+    const state = {
+      visible: ["title"],
+      filters: { title: "acme", qty: 3, active: true },
+      views: [],
+    };
+    const saved = addSavedView(state, "Large ACME orders");
+    expect(saved.views[0].filters).toEqual(state.filters);
+
+    const applied = applySavedView(
+      { ...state, visible: ["status"], filters: {} },
+      saved.views[0],
+      ["title", "status"],
+    );
+    expect(applied.visible).toEqual(["title"]);
+    expect(applied.filters).toEqual({
+      title: "acme",
+      qty: 3,
+      active: true,
+    });
+  });
+
+  it("drops malformed persisted filter values", () => {
+    const storage = {
+      getItem: () =>
+        JSON.stringify({
+          visible: ["title"],
+          filters: { title: "acme", bad: { nested: true } },
+          views: [
+            {
+              id: "v1",
+              name: "Saved",
+              visible: ["title"],
+              filters: { qty: 2, bad: ["array"] },
+            },
+          ],
+        }),
+    };
+    const loaded = loadListViews("orders", ["title", "qty"], storage);
+    expect(loaded.filters).toEqual({ title: "acme" });
+    expect(loaded.views[0].filters).toEqual({ qty: 2 });
   });
 });

@@ -31,6 +31,12 @@ export {
 } from "./query/filters";
 
 export {
+  listFilterValues,
+  listRequestFilters,
+  type ListFilterValues,
+} from "./query/list-filters";
+
+export {
   createAuthProvider,
   type AuthProvider,
   type Identity,
@@ -85,6 +91,9 @@ export {
   type JobsSnapshot,
   type SessionRow,
   type LoginLogRow,
+  type DashboardTrendPoint,
+  type DashboardRoleCount,
+  type DashboardStats,
   type AuditRow,
   type FileRow,
   type ListQuery,
@@ -134,6 +143,7 @@ export {
   toggleColumn,
   createColumnState,
   type ListViewColumn,
+  type ListViewFilters,
   type SavedListView,
   type ListViewsState,
 } from "./shell/list-views";
@@ -158,6 +168,8 @@ export {
   columnLabel,
   editorLabel,
   tableColumns,
+  filterableColumns,
+  isFilterableColumn,
   formColumns,
   defaultVisibleColumns,
   resourcePermissionPrefix,

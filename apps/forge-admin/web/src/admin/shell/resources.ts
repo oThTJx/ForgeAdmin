@@ -59,6 +59,8 @@ export type ColumnDef = {
   onlyCreate?: boolean;
   hideInTable?: boolean;
   hideInForm?: boolean;
+  /** Explicit search-form opt-in/out; defaults from the field editor/format. */
+  filterable?: boolean;
   editor?: FieldEditor;
   format?: ColumnFormat;
   width?: number;
@@ -703,6 +705,27 @@ export function editorLabel(option: SelectOption, t: Translator): string {
 
 export function tableColumns(resource: CrudResource): ColumnDef[] {
   return resource.columns.filter((column) => !column.hideInTable);
+}
+
+export function filterableColumns(resource: CrudResource): ColumnDef[] {
+  return tableColumns(resource).filter(isFilterableColumn);
+}
+
+export function isFilterableColumn(column: ColumnDef): boolean {
+  if (column.filterable != null) return column.filterable;
+  if (column.format === "password" || column.format === "json" || column.format === "bytes") {
+    return false;
+  }
+  if (
+    column.editor?.type === "password" ||
+    column.editor?.type === "menuTree" ||
+    column.editor?.type === "permissionCodes" ||
+    column.editor?.type === "tags" ||
+    column.editor?.type === "asyncSelect"
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function formColumns(resource: CrudResource, mode: "create" | "edit"): ColumnDef[] {

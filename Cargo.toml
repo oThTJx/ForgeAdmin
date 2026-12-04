@@ -38,6 +38,8 @@ members = [
     "crates/modules/forge-module-system",
     "crates/modules/forge-module-task",
     "crates/modules/forge-module-storage",
+    "crates/modules/forge-module-health",
+    "crates/modules/forge-module-worker",
     "crates/modules/forge-module-orders",
     "crates/modules/forge-module-crm",
     # Composition (Bundle/Profile)
@@ -118,6 +120,8 @@ forge-compose = { path = "crates/compose/forge-compose" }
 forge-module-system = { path = "crates/modules/forge-module-system" }
 forge-module-task = { path = "crates/modules/forge-module-task" }
 forge-module-storage = { path = "crates/modules/forge-module-storage" }
+forge-module-health = { path = "crates/modules/forge-module-health" }
+forge-module-worker = { path = "crates/modules/forge-module-worker" }
 forge-module-orders = { path = "crates/modules/forge-module-orders" }
 forge-module-crm = { path = "crates/modules/forge-module-crm" }
 forge = { path = "crates/umbrella/forge", default-features = false }

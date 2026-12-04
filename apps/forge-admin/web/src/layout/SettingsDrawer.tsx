@@ -3,7 +3,7 @@ import { Button, ColorPicker, Divider, Drawer, Segmented, Switch, Typography } f
 import { useTranslation } from "react-i18next";
 import { useThemeSettings, type NavMode, type ThemeMode } from "../theme-context";
 
-const PRESETS = ["#1677ff", "#722ed1", "#13c2c2", "#52c41a", "#fa8c16", "#eb2f96"];
+const PRESETS = ["#0958d9", "#531dab", "#006d75", "#237804", "#ad4e00", "#c41d7f"];
 
 export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();

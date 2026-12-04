@@ -302,7 +302,7 @@ async fn main() {{
     let addr = listen.socket_addr().expect("listen");
     println!("{safe} on http://{{addr}}");
     println!("login: admin / admin");
-    println!("extend via plugins/ per docs/STANDARDS.md");
+    println!("extend via Modules per docs/STANDARDS.md");
     serve(addr, state).await.expect("serve");
 }}
 "#

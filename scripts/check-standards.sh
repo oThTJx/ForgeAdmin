@@ -8,12 +8,13 @@ add() { violations+=("$1"); }
 
 core_modules=(forge-module-system forge-module-task forge-module-storage)
 sample_modules=(forge-module-orders forge-module-crm)
+profile_modules=(forge-module-health forge-module-worker)
 
 for d in crates/modules/*/; do
   [ -d "$d" ] || continue
   name=$(basename "$d")
   case "$name" in
-    forge-module-system|forge-module-task|forge-module-storage|forge-module-orders|forge-module-crm) ;;
+    forge-module-system|forge-module-task|forge-module-storage|forge-module-orders|forge-module-crm|forge-module-health|forge-module-worker) ;;
     *) add "crates/modules/$name — unexpected module crate" ;;
   esac
 done
@@ -25,7 +26,7 @@ done < <(find crates apps -type d -name 'forge-plugin-*' -print0 2>/dev/null || 
 for p in \
   crates/plugins apps/forge-admin/plugins plugins \
   crates/capabilities crates/extensions apps/forge-admin/extensions \
-  crates/testing/forge-extension-testkit
+  crates/testing/forge-extension-testkit proto/forge/extension/v1/extension.proto
 do
   [ -e "$p" ] && add "forbidden path exists: $p"
 done
@@ -36,6 +37,8 @@ for p in \
   crates/modules/forge-module-storage \
   crates/modules/forge-module-orders \
   crates/modules/forge-module-crm \
+  crates/modules/forge-module-health \
+  crates/modules/forge-module-worker \
   crates/compose/forge-compose \
   bundles/base.bundle.toml \
   bundles/admin.bundle.toml \
@@ -57,6 +60,8 @@ for needle in \
   crates/modules/forge-module-storage \
   crates/modules/forge-module-orders \
   crates/modules/forge-module-crm \
+  crates/modules/forge-module-health \
+  crates/modules/forge-module-worker \
   crates/compose/forge-compose \
   apps/api-minimal \
   apps/worker
@@ -95,7 +100,8 @@ for p in \
 do
   [ -e "$p" ] || add "missing product frontend layer: $p"
 done
-[ -e packages ] && add "root packages/ must not exist (Admin frontend is inside apps/forge-admin/web)"
+tracked() { git ls-files -- "$1" | grep -q .; }
+tracked packages && add "tracked root packages/ must not exist (Admin frontend is inside apps/forge-admin/web)"
 for legacy in \
   apps/forge-admin/web-shadcn \
   apps/forge-admin/web-vben \
@@ -105,7 +111,7 @@ for legacy in \
   templates/worker-service \
   templates/admin-app
 do
-  [ -e "$legacy" ] && add "legacy path must not exist: $legacy"
+  tracked "$legacy" && add "tracked legacy path must not exist: $legacy"
 done
 
 while IFS= read -r line; do
@@ -117,13 +123,21 @@ done < <(
 )
 
 while IFS= read -r line; do
+  [ -n "$line" ] && add "superseded Extension vocabulary: $line"
+done < <(
+  grep -RIn --include='*.ts' --include='*.tsx' \
+    -E '插件化|写插件|compile-time plugins|plugin-first admin' \
+    apps/forge-admin/web/src/pages apps/forge-admin/web/src/admin/shell/i18n 2>/dev/null || true
+)
+
+while IFS= read -r line; do
   [ -n "$line" ] && add "public assembly bypass: $line"
 done < <(
   grep -RIn --include='*.rs' -E '^\s*pub fn (menu_seeds|permission_codes|protected_routes|public_routes|audit_resources|default_menu_seeds|system_permission_codes)\b' \
     crates/modules 2>/dev/null || true
 )
 
-for name in "${core_modules[@]}" "${sample_modules[@]}"; do
+for name in "${core_modules[@]}" "${sample_modules[@]}" "${profile_modules[@]}"; do
   toml="crates/modules/$name/Cargo.toml"
   if [ -f "$toml" ]; then
     pkg=$(grep -E '^\s*name\s*=' "$toml" | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')

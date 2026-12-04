@@ -89,5 +89,5 @@ and primary mitigations already owned by platform contracts.
 - **Asset:** applied schema history.
 - **Threats:** edited historical SQL silently diverging from checksum.
 - **Mitigations:** `forge migrate check` rejects changed applied checksums;
-  extension packaging embeds migration digests; host applies remote extension
-  migrations (never the extension process).
+  Module packaging embeds migration digests; the Profile host owns the linear
+  ledger and applies Module migration fragments.

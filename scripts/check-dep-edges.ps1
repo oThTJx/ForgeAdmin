@@ -33,8 +33,10 @@ $adminModules = @(
     "forge-module-system", "forge-module-task", "forge-module-storage",
     "forge-module-orders", "forge-module-crm", "forge-admin-server"
 )
+$profileModules = @("forge-module-health", "forge-module-worker")
 $apps = @(
     "forge-admin-server", "forge-module-orders", "forge-module-crm",
+    "forge-module-health", "forge-module-worker",
     "forge-api-minimal", "forge-worker",
     "agent-cli", "jobs-cli", "minimal-kernel", "forge-api", "golden-path"
 )
@@ -44,10 +46,10 @@ $uiFrameworks = @("leptos", "yew", "dioxus", "egui", "iced", "tauri")
 $extensionDead = @(
     "forge-extension-api", "forge-extension-host", "forge-extension-remote", "forge-extension-testkit"
 )
-$frameworkNoHost = $capability + $adminModules + @("forge-contracts", "forge-testkit", "forge-compose")
+$frameworkNoHost = $capability + $adminModules + $profileModules + @("forge-contracts", "forge-testkit", "forge-compose")
 
 $rules = @{
-    "forge-contracts"     = $capability + $adapters + $adminModules + $apps + $dbDrivers + $uiFrameworks + $extensionDead + @("forge-testkit", "forge-compose")
+    "forge-contracts"     = $capability + $adapters + $adminModules + $profileModules + $apps + $dbDrivers + $uiFrameworks + $extensionDead + @("forge-testkit", "forge-compose")
     "forge-kernel"        = $frameworkNoHost + $adapters + $apps + $extensionDead
     "forge-compose"       = $adminModules + $apps + $extensionDead + @("forge-web", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data")
     "forge-web"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
@@ -64,8 +66,10 @@ $rules = @{
     "forge-module-storage" = @("forge-module-orders", "forge-module-crm", "forge-module-system", "forge-module-task", "forge-admin-server") + $extensionDead
     "forge-module-orders"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-crm", "forge-admin-server") + $extensionDead
     "forge-module-crm"     = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-admin-server") + $extensionDead
-    "forge-api-minimal"   = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
-    "forge-worker"        = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-module-system", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
+    "forge-module-health"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-module-worker", "forge-admin-server") + $extensionDead
+    "forge-module-worker"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-module-health", "forge-admin-server") + $extensionDead
+    "forge-api-minimal"   = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-module-worker", "forge-admin-server") + $extensionDead
+    "forge-worker"        = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-module-system", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-module-health", "forge-admin-server") + $extensionDead
     "agent-cli"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs") + $adminModules + $extensionDead
     "jobs-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent") + $adminModules + $extensionDead
     "minimal-kernel"      = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $adminModules + $extensionDead

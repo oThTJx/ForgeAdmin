@@ -1905,6 +1905,7 @@ version = "0.1.0"
 dependencies = [
  "forge-compose",
  "forge-kernel",
+ "forge-module-health",
  "forge-web",
  "serde_json",
  "tokio",
@@ -2152,6 +2153,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-module-health"
+version = "0.1.0"
+dependencies = [
+ "forge-kernel",
+ "forge-web",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "forge-module-orders"
 version = "0.1.0"
 dependencies = [
@@ -2223,6 +2234,16 @@ dependencies = [
  "sqlx",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "forge-module-worker"
+version = "0.1.0"
+dependencies = [
+ "forge-jobs",
+ "forge-kernel",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -2358,6 +2379,7 @@ dependencies = [
  "forge-compose",
  "forge-jobs",
  "forge-kernel",
+ "forge-module-worker",
  "serde_json",
  "tokio",
  "toml",

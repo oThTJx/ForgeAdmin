@@ -9,7 +9,15 @@ export type { ListViewColumn } from "./list-views";
 type ViewsApi = ReturnType<typeof useListViews>;
 
 
-export function ListViewBar({ api }: { api: ViewsApi }) {
+export function ListViewBar({
+  api,
+  onApply,
+  onReset,
+}: {
+  api: ViewsApi;
+  onApply?: (filters: Record<string, string | number | boolean>) => void;
+  onReset?: () => void;
+}) {
   const { t } = useTranslation();
   const [saveOpen, setSaveOpen] = useState(false);
   const [name, setName] = useState("");
@@ -51,11 +59,15 @@ export function ListViewBar({ api }: { api: ViewsApi }) {
     }
     if (key === "reset") {
       api.reset();
+      onReset?.();
       return;
     }
     if (key.startsWith("view:")) {
       const view = api.views.find((v) => v.id === key.slice(5));
-      if (view) api.applyView(view);
+      if (view) {
+        api.applyView(view);
+        onApply?.(view.filters);
+      }
       return;
     }
     if (key.startsWith("del:")) {

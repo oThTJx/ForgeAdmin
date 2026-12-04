@@ -1,4 +1,4 @@
-//! File storage plugin: metadata-backed uploads with size/type limits,
+//! File storage Module: metadata-backed uploads with size/type limits,
 //! owner scoping, and download. Bytes live under `FORGE_STORAGE_DIR`.
 
 mod routes;

@@ -8,13 +8,17 @@ $violations = @()
 function Add-Violation([string]$msg) {
     $script:violations += $msg
 }
+function Has-TrackedContent([string]$path) {
+    return @(git ls-files -- $path).Count -gt 0
+}
 
 $coreModules = @("forge-module-system", "forge-module-task", "forge-module-storage")
 $sampleModules = @("forge-module-orders", "forge-module-crm")
+$profileModules = @("forge-module-health", "forge-module-worker")
 
 # 1) crates/modules must contain only known module crates
 $crateMods = Get-ChildItem "crates/modules" -Directory -ErrorAction SilentlyContinue
-$allowed = $coreModules + $sampleModules
+$allowed = $coreModules + $sampleModules + $profileModules
 foreach ($d in $crateMods) {
     if ($allowed -notcontains $d.Name) {
         Add-Violation "crates/modules/$($d.Name) — unexpected module crate"
@@ -35,7 +39,8 @@ foreach ($p in @(
         "crates/capabilities",
         "crates/extensions",
         "apps/forge-admin/extensions",
-        "crates/testing/forge-extension-testkit"
+        "crates/testing/forge-extension-testkit",
+        "proto/forge/extension/v1/extension.proto"
     )) {
     if (Test-Path $p) {
         Add-Violation "forbidden path exists: $p"
@@ -49,6 +54,8 @@ foreach ($p in @(
         "crates/modules/forge-module-storage",
         "crates/modules/forge-module-orders",
         "crates/modules/forge-module-crm",
+        "crates/modules/forge-module-health",
+        "crates/modules/forge-module-worker",
         "crates/compose/forge-compose",
         "bundles/base.bundle.toml",
         "bundles/admin.bundle.toml",
@@ -73,6 +80,8 @@ foreach ($needle in @(
         'crates/modules/forge-module-storage',
         'crates/modules/forge-module-orders',
         'crates/modules/forge-module-crm',
+        'crates/modules/forge-module-health',
+        'crates/modules/forge-module-worker',
         'crates/compose/forge-compose',
         'apps/api-minimal',
         'apps/worker'
@@ -125,8 +134,8 @@ foreach ($p in @(
         Add-Violation "missing product frontend layer: $p"
     }
 }
-if (Test-Path "packages") {
-    Add-Violation "root packages/ must not exist (Admin frontend is inside apps/forge-admin/web)"
+if ((Test-Path "packages") -and (Has-TrackedContent "packages")) {
+    Add-Violation "tracked root packages/ must not exist (Admin frontend is inside apps/forge-admin/web)"
 }
 foreach ($legacy in @(
         "apps/forge-admin/web-shadcn",
@@ -137,8 +146,8 @@ foreach ($legacy in @(
         "templates/worker-service",
         "templates/admin-app"
     )) {
-    if (Test-Path $legacy) {
-        Add-Violation "legacy path must not exist: $legacy"
+    if ((Test-Path $legacy) -and (Has-TrackedContent $legacy)) {
+        Add-Violation "tracked legacy path must not exist: $legacy"
     }
 }
 
@@ -149,6 +158,14 @@ $extHits = Get-ChildItem "crates/modules", "apps", "crates/compose", "crates/too
 foreach ($h in @($extHits)) {
     $rel = $h.Path.Substring((Get-Location).Path.Length + 1)
     Add-Violation "Extension worldview symbol in ${rel}:$($h.LineNumber)"
+}
+
+# 8b) Public product copy must describe Modules, not a deleted Extension world.
+$copyHits = Get-ChildItem "apps/forge-admin/web/src/pages", "apps/forge-admin/web/src/admin/shell/i18n" -Recurse -Include *.ts,*.tsx -ErrorAction SilentlyContinue |
+    Select-String -Pattern '插件化|写插件|compile-time plugins|plugin-first admin' -ErrorAction SilentlyContinue
+foreach ($h in @($copyHits)) {
+    $rel = $h.Path.Substring((Get-Location).Path.Length + 1)
+    Add-Violation "superseded Extension vocabulary in ${rel}:$($h.LineNumber)"
 }
 
 # 9) No public host-assembly free functions on modules

@@ -14,3 +14,5 @@ Contribute only via `Module::register` → Contribution slots. Do not export pub
 `menu_seeds` / `permission_codes` / `*routes` / `audit_resources` for host assembly.
 
 Do not put product-only UI here. Do not revive `Extension*` or `plugins/`.
+`forge-module-health` and `forge-module-worker` are the first-class Modules
+used by the non-Admin Profiles.
