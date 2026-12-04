@@ -1,2 +1,3 @@
 name = "api-minimal"
+kind = "minimal"
 bundles = ["api-minimal"]
