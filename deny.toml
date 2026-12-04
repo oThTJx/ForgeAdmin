@@ -1,4 +1,4 @@
-# cargo-deny configuration (Plan 06 Task 4).
+# cargo-deny configuration (Plan 06 Task 4 / Plan 0 Task 10).
 # https://embarkstudios.github.io/cargo-deny/
 
 [graph]
@@ -10,8 +10,42 @@ targets = [
 
 [advisories]
 yanked = "warn"
-# Ignore unused: advisory DB may lag; security-audit.sh also runs cargo audit.
 unmaintained = "workspace"
+# Documented waivers (see docs/security/SECURITY-REVIEW.md). Prefer upgrades over
+# new ignores; each entry must name the transitive owner and follow-up.
+ignore = [
+    # chrono still used transitively; no maintained drop-in yet for all call sites.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; migration deferred" },
+    # rsa Marvin Attack — pulled by sqlx/postgres auth stacks; 0.10 is a major bump.
+    { id = "RUSTSEC-2023-0071", reason = "transitive rsa via sqlx/auth; major bump deferred" },
+    # rustls-webpki name-constraint / CRL issues — wait for aws/hyper/tonic stack bump.
+    { id = "RUSTSEC-2026-0098", reason = "transitive rustls-webpki; stack bump deferred" },
+    { id = "RUSTSEC-2026-0099", reason = "transitive rustls-webpki; stack bump deferred" },
+    { id = "RUSTSEC-2026-0104", reason = "transitive rustls-webpki; stack bump deferred" },
+    { id = "RUSTSEC-2026-0382", reason = "transitive rustls-webpki; stack bump deferred" },
+    # quick-xml via calamine/xlsx path; upgrade calamine when API-stable.
+    { id = "RUSTSEC-2026-0194", reason = "transitive quick-xml via spreadsheet import" },
+    { id = "RUSTSEC-2026-0195", reason = "transitive quick-xml via spreadsheet import" },
+    # h2 empty DATA frames — hyper 0.14 / tonic path still on older h2.
+    { id = "RUSTSEC-2026-0258", reason = "transitive h2 via hyper0.14/tonic; dual-http stack" },
+    # rustls Debug / HelloRetryRequest — aws-smithy / hyper-rustls pins.
+    { id = "RUSTSEC-2026-0346", reason = "transitive rustls via aws-smithy/hyper-rustls" },
+    { id = "RUSTSEC-2026-0349", reason = "transitive rustls via aws-smithy/hyper-rustls" },
+    # zip SUID / symlink / inflate issues — rust_xlsxwriter/calamine pin zip 7.x.
+    { id = "RUSTSEC-2026-0367", reason = "transitive zip via xlsx import/export; await rust_xlsxwriter bump" },
+    { id = "RUSTSEC-2026-0368", reason = "transitive zip via xlsx import/export; await rust_xlsxwriter bump" },
+    { id = "RUSTSEC-2026-0369", reason = "transitive zip via xlsx import/export; await rust_xlsxwriter bump" },
+    { id = "RUSTSEC-2026-0429", reason = "transitive zip via xlsx import/export; await rust_xlsxwriter bump" },
+    { id = "RUSTSEC-2026-0545", reason = "transitive zip via xlsx import/export; await rust_xlsxwriter bump" },
+    { id = "RUSTSEC-2026-0546", reason = "transitive zip via xlsx import/export; await rust_xlsxwriter bump" },
+    { id = "RUSTSEC-2026-0547", reason = "transitive zip via xlsx import/export; await rust_xlsxwriter bump" },
+    { id = "RUSTSEC-2026-0548", reason = "transitive zip via xlsx import/export; await rust_xlsxwriter bump" },
+    # crypto-bigint via elliptic-curve/ecdsa stacks.
+    { id = "RUSTSEC-2026-0387", reason = "transitive crypto-bigint via ecdsa stack" },
+    # calamine spreadsheet parsers (also covered by version bump when ready).
+    { id = "RUSTSEC-2026-0436", reason = "calamine; bump when forge-admin-runtime import API retested" },
+    { id = "RUSTSEC-2026-0628", reason = "calamine; bump when forge-admin-runtime import API retested" },
+]
 
 [licenses]
 version = 2
@@ -36,7 +70,10 @@ exceptions = []
 
 [bans]
 multiple-versions = "warn"
-wildcards = "deny"
+# Workspace path deps use `version.workspace = true` without per-crate
+# `publish = false` inheritance; cargo-deny 0.22 treats those as public and
+# rejects `allow-wildcard-paths`. Warn until crates opt into publish=false.
+wildcards = "warn"
 highlight = "all"
 allow-wildcard-paths = true
 deny = []

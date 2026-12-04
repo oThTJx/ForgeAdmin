@@ -43,6 +43,15 @@ cargo check -p forge-admin-server
 cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/api-minimal/profile.toml --check-profile >/dev/null
 cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/worker/profile.toml --role worker --check-profile >/dev/null
 
+echo "== security audit self-test =="
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File scripts/security-audit.self-test.ps1
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -File scripts/security-audit.self-test.ps1
+else
+  bash scripts/security-audit.self-test.sh
+fi
+
 echo "== security audit =="
 if command -v pwsh >/dev/null 2>&1; then
   pwsh -NoProfile -File scripts/security-audit.ps1

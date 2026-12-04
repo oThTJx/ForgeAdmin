@@ -2,6 +2,24 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
+Write-Host "== required tools =="
+$prevEapTools = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+    cargo deny --version 2>$null | Out-Null
+    $denyPresent = ($LASTEXITCODE -eq 0)
+    cargo audit -V 2>$null | Out-Null
+    $auditPresent = ($LASTEXITCODE -eq 0)
+} finally {
+    $ErrorActionPreference = $prevEapTools
+}
+if (-not $denyPresent) {
+    throw "cargo-deny not installed; install with: cargo install cargo-deny --locked"
+}
+if (-not $auditPresent) {
+    throw "cargo-audit not installed; install with: cargo install cargo-audit --locked"
+}
+
 $threat = "docs/security/THREAT-MODEL.md"
 $review = "docs/security/SECURITY-REVIEW.md"
 $deny = "deny.toml"
@@ -92,66 +110,52 @@ Write-Host "== dependency feature sanity =="
 $rt = Get-Content -Raw "crates/runtime/forge-admin-runtime/Cargo.toml"
 if ($rt -notmatch 'postgres\s*=\s*\[') { throw "forge-admin-runtime postgres feature wiring missing" }
 
+function Test-AdvisoryDbUnreachable([string]$Text) {
+    return $Text -match 'failed to fetch advisory database|failed to clone|couldn.?t fetch advisory database|Transport handshake failed|operation timed out|Connection was reset|Empty reply from server|Could not connect to server|Couldn.?t connect|Recv failure'
+}
+
 Write-Host "== cargo deny =="
-$denyOk = $false
+$prevEap = $ErrorActionPreference
+cargo deny check licenses sources
+if ($LASTEXITCODE -ne 0) { throw "cargo deny failed" }
+$ErrorActionPreference = "Continue"
 try {
-    cargo deny --version 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) { $denyOk = $true }
-} catch { }
-if ($denyOk) {
-    cargo deny check licenses sources
-    if ($LASTEXITCODE -ne 0) { throw "cargo deny failed" }
-    $prevEapDeny = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        $denyAdvOut = & cargo deny check bans advisories 2>&1 | ForEach-Object { "$_" }
-        $denyAdvExit = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $prevEapDeny
+    $denyAdvOut = & cargo deny check bans advisories 2>&1 | ForEach-Object { "$_" }
+    $denyAdvExit = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $prevEap
+}
+$denyAdvOut | ForEach-Object { Write-Host $_ }
+if ($denyAdvExit -ne 0) {
+    $denyAdvText = ($denyAdvOut -join "`n")
+    if (Test-AdvisoryDbUnreachable $denyAdvText) {
+        throw "cargo deny advisories: advisory DB unreachable (network); set FORGE_SECURITY_AUDIT_OFFLINE=1 only with a pre-fetched DB for cargo audit --no-fetch"
     }
-    $denyAdvOut | ForEach-Object { Write-Host $_ }
-    if ($denyAdvExit -ne 0) {
-        $denyAdvText = ($denyAdvOut -join "`n")
-        if ($denyAdvText -match 'failed to fetch advisory database|failed to clone|Transport handshake failed|operation timed out|Connection was reset|Empty reply from server|Could not connect to server|Couldn.?t connect|Recv failure') {
-            Write-Host "cargo deny advisories: advisory DB unreachable (network); soft-skip this run"
-        } else {
-            throw "cargo deny bans/advisories failed"
-        }
-    }
-} else {
-    Write-Host "cargo-deny not installed; install with: cargo install cargo-deny --locked"
-    Write-Host "skipping cargo deny in this environment"
+    throw "cargo deny bans/advisories failed"
 }
 
 Write-Host "== cargo audit =="
-$auditOk = $false
+$ErrorActionPreference = "Continue"
 try {
-    cargo audit -V 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) { $auditOk = $true }
-} catch { }
-if ($auditOk) {
-    # Native tools often write progress to stderr; with $ErrorActionPreference=Stop
-    # that becomes a terminating error unless we temporarily allow it.
-    $prevEap = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
+    if ($env:FORGE_SECURITY_AUDIT_OFFLINE -eq "1") {
+        $auditOut = & cargo audit --no-fetch 2>&1 | ForEach-Object { "$_" }
+    } else {
         $auditOut = & cargo audit 2>&1 | ForEach-Object { "$_" }
-        $auditExit = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $prevEap
     }
-    $auditOut | ForEach-Object { Write-Host $_ }
-    if ($auditExit -ne 0) {
-        $auditText = ($auditOut -join "`n")
-        if ($auditText -match 'couldn.?t fetch advisory database|Transport handshake failed|operation timed out|Connection was reset|failed to fetch advisory database|Empty reply from server|Could not connect to server') {
-            Write-Host "cargo audit could not refresh advisory DB (network); skipping vulnerability verdict this run"
-        } else {
-            throw "cargo audit failed"
+    $auditExit = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $prevEap
+}
+$auditOut | ForEach-Object { Write-Host $_ }
+if ($auditExit -ne 0) {
+    $auditText = ($auditOut -join "`n")
+    if (Test-AdvisoryDbUnreachable $auditText) {
+        if ($env:FORGE_SECURITY_AUDIT_OFFLINE -eq "1") {
+            throw "cargo audit --no-fetch failed (missing or unreadable local advisory DB)"
         }
+        throw "cargo audit: advisory DB unreachable; retry with a pre-fetched DB and FORGE_SECURITY_AUDIT_OFFLINE=1"
     }
-} else {
-    Write-Host "cargo-audit not installed; install with: cargo install cargo-audit --locked"
-    Write-Host "skipping cargo audit in this environment"
+    throw "cargo audit failed"
 }
 
 Write-Host "== compose / profile isolation =="
@@ -161,5 +165,9 @@ $dump = cargo run -q -p forge-admin-server --bin forge-admin -- --profile apps/a
 if ($LASTEXITCODE -ne 0) { throw "api-minimal check-profile failed: $dump" }
 if ($dump -notmatch "forge.module.health") { throw "api-minimal dump missing health" }
 if ($dump -match "forge.module.system") { throw "api-minimal must not enable system" }
+
+Write-Host "== api-minimal HTTP profile smoke =="
+cargo test -p forge-admin-server --test profile_hosts api_minimal_serves_health_without_admin_or_database -- --exact
+if ($LASTEXITCODE -ne 0) { throw "api-minimal HTTP profile smoke failed" }
 
 Write-Host "security-audit OK"

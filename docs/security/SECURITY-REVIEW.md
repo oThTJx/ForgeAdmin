@@ -6,9 +6,9 @@ config. Pair with [`THREAT-MODEL.md`](THREAT-MODEL.md) and
 
 ## Automated gates
 
-- [ ] `bash scripts/security-audit.sh` passes.
+- [ ] `bash scripts/security-audit.sh` / `scripts/security-audit.ps1` passes (tools required; no soft-skip).
 - [ ] `cargo deny check` (licenses + bans + sources) is clean.
-- [ ] `cargo audit` has no unfixed critical/high advisories (document waivers).
+- [ ] `cargo audit` has no unfixed critical/high advisories (waivers in `deny.toml` + `.cargo/audit.toml`).
 - [ ] Secret scanning finds no committed credentials.
 - [ ] Container image runs as non-root (`USER forge` in `deploy/Dockerfile.api`).
 - [ ] SPA nginx emits baseline security headers.

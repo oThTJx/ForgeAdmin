@@ -3,6 +3,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Fail closed on missing tools before expensive scans (self-test stubs PATH here).
+echo "== required tools =="
+if ! cargo deny --version >/dev/null 2>&1; then
+  echo "cargo-deny not installed; install with: cargo install cargo-deny --locked" >&2
+  exit 1
+fi
+if ! cargo audit -V >/dev/null 2>&1; then
+  echo "cargo-audit not installed; install with: cargo install cargo-audit --locked" >&2
+  exit 1
+fi
+
 threat="docs/security/THREAT-MODEL.md"
 review="docs/security/SECURITY-REVIEW.md"
 deny="deny.toml"
@@ -89,45 +100,52 @@ if ! grep -Eq 'postgres\s*=\s*\[' crates/runtime/forge-admin-runtime/Cargo.toml;
   exit 1
 fi
 
+network_db_unreachable() {
+  printf '%s' "$1" | grep -Eqi \
+    'failed to fetch advisory database|failed to clone|couldn.?t fetch advisory database|Transport handshake failed|operation timed out|Connection was reset|Empty reply from server|Could not connect to server|Couldn.?t connect|Recv failure'
+}
+
 echo "== cargo deny =="
-if cargo deny --version >/dev/null 2>&1; then
-  cargo deny check licenses sources
-  set +e
-  deny_adv_out="$(cargo deny check bans advisories 2>&1)"
-  deny_adv_exit=$?
-  set -e
-  printf '%s\n' "$deny_adv_out"
-  if [[ "$deny_adv_exit" -ne 0 ]]; then
-    if printf '%s' "$deny_adv_out" | grep -Eqi 'failed to fetch advisory database|failed to clone|Transport handshake failed|operation timed out|Connection was reset|Empty reply from server|Could not connect to server|Couldn.?t connect|Recv failure'; then
-      echo "cargo deny advisories: advisory DB unreachable (network); soft-skip this run" >&2
-    else
-      echo "cargo deny bans/advisories failed" >&2
+cargo deny check licenses sources
+set +e
+deny_adv_out="$(cargo deny check bans advisories 2>&1)"
+deny_adv_exit=$?
+set -e
+printf '%s\n' "$deny_adv_out"
+if [[ "$deny_adv_exit" -ne 0 ]]; then
+  if network_db_unreachable "$deny_adv_out"; then
+    if [[ "${FORGE_SECURITY_AUDIT_OFFLINE:-}" == "1" ]]; then
+      echo "cargo deny advisories: offline mode — re-check without fetch is not supported for deny; failing closed" >&2
       exit 1
     fi
+    echo "cargo deny advisories: advisory DB unreachable (network); set FORGE_SECURITY_AUDIT_OFFLINE=1 only with a pre-fetched DB for cargo audit --no-fetch" >&2
+    exit 1
   fi
-else
-  echo "cargo-deny not installed; install with: cargo install cargo-deny --locked" >&2
-  echo "skipping cargo deny in this environment" >&2
+  echo "cargo deny bans/advisories failed" >&2
+  exit 1
 fi
 
 echo "== cargo audit =="
-if cargo audit -V >/dev/null 2>&1; then
-  set +e
+set +e
+if [[ "${FORGE_SECURITY_AUDIT_OFFLINE:-}" == "1" ]]; then
+  audit_out="$(cargo audit --no-fetch 2>&1)"
+else
   audit_out="$(cargo audit 2>&1)"
-  audit_exit=$?
-  set -e
-  printf '%s\n' "$audit_out"
-  if [[ "$audit_exit" -ne 0 ]]; then
-    if printf '%s' "$audit_out" | grep -Eqi 'couldn.?t fetch advisory database|Transport handshake failed|operation timed out|Connection was reset|failed to fetch advisory database'; then
-      echo "cargo audit could not refresh advisory DB (network); skipping vulnerability verdict this run" >&2
-    else
-      echo "cargo audit failed" >&2
+fi
+audit_exit=$?
+set -e
+printf '%s\n' "$audit_out"
+if [[ "$audit_exit" -ne 0 ]]; then
+  if network_db_unreachable "$audit_out"; then
+    if [[ "${FORGE_SECURITY_AUDIT_OFFLINE:-}" == "1" ]]; then
+      echo "cargo audit --no-fetch failed (missing or unreadable local advisory DB)" >&2
       exit 1
     fi
+    echo "cargo audit: advisory DB unreachable; retry with a pre-fetched DB and FORGE_SECURITY_AUDIT_OFFLINE=1" >&2
+    exit 1
   fi
-else
-  echo "cargo-audit not installed; install with: cargo install cargo-audit --locked" >&2
-  echo "skipping cargo audit in this environment" >&2
+  echo "cargo audit failed" >&2
+  exit 1
 fi
 
 echo "== compose / profile isolation =="
@@ -138,5 +156,9 @@ if echo "$dump" | grep -Fq "forge.module.system"; then
   echo "api-minimal must not enable system" >&2
   exit 1
 fi
+
+echo "== api-minimal HTTP profile smoke =="
+cargo test -p forge-admin-server --test profile_hosts \
+  api_minimal_serves_health_without_admin_or_database -- --exact
 
 echo "security-audit OK"
