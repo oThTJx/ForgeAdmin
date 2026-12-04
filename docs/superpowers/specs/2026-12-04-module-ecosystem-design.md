@@ -150,6 +150,42 @@ pub trait DistributionHook: Send + Sync + 'static {
 - The provider depends only on its own `-api`; extenders depend on the same
   `-api`. Registration happens for all modules before any `initialize`.
 
+## 6A. Metrics and assistant tool annotations (0.3)
+
+**Metrics are governed query definitions, owned by modules.** A module
+contributes `MetricDescriptor` (id, synonyms, unit, aggregation, time field,
+dimensions, filters, policy) plus a handler. Baseline `count` / `new` / numeric
+`sum` are derived from `AdminResourceSpec` when no explicit metric exists, so
+every enabled module can answer "今天有多少 X" without hand-written metrics.
+
+```text
+mall.orders.count       count, time=created_at, dims=[status, channel]
+mall.gmv                sum(paid_amount), time=paid_at, dims=[channel]
+system.users.new        count, time=created_at, dims=[source]
+distribution.commission sum(commission_cents), time=accrued_at
+```
+
+- `forge-analytics` compiles metric + dimension + time range into parameterized
+  SQL, enforcing row/field scope, read-only, row limits, and timeouts; returns a
+  SQL hash. The model never writes SQL.
+- `analytics.snapshot` and `analytics.query` are registered as Query
+  capabilities, so the assistant and MCP pick them up with no extra wiring.
+
+**Assistant tool annotations are optional contributions.** A module may annotate
+a capability for assistant use:
+
+```text
+AssistantToolContribution {
+  capability_id, audiences: [Operator, Customer],
+  synonyms, examples, confirmation: None | Confirm | Approval, result_view
+}
+```
+
+Modules never depend on the assistant runtime. Unannotated capabilities remain
+internal (MCP only). The assistant acts as the current principal; annotations
+grant visibility, never permission. Scenario bundles (skills) live in project
+config, not in module code.
+
 ## 7. Composition, versioning, stripping
 
 **Single module table.** `modules.toml` at the repo root is the only place that

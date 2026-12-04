@@ -1,4 +1,4 @@
-# Module Ecosystem Implementation Plan (0.2)
+# Module Ecosystem Implementation Plan (0.2 + 0.3 analytics seam)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:executing-plans` in this session. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -15,7 +15,9 @@ registry, single host) and Task 6 (schema-derived Admin resources); foundation
 contracts plan Tasks 3–6 (`CapabilityDescriptor`, `CapabilityBinding`, catalog).
 Do not start before those checkpoints pass.
 
-**Status:** 0.2 track. Optional dependencies, module links, and crates.io publishing are deferred.
+**Status:** 0.2 track. Tasks 1–10 are 0.2; Task 11 (metrics/analytics) is the
+0.3 seam that the assistant consumes. Optional dependencies, module links, and
+crates.io publishing are deferred.
 
 ## Global Constraints
 
@@ -510,9 +512,10 @@ git commit -m "feat: prove module stripping end to end"
   `slots`; `<SlotRenderer slot="mall.order.detail" />`.
 - Dep rule: `forge-module-*` may depend on platform crates and other modules'
   `-api` only.
-- Authoring guide: descriptor, contract, hook purity, migrations, admin, UI,
-  tests, strip checklist, capability matrix (identity/org/authz/audit/files/jobs/
-  events/workflow/search/analytics/observability).
+- Authoring guide: descriptor, contract, hook purity, metrics, assistant tool
+  annotations, migrations, admin, UI, tests, strip checklist, capability matrix
+  (identity/org/authz/audit/files/jobs/events/workflow/search/analytics/
+  observability).
 
 - [ ] **Step 1: Write the failing slot and boundary tests**
 
@@ -541,9 +544,82 @@ git add crates apps scripts docs
 git commit -m "feat: UI slots and enforced module boundaries"
 ```
 
-### Final Checkpoint (0.2 ecosystem)
+### Task 11: Metric Contributions and Analytics Capability (0.3)
+
+**Files:**
+- Create: `crates/contracts/forge-contracts/src/analytics/{mod.rs,descriptor.rs,query.rs}`
+- Create: `crates/runtime/forge-analytics/{Cargo.toml,src/lib.rs,src/compile.rs,src/pg.rs}`
+- Modify: `Cargo.toml`, `crates/modules/forge-module-distribution-api/src/lib.rs`,
+  `crates/modules/forge-module-mall/src/lib.rs`
+- Modify: `apps/forge-admin/server/src/wiring/modules.rs` (install metrics + capabilities)
+- Test: `crates/runtime/forge-analytics/tests/query.rs`,
+  `crates/modules/forge-module-mall/tests/metrics.rs`
+
+**Interfaces:**
+
+```rust
+pub struct MetricDescriptor {
+    pub id: String,                 // "mall.orders.count"
+    pub title_i18n: I18nText,
+    pub synonyms: Vec<String>,
+    pub unit: MetricUnit,           // Count | Money | Ratio
+    pub aggregation: MetricAgg,     // Count | Sum(field) | Avg(field)
+    pub time_field: String,
+    pub dimensions: Vec<DimensionDescriptor>,
+    pub filters: Vec<FilterDescriptor>,
+    pub policy: CapabilityPolicy,
+}
+
+pub struct MetricContribution {
+    pub metrics: Vec<MetricDescriptor>,
+    pub handler: Arc<dyn MetricHandler>,
+}
+
+pub trait MetricHandler: Send + Sync {
+    fn query(&self, ctx: &ModuleContext, req: MetricQuery)
+        -> Result<MetricResult, ApiError>;
+}
+```
+
+- Baseline metrics (`count`, `new`, numeric `sum`) are derived from
+  `AdminResourceSpec` when a module declares none.
+- `forge-analytics` registers `analytics.query` and `analytics.snapshot` as
+  Query capabilities; it compiles metric + dimension + range into parameterized
+  SQL with row/field scope, read-only, row cap, timeout, and a SQL hash.
+- Time ranges use the profile timezone; the model never emits SQL.
+
+- [ ] **Step 1: Write the failing analytics test**
+
+Seed three orders "today" in `Asia/Shanghai`; assert `analytics.snapshot` reports
+`mall.orders.count = 3` and `system.users.new` for the same range. Shift the
+profile timezone to UTC and assert the boundary changes.
+
+- [ ] **Step 2: Run RED**
+
+Run: `cargo test -p forge-analytics --test query`
+Expected: FAIL (crate/contract missing).
+
+- [ ] **Step 3: Implement descriptor, compiler, runtime, and module metrics**
+
+Distribution exposes `distribution.commission`; mall exposes `mall.orders.count`
+and `mall.gmv`. Unauthorized metrics are absent from the descriptor list.
+
+- [ ] **Step 4: Verify**
+
+Run: `cargo test -p forge-analytics -p forge-module-mall -p forge-module-distribution`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add crates/runtime/forge-analytics crates/contracts crates/modules apps Cargo.toml
+git commit -m "feat: governed metrics and analytics capability"
+```
+
+### Final Checkpoint (0.2 ecosystem + 0.3 analytics seam)
 
 - [ ] Tracer bullet, strip matrix, and boundary gate green in CI
 - [ ] `-api` surface frozen with an ADR note; pure-hook rule documented
 - [ ] Removal guard prevents silently dropping a migrated module
-- [ ] Roadmap records 0.3: module links, HTTP MCP, assistant, optional deps
+- [ ] `analytics.snapshot` answers "today" in the profile timezone with scoped metrics
+- [ ] Roadmap records 0.3: module links, HTTP MCP, operator/customer assistant, optional deps

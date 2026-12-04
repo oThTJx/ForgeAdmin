@@ -48,19 +48,26 @@ Postgres/sqlx, serde, React/TypeScript Admin, Vitest, PowerShell/Bash gates.
 | 0 | `2026-12-04-comprehensive-review-remediation.md` | Launch gate: packaging, registry, single host, contract-driven UI |
 | 1 | `2026-12-04-foundation-contracts-plan.md` | Capability descriptors, atomic bindings, catalog, preflight |
 | 2 | `2026-12-04-module-ecosystem-plan.md` | `-api` contracts, pure hooks, namespaced migrations, strip proof |
-| 3 | `2026-12-04-ai-authoring-conformance-plan.md` | Module conformance, inspect JSON, authoring docs, AI acceptance |
+| 3A | `2026-12-04-model-gateway-plan.md` | Model registry, purpose routing, fallback, budgets, telemetry, gateway passthrough |
+| 3B | `2026-12-04-ai-authoring-conformance-plan.md` | Agent substrate, skills, tool sources, MCP, operator/customer surfaces, eval; knowledge base in 0.4 |
 | 4A | `2026-12-04-projections-plan.md` | Admin/Agent projections of capabilities |
 | 4B | `2026-12-04-worker-runtime-plan.md` | Long-lived worker role (profile, no separate host) |
 | 4C | `2026-12-04-production-evidence-plan.md` | Observability, compatibility, final baseline |
+| 5 | `2026-12-04-durable-agent-runs-plan.md` | Durable runs: state machine, artifacts, review, case-analysis tracer |
 
 Do not start Plan 1 before Plan 0's release checkpoints pass. Plans 2–4A must
 consume Plan 1's `CapabilityDescriptor` / `CapabilityBinding` / catalog; they do
 not define a second invocation ontology. Plan 4B may start after Plan 0 Task 3
 (single-host consolidation); it depends on Module/Job wiring, not on the
-Capability catalog or Admin projections.
+Capability catalog or Admin projections. Plan 3A starts after Plan 0; Plan 3B
+depends on 3A for purpose-based model resolution.
 
 **Current authorization:** Plan 0 only. Plans 1–4 are frozen until Plan 0's
 checkpoints pass; the plan set is a program, not this week's task list.
+
+Plan 5 depends on Plans 1–3 and stays blocked until the 0.3 assistant
+checkpoints pass. Every AI capability (assistant, analytics, knowledge, MCP,
+runs) is optional: a Cargo feature plus a profile section, absent by default.
 
 ## Contract reconciliation (2026-12-04 architecture review)
 
@@ -88,9 +95,10 @@ Invoker         JSON boundary that converts CapabilityInvokeContext -> ModuleCon
 - [ ] **M0:** Release gate: binary boots outside the repo, one host, registry catalog, schema-driven UI.
 - [ ] **M1:** Capability descriptors, atomic bindings, catalog, and preflight pass.
 - [ ] **M2:** Module ecosystem: `-api` contracts, pure hooks, namespaced migrations, strip matrix.
-- [ ] **M3:** AI-authoring conformance and inspect diagnostics pass.
-- [ ] **M4:** Admin, Agent, and MCP read tools consume one capability catalog.
+- [ ] **M3:** Model policy resolves by purpose; AI-authoring conformance and inspect diagnostics pass.
+- [ ] **M4:** Assistant (operator/customer), Admin, and MCP read tools consume the same catalog.
 - [ ] **M5:** Worker role and production evidence baseline recorded.
+- [ ] **M6:** Durable runs: case-analysis tracer with review, artifacts, and restart proof.
 
 ## Final Acceptance
 
@@ -103,4 +111,3 @@ Invoker         JSON boundary that converts CapabilityInvokeContext -> ModuleCon
 - Kernel, contracts, runtime, adapter, Module, Profile, and Projection layers
   pass dependency gates.
 - Every new semantic contract has a version and a compatibility test.
-
