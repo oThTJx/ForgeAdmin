@@ -9,7 +9,8 @@
 
 use crate::error::AuthError;
 use crate::login_attempts::{
-    LoginAttempt, LoginAttemptFuture, LoginAttemptStore, LOCK_SECS, MAX_FAILURES,
+    LoginAttempt, LoginAttemptFuture, LoginAttemptStore, HARD_FAILURES, HARD_LOCK_SECS, LOCK_SECS,
+    MAX_FAILURES,
 };
 use crate::session::{
     hash_session_token, unix_now, SessionRecord, SessionStore, SessionStoreFuture,
@@ -294,7 +295,14 @@ impl LoginAttemptStore for RedisLoginAttemptStore {
             }
             let failures = u32::try_from(count).unwrap_or(u32::MAX);
             let mut locked_until = None;
-            if failures >= MAX_FAILURES {
+            if failures >= HARD_FAILURES {
+                let until = now.saturating_add(HARD_LOCK_SECS);
+                let _: () = conn
+                    .set_ex(self.lock_key(key), until, HARD_LOCK_SECS)
+                    .await
+                    .map_err(map_err)?;
+                locked_until = Some(until);
+            } else if failures >= MAX_FAILURES {
                 let until = now.saturating_add(LOCK_SECS);
                 let _: () = conn
                     .set_ex(self.lock_key(key), until, LOCK_SECS)

@@ -172,15 +172,11 @@ impl Middleware for CorsMiddleware {
     }
 }
 
-/// Client socket address reported by the HTTP adapter. Trusted (not client input).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PeerAddr(pub std::net::SocketAddr);
-
 /// Fixed-window in-memory rate limiter (ADR-018).
 ///
-/// Default key is the **socket peer address** supplied by the adapter via
-/// [`PeerAddr`]. Forwarded headers are client-controlled, so they are only read
-/// when [`RateLimitMiddleware::trust_forwarded`] is enabled — and only behind a
+/// Default key is the **socket peer address** on [`crate::RequestParts::peer`].
+/// Forwarded headers are client-controlled, so they are only read when
+/// [`RateLimitMiddleware::trust_forwarded`] is enabled — and only behind a
 /// proxy that overwrites them. In-memory state is per process; use a shared
 /// backend for multi-instance deployments.
 pub struct RateLimitMiddleware {
@@ -220,8 +216,8 @@ impl RateLimitMiddleware {
                 return key;
             }
         }
-        if let Some(peer) = env.extensions.get::<PeerAddr>() {
-            return peer.0.to_string();
+        if let Some(peer) = env.parts.peer {
+            return peer.to_string();
         }
         "anonymous".into()
     }

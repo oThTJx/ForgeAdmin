@@ -8,7 +8,7 @@ use crate::catalog::LoginLogRecord;
 use forge_auth::{
     clear_session_cookie, set_session_cookie, unix_now, AuthGateway, CurrentUser, SharedAuth,
 };
-use forge_web::{Inject, Json, WebError, WebResponse};
+use forge_web::{Inject, Json, PeerAddr, WebError, WebResponse};
 use http::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -58,6 +58,7 @@ pub(super) async fn login(
     Inject(auth): Inject<SharedAuth>,
     Inject(catalog): Inject<SharedCatalog>,
     Inject(captchas): Inject<SharedCaptchas>,
+    PeerAddr(peer): PeerAddr,
     Json(input): Json<LoginIn>,
 ) -> Result<WebResponse, WebError> {
     if captchas.required {
@@ -85,8 +86,14 @@ pub(super) async fn login(
             return Err(WebError::BadRequest("captcha invalid".into()));
         }
     }
+    let client_ip = peer.map(|addr| addr.ip().to_string());
     match auth
-        .login_with_entry(&input.username, &input.password, input.entry.as_deref())
+        .login_with_context(
+            &input.username,
+            &input.password,
+            input.entry.as_deref(),
+            client_ip.as_deref(),
+        )
         .await
     {
         Ok(session) => {

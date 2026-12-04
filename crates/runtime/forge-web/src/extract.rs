@@ -4,7 +4,23 @@ use crate::RequestEnv;
 use http::StatusCode;
 use serde::de::DeserializeOwned;
 use std::future::Future;
+use std::net::SocketAddr;
 use std::pin::Pin;
+
+/// Trusted socket peer from [`crate::RequestParts::peer`] (adapter-filled).
+///
+/// Forwarded headers are never consulted — lockout and similar controls must
+/// use this extractor (or `parts.peer`) only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeerAddr(pub Option<SocketAddr>);
+
+impl FromRequestParts for PeerAddr {
+    fn from_parts<'a>(
+        env: &'a RequestEnv,
+    ) -> Pin<Box<dyn Future<Output = WebResult<Self>> + Send + 'a>> {
+        Box::pin(async move { Ok(PeerAddr(env.parts.peer)) })
+    }
+}
 
 pub trait FromRequestParts: Sized {
     fn from_parts<'a>(

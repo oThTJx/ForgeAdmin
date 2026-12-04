@@ -48,7 +48,8 @@ async fn inject_singleton_across_requests() {
             uri: "/counter/bump".parse::<Uri>().unwrap(),
             headers: Default::default(),
             path_params: Default::default(),
-        };
+        peer: None,
+    };
         let env = request_env(container.clone(), parts, bytes::Bytes::new()).unwrap();
         let resp = execute_request(&container, &router, env).await;
         assert_eq!(resp.status, http::StatusCode::OK);
@@ -59,6 +60,7 @@ async fn inject_singleton_across_requests() {
         uri: "/counter".parse().unwrap(),
         headers: Default::default(),
         path_params: Default::default(),
+        peer: None,
     };
     let env = request_env(container.clone(), parts, bytes::Bytes::new()).unwrap();
     let resp = execute_request(&container, &router, env).await;
@@ -79,6 +81,7 @@ async fn path_param_extract() {
         uri: "/users/42".parse().unwrap(),
         headers: Default::default(),
         path_params: Default::default(),
+        peer: None,
     };
     let env = request_env(container.clone(), parts, bytes::Bytes::new()).unwrap();
     let resp = execute_request(&container, &router, env).await;
@@ -119,7 +122,8 @@ async fn scoped_isolated_per_request() {
             uri: "/t".parse().unwrap(),
             headers: Default::default(),
             path_params: Default::default(),
-        };
+        peer: None,
+    };
         let env = request_env(container.clone(), parts, bytes::Bytes::new()).unwrap();
         let resp = execute_request(&container, &router, env).await;
         let body = match resp.body {

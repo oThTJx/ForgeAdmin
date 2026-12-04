@@ -24,6 +24,15 @@ pub trait AuthGateway: Send + Sync {
         entry_id: Option<&'a str>,
     ) -> AuthFuture<'a, SessionRecord>;
 
+    /// Lockout-aware login with a trusted client IP (socket peer).
+    fn login_with_context<'a>(
+        &'a self,
+        username: &'a str,
+        password: &'a str,
+        entry_id: Option<&'a str>,
+        client_ip: Option<&'a str>,
+    ) -> AuthFuture<'a, SessionRecord>;
+
     fn authenticate<'a>(
         &'a self,
         session_id: &'a str,
@@ -49,6 +58,18 @@ where
     ) -> AuthFuture<'a, SessionRecord> {
         Box::pin(AuthService::login_with_entry(
             self, username, password, entry_id,
+        ))
+    }
+
+    fn login_with_context<'a>(
+        &'a self,
+        username: &'a str,
+        password: &'a str,
+        entry_id: Option<&'a str>,
+        client_ip: Option<&'a str>,
+    ) -> AuthFuture<'a, SessionRecord> {
+        Box::pin(AuthService::login_with_context(
+            self, username, password, entry_id, client_ip,
         ))
     }
 

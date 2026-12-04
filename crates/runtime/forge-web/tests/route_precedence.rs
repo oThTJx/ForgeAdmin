@@ -20,6 +20,7 @@ async fn body_json(router: &Router, path: &str) -> serde_json::Value {
         uri: path.parse::<Uri>().unwrap(),
         headers: Default::default(),
         path_params: Default::default(),
+        peer: None,
     };
     let env = request_env(container.clone(), parts, bytes::Bytes::new()).unwrap();
     let resp = execute_request(&container, router, env).await;

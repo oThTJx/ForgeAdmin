@@ -34,6 +34,7 @@ fn env_post(container: &forge_kernel::di::Container, body: &str) -> forge_web::R
             uri: "/users".parse().unwrap(),
             headers: Default::default(),
             path_params: Default::default(),
+            peer: None,
         },
         bytes::Bytes::from(body.to_string()),
         container.clone(),

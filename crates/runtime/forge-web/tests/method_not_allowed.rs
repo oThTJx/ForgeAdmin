@@ -18,6 +18,7 @@ fn env(
             uri: path.parse().unwrap(),
             headers: HeaderMap::new(),
             path_params: Default::default(),
+            peer: None,
         },
         bytes::Bytes::new(),
         container.clone(),

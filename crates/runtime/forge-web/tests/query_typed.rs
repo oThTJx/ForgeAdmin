@@ -32,6 +32,7 @@ async fn typed_query_values_are_parsed_and_decoded() {
             .unwrap(),
         headers: Default::default(),
         path_params: Default::default(),
+        peer: None,
     };
     let env = request_env(container.clone(), parts, bytes::Bytes::new()).unwrap();
     let resp = execute_request(&container, &router, env).await;

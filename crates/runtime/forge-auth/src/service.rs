@@ -1,5 +1,5 @@
 use crate::error::{AuthError, AuthResult};
-use crate::login_attempts::LoginAttemptStore;
+use crate::login_attempts::{attempt_key, LoginAttemptStore};
 use crate::password::{default_hasher, PasswordHasher};
 use crate::session::{expiry_from_ttl, new_session_id, unix_now, SessionRecord, SessionStore};
 use crate::user::{
@@ -86,12 +86,13 @@ where
     }
 
     pub async fn login(&self, username: &str, password: &str) -> AuthResult<SessionRecord> {
-        self.login_with_entry(username, password, None).await
+        self.login_with_context(username, password, None, None)
+            .await
     }
 
     /// Bind which **entry** (port) this session is using. Orthogonal to attrs.
     ///
-    /// `entry_id` must be in [`UserAccount::allowed_entries`] when provided  
+    /// `entry_id` must be in [`UserAccount::allowed_entries`] when provided —
     /// clients cannot self-elevate into an arbitrary entry.
     pub async fn login_with_entry(
         &self,
@@ -99,11 +100,25 @@ where
         password: &str,
         entry_id: Option<&str>,
     ) -> AuthResult<SessionRecord> {
+        self.login_with_context(username, password, entry_id, None)
+            .await
+    }
+
+    /// Login with lockout scoped by `(username, client_ip)`.
+    ///
+    /// `client_ip` must come from the trusted socket peer — never from
+    /// forwarded headers. `None` still locks, using a shared missing-IP bucket.
+    pub async fn login_with_context(
+        &self,
+        username: &str,
+        password: &str,
+        entry_id: Option<&str>,
+        client_ip: Option<&str>,
+    ) -> AuthResult<SessionRecord> {
         let Some(guard) = self.login_attempts.clone() else {
             return self.login_inner(username, password, entry_id).await;
         };
-        // Lockout key is case-folded so `Admin`/`admin` share one counter.
-        let key = username.trim().to_lowercase();
+        let key = attempt_key(username, client_ip);
         let now = unix_now();
         let state = guard.get(&key).await?;
         if state.is_locked(now) {

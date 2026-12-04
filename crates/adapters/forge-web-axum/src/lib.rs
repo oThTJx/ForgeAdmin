@@ -13,7 +13,7 @@ use axum::extract::{Request, State};
 use axum::response::Response;
 use forge_kernel::di::Container;
 use forge_web::{
-    execute_request, request_env, PeerAddr, ProbeGate, RequestParts, ResponseBody, Router,
+    execute_request, request_env, ProbeGate, RequestParts, ResponseBody, Router,
     WebError, WebResponse, WebSocketUpgradePort,
 };
 use realtime::{
@@ -142,13 +142,11 @@ async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, Strin
         uri: parts.uri,
         headers: parts.headers,
         path_params: Default::default(),
+        peer,
     };
 
     let mut env =
         request_env(state.container.clone(), forge_parts, bytes).map_err(|e| e.to_string())?;
-    if let Some(peer) = peer {
-        env.extensions.insert(PeerAddr(peer));
-    }
     if let Some(port) = ws_port {
         env.extensions.insert(port);
     }

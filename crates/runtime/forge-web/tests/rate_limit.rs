@@ -16,6 +16,7 @@ fn request_parts() -> RequestParts {
         uri: "/r".parse::<Uri>().unwrap(),
         headers,
         path_params: Default::default(),
+        peer: None,
     }
 }
 

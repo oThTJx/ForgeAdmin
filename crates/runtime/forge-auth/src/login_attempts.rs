@@ -1,8 +1,9 @@
-//! Login lockout: consecutive failure tracking keyed by account name.
+//! Login lockout: consecutive failure tracking keyed by account + client IP.
 //!
 //! Policy: after [`MAX_FAILURES`] consecutive failures the key is locked for
-//! [`LOCK_SECS`]; a successful login clears the counter. Expired locks reset
-//! on the next failure (the store never needs an external sweeper).
+//! [`LOCK_SECS`]; after [`HARD_FAILURES`] the lock escalates to [`HARD_LOCK_SECS`].
+//! A successful login clears the counter. Expired locks clear the deadline but
+//! keep the failure count so repeated abuse can escalate.
 
 use crate::error::AuthResult;
 use std::collections::HashMap;
@@ -12,6 +13,17 @@ use std::sync::Mutex;
 
 pub const MAX_FAILURES: u32 = 5;
 pub const LOCK_SECS: u64 = 15 * 60;
+pub const HARD_FAILURES: u32 = 10;
+pub const HARD_LOCK_SECS: u64 = 60 * 60;
+
+/// Compose the store key for `(username, client_ip)`.
+///
+/// Username is case-folded; missing IP uses `"-"` so legacy callers without a
+/// peer still share one bucket.
+pub fn attempt_key(username: &str, ip: Option<&str>) -> String {
+    let user = username.trim().to_lowercase();
+    format!("{user}\u{1f}{}", ip.unwrap_or("-"))
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LoginAttempt {
@@ -35,10 +47,12 @@ impl LoginAttempt {
 /// Pure transition used by in-memory and SQL stores.
 pub fn next_failure(mut state: LoginAttempt, now: u64) -> LoginAttempt {
     if state.locked_until_unix.is_some_and(|t| t <= now) {
-        state = LoginAttempt::default();
+        state.locked_until_unix = None;
     }
-    state.failures += 1;
-    if state.failures >= MAX_FAILURES {
+    state.failures = state.failures.saturating_add(1);
+    if state.failures >= HARD_FAILURES {
+        state.locked_until_unix = Some(now.saturating_add(HARD_LOCK_SECS));
+    } else if state.failures >= MAX_FAILURES {
         state.locked_until_unix = Some(now.saturating_add(LOCK_SECS));
     }
     state
@@ -103,7 +117,10 @@ pub use pg::SCHEMA_SQL as LOGIN_ATTEMPTS_SCHEMA_SQL;
 
 #[cfg(feature = "postgres")]
 mod pg {
-    use super::{LoginAttempt, LoginAttemptFuture, LoginAttemptStore, LOCK_SECS, MAX_FAILURES};
+    use super::{
+        LoginAttempt, LoginAttemptFuture, LoginAttemptStore, HARD_FAILURES, HARD_LOCK_SECS,
+        LOCK_SECS, MAX_FAILURES,
+    };
     use forge_data_postgres::PgDatabase;
 
     pub const SCHEMA_SQL: &str = "CREATE TABLE IF NOT EXISTS forge_login_attempts (
@@ -153,13 +170,15 @@ mod pg {
         ) -> LoginAttemptFuture<'a, LoginAttempt> {
             Box::pin(async move {
                 // One atomic upsert so concurrent attempts cannot lose counts.
+                // Expired locks clear the deadline but keep failures for escalation.
                 let (failures, locked_until): (i32, Option<i64>) = sqlx::query_as(
                     "INSERT INTO forge_login_attempts (key, failures, locked_until, updated_at)
                      VALUES ($1, 1, NULL, $2)
                      ON CONFLICT (key) DO UPDATE SET
                        failures = CASE
                          WHEN forge_login_attempts.locked_until IS NOT NULL
-                              AND forge_login_attempts.locked_until <= $2 THEN 1
+                              AND forge_login_attempts.locked_until > $2
+                           THEN forge_login_attempts.failures
                          ELSE forge_login_attempts.failures + 1
                        END,
                        locked_until = CASE
@@ -168,7 +187,15 @@ mod pg {
                            THEN forge_login_attempts.locked_until
                          WHEN (CASE
                              WHEN forge_login_attempts.locked_until IS NOT NULL
-                                  AND forge_login_attempts.locked_until <= $2 THEN 1
+                                  AND forge_login_attempts.locked_until > $2
+                               THEN forge_login_attempts.failures
+                             ELSE forge_login_attempts.failures + 1
+                           END) >= $5
+                           THEN $2 + $6
+                         WHEN (CASE
+                             WHEN forge_login_attempts.locked_until IS NOT NULL
+                                  AND forge_login_attempts.locked_until > $2
+                               THEN forge_login_attempts.failures
                              ELSE forge_login_attempts.failures + 1
                            END) >= $3
                            THEN $2 + $4
@@ -181,6 +208,8 @@ mod pg {
                 .bind(now as i64)
                 .bind(MAX_FAILURES as i32)
                 .bind(LOCK_SECS as i64)
+                .bind(HARD_FAILURES as i32)
+                .bind(HARD_LOCK_SECS as i64)
                 .fetch_one(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;

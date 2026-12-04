@@ -101,6 +101,7 @@ fn env_with_port(port: Arc<dyn WebSocketUpgradePort>) -> RequestEnv {
             uri: "/ws".parse().unwrap(),
             headers: HeaderMap::new(),
             path_params: HashMap::new(),
+            peer: None,
         },
         Bytes::new(),
         container.clone(),

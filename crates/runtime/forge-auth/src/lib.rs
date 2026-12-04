@@ -44,7 +44,8 @@ pub use invitation::{
     InvitationError, InvitationRecord, InvitationService, InvitationToken, IssuedInvitation,
 };
 pub use login_attempts::{
-    LoginAttempt, LoginAttemptStore, MemoryLoginAttemptStore, LOCK_SECS, MAX_FAILURES,
+    attempt_key, LoginAttempt, LoginAttemptStore, MemoryLoginAttemptStore, HARD_FAILURES,
+    HARD_LOCK_SECS, LOCK_SECS, MAX_FAILURES,
 };
 pub use password::{
     argon2_hasher, default_hasher, plaintext_hasher, validate_password, Argon2PasswordHasher,

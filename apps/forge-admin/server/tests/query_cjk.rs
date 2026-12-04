@@ -28,6 +28,7 @@ async fn query_echoes_cjk_percent_encoded_value() {
         uri: Uri::from_static("/search?q=%E8%AE%A2%E5%8D%95"),
         headers: Default::default(),
         path_params: Default::default(),
+        peer: None,
     };
     let env = request_env(container.clone(), parts, bytes::Bytes::new()).expect("env");
     let resp = execute_request(&container, &router, env).await;
