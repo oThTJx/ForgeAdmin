@@ -324,3 +324,63 @@ Module conformance must prove:
 - Clean-repository AI acceptance scenarios add both simple CRUD and non-CRUD
   capabilities without editing the Kernel or Profile host wiring.
 
+## Addendum: MCP Projection (0.2)
+
+**Decision (2026-12-04):** MCP tools and an approval-gated assistant enter 0.2.
+The review found that `AdminResourceSpec` is already a tool schema in disguise;
+this addendum fixes the projection contract before implementation.
+
+### Projection kind
+
+`ProjectionKind` gains `mcp-tool`. An MCP tool is a projection of an existing
+Admin resource, not a new business surface.
+
+| Tool | Capability | Effect |
+|------|------------|--------|
+| `admin.list_resources` | enumerate authorized resources | read |
+| `admin.describe_resource` | field/filter/permission metadata | read |
+| `admin.query_records` | list with declared filters | read |
+| `admin.get_record` | single record by id | read |
+
+Write tools are out of scope for 0.2. A future write tool must reference an
+approval policy and an idempotency contract before it can be registered.
+
+### Derivation and invariants
+
+- The input schema is derived from `AdminResourceSpec` (`fields`, `filters`,
+  `permissions`); a hand-written tool list is a defect.
+- Filter fields and operators are enums taken from the spec; unknown values are
+  rejected, never coerced or ignored.
+- Tool results pass through field and scope obligations: unauthorized fields are
+  omitted, unauthorized records are absent, and an unauthorized resource id is
+  an explicit error rather than an empty result.
+
+### Transport and identity
+
+- **stdio first:** `forge-mcp --actor <user-id>` for a local operator. The actor
+  is explicit; there is no ambient "admin" identity.
+- **HTTP second:** `POST /mcp` (streamable HTTP) behind the existing session
+  cookie, same-origin policy, per-session rate limit, and the shared error
+  envelope. Feature `mcp-http`, off by default.
+- Every invocation writes one audit row `mcp.tool_call` with actor, tool,
+  resource, decision, and transport. No silent tool calls.
+
+### Assistant
+
+- The assistant is a client of the same tool registry and the same policy path;
+  it never receives raw SQL or a bypass credential.
+- Read tool calls run inline. Write intents return a server-generated
+  `pending_approval` bound to the actor with a TTL; execution requires the
+  approval id plus the underlying write permission and is idempotent.
+- Model access is feature-gated and unconfigured by default; a missing key
+  disables the route rather than degrading to an unauthenticated one.
+
+### Acceptance for the addendum
+
+1. Adding a resource in Rust adds its tools after restart with no manual edits.
+2. An actor without `resource.read` gets an explicit error and leaves an audit
+   row; no record data appears in the error.
+3. A feature-off build contains no MCP route, no MCP dependency, and no
+   assistant endpoint.
+4. Replaying the three transcripts (read, refused write, approved write)
+   produces identical tool-call sequences.

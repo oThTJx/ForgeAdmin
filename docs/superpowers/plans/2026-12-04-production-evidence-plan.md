@@ -68,14 +68,14 @@ Expected: PASS except documented network-only advisory limitations.
 
 **Files:**
 - Create: `docs/superpowers/baselines/2026-12-04-ai-native-foundation-acceptance.md`
-- Modify: `docs/ROADMAP.md`
-- Modify: `CHANGELOG.md`
-- Modify: `README.md`
+- Modify: `docs/superpowers/baselines/README.md` (index only; ROADMAP/CHANGELOG/README
+  are owned by the release-readiness plan Task 7 and the module plan)
 
 - [ ] **Step 1: Record evidence**
 
 Include simple CRUD, no-CRUD command, event consumer, Admin projection, Agent
-tool, Worker, Module removal, inspect JSON, and security results.
+tool, MCP read tools, Worker role, module stripping, capability catalog,
+inspect JSON, and security results.
 
 - [ ] **Step 2: Run the full gate**
 

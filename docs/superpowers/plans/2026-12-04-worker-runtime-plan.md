@@ -34,13 +34,15 @@ starts `JobWorker::run_forever`, and shuts down on cancellation without HTTP.
 
 **Files:**
 - Modify: `crates/modules/forge-module-worker/src/lib.rs`
-- Modify: `apps/worker/src/main.rs`
-- Modify: `apps/worker/Cargo.toml`
+- Modify: `apps/forge-admin/server/src/runtime.rs`, `src/app.rs` (worker role)
+- Keep: `apps/worker/profile.toml` (profile, not a crate)
 - Modify: `scripts/smoke-examples.ps1`
 - Test: `crates/modules/forge-module-worker/tests/worker_runtime.rs`
 
 **Interfaces:**
-- `apps/worker` reads `FORGE_DATABASE_URL`.
+- The single host runs `--profile apps/worker/profile.toml --role worker` and
+  reads `FORGE_DATABASE_URL`.
+- No `apps/worker` crate exists after the release-readiness host consolidation.
 - Module contributes job definitions/handlers.
 - Host registers them into `JobRegistry`.
 - Host starts PostgreSQL `JobWorker::run_forever` with an idle interval.

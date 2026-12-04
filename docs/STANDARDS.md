@@ -20,6 +20,10 @@
 
 禁止并行世界观：`Extension*` / `plugin` 包树 / `capabilities/` / 根 `packages/admin-*`。
 
+> **对外叙事 vs 对内词汇（2026-12-04）**：代码、目录与结构文档只使用上面的五个词；
+> README/营销文案可以说“类型化契约、编译期裁剪、fail-closed、单二进制”，
+> 但不得据此新增结构名词，也不得把 Capability/Hook/Projection 升格为第六个顶层词。
+
 ---
 
 ## 1. 仓库所有权
@@ -134,9 +138,9 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 
 ## 4. 前端约定
 
-1. **单一产品前端**：仅 `apps/forge-admin/web`（Ant Design Pro）。分层：`src/spec` → `src/admin` → UI。
+1. **单一产品前端**：仅 `apps/forge-admin/web`（Ant Design Pro）。分层：`src/spec` → `src/admin` → UI。模块 UI 放 `src/admin/modules/<module>`，不新增顶层 `src/modules` 层。
 2. 资源定义在 `web/src/admin`；页面不维护平行 `resources.ts`。
-3. `component_key` 必须在 `registry.tsx` 注册。
+3. `component_key` 必须在 `registry.tsx` 注册；该文件由 schema 生成、路径不变。未启用模块的 UI 目录不得被导入。
 4. 文案：`web/src/admin/shell/i18n/{zh-CN,en-US}.ts`，EN/ZH 键对齐。
 5. API：`credentials: "include"`；401 由 `@/admin` 统一回登录。
 6. 导出 `src/shell/manifest.ts`（`schemaChecksum` + `componentKeys`）。

@@ -45,23 +45,52 @@ Postgres/sqlx, serde, React/TypeScript Admin, Vitest, PowerShell/Bash gates.
 
 | Order | Plan | Outcome |
 |---|---|---|
-| 1 | `2026-12-04-foundation-contracts-plan.md` | Contribution contract metadata, atomic bindings, catalog, preflight |
-| 2 | `2026-12-04-ai-authoring-conformance-plan.md` | Module conformance, inspect JSON, authoring docs, AI acceptance |
-| 3A | `2026-12-04-projections-plan.md` | Admin/Agent projections |
-| 3B | `2026-12-04-worker-runtime-plan.md` | Long-lived Worker Profile |
-| 3C | `2026-12-04-production-evidence-plan.md` | Observability, compatibility, final baseline |
+| 0 | `2026-12-04-comprehensive-review-remediation.md` | Launch gate: packaging, registry, single host, contract-driven UI |
+| 1 | `2026-12-04-foundation-contracts-plan.md` | Capability descriptors, atomic bindings, catalog, preflight |
+| 2 | `2026-12-04-module-ecosystem-plan.md` | `-api` contracts, pure hooks, namespaced migrations, strip proof |
+| 3 | `2026-12-04-ai-authoring-conformance-plan.md` | Module conformance, inspect JSON, authoring docs, AI acceptance |
+| 4A | `2026-12-04-projections-plan.md` | Admin/Agent projections of capabilities |
+| 4B | `2026-12-04-worker-runtime-plan.md` | Long-lived worker role (profile, no separate host) |
+| 4C | `2026-12-04-production-evidence-plan.md` | Observability, compatibility, final baseline |
 
-Do not start Plans 2 or 3A/3C until Plan 1's contribution-bound contract and
-catalog interfaces are merged and stable. Plan 3B may start after M2 because it
-depends on Module/Job contracts, not Admin projection migration.
+Do not start Plan 1 before Plan 0's release checkpoints pass. Plans 2–4A must
+consume Plan 1's `CapabilityDescriptor` / `CapabilityBinding` / catalog; they do
+not define a second invocation ontology. Plan 4B may start after Plan 0 Task 3
+(single-host consolidation); it depends on Module/Job wiring, not on the
+Capability catalog or Admin projections.
+
+**Current authorization:** Plan 0 only. Plans 1–4 are frozen until Plan 0's
+checkpoints pass; the plan set is a program, not this week's task list.
+
+## Contract reconciliation (2026-12-04 architecture review)
+
+The plan set previously risked two parallel models: "Capability" (Plan 1) and a
+module-level "interaction" vocabulary (module ecosystem draft). The rule is now:
+
+```text
+Capability      the only invokable contract (Command | Query | Event)
+Binding         descriptor + typed handler, registered atomically
+ModuleContext   typed execution context for direct Rust calls
+Invoker         JSON boundary that converts CapabilityInvokeContext -> ModuleContext
+- api crate     typed Rust surface other modules compile against
+```
+
+- A module's `-api` trait method and its capability binding call the **same
+  implementation**; the invoker is a thin adapter, never a second code path.
+- Direct module-to-module calls are typed and take `&ModuleContext`; projections
+  (HTTP/Admin/CLI/Agent/MCP) go through the invoker with schema validation.
+- Neither path duplicates authorization: the shared implementation re-checks
+  policy once, from the context it receives.
+- "Interaction" is retired as a top-level noun; use Capability kinds.
 
 ## Milestones
 
-- [ ] **M1:** Contribution-carried contract metadata and layer boundaries are authoritative.
-- [ ] **M2:** Atomic capability contribution and catalog validation pass.
+- [ ] **M0:** Release gate: binary boots outside the repo, one host, registry catalog, schema-driven UI.
+- [ ] **M1:** Capability descriptors, atomic bindings, catalog, and preflight pass.
+- [ ] **M2:** Module ecosystem: `-api` contracts, pure hooks, namespaced migrations, strip matrix.
 - [ ] **M3:** AI-authoring conformance and inspect diagnostics pass.
-- [ ] **M4:** Admin and Agent consume one capability contract.
-- [ ] **M5:** Foundation acceptance baseline is recorded.
+- [ ] **M4:** Admin, Agent, and MCP read tools consume one capability catalog.
+- [ ] **M5:** Worker role and production evidence baseline recorded.
 
 ## Final Acceptance
 
