@@ -355,24 +355,24 @@ git commit -m "feat: retries, fallback, and circuit breaker"
   Over-budget returns `BudgetExceeded` before the provider call.
 - OTel span attributes + Langfuse event reuse `forge-obs`; no second telemetry stack.
 
-- [ ] **Step 1: Write the failing budget test**
+- [x] **Step 1: Write the failing budget test**
 
 A run with a $0.01 budget rejects a request estimated above it; the provider is
 never called. Usage rows carry model and cost.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-model --test usage`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement accounting and telemetry**
+- [x] **Step 3: Implement accounting and telemetry**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-model`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-model apps

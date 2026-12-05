@@ -60,6 +60,10 @@ impl ModelRegistry {
         self.models.get(id)
     }
 
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut ModelDescriptor> {
+        self.models.get_mut(id)
+    }
+
     pub fn contains(&self, id: &str) -> bool {
         self.models.contains_key(id)
     }

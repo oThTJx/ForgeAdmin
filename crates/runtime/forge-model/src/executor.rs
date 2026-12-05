@@ -8,6 +8,7 @@ use crate::config::{AiConfig, ConfigError, Purpose};
 use crate::provider::{Completion, CompletionRequest, Provider, ProviderError};
 use crate::registry::ModelId;
 use crate::router::{resolve, Requirements, RouteError};
+use crate::usage::{actual_cost_micros, BudgetExceeded, BudgetLedger};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FallbackReason {
@@ -57,8 +58,8 @@ pub enum ExecuteError {
 pub enum GatewayError {
     #[error(transparent)]
     Route(#[from] RouteError),
-    #[error("budget exceeded")]
-    BudgetExceeded,
+    #[error(transparent)]
+    BudgetExceeded(#[from] BudgetExceeded),
     #[error(transparent)]
     Provider(#[from] ProviderError),
     #[error(transparent)]
@@ -205,6 +206,7 @@ pub async fn execute(
 pub struct ModelGateway {
     pub config: AiConfig,
     circuits: CircuitBreaker,
+    pub budget: BudgetLedger,
 }
 
 impl ModelGateway {
@@ -217,6 +219,7 @@ impl ModelGateway {
         Ok(Self {
             config,
             circuits: CircuitBreaker::new(),
+            budget: BudgetLedger::new(),
         })
     }
 
@@ -227,7 +230,10 @@ impl ModelGateway {
         requirements: Requirements,
         provider: &dyn Provider,
     ) -> Result<ExecutionReport, GatewayError> {
-        Ok(execute(
+        let model = resolve(&self.config, purpose, requirements)?;
+        let reserved = self.budget.reserve(&self.config, &model, &req)?;
+        let started = Instant::now();
+        let report = match execute(
             &self.config,
             purpose,
             requirements,
@@ -235,6 +241,32 @@ impl ModelGateway {
             provider,
             &self.circuits,
         )
-        .await?)
+        .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                self.budget.release_reservation(reserved);
+                return Err(GatewayError::Execute(e));
+            }
+        };
+        let cost = actual_cost_micros(&self.config, &report.model, &report.completion.usage);
+        let provider_name = self
+            .config
+            .registry
+            .get(report.model.as_str())
+            .map(|d| d.provider.clone())
+            .unwrap_or_default();
+        self.budget.settle(
+            reserved,
+            purpose,
+            provider_name,
+            report.model.0.clone(),
+            report.completion.usage,
+            cost,
+            started,
+            report.fallback_reason,
+            None,
+        );
+        Ok(report)
     }
 }

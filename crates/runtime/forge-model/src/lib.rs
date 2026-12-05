@@ -9,6 +9,7 @@ mod openai_compat;
 mod provider;
 mod registry;
 mod router;
+mod usage;
 
 pub use config::{load_ai_config, AiConfig, AiLimits, ConfigError, ProviderConfig, Purpose};
 pub use executor::{
@@ -22,3 +23,7 @@ pub use provider::{
 };
 pub use registry::{ModelCapabilities, ModelDescriptor, ModelId, ModelRegistry};
 pub use router::{resolve, Requirements, RouteError};
+pub use usage::{
+    actual_cost_micros, estimate_cost_micros, estimate_prompt_tokens, BudgetCheck, BudgetExceeded,
+    BudgetLedger, UsageRecord,
+};
