@@ -419,7 +419,7 @@ git commit -m "feat: model eval gate and gateway passthrough"
 
 ### Final Checkpoint (3A)
 
-- [ ] Multi-provider config resolves by purpose; tool-use never downgrades
-- [ ] Budgets and usage records work per run/session/tenant
-- [ ] Gateway passthrough tested; keys only from env
-- [ ] Plan 3B can call `Purpose::ToolUse` with no model name in product code
+- [x] Multi-provider config resolves by purpose; tool-use never downgrades
+- [x] Budgets and usage records work per run/session/tenant
+- [x] Gateway passthrough tested; keys only from env
+- [x] Plan 3B can call `Purpose::ToolUse` with no model name in product code

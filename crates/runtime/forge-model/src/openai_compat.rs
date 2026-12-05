@@ -20,14 +20,17 @@ pub struct OpenAiCompatProvider {
 
 impl OpenAiCompatProvider {
     pub fn new(config: &ProviderConfig, api_key: impl Into<String>) -> Result<Self, ProviderError> {
+        Self::with_base_url(&config.base_url, api_key)
+    }
+
+    pub fn with_base_url(base_url: &str, api_key: impl Into<String>) -> Result<Self, ProviderError> {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(|e| ProviderError::Invalid(e.to_string()))?;
-        let base = config.base_url.trim_end_matches('/').to_string();
         Ok(Self {
             client,
-            base_url: base,
+            base_url: base_url.trim_end_matches('/').to_string(),
             api_key: api_key.into(),
         })
     }
@@ -41,6 +44,30 @@ impl OpenAiCompatProvider {
             ))
         })?;
         Self::new(config, key)
+    }
+
+    /// Prefer top-level / provider `gateway_url` when set (Plan 3A Task 6).
+    pub fn from_ai_config(
+        ai: &crate::AiConfig,
+        provider_name: &str,
+    ) -> Result<Self, ProviderError> {
+        let config = ai.providers.get(provider_name).ok_or_else(|| {
+            ProviderError::Invalid(format!("unknown provider `{provider_name}`"))
+        })?;
+        let key = std::env::var(&config.api_key_env).map_err(|_| {
+            ProviderError::Invalid(format!(
+                "missing env `{}` for OpenAI-compatible provider",
+                config.api_key_env
+            ))
+        })?;
+        let base = ai
+            .effective_base_url(provider_name)
+            .map_err(|e| ProviderError::Invalid(e.to_string()))?;
+        Self::with_base_url(&base, key)
+    }
+
+    pub fn base_url(&self) -> &str {
+        &self.base_url
     }
 
     fn endpoint(&self) -> String {

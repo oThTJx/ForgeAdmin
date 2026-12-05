@@ -85,6 +85,39 @@ impl AiConfig {
         self.enabled
     }
 
+    /// When `gateway_url` is set, provider `base_url` is ignored for HTTP.
+    pub fn uses_external_gateway(&self) -> bool {
+        self.gateway_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .is_some()
+    }
+
+    /// Effective OpenAI-compatible base URL for a provider.
+    pub fn effective_base_url(&self, provider: &str) -> Result<String, ConfigError> {
+        if let Some(gw) = self
+            .gateway_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Ok(gw.trim_end_matches('/').to_string());
+        }
+        let p = self.providers.get(provider).ok_or_else(|| {
+            ConfigError::Invalid(format!("unknown provider `{provider}`"))
+        })?;
+        if let Some(gw) = p
+            .gateway_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Ok(gw.trim_end_matches('/').to_string());
+        }
+        Ok(p.base_url.trim_end_matches('/').to_string())
+    }
+
     /// Resolve the model for a purpose; omitted purposes fall back to `default`.
     pub fn model_for(&self, purpose: Purpose) -> &ModelId {
         self.purposes.get(&purpose).unwrap_or(&self.default)

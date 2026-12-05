@@ -10,7 +10,7 @@ program order; 0.2 starts with Plan 1 + Plan 3B Tasks 6–7 (AdminResourceSpec M
 | 0 | [Release Readiness and Contract Fidelity](plans/2026-12-04-comprehensive-review-remediation.md) | **Done** — Tasks 1–11 + Final Checkpoint; tag `v0.1.0` |
 | 1 | [Foundation Contracts](plans/2026-12-04-foundation-contracts-plan.md) | Ready (unblocked) |
 | 2 | [Module Ecosystem](plans/2026-12-04-module-ecosystem-plan.md) | After Plan 1 |
-| 3A | [Model Gateway and Policy](plans/2026-12-04-model-gateway-plan.md) | 0.3; independent of Plans 1–2 |
+| 3A | [Model Gateway and Policy](plans/2026-12-04-model-gateway-plan.md) | **Done** — `forge-model` registry/routing/gateway (`2c6b3e5`+) |
 | 3B | [AI Authoring and Conformance](plans/2026-12-04-ai-authoring-conformance-plan.md) | **0.2 MCP done** (Tasks 6–7) · authoring 1–5 · **0.3 assistant** (8–12, needs Plan 2 Task 2 + 3A) · **0.4 KB** (13) |
 | 4A | [Projections](plans/2026-12-04-projections-plan.md) | After Plan 1; **owns** Capability→Admin/Agent tool adapters (3B consumes) |
 | 4B | [Worker Runtime](plans/2026-12-04-worker-runtime-plan.md) | Ready on single host; does not need Capability catalog |

@@ -184,17 +184,27 @@ impl ModelGateway {
                 .ok_or_else(|| GatewayError::Route(RouteError::UnknownModel(model_id.0.clone())))?;
 
             // Budget gate before any provider I/O for this candidate.
+            // External gateway_url: local budget is advisory only (owner is the gateway).
             let estimate = estimate_reservation(
                 &req,
                 desc,
                 self.config.limits.max_tokens_per_call,
             );
-            if self
-                .ledger
-                .check(self.config.limits.max_cost_per_run_micros, estimate.reserved_micros)
-                .is_err()
-            {
-                return Err(GatewayError::BudgetExceeded);
+            if let Err(exceeded) = self.ledger.check(
+                self.config.limits.max_cost_per_run_micros,
+                estimate.reserved_micros,
+            ) {
+                if self.config.uses_external_gateway() {
+                    tracing::warn!(
+                        target: "forge.model",
+                        spent = exceeded.spent_micros,
+                        reserved = exceeded.reserved_micros,
+                        budget = exceeded.budget_micros,
+                        "budget advisory exceeded under external gateway"
+                    );
+                } else {
+                    return Err(GatewayError::BudgetExceeded);
+                }
             }
 
             if !self.circuits.allow(&desc.provider) {
