@@ -68,10 +68,7 @@ impl CapabilityBinding {
         let invoker = invoker.ok_or_else(|| {
             CapabilityError::new(
                 CapabilityErrorCode::BindingMissing,
-                format!(
-                    "capability `{}` binding requires an invoker",
-                    descriptor.id
-                ),
+                format!("capability `{}` binding requires an invoker", descriptor.id),
             )
         })?;
         Ok(Self {

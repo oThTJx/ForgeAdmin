@@ -74,18 +74,11 @@ async fn snapshot_counts_orders_today_in_shanghai_and_shifts_with_utc() {
         );
     }
     // User created in the overlapping window → visible in both timezones.
-    store.seed_unix(
-        "sys_user",
-        "created_at",
-        utc_from + 7200,
-        BTreeMap::new(),
-    );
+    store.seed_unix("sys_user", "created_at", utc_from + 7200, BTreeMap::new());
     // Boundary: Shanghai civil day but before UTC midnight (outside UTC today).
     let boundary = sh_from + 60;
     assert!(
-        boundary >= sh_from
-            && boundary < sh_to
-            && (boundary < utc_from || boundary >= utc_to),
+        boundary >= sh_from && boundary < sh_to && (boundary < utc_from || boundary >= utc_to),
         "boundary must be in Shanghai today and outside UTC today"
     );
     store.seed_unix(

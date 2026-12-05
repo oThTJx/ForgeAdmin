@@ -20,9 +20,7 @@ pub use registry::{
 pub use timezone::{day_bounds_unix, timezone_offset_secs, SECS_PER_DAY};
 
 use forge_contracts::admin::AdminResourceSpec;
-use forge_contracts::analytics::{
-    LocalizedText, MetricAgg, MetricDescriptor, MetricUnit,
-};
+use forge_contracts::analytics::{LocalizedText, MetricAgg, MetricDescriptor, MetricUnit};
 use forge_contracts::capability::CapabilityPolicy;
 
 /// Derive baseline count / new metrics from an Admin resource when a Module

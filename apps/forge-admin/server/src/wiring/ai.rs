@@ -1,26 +1,31 @@
 //! Optional AI surface DI: assistant + durable runs (Plan 3B / 5).
 
-use forge_compose::ProfileManifest;
+#[cfg(feature = "assistant")]
+use forge_compose::{CapabilityCatalog, ProfileManifest};
+#[cfg(any(feature = "assistant", feature = "agent-run"))]
 use forge_data_postgres::PgDatabase;
 use forge_kernel::di::ContainerBuilder;
+#[cfg(feature = "agent-run")]
 use serde::Deserialize;
 use std::sync::Arc;
 
-const PROFILE_TOML: &str =
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../profile.toml"));
+const PROFILE_TOML: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../profile.toml"));
 
+#[cfg(feature = "agent-run")]
 #[derive(Debug, Deserialize)]
 struct ProfileAgentRunsFile {
     #[serde(default)]
     agent: Option<AgentTable>,
 }
 
+#[cfg(feature = "agent-run")]
 #[derive(Debug, Deserialize)]
 struct AgentTable {
     #[serde(default)]
     runs: Option<AgentRunsTable>,
 }
 
+#[cfg(feature = "agent-run")]
 #[derive(Debug, Deserialize)]
 struct AgentRunsTable {
     #[serde(default)]
@@ -29,6 +34,7 @@ struct AgentRunsTable {
     permission: Option<String>,
 }
 
+#[cfg(feature = "agent-run")]
 fn agent_runs_section() -> Option<AgentRunsTable> {
     toml::from_str::<ProfileAgentRunsFile>(PROFILE_TOML)
         .ok()
@@ -37,16 +43,20 @@ fn agent_runs_section() -> Option<AgentRunsTable> {
 }
 
 #[cfg(feature = "assistant")]
-pub fn bind_assistant(b: &mut ContainerBuilder) -> Result<(), String> {
+pub async fn bind_assistant(
+    b: &mut ContainerBuilder,
+    db: &PgDatabase,
+    capability_catalog: &CapabilityCatalog,
+) -> Result<(), String> {
     use forge_assistant::{
-        apply_skills, load_profiles_from_toml, load_skills, AssistantRuntime,
-        MemoryConversationStore, ReplyModel, ToolDefinition,
+        apply_skills, load_profiles_from_toml, load_skills, AssistantRuntime, CapabilityToolSource,
+        ToolDefinition,
     };
 
     let manifest: ProfileManifest =
         toml::from_str(PROFILE_TOML).map_err(|e| format!("assistant profile parse: {e}"))?;
-    let mut profiles = load_profiles_from_toml(PROFILE_TOML)
-        .map_err(|e| format!("assistant profiles: {e}"))?;
+    let mut profiles =
+        load_profiles_from_toml(PROFILE_TOML).map_err(|e| format!("assistant profiles: {e}"))?;
     if profiles.is_empty() {
         return Err(
             "feature `assistant` is on but profile has no [assistant.operator|customer]".into(),
@@ -56,10 +66,13 @@ pub fn bind_assistant(b: &mut ContainerBuilder) -> Result<(), String> {
     // Allow skill tool refs at load time (catalog tools arrive via ToolSource later).
     let skills = load_skills(&manifest, &[]).map_err(|e| format!("assistant.skills: {e}"))?;
 
-    let mut sources: Vec<Arc<dyn forge_assistant::ToolSource>> = Vec::new();
+    let mut sources: Vec<Arc<dyn forge_assistant::ToolSource>> = vec![Arc::new(
+        CapabilityToolSource::new(capability_catalog)
+            .map_err(|e| format!("assistant capability tools: {e}"))?,
+    )];
     #[cfg(feature = "assistant-kb")]
     {
-        sources.push(Arc::new(load_docs_source()?));
+        sources.push(load_docs_source(db).await?);
     }
 
     // Base tool defs from profile allowlists + skills so apply_skills can filter.
@@ -85,8 +98,12 @@ pub fn bind_assistant(b: &mut ContainerBuilder) -> Result<(), String> {
         p.tools = tools.into_iter().map(|t| t.name).collect();
     }
 
-    let model = Arc::new(ReplyModel::online());
-    let store = Arc::new(MemoryConversationStore::new());
+    let model = assistant_model(&manifest)?;
+    let store = Arc::new(crate::assistant_store::PgConversationStore::new(db));
+    store
+        .ensure_schema()
+        .await
+        .map_err(|e| format!("assistant conversation schema: {e}"))?;
     let runtime = Arc::new(AssistantRuntime::new(model, sources, store));
 
     let operator = profiles
@@ -110,28 +127,51 @@ pub fn bind_assistant(b: &mut ContainerBuilder) -> Result<(), String> {
         };
         b.singleton::<crate::http::CustomerAssistantGateway>(move || Ok(cg.clone()))
             .map_err(|e| e.to_string())?;
-        // CustomerPrincipal is request-scoped via `x-forge-customer-id` (no DI singleton).
+        // CustomerPrincipal is request-scoped from a signed bearer token.
     }
 
     Ok(())
 }
 
+#[cfg(feature = "assistant")]
+fn assistant_model(
+    manifest: &ProfileManifest,
+) -> Result<Arc<dyn forge_assistant::ModelLoop>, String> {
+    use forge_assistant::GatewayModelLoop;
+    use forge_model::{load_ai_config, ModelGateway, OpenAiCompatProvider};
+
+    let ai = load_ai_config(manifest).map_err(|e| format!("assistant [ai] config: {e}"))?;
+    if !ai.enabled() {
+        return Err("feature `assistant` requires an enabled [ai] profile section".into());
+    }
+    let mut gateway =
+        ModelGateway::new(ai.clone()).map_err(|e| format!("assistant model gateway: {e}"))?;
+    for provider_name in ai.providers.keys() {
+        let provider = OpenAiCompatProvider::from_ai_config(&ai, provider_name)
+            .map_err(|e| format!("assistant provider `{provider_name}`: {e}"))?;
+        gateway = gateway.with_provider(provider_name.clone(), Arc::new(provider));
+    }
+    Ok(Arc::new(GatewayModelLoop::new(Arc::new(gateway))))
+}
+
 #[cfg(feature = "assistant-kb")]
-fn load_docs_source() -> Result<forge_assistant::DocsToolSource, String> {
-    use forge_assistant::{content_version, DocAudience, DocsToolSource, MemoryKb};
+async fn load_docs_source(db: &PgDatabase) -> Result<Arc<dyn forge_assistant::ToolSource>, String> {
+    use forge_assistant::{DocAudience, PgDocsToolSource};
     use serde_json::Value;
 
-    let src = DocsToolSource::new(MemoryKb::new());
+    let src = PgDocsToolSource::new(db);
+    src.ensure_schema()
+        .await
+        .map_err(|e| format!("kb schema: {e}"))?;
     let index = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../../scripts/kb/out/index.json");
     if !index.exists() {
-        // Fail soft: empty corpus; indexer is optional at boot.
-        return Ok(src);
+        return Ok(Arc::new(src));
     }
     let raw = std::fs::read_to_string(&index).map_err(|e| format!("kb index: {e}"))?;
     let doc: Value = serde_json::from_str(&raw).map_err(|e| format!("kb index json: {e}"))?;
     let Some(arr) = doc.get("documents").and_then(|v| v.as_array()) else {
-        return Ok(src);
+        return Ok(Arc::new(src));
     };
     for entry in arr {
         let path = entry
@@ -150,15 +190,20 @@ fn load_docs_source() -> Result<forge_assistant::DocsToolSource, String> {
         if path.is_empty() || body.is_empty() {
             continue;
         }
-        let _ = content_version(body);
-        src.index(path, body, audience);
+        src.index(path, body, audience)
+            .await
+            .map_err(|e| format!("kb index {path}: {e}"))?;
     }
-    Ok(src)
+    Ok(Arc::new(src))
 }
 
 #[cfg(feature = "agent-run")]
-pub async fn bind_agent_runs(b: &mut ContainerBuilder, db: &PgDatabase) -> Result<(), String> {
-    use forge_run::{MemoryDedupe, PgRunStore, RunLifecycleStore, RunTrigger};
+pub async fn bind_agent_runs(
+    b: &mut ContainerBuilder,
+    db: &PgDatabase,
+    object_store: Arc<dyn forge_contracts::storage::ObjectStore>,
+) -> Result<(), String> {
+    use forge_run::{PgDedupe, PgRunStore, RunLifecycleStore, RunStore, RunTrigger};
 
     let store = PgRunStore::shared(db);
     store
@@ -166,13 +211,32 @@ pub async fn bind_agent_runs(b: &mut ContainerBuilder, db: &PgDatabase) -> Resul
         .await
         .map_err(|e| format!("agent_run schema: {e}"))?;
     let shared = crate::ops::SharedRunStore::new(store.clone() as Arc<dyn RunLifecycleStore>);
-    let dedupe = Arc::new(MemoryDedupe::new());
+    let dedupe = Arc::new(PgDedupe::new(db));
     let enabled = agent_runs_enabled();
-    let trigger = Arc::new(RunTrigger::new(store, dedupe, enabled));
+    let trigger = Arc::new(RunTrigger::new(store.clone(), dedupe, enabled));
     let permission = agent_runs_permission();
+    let mut supported_kinds = Vec::new();
+    #[cfg(feature = "module-case-analysis")]
+    let executor: Option<Arc<dyn crate::http::RunExecutor>> = {
+        use forge_module_case_analysis::{CaseAnalysisTracer, RUN_KIND};
+        let tracer = Arc::new(CaseAnalysisTracer::with_components(
+            "host",
+            store.clone() as Arc<dyn RunStore>,
+            Arc::new(forge_run::RunArtifactStore::with_object_store(object_store)),
+        ));
+        supported_kinds.push(RUN_KIND.into());
+        Some(tracer)
+    };
+    #[cfg(not(feature = "module-case-analysis"))]
+    let executor: Option<Arc<dyn crate::http::RunExecutor>> = {
+        let _ = object_store;
+        None
+    };
     let gateway = crate::http::RunsGateway {
         trigger,
         required_permission: permission,
+        supported_kinds,
+        executor,
     };
     b.singleton::<crate::http::RunsGateway>(move || Ok(gateway.clone()))
         .map_err(|e| e.to_string())?;
@@ -193,4 +257,43 @@ fn agent_runs_permission() -> String {
     agent_runs_section()
         .and_then(|r| r.permission)
         .unwrap_or_else(|| "runs.create".into())
+}
+
+#[cfg(all(test, feature = "assistant"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn assistant_model_fails_closed_when_provider_key_is_missing() {
+        let manifest: ProfileManifest = toml::from_str(
+            r#"
+name = "test"
+bundles = ["base"]
+[ai]
+default = "test/model"
+[ai.purposes]
+tool_use = "test/model"
+[ai.providers.test]
+base_url = "http://127.0.0.1:9/v1"
+api_key_env = "FORGE_ASSISTANT_TEST_MISSING_KEY"
+[[ai.models]]
+id = "test/model"
+provider = "test"
+tools = true
+json_schema = true
+vision = false
+streaming = false
+context_window = 8192
+cost_per_1k_input = 0.0
+cost_per_1k_output = 0.0
+"#,
+        )
+        .expect("manifest");
+        std::env::remove_var("FORGE_ASSISTANT_TEST_MISSING_KEY");
+        let err = match assistant_model(&manifest) {
+            Ok(_) => panic!("missing key must fail closed"),
+            Err(err) => err,
+        };
+        assert!(err.contains("FORGE_ASSISTANT_TEST_MISSING_KEY"), "{err}");
+    }
 }

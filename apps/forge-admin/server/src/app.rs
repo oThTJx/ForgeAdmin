@@ -15,10 +15,8 @@ use forge_web_axum::ForgeAxumState;
 /// Config loading and process exit stay in `main`; this owns connect,
 /// delegates migrate + service construction to [`host::build`], then binds and serves.
 pub async fn run(config: AppConfig) -> Result<(), String> {
-    let resolved = crate::profile::load_boot_profile(
-        config.profile_path.clone(),
-        config.bundles_dir.clone(),
-    )?;
+    let resolved =
+        crate::profile::load_boot_profile(config.profile_path.clone(), config.bundles_dir.clone())?;
 
     match resolved.kind {
         HostKind::Admin => run_admin(config).await,

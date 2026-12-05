@@ -112,7 +112,11 @@ impl ReviewQueue {
         let run = store.load(run_id)?;
         if run.status == RunStatus::WaitingReview {
             store.transition(run_id, RunStatus::WaitingReview, RunStatus::Failed)?;
-            store.checkpoint(run_id, run.current_step, serde_json::json!({"rejected": reason}))?;
+            store.checkpoint(
+                run_id,
+                run.current_step,
+                serde_json::json!({"rejected": reason}),
+            )?;
         }
         Ok(store.load(run_id)?.status)
     }

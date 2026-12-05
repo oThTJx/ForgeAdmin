@@ -72,5 +72,8 @@ pub fn run_worker_host(host: WorkerHost, users: SharedUsers, roles: &mut RoleRun
         worker.run_forever(&principal, idle).await;
     });
     roles.worker = Some((worker_cancel, handle));
-    tracing::info!(idle_ms = idle.as_millis() as u64, "process role: worker started");
+    tracing::info!(
+        idle_ms = idle.as_millis() as u64,
+        "process role: worker started"
+    );
 }

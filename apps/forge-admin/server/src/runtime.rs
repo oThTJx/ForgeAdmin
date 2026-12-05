@@ -110,7 +110,10 @@ pub fn start_worker(
         worker.run_forever(&system, idle).await;
     });
     roles.worker = Some((worker_cancel, handle));
-    tracing::info!(idle_ms = idle.as_millis() as u64, "process role: worker started");
+    tracing::info!(
+        idle_ms = idle.as_millis() as u64,
+        "process role: worker started"
+    );
 }
 
 /// Start the cron scheduler loop when the role plan includes the scheduler.

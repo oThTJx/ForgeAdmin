@@ -55,12 +55,7 @@ fn api_minimal_serves_health_without_admin_or_database() {
     let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
 
     let mut child = Command::new(bin)
-        .args([
-            "--profile",
-            &profile,
-            "--role",
-            "api",
-        ])
+        .args(["--profile", &profile, "--role", "api"])
         .env("FORGE_HTTP_HOST", "127.0.0.1")
         .env("FORGE_HTTP_PORT", port.to_string())
         .env_remove("FORGE_DATABASE_URL")

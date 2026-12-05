@@ -238,7 +238,10 @@ impl MallModule {
 
     pub fn metric_contribution() -> MetricContribution {
         let metrics = Self::metric_descriptors();
-        MetricContribution::new(metrics.clone(), Arc::new(DescriptorOnlyHandler::new(metrics)))
+        MetricContribution::new(
+            metrics.clone(),
+            Arc::new(DescriptorOnlyHandler::new(metrics)),
+        )
     }
 }
 
@@ -270,10 +273,7 @@ impl CapabilityInvoker for CreateOrderInvoker {
     > {
         Box::pin(async move {
             let mctx = ModuleContext::from_invoke(ctx, ActorKind::User);
-            let buyer = input
-                .get("buyer_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let buyer = input.get("buyer_id").and_then(|v| v.as_str()).unwrap_or("");
             let total = input
                 .get("total_cents")
                 .and_then(|v| v.as_i64())
@@ -300,17 +300,14 @@ impl CapabilityInvoker for CreateOrderInvoker {
     }
 }
 
-forge_kernel::forge_module_registration!(
-    MODULE_ID,
-    MallModule::catalog_descriptor,
-    |ctx| {
-        let exec = ctx.require::<forge_data::SharedExecutor>()?;
-        let shared = ctx.require::<SharedDistributionService>()?;
-        Ok(Arc::new(
-            MallModule::new(Arc::clone(&shared.0)).with_db(Arc::clone(&exec.0)),
-        ) as Arc<dyn Module>)
-    }
-);
+forge_kernel::forge_module_registration!(MODULE_ID, MallModule::catalog_descriptor, |ctx| {
+    let exec = ctx.require::<forge_data::SharedExecutor>()?;
+    let shared = ctx.require::<SharedDistributionService>()?;
+    Ok(
+        Arc::new(MallModule::new(Arc::clone(&shared.0)).with_db(Arc::clone(&exec.0)))
+            as Arc<dyn Module>,
+    )
+});
 
 impl Module for MallModule {
     fn descriptor(&self) -> ModuleDescriptor {
@@ -361,18 +358,20 @@ impl Module for MallModule {
             let provider_di = provider.clone();
             registrar
                 .services()
-                .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || {
-                    Ok(provider_di.clone())
-                })
+                .bind_named::<dyn ResourceDataProvider>(
+                    RESOURCE_ID,
+                    move || Ok(provider_di.clone()),
+                )
                 .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
             registrar.contribute_merge(
                 ResourceProviderContribution::single(RESOURCE_ID, provider),
                 |dst, src| dst.merge(src),
             )?;
         }
-        registrar.contribute_merge(RouterContribution::from_router(Self::routes()), |dst, src| {
-            dst.merge(src)
-        })?;
+        registrar.contribute_merge(
+            RouterContribution::from_router(Self::routes()),
+            |dst, src| dst.merge(src),
+        )?;
         registrar.contribute_merge(Self::metric_contribution(), |dst, src| dst.merge(src))?;
         Ok(())
     }

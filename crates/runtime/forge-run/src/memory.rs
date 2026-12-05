@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use forge_contracts::run::{AgentRun, NewRun, RunError, RunId, RunStatus, RunStore};
+use forge_contracts::run::{AgentRun, ArtifactRef, NewRun, RunError, RunId, RunStatus, RunStore};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -42,10 +42,7 @@ impl RunStore for MemoryRunStore {
                 tenant: run.tenant,
                 last_checkpoint: None,
             };
-            self.runs
-                .lock()
-                .expect("poison")
-                .insert(id.clone(), agent);
+            self.runs.lock().expect("poison").insert(id.clone(), agent);
             return Ok(RunId(id));
         }
 
@@ -74,12 +71,7 @@ impl RunStore for MemoryRunStore {
             .ok_or(RunError::NotFound)
     }
 
-    fn transition(
-        &self,
-        id: &RunId,
-        expected: RunStatus,
-        next: RunStatus,
-    ) -> Result<(), RunError> {
+    fn transition(&self, id: &RunId, expected: RunStatus, next: RunStatus) -> Result<(), RunError> {
         crate::state::assert_transition(expected, next)?;
         let mut guard = self.runs.lock().expect("poison");
         let run = guard.get_mut(&id.0).ok_or(RunError::NotFound)?;
@@ -104,6 +96,13 @@ impl RunStore for MemoryRunStore {
         let run = guard.get_mut(&id.0).ok_or(RunError::NotFound)?;
         run.current_step = step;
         run.last_checkpoint = Some(output);
+        Ok(())
+    }
+
+    fn add_artifact(&self, id: &RunId, artifact: ArtifactRef) -> Result<(), RunError> {
+        let mut guard = self.runs.lock().expect("poison");
+        let run = guard.get_mut(&id.0).ok_or(RunError::NotFound)?;
+        run.artifacts.push(artifact);
         Ok(())
     }
 }
@@ -147,6 +146,10 @@ impl crate::lifecycle::RunLifecycleStore for MemoryRunStore {
     }
 
     fn completed_at(&self, id: &RunId) -> Option<u64> {
-        self.completed_at.lock().expect("poison").get(&id.0).copied()
+        self.completed_at
+            .lock()
+            .expect("poison")
+            .get(&id.0)
+            .copied()
     }
 }

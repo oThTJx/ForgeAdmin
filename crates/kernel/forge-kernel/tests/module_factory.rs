@@ -45,14 +45,10 @@ fn test_descriptor() -> ModuleDescriptor {
     ModuleDescriptor::new(TEST_ID)
 }
 
-forge_module_registration!(
-    TEST_ID,
-    test_descriptor,
-    |ctx| {
-        let service = ctx.require::<TestService>()?;
-        Ok(Arc::new(TestModule { service }) as Arc<dyn Module>)
-    }
-);
+forge_module_registration!(TEST_ID, test_descriptor, |ctx| {
+    let service = ctx.require::<TestService>()?;
+    Ok(Arc::new(TestModule { service }) as Arc<dyn Module>)
+});
 
 #[test]
 fn compiled_entry_exposes_descriptor_and_requires_service() {

@@ -4,17 +4,9 @@ use forge_run::{apply_retention, RetentionPolicy, RetentionReport, RunLifecycleS
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct RunRetentionConfig {
     pub policy: RetentionPolicy,
-}
-
-impl Default for RunRetentionConfig {
-    fn default() -> Self {
-        Self {
-            policy: RetentionPolicy::default(),
-        }
-    }
 }
 
 /// Apply retention once against any lifecycle-capable store (memory or Postgres).

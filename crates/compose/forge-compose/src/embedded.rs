@@ -109,8 +109,8 @@ pub fn load_resolved(
         ProfileSource::File { profile, bundles } => {
             let manifest = load_profile_file(&profile)
                 .map_err(|e| format!("load profile {}: {e}", profile.display()))?;
-            let loaded = bundles_for_source(&bundles, embedded)
-                .map_err(|e| format!("load bundles: {e}"))?;
+            let loaded =
+                bundles_for_source(&bundles, embedded).map_err(|e| format!("load bundles: {e}"))?;
             resolve_from_parts(manifest, &loaded).map_err(|e| format!("resolve profile: {e}"))
         }
     }

@@ -14,11 +14,7 @@ pub struct UiSlotSpec {
 }
 
 impl UiSlotSpec {
-    pub fn new(
-        slot: impl Into<String>,
-        component_key: impl Into<String>,
-        order: i32,
-    ) -> Self {
+    pub fn new(slot: impl Into<String>, component_key: impl Into<String>, order: i32) -> Self {
         Self {
             slot: slot.into(),
             component_key: component_key.into(),

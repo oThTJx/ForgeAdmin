@@ -40,9 +40,7 @@ impl ModuleContext {
             ActorKind::System { .. } => Err(CoreError::Message(
                 "require_user rejected system actor".into(),
             )),
-            ActorKind::Job => Err(CoreError::Message(
-                "require_user rejected job actor".into(),
-            )),
+            ActorKind::Job => Err(CoreError::Message("require_user rejected job actor".into())),
             ActorKind::Agent => Err(CoreError::Message(
                 "require_user rejected agent actor".into(),
             )),

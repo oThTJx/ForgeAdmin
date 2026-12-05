@@ -114,12 +114,8 @@ impl AppConfig {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(|s| s.to_string());
-                if role.starts_workers() || role.starts_scheduler() {
-                    if trimmed.is_none() {
-                        return Err(
-                            "FORGE_DATABASE_URL is required for worker/scheduler roles".into(),
-                        );
-                    }
+                if (role.starts_workers() || role.starts_scheduler()) && trimmed.is_none() {
+                    return Err("FORGE_DATABASE_URL is required for worker/scheduler roles".into());
                 }
                 trimmed
             }

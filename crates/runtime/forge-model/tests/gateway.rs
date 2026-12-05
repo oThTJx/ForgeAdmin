@@ -42,11 +42,9 @@ fn gateway_url_overrides_provider_base_url() {
         cfg.effective_base_url("openai").expect("url"),
         "https://litellm.example/v1"
     );
-    let provider = OpenAiCompatProvider::with_base_url(
-        &cfg.effective_base_url("openai").unwrap(),
-        "test-key",
-    )
-    .expect("provider");
+    let provider =
+        OpenAiCompatProvider::with_base_url(&cfg.effective_base_url("openai").unwrap(), "test-key")
+            .expect("provider");
     assert_eq!(provider.base_url(), "https://litellm.example/v1");
 }
 

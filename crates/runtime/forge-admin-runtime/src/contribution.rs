@@ -161,9 +161,7 @@ impl UiSlotContribution {
     }
 
     pub fn single(slot: UiSlotSpec) -> Self {
-        Self {
-            slots: vec![slot],
-        }
+        Self { slots: vec![slot] }
     }
 
     pub fn merge(&mut self, other: Self) {

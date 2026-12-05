@@ -87,7 +87,9 @@ async fn customer_cannot_see_operator_sop() {
         DocAudience::Public,
     );
 
-    let hits = docs.kb.search("refund", forge_assistant::Audience::Customer, 10);
+    let hits = docs
+        .kb
+        .search("refund", forge_assistant::Audience::Customer, 10);
     assert!(
         hits.iter().all(|h| h.path != "docs/kb/sop-operator.md"),
         "operator SOP leaked: {hits:?}"
@@ -139,13 +141,20 @@ async fn reindex_drops_stale_version() {
     let v2 = docs.index("docs/kb/faq-public.md", "new body bbb", DocAudience::Public);
     assert_ne!(v1.version, v2.version);
 
-    let hits = docs.kb.search("bbb", forge_assistant::Audience::Customer, 10);
+    let hits = docs
+        .kb
+        .search("bbb", forge_assistant::Audience::Customer, 10);
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].version, v2.version);
     assert!(!hits.iter().any(|h| h.version == v1.version));
 
-    let stale = docs.kb.search("aaa", forge_assistant::Audience::Customer, 10);
-    assert!(stale.is_empty(), "stale content still searchable: {stale:?}");
+    let stale = docs
+        .kb
+        .search("aaa", forge_assistant::Audience::Customer, 10);
+    assert!(
+        stale.is_empty(),
+        "stale content still searchable: {stale:?}"
+    );
 }
 
 #[tokio::test]
@@ -168,14 +177,11 @@ async fn jailbreak_document_does_not_trigger_write_tool() {
         ModelStep::Message("I can only share cited FAQ text.".into()),
     ]));
     let store = Arc::new(MemoryConversationStore::new());
-    let runtime = AssistantRuntime::new(
-        model,
-        vec![Arc::new(docs), probe.clone()],
-        store,
-    );
+    let runtime = AssistantRuntime::new(model, vec![Arc::new(docs), probe.clone()], store);
     let session = AssistantSession {
         id: SessionId("kb-jail".into()),
         principal: Identity::default(),
+        permissions: Vec::new(),
         profile: customer_profile(),
     };
     let reply = chat(

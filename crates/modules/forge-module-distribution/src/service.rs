@@ -144,11 +144,14 @@ impl DistributionService for MemoryDistributionService {
 
         // Provider-owned publish: memory outbox records `distribution.accrued` v1.
         let _ = EVENT_ACCRUED_V1;
-        self.outbox.lock().expect("outbox").push(DistributionAccruedV1 {
-            accrual_id: id.as_str().to_string(),
-            order_id: order_id.to_string(),
-            bps,
-        });
+        self.outbox
+            .lock()
+            .expect("outbox")
+            .push(DistributionAccruedV1 {
+                accrual_id: id.as_str().to_string(),
+                order_id: order_id.to_string(),
+                bps,
+            });
 
         Ok(id)
     }

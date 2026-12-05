@@ -53,11 +53,12 @@ impl ModuleDescriptor {
 
     /// Parse and set a semantic version string. Invalid input fails closed.
     pub fn try_version(mut self, version: &str) -> ModuleResult<Self> {
-        self.version = semver::Version::parse(version).map_err(|e| ModuleError::InvalidVersion {
-            module: self.id.clone(),
-            version: version.to_string(),
-            message: e.to_string(),
-        })?;
+        self.version =
+            semver::Version::parse(version).map_err(|e| ModuleError::InvalidVersion {
+                module: self.id.clone(),
+                version: version.to_string(),
+                message: e.to_string(),
+            })?;
         Ok(self)
     }
 
@@ -92,11 +93,7 @@ impl ModuleDescriptor {
     }
 
     /// Required dependency with an `-api` contract version requirement.
-    pub fn depends_on_contract(
-        mut self,
-        id: impl Into<ModuleId>,
-        req: impl Into<String>,
-    ) -> Self {
+    pub fn depends_on_contract(mut self, id: impl Into<ModuleId>, req: impl Into<String>) -> Self {
         self.dependencies.push(ModuleDependency {
             id: id.into(),
             kind: DependencyKind::Required,

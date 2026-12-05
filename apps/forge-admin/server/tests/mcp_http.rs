@@ -2,7 +2,10 @@
 
 #![cfg(feature = "mcp-http")]
 
-use forge_admin_runtime::MCP_ADMIN_TOOL_NAMES;
+use forge_admin_runtime::{
+    AdminPrincipal, AdminResourceSpec, AdminRuntime, MemoryAuditLog, MemoryJsonStore,
+    PermissionPolicy, MCP_ADMIN_TOOL_NAMES,
+};
 use forge_admin_server::http::{mcp_http, McpHttpGateway};
 use forge_auth::{
     shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
@@ -84,11 +87,7 @@ async fn container_with_user(
     (b.build().unwrap(), session.session_id, server)
 }
 
-async fn post_mcp(
-    addr: SocketAddr,
-    cookie: Option<&str>,
-    body: Value,
-) -> (StatusCode, Value) {
+async fn post_mcp(addr: SocketAddr, cookie: Option<&str>, body: Value) -> (StatusCode, Value) {
     let client = reqwest::Client::new();
     let mut req = client
         .post(format!("http://{addr}/mcp"))
@@ -97,10 +96,7 @@ async fn post_mcp(
         .header(header::CONTENT_TYPE, "application/json")
         .json(&body);
     if let Some(c) = cookie {
-        req = req.header(
-            header::COOKIE,
-            format!("{SESSION_COOKIE_NAME}={c}"),
-        );
+        req = req.header(header::COOKIE, format!("{SESSION_COOKIE_NAME}={c}"));
     }
     let resp = req.send().await.expect("http");
     let status = StatusCode::from_u16(resp.status().as_u16()).unwrap();
@@ -135,7 +131,10 @@ async fn tools_list_matches_stdio_set() {
         .iter()
         .map(|t| t["name"].as_str().unwrap().to_string())
         .collect();
-    let expected: Vec<String> = MCP_ADMIN_TOOL_NAMES.iter().map(|s| (*s).to_string()).collect();
+    let expected: Vec<String> = MCP_ADMIN_TOOL_NAMES
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
     assert_eq!(names, expected);
     let stdio = server.tools_list();
     assert_eq!(
@@ -209,9 +208,45 @@ async fn read_blocked_actor_gets_jsonrpc_error_without_data() {
     let msg = body["error"]["message"].as_str().unwrap_or("");
     assert!(msg.contains("forbidden") || msg.contains("deny"), "{body}");
     let text = body.to_string();
-    assert!(!text.contains("Alice note"), "must not leak note body: {text}");
+    assert!(
+        !text.contains("Alice note"),
+        "must not leak note body: {text}"
+    );
 
     let _ = shutdown_tx.send(());
     let _ = serve.await;
 }
 
+#[tokio::test]
+async fn admin_backed_mcp_queries_registered_runtime_resource() {
+    let widgets = AdminResourceSpec::new("widgets", "widgets.access").text_fields(["name"]);
+    let store = Arc::new(MemoryJsonStore::new());
+    store.insert_json("w1", json!({"name":"real-widget"}));
+    let mut runtime = AdminRuntime::new(PermissionPolicy::new());
+    runtime.register(widgets, store).expect("register widgets");
+    let audit = Arc::new(MemoryAuditLog::default());
+    let gateway = McpHttpGateway::from_admin(
+        Arc::new(runtime),
+        audit,
+        AdminPrincipal::new(
+            "u1",
+            ["widgets.access", "widgets.read", "widgets.scope.all"],
+        ),
+    );
+    let actor = AdminPrincipal::new(
+        "u1",
+        ["widgets.access", "widgets.read", "widgets.scope.all"],
+    );
+    let result = gateway
+        .server
+        .tools_call_with(
+            &actor,
+            "admin.query_records",
+            json!({"resource":"widgets"}),
+            None,
+            None,
+        )
+        .await
+        .expect("query widgets");
+    assert!(result.to_string().contains("real-widget"), "{result}");
+}

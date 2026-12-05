@@ -38,8 +38,17 @@ impl CapabilityInvoker for EchoInvoker {
         &self,
         _ctx: CapabilityInvokeContext,
         input: serde_json::Value,
-    ) -> Pin<Box<dyn Future<Output = Result<serde_json::Value, forge_contracts::capability::CapabilityError>> + Send + '_>>
-    {
+    ) -> Pin<
+        Box<
+            dyn Future<
+                    Output = Result<
+                        serde_json::Value,
+                        forge_contracts::capability::CapabilityError,
+                    >,
+                > + Send
+                + '_,
+        >,
+    > {
         Box::pin(async move { Ok(input) })
     }
 }
@@ -90,9 +99,8 @@ fn contribution_rejects_duplicate_capability_ids() {
 fn contribution_accepts_unique_bindings() {
     let a = CapabilityBinding::try_new(descriptor("orders.create"), Some(invoker())).unwrap();
     let b = CapabilityBinding::try_new(descriptor("orders.list"), Some(invoker())).unwrap();
-    let contrib =
-        CapabilityContribution::try_new(ModuleId::new("forge.module.orders"), vec![a, b])
-            .expect("unique");
+    let contrib = CapabilityContribution::try_new(ModuleId::new("forge.module.orders"), vec![a, b])
+        .expect("unique");
     assert_eq!(contrib.entries().len(), 2);
     assert_eq!(
         contrib.entries()[0].module_id,
@@ -102,8 +110,7 @@ fn contribution_accepts_unique_bindings() {
 
 #[tokio::test]
 async fn invoker_can_be_called_through_binding() {
-    let binding =
-        CapabilityBinding::try_new(descriptor("orders.create"), Some(invoker())).unwrap();
+    let binding = CapabilityBinding::try_new(descriptor("orders.create"), Some(invoker())).unwrap();
     let ctx = CapabilityInvokeContext {
         identity: Identity::default(),
         trace_id: Some("trace-1".into()),

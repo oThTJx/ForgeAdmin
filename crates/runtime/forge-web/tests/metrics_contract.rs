@@ -14,7 +14,9 @@ fn http_and_capability_counters_are_registered_once() {
 
     let text = metrics.render();
     assert!(
-        text.contains("forge_http_requests_total{method=\"GET\",route=\"/health\",status=\"200\"} 1"),
+        text.contains(
+            "forge_http_requests_total{method=\"GET\",route=\"/health\",status=\"200\"} 1"
+        ),
         "{text}"
     );
     assert!(
@@ -39,11 +41,13 @@ fn http_and_capability_counters_are_registered_once() {
     );
     // HELP/TYPE lines appear once each.
     assert_eq!(
-        text.matches("# TYPE forge_capability_calls_total counter").count(),
+        text.matches("# TYPE forge_capability_calls_total counter")
+            .count(),
         1
     );
     assert_eq!(
-        text.matches("# TYPE forge_http_requests_total counter").count(),
+        text.matches("# TYPE forge_http_requests_total counter")
+            .count(),
         1
     );
 }

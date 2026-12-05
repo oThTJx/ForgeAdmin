@@ -74,10 +74,7 @@ fn disabled_provider_errors() {
     };
     let err = resolve_with_catalog(&profile, &[], describe).expect_err("disabled dep");
     match err {
-        ComposeError::DisabledDependency {
-            module,
-            dependency,
-        } => {
+        ComposeError::DisabledDependency { module, dependency } => {
             assert_eq!(module, "forge.module.mall");
             assert_eq!(dependency, "forge.module.distribution");
         }
@@ -141,10 +138,7 @@ fn missing_dependency_errors_when_unknown() {
     })
     .expect_err("missing");
     match err {
-        ComposeError::MissingDependency {
-            module,
-            dependency,
-        } => {
+        ComposeError::MissingDependency { module, dependency } => {
             assert_eq!(module, "forge.module.mall");
             assert_eq!(dependency, "forge.module.distribution");
         }

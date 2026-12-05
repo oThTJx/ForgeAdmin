@@ -15,12 +15,12 @@ pub use assistant::{assistant_chat, AssistantGateway};
 #[cfg(feature = "assistant")]
 pub use customer_assistant::{
     customer_assistant_chat, customer_assistant_escalate, CustomerAssistantGateway,
-    CustomerPrincipal, CUSTOMER_ID_HEADER,
+    CustomerPrincipal, CustomerSessionSigner, CUSTOMER_SESSION_SECRET_ENV,
 };
-#[cfg(feature = "agent-run")]
-pub use runs::{start_run, RunsGateway};
 pub use handlers::{
     docs, health, metrics, openapi, ready, realtime_ws, DbPing, MetricsDoc, OpenApiDoc,
 };
 #[cfg(feature = "mcp-http")]
 pub use mcp::{mcp_http, McpHttpGateway};
+#[cfg(feature = "agent-run")]
+pub use runs::{review_run, start_run, RunExecutor, RunsGateway};

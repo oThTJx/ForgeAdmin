@@ -128,15 +128,13 @@ impl CapabilityAttempt<'_> {
                 kind: CapabilitySpanKind::Attempt,
                 attrs: attrs.clone(),
             });
-        self.recorder
-            .events
-            .lock()
-            .expect("poison")
-            .push(CapabilityTraceEvent::DeniedBeforeExecute {
+        self.recorder.events.lock().expect("poison").push(
+            CapabilityTraceEvent::DeniedBeforeExecute {
                 capability_id: self.capability_id.clone(),
                 traceparent: self.ctx.traceparent.clone(),
                 reason,
-            });
+            },
+        );
         tracing::info!(
             target: "forge.capability",
             traceparent = %attrs.traceparent,

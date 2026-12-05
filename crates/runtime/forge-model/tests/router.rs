@@ -84,7 +84,6 @@ fn context_requirement_fails_when_no_model_fits() {
 
 #[test]
 fn tool_use_never_lands_on_non_tool_model() {
-    let cfg = load_ai_config(&profile_from(ROUTING_PROFILE)).expect("cfg");
     // Remove fallback by resolving with a profile that only has chat-only for tool_use.
     let solo = r#"
 name = "admin"

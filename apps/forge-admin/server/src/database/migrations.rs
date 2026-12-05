@@ -73,7 +73,8 @@ fn product_schema_sql() -> String {
 }
 
 fn host_migrations() -> Vec<Migration> {
-    vec![
+    #[allow(unused_mut)]
+    let mut migrations = vec![
         Migration::new(1, "init", product_schema_sql()),
         Migration::new(
             2,
@@ -145,7 +146,20 @@ fn host_migrations() -> Vec<Migration> {
             "menu-owner-id-module-remap",
             OWNER_ID_MODULE_REMAP_SQL.to_string(),
         ),
-    ]
+    ];
+    #[cfg(feature = "assistant")]
+    migrations.push(Migration::new(
+        16,
+        "assistant-conversation",
+        crate::assistant_store::SCHEMA_SQL.to_string(),
+    ));
+    #[cfg(feature = "assistant")]
+    migrations.push(Migration::new(
+        17,
+        "assistant-postgres-fts",
+        forge_assistant::PG_KB_SCHEMA_SQL.to_string(),
+    ));
+    migrations
 }
 
 /// Module fragments compiled into this binary (used by tests / CLI without ModuleApp).
@@ -200,8 +214,8 @@ pub async fn run_with_fragments(
 ) -> Result<(), String> {
     let module_sets = group_module_sets(module_fragments)?;
     // Validate namespaces (duplicate local versions within a module, reserved ids).
-    let _plan =
-        NamespacedMigrator::new(host_migrations(), module_sets.clone()).map_err(|e| e.to_string())?;
+    let _plan = NamespacedMigrator::new(host_migrations(), module_sets.clone())
+        .map_err(|e| e.to_string())?;
 
     let host_store = PgMigrationStore::for_owner(db.clone(), MigrationOwner::host_ledger());
     let host_migrator = Migrator::new(host_migrations()).map_err(|e| e.to_string())?;

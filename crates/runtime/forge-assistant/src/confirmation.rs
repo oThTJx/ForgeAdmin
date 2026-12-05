@@ -38,8 +38,9 @@ impl ConfirmationStore {
         let args_hash = hash_args(arguments);
         let token = format!(
             "cnf_{}",
-            &hex::encode(Sha256::digest(format!("{session_id}:{tool}:{args_hash}").as_bytes()))
-                [..24]
+            &hex::encode(Sha256::digest(
+                format!("{session_id}:{tool}:{args_hash}").as_bytes()
+            ))[..24]
         );
         let pending = PendingConfirmation {
             token: token.clone(),
@@ -63,7 +64,9 @@ impl ConfirmationStore {
         arguments: &serde_json::Value,
     ) -> Result<PendingConfirmation, String> {
         let mut guard = self.inner.lock().expect("poison");
-        let pending = guard.remove(token).ok_or_else(|| "unknown confirmation token".to_string())?;
+        let pending = guard
+            .remove(token)
+            .ok_or_else(|| "unknown confirmation token".to_string())?;
         if pending.expires < Instant::now() {
             return Err("confirmation token expired".into());
         }

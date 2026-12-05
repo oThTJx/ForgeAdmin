@@ -70,8 +70,7 @@ guardrails = ["x"]
 
 #[tokio::test]
 async fn external_mcp_tool_appears_without_engine_edits() {
-    let src = McpToolSource::new("ext")
-        .with_tool("lookup", "ext.lookup");
+    let src = McpToolSource::new("ext").with_tool("lookup", "ext.lookup");
     src.set_response("lookup", json!({"hit": true}));
     let profile = load_profiles_from_toml(
         r#"

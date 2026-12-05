@@ -10,10 +10,7 @@ use forge_module_distribution::{
 use forge_module_distribution_api::DistributionHooks;
 use forge_module_mall::{test_user_ctx, MallModule};
 
-fn wired_pair() -> (
-    Arc<MemoryDistributionService>,
-    MallModule,
-) {
+fn wired_pair() -> (Arc<MemoryDistributionService>, MallModule) {
     let dist_svc = Arc::new(MemoryDistributionService::new());
     dist_svc.set_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)));
     let mall = MallModule::new(Arc::clone(&dist_svc) as Arc<dyn DistributionService>);

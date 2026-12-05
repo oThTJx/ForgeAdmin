@@ -82,10 +82,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         }
     };
 
-    let resolved = crate::profile::load_boot_profile(
-        config.profile_path.clone(),
-        config.bundles_dir.clone(),
-    )?;
+    let resolved =
+        crate::profile::load_boot_profile(config.profile_path.clone(), config.bundles_dir.clone())?;
     // assemble = register Contributions → capability catalog preflight.
     let mut modules = wiring::modules::assemble(&db, &resolved).await?;
     tracing::info!(
@@ -182,6 +180,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             openapi_value: http.openapi_value,
             http_metrics: http.http_metrics,
             urls: http.urls,
+            capability_catalog: modules.capability_catalog.clone(),
         },
     )
     .await?;

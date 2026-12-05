@@ -46,29 +46,21 @@ cost_per_1k_output = 0.0
 
 # Optional assistant (Plan 3B). Feature `assistant` + `[ai]` required at runtime.
 [assistant.operator]
-instructions = "You are the Forge operator assistant. Prefer tools; never invent SQL."
+instructions = "You are the Forge operator assistant. Use the docs.search tool for product guidance and never invent SQL."
 locale = "zh-CN"
 timezone = "Asia/Shanghai"
-sources = ["capabilities"]
-skills = ["refund"]
+sources = ["capabilities", "docs"]
 tools = []
 [assistant.operator.escalation]
 max_turns = 20
 handoff_queue = "ops"
 
-[assistant.skills.refund]
-audiences = ["operator"]
-instructions = "Use payment.refund only after confirming the order id with the operator."
-tools = ["payment.refund"]
-guardrails = ["never invent SQL", "mutating tools require confirmation"]
-examples = ["帮我退款订单 A"]
-
 [assistant.customer]
-instructions = "You help the signed-in customer with their own orders. Never access other tenants."
+instructions = "You help the signed-in customer with public product documentation. Never claim access to account data until a customer data source is configured."
 locale = "zh-CN"
 timezone = "Asia/Shanghai"
-sources = ["capabilities"]
-tools = ["orders.read"]
+sources = ["docs"]
+tools = ["docs.search"]
 [assistant.customer.escalation]
 max_turns = 10
 handoff_queue = "support"

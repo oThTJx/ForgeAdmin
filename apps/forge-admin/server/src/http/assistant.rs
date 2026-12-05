@@ -39,12 +39,12 @@ pub async fn assistant_chat(
     Inject(gateway): Inject<AssistantGateway>,
     Json(body): Json<ChatRequestBody>,
 ) -> Result<Json<serde_json::Value>, WebError> {
+    let session_id = scoped_session_id(user.user.id.as_str(), body.session_id, &user.session_id)
+        .map_err(WebError::BadRequest)?;
     let session = AssistantSession {
-        id: SessionId(
-            body.session_id
-                .unwrap_or_else(|| user.session_id.clone()),
-        ),
+        id: SessionId(session_id),
         principal: user.identity.clone(),
+        permissions: user.user.permissions.clone(),
         profile: gateway.profile.clone(),
     };
     let reply = chat(
@@ -70,4 +70,31 @@ pub async fn assistant_chat(
         }
     };
     Ok(Json(json!(body)))
+}
+
+fn scoped_session_id(
+    user_id: &str,
+    requested: Option<String>,
+    fallback: &str,
+) -> Result<String, String> {
+    let label = requested.unwrap_or_else(|| fallback.to_string());
+    if label.is_empty() || label.len() > 128 || label.chars().any(|c| c.is_control()) {
+        return Err("invalid assistant session id".into());
+    }
+    Ok(format!("{user_id}:{label}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_session_ids_are_scoped_by_authenticated_user() {
+        let alice =
+            scoped_session_id("alice", Some("shared".into()), "alice-session").expect("alice");
+        let bob = scoped_session_id("bob", Some("shared".into()), "bob-session").expect("bob");
+        assert_ne!(alice, bob);
+        assert_eq!(alice, "alice:shared");
+        assert_eq!(bob, "bob:shared");
+    }
 }

@@ -3,8 +3,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use forge_compose::{
-    build_capability_catalog, preflight_capabilities, CapabilityCatalogError, CapabilityObservation,
-    CAPABILITY_CATALOG_INSPECT_FORMAT,
+    build_capability_catalog, preflight_capabilities, CapabilityCatalogError,
+    CapabilityObservation, CAPABILITY_CATALOG_INSPECT_FORMAT,
 };
 use forge_contracts::capability::{
     AuditClass, CapabilityBinding, CapabilityDescriptor, CapabilityErrorCode,
@@ -20,8 +20,17 @@ impl CapabilityInvoker for Echo {
         &self,
         _ctx: CapabilityInvokeContext,
         input: serde_json::Value,
-    ) -> Pin<Box<dyn Future<Output = Result<serde_json::Value, forge_contracts::capability::CapabilityError>> + Send + '_>>
-    {
+    ) -> Pin<
+        Box<
+            dyn Future<
+                    Output = Result<
+                        serde_json::Value,
+                        forge_contracts::capability::CapabilityError,
+                    >,
+                > + Send
+                + '_,
+        >,
+    > {
         Box::pin(async move { Ok(input) })
     }
 }
@@ -68,7 +77,10 @@ fn code(err: CapabilityCatalogError) -> CapabilityErrorCode {
 
 #[test]
 fn catalog_sorts_deterministically() {
-    let modules = [ModuleId::new("forge.module.orders"), ModuleId::new("forge.module.crm")];
+    let modules = [
+        ModuleId::new("forge.module.orders"),
+        ModuleId::new("forge.module.crm"),
+    ];
     let catalog = build_capability_catalog(
         &modules,
         vec![
@@ -78,7 +90,10 @@ fn catalog_sorts_deterministically() {
         ],
     )
     .expect("catalog");
-    let ids: Vec<_> = catalog.iter().map(|e| e.capability_id().to_string()).collect();
+    let ids: Vec<_> = catalog
+        .iter()
+        .map(|e| e.capability_id().to_string())
+        .collect();
     assert_eq!(
         ids,
         vec![

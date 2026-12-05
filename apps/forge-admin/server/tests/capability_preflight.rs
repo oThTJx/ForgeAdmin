@@ -23,8 +23,12 @@ impl CapabilityInvoker for Echo {
         input: serde_json::Value,
     ) -> Pin<
         Box<
-            dyn Future<Output = Result<serde_json::Value, forge_contracts::capability::CapabilityError>>
-                + Send
+            dyn Future<
+                    Output = Result<
+                        serde_json::Value,
+                        forge_contracts::capability::CapabilityError,
+                    >,
+                > + Send
                 + '_,
         >,
     > {

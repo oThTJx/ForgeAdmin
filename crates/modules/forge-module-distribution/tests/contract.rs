@@ -7,9 +7,7 @@ use forge_compose::{build_capability_catalog, CapabilityObservation};
 use forge_contracts::capability::CapabilityContribution;
 use forge_kernel::core::{IdempotencyKey, ModuleId};
 use forge_kernel::module::ModuleAppBuilder;
-use forge_module_distribution::api::{
-    DistributionService, DistributionSurface, DEFAULT_BASE_BPS,
-};
+use forge_module_distribution::api::{DistributionService, DistributionSurface, DEFAULT_BASE_BPS};
 use forge_module_distribution::{
     test_user_ctx, DistributionModule, DistributionModuleSurface, MemoryDistributionService,
 };
@@ -17,9 +15,9 @@ use forge_module_distribution::{
 #[test]
 fn plan_for_returns_default_1000_bps() {
     let svc = MemoryDistributionService::new();
-    svc.set_hooks(forge_module_distribution_api::DistributionHooks::new(Arc::new(
-        forge_module_distribution::DefaultCommissionHook,
-    )));
+    svc.set_hooks(forge_module_distribution_api::DistributionHooks::new(
+        Arc::new(forge_module_distribution::DefaultCommissionHook),
+    ));
     let ctx = test_user_ctx();
     let plan = svc.plan_for(&ctx, "buyer-1", 10_000).expect("plan");
     assert_eq!(plan.commission_bps, DEFAULT_BASE_BPS);
@@ -30,9 +28,9 @@ fn plan_for_returns_default_1000_bps() {
 #[test]
 fn accrue_is_idempotent_by_key() {
     let svc = MemoryDistributionService::new();
-    svc.set_hooks(forge_module_distribution_api::DistributionHooks::new(Arc::new(
-        forge_module_distribution::DefaultCommissionHook,
-    )));
+    svc.set_hooks(forge_module_distribution_api::DistributionHooks::new(
+        Arc::new(forge_module_distribution::DefaultCommissionHook),
+    ));
     let ctx = test_user_ctx();
     let key = IdempotencyKey::new("order:o-1").expect("key");
     let a = svc.accrue(&ctx, &key, "o-1", 10_000).expect("first");

@@ -61,14 +61,20 @@ pub fn artifact_object_key(tenant: &str, run_id: &str, artifact_id: &str, versio
 }
 
 pub struct RunArtifactStore {
-    objects: MemoryObjectStore,
+    objects: std::sync::Arc<dyn ObjectStore>,
     meta: Mutex<HashMap<String, StoredArtifact>>,
 }
 
 impl RunArtifactStore {
     pub fn new() -> Self {
+        Self::with_object_store(std::sync::Arc::new(MemoryObjectStore::new(
+            b"forge-run-test-key",
+        )))
+    }
+
+    pub fn with_object_store(objects: std::sync::Arc<dyn ObjectStore>) -> Self {
         Self {
-            objects: MemoryObjectStore::new(b"forge-run-test-key"),
+            objects,
             meta: Mutex::new(HashMap::new()),
         }
     }
@@ -85,7 +91,8 @@ impl RunArtifactStore {
         let id = Uuid::new_v4().to_string();
         let version = 1u32;
         let key_s = artifact_object_key(tenant, &run_id.0, &id, version);
-        let key = ObjectKey::new(key_s.clone()).map_err(|e| ArtifactError::Invalid(e.to_string()))?;
+        let key =
+            ObjectKey::new(key_s.clone()).map_err(|e| ArtifactError::Invalid(e.to_string()))?;
         self.objects
             .put(PutObject {
                 key: key.clone(),

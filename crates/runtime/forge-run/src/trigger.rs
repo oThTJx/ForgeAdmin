@@ -43,6 +43,51 @@ pub struct MemoryDedupe {
     inner: std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
 
+#[cfg(feature = "postgres")]
+pub struct PgDedupe {
+    pool: sqlx::PgPool,
+}
+
+#[cfg(feature = "postgres")]
+impl PgDedupe {
+    pub fn new(db: &forge_data_postgres::PgDatabase) -> Self {
+        Self {
+            pool: db.pool().clone(),
+        }
+    }
+}
+
+#[cfg(feature = "postgres")]
+impl DedupeIndex for PgDedupe {
+    fn get(&self, key: &str) -> Option<RunId> {
+        block_on(async {
+            sqlx::query_as::<_, (String,)>("SELECT id FROM agent_run WHERE idempotency_key = $1")
+                .bind(key)
+                .fetch_optional(&self.pool)
+                .await
+                .ok()
+                .flatten()
+                .map(|(id,)| RunId(id))
+        })
+    }
+
+    fn put(&self, _key: &str, _id: &RunId) {
+        // `RunStore::create` persists the idempotency key atomically.
+    }
+}
+
+#[cfg(feature = "postgres")]
+fn block_on<T>(fut: impl std::future::Future<Output = T>) -> T {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => tokio::task::block_in_place(|| handle.block_on(fut)),
+        Err(_) => tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("dedupe runtime")
+            .block_on(fut),
+    }
+}
+
 impl MemoryDedupe {
     pub fn new() -> Self {
         Self::default()
@@ -89,10 +134,7 @@ impl RunTrigger {
         if req.kind.trim().is_empty() {
             return Err(TriggerError::Invalid("kind required".into()));
         }
-        let key = req
-            .dedupe_key
-            .as_ref()
-            .map(|k| format!("{}:{k}", req.kind));
+        let key = req.dedupe_key.as_ref().map(|k| format!("{}:{k}", req.kind));
         if let Some(ref k) = key {
             if let Some(existing) = self.dedupe.get(k) {
                 return Ok(TriggerResult {

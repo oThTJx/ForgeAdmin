@@ -40,8 +40,9 @@ pub fn mcp_admin_tools(schema: &AdminSchemaArtifact) -> Vec<McpToolSpec> {
 
     let list = McpToolSpec {
         name: MCP_ADMIN_TOOL_NAMES[0].into(),
-        description: "List Admin resources available in the current schema (id, permissions, field keys)."
-            .into(),
+        description:
+            "List Admin resources available in the current schema (id, permissions, field keys)."
+                .into(),
         input_schema: json!({
             "type": "object",
             "additionalProperties": false,
@@ -178,9 +179,11 @@ fn field_schema_for_key(resource: &AdminResourceSpec, key: &str) -> Value {
 
 fn json_schema_for_field(field: &FieldSpec) -> Value {
     let ty = match field.kind {
-        FieldKind::Text | FieldKind::Uuid | FieldKind::Date | FieldKind::Timestamp | FieldKind::Enum => {
-            "string"
-        }
+        FieldKind::Text
+        | FieldKind::Uuid
+        | FieldKind::Date
+        | FieldKind::Timestamp
+        | FieldKind::Enum => "string",
         FieldKind::Int => "integer",
         FieldKind::Float | FieldKind::Decimal => "number",
         FieldKind::Bool => "boolean",

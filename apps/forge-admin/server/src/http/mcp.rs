@@ -23,6 +23,16 @@ impl McpHttpGateway {
             rate: std::sync::Arc::new(SessionRateLimit::new(60, Duration::from_secs(60))),
         }
     }
+
+    pub fn from_admin(
+        runtime: std::sync::Arc<
+            forge_admin_runtime::AdminRuntime<forge_admin_runtime::PermissionPolicy>,
+        >,
+        audit: std::sync::Arc<dyn forge_admin_runtime::AuditSink>,
+        actor: AdminPrincipal,
+    ) -> Self {
+        Self::new(FixtureServer::from_admin(runtime, audit, actor))
+    }
 }
 
 struct SessionRateLimit {
@@ -74,10 +84,7 @@ pub async fn mcp_http(
     )?;
     gateway.rate.check(&user.session_id)?;
 
-    let actor = AdminPrincipal::from_identity(
-        user.identity.clone(),
-        user.user.permissions.clone(),
-    );
+    let actor = AdminPrincipal::from_identity(user.identity.clone(), user.user.permissions.clone());
     let client_ip = peer.0.map(|a| a.to_string());
     let user_agent = headers
         .get(http::header::USER_AGENT)
@@ -94,6 +101,8 @@ pub async fn mcp_http(
     .await
     {
         Some(resp) => Ok(Json(resp)),
-        None => Err(WebError::BadRequest("MCP notification has no HTTP body".into())),
+        None => Err(WebError::BadRequest(
+            "MCP notification has no HTTP body".into(),
+        )),
     }
 }

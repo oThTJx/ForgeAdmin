@@ -4,6 +4,38 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Customer assistant routes now require a signed `Authorization: Bearer` session
+  token verified with `FORGE_CUSTOMER_SESSION_SECRET`; the previous unsigned
+  `x-forge-customer-id` header path is removed. Operator and customer assistant
+  conversation IDs are scoped by the authenticated principal.
+- Assistant host wiring now uses the purpose-routed `ModelGateway` and fails at
+  startup when the configured provider key is missing.
+- Assistant conversations persist in Postgres (`assistant_conversation`) with
+  authenticated-user-scoped session IDs.
+- Assistant composes `CapabilityToolSource` from the single catalog and passes
+  the authenticated principal's permissions into each invocation.
+- Knowledge search uses Postgres FTS (`forge_kb_docs`) with audience filtering,
+  content-version checks, and citations; MemoryKb remains a test fixture.
+- Minimal worker profiles consume jobs through `PgJobQueue` rather than a
+  process-local memory queue and initialize the queue schema on boot.
+- HTTP MCP is projected from the live `AdminRuntime` and its audit sink. The
+  stdio binary proxies to the same host `/mcp` endpoint with a bearer session;
+  `--fixture` remains an explicit local-only mode.
+- Unconfigured durable run kinds return `503` instead of creating orphaned run
+  records.
+- Durable runs execute through the host, use Postgres-backed dedupe, persist
+  artifact references, write bytes to the configured object store, and
+  reconstruct pending review checkpoints after restart.
+
+### Fixed
+
+- Analytics capabilities are included directly in capability preflight instead
+  of mutating the already-frozen Contribution registry during host assembly.
+- Removed descriptor-only `capability.case.*` declarations from the
+  case-analysis module until real `CapabilityBinding`s exist.
+
 ## [0.1.0] — 2026-12-04
 
 Plan 0 Final Checkpoint: release readiness and contract fidelity.

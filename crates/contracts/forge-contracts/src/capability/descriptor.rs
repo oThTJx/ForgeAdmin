@@ -121,10 +121,7 @@ impl CapabilityDescriptor {
             .get("format_version")
             .and_then(|v| v.as_u64())
             .ok_or_else(|| {
-                CapabilityError::new(
-                    CapabilityErrorCode::SchemaInvalid,
-                    "missing format_version",
-                )
+                CapabilityError::new(CapabilityErrorCode::SchemaInvalid, "missing format_version")
             })?;
         if format_version != u64::from(CAPABILITY_DESCRIPTOR_FORMAT) {
             return Err(CapabilityError::new(
@@ -334,8 +331,10 @@ fn validate_effect_contract(
             "destructive capabilities require IdempotencyClass::Required",
         ));
     }
-    if matches!(effect, EffectClass::Mutating | EffectClass::Destructive | EffectClass::External)
-        && audit == AuditClass::NotApplicable
+    if matches!(
+        effect,
+        EffectClass::Mutating | EffectClass::Destructive | EffectClass::External
+    ) && audit == AuditClass::NotApplicable
     {
         return Err(CapabilityError::new(
             CapabilityErrorCode::EffectContractInvalid,

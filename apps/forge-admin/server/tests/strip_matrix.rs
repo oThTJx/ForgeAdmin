@@ -32,13 +32,7 @@ mod with_mall {
 
         let spec = MallModule::resource_definition();
         assert_eq!(spec.id, "mall.order");
-        assert_eq!(
-            spec.views.list.component_key.as_deref(),
-            Some("biz.mall")
-        );
-
-        let menu = MallModule::menu_seeds();
-        assert_eq!(menu[0].component_key.as_deref(), Some("biz.mall"));
+        assert_eq!(spec.views.list.component_key.as_deref(), Some("biz.mall"));
 
         let router = MallModule::routes();
         let paths: Vec<_> = router

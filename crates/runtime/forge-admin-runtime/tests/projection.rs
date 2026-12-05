@@ -115,7 +115,11 @@ fn projected_command_is_visible_as_admin_resource() {
 fn non_crud_capability_composes_without_admin_projection() {
     let catalog = catalog(vec![(
         "demo.accrue",
-        binding("demo.accrue", CapabilityKind::Command, EffectClass::Mutating),
+        binding(
+            "demo.accrue",
+            CapabilityKind::Command,
+            EffectClass::Mutating,
+        ),
     )]);
     // Zero Admin projections → empty projected resources; capability still in catalog.
     let out = project_admin(&catalog, &[], &[]).expect("project");
@@ -142,10 +146,10 @@ fn legacy_admin_resource_contribution_unchanged_on_collision() {
         views: vec![ViewSpec::generated(ViewKind::Detail)],
         actions: vec![action("projected_cancel")],
     }];
-    let out = project_admin(&catalog, &projections, &[legacy.clone()]).expect("project");
+    let out =
+        project_admin(&catalog, &projections, std::slice::from_ref(&legacy)).expect("project");
     assert!(out.diagnostics.iter().any(|d| {
-        matches!(d, ProjectionError::Conflict(_))
-            && d.code() == ProjectionErrorCode::Conflict
+        matches!(d, ProjectionError::Conflict(_)) && d.code() == ProjectionErrorCode::Conflict
     }));
     let orders = out
         .resources

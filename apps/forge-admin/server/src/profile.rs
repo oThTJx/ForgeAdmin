@@ -41,8 +41,8 @@ pub fn admin_embedded() -> EmbeddedProfile {
 
 /// Fail closed when `[ai]` is present but invalid (Plan 3A).
 pub fn validate_ai_section(profile_toml: &str) -> Result<(), String> {
-    let manifest: ProfileManifest = toml::from_str(profile_toml)
-        .map_err(|e| format!("parse profile for [ai]: {e}"))?;
+    let manifest: ProfileManifest =
+        toml::from_str(profile_toml).map_err(|e| format!("parse profile for [ai]: {e}"))?;
     load_ai_config(&manifest).map_err(|e| format!("[ai] config: {e}"))?;
     Ok(())
 }

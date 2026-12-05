@@ -28,12 +28,18 @@ impl AnalyticsCapabilitySet {
 
     pub fn bindings(self: &Arc<Self>) -> Vec<CapabilityBinding> {
         vec![
-            CapabilityBinding::new(query_descriptor(), Arc::new(QueryInvoker {
-                inner: Arc::clone(self),
-            })),
-            CapabilityBinding::new(snapshot_descriptor(), Arc::new(SnapshotInvoker {
-                inner: Arc::clone(self),
-            })),
+            CapabilityBinding::new(
+                query_descriptor(),
+                Arc::new(QueryInvoker {
+                    inner: Arc::clone(self),
+                }),
+            ),
+            CapabilityBinding::new(
+                snapshot_descriptor(),
+                Arc::new(SnapshotInvoker {
+                    inner: Arc::clone(self),
+                }),
+            ),
         ]
     }
 }
@@ -116,9 +122,9 @@ impl CapabilityInvoker for QueryInvoker {
                 .registry
                 .query(&mctx, req)
                 .map_err(to_capability_err)?;
-            Ok(serde_json::to_value(result).map_err(|e| {
+            serde_json::to_value(result).map_err(|e| {
                 CapabilityError::new(CapabilityErrorCode::SchemaInvalid, e.to_string())
-            })?)
+            })
         })
     }
 }
@@ -149,9 +155,8 @@ impl CapabilityInvoker for SnapshotInvoker {
                         "analytics.snapshot requires now_unix",
                     )
                 })?;
-            let offset = timezone_offset_secs(&timezone).map_err(|e| {
-                CapabilityError::new(CapabilityErrorCode::SchemaInvalid, e)
-            })?;
+            let offset = timezone_offset_secs(&timezone)
+                .map_err(|e| CapabilityError::new(CapabilityErrorCode::SchemaInvalid, e))?;
             let (from_unix, to_unix) = day_bounds_unix(now_unix, offset);
             let range = TimeRange::new(from_unix, to_unix, timezone);
             let snap = self

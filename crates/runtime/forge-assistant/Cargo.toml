@@ -9,6 +9,7 @@ description = "Assistant engine: profiles, tool sources, confirmation (Plan 3B)"
 [features]
 default = []
 kb = []
+postgres = ["kb", "dep:forge-data", "dep:forge-data-postgres"]
 
 [dependencies]
 forge-kernel = { workspace = true }
@@ -16,6 +17,8 @@ forge-contracts = { workspace = true }
 forge-compose = { workspace = true }
 forge-agent = { workspace = true }
 forge-model = { workspace = true }
+forge-data = { workspace = true, optional = true }
+forge-data-postgres = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

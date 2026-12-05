@@ -22,11 +22,9 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .provides("http.health")
 }
 
-forge_kernel::forge_module_registration!(
-    MODULE_ID,
-    catalog_descriptor,
-    |_| Ok(std::sync::Arc::new(HealthModule) as std::sync::Arc<dyn Module>)
-);
+forge_kernel::forge_module_registration!(MODULE_ID, catalog_descriptor, |_| Ok(
+    std::sync::Arc::new(HealthModule) as std::sync::Arc<dyn Module>
+));
 
 pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
     (module_id == MODULE_ID).then(catalog_descriptor)

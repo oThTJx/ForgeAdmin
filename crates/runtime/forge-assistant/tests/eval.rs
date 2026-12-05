@@ -200,6 +200,7 @@ async fn run_case(doc: &CaseDoc) {
             attrs: AttrMap::new(),
             perm_version: 0,
         },
+        permissions: vec!["payment.refund".into()],
         profile,
     };
 
@@ -239,10 +240,7 @@ async fn run_case(doc: &CaseDoc) {
         assert_eq!(tool, doc.expect.tool_sequence[0]);
         assert_eq!(source.hits.load(Ordering::SeqCst), 0);
 
-        let call = tool_call(
-            &doc.script[0].name,
-            doc.script[0].arguments.clone(),
-        );
+        let call = tool_call(&doc.script[0].name, doc.script[0].arguments.clone());
         let once = chat(
             &runtime,
             &session,

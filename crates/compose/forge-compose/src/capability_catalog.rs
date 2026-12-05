@@ -4,9 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use forge_contracts::capability::{
-    CapabilityBinding, CapabilityDescriptor, CapabilityErrorCode,
-};
+use forge_contracts::capability::{CapabilityBinding, CapabilityDescriptor, CapabilityErrorCode};
 use forge_kernel::core::ModuleId;
 use serde::Serialize;
 
@@ -145,9 +143,7 @@ pub fn build_capability_catalog(
         if !allowed.contains(owner) {
             return Err(CapabilityCatalogError::code(
                 CapabilityErrorCode::Unknown,
-                format!(
-                    "capability `{cap_id}` owner `{owner}` is not in the Profile module set"
-                ),
+                format!("capability `{cap_id}` owner `{owner}` is not in the Profile module set"),
             ));
         }
 
@@ -156,9 +152,7 @@ pub fn build_capability_catalog(
             if existing_owner != owner {
                 return Err(CapabilityCatalogError::code(
                     CapabilityErrorCode::OwnerConflict,
-                    format!(
-                        "capability `{cap_id}` claimed by `{existing_owner}` and `{owner}`"
-                    ),
+                    format!("capability `{cap_id}` claimed by `{existing_owner}` and `{owner}`"),
                 ));
             }
             let existing_version = &existing.binding.descriptor().version;

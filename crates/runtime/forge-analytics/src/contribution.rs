@@ -36,10 +36,7 @@ impl MetricContribution {
     }
 
     pub fn descriptors(&self) -> Vec<&MetricDescriptor> {
-        self.batches
-            .iter()
-            .flat_map(|b| b.metrics.iter())
-            .collect()
+        self.batches.iter().flat_map(|b| b.metrics.iter()).collect()
     }
 
     pub fn into_batches(self) -> Vec<MetricBatch> {

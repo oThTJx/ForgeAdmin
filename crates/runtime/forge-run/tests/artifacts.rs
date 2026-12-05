@@ -1,8 +1,10 @@
 //! Tenant-scoped artifacts (Plan 5 Task 4).
 
+use forge_contracts::storage::{ObjectKey, ObjectStore};
 use forge_run::{
     artifact_object_key, ArtifactError, Citation, NewArtifact, RunArtifactStore, RunId,
 };
+use forge_storage::MemoryObjectStore;
 
 #[tokio::test]
 async fn tenants_are_isolated_and_citations_carry_path_version() {
@@ -55,4 +57,29 @@ async fn tenants_are_isolated_and_citations_carry_path_version() {
 
     let expected = artifact_object_key("tenant-a", "run-a", &a.reference.id, 1);
     assert_eq!(a.key, expected);
+}
+
+#[tokio::test]
+async fn artifact_store_uses_injected_object_store() {
+    let objects = std::sync::Arc::new(MemoryObjectStore::new(b"injected-key"));
+    let store = RunArtifactStore::with_object_store(objects.clone());
+    let run = RunId("run-injected".into());
+    let stored = store
+        .put(
+            "tenant-a",
+            &run,
+            NewArtifact {
+                name: "report".into(),
+                kind: "case.report".into(),
+                bytes: b"durable bytes".to_vec(),
+                citations: vec![],
+            },
+        )
+        .await
+        .expect("put");
+    let key = ObjectKey::new(stored.key.clone()).expect("key");
+    assert_eq!(
+        objects.get_bytes(&key).await.expect("object"),
+        b"durable bytes"
+    );
 }

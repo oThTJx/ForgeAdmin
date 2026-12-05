@@ -568,9 +568,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                     return Err(AdminError::Message(e.to_string()));
                 }
             }
-            tx.commit()
-                .await
-                .map_err(AdminError::from)?;
+            tx.commit().await.map_err(AdminError::from)?;
         } else {
             provider.create(record.clone()).await?;
             self.emit_audit(
@@ -727,9 +725,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                     return Err(AdminError::Message(e.to_string()));
                 }
             }
-            tx.commit()
-                .await
-                .map_err(AdminError::from)?;
+            tx.commit().await.map_err(AdminError::from)?;
         } else {
             let guard = guard_owned
                 .as_ref()
@@ -876,9 +872,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                     return Err(AdminError::Message(e.to_string()));
                 }
             }
-            tx.commit()
-                .await
-                .map_err(AdminError::from)?;
+            tx.commit().await.map_err(AdminError::from)?;
         } else {
             let guard = guard_owned
                 .as_ref()
@@ -965,9 +959,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                     return Err(AdminError::Message(e.to_string()));
                 }
             }
-            tx.commit()
-                .await
-                .map_err(AdminError::from)?;
+            tx.commit().await.map_err(AdminError::from)?;
         } else if let Some(field) = soft_field {
             let mut data = existing.data;
             if let Some(obj) = data.as_object_mut() {

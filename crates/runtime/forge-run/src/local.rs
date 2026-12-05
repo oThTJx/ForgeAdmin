@@ -73,7 +73,9 @@ impl LocalRunner {
                 continue;
             }
 
-            let output = self.execute_with_retry(id, step.as_ref(), &ctx, input.clone()).await?;
+            let output = self
+                .execute_with_retry(id, step.as_ref(), &ctx, input.clone())
+                .await?;
             let step_no = (idx as u32) + 1;
             self.store.checkpoint(
                 id,

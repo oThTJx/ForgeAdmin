@@ -49,7 +49,7 @@ pub fn estimate_prompt_tokens(req: &CompletionRequest) -> u32 {
                 .map(|t| t.name.len() + t.description.len() + t.parameters.to_string().len())
                 .sum(),
         );
-    let tokens = (bytes + 3) / 4;
+    let tokens = bytes.div_ceil(4);
     tokens.max(1) as u32
 }
 

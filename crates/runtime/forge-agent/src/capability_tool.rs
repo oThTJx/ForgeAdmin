@@ -117,8 +117,7 @@ pub fn capability_tools(
             IdempotencyClass::Supported | IdempotencyClass::Required
         );
         // Fail closed at projection time for destructive without Required.
-        if desc.effect == EffectClass::Destructive
-            && desc.idempotency != IdempotencyClass::Required
+        if desc.effect == EffectClass::Destructive && desc.idempotency != IdempotencyClass::Required
         {
             return Err(ProjectionError::IdempotencyRequired(desc.id.clone()));
         }
@@ -161,11 +160,11 @@ pub async fn invoke_capability_tool(
         EffectClass::Mutating | EffectClass::External | EffectClass::Destructive
     ) && tool.approval == ApprovalRequirement::None
     {
-        return Err(ProjectionError::ApprovalRequired(tool.capability_id.clone()));
+        return Err(ProjectionError::ApprovalRequired(
+            tool.capability_id.clone(),
+        ));
     }
-    if tool.effect == EffectClass::Destructive
-        && tool.idempotency != IdempotencyClass::Required
-    {
+    if tool.effect == EffectClass::Destructive && tool.idempotency != IdempotencyClass::Required {
         return Err(ProjectionError::IdempotencyRequired(
             tool.capability_id.clone(),
         ));

@@ -16,7 +16,12 @@ fn code_for(err: AdminError) -> &'static str {
 fn unique_violation_maps_to_409_conflict() {
     let err = AdminError::from_data(DataError::UniqueViolation("dup".into()));
     assert_eq!(status_for(err), 409);
-    assert_eq!(code_for(AdminError::from_data(DataError::UniqueViolation("dup".into()))), "conflict");
+    assert_eq!(
+        code_for(AdminError::from_data(DataError::UniqueViolation(
+            "dup".into()
+        ))),
+        "conflict"
+    );
 }
 
 #[test]
@@ -24,7 +29,9 @@ fn foreign_key_maps_to_400_bad_request() {
     let err = AdminError::from_data(DataError::ForeignKeyViolation("fk".into()));
     assert_eq!(status_for(err), 400);
     assert_eq!(
-        code_for(AdminError::from_data(DataError::ForeignKeyViolation("fk".into()))),
+        code_for(AdminError::from_data(DataError::ForeignKeyViolation(
+            "fk".into()
+        ))),
         "bad_request"
     );
 }

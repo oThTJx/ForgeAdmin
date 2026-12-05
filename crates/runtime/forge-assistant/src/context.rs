@@ -25,7 +25,10 @@ pub fn assemble_prompt(
     budget: ContextBudget,
 ) -> String {
     let mut sections = Vec::new();
-    sections.push(format!("# identity\naudience={:?}\nlocale={}", profile.audience, profile.locale));
+    sections.push(format!(
+        "# identity\naudience={:?}\nlocale={}",
+        profile.audience, profile.locale
+    ));
     sections.push(format!("# instructions\n{}", profile.instructions));
     if !profile.skills.is_empty() {
         sections.push(format!("# skills\n{}", profile.skills.join(", ")));

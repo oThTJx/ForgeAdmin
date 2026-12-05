@@ -651,11 +651,9 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .provides("permissions")
 }
 
-forge_kernel::forge_module_registration!(
-    MODULE_ID,
-    catalog_descriptor,
-    |_| Ok(std::sync::Arc::new(SystemModule) as std::sync::Arc<dyn Module>)
-);
+forge_kernel::forge_module_registration!(MODULE_ID, catalog_descriptor, |_| Ok(
+    std::sync::Arc::new(SystemModule) as std::sync::Arc<dyn Module>
+));
 
 fn permission_codes() -> Vec<&'static str> {
     system_permission_codes()

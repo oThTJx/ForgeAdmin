@@ -13,25 +13,25 @@ mod tool_source;
 
 pub use confirmation::{ConfirmationStore, PendingConfirmation};
 pub use context::{assemble_prompt, ContextBudget};
-pub use customer::{
-    customer_tool_allowlist, require_customer, HandoffLog, HandoffRecord,
-};
+pub use customer::{customer_tool_allowlist, require_customer, HandoffLog, HandoffRecord};
 pub use engine::{
     chat, AssistantError, AssistantRuntime, AssistantSession, AuditRow, ChatInput, ChatReply,
 };
+pub use forge_agent::ToolDefinition;
 pub use model_loop::{
-    tool_call, ModelLoop, ModelLoopFuture, ModelStep, ReplyModel, ScriptedModel,
+    tool_call, GatewayModelLoop, ModelLoop, ModelLoopFuture, ModelStep, ReplyModel, ScriptedModel,
 };
-pub use profile::{load_profiles, load_profiles_from_toml, AssistantProfile, Audience, EscalationPolicy};
+pub use profile::{
+    load_profiles, load_profiles_from_toml, AssistantProfile, Audience, EscalationPolicy,
+};
 pub use skill::{apply_skills, load_skills, AssistantSkill};
-pub use sources::McpToolSource;
 #[cfg(feature = "kb")]
-pub use sources::{
-    content_version, DocAudience, DocHit, DocsToolSource, IndexedDoc, MemoryKb,
-};
+pub use sources::{content_version, DocAudience, DocHit, DocsToolSource, IndexedDoc, MemoryKb};
+pub use sources::{CapabilityToolSource, McpToolSource, PERMISSIONS_ATTR};
+#[cfg(feature = "postgres")]
+pub use sources::{PgDocsToolSource, PG_KB_SCHEMA_SQL};
 pub use store::{
     ConversationState, ConversationStore, MemoryConversationStore, SessionId, StoreError, Turn,
     TurnRole,
 };
-pub use forge_agent::ToolDefinition;
 pub use tool_source::{ToolCall, ToolResult, ToolSource, ToolSourceError};

@@ -383,11 +383,9 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .provides("jobs.queue")
 }
 
-forge_kernel::forge_module_registration!(
-    MODULE_ID,
-    catalog_descriptor,
-    |_| Ok(std::sync::Arc::new(TaskModule) as std::sync::Arc<dyn Module>)
-);
+forge_kernel::forge_module_registration!(MODULE_ID, catalog_descriptor, |_| Ok(
+    std::sync::Arc::new(TaskModule) as std::sync::Arc<dyn Module>
+));
 
 fn permission_codes() -> Vec<&'static str> {
     vec!["task.access", "task.enqueue", "task.run", "task.schedule"]

@@ -20,11 +20,11 @@ use forge_contracts::capability::{
     CapabilityKind, CapabilityPolicy, EffectClass, IdempotencyClass, ModuleContextBridge,
 };
 use forge_kernel::core::{ActorKind, Identity, ModuleContext, ModuleId};
+use forge_kernel::module::ContributionRegistry;
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleRegistrar, ModuleResult,
     ModuleShutdownContext,
 };
-use forge_kernel::module::ContributionRegistry;
 use forge_module_distribution_api::{
     assert_unique_hook_codes, DistributionHook, DistributionHooks, DistributionService,
     DistributionSurface, METRIC_COMMISSION, MODULE_ID,
@@ -75,8 +75,7 @@ impl DistributionModule {
             .get::<DistributionHooks>()
             .cloned()
             .unwrap_or_default();
-        assert_unique_hook_codes(&hooks)
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        assert_unique_hook_codes(&hooks).map_err(|e| ModuleError::Message(e.to_string()))?;
         service.set_hooks(hooks);
         Ok(())
     }
@@ -257,7 +256,10 @@ impl DistributionModule {
 
     pub fn metric_contribution() -> MetricContribution {
         let metrics = Self::metric_descriptors();
-        MetricContribution::new(metrics.clone(), Arc::new(DescriptorOnlyHandler::new(metrics)))
+        MetricContribution::new(
+            metrics.clone(),
+            Arc::new(DescriptorOnlyHandler::new(metrics)),
+        )
     }
 }
 
@@ -272,18 +274,14 @@ impl CapabilityInvoker for PlanInvoker {
         input: Value,
     ) -> Pin<
         Box<
-            dyn Future<
-                    Output = Result<Value, forge_contracts::capability::CapabilityError>,
-                > + Send
+            dyn Future<Output = Result<Value, forge_contracts::capability::CapabilityError>>
+                + Send
                 + 'a,
         >,
     > {
         Box::pin(async move {
             let mctx = ModuleContext::from_invoke(ctx, ActorKind::User);
-            let buyer = input
-                .get("buyer_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let buyer = input.get("buyer_id").and_then(|v| v.as_str()).unwrap_or("");
             let total = input
                 .get("total_cents")
                 .and_then(|v| v.as_i64())
@@ -310,9 +308,8 @@ impl CapabilityInvoker for AccrueInvoker {
         input: Value,
     ) -> Pin<
         Box<
-            dyn Future<
-                    Output = Result<Value, forge_contracts::capability::CapabilityError>,
-                > + Send
+            dyn Future<Output = Result<Value, forge_contracts::capability::CapabilityError>>
+                + Send
                 + 'a,
         >,
     > {
@@ -335,10 +332,7 @@ impl CapabilityInvoker for AccrueInvoker {
                     e.to_string(),
                 )
             })?;
-            let order_id = input
-                .get("order_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let order_id = input.get("order_id").and_then(|v| v.as_str()).unwrap_or("");
             let total = input
                 .get("total_cents")
                 .and_then(|v| v.as_i64())

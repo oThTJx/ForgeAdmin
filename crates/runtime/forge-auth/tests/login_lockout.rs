@@ -1,7 +1,7 @@
 use forge_auth::{
-    attempt_key, unix_now, AuthError, AuthService, HARD_FAILURES, HARD_LOCK_SECS,
-    LoginAttemptStore, MemoryLoginAttemptStore, MemorySessionStore, MemoryUserDirectory,
-    PasswordHasher, UserAccount, UserStatus, LOCK_SECS, MAX_FAILURES,
+    attempt_key, unix_now, AuthError, AuthService, LoginAttemptStore, MemoryLoginAttemptStore,
+    MemorySessionStore, MemoryUserDirectory, PasswordHasher, UserAccount, UserStatus,
+    HARD_FAILURES, HARD_LOCK_SECS, LOCK_SECS, MAX_FAILURES,
 };
 use forge_kernel::core::AttrMap;
 use std::sync::Arc;

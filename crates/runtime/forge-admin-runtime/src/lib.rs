@@ -102,8 +102,8 @@ pub use schema_export::{
     build_admin_schema_with_slots, export_admin_schema, export_admin_schema_with_slots,
     AdminSchemaArtifact,
 };
-pub use tools::{mcp_admin_tools, McpToolSpec, MCP_ADMIN_TOOL_NAMES};
 pub use sql::{ColumnType, TableResourceProvider};
+pub use tools::{mcp_admin_tools, McpToolSpec, MCP_ADMIN_TOOL_NAMES};
 pub use uow::{memory_unit_of_work, AdminUnitFuture, AdminUnitOfWork, MemoryAdminUnitOfWork};
 pub use validation::{
     export_fields, import_fields, project_for_view, validate_create, validate_filter,

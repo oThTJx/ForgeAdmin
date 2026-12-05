@@ -6,6 +6,7 @@ use forge_admin_runtime::{AdminRuntime, PermissionPolicy, SharedAudit};
 use forge_auth::{AuthGateway, SharedAuth};
 use forge_cache::{Cache, MemoryCacheStore};
 use forge_cache_redis::RedisCacheStore;
+use forge_compose::CapabilityCatalog;
 use forge_contracts::cache::CacheStore;
 use forge_data::Executor;
 use forge_data_postgres::PgDatabase;
@@ -42,6 +43,7 @@ pub struct DiInputs {
     pub openapi_value: Value,
     pub http_metrics: Arc<forge_web::Metrics>,
     pub urls: Arc<UrlGenerator>,
+    pub capability_catalog: CapabilityCatalog,
 }
 
 /// Bind host + module seams into the open Module registration container (single DI graph).
@@ -66,6 +68,7 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
         openapi_value,
         http_metrics,
         urls,
+        capability_catalog: _capability_catalog,
     } = input;
 
     let auth_for_gateway = auth.clone();
@@ -90,7 +93,8 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
         .map_err(|e| e.to_string())?;
     b.singleton::<SharedInvalidation>(move || Ok(invalidation.clone()))
         .map_err(|e| e.to_string())?;
-    b.singleton::<SharedAudit>(move || Ok(audit.clone()))
+    let audit_for_di = audit.clone();
+    b.singleton::<SharedAudit>(move || Ok(audit_for_di.clone()))
         .map_err(|e| e.to_string())?;
     let admin_for_di = admin.clone();
     b.singleton::<AppAdmin>(move || Ok(admin_for_di.clone()))
@@ -99,6 +103,8 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
         .map_err(|e| e.to_string())?;
     b.singleton::<SharedJobAdmin>(move || Ok(job_admin.clone()))
         .map_err(|e| e.to_string())?;
+    #[cfg(feature = "agent-run")]
+    let run_object_store = storage.object_store().clone();
     b.singleton::<SharedStorage>(move || Ok(storage.clone()))
         .map_err(|e| e.to_string())?;
     b.singleton::<OpenApiDoc>(move || Ok(OpenApiDoc(openapi_value.clone())))
@@ -124,21 +130,20 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
 
     #[cfg(feature = "mcp-http")]
     {
-        // Live AdminRuntime→MCP bridge lands with host schema export; fixture keeps
-        // the feature-gated route injectable for smoke / integration tests.
-        let gateway = crate::http::McpHttpGateway::new(forge_mcp::FixtureServer::notes(
-            "host",
-            &["*"],
-        ));
+        let gateway = crate::http::McpHttpGateway::from_admin(
+            admin.clone(),
+            audit.clone(),
+            forge_admin_runtime::AdminPrincipal::new("mcp-http", std::iter::empty::<&str>()),
+        );
         b.singleton::<crate::http::McpHttpGateway>(move || Ok(gateway.clone()))
             .map_err(|e| e.to_string())?;
     }
 
     #[cfg(feature = "assistant")]
-    crate::wiring::ai::bind_assistant(b)?;
+    crate::wiring::ai::bind_assistant(b, &db, &_capability_catalog).await?;
 
     #[cfg(feature = "agent-run")]
-    crate::wiring::ai::bind_agent_runs(b, &db).await?;
+    crate::wiring::ai::bind_agent_runs(b, &db, run_object_store).await?;
 
     let optional_cache: Option<Arc<Cache>> = match config.cache_driver {
         CacheDriver::None => None,

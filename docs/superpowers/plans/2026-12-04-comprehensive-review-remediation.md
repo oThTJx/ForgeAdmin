@@ -678,8 +678,12 @@ git commit -m "fix: close accessibility acceptance gaps"
 
 - [x] `cp .env.example .env` then set `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `FORGE_ADMIN_PASSWORD`, `FORGE_METRICS_TOKEN`; `docker compose up -d --build` on a clean clone → `/ready` 200
 - [x] `cargo test --workspace --all-features` and `pnpm --filter forge-admin-web test` pass
-- [x] `scripts/ci.sh` green including docs-link, registry matrix, and hard-fail security audit
+- [ ] `scripts/ci.sh` green including docs-link, registry matrix, and hard-fail security audit
 - [x] `api-minimal` serves `/health` and 404s `/admin/*`; `--role worker` binds no listener
 - [x] Every icon-only control has an i18n `aria-label`; contrast ≥ 4.5:1
 - [x] Create tag `v0.1.0` **here** (after Tasks 1–11); hand off to 0.2:
       module ecosystem (Plan 2, after Plan 1) + AdminResourceSpec-only MCP (Plan 3B Tasks 6–7)
+
+**Review correction (2026-12-05):** the tag is historical; the two unchecked
+items were later documented as deferred in the acceptance baseline and are not
+evidence of a green full gate.

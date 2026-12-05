@@ -32,6 +32,10 @@ impl MemoryRetryQueue {
         self.jobs.lock().expect("jobs").len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.jobs.lock().expect("jobs").is_empty()
+    }
+
     pub fn snapshot(&self) -> Vec<RetryJob> {
         self.jobs.lock().expect("jobs").clone()
     }
@@ -92,8 +96,7 @@ impl MallOrderService {
             let mut store = self.orders.lock().expect("orders");
             if let Some(existing) = store.get(&id) {
                 // Idempotent re-entry: still call accrue with the same key (no double write).
-                let key = IdempotencyKey::new(format!("order:{id}"))
-                    .map_err(|e| e.to_string())?;
+                let key = IdempotencyKey::new(format!("order:{id}")).map_err(|e| e.to_string())?;
                 match self
                     .distribution
                     .accrue(ctx, &key, &id, existing.total_cents)
@@ -125,8 +128,7 @@ impl MallOrderService {
             );
         }
 
-        let key =
-            IdempotencyKey::new(format!("order:{id}")).map_err(|e| e.to_string())?;
+        let key = IdempotencyKey::new(format!("order:{id}")).map_err(|e| e.to_string())?;
         match self.distribution.accrue(ctx, &key, &id, total_cents) {
             Ok(accrual) => {
                 let mut store = self.orders.lock().expect("orders");

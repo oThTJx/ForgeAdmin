@@ -10,6 +10,10 @@ use std::pin::Pin;
 use std::sync::Mutex;
 
 use forge_agent::ToolDefinition;
+#[cfg(feature = "postgres")]
+use forge_data::{Executor, Statement, Value as DataValue};
+#[cfg(feature = "postgres")]
+use forge_data_postgres::PgDatabase;
 use forge_kernel::core::ModuleContext;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -38,12 +42,15 @@ impl DocAudience {
     }
 
     fn visible_to(self, caller: Audience) -> bool {
-        match (self, caller) {
-            (DocAudience::Public, _) => true,
-            (DocAudience::Customer, Audience::Customer | Audience::Operator) => true,
-            (DocAudience::Operator, Audience::Operator) => true,
-            _ => false,
-        }
+        matches!(
+            (self, caller),
+            (DocAudience::Public, _)
+                | (
+                    DocAudience::Customer,
+                    Audience::Customer | Audience::Operator
+                )
+                | (DocAudience::Operator, Audience::Operator)
+        )
     }
 }
 
@@ -243,5 +250,203 @@ impl ToolSource for DocsToolSource {
                 }),
             })
         })
+    }
+}
+
+#[cfg(feature = "postgres")]
+pub const PG_KB_SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS forge_kb_docs (
+  path TEXT PRIMARY KEY,
+  version TEXT NOT NULL,
+  audience TEXT NOT NULL CHECK (audience IN ('public','customer','operator')),
+  body TEXT NOT NULL,
+  tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', body)) STORED
+);
+CREATE INDEX IF NOT EXISTS forge_kb_docs_tsv_idx ON forge_kb_docs USING GIN (tsv)
+"#;
+
+#[cfg(feature = "postgres")]
+#[derive(Clone)]
+pub struct PgDocsToolSource {
+    db: PgDatabase,
+}
+
+#[cfg(feature = "postgres")]
+impl PgDocsToolSource {
+    pub fn new(db: &PgDatabase) -> Self {
+        Self { db: db.clone() }
+    }
+
+    pub async fn ensure_schema(&self) -> Result<(), ToolSourceError> {
+        for statement in PG_KB_SCHEMA_SQL
+            .split(';')
+            .map(str::trim)
+            .filter(|sql| !sql.is_empty())
+        {
+            self.db
+                .execute(Statement::new(statement, Vec::new()))
+                .await
+                .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    pub async fn index(
+        &self,
+        path: impl Into<String>,
+        body: impl Into<String>,
+        audience: DocAudience,
+    ) -> Result<IndexedDoc, ToolSourceError> {
+        let path = path.into();
+        let body = body.into();
+        let version = content_version(&body);
+        self.db
+            .execute(Statement::new(
+                r#"
+                INSERT INTO forge_kb_docs (path, version, audience, body)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (path) DO UPDATE
+                SET version = EXCLUDED.version,
+                    audience = EXCLUDED.audience,
+                    body = EXCLUDED.body
+                "#,
+                vec![
+                    DataValue::String(path.clone()),
+                    DataValue::String(version.clone()),
+                    DataValue::String(audience_str(audience).into()),
+                    DataValue::String(body.clone()),
+                ],
+            ))
+            .await
+            .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
+        Ok(IndexedDoc {
+            path,
+            version,
+            body,
+            audience,
+        })
+    }
+
+    pub async fn search(
+        &self,
+        query: &str,
+        caller: Audience,
+        limit: usize,
+    ) -> Result<Vec<DocHit>, ToolSourceError> {
+        let audience_filter = match caller {
+            Audience::Operator => "TRUE",
+            Audience::Customer => "audience IN ('public','customer')",
+        };
+        let sql = format!(
+            r#"
+            SELECT path, version, audience,
+                   ts_headline('english', body, plainto_tsquery('english', $1),
+                     'MaxFragments=1,MaxWords=30,MinWords=5') AS snippet
+            FROM forge_kb_docs
+            WHERE {audience_filter}
+              AND ($1 = '' OR tsv @@ plainto_tsquery('english', $1))
+            ORDER BY ts_rank(tsv, plainto_tsquery('english', $1)) DESC, path ASC
+            LIMIT $2
+            "#
+        );
+        let rows = self
+            .db
+            .fetch_all(Statement::new(
+                sql,
+                vec![
+                    DataValue::String(query.to_string()),
+                    DataValue::I64(limit as i64),
+                ],
+            ))
+            .await
+            .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
+        rows.into_iter()
+            .map(|row| {
+                let path = match row.get("path") {
+                    Some(DataValue::String(value)) => value.clone(),
+                    _ => return Err(ToolSourceError::Internal("missing path".into())),
+                };
+                let version = match row.get("version") {
+                    Some(DataValue::String(value)) => value.clone(),
+                    _ => return Err(ToolSourceError::Internal("missing version".into())),
+                };
+                let audience = row
+                    .get("audience")
+                    .and_then(|value| match value {
+                        DataValue::String(raw) => DocAudience::parse(raw),
+                        _ => None,
+                    })
+                    .ok_or_else(|| ToolSourceError::Internal("invalid audience".into()))?;
+                let snippet = match row.get("snippet") {
+                    Some(DataValue::String(value)) => value.clone(),
+                    _ => String::new(),
+                };
+                Ok(DocHit {
+                    path,
+                    version,
+                    snippet,
+                    audience,
+                })
+            })
+            .collect()
+    }
+}
+
+#[cfg(feature = "postgres")]
+impl ToolSource for PgDocsToolSource {
+    fn tools(&self, _profile: &AssistantProfile) -> Vec<ToolDefinition> {
+        vec![ToolDefinition::new("docs.search", "docs.search")]
+    }
+
+    fn is_mutating(&self, _tool_name: &str) -> bool {
+        false
+    }
+
+    fn invoke<'a>(
+        &'a self,
+        _ctx: ModuleContext,
+        call: ToolCall,
+    ) -> Pin<Box<dyn Future<Output = Result<ToolResult, ToolSourceError>> + Send + 'a>> {
+        Box::pin(async move {
+            if call.name != "docs.search" {
+                return Err(ToolSourceError::Invalid(format!(
+                    "unknown tool {}",
+                    call.name
+                )));
+            }
+            let query = call
+                .arguments
+                .get("query")
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
+            let audience = call
+                .arguments
+                .get("audience")
+                .and_then(|value| value.as_str())
+                .and_then(|raw| match raw {
+                    "operator" => Some(Audience::Operator),
+                    "customer" => Some(Audience::Customer),
+                    _ => None,
+                })
+                .ok_or_else(|| ToolSourceError::Invalid("audience required".into()))?;
+            let limit = call
+                .arguments
+                .get("limit")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(5) as usize;
+            let hits = self.search(query, audience, limit).await?;
+            Ok(ToolResult {
+                value: json!({ "hits": hits, "data_only": true }),
+            })
+        })
+    }
+}
+
+#[cfg(feature = "postgres")]
+fn audience_str(audience: DocAudience) -> &'static str {
+    match audience {
+        DocAudience::Operator => "operator",
+        DocAudience::Customer => "customer",
+        DocAudience::Public => "public",
     }
 }

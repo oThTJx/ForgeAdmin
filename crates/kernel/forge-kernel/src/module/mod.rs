@@ -16,16 +16,16 @@ pub use contribution::ContributionRegistry;
 pub use descriptor::{
     DependencyKind, ModuleDependency, ModuleDependencyKind, ModuleDescriptor, SeamName,
 };
-pub use graph::topological_order;
-pub use hook::HookSet;
-pub use semver::Version as ModuleVersion;
 pub use error::{ModuleError, ModuleResult};
 pub use factory::{
     compiled, compiled_ids, ModuleBuildContext, ModuleRegistrationEntry, ServiceBag,
 };
+pub use graph::topological_order;
+pub use hook::HookSet;
 pub use registrar::ModuleRegistrar;
 pub use registry::ModuleRegistry;
 pub use runner::{ModuleApp, ModuleAppBuilder, ModuleRegistration, StartupReport};
+pub use semver::Version as ModuleVersion;
 
 use crate::core::ModuleId;
 use crate::lifecycle::ResourceJournal;

@@ -46,7 +46,6 @@ fn admin_runtime_with_executor_builds() {
         .expect("register admin");
     b.bind::<dyn Executor>(move || Ok(exec.clone()))
         .expect("register executor");
-    b.depend::<AppAdmin, dyn Executor>()
-        .expect("declare edge");
+    b.depend::<AppAdmin, dyn Executor>().expect("declare edge");
     b.build().expect("graph with Executor should build");
 }

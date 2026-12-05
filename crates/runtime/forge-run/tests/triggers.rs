@@ -3,9 +3,7 @@
 use std::sync::Arc;
 
 use forge_kernel::core::Identity;
-use forge_run::{
-    MemoryDedupe, MemoryRunStore, RunTrigger, TriggerError, TriggerRequest,
-};
+use forge_run::{MemoryDedupe, MemoryRunStore, RunTrigger, TriggerError, TriggerRequest};
 use serde_json::json;
 
 #[test]

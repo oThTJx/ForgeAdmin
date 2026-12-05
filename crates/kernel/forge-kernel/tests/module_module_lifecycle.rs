@@ -354,9 +354,7 @@ impl Module for CompatProjectionModule {
             paths: vec!["/compat"],
         })?;
         registrar.contribute(JobHandlerContribution { name: "compat.job" })?;
-        registrar.contribute(AdminResourceContribution {
-            resource: "compat",
-        })?;
+        registrar.contribute(AdminResourceContribution { resource: "compat" })?;
         Ok(())
     }
 

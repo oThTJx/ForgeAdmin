@@ -45,9 +45,11 @@ impl MemoryTableStore {
 }
 
 /// Registry maps metric id → (descriptor, handler).
+type MetricEntry = (MetricDescriptor, Arc<dyn MetricHandler>);
+
 #[derive(Default, Clone)]
 pub struct AnalyticsRegistry {
-    entries: Arc<RwLock<BTreeMap<String, (MetricDescriptor, Arc<dyn MetricHandler>)>>>,
+    entries: Arc<RwLock<BTreeMap<String, MetricEntry>>>,
 }
 
 impl AnalyticsRegistry {

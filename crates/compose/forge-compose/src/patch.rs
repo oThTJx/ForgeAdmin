@@ -4,9 +4,7 @@ use crate::capability_catalog::{
 use crate::error::{ComposeError, ComposeResult};
 use crate::types::{BundleManifest, ModuleRow, ProfileManifest, ResolvedProfile};
 use forge_kernel::core::ModuleId;
-use forge_kernel::module::{
-    topological_order, DependencyKind, ModuleDescriptor, ModuleError,
-};
+use forge_kernel::module::{topological_order, DependencyKind, ModuleDescriptor, ModuleError};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -58,9 +56,9 @@ pub fn resolve_from_parts(
         bundles.iter().map(|b| (b.name.as_str(), b)).collect();
     let mut rows: Vec<ModuleRow> = Vec::new();
     for name in &profile.bundles {
-        let bundle = by_name.get(name.as_str()).ok_or_else(|| {
-            ComposeError::Message(format!("unknown bundle in profile: {name}"))
-        })?;
+        let bundle = by_name
+            .get(name.as_str())
+            .ok_or_else(|| ComposeError::Message(format!("unknown bundle in profile: {name}")))?;
         rows = apply_patches(&rows, &bundle.modules);
     }
     rows = apply_patches(&rows, &profile.modules);
@@ -79,9 +77,9 @@ fn merge_profile_rows_keep_disabled(
         bundles.iter().map(|b| (b.name.as_str(), b)).collect();
     let mut rows: Vec<ModuleRow> = Vec::new();
     for name in &profile.bundles {
-        let bundle = by_name.get(name.as_str()).ok_or_else(|| {
-            ComposeError::Message(format!("unknown bundle in profile: {name}"))
-        })?;
+        let bundle = by_name
+            .get(name.as_str())
+            .ok_or_else(|| ComposeError::Message(format!("unknown bundle in profile: {name}")))?;
         rows = apply_patches_keep_disabled(&rows, &bundle.modules);
     }
     Ok(apply_patches_keep_disabled(&rows, &profile.modules))
@@ -192,10 +190,8 @@ pub fn resolve_with_catalog(
     }
 
     let order = topological_order(&descriptors).map_err(map_module_error)?;
-    let mut by_module: BTreeMap<String, ModuleRow> = enabled
-        .into_iter()
-        .map(|r| (r.module.clone(), r))
-        .collect();
+    let mut by_module: BTreeMap<String, ModuleRow> =
+        enabled.into_iter().map(|r| (r.module.clone(), r)).collect();
     let mut ordered = Vec::with_capacity(order.len());
     for id in order {
         let key = id.as_str().to_string();
@@ -299,14 +295,12 @@ pub fn preflight_profile(
     required_capability_ids: &[&str],
 ) -> Result<CapabilityCatalog, ComposeError> {
     preflight_seams(resolved, describe)?;
-    preflight_capabilities(module_ids, observations, required_capability_ids).map_err(
-        |e| match e {
-            CapabilityCatalogError::Code(code, message) => {
-                ComposeError::Message(format!("{}: {message}", code.as_code()))
-            }
-            CapabilityCatalogError::Invalid(message) => {
-                ComposeError::Message(format!("capability catalog invalid: {message}"))
-            }
-        },
-    )
+    preflight_capabilities(module_ids, observations, required_capability_ids).map_err(|e| match e {
+        CapabilityCatalogError::Code(code, message) => {
+            ComposeError::Message(format!("{}: {message}", code.as_code()))
+        }
+        CapabilityCatalogError::Invalid(message) => {
+            ComposeError::Message(format!("capability catalog invalid: {message}"))
+        }
+    })
 }

@@ -6,7 +6,7 @@
 
 ## 0.1.x — Release readiness（`v0.1.0`）
 
-Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-comprehensive-review-remediation.md) **已完成**；tag `v0.1.0`。
+Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-comprehensive-review-remediation.md) **条件完成**；tag `v0.1.0` 保留，但全量门禁仍缺失证据。
 
 | # | 项 | 状态 | 证据 |
 |---|---|---|---|
@@ -35,15 +35,15 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 业务模块 = 按 STANDARDS 写 `crates/modules/forge-module-*` 并挂到 Bundle/Profile。  
 `forge new app` 仅可选宿主脚手架；**已移除** `forge generate` / `--wire` / Extension 世界观。
 
-## 0.2+（进行中）
+## 0.2+（已落地）
 
 | 版本 | 内容 | 计划 |
 |------|------|------|
-| 0.2 | 只读 MCP 元工具（`AdminResourceSpec` → `admin.list_resources` 等） | **已落地**：`mcp_admin_tools` + `forge-mcp` stdio；不依赖 Capability catalog |
+| 0.2 | 只读 MCP 元工具（`AdminResourceSpec` → `admin.list_resources` 等） | **已落地**：HTTP host 接真实 `AdminRuntime`；stdio 通过 `--host-url` 代理到同一 `/mcp` 权限/审计链路 |
 | 0.2 | Capability catalog / 模块生态 | [Plan 1](superpowers/plans/2026-12-04-foundation-contracts-plan.md)（[ADR-022](ADR/022-contribution-contract-metadata.md) 已批准：Capability = Contribution 携带的从属契约元数据）· [Plan 2](superpowers/plans/2026-12-04-module-ecosystem-plan.md) |
-| 0.3 | 模块链接、HTTP MCP、运营/客户助手、可选依赖；受控 metrics/`analytics.snapshot` 缝已落地 | **已落地**（`feature/projections`）：Plan 3A + 3B Tasks 8–12；[Plan 2](superpowers/plans/2026-12-04-module-ecosystem-plan.md) Task 11 |
-| 0.4 | KB（audience + citations） | **已落地（MemoryKb + indexer）**：3B Task 13；host `assistant`→`assistant-kb` 启动时装载 `scripts/kb/out/index.json`。`index.sql`/`to_tsvector` 为后续 PG FTS，尚无 live reader |
-| 0.5 | Durable agent runs + case-analysis tracer | **已落地**：[Plan 5](superpowers/plans/2026-12-04-durable-agent-runs-plan.md)；host `agent-run`→`PgRunStore` + `RunsGateway` DI |
+| 0.3 | 模块链接、HTTP MCP、运营/客户助手、可选依赖；受控 metrics/`analytics.snapshot` 缝已落地 | **已落地**：模型网关、Capability ToolSource、签名客户会话与 PG 会话存储已接 host |
+| 0.4 | KB（audience + citations） | **已落地**：PG FTS `docs.search`、audience 过滤、版本校验和 citations；MemoryKb 仅用于测试 |
+| 0.5 | Durable agent runs + case-analysis tracer | **已落地**：[Plan 5](superpowers/plans/2026-12-04-durable-agent-runs-plan.md)；host executor、PG dedupe、对象存储 artifacts、review 恢复和 case-analysis tracer |
 
 程序总序见 [`superpowers/README.md`](superpowers/README.md)。Plan 0 已关闭；0.3–0.5 实现列车在 `feature/projections`。
 

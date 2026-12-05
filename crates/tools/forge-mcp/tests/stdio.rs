@@ -1,8 +1,11 @@
 //! MCP stdio / library contract for the four frozen Admin meta tools.
 
 use forge_admin_runtime::AuditSink;
-use forge_mcp::{encode_message, handle_rpc, try_decode_message, FixtureServer};
+use forge_mcp::{encode_message, handle_rpc, try_decode_message, FixtureServer, HttpMcpProxy};
 use serde_json::json;
+use std::process::{Command, Stdio};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 
 #[tokio::test]
 async fn tools_list_exposes_exactly_four_frozen_names() {
@@ -10,10 +13,7 @@ async fn tools_list_exposes_exactly_four_frozen_names() {
     let listed = server.tools_list();
     let tools = listed["tools"].as_array().expect("tools array");
     assert_eq!(tools.len(), 4);
-    let names: Vec<&str> = tools
-        .iter()
-        .filter_map(|t| t["name"].as_str())
-        .collect();
+    let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(
         names,
         [
@@ -23,7 +23,7 @@ async fn tools_list_exposes_exactly_four_frozen_names() {
             "admin.get_record"
         ]
     );
-    assert!(names.iter().any(|n| *n == "admin.query_records"));
+    assert!(names.contains(&"admin.query_records"));
 }
 
 #[tokio::test]
@@ -31,10 +31,7 @@ async fn unauthorized_query_fails_closed_and_writes_audit() {
     // Actor lacks notes.access (and orders.access) — query must fail closed.
     let server = FixtureServer::notes("bob", &["other.thing"]);
     let err = server
-        .tools_call(
-            "admin.query_records",
-            json!({ "resource": "notes" }),
-        )
+        .tools_call("admin.query_records", json!({ "resource": "notes" }))
         .await
         .expect_err("must deny notes without notes.access");
     assert!(
@@ -59,7 +56,10 @@ async fn unauthorized_query_fails_closed_and_writes_audit() {
     )
     .await
     .expect("rpc response");
-    assert!(resp.get("error").is_some(), "expected JSON-RPC error: {resp}");
+    assert!(
+        resp.get("error").is_some(),
+        "expected JSON-RPC error: {resp}"
+    );
     assert!(resp.get("result").is_none());
 
     let recent = server.audit.list_recent(10).await;
@@ -99,5 +99,77 @@ async fn allowed_notes_query_returns_items() {
         .expect("query");
     let text = out["content"][0]["text"].as_str().expect("text");
     let body: serde_json::Value = serde_json::from_str(text).expect("json body");
-    assert!(body["items"].as_array().unwrap().len() >= 1);
+    assert!(!body["items"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn resource_list_and_describe_are_policy_filtered() {
+    let server = FixtureServer::notes("alice", &["notes.access", "notes.read", "notes.scope.all"]);
+    let listed = server
+        .tools_call("admin.list_resources", json!({}))
+        .await
+        .expect("list");
+    let text = listed["content"][0]["text"].as_str().expect("text");
+    let body: serde_json::Value = serde_json::from_str(text).expect("json");
+    let ids: Vec<&str> = body["resources"]
+        .as_array()
+        .expect("resources")
+        .iter()
+        .filter_map(|r| r["id"].as_str())
+        .collect();
+    assert_eq!(ids, ["notes"]);
+
+    let err = server
+        .tools_call("admin.describe_resource", json!({"resource":"orders"}))
+        .await
+        .expect_err("orders must be hidden");
+    assert!(err.message.contains("unknown resource"), "{err:?}");
+}
+
+#[test]
+fn database_url_without_fixture_fails_closed() {
+    let output = Command::new(env!("CARGO_BIN_EXE_forge-mcp"))
+        .args(["--actor", "u1"])
+        .env("FORGE_DATABASE_URL", "postgres://example/test")
+        .stdin(Stdio::null())
+        .output()
+        .expect("run forge-mcp");
+    assert!(
+        !output.status.success(),
+        "must not silently use fixture mode"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("not wired") || stderr.contains("--fixture"),
+        "{stderr}"
+    );
+}
+
+#[tokio::test]
+async fn host_mode_forwards_json_rpc_with_bearer_session() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("listener");
+    let addr = listener.local_addr().expect("addr");
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.expect("accept");
+        let mut request = vec![0u8; 8192];
+        let read = socket.read(&mut request).await.expect("read");
+        let request = String::from_utf8_lossy(&request[..read]).to_ascii_lowercase();
+        assert!(request.contains("authorization: bearer test-session"));
+        let body = r#"{"jsonrpc":"2.0","id":7,"result":{"tools":[]}}"#;
+        let response = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        socket.write_all(response.as_bytes()).await.expect("write");
+    });
+
+    let proxy = HttpMcpProxy::new(format!("http://{addr}/mcp"), "test-session").expect("proxy");
+    let response = proxy
+        .request(json!({"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}))
+        .await
+        .expect("proxy request");
+    assert_eq!(response["id"], 7);
+    assert!(response["result"]["tools"].is_array());
+    server.await.expect("server");
 }

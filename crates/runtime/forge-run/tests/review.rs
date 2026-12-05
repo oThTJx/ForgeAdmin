@@ -1,9 +1,7 @@
 //! Review checkpoint (Plan 5 Task 5).
 
 use forge_kernel::core::Identity;
-use forge_run::{
-    MemoryRunStore, NewRun, ReviewItem, ReviewQueue, RunId, RunStatus, RunStore,
-};
+use forge_run::{MemoryRunStore, NewRun, ReviewItem, ReviewQueue, RunId, RunStatus, RunStore};
 use serde_json::json;
 
 fn seed_waiting(store: &MemoryRunStore) -> RunId {

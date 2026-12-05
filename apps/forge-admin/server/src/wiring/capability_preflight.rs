@@ -1,8 +1,6 @@
 //! Capability catalog preflight (after Contributions, before migrations/listeners).
 
-use forge_compose::{
-    preflight_capabilities, CapabilityCatalog, CapabilityObservation,
-};
+use forge_compose::{preflight_capabilities, CapabilityCatalog, CapabilityObservation};
 use forge_contracts::capability::CapabilityContribution;
 use forge_kernel::core::ModuleId;
 use forge_kernel::module::ModuleRegistration;

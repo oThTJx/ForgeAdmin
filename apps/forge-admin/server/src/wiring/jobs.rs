@@ -4,9 +4,7 @@ use crate::config::AppConfig;
 use crate::runtime;
 use crate::worker_host::{build_worker_host, run_worker_host};
 use forge_data_postgres::PgDatabase;
-use forge_jobs::{
-    JobHandlerContribution, JobHandlerEntry, JobQueue, PgJobQueue, ScheduleSpec,
-};
+use forge_jobs::{JobHandlerContribution, JobHandlerEntry, JobQueue, PgJobQueue, ScheduleSpec};
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_system::SharedUsers;
 use forge_module_task::{JobAdminState, PgScheduleStore, ScheduleStore, SharedJobAdmin};

@@ -15,9 +15,9 @@ metrics), Plan 3A (`ModelGateway`), Plan 3B Tasks 8–13 (assistant, tool source
 KB retrieval), and Plan 4A (capability tool adapter). Do not start before the 0.3
 assistant checkpoints pass.
 
-**Status:** **Done** (0.5). Tasks 1–8 + Final Checkpoint on `feature/projections`.
-Optional capability: absent feature/profile means no run routes, tables, or
-dependencies.
+**Status:** **Done** (0.5). The product host executes case-analysis runs,
+persists dedupe in Postgres, writes artifacts to the configured object store,
+and reconstructs pending reviews from run checkpoints after restart.
 
 ## Global Constraints
 
@@ -406,7 +406,7 @@ Expected: FAIL.
 
 - [x] **Step 3: Implement eval harness and retention job**
 
-- [x] **Step 4: Verify**
+- [ ] **Step 4: Verify**
 
 Run: `cargo test -p forge-run && powershell -File scripts/e2e-platform-foundation.ps1`
 Expected: PASS. *(e2e-platform-foundation deferred with workspace `--all-features` Windows OOM policy; package suites green)*
@@ -420,8 +420,8 @@ git commit -m "feat: run evals, retention, and operations"
 
 ### Final Checkpoint (0.5)
 
-- [x] Case-analysis tracer runs end to end with review and artifacts
-- [x] Crash/restart and duplicate-trigger tests pass
+- [x] Case-analysis tracer runs end to end through the product host
+- [x] Crash/restart and duplicate-trigger tests pass against durable dedupe
 - [x] Feature-off build has zero run routes, tables, or dependencies
 - [x] Docs cover run lifecycle, retention, and the capability/tool contract
 - **Honesty:** host feature `agent-run` enables `forge-run/postgres` and binds
@@ -429,4 +429,5 @@ git commit -m "feat: run evals, retention, and operations"
   ensured at bind via `SCHEMA_SQL`. Retention uses `RunLifecycleStore` (memory or
   PG). `CaseAnalysisTracer::with_store` accepts any `RunStore`. Live
   `tests/pg_store.rs` soft-skips without `FORGE_DATABASE_URL`. Platform e2e /
-  `cargo test --workspace --all-features` remain deferred (Windows OOM).
+  full workspace all-features tests now pass with live Postgres; the remaining
+  release gate caveat is external RustSec advisory fetch availability.

@@ -396,6 +396,71 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
             public_op("swaggerUi", "Swagger UI", "ops"),
         );
     }
+    #[cfg(feature = "mcp-http")]
+    {
+        builder = builder.operation(
+            Method::POST,
+            "/mcp",
+            protected(
+                "mcpStreamableHttp",
+                "Read-only MCP streamable HTTP",
+                "ai",
+                "authenticated",
+            ),
+        );
+    }
+    #[cfg(feature = "assistant")]
+    {
+        builder = builder
+            .operation(
+                Method::POST,
+                "/admin/assistant/chat",
+                protected(
+                    "assistantOperatorChat",
+                    "Operator assistant chat",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::POST,
+                "/assistant/chat",
+                public_op("assistantCustomerChat", "Customer assistant chat", "ai"),
+            )
+            .operation(
+                Method::POST,
+                "/assistant/escalate",
+                public_op(
+                    "assistantCustomerEscalate",
+                    "Customer assistant escalation",
+                    "ai",
+                ),
+            );
+    }
+    #[cfg(feature = "agent-run")]
+    {
+        builder = builder
+            .operation(
+                Method::POST,
+                "/admin/runs",
+                protected(
+                    "startDurableRun",
+                    "Start durable agent run",
+                    "ai",
+                    "runs.create",
+                ),
+            )
+            .operation(
+                Method::POST,
+                "/admin/runs/{id}/review",
+                protected(
+                    "reviewDurableRun",
+                    "Approve or reject a durable run",
+                    "ai",
+                    "runs.create",
+                ),
+            );
+    }
     builder
 }
 
@@ -1370,6 +1435,23 @@ mod tests {
             .get("/realtime/ws", HandlerFn::new(ok));
         if expose_docs {
             api = api.get("/docs", HandlerFn::new(ok));
+        }
+        #[cfg(feature = "mcp-http")]
+        {
+            api = api.post("/mcp", HandlerFn::new(ok));
+        }
+        #[cfg(feature = "assistant")]
+        {
+            api = api
+                .post("/admin/assistant/chat", HandlerFn::new(ok))
+                .post("/assistant/chat", HandlerFn::new(ok))
+                .post("/assistant/escalate", HandlerFn::new(ok));
+        }
+        #[cfg(feature = "agent-run")]
+        {
+            api = api
+                .post("/admin/runs", HandlerFn::new(ok))
+                .post("/admin/runs/{id}/review", HandlerFn::new(ok));
         }
         api
     }

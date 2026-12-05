@@ -39,6 +39,14 @@ fn expected_resource_ids() -> BTreeSet<&'static str> {
             "products",
         ]);
     }
+    #[cfg(feature = "module-distribution")]
+    {
+        ids.insert("distribution.plan");
+    }
+    #[cfg(feature = "module-mall")]
+    {
+        ids.insert("mall.order");
+    }
     ids
 }
 
@@ -258,6 +266,23 @@ fn business_crud_openapi_is_spec_driven() {
         .get("/realtime/ws", HandlerFn::new(ok))
         .nest("", public_routes)
         .nest("", protected_routes);
+    #[cfg(feature = "mcp-http")]
+    {
+        api = api.post("/mcp", HandlerFn::new(ok));
+    }
+    #[cfg(feature = "assistant")]
+    {
+        api = api
+            .post("/admin/assistant/chat", HandlerFn::new(ok))
+            .post("/assistant/chat", HandlerFn::new(ok))
+            .post("/assistant/escalate", HandlerFn::new(ok));
+    }
+    #[cfg(feature = "agent-run")]
+    {
+        api = api
+            .post("/admin/runs", HandlerFn::new(ok))
+            .post("/admin/runs/{id}/review", HandlerFn::new(ok));
+    }
 
     let mut business = Vec::new();
     #[cfg(feature = "orders")]

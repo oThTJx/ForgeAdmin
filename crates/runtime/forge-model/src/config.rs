@@ -104,9 +104,10 @@ impl AiConfig {
         {
             return Ok(gw.trim_end_matches('/').to_string());
         }
-        let p = self.providers.get(provider).ok_or_else(|| {
-            ConfigError::Invalid(format!("unknown provider `{provider}`"))
-        })?;
+        let p = self
+            .providers
+            .get(provider)
+            .ok_or_else(|| ConfigError::Invalid(format!("unknown provider `{provider}`")))?;
         if let Some(gw) = p
             .gateway_url
             .as_deref()

@@ -117,9 +117,7 @@ async fn main() {
     });
     cfg.profile_path = flags.profile;
     cfg.bundles_dir = flags.bundles_dir;
-    if flags.role.is_some() {
-        cfg.process_role = role;
-    } else if matches!(resolved.kind, HostKind::Minimal) {
+    if flags.role.is_some() || matches!(resolved.kind, HostKind::Minimal) {
         cfg.process_role = role;
     }
 

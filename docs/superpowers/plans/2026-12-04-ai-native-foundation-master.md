@@ -66,10 +66,10 @@ Final Checkpoint.
 `AdminResourceSpec` only. Plan 3B Tasks 8–12 (assistant) require Plan 2 Task 2
 (`ModuleContext`) + 3A; capability-id tools require Plan 4A after Plan 1.
 
-**Current authorization:** Plan 0 Final Checkpoint passed (`v0.1.0`). Plans 1–5
-implementation trains are **complete** on `feature/projections` (see program
-index). Every AI capability (assistant, analytics, knowledge, MCP, runs) remains
-optional: a Cargo feature plus a profile section, absent by default.
+**Current authorization:** the historical `v0.1.0` tag exists; Plans 1–5 are
+implemented and their full workspace/all-features tests pass with live Postgres.
+The remaining Plan 0 gate caveat is the environment-blocked RustSec advisory
+fetch. Every AI capability remains optional behind its Cargo feature.
 
 ## Plan-set review resolutions (2026-12-04)
 
@@ -113,7 +113,7 @@ Invoker         JSON boundary that converts CapabilityInvokeContext -> ModuleCon
 
 ## Milestones
 
-- [x] **M0:** Release gate: binary boots outside the repo, one host, registry catalog, schema-driven UI.
+- [ ] **M0:** Release gate: binary boots outside the repo, one host, registry catalog, schema-driven UI.
 - [x] **M1:** Capability descriptors, atomic bindings, catalog, and preflight pass.
 - [x] **M2:** Module ecosystem: `-api` contracts, pure hooks, namespaced migrations, strip matrix.
 - [x] **M3:** Model policy resolves by purpose; AI-authoring conformance and inspect diagnostics pass.

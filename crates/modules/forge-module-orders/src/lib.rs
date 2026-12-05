@@ -176,15 +176,10 @@ impl OrdersModule {
     }
 }
 
-forge_kernel::forge_module_registration!(
-    MODULE_ID,
-    OrdersModule::catalog_descriptor,
-    |ctx| {
-        let exec = ctx.require::<forge_data::SharedExecutor>()?;
-        Ok(std::sync::Arc::new(OrdersModule::new(exec.0.clone()))
-            as std::sync::Arc<dyn Module>)
-    }
-);
+forge_kernel::forge_module_registration!(MODULE_ID, OrdersModule::catalog_descriptor, |ctx| {
+    let exec = ctx.require::<forge_data::SharedExecutor>()?;
+    Ok(std::sync::Arc::new(OrdersModule::new(exec.0.clone())) as std::sync::Arc<dyn Module>)
+});
 
 impl Module for OrdersModule {
     fn descriptor(&self) -> ModuleDescriptor {

@@ -12,11 +12,57 @@ use forge_admin_runtime::{
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+#[derive(Clone)]
+pub struct HttpMcpProxy {
+    client: reqwest::Client,
+    endpoint: String,
+    session_token: String,
+}
+
+impl HttpMcpProxy {
+    pub fn new(
+        endpoint: impl Into<String>,
+        session_token: impl Into<String>,
+    ) -> Result<Self, String> {
+        let endpoint = endpoint.into();
+        if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
+            return Err("MCP host URL must use http:// or https://".into());
+        }
+        let session_token = session_token.into();
+        if session_token.trim().is_empty() {
+            return Err("MCP session token must not be empty".into());
+        }
+        Ok(Self {
+            client: reqwest::Client::new(),
+            endpoint,
+            session_token,
+        })
+    }
+
+    pub async fn request(&self, request: Value) -> Result<Value, String> {
+        let response = self
+            .client
+            .post(&self.endpoint)
+            .bearer_auth(&self.session_token)
+            .json(&request)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = response.status();
+        let body = response.text().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!("MCP host returned {status}: {body}"));
+        }
+        serde_json::from_str(&body).map_err(|e| format!("invalid MCP host JSON: {e}"))
+    }
+}
+
 /// In-memory fixture used by tests and `--fixture` mode (notes resource only).
 pub struct FixtureServer {
-    pub runtime: AdminRuntime<PermissionPolicy>,
+    pub runtime: Arc<AdminRuntime<PermissionPolicy>>,
     pub schema: AdminSchemaArtifact,
     pub audit: Arc<MemoryAuditLog>,
+    sink: Arc<dyn AuditSink>,
     pub actor: AdminPrincipal,
 }
 
@@ -39,9 +85,26 @@ impl FixtureServer {
         let schema = build_admin_schema(&[notes, orders]);
         let actor = AdminPrincipal::new(actor_id, permissions.iter().copied());
         Self {
-            runtime,
+            runtime: Arc::new(runtime),
             schema,
-            audit,
+            audit: audit.clone(),
+            sink: audit,
+            actor,
+        }
+    }
+
+    /// Build an MCP surface directly from the product AdminRuntime.
+    pub fn from_admin(
+        runtime: Arc<AdminRuntime<PermissionPolicy>>,
+        audit: Arc<dyn AuditSink>,
+        actor: AdminPrincipal,
+    ) -> Self {
+        let resources: Vec<AdminResourceSpec> = runtime.resources().cloned().collect();
+        Self {
+            runtime,
+            schema: build_admin_schema(&resources),
+            audit: Arc::new(MemoryAuditLog::default()),
+            sink: audit,
             actor,
         }
     }
@@ -73,8 +136,15 @@ impl FixtureServer {
         user_agent: Option<&str>,
     ) -> Result<Value, CallError> {
         if !MCP_ADMIN_TOOL_NAMES.contains(&name) {
-            self.audit_decision(actor, name, None, "deny_unknown_tool", client_ip, user_agent)
-                .await;
+            self.audit_decision(
+                actor,
+                name,
+                None,
+                "deny_unknown_tool",
+                client_ip,
+                user_agent,
+            )
+            .await;
             return Err(CallError::invalid_params(format!("unknown tool: {name}")));
         }
 
@@ -82,28 +152,14 @@ impl FixtureServer {
             "admin.list_resources" => {
                 self.audit_decision(actor, name, None, "allow", client_ip, user_agent)
                     .await;
-                let resources: Vec<Value> = self
-                    .schema
-                    .resources
-                    .iter()
-                    .map(|r| {
-                        json!({
-                            "id": r.id,
-                            "access_permission": r.permissions.access,
-                            "fields": r.fields.iter().map(|f| &f.key).collect::<Vec<_>>(),
-                        })
-                    })
-                    .collect();
-                Ok(tool_text(json!({ "resources": resources })))
+                let meta = self.runtime.meta_document(actor);
+                Ok(tool_text(json!({ "resources": meta.resources })))
             }
             "admin.describe_resource" => {
                 let resource = required_str(&arguments, "resource")?;
-                let spec = self
-                    .schema
-                    .resources
-                    .iter()
-                    .find(|r| r.id == resource)
-                    .ok_or_else(|| CallError::invalid_params(format!("unknown resource: {resource}")))?;
+                let projected = self.runtime.meta_resource(actor, &resource).map_err(|_| {
+                    CallError::invalid_params(format!("unknown resource: {resource}"))
+                })?;
                 self.audit_decision(
                     actor,
                     name,
@@ -113,15 +169,13 @@ impl FixtureServer {
                     user_agent,
                 )
                 .await;
-                Ok(tool_text(serde_json::to_value(spec).unwrap_or(json!({}))))
+                Ok(tool_text(
+                    serde_json::to_value(projected).unwrap_or(json!({})),
+                ))
             }
             "admin.query_records" => {
                 let resource = required_str(&arguments, "resource")?;
-                match self
-                    .runtime
-                    .list(actor, UserQuery::new(&resource))
-                    .await
-                {
+                match self.runtime.list(actor, UserQuery::new(&resource)).await {
                     Ok(page) => {
                         self.audit_decision(
                             actor,
@@ -261,7 +315,7 @@ impl FixtureServer {
                 "user_agent": user_agent,
             })),
         );
-        let _ = self.audit.append(entry).await;
+        let _ = self.sink.append(entry).await;
     }
 }
 
@@ -324,9 +378,7 @@ pub async fn handle_rpc_as(
     let params = req.get("params").cloned().unwrap_or(json!({}));
 
     // Notifications have no id.
-    if id.is_none() {
-        return None;
-    }
+    id.as_ref()?;
 
     let value = match method {
         "initialize" => json!({
@@ -336,10 +388,7 @@ pub async fn handle_rpc_as(
         }),
         "tools/list" => server.tools_list(),
         "tools/call" => {
-            let name = params
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
             match server
                 .tools_call_with(actor, name, arguments, client_ip, user_agent)

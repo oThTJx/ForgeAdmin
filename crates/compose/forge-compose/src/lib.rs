@@ -14,8 +14,8 @@ mod types;
 
 pub use capability_catalog::{
     build_capability_catalog, preflight_capabilities, CapabilityCatalog, CapabilityCatalogEntry,
-    CapabilityCatalogError, CapabilityCatalogInspect, CapabilityInspectEntry, CapabilityObservation,
-    CAPABILITY_CATALOG_INSPECT_FORMAT,
+    CapabilityCatalogError, CapabilityCatalogInspect, CapabilityInspectEntry,
+    CapabilityObservation, CAPABILITY_CATALOG_INSPECT_FORMAT,
 };
 pub use embedded::{
     load_resolved, resolve_embedded, select_profile_source, BundleSource, EmbeddedProfile,

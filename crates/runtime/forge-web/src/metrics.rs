@@ -138,9 +138,7 @@ impl Metrics {
             );
         }
 
-        out.push_str(
-            "# HELP forge_capability_calls_total Capability invocations by decision\n",
-        );
+        out.push_str("# HELP forge_capability_calls_total Capability invocations by decision\n");
         out.push_str("# TYPE forge_capability_calls_total counter\n");
         let cap = self
             .capability_calls

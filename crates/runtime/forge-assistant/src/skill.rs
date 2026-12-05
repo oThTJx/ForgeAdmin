@@ -54,15 +54,12 @@ pub fn load_skills(
         .clone()
         .try_into()
         .map_err(|e| format!("assistant.skills: {e}"))?;
-    let known: std::collections::HashSet<&str> =
-        tools.iter().map(|t| t.name.as_str()).collect();
+    let known: std::collections::HashSet<&str> = tools.iter().map(|t| t.name.as_str()).collect();
     let mut out = Vec::new();
     for (id, s) in raw.skills {
         for tool in &s.tools {
             if !known.is_empty() && !known.contains(tool.as_str()) {
-                return Err(format!(
-                    "skill `{id}` references unknown tool `{tool}`"
-                ));
+                return Err(format!("skill `{id}` references unknown tool `{tool}`"));
             }
         }
         let audiences = s
@@ -101,8 +98,7 @@ pub fn apply_skills(
     let enabled: Vec<&AssistantSkill> = skills
         .iter()
         .filter(|s| {
-            profile.skills.iter().any(|id| id == &s.id)
-                && s.audiences.contains(&profile.audience)
+            profile.skills.iter().any(|id| id == &s.id) && s.audiences.contains(&profile.audience)
         })
         .collect();
 

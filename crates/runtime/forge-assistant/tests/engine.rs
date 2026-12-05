@@ -79,6 +79,7 @@ async fn refund_requires_confirmation_then_runs_once() {
     let session = AssistantSession {
         id: SessionId("s1".into()),
         principal: Identity::default(),
+        permissions: vec!["payment.refund".into()],
         profile: operator_profile(),
     };
 
@@ -154,6 +155,7 @@ async fn denied_actor_gets_forbidden_without_proposal_side_effect() {
     let session = AssistantSession {
         id: SessionId("s2".into()),
         principal: Identity::default(),
+        permissions: vec!["payment.refund".into()],
         profile,
     };
     let err = chat(
@@ -190,6 +192,7 @@ async fn conversation_survives_store_reload_and_summarizes() {
     let session = AssistantSession {
         id: SessionId("s3".into()),
         principal: Identity::default(),
+        permissions: Vec::new(),
         profile,
     };
     for i in 0..12 {
@@ -208,6 +211,9 @@ async fn conversation_survives_store_reload_and_summarizes() {
     let state = store.load(&session.id).expect("load").expect("state");
     assert!(!state.summary.is_empty() || state.turns.len() <= 10);
     // Cold reload from same store.
-    let again = store.load(&SessionId("s3".into())).expect("load").expect("restored");
+    let again = store
+        .load(&SessionId("s3".into()))
+        .expect("load")
+        .expect("restored");
     assert_eq!(again.turns.len(), state.turns.len());
 }

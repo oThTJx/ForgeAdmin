@@ -40,7 +40,11 @@ async fn overlapping_local_versions_apply_in_dependency_order() {
 #[test]
 fn removing_migrated_module_fails_guard() {
     let err = guard_module_removal(
-        &["forge.host", "forge.module.distribution", "forge.module.mall"],
+        &[
+            "forge.host",
+            "forge.module.distribution",
+            "forge.module.mall",
+        ],
         &["forge.module.distribution"], // mall removed from profile
     )
     .expect_err("orphaned mall");

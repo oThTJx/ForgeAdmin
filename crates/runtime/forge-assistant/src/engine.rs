@@ -16,6 +16,7 @@ use crate::tool_source::{ToolCall, ToolSource, ToolSourceError};
 pub struct AssistantSession {
     pub id: SessionId,
     pub principal: Identity,
+    pub permissions: Vec<String>,
     pub profile: AssistantProfile,
 }
 
@@ -116,10 +117,9 @@ pub async fn chat(
 ) -> Result<ChatReply, AssistantError> {
     // Confirmation path: execute mutating tool once.
     if let Some(token) = &input.confirmation_token {
-        let call = input
-            .pending_tool
-            .clone()
-            .ok_or_else(|| AssistantError::Invalid("pending_tool required with confirmation".into()))?;
+        let call = input.pending_tool.clone().ok_or_else(|| {
+            AssistantError::Invalid("pending_tool required with confirmation".into())
+        })?;
         runtime
             .confirmations
             .take(token, &session.id.0, &call.name, &call.arguments)
@@ -147,7 +147,10 @@ pub async fn chat(
     if state.turns.len() > session.profile.escalation.max_turns as usize {
         runtime
             .store
-            .summarize(&session.id, session.profile.escalation.max_turns as usize / 2)
+            .summarize(
+                &session.id,
+                session.profile.escalation.max_turns as usize / 2,
+            )
             .map_err(|e| AssistantError::Store(e.to_string()))?;
     }
 
@@ -187,11 +190,10 @@ pub async fn chat(
                 .find_source(&session.profile, &call.name)
                 .ok_or(AssistantError::Forbidden)?;
             if src.is_mutating(&call.name) {
-                let pending = runtime.confirmations.issue(
-                    &session.id.0,
-                    &call.name,
-                    &call.arguments,
-                );
+                let pending =
+                    runtime
+                        .confirmations
+                        .issue(&session.id.0, &call.name, &call.arguments);
                 runtime.audit.lock().expect("poison").push(AuditRow {
                     kind: "assistant.tool_call".into(),
                     tool: call.name.clone(),
@@ -216,8 +218,13 @@ async fn execute_tool(
     let src = runtime
         .find_source(&session.profile, &call.name)
         .ok_or(AssistantError::Forbidden)?;
+    let mut identity = session.principal.clone();
+    identity.attrs.insert(
+        crate::sources::PERMISSIONS_ATTR,
+        serde_json::to_string(&session.permissions).unwrap_or_else(|_| "[]".into()),
+    );
     let ctx = ModuleContext {
-        identity: session.principal.clone(),
+        identity,
         tenant: None,
         trace_id: session.id.0.clone(),
         actor: ActorKind::Agent,
@@ -229,7 +236,11 @@ async fn execute_tool(
     runtime.audit.lock().expect("poison").push(AuditRow {
         kind: "assistant.tool_call".into(),
         tool: call.name.clone(),
-        decision: if confirmed { "confirmed".into() } else { "allow".into() },
+        decision: if confirmed {
+            "confirmed".into()
+        } else {
+            "allow".into()
+        },
     });
     let text = result.value.to_string();
     runtime

@@ -3,9 +3,7 @@
 #![cfg(feature = "postgres")]
 
 use forge_kernel::core::Identity;
-use forge_run::{
-    NewRun, PgRunStore, RunLifecycleStore, RunStatus, RunStore, AGENT_RUN_SCHEMA_SQL,
-};
+use forge_run::{NewRun, PgRunStore, RunLifecycleStore, RunStatus, RunStore, AGENT_RUN_SCHEMA_SQL};
 use serde_json::json;
 
 fn database_url() -> Option<String> {

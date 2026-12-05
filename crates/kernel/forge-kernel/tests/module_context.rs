@@ -1,6 +1,6 @@
 use forge_kernel::core::{
-    ActorKind, CoreError, Identity, ModuleContext, ModuleId, TenantId, IDEMPOTENCY_KEY_MAX_LEN,
-    IdempotencyKey,
+    ActorKind, CoreError, IdempotencyKey, Identity, ModuleContext, ModuleId, TenantId,
+    IDEMPOTENCY_KEY_MAX_LEN,
 };
 
 #[test]

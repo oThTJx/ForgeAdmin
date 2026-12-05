@@ -95,11 +95,7 @@ async fn boot(
         tool_call("payment.refund", json!({"order":"A"})),
     ])]));
     let store = Arc::new(MemoryConversationStore::new());
-    let runtime = Arc::new(AssistantRuntime::new(
-        model,
-        vec![source.clone()],
-        store,
-    ));
+    let runtime = Arc::new(AssistantRuntime::new(model, vec![source.clone()], store));
     let profile = load_profiles_from_toml(
         r#"
 name = "admin"
@@ -153,10 +149,7 @@ async fn post_chat(addr: SocketAddr, cookie: Option<&str>, body: Value) -> (Stat
         .header(header::CONTENT_TYPE, "application/json")
         .json(&body);
     if let Some(c) = cookie {
-        req = req.header(
-            header::COOKIE,
-            format!("{SESSION_COOKIE_NAME}={c}"),
-        );
+        req = req.header(header::COOKIE, format!("{SESSION_COOKIE_NAME}={c}"));
     }
     let resp = req.send().await.expect("send");
     let status = resp.status();
@@ -167,12 +160,7 @@ async fn post_chat(addr: SocketAddr, cookie: Option<&str>, body: Value) -> (Stat
 #[tokio::test]
 async fn unauthenticated_chat_is_401() {
     let (addr, _sid, _src, handle) = boot(vec!["payment.refund".into()]).await;
-    let (status, _) = post_chat(
-        addr,
-        None,
-        json!({"message": "帮我退款订单 A"}),
-    )
-    .await;
+    let (status, _) = post_chat(addr, None, json!({"message": "帮我退款订单 A"})).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     handle.abort();
 }

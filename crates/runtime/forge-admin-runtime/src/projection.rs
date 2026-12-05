@@ -112,7 +112,9 @@ pub fn project_admin(
 
     for proj in projections {
         let Some(entry) = catalog.get(&proj.capability_id) else {
-            return Err(ProjectionError::CapabilityMissing(proj.capability_id.clone()));
+            return Err(ProjectionError::CapabilityMissing(
+                proj.capability_id.clone(),
+            ));
         };
         let kind = entry.binding.descriptor().kind;
         if !matches!(kind, CapabilityKind::Command | CapabilityKind::Query) {
@@ -154,10 +156,7 @@ fn build_resource(
     resource_id: &str,
     group: &[&AdminProjection],
 ) -> Result<AdminResourceSpec, ProjectionError> {
-    let first = group
-        .first()
-        .copied()
-        .expect("non-empty projection group");
+    let first = group.first().copied().expect("non-empty projection group");
     let entry = catalog
         .get(&first.capability_id)
         .ok_or_else(|| ProjectionError::CapabilityMissing(first.capability_id.clone()))?;
@@ -168,12 +167,7 @@ fn build_resource(
         .permissions
         .first()
         .cloned()
-        .or_else(|| {
-            first
-                .actions
-                .first()
-                .and_then(|a| a.permission.clone())
-        })
+        .or_else(|| first.actions.first().and_then(|a| a.permission.clone()))
         .unwrap_or_else(|| format!("{resource_id}.access"));
 
     let mut spec = AdminResourceSpec::new(resource_id, access).owner(entry.module_id.as_str());

@@ -1,21 +1,108 @@
 //! Customer-facing assistant routes (feature `assistant`).
 
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine as _;
 use forge_assistant::{
     chat, customer_tool_allowlist, require_customer, AssistantRuntime, AssistantSession, ChatInput,
     ChatReply, HandoffLog, SessionId, ToolCall,
 };
 use forge_kernel::core::{AttrMap, Identity};
-use forge_web::{
-    FromRequestParts, Headers, Inject, Json, RequestEnv, WebError, WebResult,
-};
-use serde::Deserialize;
+use forge_web::{FromRequestParts, Headers, Inject, Json, RequestEnv, WebError, WebResult};
+use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::Sha256;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-/// Header carrying the customer user id until a real customer-session middleware exists.
-pub const CUSTOMER_ID_HEADER: &str = "x-forge-customer-id";
+type HmacSha256 = Hmac<Sha256>;
+
+/// Secret used to verify customer session bearer tokens.
+pub const CUSTOMER_SESSION_SECRET_ENV: &str = "FORGE_CUSTOMER_SESSION_SECRET";
+const CUSTOMER_AUDIENCE: &str = "customer";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct CustomerClaims {
+    sub: String,
+    aud: String,
+    exp: u64,
+}
+
+/// HMAC signer/verifier for customer-owned systems that issue customer sessions.
+#[derive(Clone)]
+pub struct CustomerSessionSigner {
+    secret: Vec<u8>,
+}
+
+impl CustomerSessionSigner {
+    pub fn new(secret: &str) -> Result<Self, String> {
+        if secret.len() < 32 {
+            return Err("customer session secret must be at least 32 bytes".into());
+        }
+        Ok(Self {
+            secret: secret.as_bytes().to_vec(),
+        })
+    }
+
+    pub fn issue(&self, user_id: &str, expires_at: u64) -> String {
+        let claims = CustomerClaims {
+            sub: user_id.to_string(),
+            aud: CUSTOMER_AUDIENCE.into(),
+            exp: expires_at,
+        };
+        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).expect("claims json"));
+        let signing_input = format!("v1.{payload}");
+        let signature = self.sign(signing_input.as_bytes());
+        format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature))
+    }
+
+    fn verify(&self, token: &str, now: u64) -> Result<CustomerClaims, String> {
+        let mut parts = token.split('.');
+        let version = parts.next().unwrap_or_default();
+        let payload = parts.next().unwrap_or_default();
+        let signature = parts.next().unwrap_or_default();
+        if version != "v1" || payload.is_empty() || signature.is_empty() || parts.next().is_some() {
+            return Err("invalid customer token format".into());
+        }
+        let signature = URL_SAFE_NO_PAD
+            .decode(signature)
+            .map_err(|_| "invalid customer token signature encoding".to_string())?;
+        let signing_input = format!("{version}.{payload}");
+        let mut mac = HmacSha256::new_from_slice(&self.secret)
+            .map_err(|_| "invalid customer session secret".to_string())?;
+        mac.update(signing_input.as_bytes());
+        mac.verify_slice(&signature)
+            .map_err(|_| "invalid customer token signature".to_string())?;
+
+        let raw = URL_SAFE_NO_PAD
+            .decode(payload)
+            .map_err(|_| "invalid customer token payload encoding".to_string())?;
+        let claims: CustomerClaims = serde_json::from_slice(&raw)
+            .map_err(|_| "invalid customer token payload".to_string())?;
+        if claims.aud != CUSTOMER_AUDIENCE {
+            return Err("invalid customer token audience".into());
+        }
+        if claims.exp <= now {
+            return Err("customer token expired".into());
+        }
+        validate_customer_id(&claims.sub)?;
+        Ok(claims)
+    }
+
+    fn sign(&self, value: &[u8]) -> Vec<u8> {
+        let mut mac = HmacSha256::new_from_slice(&self.secret).expect("validated secret");
+        mac.update(value);
+        mac.finalize().into_bytes().to_vec()
+    }
+}
+
+fn validate_customer_id(value: &str) -> Result<(), String> {
+    if value.is_empty() || value.len() > 128 || value.chars().any(|c| c.is_control()) {
+        return Err("invalid customer id".into());
+    }
+    Ok(())
+}
 
 /// Customer identity extracted per request (not a process-wide anonymous singleton).
 #[derive(Clone, Debug)]
@@ -45,18 +132,25 @@ impl FromRequestParts for CustomerPrincipal {
     ) -> Pin<Box<dyn Future<Output = WebResult<Self>> + Send + 'a>> {
         Box::pin(async move {
             let Headers(headers) = Headers::from_parts(env).await?;
-            let raw = headers
-                .get(CUSTOMER_ID_HEADER)
+            let authorization = headers
+                .get(http::header::AUTHORIZATION)
                 .and_then(|v| v.to_str().ok())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    WebError::Unauthorized(format!("missing {CUSTOMER_ID_HEADER} header"))
-                })?;
-            if raw.len() > 128 || raw.chars().any(|c| c.is_control()) {
-                return Err(WebError::Unauthorized("invalid customer id".into()));
-            }
-            Ok(CustomerPrincipal::from_user_id(raw))
+                .and_then(|v| v.strip_prefix("Bearer "))
+                .ok_or_else(|| WebError::Unauthorized("missing customer bearer token".into()))?;
+            let secret = std::env::var(CUSTOMER_SESSION_SECRET_ENV).map_err(|_| {
+                WebError::Unauthorized("customer session auth is not configured".into())
+            })?;
+            let signer = CustomerSessionSigner::new(&secret).map_err(|_| {
+                WebError::Unauthorized("customer session auth is misconfigured".into())
+            })?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| WebError::Unauthorized("invalid system clock".into()))?
+                .as_secs();
+            let claims = signer
+                .verify(authorization, now)
+                .map_err(WebError::Unauthorized)?;
+            Ok(CustomerPrincipal::from_user_id(claims.sub))
         })
     }
 }
@@ -88,7 +182,7 @@ pub struct EscalateBody {
     pub session_id: Option<String>,
 }
 
-/// `POST /assistant/chat` — requires `x-forge-customer-id`.
+/// `POST /assistant/chat` — requires a signed customer bearer token.
 pub async fn customer_assistant_chat(
     principal: CustomerPrincipal,
     Inject(gateway): Inject<CustomerAssistantGateway>,
@@ -97,12 +191,12 @@ pub async fn customer_assistant_chat(
     require_customer(&gateway.profile).map_err(WebError::Forbidden)?;
     // Operator-only tools must be absent from the catalog, not merely denied.
     let _allow = customer_tool_allowlist(&gateway.profile);
+    let session_id = customer_scoped_session_id(&principal.user_id, body.session_id)
+        .map_err(WebError::BadRequest)?;
     let session = AssistantSession {
-        id: SessionId(
-            body.session_id
-                .unwrap_or_else(|| format!("cust:{}", principal.user_id)),
-        ),
+        id: SessionId(session_id),
         principal: principal.identity.clone(),
+        permissions: Vec::new(),
         profile: gateway.profile.clone(),
     };
     let reply = chat(
@@ -150,4 +244,30 @@ pub async fn customer_assistant_escalate(
         "reference": format!("{}:{}", row.queue, row.session_id),
         "queue": row.queue,
     })))
+}
+
+fn customer_scoped_session_id(
+    customer_id: &str,
+    requested: Option<String>,
+) -> Result<String, String> {
+    let label = requested.unwrap_or_else(|| "default".into());
+    if label.is_empty() || label.len() > 128 || label.chars().any(|c| c.is_control()) {
+        return Err("invalid customer assistant session id".into());
+    }
+    Ok(format!("cust:{customer_id}:{label}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn customer_session_ids_are_scoped_to_signed_principal() {
+        let alice =
+            customer_scoped_session_id("alice", Some("shared".into())).expect("alice session");
+        let bob = customer_scoped_session_id("bob", Some("shared".into())).expect("bob session");
+        assert_ne!(alice, bob);
+        assert_eq!(alice, "cust:alice:shared");
+        assert_eq!(bob, "cust:bob:shared");
+    }
 }

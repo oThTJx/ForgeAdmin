@@ -31,9 +31,7 @@ fn seed(store: &MemoryRunStore, status: RunStatus) -> RunId {
             store
                 .transition(&id, RunStatus::Running, RunStatus::Failed)
                 .unwrap();
-            store
-                .checkpoint(&id, 2, json!({"trace":"kept"}))
-                .unwrap();
+            store.checkpoint(&id, 2, json!({"trace":"kept"})).unwrap();
         }
         other => panic!("unsupported seed {other:?}"),
     }
@@ -60,10 +58,7 @@ fn expired_succeeded_purged_failed_keeps_trace() {
         },
         now,
         &mut |id| {
-            purged_artifacts
-                .lock()
-                .unwrap()
-                .push(id.0.clone());
+            purged_artifacts.lock().unwrap().push(id.0.clone());
         },
     );
 

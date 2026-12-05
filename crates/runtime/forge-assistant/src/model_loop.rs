@@ -3,6 +3,8 @@
 use std::future::Future;
 use std::pin::Pin;
 
+use forge_model::{CompletionRequest, Message, MessageRole, ModelGateway, Purpose, ToolSpec};
+use serde_json::json;
 use serde_json::Value;
 
 use crate::tool_source::ToolCall;
@@ -13,8 +15,7 @@ pub enum ModelStep {
     ToolCalls(Vec<ToolCall>),
 }
 
-pub type ModelLoopFuture<'a> =
-    Pin<Box<dyn Future<Output = Result<ModelStep, String>> + Send + 'a>>;
+pub type ModelLoopFuture<'a> = Pin<Box<dyn Future<Output = Result<ModelStep, String>> + Send + 'a>>;
 
 pub trait ModelLoop: Send + Sync {
     fn next<'a>(&'a self, prompt: &'a str, tools: &'a [String]) -> ModelLoopFuture<'a>;
@@ -56,6 +57,67 @@ pub fn tool_call(name: &str, args: Value) -> ToolCall {
 /// never invents tool calls. Replace with a gateway-backed loop for production AI.
 pub struct ReplyModel {
     pub text: String,
+}
+
+/// Purpose-routed model loop backed by the Plan 3A [`ModelGateway`].
+pub struct GatewayModelLoop {
+    gateway: std::sync::Arc<ModelGateway>,
+}
+
+impl GatewayModelLoop {
+    pub fn new(gateway: std::sync::Arc<ModelGateway>) -> Self {
+        Self { gateway }
+    }
+}
+
+impl ModelLoop for GatewayModelLoop {
+    fn next<'a>(&'a self, prompt: &'a str, tools: &'a [String]) -> ModelLoopFuture<'a> {
+        Box::pin(async move {
+            let tools = tools
+                .iter()
+                .map(|name| ToolSpec {
+                    name: name.clone(),
+                    description: name.clone(),
+                    parameters: json!({
+                        "type": "object",
+                        "additionalProperties": true
+                    }),
+                })
+                .collect();
+            let completion = self
+                .gateway
+                .complete(
+                    Purpose::ToolUse,
+                    CompletionRequest {
+                        model: String::new(),
+                        messages: vec![Message {
+                            role: MessageRole::User,
+                            content: prompt.to_string(),
+                            tool_call_id: None,
+                        }],
+                        tools,
+                        json_schema: None,
+                        max_tokens: None,
+                    },
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            if completion.completion.tool_calls.is_empty() {
+                return Ok(ModelStep::Message(completion.completion.content));
+            }
+            Ok(ModelStep::ToolCalls(
+                completion
+                    .completion
+                    .tool_calls
+                    .into_iter()
+                    .map(|call| ToolCall {
+                        name: call.name,
+                        arguments: call.arguments,
+                    })
+                    .collect(),
+            ))
+        })
+    }
 }
 
 impl ReplyModel {

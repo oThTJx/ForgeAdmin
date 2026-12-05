@@ -13,7 +13,9 @@ use forge_admin_runtime::{
     ResourceProviderContribution,
 };
 use forge_analytics::{AnalyticsCapabilitySet, AnalyticsRegistry, MetricContribution};
-use forge_compose::{dump_profile, preflight_seams, CapabilityCatalog, ResolvedProfile};
+use forge_compose::{
+    dump_profile, preflight_seams, CapabilityCatalog, CapabilityObservation, ResolvedProfile,
+};
 use forge_contracts::capability::CapabilityContribution;
 use forge_data::{Executor, SharedExecutor};
 use forge_data_postgres::PgDatabase;
@@ -64,10 +66,9 @@ pub fn build_modules(
         if !row.enable {
             continue;
         }
-        let entry = compiled(&row.module)
-            .ok_or_else(|| format!("module not compiled: {}", row.module))?;
-        let module = (entry.build)(ctx)
-            .map_err(|e| format!("build module {}: {e}", row.module))?;
+        let entry =
+            compiled(&row.module).ok_or_else(|| format!("module not compiled: {}", row.module))?;
+        let module = (entry.build)(ctx).map_err(|e| format!("build module {}: {e}", row.module))?;
         module_ids.push(module.descriptor().id.clone());
         module_builder = module_builder.module_arc(module);
     }
@@ -91,14 +92,19 @@ pub fn build_modules(
         analytics.bindings(),
     )
     .map_err(|e| format!("analytics capabilities: {e}"))?;
-    registration
-        .contributions_mut()
-        .insert_or_merge(analytics_caps, |dst, src| dst.merge(src))
-        .map_err(|e| format!("contribute analytics: {e}"))?;
     module_ids.push(ModuleId::new("forge.runtime.analytics"));
 
     // Capability catalog preflight: after Contributions, before migrations/listeners.
-    let observations = observations_from_registration(&registration);
+    let mut observations = observations_from_registration(&registration);
+    observations.extend(
+        analytics_caps
+            .entries()
+            .iter()
+            .map(|entry| CapabilityObservation {
+                module_id: entry.module_id.clone(),
+                binding: entry.binding.clone(),
+            }),
+    );
     let capability_catalog = run_capability_preflight(&module_ids, observations, &[])?;
 
     let menus = registration

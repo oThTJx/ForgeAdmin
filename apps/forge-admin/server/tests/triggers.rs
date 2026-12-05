@@ -2,14 +2,18 @@
 
 #![cfg(feature = "agent-run")]
 
-use forge_admin_server::http::{start_run, RunsGateway};
+use forge_admin_server::http::{start_run, RunExecutor, RunsGateway};
 use forge_auth::{
     shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
     MemoryUserDirectory, UserAccount, UserStatus, SESSION_COOKIE_NAME,
 };
-use forge_kernel::core::AttrMap;
+use forge_kernel::core::{AttrMap, Identity};
 use forge_kernel::di::ContainerBuilder;
-use forge_run::{MemoryDedupe, MemoryRunStore, RunTrigger};
+#[cfg(feature = "module-case-analysis")]
+use forge_module_case_analysis::{CaseAnalysisTracer, RUN_KIND};
+use forge_run::{MemoryDedupe, MemoryRunStore, RunId, RunTrigger};
+#[cfg(feature = "module-case-analysis")]
+use forge_run::{RunArtifactStore, RunStatus, RunStore};
 use forge_web::{HandlerFnBody, Method, Router};
 use forge_web_axum::{serve_with_shutdown, ForgeAxumState};
 use http::{header, StatusCode};
@@ -25,8 +29,36 @@ async fn free_addr() -> SocketAddr {
     addr
 }
 
+struct NoopRunExecutor;
+
+impl RunExecutor for NoopRunExecutor {
+    fn execute<'a>(
+        &'a self,
+        _id: &'a RunId,
+        _kind: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn approve<'a>(
+        &'a self,
+        _id: &'a RunId,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn reject<'a>(
+        &'a self,
+        _id: &'a RunId,
+        _reason: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
 async fn boot(
     permissions: Vec<String>,
+    supported_kinds: Vec<String>,
 ) -> (SocketAddr, String, tokio::task::JoinHandle<()>) {
     let users = Arc::new(MemoryUserDirectory::new());
     let sessions = Arc::new(MemorySessionStore::new());
@@ -56,6 +88,8 @@ async fn boot(
     let gateway = RunsGateway {
         trigger,
         required_permission: "runs.create".into(),
+        supported_kinds,
+        executor: Some(Arc::new(NoopRunExecutor)),
     };
 
     let mut b = ContainerBuilder::new();
@@ -85,9 +119,49 @@ async fn boot(
     (addr, session.session_id, handle)
 }
 
+#[cfg(feature = "module-case-analysis")]
+#[tokio::test]
+async fn configured_case_analysis_kind_executes_after_trigger() {
+    let store = Arc::new(MemoryRunStore::new());
+    let store_dyn = store.clone() as Arc<dyn RunStore>;
+    let tracer = Arc::new(CaseAnalysisTracer::with_components(
+        "default",
+        store_dyn.clone(),
+        Arc::new(RunArtifactStore::new()),
+    ));
+    let gateway = RunsGateway {
+        trigger: Arc::new(RunTrigger::new(
+            store_dyn,
+            Arc::new(MemoryDedupe::new()),
+            true,
+        )),
+        required_permission: "runs.create".into(),
+        supported_kinds: vec![RUN_KIND.into()],
+        executor: Some(tracer),
+    };
+    let result = gateway
+        .trigger
+        .trigger(forge_run::TriggerRequest {
+            kind: RUN_KIND.into(),
+            input: json!({"case":"execute"}),
+            dedupe_key: None,
+            created_by: Identity::default(),
+            tenant: None,
+        })
+        .expect("trigger");
+    gateway
+        .execute_triggered(&result.run_id, RUN_KIND)
+        .await
+        .expect("execute");
+    assert_eq!(
+        store.load(&result.run_id).expect("load").status,
+        RunStatus::WaitingReview
+    );
+}
+
 #[tokio::test]
 async fn dedupe_key_creates_exactly_one_run() {
-    let (addr, sid, _h) = boot(vec!["runs.create".into()]).await;
+    let (addr, sid, _h) = boot(vec!["runs.create".into()], vec!["case.review".into()]).await;
     let client = reqwest::Client::new();
     let url = format!("http://{addr}/admin/runs");
     let body = json!({"kind":"case.review","input":{"n":1},"dedupe_key":"batch-1"});
@@ -118,7 +192,7 @@ async fn dedupe_key_creates_exactly_one_run() {
 
 #[tokio::test]
 async fn unauthorized_principal_gets_403() {
-    let (addr, sid, _h) = boot(vec![]).await;
+    let (addr, sid, _h) = boot(vec![], vec!["case.review".into()]).await;
     let client = reqwest::Client::new();
     let r = client
         .post(format!("http://{addr}/admin/runs"))
@@ -134,7 +208,7 @@ async fn unauthorized_principal_gets_403() {
 async fn feature_off_host_has_no_route() {
     // Without agent-run this test binary is not compiled; with the feature, prove
     // an unregistered path still 404s for a typo route (sanity), while /admin/runs exists.
-    let (addr, sid, _h) = boot(vec!["runs.create".into()]).await;
+    let (addr, sid, _h) = boot(vec!["runs.create".into()], vec!["case.review".into()]).await;
     let client = reqwest::Client::new();
     let missing = client
         .post(format!("http://{addr}/admin/runs-missing"))
@@ -144,4 +218,17 @@ async fn feature_off_host_has_no_route() {
         .await
         .unwrap();
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn unconfigured_run_kind_returns_503_without_creating_run() {
+    let (addr, sid, _h) = boot(vec!["runs.create".into()], vec![]).await;
+    let response = reqwest::Client::new()
+        .post(format!("http://{addr}/admin/runs"))
+        .header(header::COOKIE, format!("{SESSION_COOKIE_NAME}={sid}"))
+        .json(&json!({"kind":"case.review","input":{}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
 }

@@ -55,7 +55,10 @@ fn unsupported_major_is_caller_policy_not_handler() {
     let rec = CapabilityTraceRecorder::new();
     rec.begin_attempt(None, "legacy.v0.op")
         .deny("CONTRACT_VERSION unsupported major");
-    assert!(rec.spans().iter().all(|s| s.kind != CapabilitySpanKind::Handler));
+    assert!(rec
+        .spans()
+        .iter()
+        .all(|s| s.kind != CapabilitySpanKind::Handler));
     assert!(matches!(
         &rec.events()[0],
         CapabilityTraceEvent::DeniedBeforeExecute { reason, .. }

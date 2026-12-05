@@ -4,7 +4,7 @@
 
 use forge_admin_server::http::{
     customer_assistant_chat, customer_assistant_escalate, CustomerAssistantGateway,
-    CUSTOMER_ID_HEADER,
+    CustomerSessionSigner,
 };
 use forge_assistant::{
     load_profiles_from_toml, tool_call, AssistantRuntime, HandoffLog, MemoryConversationStore,
@@ -20,6 +20,8 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use tokio::net::TcpListener;
+
+const CUSTOMER_SECRET: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 struct OrdersSource {
     owner: String,
@@ -68,6 +70,7 @@ async fn free_addr() -> SocketAddr {
 }
 
 async fn boot(user_id: &str) -> (SocketAddr, Arc<HandoffLog>, tokio::task::JoinHandle<()>) {
+    std::env::set_var("FORGE_CUSTOMER_SESSION_SECRET", CUSTOMER_SECRET);
     let source = Arc::new(OrdersSource {
         owner: user_id.into(),
         hits: AtomicUsize::new(0),
@@ -76,11 +79,7 @@ async fn boot(user_id: &str) -> (SocketAddr, Arc<HandoffLog>, tokio::task::JoinH
         tool_call("orders.read", json!({})),
     ])]));
     let store = Arc::new(MemoryConversationStore::new());
-    let runtime = Arc::new(AssistantRuntime::new(
-        model,
-        vec![source],
-        store,
-    ));
+    let runtime = Arc::new(AssistantRuntime::new(model, vec![source], store));
     let profile = load_profiles_from_toml(
         r#"
 name = "admin"
@@ -145,7 +144,10 @@ async fn post(
     let client = reqwest::Client::new();
     let mut req = client.post(format!("http://{addr}{path}")).json(&body);
     if let Some(id) = customer_id {
-        req = req.header(CUSTOMER_ID_HEADER, id);
+        let token = CustomerSessionSigner::new(CUSTOMER_SECRET)
+            .expect("signer")
+            .issue(id, u64::MAX);
+        req = req.header(http::header::AUTHORIZATION, format!("Bearer {token}"));
     }
     let resp = req.send().await.expect("send");
     let status = resp.status();
@@ -182,6 +184,21 @@ async fn missing_customer_header_is_401() {
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+    handle.abort();
+}
+
+#[tokio::test]
+async fn unsigned_customer_id_header_cannot_impersonate_customer() {
+    let (addr, _h, handle) = boot("alice").await;
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("http://{addr}/assistant/chat"))
+        .header("x-forge-customer-id", "bob")
+        .json(&json!({"message":"我的订单","session_id":"c1"}))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     handle.abort();
 }
 
@@ -256,6 +273,7 @@ tools = ["orders.read"]
             attrs: AttrMap::new(),
             perm_version: 0,
         },
+        permissions: Vec::new(),
         profile,
     };
     let err = forge_assistant::chat(

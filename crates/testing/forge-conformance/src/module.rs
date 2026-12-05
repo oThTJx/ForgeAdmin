@@ -46,8 +46,7 @@ pub const CODE_BUILD: &str = "MODULE_BUILD";
 pub fn check_module_conformance(
     input: ModuleConformanceInput,
 ) -> Result<(), ModuleConformanceError> {
-    let descriptors: Vec<ModuleDescriptor> =
-        input.modules.iter().map(|m| m.descriptor()).collect();
+    let descriptors: Vec<ModuleDescriptor> = input.modules.iter().map(|m| m.descriptor()).collect();
 
     match topological_order(&descriptors) {
         Ok(_) => {}
@@ -108,8 +107,7 @@ pub fn check_module_conformance(
         if !ok {
             return Err(ModuleConformanceError {
                 code: CODE_CONTRIBUTION,
-                message: "JobHandlerContribution present without jobs.* seam on any module"
-                    .into(),
+                message: "JobHandlerContribution present without jobs.* seam on any module".into(),
             });
         }
     }

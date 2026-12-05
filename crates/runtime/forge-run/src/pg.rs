@@ -94,10 +94,7 @@ mod store {
                 .map(|s| s.to_string()),
             entry: None,
             attrs: AttrMap::new(),
-            perm_version: v
-                .get("perm_version")
-                .and_then(|x| x.as_u64())
-                .unwrap_or(0),
+            perm_version: v.get("perm_version").and_then(|x| x.as_u64()).unwrap_or(0),
         }
     }
 
@@ -200,14 +197,23 @@ mod store {
                 .map_err(|e| RunError::Conflict(e.to_string()))?
                 .ok_or(RunError::NotFound)?;
 
-                let (rid, kind, status, input, step, artifacts, created_by, tenant, last_checkpoint) =
-                    row;
+                let (
+                    rid,
+                    kind,
+                    status,
+                    input,
+                    step,
+                    artifacts,
+                    created_by,
+                    tenant,
+                    last_checkpoint,
+                ) = row;
                 let artifacts: Vec<ArtifactRef> =
                     serde_json::from_value(artifacts).unwrap_or_default();
                 let tenant = match tenant {
-                    Some(t) => Some(
-                        TenantId::new(t).map_err(|e| RunError::Conflict(e.to_string()))?,
-                    ),
+                    Some(t) => {
+                        Some(TenantId::new(t).map_err(|e| RunError::Conflict(e.to_string()))?)
+                    }
                     None => None,
                 };
                 Ok(AgentRun {
@@ -303,6 +309,24 @@ mod store {
                 .execute(&self.pool)
                 .await
                 .map_err(|e| RunError::Conflict(e.to_string()))?;
+                Ok(())
+            })
+        }
+
+        fn add_artifact(&self, id: &RunId, artifact: ArtifactRef) -> Result<(), RunError> {
+            block_on(async {
+                let payload = serde_json::json!([artifact]);
+                let result = sqlx::query(
+                    "UPDATE agent_run SET artifacts = artifacts || $2::jsonb WHERE id = $1",
+                )
+                .bind(&id.0)
+                .bind(payload)
+                .execute(&self.pool)
+                .await
+                .map_err(|e| RunError::Conflict(e.to_string()))?;
+                if result.rows_affected() == 0 {
+                    return Err(RunError::NotFound);
+                }
                 Ok(())
             })
         }

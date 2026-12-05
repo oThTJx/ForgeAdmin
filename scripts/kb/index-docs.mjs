@@ -7,8 +7,8 @@
  *   audience: public|customer|operator
  *   ---
  *
- * Writes scripts/kb/out/index.json (MemoryKb / DocsToolSource load path) and
- * scripts/kb/out/index.sql (Postgres FTS upsert sketch — no embeddings in 0.4).
+ * Writes scripts/kb/out/index.json (product host upsert source), MemoryKb-
+ * compatible local artifact, and scripts/kb/out/index.sql as reference SQL.
  *
  *   node scripts/kb/index-docs.mjs
  */

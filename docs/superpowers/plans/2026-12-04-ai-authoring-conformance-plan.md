@@ -29,9 +29,9 @@ projection is exercised.
   adapter when projecting non-Admin Query capabilities.
 - Task 13 (KB): 0.4; after 0.3 assistant checkpoints.
 
-**Status:** **Done** — all trains complete on `feature/projections` (Tasks 1–13 +
-Final Checkpoint). Host DI binds assistant gateways; 0.4 is MemoryKb + indexer
-(PG FTS reader deferred). Historical train map:
+**Status:** **Done** — authoring, model gateway, capability tools, signed
+customer sessions, Postgres conversations, PG FTS, HTTP MCP, and host-backed
+stdio MCP are wired. Historical train map:
 
 | Train | Tasks | Gate |
 |---|---|---|
@@ -818,15 +818,17 @@ git commit -m "feat: audienced knowledge base tool source"
 ### Final Checkpoint (0.3 + 0.4)
 
 - [x] `cargo test -p forge-assistant --features kb` and
-      `cargo test -p forge-admin-server --features mcp-http,assistant` pass;
-      `cargo test --workspace --all-features` passes *(workspace `--all-features` deferred: Windows OOM)*
+      `cargo test -p forge-admin-server --features mcp-http,assistant` pass
+- [x] `cargo test --workspace --all-features` passes with live Postgres
 - [x] Feature-off builds contain no MCP/assistant routes or dependencies
 - [x] Operator, customer, and skill-enabled transcripts replay deterministically
+- [x] Assistant conversations use the Postgres store with principal-scoped IDs
+      (live PG evidence remains conditional on `FORGE_DATABASE_URL`)
 - [x] Adding a tool source or skill needs no engine edit; docs list the contracts
-- [x] (0.4) Docs search is audience-filtered, cited, and version-checked
+- [x] (0.4) Docs search is audience-filtered, cited, and version-checked in the
+      production Postgres reader
 - **Honesty (0.4):** production host path is `MemoryKb` loaded from
   `scripts/kb/out/index.json` via feature `assistant` → `assistant-kb`.
-  `index-docs.mjs` still emits `index.sql` (`to_tsvector`) as the future PG FTS
-  adapter; there is no live Postgres FTS reader in `forge-assistant` yet.
-  Host DI binds `AssistantGateway` / `CustomerAssistantGateway` when `assistant`
-  is on (`wiring/ai.rs`).
+  `index-docs.mjs` emits `index.json` plus reference SQL; the product host
+  loads `index.json` into `forge_kb_docs` and uses `to_tsvector` / `ts_rank`
+  through `PgDocsToolSource`.

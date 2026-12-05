@@ -22,15 +22,17 @@ pub use forge_contracts::run::{
 pub use lifecycle::RunLifecycleStore;
 pub use local::{LocalRunner, RunnerError};
 pub use memory::MemoryRunStore;
-pub use pg::SCHEMA_SQL as AGENT_RUN_SCHEMA_SQL;
 #[cfg(feature = "postgres")]
 pub use pg::PgRunStore;
+pub use pg::SCHEMA_SQL as AGENT_RUN_SCHEMA_SQL;
 pub use retention::{apply_retention, RetentionPolicy, RetentionReport};
 pub use review::{ReviewError, ReviewItem, ReviewQueue};
 pub use state::assert_transition;
+pub use step::{step_idempotency_key, RunStep, StepError, StepOutput};
+#[cfg(feature = "postgres")]
+pub use trigger::PgDedupe;
 pub use trigger::{
     DedupeIndex, MemoryDedupe, RunTrigger, TriggerError, TriggerRequest, TriggerResult,
 };
-pub use step::{step_idempotency_key, RunStep, StepError, StepOutput};
 #[cfg(feature = "agent-run-temporal")]
 pub use workflow::{RunWorkflow, RunWorkflowError};

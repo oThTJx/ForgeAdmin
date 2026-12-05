@@ -187,9 +187,7 @@ pub async fn run_default() -> CliResult<()> {
     }
 
     if errors.is_empty() {
-        println!(
-            "check: ok (routes + profile + process-role + sample-migrate)"
-        );
+        println!("check: ok (routes + profile + process-role + sample-migrate)");
         Ok(())
     } else {
         Err(CliError::Validation(errors.join("; ")))

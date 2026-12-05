@@ -29,7 +29,11 @@ impl McpToolSource {
         }
     }
 
-    pub fn with_tool(mut self, local_name: impl Into<String>, permission: impl Into<String>) -> Self {
+    pub fn with_tool(
+        mut self,
+        local_name: impl Into<String>,
+        permission: impl Into<String>,
+    ) -> Self {
         self.tools.push((local_name.into(), permission.into()));
         self
     }
@@ -65,10 +69,9 @@ impl ToolSource for McpToolSource {
     ) -> Pin<Box<dyn Future<Output = Result<ToolResult, ToolSourceError>> + Send + 'a>> {
         Box::pin(async move {
             let prefix = format!("{}.", self.namespace);
-            let local = call
-                .name
-                .strip_prefix(&prefix)
-                .ok_or_else(|| ToolSourceError::Invalid(format!("not namespaced: {}", call.name)))?;
+            let local = call.name.strip_prefix(&prefix).ok_or_else(|| {
+                ToolSourceError::Invalid(format!("not namespaced: {}", call.name))
+            })?;
             let value = self
                 .handlers
                 .lock()

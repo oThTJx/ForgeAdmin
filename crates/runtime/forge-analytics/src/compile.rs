@@ -1,6 +1,8 @@
 //! Compile MetricDescriptor + MetricQuery into parameterized SQL + hash.
 
-use forge_contracts::analytics::{AnalyticsError, AnalyticsResult, MetricAgg, MetricDescriptor, MetricQuery};
+use forge_contracts::analytics::{
+    AnalyticsError, AnalyticsResult, MetricAgg, MetricDescriptor, MetricQuery,
+};
 use serde_json::Value;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -18,7 +20,10 @@ pub struct CompiledMetricSql {
 /// Compile a governed metric into read-only parameterized SQL.
 ///
 /// Never accepts raw SQL from callers. Operators are allowlisted.
-pub fn compile_metric(desc: &MetricDescriptor, query: &MetricQuery) -> AnalyticsResult<CompiledMetricSql> {
+pub fn compile_metric(
+    desc: &MetricDescriptor,
+    query: &MetricQuery,
+) -> AnalyticsResult<CompiledMetricSql> {
     if query.metric != desc.id {
         return Err(AnalyticsError::Invalid(format!(
             "query metric `{}` does not match descriptor `{}`",
@@ -99,11 +104,7 @@ pub fn compile_metric(desc: &MetricDescriptor, query: &MetricQuery) -> Analytics
 }
 
 fn validate_ident(name: &str, label: &str) -> AnalyticsResult<()> {
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_')
-    {
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(AnalyticsError::Invalid(format!(
             "invalid {label} identifier `{name}`"
         )));

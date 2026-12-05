@@ -1,8 +1,9 @@
 use std::sync::{Arc, Mutex};
 
 use forge_contracts::capability::{
-    AuditClass, CapabilityBinding, CapabilityDescriptor, CapabilityInvokeContext, CapabilityInvoker,
-    CapabilityKind, CapabilityPolicy, EffectClass, IdempotencyClass, ModuleContextBridge,
+    AuditClass, CapabilityBinding, CapabilityDescriptor, CapabilityInvokeContext,
+    CapabilityInvoker, CapabilityKind, CapabilityPolicy, EffectClass, IdempotencyClass,
+    ModuleContextBridge,
 };
 use forge_kernel::core::{ActorKind, Identity, ModuleContext, ModuleId};
 use serde_json::json;
@@ -39,16 +40,19 @@ impl CapabilityInvoker for PlanInvoker {
         ctx: CapabilityInvokeContext,
         input: serde_json::Value,
     ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<serde_json::Value, forge_contracts::capability::CapabilityError>>
-            + Send
-            + 'a>,
+        Box<
+            dyn std::future::Future<
+                    Output = Result<
+                        serde_json::Value,
+                        forge_contracts::capability::CapabilityError,
+                    >,
+                > + Send
+                + 'a,
+        >,
     > {
         Box::pin(async move {
             let mctx = ModuleContext::from_invoke(ctx, ActorKind::User);
-            let buyer = input
-                .get("buyer_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let buyer = input.get("buyer_id").and_then(|v| v.as_str()).unwrap_or("");
             let out = self.service.plan_for(&mctx, buyer);
             Ok(json!({ "tag": out }))
         })

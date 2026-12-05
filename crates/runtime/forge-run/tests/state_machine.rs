@@ -90,9 +90,7 @@ fn checkpoint_advances_step() {
     store
         .transition(&id, RunStatus::Pending, RunStatus::Running)
         .unwrap();
-    store
-        .checkpoint(&id, 1, json!({"ok": true}))
-        .unwrap();
+    store.checkpoint(&id, 1, json!({"ok": true})).unwrap();
     let run = store.load(&id).unwrap();
     assert_eq!(run.current_step, 1);
     assert_eq!(run.last_checkpoint, Some(json!({"ok": true})));

@@ -123,9 +123,7 @@ async fn completed_steps_skip_after_restart() {
     store
         .transition(&id, RunStatus::Pending, RunStatus::Running)
         .unwrap();
-    store
-        .checkpoint(&id, 1, json!({"step": "a"}))
-        .unwrap();
+    store.checkpoint(&id, 1, json!({"step": "a"})).unwrap();
 
     let runner2 = LocalRunner::new(store.clone(), vec![a.clone(), b.clone()]);
     runner2.restore_completed(["a".into()]);

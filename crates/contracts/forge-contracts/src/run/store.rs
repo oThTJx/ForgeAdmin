@@ -65,11 +65,7 @@ pub enum RunError {
 pub trait RunStore: Send + Sync {
     fn create(&self, run: NewRun) -> Result<RunId, RunError>;
     fn load(&self, id: &RunId) -> Result<AgentRun, RunError>;
-    fn transition(
-        &self,
-        id: &RunId,
-        expected: RunStatus,
-        next: RunStatus,
-    ) -> Result<(), RunError>;
+    fn transition(&self, id: &RunId, expected: RunStatus, next: RunStatus) -> Result<(), RunError>;
     fn checkpoint(&self, id: &RunId, step: u32, output: Value) -> Result<(), RunError>;
+    fn add_artifact(&self, id: &RunId, artifact: ArtifactRef) -> Result<(), RunError>;
 }

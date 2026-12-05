@@ -84,9 +84,7 @@ pub fn classify_failure(raw: &str, path: impl Into<String>) -> DoctorReport {
         );
     }
     if (lower.contains("capability")
-        && (lower.contains("missing")
-            || lower.contains("not found")
-            || lower.contains("required")))
+        && (lower.contains("missing") || lower.contains("not found") || lower.contains("required")))
         || lower.contains("unknown capability")
     {
         return DoctorReport::new(

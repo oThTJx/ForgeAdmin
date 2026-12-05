@@ -9,9 +9,7 @@ use crate::config::{AiConfig, ConfigError, Purpose};
 use crate::provider::{Completion, CompletionRequest, Provider, ProviderError};
 use crate::registry::ModelId;
 use crate::router::{Requirements, RouteError};
-use crate::usage::{
-    actual_cost, estimate_reservation, CallTimer, UsageLedger, UsageRecord,
-};
+use crate::usage::{actual_cost, estimate_reservation, CallTimer, UsageLedger, UsageRecord};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FallbackReason {
@@ -53,18 +51,10 @@ pub enum GatewayError {
     MissingProvider(String),
 }
 
+#[derive(Default)]
 struct CircuitState {
     failures: u32,
     open_until: Option<Instant>,
-}
-
-impl Default for CircuitState {
-    fn default() -> Self {
-        Self {
-            failures: 0,
-            open_until: None,
-        }
-    }
 }
 
 /// Per-provider circuit: open after 3 consecutive failures for 30s; half-open probe.
@@ -177,19 +167,14 @@ impl ModelGateway {
 
         for (idx, model_id) in candidates.iter().enumerate() {
             attempted.push(model_id.0.clone());
-            let desc = self
-                .config
-                .registry
-                .get(&model_id.0)
-                .ok_or_else(|| GatewayError::Route(RouteError::UnknownModel(model_id.0.clone())))?;
+            let desc =
+                self.config.registry.get(&model_id.0).ok_or_else(|| {
+                    GatewayError::Route(RouteError::UnknownModel(model_id.0.clone()))
+                })?;
 
             // Budget gate before any provider I/O for this candidate.
             // External gateway_url: local budget is advisory only (owner is the gateway).
-            let estimate = estimate_reservation(
-                &req,
-                desc,
-                self.config.limits.max_tokens_per_call,
-            );
+            let estimate = estimate_reservation(&req, desc, self.config.limits.max_tokens_per_call);
             if let Err(exceeded) = self.ledger.check(
                 self.config.limits.max_cost_per_run_micros,
                 estimate.reserved_micros,
@@ -224,9 +209,7 @@ impl ModelGateway {
             loop {
                 same_model_attempts += 1;
                 let timer = CallTimer::start();
-                let result = if idx == 0
-                    && self.force_primary_failures.load(Ordering::SeqCst) > 0
-                {
+                let result = if idx == 0 && self.force_primary_failures.load(Ordering::SeqCst) > 0 {
                     self.force_primary_failures.fetch_sub(1, Ordering::SeqCst);
                     Err(ProviderError::RateLimited)
                 } else {

@@ -2,22 +2,21 @@
 
 ## Current Program (2026-12-04)
 
-**Plan 0 Final Checkpoint is complete (`v0.1.0`).** Plans 1–5 are delivered on
-`feature/projections` (ahead of `master`; merge/push only when asked). Full
-`cargo test --workspace --all-features` / platform e2e remain deferred on
-Windows (OOM).
+**Plan 0 retains the `v0.1.0` tag; full workspace all-features tests now pass
+with a live Postgres.** The remaining release-gate caveat is the external
+RustSec advisory fetch, which is unavailable on the current DNS/network.
 
 | Order | Plan | Status |
 |---|---|---|
-| 0 | [Release Readiness and Contract Fidelity](plans/2026-12-04-comprehensive-review-remediation.md) | **Done** — Tasks 1–11 + Final Checkpoint; tag `v0.1.0` |
+| 0 | [Release Readiness and Contract Fidelity](plans/2026-12-04-comprehensive-review-remediation.md) | **Conditional** — Tasks 1–11 landed; full all-features tests pass; external RustSec fetch blocked |
 | 1 | [Foundation Contracts](plans/2026-12-04-foundation-contracts-plan.md) | **Done** — merged to `master` (`1ca817c`) |
 | 2 | [Module Ecosystem](plans/2026-12-04-module-ecosystem-plan.md) | **Done** — Tasks 1–11 + Final Checkpoint (`1ca817c`) |
 | 3A | [Model Gateway and Policy](plans/2026-12-04-model-gateway-plan.md) | **Done** — registry, routing, fallback, budgets, gateway/eval (`forge-model`) |
-| 3B | [AI Authoring and Conformance](plans/2026-12-04-ai-authoring-conformance-plan.md) | **Done** — Tasks 1–13; host DI for assistant; 0.4 = MemoryKb + indexer (PG FTS reader later) |
+| 3B | [AI Authoring and Conformance](plans/2026-12-04-ai-authoring-conformance-plan.md) | **Done** — capability tools, PG conversations, PG FTS, HTTP MCP, and host-backed stdio MCP |
 | 4A | [Projections](plans/2026-12-04-projections-plan.md) | **Done** — Admin + Agent adapters (`a01384c`) |
-| 4B | [Worker Runtime](plans/2026-12-04-worker-runtime-plan.md) | **Done** — `WorkerHost` + idle/`RoleRuntime` shutdown |
-| 4C | [Production Evidence](plans/2026-12-04-production-evidence-plan.md) | **Done** (conditional) — baseline `9619c83`; advisories/full gate deferred |
-| 5 | [Durable Agent Runs](plans/2026-12-04-durable-agent-runs-plan.md) | **Done** — Tasks 1–8; host `agent-run` → `PgRunStore` + `RunsGateway` |
+| 4B | [Worker Runtime](plans/2026-12-04-worker-runtime-plan.md) | **Done (code)** — `PgJobQueue` + `WorkerHost` + idle/`RoleRuntime` shutdown; live PG evidence conditional |
+| 4C | [Production Evidence](plans/2026-12-04-production-evidence-plan.md) | **Conditional** — baseline `9619c83`; advisories/full gate deferred |
+| 5 | [Durable Agent Runs](plans/2026-12-04-durable-agent-runs-plan.md) | **Done** — host execution, PG dedupe, object-store artifacts, review recovery, and case-analysis tracer |
 
 **Review resolutions (2026-12-04):** 0.2 MCP tool names frozen to
 `admin.list_resources` / `admin.describe_resource` / `admin.query_records` /

@@ -50,6 +50,7 @@ impl SecretCipher for AesGcmSecretCipher {
             Aes256Gcm::new_from_slice(&self.key).map_err(|e| AuthError::Message(e.to_string()))?;
         let mut nonce_bytes = [0u8; AES_NONCE_LEN];
         OsRng.fill_bytes(&mut nonce_bytes);
+        #[allow(deprecated)]
         let nonce = Nonce::from_slice(&nonce_bytes);
         let mut out = nonce_bytes.to_vec();
         let ct = cipher
@@ -66,6 +67,7 @@ impl SecretCipher for AesGcmSecretCipher {
         let (nonce_bytes, ct) = ciphertext.split_at(AES_NONCE_LEN);
         let cipher =
             Aes256Gcm::new_from_slice(&self.key).map_err(|e| AuthError::Message(e.to_string()))?;
+        #[allow(deprecated)]
         let nonce = Nonce::from_slice(nonce_bytes);
         cipher
             .decrypt(nonce, ct)
