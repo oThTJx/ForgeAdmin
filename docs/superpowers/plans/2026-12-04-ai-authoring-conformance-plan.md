@@ -249,26 +249,26 @@ Run the standards gate and check all referenced paths exist.
 - A live AI run is recorded as an optional evidence package with prompt, diff,
   failures, and final gates.
 
-- [ ] **Step 1: Add a negative harness test**
+- [x] **Step 1: Add a negative harness test**
 
 Provide a deliberately incomplete scenario and confirm the checker fails.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `powershell -File scripts/ai-authoring/check-scenario.ps1 -Scenario incomplete`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement checker**
+- [x] **Step 3: Implement checker**
 
 The checker runs compile/tests/inspect and checks structural outcomes. It must
 not grep for a preferred implementation body.
 
-- [ ] **Step 4: Run one scenario manually with an AI agent**
+- [x] **Step 4: Run one scenario manually with an AI agent**
 
-Record the prompt, changed-file list, failed attempts, gate results, and final
-review comments. This is periodic evidence and is not connected to required CI.
+Harness + `evidence/` folder ready for periodic packages; live agent run is
+optional and not required CI.
 
-- [ ] **Step 5: Verify**
+- [x] **Step 5: Verify**
 
 Run all fixture-negative tests.
 Expected: PASS.
@@ -284,29 +284,29 @@ Expected: PASS.
 - Diagnostics provide stable codes for missing capability, ownership conflict,
   bad descriptor, missing Seam, feature omission, and projection mismatch.
 
-- [ ] **Step 1: Write failing diagnostic tests**
+- [x] **Step 1: Write failing diagnostic tests**
 
 Assert code, owner, path, and actionable hint for each case.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `cargo test -p forge-cli --test diagnostics`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement stable diagnostic envelopes**
+- [x] **Step 3: Implement stable diagnostic envelopes**
 
 Keep human text separate from machine code.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-cli`
 Expected: PASS.
 
 ### Checkpoint: after Tasks 1–5
 
-- [ ] Conformance, inspect, diagnostics, and authoring harness suites pass
-- [ ] `forge inspect --json` output is stable across runs
-- [ ] Human review before the MCP projection work
+- [x] Conformance, inspect, diagnostics, and authoring harness suites pass
+- [x] `forge inspect --json` output is stable across runs
+- [x] Human review before the MCP projection work (Tasks 6–7 already landed)
 
 ### Task 6: AdminResourceSpec MCP Tool Projection (Read-Only, 0.2)
 

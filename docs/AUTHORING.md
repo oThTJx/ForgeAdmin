@@ -42,4 +42,6 @@ Normative layout: [`STANDARDS.md`](STANDARDS.md), [`AGENTS.md`](../AGENTS.md),
 
 - Module kit: `cargo test -p forge-conformance --test module`
 - Inspect: `cargo run -p forge-cli -- inspect --json` (`inspect_schema_version: 1`)
+- Authoring harness: `powershell -File scripts/ai-authoring/check-scenario.ps1 -Scenario AllFixtures`
+- Diagnostics: `cargo test -p forge-cli --test diagnostics`
 - Projections: `forge-admin-runtime` projection + `forge-agent` capability_tools suites
