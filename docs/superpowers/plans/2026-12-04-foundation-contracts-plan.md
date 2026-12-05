@@ -429,29 +429,29 @@ pub fn build_capability_catalog(
 ) -> Result<CapabilityCatalog, CapabilityCatalogError>;
 ```
 
-- [ ] **Step 1: Write failing catalog tests**
+- [x] **Step 1: Write failing catalog tests**
 
 Reject unknown owners, duplicate ids, absent required characteristics,
 incompatible versions, and nondeterministic ordering. Assert the frozen codes
 `CAPABILITY_UNKNOWN`, `CAPABILITY_DUPLICATE`,
 `CAPABILITY_OWNER_CONFLICT`, and `CAPABILITY_VERSION_INCOMPATIBLE`.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `cargo test -p forge-compose --test capability_catalog`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement catalog in `forge-compose`**
+- [x] **Step 3: Implement catalog in `forge-compose`**
 
 The catalog is built only from atomic capability contributions. No catalog type
 or `forge-contracts` dependency is added to `forge-kernel`.
 
-- [ ] **Step 4: Add Profile preflight**
+- [x] **Step 4: Add Profile preflight**
 
 Run capability validation after contribution registration and before
 migrations/listener startup.
 
-- [ ] **Step 5: Verify**
+- [x] **Step 5: Verify**
 
 Run:
 
@@ -462,7 +462,7 @@ powershell -File scripts/check-dep-edges.ps1
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/compose/forge-compose

@@ -8,9 +8,12 @@ description = "Bundle/Profile composition: TOML manifests, patch-by-id, prefligh
 
 [dependencies]
 forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
 serde = { workspace = true }
 toml = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }

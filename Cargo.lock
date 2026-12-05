@@ -2013,9 +2013,12 @@ dependencies = [
 name = "forge-compose"
 version = "0.1.0"
 dependencies = [
+ "forge-contracts",
  "forge-kernel",
  "serde",
+ "serde_json",
  "thiserror",
+ "tokio",
  "toml",
 ]
 

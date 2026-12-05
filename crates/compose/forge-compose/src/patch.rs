@@ -1,5 +1,9 @@
+use crate::capability_catalog::{
+    preflight_capabilities, CapabilityCatalog, CapabilityCatalogError, CapabilityObservation,
+};
 use crate::error::{ComposeError, ComposeResult};
 use crate::types::{BundleManifest, ModuleRow, ProfileManifest, ResolvedProfile};
+use forge_kernel::core::ModuleId;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -112,4 +116,28 @@ where
         }
     }
     Ok(())
+}
+
+/// Profile preflight: Seam topo first, then Capability catalog validation.
+///
+/// Call after Contribution registration supplies `observations`, and before
+/// migrations / listener startup.
+pub fn preflight_profile(
+    resolved: &ResolvedProfile,
+    describe: impl FnMut(&str) -> Option<forge_kernel::module::ModuleDescriptor>,
+    module_ids: &[ModuleId],
+    observations: impl IntoIterator<Item = CapabilityObservation>,
+    required_capability_ids: &[&str],
+) -> Result<CapabilityCatalog, ComposeError> {
+    preflight_seams(resolved, describe)?;
+    preflight_capabilities(module_ids, observations, required_capability_ids).map_err(
+        |e| match e {
+            CapabilityCatalogError::Code(code, message) => {
+                ComposeError::Message(format!("{}: {message}", code.as_code()))
+            }
+            CapabilityCatalogError::Invalid(message) => {
+                ComposeError::Message(format!("capability catalog invalid: {message}"))
+            }
+        },
+    )
 }
