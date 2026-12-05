@@ -10,7 +10,7 @@ program order; 0.2 starts with Plan 1 + Plan 3B Tasks 6–7 (AdminResourceSpec M
 | 0 | [Release Readiness and Contract Fidelity](plans/2026-12-04-comprehensive-review-remediation.md) | **Done** — Tasks 1–11 + Final Checkpoint; tag `v0.1.0` |
 | 1 | [Foundation Contracts](plans/2026-12-04-foundation-contracts-plan.md) | **Done** — merged to `master` (`1ca817c`) |
 | 2 | [Module Ecosystem](plans/2026-12-04-module-ecosystem-plan.md) | **Done** — Tasks 1–11 + Final Checkpoint (`1ca817c`) |
-| 3A | [Model Gateway and Policy](plans/2026-12-04-model-gateway-plan.md) | **Tasks 1–3 done** (registry, OpenAI-compat provider, purpose routing); 4–6 next |
+| 3A | [Model Gateway and Policy](plans/2026-12-04-model-gateway-plan.md) | **Done** — registry, routing, fallback, budgets, gateway/eval (`forge-model`) |
 | 3B | [AI Authoring and Conformance](plans/2026-12-04-ai-authoring-conformance-plan.md) | **Tasks 1–8 done** · **0.3 assistant** (9–12, needs 3A) · **0.4 KB** (13) |
 | 4A | [Projections](plans/2026-12-04-projections-plan.md) | **Done** — Admin + Agent adapters (`a01384c`) |
 | 4B | [Worker Runtime](plans/2026-12-04-worker-runtime-plan.md) | **Done** — `WorkerHost` + idle/`RoleRuntime` shutdown |

@@ -11,7 +11,9 @@ mod registry;
 mod router;
 mod usage;
 
-pub use config::{load_ai_config, AiConfig, AiLimits, ConfigError, ProviderConfig, Purpose};
+pub use config::{
+    load_ai_config, AiConfig, AiLimits, ConfigError, ProviderConfig, ProviderEndpoint, Purpose,
+};
 pub use executor::{
     execute, CircuitBreaker, ExecuteError, ExecutionReport, FallbackReason, GatewayError,
     ModelGateway,

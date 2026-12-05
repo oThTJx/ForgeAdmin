@@ -393,24 +393,24 @@ git commit -m "feat: usage accounting and budgets"
 - `gateway_url` set → all requests go to that base URL; local budget becomes
   advisory and the owner is recorded in the config.
 
-- [ ] **Step 1: Write the failing gateway test**
+- [x] **Step 1: Write the failing gateway test**
 
 With `gateway_url`, the adapter targets the gateway; without it, the provider
 `base_url`. The eval script fails on a tool-call mismatch.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-model --test gateway`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement gateway passthrough and eval script**
+- [x] **Step 3: Implement gateway passthrough and eval script**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
-Run: `cargo test -p forge-model && node scripts/model-eval/run.mjs --dry-run`
+Run: `cargo test -p forge-model && node scripts/model-eval/run.cjs --dry-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-model scripts/model-eval
@@ -419,7 +419,7 @@ git commit -m "feat: model eval gate and gateway passthrough"
 
 ### Final Checkpoint (3A)
 
-- [ ] Multi-provider config resolves by purpose; tool-use never downgrades
-- [ ] Budgets and usage records work per run/session/tenant
-- [ ] Gateway passthrough tested; keys only from env
-- [ ] Plan 3B can call `Purpose::ToolUse` with no model name in product code
+- [x] Multi-provider config resolves by purpose; tool-use never downgrades
+- [x] Budgets and usage records work per run/session/tenant
+- [x] Gateway passthrough tested; keys only from env
+- [x] Plan 3B can call `Purpose::ToolUse` with no model name in product code
