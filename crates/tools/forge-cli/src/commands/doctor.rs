@@ -4,12 +4,95 @@ use crate::error::{CliError, CliResult};
 use std::env;
 use std::path::PathBuf;
 
+/// Frozen doctor codes (Plan 4C). Human text stays in `hint` / `message`.
+pub mod codes {
+    pub const CONTRACT_VERSION: &str = "CONTRACT_VERSION";
+    pub const FEATURE_MISSING: &str = "FEATURE_MISSING";
+    pub const STARTUP_DI: &str = "STARTUP_DI";
+    pub const RUNTIME_DOWN: &str = "RUNTIME_DOWN";
+}
+
+/// Machine-readable doctor row (stable code + owner path).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorReport {
+    pub code: String,
+    pub owner: String,
+    pub path: String,
+    pub hint: String,
+}
+
+impl DoctorReport {
+    pub fn new(
+        code: impl Into<String>,
+        owner: impl Into<String>,
+        path: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Self {
+        Self {
+            code: code.into(),
+            owner: owner.into(),
+            path: path.into(),
+            hint: hint.into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
     pub code: String,
     pub ok: bool,
     pub message: String,
     pub hint: String,
+}
+
+/// Classify a failure string into a frozen [`DoctorReport`].
+pub fn classify_failure(raw: &str, path: impl Into<String>) -> DoctorReport {
+    let lower = raw.to_ascii_lowercase();
+    let path = path.into();
+    if lower.contains("unsupported major")
+        || lower.contains("contract version")
+        || lower.contains("format_version")
+        || lower.contains("incompatible major")
+    {
+        return DoctorReport::new(
+            codes::CONTRACT_VERSION,
+            "contracts",
+            path,
+            "Bump or migrate the contract major; unsupported majors fail closed",
+        );
+    }
+    if (lower.contains("feature")
+        && (lower.contains("missing")
+            || lower.contains("disabled")
+            || lower.contains("not enabled")))
+        || lower.contains("cargo feature")
+    {
+        return DoctorReport::new(
+            codes::FEATURE_MISSING,
+            "profile",
+            path,
+            "Enable the matching Cargo feature for the Profile module, or remove it from the profile",
+        );
+    }
+    if lower.contains("di")
+        || lower.contains("servicebag")
+        || lower.contains("container")
+        || lower.contains("missing binding")
+        || lower.contains("not registered")
+    {
+        return DoctorReport::new(
+            codes::STARTUP_DI,
+            "host",
+            path,
+            "Fix Module DI bindings before start(); Shared* must be bound once on ModuleRegistration",
+        );
+    }
+    DoctorReport::new(
+        codes::RUNTIME_DOWN,
+        "runtime",
+        path,
+        "Inspect process logs; ensure database/queue listeners are reachable",
+    )
 }
 
 pub fn collect_diagnostics(cwd: PathBuf) -> Vec<Diagnostic> {
