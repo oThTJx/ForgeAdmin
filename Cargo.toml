@@ -46,6 +46,7 @@ members = [
     "crates/modules/forge-module-worker",
     "crates/modules/forge-module-orders",
     "crates/modules/forge-module-crm",
+    "crates/modules/forge-module-case-analysis",
     "crates/modules/forge-module-distribution-api",
     "crates/modules/forge-module-distribution",
     "crates/modules/forge-module-mall",
@@ -136,6 +137,7 @@ forge-module-health = { path = "crates/modules/forge-module-health" }
 forge-module-worker = { path = "crates/modules/forge-module-worker" }
 forge-module-orders = { path = "crates/modules/forge-module-orders" }
 forge-module-crm = { path = "crates/modules/forge-module-crm" }
+forge-module-case-analysis = { path = "crates/modules/forge-module-case-analysis" }
 forge-module-distribution-api = { path = "crates/modules/forge-module-distribution-api" }
 forge-module-distribution = { path = "crates/modules/forge-module-distribution" }
 forge-module-mall = { path = "crates/modules/forge-module-mall" }

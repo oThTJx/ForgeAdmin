@@ -356,24 +356,24 @@ git commit -m "feat: run triggers with deduplication"
   (Query). Retrieval uses the 0.4 knowledge source.
 - `finalize` is blocked until `review` approves.
 
-- [ ] **Step 1: Write the failing end-to-end test**
+- [x] **Step 1: Write the failing end-to-end test**
 
 Upload a fixture case, run to `WaitingReview`, assert a draft artifact with
 citations; approve; assert a finalized artifact; reject; assert `Failed`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-module-case-analysis`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the module and run definition**
+- [x] **Step 3: Implement the module and run definition**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-module-case-analysis -p forge-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/modules/forge-module-case-analysis Cargo.toml modules.toml bundles
