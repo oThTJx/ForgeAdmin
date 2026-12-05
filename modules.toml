@@ -1,0 +1,59 @@
+# Single module table (Plan 2). Authoritative for id / crate / feature / contract.
+# `feature` empty = always linked into forge-admin-server (not optional).
+# `api` empty until the module gains a `*-api` contract crate.
+
+[[module]]
+id = "forge.module.system"
+crate = "forge-module-system"
+api = ""
+contract_version = "0.1.0"
+feature = ""
+requires = []
+
+[[module]]
+id = "forge.module.task"
+crate = "forge-module-task"
+api = ""
+contract_version = "0.1.0"
+feature = ""
+requires = []
+
+[[module]]
+id = "forge.module.storage"
+crate = "forge-module-storage"
+api = ""
+contract_version = "0.1.0"
+feature = ""
+requires = []
+
+[[module]]
+id = "forge.module.orders"
+crate = "forge-module-orders"
+api = ""
+contract_version = "0.1.0"
+feature = "orders"
+requires = []
+
+[[module]]
+id = "forge.module.crm"
+crate = "forge-module-crm"
+api = ""
+contract_version = "0.1.0"
+feature = "crm"
+requires = []
+
+[[module]]
+id = "forge.module.health"
+crate = "forge-module-health"
+api = ""
+contract_version = "0.1.0"
+feature = "profile-health"
+requires = []
+
+[[module]]
+id = "forge.module.worker"
+crate = "forge-module-worker"
+api = ""
+contract_version = "0.1.0"
+feature = "profile-worker"
+requires = []

@@ -1,0 +1,6 @@
+[workspace]
+members = [
+    "crates/modules/forge-module-system",
+    "crates/modules/forge-module-orders",
+    "apps/forge-admin/server",
+]

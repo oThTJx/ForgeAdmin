@@ -1,0 +1,11 @@
+name = "base"
+
+[[modules]]
+id = "system"
+module = "forge.module.system"
+enable = true
+
+[[modules]]
+id = "ghost"
+module = "forge.module.ghost"
+enable = true

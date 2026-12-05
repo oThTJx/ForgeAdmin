@@ -1,0 +1,12 @@
+[package]
+name = "forge-admin-server"
+version = "0.0.0"
+edition = "2021"
+
+[features]
+default = ["orders"]
+orders = ["dep:forge-module-orders"]
+
+[dependencies]
+forge-module-system = { path = "../../../crates/modules/forge-module-system" }
+forge-module-orders = { path = "../../../crates/modules/forge-module-orders", optional = true }

@@ -152,6 +152,22 @@ else
   bash scripts/check-frontend-isolation.sh
 fi
 
+echo "== module table =="
+node scripts/check-modules.mjs
+if node scripts/check-modules.mjs --fixture missing-feature; then
+  echo "expected missing-feature fixture to fail" >&2
+  exit 1
+fi
+if node scripts/check-modules.mjs --fixture missing-crate; then
+  echo "expected missing-crate fixture to fail" >&2
+  exit 1
+fi
+if node scripts/check-modules.mjs --fixture unknown-bundle-module; then
+  echo "expected unknown-bundle-module fixture to fail" >&2
+  exit 1
+fi
+node scripts/check-modules.mjs --fixture valid
+
 echo "== module registry matrix =="
 if command -v pwsh >/dev/null 2>&1; then
   pwsh -NoProfile -File scripts/check-registry-matrix.ps1

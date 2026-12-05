@@ -1,0 +1,15 @@
+[[module]]
+id = "forge.module.system"
+crate = "forge-module-system"
+api = ""
+contract_version = "0.1.0"
+feature = ""
+requires = []
+
+[[module]]
+id = "forge.module.mall"
+crate = "forge-module-mall"
+api = "forge-module-mall-api"
+contract_version = "0.2.0"
+feature = "module-mall"
+requires = []

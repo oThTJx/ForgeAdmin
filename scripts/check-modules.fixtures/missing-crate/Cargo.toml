@@ -1,0 +1,4 @@
+[workspace]
+members = [
+    "apps/forge-admin/server",
+]

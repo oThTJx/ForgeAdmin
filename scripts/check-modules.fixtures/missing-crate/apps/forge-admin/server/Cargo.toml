@@ -1,0 +1,9 @@
+[package]
+name = "forge-admin-server"
+version = "0.0.0"
+edition = "2021"
+
+[features]
+default = []
+
+[dependencies]

@@ -1,0 +1,6 @@
+name = "base"
+
+[[modules]]
+id = "system"
+module = "forge.module.system"
+enable = true

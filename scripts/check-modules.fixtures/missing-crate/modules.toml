@@ -1,0 +1,7 @@
+[[module]]
+id = "forge.module.ghost"
+crate = "forge-module-ghost"
+api = ""
+contract_version = "0.1.0"
+feature = ""
+requires = []

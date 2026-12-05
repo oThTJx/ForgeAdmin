@@ -84,28 +84,28 @@ requires = []
 - `feature` is the exact Cargo feature name. Existing `orders` / `crm` keep their
   names; new modules use `module-<name>` unless the table records an exception.
 
-- [ ] **Step 1: Write the failing check test**
+- [x] **Step 1: Write the failing check test**
 
 Fixture where `module-mall` exists in `modules.toml` but not in the host's
 `Cargo.toml`; run the script; expect exit 1 naming the feature.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `node scripts/check-modules.mjs --fixture missing-feature`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the table and checker**
+- [x] **Step 3: Implement the table and checker**
 
 Parse `modules.toml`; read workspace members, host features, `bundles/*.bundle.toml`,
 and the registry id list from `forge-admin --list-modules` (Plan 0 Task 2); compare.
 No code generation and no second registry source.
 
-- [ ] **Step 4: Wire into CI and verify**
+- [x] **Step 4: Wire into CI and verify**
 
 Run: `node scripts/check-modules.mjs && cargo test -p forge-compose`
 Expected: PASS on repo, FAIL on fixtures.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add modules.toml scripts
