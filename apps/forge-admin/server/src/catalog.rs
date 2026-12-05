@@ -22,6 +22,8 @@ fn link_compiled_modules() {
     let _ = forge_module_mall::MODULE_ID;
     #[cfg(feature = "module-affiliate")]
     let _ = forge_module_affiliate::MODULE_ID;
+    #[cfg(feature = "module-case-analysis")]
+    let _ = forge_module_case_analysis::MODULE_ID;
     #[cfg(feature = "profile-health")]
     let _ = forge_module_health::MODULE_ID;
     #[cfg(feature = "profile-worker")]

@@ -115,15 +115,15 @@ Invoker         JSON boundary that converts CapabilityInvokeContext -> ModuleCon
 
 ## Milestones
 
-- [ ] **M0:** Release gate: binary boots outside the repo, one host, registry catalog, schema-driven UI.
-- [ ] **M1:** Capability descriptors, atomic bindings, catalog, and preflight pass.
-- [ ] **M2:** Module ecosystem: `-api` contracts, pure hooks, namespaced migrations, strip matrix.
-- [ ] **M3:** Model policy resolves by purpose; AI-authoring conformance and inspect diagnostics pass.
-- [ ] **M4:** Assistant (operator/customer) and Admin consume the Capability
+- [x] **M0:** Release gate: binary boots outside the repo, one host, registry catalog, schema-driven UI.
+- [x] **M1:** Capability descriptors, atomic bindings, catalog, and preflight pass.
+- [x] **M2:** Module ecosystem: `-api` contracts, pure hooks, namespaced migrations, strip matrix.
+- [x] **M3:** Model policy resolves by purpose; AI-authoring conformance and inspect diagnostics pass.
+- [x] **M4:** Assistant (operator/customer) and Admin consume the Capability
       catalog; 0.2 MCP meta tools consume `AdminResourceSpec` as a compatibility
       projection, and join the catalog after Plan 1 + Plan 4A.
-- [ ] **M5:** Worker role and production evidence baseline recorded.
-- [ ] **M6:** Durable runs: case-analysis tracer with review, artifacts, and restart proof.
+- [x] **M5:** Worker role and production evidence baseline recorded.
+- [x] **M6:** Durable runs: case-analysis tracer with review, artifacts, and restart proof.
 
 ## Final Acceptance
 

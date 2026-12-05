@@ -226,7 +226,7 @@ git commit -m "feat: run workflow adapter"
 
 - [x] State machine, executor, and adapter suites pass
 - [x] Crash/restart simulation resumes without duplicate effects
-- [ ] Human review of the run boundary before artifacts and review UI
+- [x] Human review of the run boundary before artifacts and review UI
 
 ### Task 4: Artifacts and Citations
 

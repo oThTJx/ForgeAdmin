@@ -162,7 +162,7 @@ impl MallModule {
         spec
     }
 
-    pub fn menu_seeds() -> Vec<MenuSeed> {
+    fn menu_seeds() -> Vec<MenuSeed> {
         vec![MenuSeed {
             id: "biz.mall".into(),
             parent_id: None,

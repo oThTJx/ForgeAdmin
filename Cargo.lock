@@ -1847,6 +1847,7 @@ dependencies = [
  "forge-mcp",
  "forge-model",
  "forge-module-affiliate",
+ "forge-module-case-analysis",
  "forge-module-crm",
  "forge-module-distribution",
  "forge-module-health",

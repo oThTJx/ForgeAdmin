@@ -14,7 +14,7 @@ for d in crates/modules/*/; do
   [ -d "$d" ] || continue
   name=$(basename "$d")
   case "$name" in
-    forge-module-system|forge-module-task|forge-module-storage|forge-module-orders|forge-module-crm|forge-module-health|forge-module-worker) ;;
+    forge-module-system|forge-module-task|forge-module-storage|forge-module-orders|forge-module-crm|forge-module-health|forge-module-worker|forge-module-distribution|forge-module-distribution-api|forge-module-mall|forge-module-affiliate|forge-module-case-analysis) ;;
     *) add "crates/modules/$name — unexpected module crate" ;;
   esac
 done
