@@ -1,0 +1,34 @@
+{
+  "fixtures": [
+    {
+      "id": "kernel-to-contracts",
+      "code": "ILLEGAL_EDGE:kernel->contracts",
+      "edge": "forge-kernel -> forge-contracts"
+    },
+    {
+      "id": "contracts-to-runtime",
+      "code": "ILLEGAL_EDGE:contracts->runtime",
+      "edge": "forge-contracts -> forge-web"
+    },
+    {
+      "id": "runtime-to-module",
+      "code": "ILLEGAL_EDGE:runtime->module",
+      "edge": "forge-web -> forge-module-system"
+    },
+    {
+      "id": "adapter-to-app",
+      "code": "ILLEGAL_EDGE:adapter->app",
+      "edge": "forge-web-axum -> forge-admin-server"
+    },
+    {
+      "id": "module-to-sample-module",
+      "code": "ILLEGAL_EDGE:module->module-sample",
+      "edge": "forge-module-system -> forge-module-orders"
+    },
+    {
+      "id": "profile-to-kernel-internal",
+      "code": "ILLEGAL_EDGE:profile->kernel-internal",
+      "edge": "forge-admin-server -> forge-kernel-internal"
+    }
+  ]
+}

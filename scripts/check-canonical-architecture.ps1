@@ -99,6 +99,14 @@ if (Test-Path "scripts/check-frontend-isolation.ps1") {
     }
 }
 
+# Layer dependency fixtures (Plan 1 Task 2): every illegal edge must be rejected.
+if (Test-Path "scripts/check-dep-edges.ps1") {
+    & powershell -NoProfile -File scripts/check-dep-edges.ps1 -FixturesOnly
+    if ($LASTEXITCODE -ne 0) {
+        Add-Violation "architecture-layers fixture self-test failed"
+    }
+}
+
 if ($violations.Count -gt 0) {
     Write-Host "canonical architecture violations:"
     $unique = $violations | Select-Object -Unique

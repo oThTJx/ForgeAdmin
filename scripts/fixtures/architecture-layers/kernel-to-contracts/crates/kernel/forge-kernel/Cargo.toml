@@ -1,0 +1,8 @@
+[package]
+name = "forge-kernel"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+forge-contracts = { path = "../../contracts/forge-contracts" }

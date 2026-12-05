@@ -122,21 +122,21 @@ git commit -m "docs: ratify contribution-carried capability metadata"
 - Produces failing cases for Kernel→Contracts, Contracts→Runtime,
   Runtime→Module, Adapter→App, Module→sample Module, Profile→Kernel internals.
 
-- [ ] **Step 1: Add illegal-edge fixtures**
+- [x] **Step 1: Add illegal-edge fixtures**
 
 Each fixture contains a minimal Cargo package plus the exact expected violation
 code.
 
-- [ ] **Step 2: Run the current gate and confirm gaps**
+- [x] **Step 2: Run the current gate and confirm gaps**
 
 Run the fixture runner.
 Expected: at least one illegal edge is accepted before implementation.
 
-- [ ] **Step 3: Add exact package-category checks**
+- [x] **Step 3: Add exact package-category checks**
 
 Extend gates without relying on package-name substrings for new categories.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run:
 
@@ -147,7 +147,7 @@ powershell -File scripts/check-canonical-architecture.ps1
 
 Expected: repository passes and every illegal fixture is rejected.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts

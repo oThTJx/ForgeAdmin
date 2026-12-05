@@ -1,0 +1,8 @@
+[package]
+name = "forge-admin-server"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+forge-kernel-internal = { path = "../../../crates/kernel/internal/forge-kernel-internal" }
