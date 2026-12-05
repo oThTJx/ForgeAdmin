@@ -2172,6 +2172,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-model"
+version = "0.1.0"
+dependencies = [
+ "forge-compose",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "forge-module-affiliate"
 version = "0.1.0"
 dependencies = [
