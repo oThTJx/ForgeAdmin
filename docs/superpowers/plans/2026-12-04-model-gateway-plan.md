@@ -191,26 +191,26 @@ pub enum ProviderError {
   via `base_url`.
 - Tool calls and usage are mapped into the shared `Completion` type.
 
-- [ ] **Step 1: Write the failing provider test**
+- [x] **Step 1: Write the failing provider test**
 
 Against a local fixture server, a tool-use response yields one tool call and
 usage; a 429 maps to `RateLimited`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-model --test provider`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the adapter**
+- [x] **Step 3: Implement the adapter**
 
 Reuse `rig` where it fits; keep provider-specific mapping in this crate.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-model`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-model
@@ -249,27 +249,27 @@ pub enum RouteError {
 - `NoEligibleModel { purpose, missing: ["tools"] }` is explicit.
 - Tenant/profile override, when present, is applied before global defaults.
 
-- [ ] **Step 1: Write the failing routing tests**
+- [x] **Step 1: Write the failing routing tests**
 
 `tool_use` with tools skips a model whose `tools = false` and picks the next
 fallback. A context requirement larger than every model fails with
 `NoEligibleModel`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-model --test router`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the resolver**
+- [x] **Step 3: Implement the resolver**
 
 No randomness, no model-based routing.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-model`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-model
@@ -278,9 +278,9 @@ git commit -m "feat: deterministic purpose routing"
 
 ### Checkpoint: after Tasks 1–3
 
-- [ ] Config, provider, and routing suites pass
-- [ ] A tool-use request cannot land on a non-tool model
-- [ ] Human review before budgets and fallback behavior
+- [x] Config, provider, and routing suites pass
+- [x] A tool-use request cannot land on a non-tool model
+- [x] Human review before budgets and fallback behavior
 
 ### Task 4: Retry, Fallback, Circuit Breaker, Timeout
 
@@ -315,24 +315,24 @@ impl ModelGateway {
 }
 ```
 
-- [ ] **Step 1: Write the failing fallback test**
+- [x] **Step 1: Write the failing fallback test**
 
 Primary returns 429 twice; executor falls back once and succeeds, recording
 `fallback_reason = rate_limited`. A non-tool fallback is skipped for tool use.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-model --test fallback`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement executor**
+- [x] **Step 3: Implement executor**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-model`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-model

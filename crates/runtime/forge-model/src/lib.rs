@@ -4,12 +4,17 @@
 //! Absent `[ai]` disables the subsystem without failing profile load.
 
 mod config;
+mod executor;
 mod openai_compat;
 mod provider;
 mod registry;
 mod router;
 
 pub use config::{load_ai_config, AiConfig, AiLimits, ConfigError, ProviderConfig, Purpose};
+pub use executor::{
+    execute, CircuitBreaker, ExecuteError, ExecutionReport, FallbackReason, GatewayError,
+    ModelGateway,
+};
 pub use openai_compat::OpenAiCompatProvider;
 pub use provider::{
     Completion, CompletionRequest, Message, MessageRole, Provider, ProviderError, ToolCall,
