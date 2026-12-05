@@ -6,12 +6,7 @@ use std::pin::Pin;
 use forge_kernel::core::ModuleContext;
 use serde_json::Value;
 
-#[derive(Debug, Clone)]
-pub struct NewArtifact {
-    pub name: String,
-    pub bytes: Vec<u8>,
-    pub content_type: String,
-}
+pub use crate::artifact::NewArtifact;
 
 #[derive(Debug, Clone)]
 pub struct StepOutput {

@@ -240,24 +240,24 @@ git commit -m "feat: run workflow adapter"
 - Object key: `run/{tenant}/{run_id}/{artifact_id}/{version}`; reads check tenant
   and permission before signing.
 
-- [ ] **Step 1: Write the failing artifact tests**
+- [x] **Step 1: Write the failing artifact tests**
 
 Two runs in different tenants produce isolated keys; a cross-tenant read is
 `forbidden`; a citation carries path + version.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-run --test artifacts`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement artifact store and citation model**
+- [x] **Step 3: Implement artifact store and citation model**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-run crates/runtime/forge-storage

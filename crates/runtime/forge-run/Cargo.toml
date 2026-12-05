@@ -15,6 +15,7 @@ agent-run-temporal = ["dep:forge-workflow"]
 [dependencies]
 forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }
+forge-storage = { workspace = true }
 forge-workflow = { workspace = true, optional = true }
 forge-data-postgres = { workspace = true, optional = true }
 serde = { workspace = true }
