@@ -147,7 +147,7 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 
 1. **单一产品前端**：仅 `apps/forge-admin/web`（Ant Design Pro）。分层：`src/spec` → `src/admin` → UI。模块 UI 放 `src/admin/modules/<module>`，不新增顶层 `src/modules` 层。
 2. 资源定义在 `web/src/admin`；页面不维护平行 `resources.ts`。
-3. `component_key` 必须在 `registry.tsx` 注册；该文件由 schema 生成、路径不变。未启用模块的 UI 目录不得被导入。
+3. `component_key` 必须在 `registry.tsx` 注册；该文件由 schema 生成、路径不变。未启用模块的 UI 目录不得被导入。跨模块 UI 用 `UiSlotContribution` + `<SlotRenderer slot="…" />`（见 `docs/MODULE-AUTHORING.md`）。`forge-module-*` 只可依赖平台 crate 与其他模块的 `*-api`（负例：`check-dep-edges.ps1 -Fixture bad-module-dep`）。
 4. 文案：`web/src/admin/shell/i18n/{zh-CN,en-US}.ts`，EN/ZH 键对齐。
 5. API：`credentials: "include"`；401 由 `@/admin` 统一回登录。
 6. 导出 `src/shell/manifest.ts`（`schemaChecksum` + `componentKeys`）。

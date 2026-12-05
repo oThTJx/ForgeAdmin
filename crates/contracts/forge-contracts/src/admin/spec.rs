@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::action::ActionSpec;
 use super::field::{is_safe_field_key, FieldKind, FieldSpec, LocalizedText};
 use super::relation::RelationSpec;
+use super::slot::UiSlotSpec;
 use super::validation::{AdminSpecError, AdminSpecResult};
 use super::view::{FilterSpec, ResourceViews, SavedViewSpec};
 
@@ -114,6 +115,9 @@ pub struct AdminResourceSpec {
     pub soft_delete_field: Option<String>,
     #[serde(default)]
     pub version_field: Option<String>,
+    /// Additive UI slots projected onto this resource (Plan 2).
+    #[serde(default)]
+    pub slots: Vec<UiSlotSpec>,
 }
 
 impl AdminResourceSpec {
@@ -145,7 +149,13 @@ impl AdminResourceSpec {
             allowed_entries: Vec::new(),
             soft_delete_field: None,
             version_field: None,
+            slots: Vec::new(),
         }
+    }
+
+    pub fn slot(mut self, slot: UiSlotSpec) -> Self {
+        self.slots.push(slot);
+        self
     }
 
     pub fn entries(mut self, entries: impl IntoIterator<Item = impl Into<String>>) -> Self {

@@ -3,6 +3,7 @@
 mod action;
 mod field;
 mod relation;
+mod slot;
 mod spec;
 mod validation;
 mod view;
@@ -12,6 +13,7 @@ pub use field::{
     is_safe_field_key, FieldKind, FieldSpec, FieldValidation, FieldVisibility, LocalizedText,
 };
 pub use relation::{RelationKind, RelationSpec};
+pub use slot::UiSlotSpec;
 pub use spec::{
     AdminResourceSpec, MigrationReference, ResourceCapabilities, ResourceHookSpec,
     ResourceIdentity, ResourcePermissions, ScopeSpec, ADMIN_SPEC_VERSION,

@@ -233,6 +233,10 @@ const IMPORT_CATALOG = {
     importPath: "./admin/modules/distribution/PlanList",
     exportName: "DistributionPlanList",
   },
+  "biz.distribution.commission": {
+    importPath: "./admin/modules/distribution/CommissionTab",
+    exportName: "DistributionCommissionTab",
+  },
   profile: { importPath: "./pages/profile", exportName: "ProfilePage" },
 };
 
@@ -288,6 +292,17 @@ for (const resource of doc.resources) {
   const mapped = RESOURCE_COMPONENT_MAP[resource.id];
   if (typeof mapped === "string") {
     activeKeys.add(mapped);
+  }
+  for (const slot of resource.slots ?? []) {
+    if (slot && typeof slot.component_key === "string" && slot.component_key) {
+      activeKeys.add(slot.component_key);
+    }
+  }
+}
+// Top-level additive UI slots (UiSlotContribution projection).
+for (const slot of doc.slots ?? []) {
+  if (slot && typeof slot.component_key === "string" && slot.component_key) {
+    activeKeys.add(slot.component_key);
   }
 }
 

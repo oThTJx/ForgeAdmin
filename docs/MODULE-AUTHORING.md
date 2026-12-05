@@ -1,0 +1,48 @@
+# Module authoring guide
+
+How to add a first-class Module under `crates/modules/forge-module-*`.
+Vocabulary: Module / Bundle / Profile / Seam / Contribution (ADR-021).
+Capability metadata is Contribution-carried (ADR-022).
+
+## Checklist
+
+1. **Descriptor** — `ModuleDescriptor` with `forge.module.*` id, semver
+   `version`, Seam `provides`/`requires`, and `depends_on` / contract ranges.
+2. **Contract crate** — cross-module surface lives in `forge-module-<name>-api`
+   only. Consumers depend on `-api`, never the provider impl crate.
+3. **Calls** — every cross-module entry takes `&ModuleContext` first; classify
+   as Query / Command / Event; Commands are idempotent; provider owns the TX.
+4. **Hooks** — pure policy only (no DB/IO/clock). Escape hatch: event consumer
+   or declared Module dependency.
+5. **Capabilities** — register `CapabilityContribution` atomically
+   (descriptor + invoker). No descriptor-only catalog path.
+6. **Metrics / assistant tools** — annotate queryable metrics and tool
+   projections when the Module exposes them (0.3+ analytics seam).
+7. **Migrations** — `MigrationContribution` fragments with namespaced
+   `(module_id, local_version)`; never edit frozen host ledger SQL.
+8. **Admin** — `AdminResourceContribution` + provider + permissions/menus;
+   optional `UiSlotContribution` for cross-module UI mounts.
+9. **UI** — pages under `apps/forge-admin/web/src/admin/modules/<name>/`;
+   `component_key` enters the generated `registry.tsx` only when the active
+   schema lists the resource. Slots via `<SlotRenderer slot="…" />`.
+10. **Tests** — unit tests for contract/idempotency/hooks; strip markers for
+    resource/route/table/component; slot presence gated by feature.
+11. **Strip** — `modules.toml` feature row; host Cargo feature; profile enable
+    fail-closed; run `scripts/check-strip-matrix.ps1`.
+12. **Capability matrix** — declare which platform surfaces you need:
+    identity / org / authz / audit / files / jobs / events / workflow /
+    search / analytics / observability.
+
+## Boundaries
+
+- `forge-module-*` may depend on platform crates and other modules' `-api` only.
+- `scripts/check-dep-edges.ps1 -Fixture bad-module-dep` proves impl→impl edges fail.
+- Do not revive `crates/capabilities/`, Extension*, or root `packages/` UI SDKs.
+
+## Host wiring
+
+1. Workspace member + `modules.toml` row  
+2. Host feature + `catalog::link_compiled_modules`  
+3. Bundle / profile enable  
+4. Export schema (`export-admin-schema`) and regenerate web spec/registry  
+5. `check-modules` / `check-dep-edges` / `check-strip-matrix` / `check-admin-frontends`

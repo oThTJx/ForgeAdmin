@@ -45,7 +45,7 @@ mod xlsx;
 
 pub use contribution::{
     AdminResourceContribution, MenuContribution, MigrationContribution, MigrationFragment,
-    PermissionContribution, ResourceProviderContribution,
+    PermissionContribution, ResourceProviderContribution, UiSlotContribution,
 };
 pub use xlsx::{export_bytes, import_rows};
 
@@ -58,7 +58,7 @@ pub use field_value::FieldValueParser;
 pub use forge_contracts::admin::{
     ActionKind as AdminActionKind, ActionSpec as AdminActionSpec, AdminResourceSpec,
     AdminSpecError, AdminSpecResult, FieldSpec as AdminFieldSpec, FieldVisibility,
-    RelationSpec as AdminRelationSpec, ViewKind, ADMIN_SPEC_VERSION,
+    RelationSpec as AdminRelationSpec, UiSlotSpec, ViewKind, ADMIN_SPEC_VERSION,
 };
 pub use forge_kernel::core::{
     AuthorizationDecision, DecisionEffect, FieldMask, PolicyObligation, RowConstraint,
@@ -93,7 +93,9 @@ pub use saved_view::{
     SAVED_VIEW_SHARE_PERMISSION,
 };
 pub use schema_export::{
-    admin_schema_json, build_admin_schema, export_admin_schema, AdminSchemaArtifact,
+    admin_schema_json, admin_schema_json_with_slots, build_admin_schema,
+    build_admin_schema_with_slots, export_admin_schema, export_admin_schema_with_slots,
+    AdminSchemaArtifact,
 };
 pub use tools::{mcp_admin_tools, McpToolSpec, MCP_ADMIN_TOOL_NAMES};
 pub use sql::{ColumnType, TableResourceProvider};

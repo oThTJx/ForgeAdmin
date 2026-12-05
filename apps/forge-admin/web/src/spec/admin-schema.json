@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "checksum": "eb328d2a28bd7522",
+  "checksum": "a3ec1a998d3874b4",
   "resources": [
     {
       "id": "activities",
@@ -413,7 +413,8 @@
         "admin"
       ],
       "soft_delete_field": "deleted",
-      "version_field": "version"
+      "version_field": "version",
+      "slots": []
     },
     {
       "id": "contacts",
@@ -813,7 +814,8 @@
         "admin"
       ],
       "soft_delete_field": "deleted",
-      "version_field": "version"
+      "version_field": "version",
+      "slots": []
     },
     {
       "id": "customers",
@@ -1208,7 +1210,8 @@
         "admin"
       ],
       "soft_delete_field": "deleted",
-      "version_field": "version"
+      "version_field": "version",
+      "slots": []
     },
     {
       "id": "opportunities",
@@ -1621,7 +1624,8 @@
         "admin"
       ],
       "soft_delete_field": "deleted",
-      "version_field": "version"
+      "version_field": "version",
+      "slots": []
     },
     {
       "id": "orders",
@@ -1987,7 +1991,8 @@
         "admin"
       ],
       "soft_delete_field": "deleted",
-      "version_field": "version"
+      "version_field": "version",
+      "slots": []
     },
     {
       "id": "products",
@@ -2373,7 +2378,8 @@
         "admin"
       ],
       "soft_delete_field": "deleted",
-      "version_field": "version"
+      "version_field": "version",
+      "slots": []
     },
     {
       "id": "storage.files",
@@ -2703,7 +2709,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "system.audit",
@@ -2999,7 +3006,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "system.depts",
@@ -3292,7 +3300,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "system.dict_items",
@@ -3601,7 +3610,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "system.dict_types",
@@ -3819,7 +3829,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "system.login_logs",
@@ -4088,7 +4099,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "system.menus",
@@ -4542,7 +4554,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "system.monitor",
@@ -4697,7 +4710,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "system.notifications",
@@ -5016,7 +5030,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "system.params",
@@ -5251,7 +5266,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "system.roles",
@@ -5513,7 +5529,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "system.sessions",
@@ -5784,7 +5801,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "system.users",
@@ -6227,7 +6245,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "task.jobs",
@@ -6444,7 +6463,8 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     },
     {
       "id": "task.schedules",
@@ -6722,7 +6742,9 @@
       "saved_views": [],
       "allowed_entries": [],
       "soft_delete_field": null,
-      "version_field": null
+      "version_field": null,
+      "slots": []
     }
-  ]
+  ],
+  "slots": []
 }

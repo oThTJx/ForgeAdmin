@@ -213,6 +213,17 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
     resources
 }
 
+/// UI slots contributed by linked Modules (empty for base strip).
+pub fn collect_host_ui_slots() -> Vec<forge_admin_runtime::UiSlotSpec> {
+    #[allow(unused_mut)]
+    let mut slots = Vec::new();
+    #[cfg(feature = "module-distribution")]
+    {
+        slots.extend(forge_module_distribution::DistributionModule::ui_slots());
+    }
+    slots
+}
+
 fn field_json_schema(field: &FieldSpec) -> Value {
     let mut schema = match field.kind {
         FieldKind::Int => json!({ "type": "integer" }),

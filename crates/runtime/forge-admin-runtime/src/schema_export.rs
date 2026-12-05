@@ -1,7 +1,7 @@
 //! Deterministic Admin schema artifact export (build-time / offline).
 
 use forge_contracts::admin::{
-    AdminResourceSpec, AdminSpecError, AdminSpecResult, ADMIN_SPEC_VERSION,
+    AdminResourceSpec, AdminSpecError, AdminSpecResult, UiSlotSpec, ADMIN_SPEC_VERSION,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -14,10 +14,21 @@ pub struct AdminSchemaArtifact {
     pub schema_version: u32,
     pub checksum: String,
     pub resources: Vec<AdminResourceSpec>,
+    /// Additive UI slots (empty when no Module contributed mounts).
+    #[serde(default)]
+    pub slots: Vec<UiSlotSpec>,
 }
 
 /// Build a sorted, checksummed schema artifact from resource specs.
 pub fn build_admin_schema(resources: &[AdminResourceSpec]) -> AdminSchemaArtifact {
+    build_admin_schema_with_slots(resources, &[])
+}
+
+/// Build schema including additive UI slots (Plan 2).
+pub fn build_admin_schema_with_slots(
+    resources: &[AdminResourceSpec],
+    slots: &[UiSlotSpec],
+) -> AdminSchemaArtifact {
     let mut resources: Vec<AdminResourceSpec> = resources.to_vec();
     resources.sort_by(|a, b| a.id.cmp(&b.id));
     for resource in &mut resources {
@@ -26,22 +37,44 @@ pub fn build_admin_schema(resources: &[AdminResourceSpec]) -> AdminSchemaArtifac
         resource.relations.sort_by(|a, b| a.name.cmp(&b.name));
         resource.actions.sort_by(|a, b| a.name.cmp(&b.name));
         resource.scopes.sort_by(|a, b| a.key.cmp(&b.key));
+        resource.slots.sort_by(|a, b| {
+            a.slot
+                .cmp(&b.slot)
+                .then(a.order.cmp(&b.order))
+                .then(a.component_key.cmp(&b.component_key))
+        });
     }
+    let mut slots: Vec<UiSlotSpec> = slots.to_vec();
+    slots.sort_by(|a, b| {
+        a.slot
+            .cmp(&b.slot)
+            .then(a.order.cmp(&b.order))
+            .then(a.component_key.cmp(&b.component_key))
+    });
     let body = json!({
         "schema_version": ADMIN_SPEC_VERSION,
         "resources": resources,
+        "slots": slots,
     });
     let checksum = checksum_of(&body);
     AdminSchemaArtifact {
         schema_version: ADMIN_SPEC_VERSION,
         checksum,
         resources,
+        slots,
     }
 }
 
 /// Serialize the artifact as pretty JSON.
 pub fn admin_schema_json(resources: &[AdminResourceSpec]) -> AdminSpecResult<String> {
-    let artifact = build_admin_schema(resources);
+    admin_schema_json_with_slots(resources, &[])
+}
+
+pub fn admin_schema_json_with_slots(
+    resources: &[AdminResourceSpec],
+    slots: &[UiSlotSpec],
+) -> AdminSpecResult<String> {
+    let artifact = build_admin_schema_with_slots(resources, slots);
     serde_json::to_string_pretty(&artifact).map_err(|e| AdminSpecError::Io(e.to_string()))
 }
 
@@ -50,7 +83,15 @@ pub fn export_admin_schema(
     path: impl AsRef<Path>,
     resources: &[AdminResourceSpec],
 ) -> AdminSpecResult<()> {
-    let json = admin_schema_json(resources)?;
+    export_admin_schema_with_slots(path, resources, &[])
+}
+
+pub fn export_admin_schema_with_slots(
+    path: impl AsRef<Path>,
+    resources: &[AdminResourceSpec],
+    slots: &[UiSlotSpec],
+) -> AdminSpecResult<()> {
+    let json = admin_schema_json_with_slots(resources, slots)?;
     if let Some(parent) = path.as_ref().parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| AdminSpecError::Io(e.to_string()))?;

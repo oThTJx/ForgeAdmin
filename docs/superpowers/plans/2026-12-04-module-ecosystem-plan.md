@@ -554,32 +554,33 @@ git commit -m "feat: prove module stripping end to end"
   (identity/org/authz/audit/files/jobs/events/workflow/search/analytics/
   observability).
 
-- [ ] **Step 1: Write the failing slot and boundary tests**
+- [x] **Step 1: Write the failing slot and boundary tests**
 
 Slot appears only with distribution enabled; a fixture where mall depends on
 distribution impl fails `check-dep-edges` naming both crates.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `pnpm --filter forge-admin-web exec vitest run tests/admin/slots.test.ts` and
 `powershell -File scripts/check-dep-edges.ps1 --fixture bad-module-dep`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement slots, gate, and guide**
+- [x] **Step 3: Implement slots, gate, and guide**
 
 Keep the schema change additive; no major bump.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `pnpm --filter forge-admin-web test && powershell -File scripts/check-dep-edges.ps1`
 Expected: PASS on repo, FAIL on fixture.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates apps scripts docs
 git commit -m "feat: UI slots and enforced module boundaries"
 ```
+
 
 ### Task 11: Metric Contributions and Analytics Capability (0.3)
 

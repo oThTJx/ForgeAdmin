@@ -1,6 +1,7 @@
 //! Module contribution slots for Admin hosts (ADR-021).
 
 use crate::{AdminResourceSpec, MenuSeed};
+use forge_contracts::admin::UiSlotSpec;
 
 #[derive(Debug, Default, Clone)]
 pub struct MenuContribution {
@@ -145,5 +146,27 @@ impl MigrationContribution {
     pub fn merge(&mut self, other: Self) {
         self.owners.extend(other.owners);
         self.fragments.extend(other.fragments);
+    }
+}
+
+/// UI slot mounts contributed by Modules (additive Admin schema projection).
+#[derive(Debug, Default, Clone)]
+pub struct UiSlotContribution {
+    pub slots: Vec<UiSlotSpec>,
+}
+
+impl UiSlotContribution {
+    pub fn from_slots(slots: Vec<UiSlotSpec>) -> Self {
+        Self { slots }
+    }
+
+    pub fn single(slot: UiSlotSpec) -> Self {
+        Self {
+            slots: vec![slot],
+        }
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        self.slots.extend(other.slots);
     }
 }

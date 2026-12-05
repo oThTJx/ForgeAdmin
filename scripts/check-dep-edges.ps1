@@ -3,10 +3,12 @@
 #   pwsh scripts/check-dep-edges.ps1
 #   pwsh scripts/check-dep-edges.ps1 -SelfTest
 #   pwsh scripts/check-dep-edges.ps1 -FixturesOnly   # self-test without repo cargo metadata
+#   pwsh scripts/check-dep-edges.ps1 -Fixture bad-module-dep   # expect FAIL (impl→impl)
 
 param(
     [switch]$SelfTest,
-    [switch]$FixturesOnly
+    [switch]$FixturesOnly,
+    [string]$Fixture
 )
 
 $ErrorActionPreference = "Stop"
@@ -267,6 +269,28 @@ function Invoke-FixtureSelfTest {
 }
 
 # --- main ---
+
+if ($Fixture) {
+    $dir = Join-Path $PSScriptRoot "fixtures/$Fixture"
+    if (-not (Test-Path -LiteralPath $dir)) {
+        Write-Error "unknown fixture: $Fixture (expected under scripts/fixtures/)"
+    }
+    $graph = Read-FixturePackages -FixtureDir $dir
+    $violations = New-Object System.Collections.Generic.List[string]
+    foreach ($v in @(Get-PackageRuleViolations -Packages $graph.Packages)) {
+        $violations.Add($v) | Out-Null
+    }
+    foreach ($v in @(Get-LayerEdgeViolations -Packages $graph.Packages -Manifests $graph.Manifests)) {
+        $violations.Add($v) | Out-Null
+    }
+    if ($violations.Count -gt 0) {
+        Write-Host "fixture '${Fixture}' dependency edge violations:" -ForegroundColor Red
+        $violations | Select-Object -Unique | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+        exit 1
+    }
+    Write-Host "fixture '${Fixture}': no dependency violations (unexpected for bad-* fixtures)."
+    exit 0
+}
 
 if ($FixturesOnly) {
     $result = Invoke-FixtureSelfTest

@@ -9,7 +9,8 @@ pub use service::{DefaultCommissionHook, MemoryDistributionService};
 
 use forge_admin_runtime::{
     i18n_map, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec, MenuContribution,
-    MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
+    MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution, UiSlotContribution,
+    UiSlotSpec,
 };
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
 use forge_contracts::capability::{
@@ -222,6 +223,15 @@ impl DistributionModule {
             )],
         )
     }
+
+    /// Strip / schema helper: commission tab slot contributed when this Module is linked.
+    pub fn ui_slots() -> Vec<UiSlotSpec> {
+        vec![UiSlotSpec::new(
+            "mall.order.detail",
+            "biz.distribution.commission",
+            10,
+        )]
+    }
 }
 
 struct PlanInvoker {
@@ -361,6 +371,15 @@ impl Module for DistributionModule {
         )?;
         registrar.contribute_merge(
             AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
+            |dst, src| dst.merge(src),
+        )?;
+        // Commission tab mounts into mall order detail when distribution is linked.
+        registrar.contribute_merge(
+            UiSlotContribution::single(UiSlotSpec::new(
+                "mall.order.detail",
+                "biz.distribution.commission",
+                10,
+            )),
             |dst, src| dst.merge(src),
         )?;
         Ok(())

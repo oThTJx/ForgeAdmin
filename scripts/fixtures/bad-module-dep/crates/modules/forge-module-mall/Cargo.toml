@@ -1,0 +1,9 @@
+[package]
+name = "forge-module-mall"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# Illegal: consumer must depend on forge-module-distribution-api only.
+forge-module-distribution = { path = "../forge-module-distribution" }
