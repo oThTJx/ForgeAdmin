@@ -23,7 +23,7 @@ pub use embedded::{
 };
 pub use error::{ComposeError, ComposeResult};
 pub use patch::{
-    apply_patches, dump_profile, load_bundle_file, load_profile_file, preflight_profile,
-    preflight_seams, resolve_from_parts, resolve_profile,
+    apply_patches, apply_patches_keep_disabled, dump_profile, load_bundle_file, load_profile_file,
+    preflight_profile, preflight_seams, resolve_from_parts, resolve_profile, resolve_with_catalog,
 };
 pub use types::{BundleManifest, HostKind, ModuleRow, PatchOp, ProfileManifest, ResolvedProfile};

@@ -4,7 +4,10 @@ use crate::capability_catalog::{
 use crate::error::{ComposeError, ComposeResult};
 use crate::types::{BundleManifest, ModuleRow, ProfileManifest, ResolvedProfile};
 use forge_kernel::core::ModuleId;
-use std::collections::BTreeMap;
+use forge_kernel::module::{
+    topological_order, DependencyKind, ModuleDescriptor, ModuleError,
+};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// Apply ordered module rows with replace-by-id semantics onto `base`.
@@ -33,6 +36,19 @@ pub fn load_profile_file(path: impl AsRef<Path>) -> ComposeResult<ProfileManifes
     Ok(toml::from_str(&raw)?)
 }
 
+/// Merge patches with replace-by-id, keeping disabled rows for dependency checks.
+pub fn apply_patches_keep_disabled(base: &[ModuleRow], patches: &[ModuleRow]) -> Vec<ModuleRow> {
+    let mut out: Vec<ModuleRow> = base.to_vec();
+    for patch in patches {
+        if let Some(pos) = out.iter().position(|row| row.id == patch.id) {
+            out[pos] = patch.clone();
+        } else {
+            out.push(patch.clone());
+        }
+    }
+    out
+}
+
 /// Shared merge/patch path with no filesystem access.
 pub fn resolve_from_parts(
     profile: ProfileManifest,
@@ -53,6 +69,159 @@ pub fn resolve_from_parts(
         kind: profile.kind,
         modules: rows,
     })
+}
+
+fn merge_profile_rows_keep_disabled(
+    profile: &ProfileManifest,
+    bundles: &[BundleManifest],
+) -> ComposeResult<Vec<ModuleRow>> {
+    let by_name: BTreeMap<&str, &BundleManifest> =
+        bundles.iter().map(|b| (b.name.as_str(), b)).collect();
+    let mut rows: Vec<ModuleRow> = Vec::new();
+    for name in &profile.bundles {
+        let bundle = by_name.get(name.as_str()).ok_or_else(|| {
+            ComposeError::Message(format!("unknown bundle in profile: {name}"))
+        })?;
+        rows = apply_patches_keep_disabled(&rows, &bundle.modules);
+    }
+    Ok(apply_patches_keep_disabled(&rows, &profile.modules))
+}
+
+/// Resolve a profile, expand required Module dependencies, check contract
+/// versions, and order modules with the Kernel topological sort.
+///
+/// `enable = false` keeps the row for conflict detection but skips activation.
+/// An enabled consumer of a disabled provider fails with
+/// [`ComposeError::DisabledDependency`]. Unknown required providers fail with
+/// [`ComposeError::MissingDependency`]. Auto-added providers are appended when
+/// `describe` can supply their descriptor.
+pub fn resolve_with_catalog(
+    profile: &ProfileManifest,
+    bundles: &[BundleManifest],
+    mut describe: impl FnMut(&str) -> Option<ModuleDescriptor>,
+) -> ComposeResult<ResolvedProfile> {
+    let mut rows = merge_profile_rows_keep_disabled(profile, bundles)?;
+
+    // Expand required dependencies until closed.
+    let mut pending: Vec<String> = rows
+        .iter()
+        .filter(|r| r.enable)
+        .map(|r| r.module.clone())
+        .collect();
+    let mut seen: BTreeSet<String> = pending.iter().cloned().collect();
+
+    while let Some(module_id) = pending.pop() {
+        let Some(desc) = describe(&module_id) else {
+            return Err(ComposeError::UnknownModule(module_id));
+        };
+        for dep in &desc.dependencies {
+            if dep.kind != DependencyKind::Required {
+                continue;
+            }
+            let dep_id = dep.id.as_str();
+            if let Some(row) = rows.iter().find(|r| r.module == dep_id) {
+                if !row.enable {
+                    return Err(ComposeError::DisabledDependency {
+                        module: module_id.clone(),
+                        dependency: dep_id.to_string(),
+                    });
+                }
+            } else if describe(dep_id).is_none() {
+                return Err(ComposeError::MissingDependency {
+                    module: module_id.clone(),
+                    dependency: dep_id.to_string(),
+                });
+            } else {
+                rows.push(ModuleRow {
+                    id: dep_id.to_string(),
+                    module: dep_id.to_string(),
+                    enable: true,
+                    config: toml::Value::Table(Default::default()),
+                });
+            }
+            if seen.insert(dep_id.to_string()) {
+                pending.push(dep_id.to_string());
+            }
+        }
+    }
+
+    // Contract version checks against provider ModuleDescriptor.version.
+    let enabled: Vec<ModuleRow> = rows.into_iter().filter(|r| r.enable).collect();
+    let mut descriptors = Vec::with_capacity(enabled.len());
+    for row in &enabled {
+        let Some(desc) = describe(&row.module) else {
+            return Err(ComposeError::UnknownModule(row.module.clone()));
+        };
+        descriptors.push(desc);
+    }
+
+    let by_id: BTreeMap<String, &ModuleDescriptor> = descriptors
+        .iter()
+        .map(|d| (d.id.as_str().to_string(), d))
+        .collect();
+
+    for desc in &descriptors {
+        for dep in &desc.dependencies {
+            if dep.kind != DependencyKind::Required {
+                continue;
+            }
+            let Some(req) = dep.contract_req.as_deref() else {
+                continue;
+            };
+            let Some(provider) = by_id.get(dep.id.as_str()) else {
+                return Err(ComposeError::MissingDependency {
+                    module: desc.id.as_str().to_string(),
+                    dependency: dep.id.as_str().to_string(),
+                });
+            };
+            let req_parsed = semver::VersionReq::parse(req).map_err(|e| {
+                ComposeError::Message(format!(
+                    "invalid contract requirement `{req}` on {}: {e}",
+                    desc.id
+                ))
+            })?;
+            if !req_parsed.matches(&provider.version) {
+                return Err(ComposeError::ContractMismatch {
+                    module: desc.id.as_str().to_string(),
+                    dependency: dep.id.as_str().to_string(),
+                    required: req.to_string(),
+                    found: provider.version.to_string(),
+                });
+            }
+        }
+    }
+
+    let order = topological_order(&descriptors).map_err(map_module_error)?;
+    let mut by_module: BTreeMap<String, ModuleRow> = enabled
+        .into_iter()
+        .map(|r| (r.module.clone(), r))
+        .collect();
+    let mut ordered = Vec::with_capacity(order.len());
+    for id in order {
+        let key = id.as_str().to_string();
+        if let Some(row) = by_module.remove(&key) {
+            ordered.push(row);
+        }
+    }
+    for (_, row) in by_module {
+        ordered.push(row);
+    }
+
+    Ok(ResolvedProfile {
+        name: profile.name.clone(),
+        kind: profile.kind,
+        modules: ordered,
+    })
+}
+
+fn map_module_error(err: ModuleError) -> ComposeError {
+    match err {
+        ModuleError::MissingDependency { module, dependency } => ComposeError::MissingDependency {
+            module: module.to_string(),
+            dependency: dependency.to_string(),
+        },
+        other => ComposeError::Message(other.to_string()),
+    }
 }
 
 /// Resolve a profile by loading named bundles from `bundles_dir`.

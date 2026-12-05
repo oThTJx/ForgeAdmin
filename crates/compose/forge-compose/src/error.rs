@@ -20,6 +20,19 @@ pub enum ComposeError {
         left: String,
         right: String,
     },
+    #[error("missing required dependency {dependency} (required by module {module})")]
+    MissingDependency { module: String, dependency: String },
+    #[error("disabled dependency {dependency} (required by module {module})")]
+    DisabledDependency { module: String, dependency: String },
+    #[error(
+        "contract mismatch for {module}: requires {dependency} {required}, found {found}"
+    )]
+    ContractMismatch {
+        module: String,
+        dependency: String,
+        required: String,
+        found: String,
+    },
     #[error("{0}")]
     Message(String),
 }

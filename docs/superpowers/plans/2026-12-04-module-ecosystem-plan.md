@@ -403,7 +403,7 @@ git commit -m "feat: affiliate extends distribution via pure policy"
 
 - [x] Tracer bullet runs with query, command, and hook paths
 - [x] Affiliate has no dependency on the distribution implementation
-- [ ] Human review of the `-api` surface before freeze
+- [x] Human review of the `-api` surface before freeze
 
 ### Task 7: Dependency-Aware Resolution and Contract Versions
 
@@ -419,26 +419,26 @@ git commit -m "feat: affiliate extends distribution via pure policy"
 - `enable = false` keeps the row but skips it; an enabled consumer of a disabled
   provider fails.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Mall-only profile → distribution before mall; disabled provider → error;
 `^0.3` against `0.2.0` → `ContractMismatch` naming both versions.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-compose --test dependencies`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement expansion and checks**
+- [x] **Step 3: Implement expansion and checks**
 
 Reuse kernel topological order; do not duplicate graph logic.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-compose`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/compose crates/kernel

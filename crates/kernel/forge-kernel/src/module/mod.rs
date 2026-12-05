@@ -16,6 +16,7 @@ pub use contribution::ContributionRegistry;
 pub use descriptor::{
     DependencyKind, ModuleDependency, ModuleDependencyKind, ModuleDescriptor, SeamName,
 };
+pub use graph::topological_order;
 pub use hook::HookSet;
 pub use semver::Version as ModuleVersion;
 pub use error::{ModuleError, ModuleResult};

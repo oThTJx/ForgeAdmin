@@ -2018,6 +2018,7 @@ version = "0.1.0"
 dependencies = [
  "forge-contracts",
  "forge-kernel",
+ "semver",
  "serde",
  "serde_json",
  "thiserror",
