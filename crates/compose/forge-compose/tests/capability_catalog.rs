@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use forge_compose::{
     build_capability_catalog, preflight_capabilities, CapabilityCatalogError, CapabilityObservation,
+    CAPABILITY_CATALOG_INSPECT_FORMAT,
 };
 use forge_contracts::capability::{
     AuditClass, CapabilityBinding, CapabilityDescriptor, CapabilityErrorCode,
@@ -176,4 +177,32 @@ fn preflight_accepts_satisfied_requirements() {
     )
     .expect("ok");
     assert_eq!(catalog.len(), 1);
+}
+
+#[test]
+fn inspect_json_consumes_same_catalog_objects() {
+    let modules = [
+        ModuleId::new("forge.module.orders"),
+        ModuleId::new("forge.module.crm"),
+    ];
+    let catalog = build_capability_catalog(
+        &modules,
+        vec![
+            obs("forge.module.crm", "crm.lead.create", "1.0.0"),
+            obs("forge.module.orders", "orders.create", "1.0.0"),
+        ],
+    )
+    .expect("catalog");
+    let inspect = catalog.inspect();
+    assert_eq!(inspect.format_version, CAPABILITY_CATALOG_INSPECT_FORMAT);
+    assert_eq!(inspect.capabilities.len(), 2);
+    assert_eq!(inspect.capabilities[0].descriptor.id, "crm.lead.create");
+    assert_eq!(inspect.capabilities[1].module_id, "forge.module.orders");
+
+    let bytes = catalog.to_inspect_json().expect("json");
+    let again = catalog.to_inspect_json().expect("json again");
+    assert_eq!(bytes, again, "inspect JSON must be deterministic");
+    let value: serde_json::Value = serde_json::from_slice(&bytes).expect("parse");
+    assert_eq!(value["format_version"], CAPABILITY_CATALOG_INSPECT_FORMAT);
+    assert_eq!(value["capabilities"].as_array().unwrap().len(), 2);
 }

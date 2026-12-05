@@ -516,7 +516,7 @@ git commit -m "test: prove preflight ordering and module removal safety"
 
 ### Final Checkpoint
 
-- [ ] `cargo test -p forge-contracts -p forge-kernel -p forge-compose` passes
-- [ ] `powershell -File scripts/check-dep-edges.ps1` and `check-standards.ps1` pass
+- [x] `cargo test -p forge-contracts -p forge-kernel -p forge-compose` passes
+- [x] `powershell -File scripts/check-dep-edges.ps1` and `check-standards.ps1` pass
 - [x] Removing a module leaves no host branch; capability preflight runs before migrations
-- [ ] `forge inspect --json` can consume the same catalog objects
+- [x] `forge inspect --json` can consume the same catalog objects

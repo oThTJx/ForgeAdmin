@@ -5,9 +5,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use forge_contracts::capability::{
-    CapabilityBinding, CapabilityErrorCode,
+    CapabilityBinding, CapabilityDescriptor, CapabilityErrorCode,
 };
 use forge_kernel::core::ModuleId;
+use serde::Serialize;
+
+/// Versioned inspect document major for `forge inspect --json`.
+pub const CAPABILITY_CATALOG_INSPECT_FORMAT: u32 = 1;
 
 /// One Module-owned CapabilityBinding observation after contribution registration.
 #[derive(Clone)]
@@ -53,6 +57,40 @@ impl CapabilityCatalog {
             .iter()
             .find(|e| e.capability_id() == capability_id)
     }
+
+    /// Deterministic inspect projection of the same catalog objects (no invokers).
+    pub fn inspect(&self) -> CapabilityCatalogInspect {
+        CapabilityCatalogInspect {
+            format_version: CAPABILITY_CATALOG_INSPECT_FORMAT,
+            capabilities: self
+                .entries
+                .iter()
+                .map(|e| CapabilityInspectEntry {
+                    module_id: e.module_id.as_str().to_string(),
+                    descriptor: e.binding.descriptor().clone(),
+                })
+                .collect(),
+        }
+    }
+
+    /// Serialize [`Self::inspect`] as stable JSON bytes.
+    pub fn to_inspect_json(&self) -> Result<Vec<u8>, serde_json::Error> {
+        serde_json::to_vec_pretty(&self.inspect())
+    }
+}
+
+/// Versioned inspect document consumed by `forge inspect --json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CapabilityCatalogInspect {
+    pub format_version: u32,
+    pub capabilities: Vec<CapabilityInspectEntry>,
+}
+
+/// One inspect row: Module ownership + descriptor (invoker omitted).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CapabilityInspectEntry {
+    pub module_id: String,
+    pub descriptor: CapabilityDescriptor,
 }
 
 /// Catalog construction / preflight error.

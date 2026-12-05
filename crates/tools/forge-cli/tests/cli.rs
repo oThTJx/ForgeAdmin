@@ -1,4 +1,4 @@
-use forge_cli::commands::{check, doctor, migrate, schema};
+use forge_cli::commands::{check, doctor, inspect, migrate, schema};
 use forge_cli::{CliError, INCOMPATIBLE_STATE, VALIDATION};
 use forge_compose::ModuleRow;
 use forge_web::Method;
@@ -54,6 +54,18 @@ fn doctor_prints_actionable_diagnostics() {
     for d in &diags {
         assert!(!d.hint.is_empty(), "diagnostic {} needs a hint", d.code);
     }
+}
+
+#[test]
+fn inspect_json_is_versioned_and_deterministic() {
+    let a = inspect::empty_catalog_json(&["forge.module.system", "forge.module.task"])
+        .expect("inspect a");
+    let b = inspect::empty_catalog_json(&["forge.module.system", "forge.module.task"])
+        .expect("inspect b");
+    assert_eq!(a, b);
+    let value: serde_json::Value = serde_json::from_str(&a).expect("json");
+    assert_eq!(value["format_version"], 1);
+    assert!(value["capabilities"].as_array().unwrap().is_empty());
 }
 
 #[test]

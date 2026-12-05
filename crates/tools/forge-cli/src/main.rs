@@ -1,7 +1,7 @@
 //! Forge CLI — platform check/doctor/schema/migrate tooling + optional app scaffold.
 
 use clap::{Parser, Subcommand};
-use forge_cli::commands::{check, doctor, migrate, schema};
+use forge_cli::commands::{check, doctor, inspect, migrate, schema};
 use forge_cli::error::{CliError, CliResult};
 use forge_cli::{new_app, SUCCESS};
 use std::path::PathBuf;
@@ -24,6 +24,12 @@ enum Commands {
     Check,
     /// Print actionable environment diagnostics.
     Doctor,
+    /// Dump the Capability catalog inspect document (same objects as preflight).
+    Inspect {
+        /// Emit versioned JSON (required for machine consumers).
+        #[arg(long)]
+        json: bool,
+    },
     /// Start configured process roles from a manifest (inspection milestone).
     Dev {
         #[arg(long)]
@@ -94,6 +100,24 @@ fn run(cli: Cli) -> CliResult<()> {
             rt.block_on(check::run_default())
         }
         Commands::Doctor => doctor::run(),
+        Commands::Inspect { json } => {
+            if !json {
+                return Err(CliError::Usage(
+                    "forge inspect requires --json (versioned catalog projection)".into(),
+                ));
+            }
+            // Baseline: empty observations over known platform module ids.
+            // Hosts with CapabilityContribution feed the same CapabilityCatalog type.
+            let out = inspect::empty_catalog_json(&[
+                "forge.module.system",
+                "forge.module.task",
+                "forge.module.storage",
+                "forge.module.orders",
+                "forge.module.crm",
+            ])?;
+            println!("{out}");
+            Ok(())
+        }
         Commands::Dev { manifest } => forge_cli::commands::dev::run(manifest),
         Commands::Schema {
             command: SchemaCmd::Export { path },
