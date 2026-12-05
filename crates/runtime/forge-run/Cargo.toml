@@ -1,0 +1,30 @@
+[package]
+name = "forge-run"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Durable agent runs: state machine, store, local runner (Plan 5)"
+publish = false
+
+[features]
+default = []
+postgres = ["dep:forge-data-postgres", "dep:sqlx"]
+
+[dependencies]
+forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
+forge-data-postgres = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "json",
+], optional = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

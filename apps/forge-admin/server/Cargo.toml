@@ -32,6 +32,8 @@ storage-s3 = ["dep:forge-storage-s3", "forge-storage-s3/live"]
 mcp-http = ["dep:forge-mcp"]
 # Operator/customer assistant (`POST /admin/assistant/chat`); off by default.
 assistant = ["dep:forge-assistant"]
+# Durable agent runs (Plan 5); off by default.
+agent-run = ["dep:forge-run"]
 
 [dependencies]
 forge-kernel = { workspace = true }
@@ -53,6 +55,7 @@ forge-model = { workspace = true }
 toml = { workspace = true }
 forge-mcp = { workspace = true, optional = true }
 forge-assistant = { workspace = true, optional = true }
+forge-run = { workspace = true, optional = true }
 forge-module-system = { workspace = true, features = ["postgres", "redis"] }
 forge-module-task = { workspace = true, features = ["postgres"] }
 forge-module-storage = { workspace = true, features = ["postgres"] }

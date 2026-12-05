@@ -106,26 +106,26 @@ pub trait RunStore: Send + Sync {
 - Illegal transitions (Succeeded → Running, Cancelled → Running) fail closed.
 - `created_by` is the initiating principal; runs never escalate to system.
 
-- [ ] **Step 1: Write the failing transition test**
+- [x] **Step 1: Write the failing transition test**
 
 Assert `Pending → Running → WaitingReview → Running → Succeeded` works, and
 `Cancelled → Running` / `Succeeded → Running` return `IllegalTransition`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-run --test state_machine`
 Expected: FAIL (crate missing).
 
-- [ ] **Step 3: Implement state machine and Postgres store**
+- [x] **Step 3: Implement state machine and Postgres store**
 
 One table `agent_run` + `agent_run_step`; transitions use `UPDATE ... WHERE status = $expected`.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/contracts crates/runtime/forge-run Cargo.toml apps
