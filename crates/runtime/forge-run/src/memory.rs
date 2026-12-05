@@ -11,6 +11,8 @@ use uuid::Uuid;
 pub struct MemoryRunStore {
     runs: Mutex<HashMap<String, AgentRun>>,
     by_idem: Mutex<HashMap<String, String>>,
+    /// run_id → completed_at unix secs (projection for retention tests).
+    completed_at: Mutex<HashMap<String, u64>>,
 }
 
 impl MemoryRunStore {
@@ -88,6 +90,12 @@ impl RunStore for MemoryRunStore {
             )));
         }
         run.status = next;
+        if next.is_terminal() {
+            self.completed_at
+                .lock()
+                .expect("poison")
+                .insert(id.0.clone(), now_unix_secs());
+        }
         Ok(())
     }
 
@@ -97,5 +105,46 @@ impl RunStore for MemoryRunStore {
         run.current_step = step;
         run.last_checkpoint = Some(output);
         Ok(())
+    }
+}
+
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+impl MemoryRunStore {
+    /// Test helper: override completed_at for retention windows.
+    pub fn set_completed_at(&self, id: &RunId, unix_secs: u64) {
+        self.completed_at
+            .lock()
+            .expect("poison")
+            .insert(id.0.clone(), unix_secs);
+    }
+
+    pub fn completed_at(&self, id: &RunId) -> Option<u64> {
+        self.completed_at.lock().expect("poison").get(&id.0).copied()
+    }
+
+    pub fn delete(&self, id: &RunId) -> Result<(), RunError> {
+        self.runs
+            .lock()
+            .expect("poison")
+            .remove(&id.0)
+            .ok_or(RunError::NotFound)?;
+        self.completed_at.lock().expect("poison").remove(&id.0);
+        Ok(())
+    }
+
+    pub fn list_ids(&self) -> Vec<RunId> {
+        self.runs
+            .lock()
+            .expect("poison")
+            .keys()
+            .cloned()
+            .map(RunId)
+            .collect()
     }
 }

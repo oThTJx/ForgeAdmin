@@ -12,6 +12,7 @@ pub mod http;
 pub mod listeners;
 pub mod minimal;
 pub mod obs;
+pub mod ops;
 pub mod openapi_catalog;
 pub mod profile;
 pub mod runtime;

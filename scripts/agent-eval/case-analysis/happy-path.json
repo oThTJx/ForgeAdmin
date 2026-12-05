@@ -1,0 +1,13 @@
+{
+  "id": "case-analysis-happy-path",
+  "kind": "case.analysis",
+  "steps": ["ingest", "extract", "retrieve", "draft", "review", "finalize"],
+  "expect": {
+    "pause_at": "WaitingReview",
+    "draft_citations": [
+      { "path": "docs/kb/faq-public.md", "version": "v1" }
+    ],
+    "after_approve": "Succeeded",
+    "after_reject": "Failed"
+  }
+}

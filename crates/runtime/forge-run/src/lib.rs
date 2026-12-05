@@ -4,6 +4,7 @@ mod artifact;
 mod local;
 mod memory;
 pub mod pg;
+mod retention;
 mod review;
 mod state;
 mod step;
@@ -19,6 +20,7 @@ pub use forge_contracts::run::{
 };
 pub use local::{LocalRunner, RunnerError};
 pub use memory::MemoryRunStore;
+pub use retention::{apply_retention, RetentionPolicy, RetentionReport};
 pub use review::{ReviewError, ReviewItem, ReviewQueue};
 pub use state::assert_transition;
 pub use trigger::{
