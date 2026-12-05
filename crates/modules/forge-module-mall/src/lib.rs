@@ -11,7 +11,9 @@ use forge_admin_runtime::{
     MenuContribution, MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
     PermissionPolicy, ResourceDataProvider, ResourceProviderContribution, TableResourceProvider,
 };
+use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
+use forge_contracts::analytics::{LocalizedText, MetricAgg, MetricDescriptor, MetricUnit};
 use forge_contracts::capability::{
     AuditClass, CapabilityBinding, CapabilityContribution, CapabilityDescriptor, CapabilityInvoker,
     CapabilityKind, CapabilityPolicy, EffectClass, IdempotencyClass, ModuleContextBridge,
@@ -36,6 +38,8 @@ pub const RESOURCE_ID: &str = "mall.order";
 pub const COMPONENT_KEY: &str = "biz.mall";
 pub const ADMIN_ROUTE_PREFIX: &str = "/admin/mall";
 pub const TABLE_NAME: &str = "mall_order";
+pub const METRIC_ORDERS_COUNT: &str = "mall.orders.count";
+pub const METRIC_GMV: &str = "mall.gmv";
 
 const MALL_ORDER_COLUMNS: &[&str] = &["id", "buyer_id", "total_cents", "accrual_id", "created_at"];
 
@@ -196,6 +200,46 @@ impl MallModule {
             migration_sql: MALL_ORDER_SCHEMA_SQL,
         }
     }
+
+    pub fn metric_descriptors() -> Vec<MetricDescriptor> {
+        let policy = CapabilityPolicy {
+            policy: "mall.analytics".into(),
+            permissions: vec!["mall.order.access".into()],
+            scopes: vec![],
+            obligations: vec![],
+        };
+        vec![
+            MetricDescriptor {
+                id: METRIC_ORDERS_COUNT.into(),
+                title: LocalizedText::new("Mall orders count").with_zh_cn("商城订单数"),
+                synonyms: vec!["orders".into(), "count".into()],
+                unit: MetricUnit::Count,
+                aggregation: MetricAgg::Count,
+                time_field: "created_at".into(),
+                source: TABLE_NAME.into(),
+                dimensions: vec![],
+                filters: vec![],
+                policy: policy.clone(),
+            },
+            MetricDescriptor {
+                id: METRIC_GMV.into(),
+                title: LocalizedText::new("Mall GMV").with_zh_cn("商城GMV"),
+                synonyms: vec!["gmv".into(), "revenue".into()],
+                unit: MetricUnit::Money,
+                aggregation: MetricAgg::sum("total_cents"),
+                time_field: "created_at".into(),
+                source: TABLE_NAME.into(),
+                dimensions: vec![],
+                filters: vec![],
+                policy,
+            },
+        ]
+    }
+
+    pub fn metric_contribution() -> MetricContribution {
+        let metrics = Self::metric_descriptors();
+        MetricContribution::new(metrics.clone(), Arc::new(DescriptorOnlyHandler::new(metrics)))
+    }
 }
 
 /// Observable strip surface for CI / unit tests.
@@ -280,18 +324,6 @@ impl Module for MallModule {
             .bind::<MallOrderService>(move || Ok(Arc::clone(&orders)))
             .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
 
-        let db = self.db.clone().ok_or_else(|| {
-            forge_kernel::module::ModuleError::Message(
-                "mall module requires SharedExecutor for Admin CRUD".into(),
-            )
-        })?;
-        let provider = Self::build_provider(db);
-        let provider_di = provider.clone();
-        registrar
-            .services()
-            .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || Ok(provider_di.clone()))
-            .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
-
         let contrib = CapabilityContribution::try_new(
             ModuleId::new(MODULE_ID),
             Self::bindings(Arc::clone(&self.orders)),
@@ -322,13 +354,26 @@ impl Module for MallModule {
             AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
             |dst, src| dst.merge(src),
         )?;
-        registrar.contribute_merge(
-            ResourceProviderContribution::single(RESOURCE_ID, provider),
-            |dst, src| dst.merge(src),
-        )?;
+        // Admin CRUD provider needs a SharedExecutor (host wiring). Unit compose
+        // without DB still registers capabilities / metrics / menus.
+        if let Some(db) = self.db.clone() {
+            let provider = Self::build_provider(db);
+            let provider_di = provider.clone();
+            registrar
+                .services()
+                .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || {
+                    Ok(provider_di.clone())
+                })
+                .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
+            registrar.contribute_merge(
+                ResourceProviderContribution::single(RESOURCE_ID, provider),
+                |dst, src| dst.merge(src),
+            )?;
+        }
         registrar.contribute_merge(RouterContribution::from_router(Self::routes()), |dst, src| {
             dst.merge(src)
         })?;
+        registrar.contribute_merge(Self::metric_contribution(), |dst, src| dst.merge(src))?;
         Ok(())
     }
 

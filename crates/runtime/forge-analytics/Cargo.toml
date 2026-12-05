@@ -1,0 +1,22 @@
+[package]
+name = "forge-analytics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Governed metrics compiler + analytics.query/snapshot Query capabilities"
+publish = false
+
+[dependencies]
+forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
+forge-admin-runtime = { workspace = true, default-features = false }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+serde_json = { workspace = true }

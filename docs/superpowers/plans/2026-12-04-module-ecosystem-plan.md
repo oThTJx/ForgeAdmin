@@ -645,28 +645,28 @@ pub trait MetricHandler: Send + Sync {
   SQL with row/field scope, read-only, row cap, timeout, and a SQL hash.
 - Time ranges use the profile timezone; the model never emits SQL.
 
-- [ ] **Step 1: Write the failing analytics test**
+- [x] **Step 1: Write the failing analytics test**
 
 Seed three orders "today" in `Asia/Shanghai`; assert `analytics.snapshot` reports
 `mall.orders.count = 3` and `system.users.new` for the same range. Shift the
 profile timezone to UTC and assert the boundary changes.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-analytics --test query`
 Expected: FAIL (crate/contract missing).
 
-- [ ] **Step 3: Implement descriptor, compiler, runtime, and module metrics**
+- [x] **Step 3: Implement descriptor, compiler, runtime, and module metrics**
 
 Distribution exposes `distribution.commission`; mall exposes `mall.orders.count`
 and `mall.gmv`. Unauthorized metrics are absent from the descriptor list.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-analytics -p forge-module-mall -p forge-module-distribution`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-analytics crates/contracts crates/modules apps Cargo.toml
@@ -675,8 +675,8 @@ git commit -m "feat: governed metrics and analytics capability"
 
 ### Final Checkpoint (0.2 ecosystem + 0.3 analytics seam)
 
-- [ ] Tracer bullet, strip matrix, and boundary gate green in CI
-- [ ] `-api` surface frozen with an ADR note; pure-hook rule documented
-- [ ] Removal guard prevents silently dropping a migrated module
-- [ ] `analytics.snapshot` answers "today" in the profile timezone with scoped metrics
-- [ ] Roadmap records 0.3: module links, HTTP MCP, operator/customer assistant, optional deps
+- [x] Tracer bullet, strip matrix, and boundary gate green in CI
+- [x] `-api` surface frozen with an ADR note; pure-hook rule documented
+- [x] Removal guard prevents silently dropping a migrated module
+- [x] `analytics.snapshot` answers "today" in the profile timezone with scoped metrics
+- [x] Roadmap records 0.3: module links, HTTP MCP, operator/customer assistant, optional deps

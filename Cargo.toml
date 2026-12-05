@@ -19,6 +19,7 @@ members = [
     "crates/runtime/forge-workflow",
     "crates/runtime/forge-obs",
     "crates/runtime/forge-storage",
+    "crates/runtime/forge-analytics",
     # Testing
     "crates/testing/forge-testkit",
     "crates/testing/forge-conformance",
@@ -115,6 +116,7 @@ forge-agent-postgres = { path = "crates/adapters/forge-agent-postgres" }
 forge-obs-langfuse = { path = "crates/adapters/forge-obs-langfuse" }
 forge-obs = { path = "crates/runtime/forge-obs" }
 forge-storage = { path = "crates/runtime/forge-storage" }
+forge-analytics = { path = "crates/runtime/forge-analytics" }
 forge-storage-s3 = { path = "crates/adapters/forge-storage-s3" }
 forge-testkit = { path = "crates/testing/forge-testkit" }
 forge-conformance = { path = "crates/testing/forge-conformance" }

@@ -100,7 +100,8 @@ function Get-PackageRuleViolations {
 
     $capability = @(
         "forge-web", "forge-web-axum", "forge-config", "forge-admin-runtime", "forge-agent",
-        "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs", "forge-obs"
+        "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs", "forge-obs",
+        "forge-analytics"
     )
     $adminModules = @(
         "forge-module-system", "forge-module-task", "forge-module-storage",

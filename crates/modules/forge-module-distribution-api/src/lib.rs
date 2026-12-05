@@ -10,6 +10,8 @@ pub const MODULE_ID: &str = "forge.module.distribution";
 pub const EVENT_ACCRUED_V1: &str = "distribution.accrued";
 pub const EVENT_ACCRUED_VERSION: u32 = 1;
 pub const DEFAULT_BASE_BPS: u32 = 1000;
+/// Governed metric id (Plan 2 / 0.3 analytics seam).
+pub const METRIC_COMMISSION: &str = "distribution.commission";
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum ApiError {

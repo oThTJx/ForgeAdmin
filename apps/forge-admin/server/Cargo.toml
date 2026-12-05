@@ -43,6 +43,7 @@ forge-events = { workspace = true, features = ["postgres"] }
 forge-cache = { workspace = true }
 forge-cache-redis = { workspace = true }
 forge-obs = { workspace = true }
+forge-analytics = { workspace = true }
 forge-compose = { workspace = true }
 forge-module-system = { workspace = true, features = ["postgres", "redis"] }
 forge-module-task = { workspace = true, features = ["postgres"] }

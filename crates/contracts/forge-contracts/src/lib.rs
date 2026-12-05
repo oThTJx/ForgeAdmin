@@ -6,6 +6,7 @@
 
 pub mod admin;
 pub mod agent;
+pub mod analytics;
 pub mod auth;
 pub mod cache;
 pub mod capability;

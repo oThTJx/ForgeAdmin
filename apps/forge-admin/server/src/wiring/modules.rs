@@ -9,10 +9,13 @@ use forge_admin_runtime::{
     MigrationContribution, MigrationFragment, PermissionContribution, ResourceDataProvider,
     ResourceProviderContribution,
 };
+use forge_analytics::{AnalyticsCapabilitySet, AnalyticsRegistry, MetricContribution};
 use forge_compose::{dump_profile, preflight_seams, CapabilityCatalog, ResolvedProfile};
+use forge_contracts::capability::CapabilityContribution;
 use forge_data::{Executor, SharedExecutor};
 use forge_data_postgres::PgDatabase;
 use forge_jobs::JobHandlerContribution;
+use forge_kernel::core::ModuleId;
 use forge_kernel::di::ContainerBuilder;
 use forge_kernel::module::{
     compiled, ModuleAppBuilder, ModuleBuildContext, ModuleRegistration, ServiceBag,
@@ -35,6 +38,8 @@ pub struct ModuleAssembly {
     pub job_handlers: JobHandlerContribution,
     /// Capability catalog from Contribution observations (preflighted).
     pub capability_catalog: CapabilityCatalog,
+    /// Governed metrics registry (analytics.query / analytics.snapshot).
+    pub analytics: Arc<AnalyticsCapabilitySet>,
 }
 
 /// Build modules from the resolved profile using a factory context (no hard-coded sets).
@@ -67,6 +72,27 @@ pub fn build_modules(
     let mut registration = module_builder
         .register()
         .map_err(|e| format!("assemble modules: {e}"))?;
+
+    // Install analytics Query capabilities from Module MetricContribution batches.
+    let metric_contrib = registration
+        .contributions_mut()
+        .take::<MetricContribution>()
+        .unwrap_or_default();
+    let registry = AnalyticsRegistry::new();
+    for batch in metric_contrib.into_batches() {
+        registry.install(batch.metrics, batch.handler);
+    }
+    let analytics = Arc::new(AnalyticsCapabilitySet::new(registry));
+    let analytics_caps = CapabilityContribution::try_new(
+        ModuleId::new("forge.runtime.analytics"),
+        analytics.bindings(),
+    )
+    .map_err(|e| format!("analytics capabilities: {e}"))?;
+    registration
+        .contributions_mut()
+        .insert_or_merge(analytics_caps, |dst, src| dst.merge(src))
+        .map_err(|e| format!("contribute analytics: {e}"))?;
+    module_ids.push(ModuleId::new("forge.runtime.analytics"));
 
     // Capability catalog preflight: after Contributions, before migrations/listeners.
     let observations = observations_from_registration(&registration);
@@ -123,6 +149,7 @@ pub fn build_modules(
         migration_owners: migrations.owners,
         job_handlers,
         capability_catalog,
+        analytics,
     })
 }
 

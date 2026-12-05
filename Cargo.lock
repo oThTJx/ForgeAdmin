@@ -1819,6 +1819,7 @@ dependencies = [
  "axum 0.8.9",
  "bytes",
  "forge-admin-runtime",
+ "forge-analytics",
  "forge-auth",
  "forge-cache",
  "forge-cache-redis",
@@ -1890,6 +1891,20 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "forge-analytics"
+version = "0.1.0"
+dependencies = [
+ "forge-admin-runtime",
+ "forge-contracts",
+ "forge-kernel",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -2182,6 +2197,7 @@ name = "forge-module-distribution"
 version = "0.1.0"
 dependencies = [
  "forge-admin-runtime",
+ "forge-analytics",
  "forge-compose",
  "forge-contracts",
  "forge-data",
@@ -2219,6 +2235,7 @@ name = "forge-module-mall"
 version = "0.1.0"
 dependencies = [
  "forge-admin-runtime",
+ "forge-analytics",
  "forge-contracts",
  "forge-data",
  "forge-kernel",

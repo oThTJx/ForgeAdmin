@@ -12,7 +12,9 @@ use forge_admin_runtime::{
     MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution, UiSlotContribution,
     UiSlotSpec,
 };
+use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
+use forge_contracts::analytics::{LocalizedText, MetricAgg, MetricDescriptor, MetricUnit};
 use forge_contracts::capability::{
     AuditClass, CapabilityBinding, CapabilityContribution, CapabilityDescriptor, CapabilityInvoker,
     CapabilityKind, CapabilityPolicy, EffectClass, IdempotencyClass, ModuleContextBridge,
@@ -25,7 +27,7 @@ use forge_kernel::module::{
 use forge_kernel::module::ContributionRegistry;
 use forge_module_distribution_api::{
     assert_unique_hook_codes, DistributionHook, DistributionHooks, DistributionService,
-    DistributionSurface, MODULE_ID,
+    DistributionSurface, METRIC_COMMISSION, MODULE_ID,
 };
 use serde_json::{json, Value};
 use std::future::Future;
@@ -232,6 +234,31 @@ impl DistributionModule {
             10,
         )]
     }
+
+    pub fn metric_descriptors() -> Vec<MetricDescriptor> {
+        vec![MetricDescriptor {
+            id: METRIC_COMMISSION.into(),
+            title: LocalizedText::new("Distribution commission").with_zh_cn("分销佣金"),
+            synonyms: vec!["commission".into()],
+            unit: MetricUnit::Money,
+            aggregation: MetricAgg::sum("commission_cents"),
+            time_field: "accrued_at".into(),
+            source: "distribution_accrual".into(),
+            dimensions: vec![],
+            filters: vec![],
+            policy: CapabilityPolicy {
+                policy: "distribution.analytics".into(),
+                permissions: vec!["distribution.plan.access".into()],
+                scopes: vec![],
+                obligations: vec![],
+            },
+        }]
+    }
+
+    pub fn metric_contribution() -> MetricContribution {
+        let metrics = Self::metric_descriptors();
+        MetricContribution::new(metrics.clone(), Arc::new(DescriptorOnlyHandler::new(metrics)))
+    }
 }
 
 struct PlanInvoker {
@@ -382,6 +409,7 @@ impl Module for DistributionModule {
             )),
             |dst, src| dst.merge(src),
         )?;
+        registrar.contribute_merge(Self::metric_contribution(), |dst, src| dst.merge(src))?;
         Ok(())
     }
 
