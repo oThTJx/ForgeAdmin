@@ -50,7 +50,16 @@ instructions = "You are the Forge operator assistant. Prefer tools; never invent
 locale = "zh-CN"
 timezone = "Asia/Shanghai"
 sources = ["capabilities"]
+skills = ["refund"]
 tools = []
 [assistant.operator.escalation]
 max_turns = 20
 handoff_queue = "ops"
+
+[assistant.skills.refund]
+audiences = ["operator"]
+instructions = "Use payment.refund only after confirming the order id with the operator."
+tools = ["payment.refund"]
+guardrails = ["never invent SQL", "mutating tools require confirmation"]
+examples = ["帮我退款订单 A"]
+

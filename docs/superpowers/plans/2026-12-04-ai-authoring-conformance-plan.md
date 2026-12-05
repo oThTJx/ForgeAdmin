@@ -635,28 +635,28 @@ impl ToolSource for McpToolSource { /* namespaced external tools */ }
 - `McpToolSource` exposes a configured external MCP server's tools under a
   namespace; it proves the engine is source-agnostic.
 
-- [ ] **Step 1: Write the failing extensibility tests**
+- [x] **Step 1: Write the failing extensibility tests**
 
 Enable the `refund` skill: the tool set contains the refund capability and the
 instruction text includes the skill's guardrails. Disable it: the tool set
 reverts. An external MCP fixture server's tool appears without engine edits.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-assistant --test skills`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement skills and both sources**
+- [x] **Step 3: Implement skills and both sources**
 
 Skills remain data. Sources implement `ToolSource`; the engine only composes
 them. Document the "new source = new impl + config" rule.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-assistant`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-assistant apps/forge-admin

@@ -5,6 +5,8 @@ mod context;
 mod engine;
 mod model_loop;
 mod profile;
+mod skill;
+mod sources;
 mod store;
 mod tool_source;
 
@@ -15,6 +17,8 @@ pub use engine::{
 };
 pub use model_loop::{tool_call, ModelLoop, ModelLoopFuture, ModelStep, ScriptedModel};
 pub use profile::{load_profiles, load_profiles_from_toml, AssistantProfile, Audience, EscalationPolicy};
+pub use skill::{apply_skills, load_skills, AssistantSkill};
+pub use sources::McpToolSource;
 pub use store::{
     ConversationState, ConversationStore, MemoryConversationStore, SessionId, StoreError, Turn,
     TurnRole,
