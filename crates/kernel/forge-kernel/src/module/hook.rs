@@ -14,12 +14,22 @@
 //! [`super::ModuleRegistrar::add_hook`].
 
 /// Ordered set of hook implementations of the same type.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct HookSet<T> {
     pub items: Vec<T>,
 }
 
+impl<T> Default for HookSet<T> {
+    fn default() -> Self {
+        Self { items: Vec::new() }
+    }
+}
+
 impl<T> HookSet<T> {
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
     pub fn new(item: T) -> Self {
         Self { items: vec![item] }
     }

@@ -18,6 +18,7 @@ default = ["orders", "crm", "profile-health", "profile-worker"]
 # Sample business modules (crates/modules); feature only trims binary size.
 orders = ["dep:forge-module-orders"]
 crm = ["dep:forge-module-crm"]
+module-distribution = ["dep:forge-module-distribution"]
 # Non-admin profile modules (compiled into the single host binary).
 profile-health = ["dep:forge-module-health"]
 profile-worker = ["dep:forge-module-worker"]
@@ -49,6 +50,7 @@ forge-storage-s3 = { workspace = true, optional = true }
 forge-seed = { workspace = true, features = ["postgres"] }
 forge-module-orders = { workspace = true, optional = true }
 forge-module-crm = { workspace = true, optional = true }
+forge-module-distribution = { workspace = true, optional = true }
 forge-module-health = { workspace = true, optional = true }
 forge-module-worker = { workspace = true, optional = true }
 serde = { workspace = true }

@@ -1,4 +1,4 @@
-# ADR-001 / ADR-021 / PLATFORM-CONTRACTS: forbid illegal layer edges and Extension* revival.
+﻿# ADR-001 / ADR-021 / PLATFORM-CONTRACTS: forbid illegal layer edges and Extension* revival.
 # Usage:
 #   pwsh scripts/check-dep-edges.ps1
 #   pwsh scripts/check-dep-edges.ps1 -SelfTest
@@ -28,6 +28,8 @@ function Get-LayerCategory {
     if ($rel -match '(^|/)crates/runtime/') { return 'runtime' }
     if ($rel -match '(^|/)crates/adapters/') { return 'adapter' }
     if ($rel -match '(^|/)crates/modules/') {
+        # Plan 2: consumer/provider may depend on `*-api` only (never impl→impl).
+        if ($Name -like '*-api' -or $Name -like 'forge-module-*-api') { return 'module-api' }
         if ($SampleModules -contains $Name) { return 'module-sample' }
         return 'module'
     }
@@ -56,6 +58,8 @@ function Get-LayerBanCode {
         'module-sample->module' { return 'ILLEGAL_EDGE:module->module-sample' }
         'module-sample->module-sample' { return 'ILLEGAL_EDGE:module->module-sample' }
         'module->module' { return 'ILLEGAL_EDGE:module->module' }
+        'module-api->module' { return 'ILLEGAL_EDGE:module-api->module' }
+        'module-api->module-sample' { return 'ILLEGAL_EDGE:module-api->module' }
         'profile->kernel-internal' { return 'ILLEGAL_EDGE:profile->kernel-internal' }
         default { return $null }
     }

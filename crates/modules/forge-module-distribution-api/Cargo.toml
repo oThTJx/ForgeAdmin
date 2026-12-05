@@ -1,0 +1,14 @@
+[package]
+name = "forge-module-distribution-api"
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Distribution module contract (-api only surface)"
+publish = false
+
+[dependencies]
+forge-kernel = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

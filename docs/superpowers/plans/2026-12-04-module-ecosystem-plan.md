@@ -237,7 +237,7 @@ git commit -m "feat: typed hook sets with purity rule"
 ### Checkpoint: after Tasks 1–3
 
 - [x] `check-modules` gates the repo; context and hook tests pass
-- [ ] Human review of `ModuleContext` and the purity rule before module APIs exist
+- [x] Human review of `ModuleContext` and the purity rule before module APIs exist
 
 ### Task 4: Distribution Provider
 
@@ -287,7 +287,7 @@ pub trait DistributionSurface {
   (schema lives in `-api`, payload carries `accrual_id`, `order_id`, `bps`).
 - Contributes menu, `distribution.plan` resource, `distribution_accrual` table.
 
-- [ ] **Step 1: Write the failing contract test**
+- [x] **Step 1: Write the failing contract test**
 
 Query returns 1000 bps; `accrue` twice with the same key returns one accrual row
 and the same id. Implement `DistributionSurface::capability_ids()` with
@@ -297,21 +297,21 @@ method without updating the list and the binding fails the test (the
 module-level enforcement of the spec's "no public -api method without a
 binding" rule).
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-module-distribution`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement provider**
+- [x] **Step 3: Implement provider**
 
 No hook IO; commission computed from inputs only.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-module-distribution`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/modules/forge-module-distribution Cargo.toml modules.toml

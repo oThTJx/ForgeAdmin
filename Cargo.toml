@@ -42,6 +42,8 @@ members = [
     "crates/modules/forge-module-worker",
     "crates/modules/forge-module-orders",
     "crates/modules/forge-module-crm",
+    "crates/modules/forge-module-distribution-api",
+    "crates/modules/forge-module-distribution",
     # Composition (Bundle/Profile)
     "crates/compose/forge-compose",
     # Umbrella + tooling
@@ -123,6 +125,8 @@ forge-module-health = { path = "crates/modules/forge-module-health" }
 forge-module-worker = { path = "crates/modules/forge-module-worker" }
 forge-module-orders = { path = "crates/modules/forge-module-orders" }
 forge-module-crm = { path = "crates/modules/forge-module-crm" }
+forge-module-distribution-api = { path = "crates/modules/forge-module-distribution-api" }
+forge-module-distribution = { path = "crates/modules/forge-module-distribution" }
 forge = { path = "crates/umbrella/forge", default-features = false }
 thiserror = "2"
 inventory = "0.3"

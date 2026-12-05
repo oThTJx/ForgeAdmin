@@ -43,6 +43,14 @@ feature = "crm"
 requires = []
 
 [[module]]
+id = "forge.module.distribution"
+crate = "forge-module-distribution"
+api = "forge-module-distribution-api"
+contract_version = "0.2.0"
+feature = "module-distribution"
+requires = []
+
+[[module]]
 id = "forge.module.health"
 crate = "forge-module-health"
 api = ""

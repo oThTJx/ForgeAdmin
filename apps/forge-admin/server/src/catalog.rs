@@ -16,6 +16,8 @@ fn link_compiled_modules() {
     let _ = forge_module_orders::MODULE_ID;
     #[cfg(feature = "crm")]
     let _ = forge_module_crm::MODULE_ID;
+    #[cfg(feature = "module-distribution")]
+    let _ = forge_module_distribution::DISTRIBUTION_MODULE_ID;
     #[cfg(feature = "profile-health")]
     let _ = forge_module_health::MODULE_ID;
     #[cfg(feature = "profile-worker")]
