@@ -154,6 +154,9 @@ pub struct PermissionPolicy {
     pub owner_field: String,
     /// When `Some`, principal.entry must be in this set (ADR-010). `None` = any entry.
     pub allowed_entries: Option<Vec<String>>,
+    /// When set (e.g. `"tenant_id"`), every record scope is AND-ed with
+    /// identity attr `"tenant"` matching that column (fail closed if attr missing).
+    pub tenant_field: Option<String>,
 }
 
 impl Default for PermissionPolicy {
@@ -171,6 +174,7 @@ impl PermissionPolicy {
             dept_field: None,
             owner_field: "owner_id".into(),
             allowed_entries: None,
+            tenant_field: None,
         }
     }
 
@@ -193,6 +197,12 @@ impl PermissionPolicy {
     /// Configure which principal attr drives default record scope (app chooses the key).
     pub fn scope_by_attr(mut self, key: impl Into<String>) -> Self {
         self.scope_attr = Some(key.into());
+        self
+    }
+
+    /// Enforce tenant column filter from identity attr `tenant` (AND with other scopes).
+    pub fn enforce_tenant(mut self, field: impl Into<String>) -> Self {
+        self.tenant_field = Some(field.into());
         self
     }
 
@@ -225,6 +235,30 @@ impl PermissionPolicy {
             }
         }
         resource.entry_allowed(entry)
+    }
+
+    fn apply_tenant(
+        &self,
+        principal: &AdminPrincipal,
+        resource: &ExecutionResource,
+        base: RecordScope,
+    ) -> RecordScope {
+        let Some(field) = &self.tenant_field else {
+            return base;
+        };
+        if !resource.fields.iter().any(|f| f == field) {
+            return base;
+        }
+        let Some(tid) = principal.identity.attrs.get("tenant") else {
+            return RecordScope::None;
+        };
+        RecordScope::And(
+            Box::new(base),
+            Box::new(RecordScope::AttrBound {
+                key: field.clone(),
+                value: tid.to_string(),
+            }),
+        )
     }
 }
 
@@ -264,10 +298,9 @@ impl AdminPolicy for PermissionPolicy {
     ) -> RecordScope {
         let resource = exec_resource(resource);
         let all_code = format!("{}.{}", resource.id, self.scope_all_suffix);
-        if principal.has_permission(&all_code) {
-            return RecordScope::All;
-        }
-        if let Some(field) = &self.dept_field {
+        let base = if principal.has_permission(&all_code) {
+            RecordScope::All
+        } else if let Some(field) = &self.dept_field {
             let declared = resource.fields.iter().any(|f| f == field);
             let dept_code = format!("{}.{}", resource.id, self.scope_dept_suffix);
             if declared && principal.has_permission(&dept_code) {
@@ -284,27 +317,59 @@ impl AdminPolicy for PermissionPolicy {
                             .collect()
                     })
                     .unwrap_or_default();
-                return RecordScope::DeptTree {
+                RecordScope::DeptTree {
                     key: field.clone(),
                     values,
-                };
+                }
+            } else if let Some(key) = &self.scope_attr {
+                if let Some(value) = principal.identity.attrs.get(key) {
+                    RecordScope::AttrBound {
+                        key: key.clone(),
+                        value: value.to_string(),
+                    }
+                } else {
+                    match principal.user_id() {
+                        Some(uid) => RecordScope::AttrBound {
+                            key: self.owner_field.clone(),
+                            value: uid.to_string(),
+                        },
+                        None => RecordScope::None,
+                    }
+                }
+            } else {
+                match principal.user_id() {
+                    Some(uid) => RecordScope::AttrBound {
+                        key: self.owner_field.clone(),
+                        value: uid.to_string(),
+                    },
+                    None => RecordScope::None,
+                }
             }
-        }
-        if let Some(key) = &self.scope_attr {
+        } else if let Some(key) = &self.scope_attr {
             if let Some(value) = principal.identity.attrs.get(key) {
-                return RecordScope::AttrBound {
+                RecordScope::AttrBound {
                     key: key.clone(),
                     value: value.to_string(),
-                };
+                }
+            } else {
+                match principal.user_id() {
+                    Some(uid) => RecordScope::AttrBound {
+                        key: self.owner_field.clone(),
+                        value: uid.to_string(),
+                    },
+                    None => RecordScope::None,
+                }
             }
-        }
-        match principal.user_id() {
-            Some(uid) => RecordScope::AttrBound {
-                key: self.owner_field.clone(),
-                value: uid.to_string(),
-            },
-            None => RecordScope::None,
-        }
+        } else {
+            match principal.user_id() {
+                Some(uid) => RecordScope::AttrBound {
+                    key: self.owner_field.clone(),
+                    value: uid.to_string(),
+                },
+                None => RecordScope::None,
+            }
+        };
+        self.apply_tenant(principal, &resource, base)
     }
 
     fn authorize_record(
@@ -600,12 +665,8 @@ pub fn decide_action(
 
 /// Explain list/query scope as obligations. Empty dept subtrees become a
 /// never-true [`RowConstraint`] (fail closed without leaking rows).
-pub fn authorize_list_scope(
-    policy: &dyn AdminPolicy,
-    principal: &AdminPrincipal,
-    resource: &AdminResourceSpec,
-) -> AuthorizationDecision {
-    match policy.record_scope(principal, resource) {
+fn scope_to_list_decision(scope: RecordScope) -> AuthorizationDecision {
+    match scope {
         RecordScope::All => AuthorizationDecision::allow(),
         RecordScope::None => AuthorizationDecision::deny("scope_none").with_obligation(
             PolicyObligation::RowConstraint(RowConstraint::never_true("_")),
@@ -633,7 +694,30 @@ pub fn authorize_list_scope(
         RecordScope::OwnerOnly { user_id } => AuthorizationDecision::allow().with_obligation(
             PolicyObligation::RowConstraint(RowConstraint::new("owner_id", [user_id])),
         ),
+        RecordScope::And(a, b) => {
+            let left = scope_to_list_decision(*a);
+            if !left.allowed() {
+                return left;
+            }
+            let right = scope_to_list_decision(*b);
+            if !right.allowed() {
+                return right;
+            }
+            let mut decision = AuthorizationDecision::allow();
+            for obl in left.obligations.into_iter().chain(right.obligations) {
+                decision = decision.with_obligation(obl);
+            }
+            decision
+        }
     }
+}
+
+pub fn authorize_list_scope(
+    policy: &dyn AdminPolicy,
+    principal: &AdminPrincipal,
+    resource: &AdminResourceSpec,
+) -> AuthorizationDecision {
+    scope_to_list_decision(policy.record_scope(principal, resource))
 }
 
 pub fn authorize_action(

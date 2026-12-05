@@ -19,11 +19,13 @@ fn expected_resource_ids() -> BTreeSet<&'static str> {
         "system.sessions",
         "system.login_logs",
         "system.audit",
-        "system.notifications",
         "system.monitor",
         "task.jobs",
         "task.schedules",
         "storage.files",
+        "messaging.inbox",
+        "messaging.campaigns",
+        "messaging.deliveries",
     ]);
     #[cfg(feature = "orders")]
     {
@@ -224,8 +226,8 @@ fn required_relations_are_declared() {
 fn business_crud_openapi_is_spec_driven() {
     use forge_admin_runtime::PermissionPolicy;
     use forge_admin_server::openapi_catalog::{
-        document_admin_specs_crud, document_host_ops, document_storage_routes,
-        document_system_routes, document_task_routes, with_product_schemas,
+        document_admin_specs_crud, document_host_ops, document_messaging_routes,
+        document_storage_routes, document_system_routes, document_task_routes, with_product_schemas,
     };
     use forge_kernel::module::ModuleAppBuilder;
     use forge_module_storage::StorageModule;
@@ -258,12 +260,22 @@ fn business_crud_openapi_is_spec_driven() {
         .unwrap_or_default()
         .router;
 
+    let messaging_stubs = Router::new()
+        .get("/admin/messaging/inbox", HandlerFn::new(ok))
+        .post("/admin/messaging/inbox/read", HandlerFn::new(ok))
+        .post("/admin/messaging/inbox/read-all", HandlerFn::new(ok))
+        .get("/admin/messaging/campaigns", HandlerFn::new(ok))
+        .get("/admin/messaging/campaigns/{id}", HandlerFn::new(ok))
+        .post("/admin/messaging/campaigns/send", HandlerFn::new(ok))
+        .get("/admin/messaging/deliveries", HandlerFn::new(ok))
+        .post("/admin/messaging/notify", HandlerFn::new(ok));
     let mut api = Router::new()
         .get("/health", HandlerFn::new(ok))
         .get("/ready", HandlerFn::new(ok))
         .get("/metrics", HandlerFn::new(ok))
         .get("/docs", HandlerFn::new(ok))
         .get("/realtime/ws", HandlerFn::new(ok))
+        .nest("", messaging_stubs)
         .nest("", public_routes)
         .nest("", protected_routes);
     #[cfg(feature = "mcp-http")]
@@ -328,6 +340,7 @@ fn business_crud_openapi_is_spec_driven() {
     );
     docs = document_host_ops(docs, true);
     docs = document_system_routes(docs);
+    docs = document_messaging_routes(docs);
     docs = document_task_routes(docs);
     docs = document_storage_routes(docs);
     docs = document_admin_specs_crud(docs, &business);

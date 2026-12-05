@@ -15,7 +15,9 @@ Capability metadata is Contribution-carried (ADR-022).
 4. **Hooks** — pure policy only (no DB/IO/clock). Escape hatch: event consumer
    or declared Module dependency.
 5. **Capabilities** — register `CapabilityContribution` atomically
-   (descriptor + invoker). No descriptor-only catalog path.
+   (descriptor + invoker). No descriptor-only catalog path. Host
+   `preflight_capabilities` runs after Contributions and before migrations;
+   discover the sealed catalog with `cargo run -p forge-cli -- inspect --json`.
 6. **Metrics / assistant tools** — annotate queryable metrics and tool
    projections when the Module exposes them (0.3+ analytics seam).
 7. **Migrations** — `MigrationContribution` fragments with namespaced
@@ -45,8 +47,12 @@ Capability metadata is Contribution-carried (ADR-022).
 
 ## Host wiring
 
+See also [`scripts/ai-authoring/WIRING-CHECKLIST.md`](../scripts/ai-authoring/WIRING-CHECKLIST.md).
+
 1. Workspace member + `modules.toml` row  
 2. Host feature + `catalog::link_compiled_modules`  
 3. Bundle / profile enable  
 4. Export schema (`export-admin-schema`) and regenerate web spec/registry  
 5. `check-modules` / `check-dep-edges` / `check-strip-matrix` / `check-admin-frontends`
+6. Capability Command sample (no CRUD): enable `module-distribution` or copy
+   `scripts/ai-authoring/fixtures/refund-approval` shape (Destructive + approval)

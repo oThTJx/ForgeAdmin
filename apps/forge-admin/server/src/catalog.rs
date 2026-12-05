@@ -11,6 +11,7 @@ fn link_compiled_modules() {
         forge_module_system::MODULE_ID,
         forge_module_task::MODULE_ID,
         forge_module_storage::MODULE_ID,
+        forge_module_messaging::MODULE_ID,
     );
     #[cfg(feature = "orders")]
     let _ = forge_module_orders::MODULE_ID;

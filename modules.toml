@@ -27,6 +27,14 @@ feature = ""
 requires = []
 
 [[module]]
+id = "forge.module.messaging"
+crate = "forge-module-messaging"
+api = "forge-module-messaging-api"
+contract_version = "0.1.0"
+feature = ""
+requires = ["forge.module.task"]
+
+[[module]]
 id = "forge.module.orders"
 crate = "forge-module-orders"
 api = ""

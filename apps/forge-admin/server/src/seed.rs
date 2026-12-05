@@ -1,9 +1,8 @@
 //! Idempotent product seed: admin role, root dept, admin user.
 
 use forge_auth::{PasswordHasher, UserAccount, UserDirectory, UserStatus};
-use forge_module_system::{
-    CatalogStore, DeptRecord, NotificationRecord, NotificationStore, RoleRecord, UserProfileExtra,
-};
+use forge_module_messaging::{InboxRecord, InboxStore};
+use forge_module_system::{CatalogStore, DeptRecord, RoleRecord, UserProfileExtra};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Create the admin role/dept/user only when missing, so restarts never clobber
@@ -13,7 +12,7 @@ pub async fn seed_admin(
     catalog: &dyn CatalogStore,
     hasher: &dyn PasswordHasher,
     seed_password: &str,
-    notifications: Option<&dyn NotificationStore>,
+    inbox: Option<&dyn InboxStore>,
 ) -> Result<(), String> {
     let role_id = "role-admin".to_string();
     if catalog.get_role(role_id.clone()).await?.is_none() {
@@ -49,7 +48,8 @@ pub async fn seed_admin(
         let password = hasher.hash(seed_password).map_err(|e| e.to_string())?;
         let attrs = forge_kernel::core::AttrMap::new()
             .set(forge_module_system::dept_scope::DEPT_ATTR, "root")
-            .set(forge_module_system::dept_scope::DEPT_SCOPE_ATTR, "root");
+            .set(forge_module_system::dept_scope::DEPT_SCOPE_ATTR, "root")
+            .set("tenant", "default");
         users
             .save(UserAccount {
                 id: admin_id.clone(),
@@ -76,7 +76,7 @@ pub async fn seed_admin(
             .await?;
     }
 
-    if let Some(store) = notifications {
+    if let Some(store) = inbox {
         let (_, _, unread) = store.page("admin", 0, 1, true).await?;
         if unread == 0 {
             let now = SystemTime::now()
@@ -85,10 +85,10 @@ pub async fn seed_admin(
                 .unwrap_or(0);
             store
                 .create(
-                    NotificationRecord::new(
+                    InboxRecord::new(
                         "admin",
                         "欢迎使用 Forge Admin",
-                        "系统管理、任务、文件与业务插件按 docs/STANDARDS.md 约定扩展。",
+                        "系统管理、任务、文件与业务模块按 docs/STANDARDS.md 约定扩展。",
                         now,
                     )
                     .with_level("success")

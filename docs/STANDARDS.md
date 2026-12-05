@@ -37,7 +37,7 @@
 | 放这里 | 放什么 |
 |--------|--------|
 | `crates/` | 框架：kernel / contracts / runtime / adapters / compose / umbrella / tools |
-| `crates/modules/forge-module-*` | 全部一等 Module；权威清单见根 `modules.toml`（核心 system/task/storage；样板 orders/crm；生态 distribution/mall/affiliate；profile health/worker；可选 case-analysis） |
+| `crates/modules/forge-module-*` | 全部一等 Module；权威清单见根 `modules.toml`（核心 system/task/storage/messaging；样板 orders/crm；生态 distribution/mall/affiliate；profile health/worker；可选 case-analysis） |
 | `crates/compose/forge-compose` | Bundle / Profile resolve + seam preflight |
 | `bundles/` | 仅 TOML（无平行业务代码） |
 | `crates/runtime/*` + `crates/adapters/*` | 能力行为与驱动；**不**放产品 Profile 组装 |

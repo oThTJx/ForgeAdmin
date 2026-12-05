@@ -51,19 +51,22 @@ const RESOURCE_COMPONENT_MAP = {
   "system.login_logs": "monitor.login_logs",
   "system.menus": "system.menus",
   "system.monitor": "monitor.server",
-  "system.notifications": null, // shell chrome (notification bell)
   "system.params": "system.params",
   "system.roles": "system.roles",
   "system.sessions": "monitor.sessions",
   "system.users": "system.users",
   "task.jobs": "ops.jobs",
   "task.schedules": "ops.jobs",
+  "messaging.inbox": "ops.messaging.inbox",
+  "messaging.campaigns": "ops.messaging.campaigns",
+  "messaging.deliveries": null, // embedded under campaigns for now
 };
 
 const MENU_SEED_GLOBS = [
   "crates/modules/forge-module-system/src/lib.rs",
   "crates/modules/forge-module-task/src/lib.rs",
   "crates/modules/forge-module-storage/src/lib.rs",
+  "crates/modules/forge-module-messaging/src/lib.rs",
   "crates/modules/forge-module-orders/src/lib.rs",
   "crates/modules/forge-module-crm/src/lib.rs",
 ];

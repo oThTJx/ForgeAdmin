@@ -3,6 +3,7 @@
 mod captcha;
 mod catalog;
 pub mod dept_scope;
+pub mod enterprise_auth;
 mod notifications;
 mod paging;
 mod routes;
@@ -19,8 +20,9 @@ mod idempotency_pg;
 pub use idempotency_pg::{PgIdempotencyStore, SCHEMA_SQL as PG_IDEMPOTENCY_SCHEMA_SQL};
 
 pub use captcha::{
-    new_challenge, CaptchaChallenge, CaptchaSettings, CaptchaStore, MemoryCaptchaStore,
-    CAPTCHA_TTL_SECS,
+    new_challenge, new_slider_challenge, verify_slider_code, CaptchaChallenge, CaptchaSettings,
+    CaptchaStore, MemoryCaptchaStore, SliderChallengeImages, CAPTCHA_TTL_SECS, PASS_MARK,
+    SLIDER_TOLERANCE,
 };
 
 #[cfg(feature = "postgres")]
@@ -29,10 +31,7 @@ pub use captcha::{PgCaptchaStore, PG_CAPTCHA_SCHEMA_SQL};
 #[cfg(feature = "redis")]
 pub use captcha::RedisCaptchaStore;
 
-pub use notifications::{MemoryNotificationStore, NotificationRecord, NotificationStore};
-
-#[cfg(feature = "postgres")]
-pub use notifications::{PgNotificationStore, PG_NOTIFICATIONS_SCHEMA_SQL};
+pub use notifications::PG_NOTIFICATIONS_SCHEMA_SQL;
 
 pub use saved_views::{
     MemorySavedViewStore, SavedView, SavedViewCreate, SavedViewPatch, SavedViewStore,
@@ -49,9 +48,20 @@ pub use catalog::{
 
 #[cfg(feature = "postgres")]
 pub use pg_catalog::{PgCatalog, SCHEMA_SQL as PG_CATALOG_SCHEMA_SQL};
+pub use enterprise_auth::{
+    migration_fragments as enterprise_auth_migration_fragments, ApiKeyStore, MemoryApiKeyStore,
+    MemoryMfaPendingStore, MemoryTotpStore, MemoryWebAuthnCredStore, MfaPendingStore,
+    MfaPendingTicket, SharedApiKeys, SharedMfaPending, SharedTotpStore, SharedWebAuthnCreds,
+    TotpStore, WebAuthnCredStore, SCHEMA_SQL as PG_ENTERPRISE_AUTH_SCHEMA_SQL,
+};
+#[cfg(feature = "postgres")]
+pub use enterprise_auth::{
+    PgApiKeyStore, PgMfaPendingStore, PgTotpStore, PgWebAuthnCredStore,
+};
+
 pub use routes::{
-    SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedNotifications,
-    SharedSessions, SharedUsers,
+    LoginMfaDeps, SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedLoginMfa,
+    SharedSessions, SharedTotpVerifier, SharedUsers, SharedWebAuthn,
 };
 
 use forge_admin_runtime::{AdminActionSpec, AdminFieldSpec, AdminResourceSpec, MenuSeed};
@@ -95,6 +105,7 @@ fn system_permission_codes() -> Vec<&'static str> {
         "system.session.access",
         "system.session.kick",
         "system.monitor.access",
+        "system.apikey.manage",
         "audit.read",
         "admin.saved_views.share",
     ]
@@ -595,23 +606,6 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     audit.views.create.enabled = false;
     audit.views.edit.enabled = false;
 
-    let notifications = AdminResourceSpec::new("system.notifications", "system.user.access")
-        .owner(MODULE_ID)
-        .action(AdminActionSpec::record("update").permission("system.user.access"))
-        .field(AdminFieldSpec::text("id").required().read_only())
-        .field(AdminFieldSpec::text("user_id").required())
-        .field(AdminFieldSpec::text("title").required())
-        .field(AdminFieldSpec::text("body"))
-        .field(AdminFieldSpec::text("level"))
-        .field(AdminFieldSpec::text("link"))
-        .field(AdminFieldSpec::int("read_at_unix"))
-        .field(AdminFieldSpec::int("created_at_unix").read_only());
-    let mut notifications = notifications;
-    notifications.views = system_views(
-        &["id", "title", "level", "read_at_unix", "created_at_unix"],
-        &["title", "body", "level", "link"],
-    );
-
     let monitor = AdminResourceSpec::new("system.monitor", "system.monitor.access")
         .owner(MODULE_ID)
         .field(AdminFieldSpec::text("id").required().read_only())
@@ -633,7 +627,6 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
         sessions,
         login_logs,
         audit,
-        notifications,
         monitor,
     ]
 }
@@ -676,9 +669,10 @@ impl Module for SystemModule {
         use forge_web::{PublicRouterContribution, RouterContribution};
         use routes::{protected_routes, public_routes};
 
-        registrar.contribute_merge(MigrationContribution::owner(MODULE_ID), |dst, src| {
-            dst.merge(src)
-        })?;
+        registrar.contribute_merge(
+            MigrationContribution::from_fragments(MODULE_ID, enterprise_auth::migration_fragments()),
+            |dst, src| dst.merge(src),
+        )?;
         registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
             dst.merge(src)
         })?;

@@ -8,3 +8,6 @@ Periodic packages (not required CI). Each run records:
 4. Final review comments
 
 Add dated folders here when a live agent run is performed.
+
+CI structural evidence (no live model):
+`2026-12-05-structural-allfixtures.md` — `AllFixtures` via `check-standards.ps1`.

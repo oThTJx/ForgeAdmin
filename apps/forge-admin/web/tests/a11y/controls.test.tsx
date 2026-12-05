@@ -13,9 +13,9 @@ vi.mock("@refinedev/core", () => ({
 
 vi.mock("../../src/forge-client", () => ({
   adminApi: {
-    notifications: async () => ({ data: [], unread: 0 }),
-    markNotificationsRead: async () => undefined,
-    markAllNotificationsRead: async () => undefined,
+    messagingInbox: async () => ({ data: [], unread: 0 }),
+    markMessagingInboxRead: async () => undefined,
+    markAllMessagingInboxRead: async () => undefined,
   },
   client: {
     post: async () => undefined,

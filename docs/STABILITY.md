@@ -105,6 +105,7 @@ Cache is never authority for identity, permissions, user status, or sessions.
 |---------|-------|-------|
 | `forge-contracts::storage` (`ObjectStore` / `ObjectKey` / signed URL DTOs) | **Stable-intent** | Keys are server-generated; unsigned URLs must never be labeled presigned |
 | `forge-storage` local/memory adapters | **Experimental** | Host default `FORGE_STORAGE_DRIVER=local` |
+| Host messaging SMTP (`forge-messaging-smtp`) | **Experimental** | Opt-in via `FORGE_SMTP_HOST` + `FORGE_SMTP_FROM`; else log transport |
 | `forge-storage-s3` live AWS SDK adapter | **Adapter** | Host feature `storage-s3`; credentials from the AWS chain only |
 | Admin file routes + upload intents | **Experimental** | Metadata in Postgres; bytes via `ObjectStore`; direct upload only when driver is `s3` |
 

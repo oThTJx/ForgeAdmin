@@ -11,10 +11,14 @@ use forge_data_postgres::PgDatabase;
 use forge_kernel::di::Container;
 use forge_kernel::module::ModuleApp;
 use forge_kernel::runtime::RuntimeRolePlan;
+use forge_module_messaging::{
+    AudienceResolverSlot, CampaignStoreSlot, EmailTransportSlot, InboxStoreSlot, LogEmailTransport,
+    PgCampaignStore, PgInboxStore, RealtimeHub, RealtimeHubSlot,
+};
+use forge_module_messaging_api::EmailTransport;
 use forge_module_system::{
-    CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgNotificationStore,
-    PgSavedViewStore, RedisCaptchaStore, SharedCatalog, SharedHasher, SharedNotifications,
-    SharedSavedViews, SharedSessions, SharedUsers,
+    CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgSavedViewStore, RedisCaptchaStore,
+    SharedCatalog, SharedHasher, SharedSavedViews, SharedSessions, SharedUsers,
 };
 use forge_web::Router;
 use std::sync::Arc;
@@ -49,7 +53,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let catalog: SharedCatalog = Arc::new(PgCatalog::new(db.clone()));
     let hasher = default_hasher();
 
-    let (auth, invalidation, sessions) = match config.redis_url.as_deref() {
+    let (session_auth, invalidation, sessions) = match config.redis_url.as_deref() {
         Some(url) => {
             let sessions = Arc::new(
                 RedisSessionStore::connect(url, "forge")
@@ -81,15 +85,63 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             )
         }
     };
+    let users_dyn: SharedUsers = users.clone();
+    let enterprise = wiring::enterprise_auth::build(
+        &config,
+        &db,
+        session_auth,
+        users_dyn.clone(),
+    )?;
+    let auth = enterprise.auth.clone();
+    let tenant_mode = enterprise.tenant_mode;
 
     let resolved =
         crate::profile::load_boot_profile(config.profile_path.clone(), config.bundles_dir.clone())?;
+
+    let messaging_enabled = resolved
+        .modules
+        .iter()
+        .any(|row| row.enable && row.module == forge_module_messaging::MODULE_ID);
+    let inbox_store: Arc<dyn forge_module_messaging::InboxStore> =
+        Arc::new(PgInboxStore::new(db.clone()));
+    let campaign_store: Arc<dyn forge_module_messaging::CampaignStore> =
+        Arc::new(PgCampaignStore::new(db.clone()));
+    let realtime_hub = Arc::new(RealtimeHub::new());
+    let messaging_slots = if messaging_enabled {
+        let audience = Arc::new(wiring::audience::CatalogAudienceResolver::new(
+            users.clone(),
+            catalog.clone(),
+        ));
+        let email: Arc<dyn EmailTransport> = match &config.smtp {
+            Some(smtp) => forge_messaging_smtp::SmtpEmailTransport::shared(smtp)
+                .map_err(|e| format!("smtp transport: {e}"))?,
+            None => Arc::new(LogEmailTransport),
+        };
+        Some(wiring::modules::MessagingAssembleSlots {
+            audience: AudienceResolverSlot(audience),
+            inbox: InboxStoreSlot(inbox_store.clone()),
+            campaigns: CampaignStoreSlot(campaign_store.clone()),
+            hub: RealtimeHubSlot(realtime_hub.clone()),
+            email: EmailTransportSlot(email),
+        })
+    } else {
+        None
+    };
+
     // assemble = register Contributions → capability catalog preflight.
-    let mut modules = wiring::modules::assemble(&db, &resolved).await?;
+    let mut modules = wiring::modules::assemble(&db, &resolved, messaging_slots).await?;
+    let capability_ids: Vec<String> = modules
+        .capability_catalog
+        .inspect()
+        .capabilities
+        .iter()
+        .map(|c| c.descriptor.id.clone())
+        .collect();
     tracing::info!(
         owners = ?modules.migration_owners,
         fragments = modules.migration_fragments.len(),
         capabilities = modules.capability_catalog.len(),
+        capability_ids = ?capability_ids,
         "module migration contribution"
     );
     // Side effects only after capability preflight succeeded.
@@ -102,7 +154,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .await
         .map_err(|e| format!("start modules: {e}"))?;
 
-    let users_dyn: SharedUsers = users.clone();
     let mut jobs = wiring::jobs::build(
         &db,
         &role_plan,
@@ -129,6 +180,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         outbox.appender.clone(),
         std::mem::take(&mut modules.resources),
         std::mem::take(&mut modules.providers),
+        tenant_mode,
     )?;
     let admin: AppAdmin = Arc::new(admin_rt);
 
@@ -143,15 +195,17 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         None => Arc::new(PgCaptchaStore::new(db.clone())),
     };
     let captchas = Arc::new(CaptchaSettings::new(captcha_store, config.captcha_required));
-    let notifications: SharedNotifications = Arc::new(PgNotificationStore::new(db.clone()));
     let saved_views: SharedSavedViews = Arc::new(PgSavedViewStore::new(db.clone()));
     let menus = modules.menus.clone();
+    let seed_inbox = messaging_enabled.then(|| inbox_store.clone());
 
     let http = wiring::http::assemble(
         &config,
         &db,
         modules.public_routes,
         modules.protected_routes,
+        realtime_hub.clone(),
+        messaging_enabled,
     )?;
 
     let run_seeds = config.run_seeds;
@@ -170,7 +224,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             sessions: sessions_dyn,
             hasher: hasher_bind.clone(),
             captchas,
-            notifications: notifications.clone(),
             saved_views,
             audit: audit.clone(),
             admin: admin.clone(),
@@ -181,6 +234,13 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             http_metrics: http.http_metrics,
             urls: http.urls,
             capability_catalog: modules.capability_catalog.clone(),
+            realtime_hub: realtime_hub.clone(),
+            totp: enterprise.totp,
+            totp_verifier: enterprise.totp_verifier,
+            mfa_pending: enterprise.mfa_pending,
+            webauthn_creds: enterprise.webauthn_creds,
+            webauthn: enterprise.webauthn,
+            api_keys: enterprise.api_keys,
             #[cfg(feature = "agent-run")]
             run_kinds: modules.run_kinds,
         },
@@ -202,7 +262,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             catalog,
             users: users_dyn,
             hasher: hasher_bind,
-            notifications,
+            inbox: seed_inbox,
             menus,
             container: container.clone(),
         })

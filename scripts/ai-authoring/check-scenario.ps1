@@ -25,6 +25,7 @@ function Parse-Scenario([string]$Path) {
         id                 = $null
         fixture            = $null
         required_files     = New-Object System.Collections.Generic.List[string]
+        required_patterns  = New-Object System.Collections.Generic.List[string]
         rejected_patterns  = New-Object System.Collections.Generic.List[string]
         gates              = New-Object System.Collections.Generic.List[string]
     }
@@ -36,7 +37,7 @@ function Parse-Scenario([string]$Path) {
             $mode = $null
             continue
         }
-        if ($line -match '^(required_files|rejected_patterns|gates):\s*$') {
+        if ($line -match '^(required_files|required_patterns|rejected_patterns|gates):\s*$') {
             $mode = $Matches[1]
             continue
         }
@@ -71,14 +72,22 @@ function Invoke-Check([hashtable]$Meta) {
     }
 
     $files = Get-ChildItem -Path $fixtureRoot -Recurse -File -ErrorAction SilentlyContinue
+    $corpus = New-Object System.Text.StringBuilder
     foreach ($f in $files) {
         $text = Get-Content -Raw -Path $f.FullName -ErrorAction SilentlyContinue
         if ($null -eq $text) { continue }
+        [void]$corpus.AppendLine($text)
         foreach ($pat in $Meta.rejected_patterns) {
             if ($text -match [regex]::Escape($pat)) {
                 $rel = $f.FullName.Substring($fixtureRoot.Length).TrimStart('\', '/')
                 $errors.Add("rejected pattern '$pat' in $rel")
             }
+        }
+    }
+    $allText = $corpus.ToString()
+    foreach ($pat in $Meta.required_patterns) {
+        if ($allText -notmatch [regex]::Escape($pat)) {
+            $errors.Add("required pattern missing across fixture: $pat")
         }
     }
 

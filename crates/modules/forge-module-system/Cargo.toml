@@ -15,6 +15,7 @@ redis = ["dep:redis"]
 [dependencies]
 forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }
+forge-module-messaging-api = { workspace = true }
 forge-auth = { workspace = true, features = ["web"] }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-web = { workspace = true }
@@ -35,6 +36,9 @@ image = { version = "0.24", default-features = false, features = ["png"] }
 rand = "0.8"
 base64 = "0.22"
 sysinfo = "0.36.1"
+hmac = "0.12"
+sha2 = "0.10"
+rand_core = "0.6"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

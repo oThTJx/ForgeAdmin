@@ -62,6 +62,16 @@ UPDATE forge_menus SET owner_id = 'forge.module.crm'
  WHERE owner_id IN ('forge.extension.crm', 'forge.plugin.crm', 'crm');
 "#;
 
+/// Additive inbox columns for forge-module-messaging (host owns forge_notifications DDL).
+const NOTIFICATIONS_MESSAGING_COLUMNS_SQL: &str = r#"
+ALTER TABLE forge_notifications ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'system';
+ALTER TABLE forge_notifications ADD COLUMN IF NOT EXISTS campaign_id TEXT;
+ALTER TABLE forge_notifications ADD COLUMN IF NOT EXISTS source_module TEXT;
+ALTER TABLE forge_notifications ADD COLUMN IF NOT EXISTS payload_json JSONB;
+CREATE INDEX IF NOT EXISTS forge_notifications_campaign_idx
+    ON forge_notifications(campaign_id);
+"#;
+
 fn product_schema_sql() -> String {
     [
         forge_auth::PG_SCHEMA_SQL,
@@ -149,16 +159,21 @@ fn host_migrations() -> Vec<Migration> {
             "menu-owner-id-module-remap",
             OWNER_ID_MODULE_REMAP_SQL.to_string(),
         ),
+        Migration::new(
+            16,
+            "notifications-messaging-columns",
+            NOTIFICATIONS_MESSAGING_COLUMNS_SQL.to_string(),
+        ),
     ];
     #[cfg(feature = "assistant")]
     migrations.push(Migration::new(
-        16,
+        17,
         "assistant-conversation",
         crate::assistant_store::SCHEMA_SQL.to_string(),
     ));
     #[cfg(feature = "assistant")]
     migrations.push(Migration::new(
-        17,
+        18,
         "assistant-postgres-fts",
         forge_assistant::PG_KB_SCHEMA_SQL.to_string(),
     ));

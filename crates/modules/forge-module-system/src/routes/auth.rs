@@ -1,10 +1,11 @@
 //! Auth routes: login, me, logout, change password, locale.
 
 use super::{
-    public_user, SharedCaptchas, SharedCatalog, SharedHasher, SharedSessions, SharedUsers,
+    mfa, public_user, SharedCaptchas, SharedCatalog, SharedHasher, SharedSessions, SharedUsers,
 };
-use crate::captcha::{CaptchaChallenge, CAPTCHA_TTL_SECS};
+use crate::captcha::{CaptchaChallenge, CAPTCHA_TTL_SECS, PASS_MARK};
 use crate::catalog::LoginLogRecord;
+use crate::enterprise_auth::{SharedMfaPending, SharedTotpStore};
 use forge_auth::{
     clear_session_cookie, set_session_cookie, unix_now, AuthGateway, CurrentUser, SharedAuth,
 };
@@ -12,7 +13,17 @@ use forge_web::{Inject, Json, PeerAddr, WebError, WebResponse};
 use http::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::Arc;
 use uuid::Uuid;
+
+/// Bundled MFA seams for login (keeps HandlerFnBody arity ≤ 6).
+pub struct LoginMfaDeps {
+    pub totp: SharedTotpStore,
+    pub pending: SharedMfaPending,
+    pub sessions: SharedSessions,
+}
+
+pub type SharedLoginMfa = Arc<LoginMfaDeps>;
 
 #[derive(Deserialize)]
 pub(super) struct LoginIn {
@@ -23,6 +34,12 @@ pub(super) struct LoginIn {
     captcha_code: Option<String>,
 }
 
+#[derive(Deserialize)]
+pub(super) struct CaptchaVerifyIn {
+    id: String,
+    offset: i32,
+}
+
 /// Announces whether the login form must include a captcha (public).
 pub(super) async fn login_config(
     Inject(captchas): Inject<SharedCaptchas>,
@@ -30,34 +47,71 @@ pub(super) async fn login_config(
     Ok(Json(json!({ "captcha_required": captchas.required })))
 }
 
-/// Issues a single-use captcha challenge (public; behind the login rate limit).
+/// Issues a single-use slider captcha (public; behind the login rate limit).
 pub(super) async fn captcha(
     Inject(captchas): Inject<SharedCaptchas>,
 ) -> Result<Json<Value>, WebError> {
-    let (code, image_base64) =
-        crate::new_challenge().ok_or_else(|| WebError::Internal("captcha render failed".into()))?;
+    let challenge = crate::new_slider_challenge()
+        .ok_or_else(|| WebError::Internal("captcha render failed".into()))?;
     let id = Uuid::new_v4().to_string();
     let expires_at = unix_now() + CAPTCHA_TTL_SECS;
     captchas
         .store
         .save(CaptchaChallenge {
             id: id.clone(),
-            code,
+            code: challenge.answer_x.to_string(),
             expires_at_unix: expires_at,
         })
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({
         "id": id,
-        "image_base64": image_base64,
+        "kind": "slider",
+        "background_base64": challenge.background_base64,
+        "piece_base64": challenge.piece_base64,
+        "piece_y": challenge.piece_y,
+        "width": challenge.width,
+        "height": challenge.height,
+        "piece_size": challenge.piece_size,
         "expires_at": expires_at,
     })))
+}
+
+/// Validate slider offset and mint a one-time login ticket (public).
+pub(super) async fn captcha_verify(
+    Inject(captchas): Inject<SharedCaptchas>,
+    Json(input): Json<CaptchaVerifyIn>,
+) -> Result<Json<Value>, WebError> {
+    let now = unix_now();
+    let expected = captchas
+        .store
+        .consume(&input.id, now)
+        .await
+        .map_err(WebError::Internal)?;
+    let Some(expected) = expected else {
+        return Ok(Json(json!({ "ok": false, "reason": "expired" })));
+    };
+    if !crate::verify_slider_code(&expected, &input.offset.to_string()) {
+        return Ok(Json(json!({ "ok": false, "reason": "mismatch" })));
+    }
+    let ticket = Uuid::new_v4().to_string();
+    captchas
+        .store
+        .save(CaptchaChallenge {
+            id: ticket.clone(),
+            code: PASS_MARK.to_string(),
+            expires_at_unix: now + CAPTCHA_TTL_SECS,
+        })
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "ok": true, "ticket": ticket })))
 }
 
 pub(super) async fn login(
     Inject(auth): Inject<SharedAuth>,
     Inject(catalog): Inject<SharedCatalog>,
     Inject(captchas): Inject<SharedCaptchas>,
+    Inject(mfa): Inject<SharedLoginMfa>,
     PeerAddr(peer): PeerAddr,
     Json(input): Json<LoginIn>,
 ) -> Result<WebResponse, WebError> {
@@ -68,7 +122,9 @@ pub(super) async fn login(
                 .consume(id, unix_now())
                 .await
                 .map_err(WebError::Internal)?
-                .is_some_and(|expected| expected.eq_ignore_ascii_case(code.trim())),
+                .is_some_and(|expected| {
+                    expected == PASS_MARK || crate::verify_slider_code(&expected, code)
+                }),
             _ => false,
         };
         if !valid {
@@ -97,6 +153,43 @@ pub(super) async fn login(
         .await
     {
         Ok(session) => {
+            let totp_on = mfa
+                .totp
+                .is_enabled(&session.user_id)
+                .await
+                .map_err(WebError::Internal)?;
+            if totp_on {
+                // Password ok but MFA required — drop the premature session.
+                let _ = mfa.sessions.delete(&session.session_id).await;
+                let factors = vec!["totp".into()];
+                let ticket = mfa::issue_pending_for_login(
+                    &mfa.pending,
+                    session.user_id.clone(),
+                    client_ip,
+                    factors.clone(),
+                )
+                .await
+                .map_err(WebError::Internal)?;
+                let _ = catalog
+                    .append_login_log(LoginLogRecord {
+                        id: Uuid::new_v4().to_string(),
+                        username: input.username,
+                        user_id: Some(session.user_id),
+                        success: false,
+                        message: "mfa_required".into(),
+                        at_unix: unix_now(),
+                        entry: input.entry,
+                    })
+                    .await;
+                return Ok(WebResponse::json(
+                    StatusCode::OK,
+                    &json!({
+                        "mfa_required": true,
+                        "pending_token": ticket.token,
+                        "factors": factors,
+                    }),
+                )?);
+            }
             let _ = catalog
                 .append_login_log(LoginLogRecord {
                     id: Uuid::new_v4().to_string(),

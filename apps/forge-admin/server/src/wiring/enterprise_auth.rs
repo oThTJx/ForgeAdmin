@@ -1,0 +1,224 @@
+//! Enterprise auth host wiring: peppers, stores, API-key CompositeAuthGateway.
+
+use forge_auth::{
+    unix_now, AesGcmSecretCipher, AuthError, AuthFuture, AuthGateway, SessionRecord, SharedAuth,
+    TotpVerifier, UserAccount, UserStatus, WebAuthnService,
+};
+use forge_kernel::core::Identity;
+use forge_data_postgres::PgDatabase;
+use forge_module_system::{
+    PgApiKeyStore, PgMfaPendingStore, PgTotpStore, PgWebAuthnCredStore, SharedApiKeys,
+    SharedMfaPending, SharedTotpStore, SharedTotpVerifier, SharedUsers, SharedWebAuthn,
+    SharedWebAuthnCreds,
+};
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+
+use crate::config::{AppConfig, TenantMode};
+
+pub struct EnterpriseAuthBundle {
+    pub totp: SharedTotpStore,
+    pub totp_verifier: SharedTotpVerifier,
+    pub mfa_pending: SharedMfaPending,
+    pub webauthn_creds: SharedWebAuthnCreds,
+    pub webauthn: SharedWebAuthn,
+    pub api_keys: SharedApiKeys,
+    /// Wraps session auth so `forge_*` Bearer tokens authenticate as the actor user.
+    pub auth: SharedAuth,
+    pub tenant_mode: TenantMode,
+}
+
+pub fn build(
+    config: &AppConfig,
+    db: &PgDatabase,
+    session_auth: SharedAuth,
+    users: SharedUsers,
+) -> Result<EnterpriseAuthBundle, String> {
+    let loopback = is_loopback_host(&config.listen.host);
+    let mfa_pepper = resolve_pepper(config.mfa_pepper.as_deref(), loopback, "FORGE_MFA_PEPPER")?;
+    let api_pepper =
+        resolve_pepper(config.api_key_pepper.as_deref(), loopback, "FORGE_API_KEY_PEPPER")?;
+
+    let cipher_key = sha256_key(&mfa_pepper);
+    let cipher = AesGcmSecretCipher::new(&cipher_key).map_err(|e| e.to_string())?;
+    let totp_verifier: SharedTotpVerifier =
+        Arc::new(TotpVerifier::new(Arc::new(cipher)).with_recovery_pepper(&mfa_pepper));
+    let totp: SharedTotpStore = Arc::new(PgTotpStore::new(db.clone()));
+    let mfa_pending: SharedMfaPending = Arc::new(PgMfaPendingStore::new(db.clone()));
+    let webauthn_creds: SharedWebAuthnCreds = Arc::new(PgWebAuthnCredStore::new(db.clone()));
+
+    let (rp_id, origin) = webauthn_rp(config);
+    let webauthn: SharedWebAuthn = Arc::new(WebAuthnService::new(rp_id, origin));
+
+    let api_keys: SharedApiKeys =
+        Arc::new(PgApiKeyStore::new(db.clone(), &api_pepper).map_err(|e| e.to_string())?);
+
+    let auth: SharedAuth = Arc::new(CompositeAuth {
+        sessions: session_auth,
+        api_keys: api_keys.clone(),
+        users: users.clone(),
+        tenant_mode: config.tenant_mode,
+    });
+
+    Ok(EnterpriseAuthBundle {
+        totp,
+        totp_verifier,
+        mfa_pending,
+        webauthn_creds,
+        webauthn,
+        api_keys,
+        auth,
+        tenant_mode: config.tenant_mode,
+    })
+}
+
+fn webauthn_rp(config: &AppConfig) -> (String, String) {
+    let origin = config
+        .webauthn_origin
+        .clone()
+        .or_else(|| config.public_url.clone())
+        .unwrap_or_else(|| "http://127.0.0.1:5180".into());
+    let rp_id = config.webauthn_rp_id.clone().unwrap_or_else(|| {
+        origin
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+            .split('/')
+            .next()
+            .unwrap_or("localhost")
+            .split(':')
+            .next()
+            .unwrap_or("localhost")
+            .to_string()
+    });
+    (rp_id, origin)
+}
+
+fn resolve_pepper(
+    configured: Option<&str>,
+    loopback: bool,
+    env_name: &str,
+) -> Result<Vec<u8>, String> {
+    if let Some(raw) = configured {
+        let bytes = raw.as_bytes().to_vec();
+        if bytes.is_empty() {
+            return Err(format!("{env_name} is empty"));
+        }
+        return Ok(bytes);
+    }
+    if loopback {
+        tracing::warn!("{env_name} unset; using ephemeral loopback pepper (dev only)");
+        return Ok(format!("forge-dev-{env_name}-pepper").into_bytes());
+    }
+    Err(format!("{env_name} is required for non-loopback binds"))
+}
+
+fn sha256_key(pepper: &[u8]) -> [u8; 32] {
+    let hash = Sha256::digest(pepper);
+    let mut key = [0u8; 32];
+    key.copy_from_slice(&hash);
+    key
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    let h = host.trim().trim_matches(|c| c == '[' || c == ']');
+    matches!(h, "127.0.0.1" | "::1" | "localhost")
+}
+
+fn ensure_tenant_attr(user: &mut UserAccount, mode: TenantMode) {
+    if mode == TenantMode::Required && user.attrs.get("tenant").is_none() {
+        user.attrs.insert("tenant", "default");
+    }
+}
+
+struct CompositeAuth {
+    sessions: SharedAuth,
+    api_keys: SharedApiKeys,
+    users: SharedUsers,
+    tenant_mode: TenantMode,
+}
+
+impl AuthGateway for CompositeAuth {
+    fn login<'a>(&'a self, username: &'a str, password: &'a str) -> AuthFuture<'a, SessionRecord> {
+        self.sessions.login(username, password)
+    }
+
+    fn login_with_entry<'a>(
+        &'a self,
+        username: &'a str,
+        password: &'a str,
+        entry_id: Option<&'a str>,
+    ) -> AuthFuture<'a, SessionRecord> {
+        self.sessions.login_with_entry(username, password, entry_id)
+    }
+
+    fn login_with_context<'a>(
+        &'a self,
+        username: &'a str,
+        password: &'a str,
+        entry_id: Option<&'a str>,
+        client_ip: Option<&'a str>,
+    ) -> AuthFuture<'a, SessionRecord> {
+        self.sessions
+            .login_with_context(username, password, entry_id, client_ip)
+    }
+
+    fn authenticate<'a>(
+        &'a self,
+        token: &'a str,
+    ) -> AuthFuture<'a, (SessionRecord, UserAccount, Identity)> {
+        Box::pin(async move {
+            if token.starts_with("forge_") {
+                let meta = self
+                    .api_keys
+                    .authenticate(token, &[])
+                    .await
+                    .map_err(AuthError::Message)?
+                    .map_err(AuthError::from)?;
+                let user = self
+                    .users
+                    .find_by_id(&meta.actor)
+                    .await?
+                    .ok_or(AuthError::Unauthorized("api key actor missing"))?;
+                if user.deleted || user.status != UserStatus::Active {
+                    return Err(AuthError::Unauthorized("api key actor inactive"));
+                }
+                let mut permissions = meta.scopes.clone();
+                if permissions.is_empty() {
+                    permissions = user.permissions.clone();
+                }
+                let mut account = user;
+                account.permissions = permissions;
+                ensure_tenant_attr(&mut account, self.tenant_mode);
+                let identity = Identity {
+                    user_id: Some(account.id.clone()),
+                    entry: Some("admin".into()),
+                    attrs: account.attrs.clone(),
+                    perm_version: account.perm_version,
+                };
+                let session = SessionRecord {
+                    session_id: format!("apikey:{}", meta.id),
+                    user_id: account.id.clone(),
+                    permissions: account.permissions.clone(),
+                    perm_version: account.perm_version,
+                    entry_id: Some("admin".into()),
+                    created_at_unix: unix_now(),
+                    expires_at_unix: meta.expires_at,
+                };
+                return Ok((session, account, identity));
+            }
+            let (session, mut account, mut identity) = self.sessions.authenticate(token).await?;
+            ensure_tenant_attr(&mut account, self.tenant_mode);
+            if self.tenant_mode == TenantMode::Required {
+                identity.attrs = account.attrs.clone();
+            }
+            Ok((session, account, identity))
+        })
+    }
+
+    fn logout<'a>(&'a self, session_id: &'a str) -> AuthFuture<'a, ()> {
+        if session_id.starts_with("apikey:") {
+            return Box::pin(async { Ok(()) });
+        }
+        self.sessions.logout(session_id)
+    }
+}

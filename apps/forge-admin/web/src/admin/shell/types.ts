@@ -64,11 +64,28 @@ export type LoginVars = {
 export type LoginResponse = {
   token?: string;
   expires_at?: number;
+  mfa_required?: boolean;
+  pending_token?: string;
+  factors?: string[];
+};
+
+export type MfaChallengeVars = {
+  pending_token: string;
+  code?: string;
+  recovery_code?: string;
 };
 
 export type CaptchaChallenge = {
   id: string;
-  image_base64: string;
+  kind?: "slider";
+  background_base64: string;
+  piece_base64: string;
+  piece_y: number;
+  width: number;
+  height: number;
+  piece_size: number;
+  /** @deprecated text captcha image; prefer background_base64 */
+  image_base64?: string;
   expires_at?: number;
 };
 

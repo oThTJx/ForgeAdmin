@@ -26,6 +26,9 @@ pub fn assemble(
     db: &PgDatabase,
     public_routes: Router,
     protected_routes: Router,
+    realtime_hub: forge_module_messaging::SharedRealtimeHub,
+    // When false, omit messaging OpenAPI ops so `build_checked` matches routes.
+    messaging_enabled: bool,
 ) -> Result<HttpBundle, String> {
     let trust_forwarded = config.trust_forwarded;
     let login_limit =
@@ -33,6 +36,7 @@ pub fn assemble(
     let login_routes = Router::new()
         .layer(Arc::new(login_limit))
         .merge(public_routes);
+    let _hub_for_future_layers = realtime_hub;
     let protected = Router::new()
         .layer(Arc::new(AuthSessionMiddleware::required()))
         .layer(Arc::new(forge_web::IdempotencyMiddleware::new(Arc::new(
@@ -132,6 +136,9 @@ pub fn assemble(
     );
     openapi_docs = openapi_catalog::document_host_ops(openapi_docs, config.expose_docs);
     openapi_docs = openapi_catalog::document_system_routes(openapi_docs);
+    if messaging_enabled {
+        openapi_docs = openapi_catalog::document_messaging_routes(openapi_docs);
+    }
     openapi_docs = openapi_catalog::document_task_routes(openapi_docs);
     openapi_docs = openapi_catalog::document_storage_routes(openapi_docs);
     {

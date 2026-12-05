@@ -38,10 +38,13 @@ members = [
     "crates/adapters/forge-obs-langfuse",
     "crates/adapters/forge-storage-s3",
     "crates/adapters/forge-cache-redis",
+    "crates/adapters/forge-messaging-smtp",
     # Platform modules (ADR-021)
     "crates/modules/forge-module-system",
     "crates/modules/forge-module-task",
     "crates/modules/forge-module-storage",
+    "crates/modules/forge-module-messaging-api",
+    "crates/modules/forge-module-messaging",
     "crates/modules/forge-module-health",
     "crates/modules/forge-module-worker",
     "crates/modules/forge-module-orders",
@@ -125,6 +128,7 @@ forge-model = { path = "crates/runtime/forge-model" }
 forge-assistant = { path = "crates/runtime/forge-assistant" }
 forge-run = { path = "crates/runtime/forge-run" }
 forge-storage-s3 = { path = "crates/adapters/forge-storage-s3" }
+forge-messaging-smtp = { path = "crates/adapters/forge-messaging-smtp" }
 forge-testkit = { path = "crates/testing/forge-testkit" }
 forge-conformance = { path = "crates/testing/forge-conformance" }
 forge-bench = { path = "crates/testing/forge-bench" }
@@ -133,6 +137,8 @@ forge-mcp = { path = "crates/tools/forge-mcp" }
 forge-module-system = { path = "crates/modules/forge-module-system" }
 forge-module-task = { path = "crates/modules/forge-module-task" }
 forge-module-storage = { path = "crates/modules/forge-module-storage" }
+forge-module-messaging-api = { path = "crates/modules/forge-module-messaging-api" }
+forge-module-messaging = { path = "crates/modules/forge-module-messaging" }
 forge-module-health = { path = "crates/modules/forge-module-health" }
 forge-module-worker = { path = "crates/modules/forge-module-worker" }
 forge-module-orders = { path = "crates/modules/forge-module-orders" }

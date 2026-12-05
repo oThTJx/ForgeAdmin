@@ -1,0 +1,21 @@
+[package]
+name = "forge-messaging-smtp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "SMTP EmailTransport adapter for forge-module-messaging-api"
+publish = false
+
+[dependencies]
+forge-module-messaging-api = { workspace = true }
+lettre = { version = "0.11", default-features = false, features = [
+    "builder",
+    "smtp-transport",
+    "tokio1",
+    "tokio1-rustls-tls",
+] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

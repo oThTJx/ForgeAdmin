@@ -323,6 +323,8 @@ pub enum RecordScope {
         key: String,
         values: Vec<String>,
     },
+    /// Logical AND of two scopes (e.g. tenant ∩ dept).
+    And(Box<RecordScope>, Box<RecordScope>),
     None,
 }
 
@@ -344,6 +346,7 @@ impl RecordScope {
                 let actual = data.get(key).and_then(|v| v.as_str()).unwrap_or("");
                 values.iter().any(|v| v == actual)
             }
+            Self::And(a, b) => a.matches_record(data) && b.matches_record(data),
         }
     }
 
@@ -383,6 +386,11 @@ impl RecordScope {
                     })
                     .collect(),
             )),
+            Self::And(a, b) => match (a.to_condition(), b.to_condition()) {
+                (None, None) => None,
+                (Some(x), None) | (None, Some(x)) => Some(x),
+                (Some(x), Some(y)) => Some(forge_data::Condition::And(vec![x, y])),
+            },
         }
     }
 }

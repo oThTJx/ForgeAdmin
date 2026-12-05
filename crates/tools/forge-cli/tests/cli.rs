@@ -85,6 +85,33 @@ fn inspect_json_is_versioned_and_deterministic() {
 }
 
 #[test]
+fn workspace_inspect_emits_capability_ids() {
+    let a = inspect::workspace_catalog_json().expect("workspace inspect a");
+    let b = inspect::workspace_catalog_json().expect("workspace inspect b");
+    assert_eq!(a, b, "workspace inspect must be deterministic");
+    let value: serde_json::Value = serde_json::from_str(&a).expect("json");
+    assert_eq!(value["inspect_schema_version"], 1);
+    let caps = value["capabilities"].as_array().expect("capabilities array");
+    assert!(!caps.is_empty(), "expected Contribution-backed capabilities");
+    let ids: Vec<&str> = caps
+        .iter()
+        .filter_map(|c| c["descriptor"]["id"].as_str())
+        .collect();
+    assert!(
+        ids.iter().any(|id| *id == "distribution.accrue"),
+        "missing distribution.accrue in {ids:?}"
+    );
+    assert!(
+        ids.iter().any(|id| *id == "analytics.query"),
+        "missing analytics.query in {ids:?}"
+    );
+    // Sorted by catalog inspect order — assert lexicographic on ids.
+    let mut sorted = ids.clone();
+    sorted.sort();
+    assert_eq!(ids, sorted, "capability ids must be sorted");
+}
+
+#[test]
 fn inspect_rejects_unsupported_major() {
     let err = inspect::require_inspect_major(99).expect_err("major");
     assert_eq!(err.exit_code(), INCOMPATIBLE_STATE);

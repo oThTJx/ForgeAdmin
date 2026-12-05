@@ -26,9 +26,14 @@ Other fixture scenarios must **pass** structural checks.
 
 ## What the checker does
 
-- Loads `scenarios/<id>.md` front-matter (`required_files`, `rejected_patterns`, `gates`)
+- Loads `scenarios/<id>.md` front-matter (`required_files`, `required_patterns`,
+  `rejected_patterns`, `gates`)
 - Asserts required paths exist under `fixtures/<id>/`
+- Requires listed substrings somewhere in the fixture corpus (shape tokens)
 - Scans fixture text for rejected patterns (generators, Extension*, second DI, …)
 - Optionally runs listed gate commands when `-RunGates` is set
 
-It does **not** grep for a preferred implementation body.
+Wiring checklist: [`WIRING-CHECKLIST.md`](WIRING-CHECKLIST.md).
+
+It does **not** compile fixtures or assert a preferred implementation body beyond
+those tokens.

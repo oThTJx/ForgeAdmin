@@ -68,6 +68,9 @@ forge-run = { workspace = true, optional = true }
 forge-module-system = { workspace = true, features = ["postgres", "redis"] }
 forge-module-task = { workspace = true, features = ["postgres"] }
 forge-module-storage = { workspace = true, features = ["postgres"] }
+forge-module-messaging-api = { workspace = true }
+forge-module-messaging = { workspace = true, features = ["postgres"] }
+forge-messaging-smtp = { workspace = true }
 forge-storage = { workspace = true }
 forge-storage-s3 = { workspace = true, optional = true }
 forge-seed = { workspace = true, features = ["postgres"] }

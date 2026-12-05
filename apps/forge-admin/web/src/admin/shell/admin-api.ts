@@ -51,11 +51,35 @@ export function createAdminApi(client: AdminApiHttpClient) {
     monitor: () => client.get<MonitorSnapshot>("/admin/system/monitor"),
     ready: () => client.get<{ status?: string }>("/ready"),
 
-    notifications: (limit = 8) =>
-      client.get<ListEnvelope<NotificationRow>>(`/admin/notifications?_start=0&_limit=${limit}`),
-    markNotificationsRead: (ids: string[]) =>
-      client.post<{ ok: boolean }>("/admin/notifications/read", { ids }),
-    markAllNotificationsRead: () => client.post<{ ok: boolean }>("/admin/notifications/read-all"),
+    messagingInbox: (query: { start?: number; limit?: number; unreadOnly?: boolean } = {}) => {
+      const qs = new URLSearchParams();
+      qs.set("_start", String(query.start ?? 0));
+      qs.set("_limit", String(query.limit ?? 50));
+      if (query.unreadOnly) qs.set("unread", "1");
+      return client.get<ListEnvelope<NotificationRow> & { unread?: number }>(
+        `/admin/messaging/inbox?${qs}`,
+      );
+    },
+    markMessagingInboxRead: (ids: string[]) =>
+      client.post<{ updated?: number }>("/admin/messaging/inbox/read", { ids }),
+    markAllMessagingInboxRead: () =>
+      client.post<{ updated?: number }>("/admin/messaging/inbox/read-all"),
+    messagingCampaigns: (query: { start?: number; limit?: number } = {}) => {
+      const qs = new URLSearchParams();
+      qs.set("_start", String(query.start ?? 0));
+      qs.set("_limit", String(query.limit ?? 50));
+      return client.get<ListEnvelope<Record<string, unknown>>>(
+        `/admin/messaging/campaigns?${qs}`,
+      );
+    },
+    sendMessagingCampaign: (body: {
+      title: string;
+      body: string;
+      level?: string;
+      link?: string;
+      audience: { kind: string; ids?: string[] };
+      channels?: string[];
+    }) => client.post<{ data: { id: string } }>("/admin/messaging/campaigns/send", body),
 
     sessions: () => client.get<{ data: SessionRow[] }>("/admin/sessions"),
     kickSession: (id: string) =>

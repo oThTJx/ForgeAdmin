@@ -37,7 +37,37 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "type": "object",
                 "properties": {
                     "token": { "type": "string", "description": "Session id (also HttpOnly cookie)" },
-                    "expires_at": { "type": "integer", "nullable": true }
+                    "expires_at": { "type": "integer", "nullable": true },
+                    "mfa_required": { "type": "boolean" },
+                    "pending_token": { "type": "string" },
+                    "factors": {
+                        "type": "array",
+                        "items": { "type": "string" }
+                    }
+                }
+            }),
+        )
+        .with_schema(
+            "MfaChallengeRequest",
+            json!({
+                "type": "object",
+                "required": ["pending_token"],
+                "properties": {
+                    "pending_token": { "type": "string" },
+                    "code": { "type": "string", "description": "TOTP code" },
+                    "recovery_code": { "type": "string" }
+                }
+            }),
+        )
+        .with_schema(
+            "ApiKeyIssueRequest",
+            json!({
+                "type": "object",
+                "required": ["scopes"],
+                "properties": {
+                    "scopes": { "type": "array", "items": { "type": "string" } },
+                    "expires_at": { "type": "integer", "nullable": true },
+                    "actor": { "type": "string", "description": "Requires system.apikey.manage" }
                 }
             }),
         )
@@ -202,6 +232,7 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
         .take::<AdminResourceContribution>()
         .unwrap_or_default()
         .resources;
+    resources.extend(forge_module_messaging::resource_definitions());
     #[cfg(feature = "orders")]
     resources.push(forge_module_orders::resource_definition());
     #[cfg(feature = "crm")]
@@ -719,7 +750,16 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             "/auth/captcha",
             public_op(
                 "authCaptcha",
-                "Issue a captcha challenge (PNG base64, single use)",
+                "Issue a slider captcha challenge (background + piece PNG, single use)",
+                "auth",
+            ),
+        )
+        .operation(
+            Method::POST,
+            "/auth/captcha/verify",
+            public_op(
+                "authCaptchaVerify",
+                "Verify slider offset and mint a one-time login ticket",
                 "auth",
             ),
         )
@@ -729,6 +769,17 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             public_op("authLogin", "Login", "auth")
                 .json_request("LoginRequest")
                 .json_response("200", "LoginResponse"),
+        )
+        .operation(
+            Method::POST,
+            "/auth/mfa/challenge",
+            public_op(
+                "authMfaChallenge",
+                "Complete MFA after password login (issues session)",
+                "auth",
+            )
+            .json_request("MfaChallengeRequest")
+            .json_response("200", "LoginResponse"),
         )
         .operation(
             Method::GET,
@@ -751,6 +802,97 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             Method::POST,
             "/auth/locale",
             protected("authSetLocale", "Set UI locale", "auth", "session")
+                .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/auth/mfa/status",
+            protected("authMfaStatus", "MFA enrollment status", "auth", "session")
+                .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/auth/mfa/totp/enroll",
+            protected("authTotpEnroll", "Start TOTP enrollment", "auth", "session")
+                .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/auth/mfa/totp/confirm",
+            protected(
+                "authTotpConfirm",
+                "Confirm TOTP with first code",
+                "auth",
+                "session",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/auth/mfa/totp/disable",
+            protected("authTotpDisable", "Disable TOTP MFA", "auth", "session")
+                .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/auth/mfa/webauthn/register/begin",
+            protected(
+                "authWebAuthnRegisterBegin",
+                "Begin WebAuthn registration",
+                "auth",
+                "session",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/auth/mfa/webauthn/register/finish",
+            protected(
+                "authWebAuthnRegisterFinish",
+                "Finish WebAuthn registration",
+                "auth",
+                "session",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::DELETE,
+            "/auth/mfa/webauthn/{id}",
+            protected(
+                "authWebAuthnRevoke",
+                "Revoke a WebAuthn credential",
+                "auth",
+                "session",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/security/api-keys",
+            protected(
+                "listApiKeys",
+                "List API keys for the current user",
+                "system",
+                "session",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/security/api-keys",
+            protected(
+                "issueApiKey",
+                "Issue an API key (plaintext shown once)",
+                "system",
+                "session",
+            )
+            .json_request("ApiKeyIssueRequest")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::DELETE,
+            "/admin/security/api-keys/{id}",
+            protected("revokeApiKey", "Revoke an API key", "system", "session")
                 .json_response("200", "OkEnvelope"),
         )
         .operation(
@@ -791,6 +933,17 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "Host and process telemetry",
                 "system",
                 "system.monitor.access",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/security/status",
+            protected(
+                "securityStatus",
+                "Enterprise auth surface status (Beta grades)",
+                "system",
+                "session",
             )
             .json_response("200", "RecordEnvelope"),
         )
@@ -1126,39 +1279,6 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
-            "/admin/notifications",
-            protected(
-                "listNotifications",
-                "List notifications",
-                "system",
-                "session",
-            )
-            .json_response("200", "ListEnvelope"),
-        )
-        .operation(
-            Method::POST,
-            "/admin/notifications/read",
-            protected(
-                "markNotificationsRead",
-                "Mark notifications read",
-                "system",
-                "session",
-            )
-            .json_response("200", "OkEnvelope"),
-        )
-        .operation(
-            Method::POST,
-            "/admin/notifications/read-all",
-            protected(
-                "markAllNotificationsRead",
-                "Mark all notifications read",
-                "system",
-                "session",
-            )
-            .json_response("200", "OkEnvelope"),
-        )
-        .operation(
-            Method::GET,
             "/admin/audit",
             protected("listAuditLog", "Write audit log", "system", "audit.read")
                 .query_param("resource_id", "Filter by resource id")
@@ -1239,6 +1359,99 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "session",
             )
             .json_response("200", "OkEnvelope"),
+        )
+}
+
+/// Messaging inbox / campaign / delivery routes (core module).
+pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
+    builder
+        .operation(
+            Method::GET,
+            "/admin/messaging/inbox",
+            protected(
+                "listMessagingInbox",
+                "List messaging inbox",
+                "messaging",
+                "messaging.inbox.read",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/messaging/inbox/read",
+            protected(
+                "markMessagingInboxRead",
+                "Mark messaging inbox read",
+                "messaging",
+                "messaging.inbox.read",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/messaging/inbox/read-all",
+            protected(
+                "markMessagingInboxReadAll",
+                "Mark all messaging inbox read",
+                "messaging",
+                "messaging.inbox.read",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/messaging/campaigns",
+            protected(
+                "listMessagingCampaigns",
+                "List messaging campaigns",
+                "messaging",
+                "messaging.campaign.read",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/messaging/campaigns/{id}",
+            protected(
+                "getMessagingCampaign",
+                "Get messaging campaign",
+                "messaging",
+                "messaging.campaign.read",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/messaging/campaigns/send",
+            protected(
+                "sendMessagingCampaign",
+                "Send messaging campaign",
+                "messaging",
+                "messaging.campaign.send",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/messaging/deliveries",
+            protected(
+                "listMessagingDeliveries",
+                "List messaging deliveries",
+                "messaging",
+                "messaging.delivery.read",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/messaging/notify",
+            protected(
+                "notifyMessagingUser",
+                "Notify a single user",
+                "messaging",
+                "messaging.campaign.send",
+            )
+            .json_response("200", "RecordEnvelope"),
         )
 }
 
@@ -1427,12 +1640,25 @@ mod tests {
         (public, protected)
     }
 
+    fn messaging_route_stubs() -> Router {
+        Router::new()
+            .get("/admin/messaging/inbox", HandlerFn::new(ok))
+            .post("/admin/messaging/inbox/read", HandlerFn::new(ok))
+            .post("/admin/messaging/inbox/read-all", HandlerFn::new(ok))
+            .get("/admin/messaging/campaigns", HandlerFn::new(ok))
+            .get("/admin/messaging/campaigns/{id}", HandlerFn::new(ok))
+            .post("/admin/messaging/campaigns/send", HandlerFn::new(ok))
+            .get("/admin/messaging/deliveries", HandlerFn::new(ok))
+            .post("/admin/messaging/notify", HandlerFn::new(ok))
+    }
+
     fn host_ops(expose_docs: bool) -> Router {
         let mut api = Router::new()
             .get("/health", HandlerFn::new(ok))
             .get("/ready", HandlerFn::new(ok))
             .get("/metrics", HandlerFn::new(ok))
-            .get("/realtime/ws", HandlerFn::new(ok));
+            .get("/realtime/ws", HandlerFn::new(ok))
+            .nest("", messaging_route_stubs());
         if expose_docs {
             api = api.get("/docs", HandlerFn::new(ok));
         }
@@ -1503,6 +1729,7 @@ mod tests {
         );
         docs = document_host_ops(docs, expose_docs);
         docs = document_system_routes(docs);
+        docs = document_messaging_routes(docs);
         docs = document_task_routes(docs);
         docs = document_storage_routes(docs);
         let mut business = Vec::new();

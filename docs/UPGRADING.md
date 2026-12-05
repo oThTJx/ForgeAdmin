@@ -70,6 +70,15 @@ over silent dual-read when a major format is unknown.
   writes are author-owned — the advisory lock serializes hosts but does not
   wrap seed body SQL on other connections.
 
+## Messaging email (SMTP)
+
+- Default channel driver logs email/SMS (`LogEmailTransport`).
+- Opt-in SMTP: set `FORGE_SMTP_HOST` and `FORGE_SMTP_FROM` (adapter
+  `forge-messaging-smtp`). Optional `FORGE_SMTP_PORT` (587/465),
+  `FORGE_SMTP_USER` / `FORGE_SMTP_PASSWORD` (both or neither),
+  `FORGE_SMTP_TLS=starttls|wrapper|none`.
+- No legacy `/admin/notifications*` routes — inbox is `/admin/messaging/inbox` only.
+
 ## Object storage and S3
 
 - Default driver: `FORGE_STORAGE_DRIVER=local` (bytes under `FORGE_STORAGE_DIR`

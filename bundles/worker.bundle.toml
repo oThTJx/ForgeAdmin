@@ -1,5 +1,16 @@
 name = "worker"
 
+# Task provides jobs.queue; messaging registers messaging.deliver; worker is the role proof.
+[[modules]]
+id = "task"
+module = "forge.module.task"
+enable = true
+
+[[modules]]
+id = "messaging"
+module = "forge.module.messaging"
+enable = true
+
 [[modules]]
 id = "worker"
 module = "forge.module.worker"

@@ -1,8 +1,9 @@
-//! Image CAPTCHA: short-lived, single-use challenges for the login form.
+//! Slider CAPTCHA: short-lived puzzle challenges for the login form.
 //!
-//! Challenge codes live in a store (memory for tests, Postgres in product) so
-//! multiple API instances validate the same challenge. `/auth/captcha` issues a
-//! challenge; `/auth/login` consumes it exactly once.
+//! Flow (Geetest-style):
+//! 1. `GET /auth/captcha` → background + piece; store keeps target X
+//! 2. `POST /auth/captcha/verify` → check offset, issue one-time `PASS` ticket
+//! 3. `POST /auth/login` → consume ticket (`code == PASS_MARK`)
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -10,16 +11,33 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 pub const CAPTCHA_TTL_SECS: u64 = 5 * 60;
-const CODE_LEN: usize = 4;
-const IMAGE_WIDTH: u32 = 160;
-const IMAGE_HEIGHT: u32 = 60;
-const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/// One-time ticket written by `/auth/captcha/verify` and consumed at login.
+pub const PASS_MARK: &str = "PASS";
+/// Accepted drag error (px) around the target notch.
+pub const SLIDER_TOLERANCE: i32 = 6;
+const BG_WIDTH: u32 = 340;
+const BG_HEIGHT: u32 = 180;
+const PIECE_SIZE: u32 = 52;
+const BUMP_R: i32 = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CaptchaChallenge {
     pub id: String,
+    /// Target slider X in pixels (decimal string).
     pub code: String,
     pub expires_at_unix: u64,
+}
+
+/// Public images for a slider challenge (answer stays server-side in `code`).
+#[derive(Clone, Debug)]
+pub struct SliderChallengeImages {
+    pub answer_x: u32,
+    pub background_base64: String,
+    pub piece_base64: String,
+    pub piece_y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub piece_size: u32,
 }
 
 pub type CaptchaFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
@@ -60,192 +78,276 @@ impl CaptchaStore for MemoryCaptchaStore {
     }
 }
 
-/// Render a new challenge: returns the plaintext code and a base64 PNG.
+/// Compare a submitted slider X against the stored answer (with tolerance).
+pub fn verify_slider_code(expected: &str, submitted: &str) -> bool {
+    let Some(exp) = expected.trim().parse::<i32>().ok() else {
+        return false;
+    };
+    let Some(got) = submitted.trim().parse::<i32>().ok() else {
+        return false;
+    };
+    (exp - got).abs() <= SLIDER_TOLERANCE
+}
+
+/// Render a puzzle-slider challenge (background + piece). Answer X is not public.
 ///
-/// Uses Apache-2.0/`MIT`-licensed crates (`image`, `rand`, `base64`) instead of
-/// the unlicensed `captcha` crate that previously failed `cargo deny`.
-pub fn new_challenge() -> Option<(String, String)> {
-    use image::{ImageBuffer, ImageEncoder, Rgb};
+/// Uses Apache-2.0/`MIT`-licensed crates (`image`, `rand`, `base64`).
+pub fn new_slider_challenge() -> Option<SliderChallengeImages> {
+    use image::{ImageBuffer, Rgba};
     use rand::Rng;
 
     let mut rng = rand::thread_rng();
-    let code: String = (0..CODE_LEN)
-        .map(|_| {
-            let idx = rng.gen_range(0..CODE_ALPHABET.len());
-            CODE_ALPHABET[idx] as char
-        })
-        .collect();
+    let margin = PIECE_SIZE + BUMP_R as u32 + 12;
+    let answer_x = rng.gen_range(margin..(BG_WIDTH - margin));
+    let piece_y = rng.gen_range(18..(BG_HEIGHT - PIECE_SIZE - 18));
 
-    let mut img = ImageBuffer::from_pixel(IMAGE_WIDTH, IMAGE_HEIGHT, Rgb([245_u8, 247, 250]));
-    // Light grid noise.
-    for x in (0..IMAGE_WIDTH).step_by(10) {
-        for y in 0..IMAGE_HEIGHT {
-            let p = img.get_pixel_mut(x, y);
-            p.0 = [210, 215, 220];
+    let mut bg = paint_scene(&mut rng);
+    let sample = bg.clone();
+    let size = PIECE_SIZE as i32;
+
+    // Soft outer shadow around the notch (expanded mask).
+    for py in -3..size + 3 {
+        for px in -3..size + 3 {
+            let inside = jigsaw_mask(px, py, size, BUMP_R);
+            let near = !inside
+                && (jigsaw_mask(px - 1, py, size, BUMP_R)
+                    || jigsaw_mask(px + 1, py, size, BUMP_R)
+                    || jigsaw_mask(px, py - 1, size, BUMP_R)
+                    || jigsaw_mask(px, py + 1, size, BUMP_R)
+                    || jigsaw_mask(px - 2, py, size, BUMP_R)
+                    || jigsaw_mask(px + 2, py, size, BUMP_R)
+                    || jigsaw_mask(px, py - 2, size, BUMP_R)
+                    || jigsaw_mask(px, py + 2, size, BUMP_R));
+            if !near {
+                continue;
+            }
+            let sx = answer_x as i32 + px;
+            let sy = piece_y as i32 + py;
+            if sx < 0 || sy < 0 || sx >= BG_WIDTH as i32 || sy >= BG_HEIGHT as i32 {
+                continue;
+            }
+            let p = bg.get_pixel_mut(sx as u32, sy as u32);
+            p.0[0] = (p.0[0] as u16 * 3 / 5) as u8;
+            p.0[1] = (p.0[1] as u16 * 3 / 5) as u8;
+            p.0[2] = (p.0[2] as u16 * 3 / 5) as u8;
         }
     }
-    for y in (0..IMAGE_HEIGHT).step_by(10) {
-        for x in 0..IMAGE_WIDTH {
-            let p = img.get_pixel_mut(x, y);
-            p.0 = [210, 215, 220];
+
+    let mut piece = ImageBuffer::from_pixel(PIECE_SIZE, PIECE_SIZE, Rgba([0, 0, 0, 0]));
+    for py in 0..size {
+        for px in 0..size {
+            if !jigsaw_mask(px, py, size, BUMP_R) {
+                continue;
+            }
+            let sx = answer_x as i32 + px;
+            let sy = piece_y as i32 + py;
+            if sx < 0 || sy < 0 || sx >= BG_WIDTH as i32 || sy >= BG_HEIGHT as i32 {
+                continue;
+            }
+            let src = *sample.get_pixel(sx as u32, sy as u32);
+            let edge = jigsaw_edge(px, py, size, BUMP_R);
+            // White rim on the movable piece (classic slider look).
+            let pix = if edge {
+                Rgba([
+                    ((src.0[0] as u16 + 255) / 2) as u8,
+                    ((src.0[1] as u16 + 255) / 2) as u8,
+                    ((src.0[2] as u16 + 255) / 2) as u8,
+                    255,
+                ])
+            } else {
+                src
+            };
+            piece.put_pixel(px as u32, py as u32, pix);
+
+            // Notch: deep tint + crisp rim.
+            let hole = if edge {
+                Rgba([255, 255, 255, 255])
+            } else {
+                Rgba([
+                    (src.0[0] as u16 * 45 / 100) as u8,
+                    (src.0[1] as u16 * 45 / 100) as u8,
+                    (src.0[2] as u16 * 50 / 100) as u8,
+                    255,
+                ])
+            };
+            bg.put_pixel(sx as u32, sy as u32, hole);
         }
     }
-    for _ in 0..120 {
-        let x = rng.gen_range(0..IMAGE_WIDTH);
-        let y = rng.gen_range(0..IMAGE_HEIGHT);
-        img.put_pixel(x, y, Rgb([rng.gen_range(160..220); 3]));
-    }
 
-    let ink = Rgb([30_u8, 40, 55]);
-    let cell_w = IMAGE_WIDTH / CODE_LEN as u32;
-    for (i, ch) in code.chars().enumerate() {
-        let ox = i as u32 * cell_w + 12 + rng.gen_range(0..4);
-        let oy = 12 + rng.gen_range(0..8);
-        draw_glyph(&mut img, ch, ox, oy, ink);
-    }
-
-    let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut png)
-        .write_image(
-            img.as_raw(),
-            IMAGE_WIDTH,
-            IMAGE_HEIGHT,
-            image::ColorType::Rgb8,
-        )
-        .ok()?;
-    let image_base64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, png);
-    Some((code, image_base64))
+    Some(SliderChallengeImages {
+        answer_x,
+        background_base64: encode_png(&bg, BG_WIDTH, BG_HEIGHT)?,
+        piece_base64: encode_png(&piece, PIECE_SIZE, PIECE_SIZE)?,
+        piece_y,
+        width: BG_WIDTH,
+        height: BG_HEIGHT,
+        piece_size: PIECE_SIZE,
+    })
 }
 
-/// Tiny 5×7 uppercase/digit glyphs (Forge-owned, no font files).
-fn draw_glyph(
-    img: &mut image::ImageBuffer<image::Rgb<u8>, Vec<u8>>,
-    ch: char,
-    ox: u32,
-    oy: u32,
-    color: image::Rgb<u8>,
+fn paint_scene(rng: &mut impl rand::Rng) -> image::ImageBuffer<image::Rgba<u8>, Vec<u8>> {
+    use image::{ImageBuffer, Rgba};
+
+    // Sky → distant haze → ground (reads more like stock slider photos).
+    let mut bg = ImageBuffer::from_fn(BG_WIDTH, BG_HEIGHT, |x, y| {
+        let yy = y as f32 / BG_HEIGHT as f32;
+        let xx = x as f32 / BG_WIDTH as f32;
+        if yy < 0.55 {
+            let t = yy / 0.55;
+            Rgba([
+                (120.0 + 60.0 * xx + 40.0 * t) as u8,
+                (170.0 + 30.0 * (1.0 - xx) + 25.0 * t) as u8,
+                (220.0 - 30.0 * t) as u8,
+                255,
+            ])
+        } else {
+            let t = (yy - 0.55) / 0.45;
+            Rgba([
+                (70.0 + 50.0 * t + 20.0 * xx) as u8,
+                (130.0 + 40.0 * t) as u8,
+                (75.0 + 20.0 * t) as u8,
+                255,
+            ])
+        }
+    });
+
+    // Sun.
+    let sun_x = rng.gen_range(40..BG_WIDTH - 40) as i32;
+    let sun_y = rng.gen_range(18..55) as i32;
+    fill_circle(&mut bg, sun_x, sun_y, 16, Rgba([255, 236, 170, 255]));
+    fill_circle(&mut bg, sun_x, sun_y, 22, Rgba([255, 245, 200, 55]));
+
+    // Hills.
+    for i in 0..3 {
+        let base_y = (BG_HEIGHT as i32 * 11 / 20) + i * 14;
+        let amp = 18 + i * 6;
+        let phase = rng.gen_range(0.0..6.28_f32);
+        for x in 0..BG_WIDTH as i32 {
+            let wave =
+                ((x as f32 * 0.02 + phase).sin() * amp as f32 + (x as f32 * 0.011).cos() * 8.0)
+                    as i32;
+            let y0 = (base_y + wave).clamp(0, BG_HEIGHT as i32 - 1);
+            let shade = (95 + i * 22).min(160) as u8;
+            for y in y0..BG_HEIGHT as i32 {
+                let p = bg.get_pixel_mut(x as u32, y as u32);
+                p.0[0] = ((p.0[0] as u16 + shade as u16) / 2) as u8;
+                p.0[1] = ((p.0[1] as u16 + (shade as u16 + 30)) / 2) as u8;
+                p.0[2] = ((p.0[2] as u16 + (shade as u16 / 2)) / 2) as u8;
+            }
+        }
+    }
+
+    // Tree dots / foliage.
+    for _ in 0..28 {
+        let x = rng.gen_range(8..BG_WIDTH - 8) as i32;
+        let y = rng.gen_range((BG_HEIGHT * 9 / 20)..(BG_HEIGHT - 12)) as i32;
+        let r = rng.gen_range(4..11);
+        let g = rng.gen_range(90..150) as u8;
+        fill_circle(&mut bg, x, y, r, Rgba([40, g, 55, 210]));
+    }
+
+    // Clouds.
+    for _ in 0..4 {
+        let cx = rng.gen_range(30..BG_WIDTH - 30) as i32;
+        let cy = rng.gen_range(16..70) as i32;
+        for _ in 0..5 {
+            let dx = rng.gen_range(-18..18);
+            let dy = rng.gen_range(-6..6);
+            fill_circle(
+                &mut bg,
+                cx + dx,
+                cy + dy,
+                rng.gen_range(8..16),
+                Rgba([255, 255, 255, 70]),
+            );
+        }
+    }
+
+    // Film grain.
+    for _ in 0..900 {
+        let x = rng.gen_range(0..BG_WIDTH);
+        let y = rng.gen_range(0..BG_HEIGHT);
+        let p = bg.get_pixel_mut(x, y);
+        let d = rng.gen_range(0..18) as u8;
+        if rng.gen_bool(0.5) {
+            p.0[0] = p.0[0].saturating_add(d);
+            p.0[1] = p.0[1].saturating_add(d);
+            p.0[2] = p.0[2].saturating_add(d);
+        } else {
+            p.0[0] = p.0[0].saturating_sub(d);
+            p.0[1] = p.0[1].saturating_sub(d);
+            p.0[2] = p.0[2].saturating_sub(d);
+        }
+    }
+    bg
+}
+
+/// Backward-compatible helper used by older tests: returns `(code, background_png)`.
+pub fn new_challenge() -> Option<(String, String)> {
+    let c = new_slider_challenge()?;
+    Some((c.answer_x.to_string(), c.background_base64))
+}
+
+fn encode_png(
+    img: &image::ImageBuffer<image::Rgba<u8>, Vec<u8>>,
+    w: u32,
+    h: u32,
+) -> Option<String> {
+    use image::ImageEncoder;
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(img.as_raw(), w, h, image::ColorType::Rgba8)
+        .ok()?;
+    Some(base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        png,
+    ))
+}
+
+fn fill_circle(
+    img: &mut image::ImageBuffer<image::Rgba<u8>, Vec<u8>>,
+    cx: i32,
+    cy: i32,
+    r: i32,
+    color: image::Rgba<u8>,
 ) {
-    let rows = glyph_rows(ch);
-    for (row, bits) in rows.iter().enumerate() {
-        for col in 0..5_u32 {
-            if bits & (1 << (4 - col)) != 0 {
-                let x = ox + col * 3;
-                let y = oy + row as u32 * 3;
-                for dx in 0..2_u32 {
-                    for dy in 0..2_u32 {
-                        if x + dx < IMAGE_WIDTH && y + dy < IMAGE_HEIGHT {
-                            img.put_pixel(x + dx, y + dy, color);
-                        }
-                    }
-                }
+    let (w, h) = (img.width() as i32, img.height() as i32);
+    let r2 = r * r;
+    let a = color.0[3] as u16;
+    for y in (cy - r).max(0)..(cy + r + 1).min(h) {
+        for x in (cx - r).max(0)..(cx + r + 1).min(w) {
+            let dx = x - cx;
+            let dy = y - cy;
+            if dx * dx + dy * dy > r2 {
+                continue;
+            }
+            let p = img.get_pixel_mut(x as u32, y as u32);
+            for i in 0..3 {
+                p.0[i] = (((255 - a) * p.0[i] as u16 + a * color.0[i] as u16) / 255) as u8;
             }
         }
     }
 }
 
-fn glyph_rows(ch: char) -> [u8; 7] {
-    // Packed 5-bit rows; subset sufficient for CAPTCHA_ALPHABET.
-    match ch {
-        'A' => [
-            0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
-        ],
-        'B' => [
-            0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110,
-        ],
-        'C' => [
-            0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110,
-        ],
-        'D' => [
-            0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110,
-        ],
-        'E' => [
-            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111,
-        ],
-        'F' => [
-            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000,
-        ],
-        'G' => [
-            0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110,
-        ],
-        'H' => [
-            0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
-        ],
-        'J' => [
-            0b00111, 0b00010, 0b00010, 0b00010, 0b00010, 0b10010, 0b01100,
-        ],
-        'K' => [
-            0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001,
-        ],
-        'L' => [
-            0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111,
-        ],
-        'M' => [
-            0b10001, 0b11011, 0b10101, 0b10001, 0b10001, 0b10001, 0b10001,
-        ],
-        'N' => [
-            0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001,
-        ],
-        'P' => [
-            0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000,
-        ],
-        'Q' => [
-            0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101,
-        ],
-        'R' => [
-            0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001,
-        ],
-        'S' => [
-            0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110,
-        ],
-        'T' => [
-            0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
-        ],
-        'U' => [
-            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
-        ],
-        'V' => [
-            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100,
-        ],
-        'W' => [
-            0b10001, 0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b01010,
-        ],
-        'X' => [
-            0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001,
-        ],
-        'Y' => [
-            0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100,
-        ],
-        'Z' => [
-            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111,
-        ],
-        '2' => [
-            0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111,
-        ],
-        '3' => [
-            0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110,
-        ],
-        '4' => [
-            0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
-        ],
-        '5' => [
-            0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110,
-        ],
-        '6' => [
-            0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110,
-        ],
-        '7' => [
-            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
-        ],
-        '8' => [
-            0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
-        ],
-        '9' => [
-            0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100,
-        ],
-        _ => [
-            0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
-        ],
-    }
+/// Classic jigsaw: square body + right bump − top hole.
+fn jigsaw_mask(x: i32, y: i32, size: i32, r: i32) -> bool {
+    let body = r;
+    let in_body = x >= 0 && x < size - r && y >= body && y < size;
+    let bump_cx = size - r;
+    let bump_cy = size / 2;
+    let in_bump = (x - bump_cx) * (x - bump_cx) + (y - bump_cy) * (y - bump_cy) <= r * r;
+    let hole_cx = size / 2;
+    let hole_cy = body;
+    let in_hole = (x - hole_cx) * (x - hole_cx) + (y - hole_cy) * (y - hole_cy) < r * r;
+    (in_body || in_bump) && !in_hole
+}
+
+fn jigsaw_edge(x: i32, y: i32, size: i32, r: i32) -> bool {
+    jigsaw_mask(x, y, size, r)
+        && !(jigsaw_mask(x - 1, y, size, r)
+            && jigsaw_mask(x + 1, y, size, r)
+            && jigsaw_mask(x, y - 1, size, r)
+            && jigsaw_mask(x, y + 1, size, r))
 }
 
 /// DI singleton: the store plus whether login must present a captcha.
@@ -405,15 +507,28 @@ CREATE INDEX IF NOT EXISTS forge_captchas_expires_idx ON forge_captchas(expires_
 
 #[cfg(test)]
 mod challenge_tests {
-    use super::new_challenge;
+    use super::{new_slider_challenge, verify_slider_code};
 
     #[test]
-    fn new_challenge_renders_png_base64() {
-        let (code, b64) = new_challenge().expect("challenge");
-        assert_eq!(code.len(), 4);
-        assert!(!b64.is_empty());
-        let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &b64)
-            .expect("base64");
+    fn slider_challenge_renders_png_pair() {
+        let c = new_slider_challenge().expect("challenge");
+        assert!(c.answer_x > 0);
+        assert!(!c.background_base64.is_empty());
+        assert!(!c.piece_base64.is_empty());
+        let bytes = base64::Engine::decode(
+            &base64::engine::general_purpose::STANDARD,
+            &c.background_base64,
+        )
+        .expect("base64");
         assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']));
+        assert!(verify_slider_code(&c.answer_x.to_string(), &c.answer_x.to_string()));
+        assert!(verify_slider_code(
+            &c.answer_x.to_string(),
+            &(c.answer_x as i32 + 3).to_string()
+        ));
+        assert!(!verify_slider_code(
+            &c.answer_x.to_string(),
+            &(c.answer_x as i32 + 20).to_string()
+        ));
     }
 }

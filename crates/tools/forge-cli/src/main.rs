@@ -106,15 +106,9 @@ fn run(cli: Cli) -> CliResult<()> {
                     "forge inspect requires --json (versioned catalog projection)".into(),
                 ));
             }
-            // Baseline: empty observations over known platform module ids.
-            // Hosts with CapabilityContribution feed the same CapabilityCatalog type.
-            let out = inspect::empty_catalog_json(&[
-                "forge.module.system",
-                "forge.module.task",
-                "forge.module.storage",
-                "forge.module.orders",
-                "forge.module.crm",
-            ])?;
+            // Contribution observations (distribution memory + analytics) into the
+            // same CapabilityCatalog type as host preflight — not an empty stub.
+            let out = inspect::workspace_catalog_json()?;
             println!("{out}");
             Ok(())
         }

@@ -4,7 +4,8 @@ use crate::database::seeders::{product_seed_registry, ProductSeedInput};
 use forge_admin_runtime::MenuSeed;
 use forge_data_postgres::PgDatabase;
 use forge_kernel::di::Container;
-use forge_module_system::{SharedCatalog, SharedHasher, SharedNotifications, SharedUsers};
+use forge_module_messaging::InboxStore;
+use forge_module_system::{SharedCatalog, SharedHasher, SharedUsers};
 use forge_seed::{context, PgSeedStore, SeedRunner, DEFAULT_SEED_LOCK_KEY};
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ pub(crate) struct SeedRunInput<'a> {
     pub catalog: SharedCatalog,
     pub users: SharedUsers,
     pub hasher: SharedHasher,
-    pub notifications: SharedNotifications,
+    pub inbox: Option<Arc<dyn InboxStore>>,
     pub menus: Vec<MenuSeed>,
     pub container: Container,
 }
@@ -28,7 +29,7 @@ pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
         catalog,
         users,
         hasher,
-        notifications,
+        inbox,
         menus,
         container,
     } = input;
@@ -42,7 +43,7 @@ pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
         catalog,
         users,
         hasher,
-        notifications,
+        inbox,
         menus,
         db: Arc::new(db.clone()),
     })

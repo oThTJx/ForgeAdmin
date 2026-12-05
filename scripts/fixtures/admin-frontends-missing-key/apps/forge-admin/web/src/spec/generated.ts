@@ -23,8 +23,7 @@ export const RESOURCE_IDS = [
   "system.dict_types",
   "system.login_logs",
   "system.menus",
-  "system.monitor",
-  "system.notifications",
+  "system.monitor",
   "system.params",
   "system.roles",
   "system.sessions",
@@ -33,7 +32,7 @@ export const RESOURCE_IDS = [
   "task.schedules",
 ] as const;
 
-export type ResourceId = "activities" | "contacts" | "customers" | "opportunities" | "orders" | "products" | "storage.files" | "system.audit" | "system.depts" | "system.dict_items" | "system.dict_types" | "system.login_logs" | "system.menus" | "system.monitor" | "system.notifications" | "system.params" | "system.roles" | "system.sessions" | "system.users" | "task.jobs" | "task.schedules";
+export type ResourceId = "activities" | "contacts" | "customers" | "opportunities" | "orders" | "products" | "storage.files" | "system.audit" | "system.depts" | "system.dict_items" | "system.dict_types" | "system.login_logs" | "system.menus" | "system.monitor" | "system.params" | "system.roles" | "system.sessions" | "system.users" | "task.jobs" | "task.schedules";
 
 export type ActivitiesRow = {
     customer_id?: string;
@@ -591,8 +590,7 @@ export const RESOURCES = {
   "system.dict_types": {"id":"system.dict_types","accessPermission":"system.dict.access","ownerId":"forge.module.system","fields":["code","id","name"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.login_logs": {"id":"system.login_logs","accessPermission":"system.login_log.access","ownerId":"forge.module.system","fields":["at_unix","entry","id","message","success","user_id","username"],"actions":[],"componentKeys":[]} as const,
   "system.menus": {"id":"system.menus","accessPermission":"system.menu.access","ownerId":"forge.module.system","fields":["component_key","id","menu_type","owner_id","parent_id","path","permission","sort","title","title_i18n","visible"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "system.monitor": {"id":"system.monitor","accessPermission":"system.monitor.access","ownerId":"forge.module.system","fields":["collected_at_unix","id","metrics"],"actions":[],"componentKeys":[]} as const,
-  "system.notifications": {"id":"system.notifications","accessPermission":"system.user.access","ownerId":"forge.module.system","fields":["body","created_at_unix","id","level","link","read_at_unix","title","user_id"],"actions":["update"],"componentKeys":[]} as const,
+  "system.monitor": {"id":"system.monitor","accessPermission":"system.monitor.access","ownerId":"forge.module.system","fields":["collected_at_unix","id","metrics"],"actions":[],"componentKeys":[]} as const,
   "system.params": {"id":"system.params","accessPermission":"system.param.access","ownerId":"forge.module.system","fields":["id","key","remark","value"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.roles": {"id":"system.roles","accessPermission":"system.role.access","ownerId":"forge.module.system","fields":["id","menu_ids","name","permissions","remark"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.sessions": {"id":"system.sessions","accessPermission":"system.session.access","ownerId":"forge.module.system","fields":["created_at_unix","entry_id","expires_at_unix","id","perm_version","user_id"],"actions":["delete"],"componentKeys":[]} as const,

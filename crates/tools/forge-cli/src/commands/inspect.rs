@@ -146,6 +146,78 @@ pub fn empty_catalog_json(module_ids: &[&'static str]) -> CliResult<String> {
     catalog_json(&ids, Vec::new())
 }
 
+/// Workspace inspect: Contribution observations from linked Modules that can
+/// register without host slots (distribution memory + analytics Query caps).
+///
+/// Same `CapabilityCatalog` type as host preflight — not a second hand-written map.
+pub fn workspace_catalog_json() -> CliResult<String> {
+    use forge_analytics::{AnalyticsCapabilitySet, AnalyticsRegistry};
+    use forge_compose::CapabilityObservation;
+    use forge_contracts::capability::CapabilityContribution;
+    use forge_kernel::module::ModuleAppBuilder;
+    use forge_module_distribution::DistributionModule;
+    use std::sync::Arc;
+
+    const DISTRIBUTION_ID: &str = "forge.module.distribution";
+
+    let app = ModuleAppBuilder::new()
+        .module(DistributionModule::memory())
+        .build()
+        .map_err(|e| CliError::Operational(format!("inspect ModuleApp: {e}")))?;
+
+    let mut observations: Vec<CapabilityObservation> = app
+        .contributions()
+        .get::<CapabilityContribution>()
+        .map(|c| {
+            c.entries()
+                .iter()
+                .map(|e| CapabilityObservation {
+                    module_id: e.module_id.clone(),
+                    binding: e.binding.clone(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let analytics = Arc::new(AnalyticsCapabilitySet::new(AnalyticsRegistry::new()));
+    let analytics_caps = CapabilityContribution::try_new(
+        ModuleId::new("forge.runtime.analytics"),
+        analytics.bindings(),
+    )
+    .map_err(|e| CliError::Validation(e.to_string()))?;
+    observations.extend(analytics_caps.entries().iter().map(|e| CapabilityObservation {
+        module_id: e.module_id.clone(),
+        binding: e.binding.clone(),
+    }));
+
+    let module_ids = [
+        ModuleId::new("forge.module.system"),
+        ModuleId::new("forge.module.task"),
+        ModuleId::new("forge.module.storage"),
+        ModuleId::new("forge.module.messaging"),
+        ModuleId::new("forge.module.orders"),
+        ModuleId::new("forge.module.crm"),
+        ModuleId::new(DISTRIBUTION_ID),
+        ModuleId::new("forge.runtime.analytics"),
+    ];
+
+    let dist = DistributionModule::catalog_descriptor();
+    let seams: Vec<(String, String)> = dist
+        .provides
+        .iter()
+        .map(|s| (s.clone(), DISTRIBUTION_ID.to_string()))
+        .collect();
+
+    let catalog = build_capability_catalog(&module_ids, observations)
+        .map_err(|e| CliError::Validation(e.to_string()))?;
+    let rows: Vec<(String, bool)> = module_ids
+        .iter()
+        .map(|id| (id.as_str().to_string(), true))
+        .collect();
+    let doc = build_inspect_document("workspace", "admin", &rows, &seams, &catalog, Vec::new())?;
+    render_document(&doc)
+}
+
 /// Legacy capability-only render (kept for callers that need raw catalog inspect).
 pub fn render_catalog(catalog: &CapabilityCatalog) -> CliResult<String> {
     let bytes = catalog

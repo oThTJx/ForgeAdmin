@@ -204,6 +204,14 @@ const IMPORT_CATALOG = {
   },
   "ops.jobs": { importPath: "./pages/jobs", exportName: "JobsPage" },
   "ops.files": { importPath: "./pages/files", exportName: "FilesPage" },
+  "ops.messaging.inbox": {
+    importPath: "./pages/messaging",
+    exportName: "MessagingInboxPage",
+  },
+  "ops.messaging.campaigns": {
+    importPath: "./pages/messaging",
+    exportName: "MessagingCampaignsPage",
+  },
   "biz.orders": { importPath: "./pages/orders", exportName: "OrderList" },
   "biz.crm.customers": {
     importPath: "./pages/crm",
@@ -258,13 +266,15 @@ const RESOURCE_COMPONENT_MAP = {
   "system.login_logs": "monitor.login_logs",
   "system.menus": "system.menus",
   "system.monitor": "monitor.server",
-  "system.notifications": null,
   "system.params": "system.params",
   "system.roles": "system.roles",
   "system.sessions": "monitor.sessions",
   "system.users": "system.users",
   "task.jobs": "ops.jobs",
   "task.schedules": "ops.jobs",
+  "messaging.inbox": "ops.messaging.inbox",
+  "messaging.campaigns": "ops.messaging.campaigns",
+  "messaging.deliveries": null,
 };
 
 const SHELL_KEYS = [

@@ -6,10 +6,14 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { useLogin } from "@refinedev/core";
-import { Alert, Button, Form, Input, Typography } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { Alert, Button, Form, Input, Modal, Typography } from "antd";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { client } from "../forge-client";
+import {
+  SliderCaptcha,
+  type SliderCaptchaChallenge,
+} from "../components/SliderCaptcha";
+import { authApi, client } from "../forge-client";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 
 type LoginVars = {
@@ -20,22 +24,42 @@ type LoginVars = {
   captcha_code?: string;
 };
 
-type Challenge = { id: string; image_base64: string };
+type FormValues = {
+  username: string;
+  password: string;
+  entry?: string;
+};
 
 export function LoginPage() {
   const { mutateAsync: login, isPending } = useLogin<LoginVars>();
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   const [captchaRequired, setCaptchaRequired] = useState(false);
-  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [challenge, setChallenge] = useState<SliderCaptchaChallenge | null>(null);
+  const [captchaLoading, setCaptchaLoading] = useState(false);
+  const [sliderReset, setSliderReset] = useState(0);
   const [advanced, setAdvanced] = useState(false);
-  const [form] = Form.useForm();
+  const [mfaOpen, setMfaOpen] = useState(false);
+  const [mfaPending, setMfaPending] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [form] = Form.useForm<FormValues>();
+  const pendingRef = useRef<FormValues | null>(null);
+  const loggingIn = useRef(false);
 
   const loadCaptcha = useCallback(async () => {
+    setCaptchaLoading(true);
+    setChallenge(null);
     try {
-      setChallenge(await client.get<Challenge>("/auth/captcha"));
+      const next = await client.get<SliderCaptchaChallenge>("/auth/captcha");
+      setChallenge(next);
+      setSliderReset((n) => n + 1);
     } catch (err) {
       setError((err as Error).message);
+      setModalOpen(false);
+    } finally {
+      setCaptchaLoading(false);
     }
   }, []);
 
@@ -43,18 +67,90 @@ export function LoginPage() {
     let cancelled = false;
     void client
       .get<{ captcha_required: boolean }>("/auth/login-config")
-      .then(async (config) => {
-        if (cancelled) return;
-        setCaptchaRequired(config.captcha_required);
-        if (config.captcha_required) await loadCaptcha();
+      .then((config) => {
+        if (!cancelled) setCaptchaRequired(config.captcha_required);
       })
       .catch(() => {
-        /* config is advisory; login still reports requirements */
+        /* config is advisory */
       });
     return () => {
       cancelled = true;
     };
-  }, [loadCaptcha]);
+  }, []);
+
+  const finishAfterSession = useCallback(async () => {
+    window.location.assign("/dashboard");
+  }, []);
+
+  const submitLogin = useCallback(
+    async (values: FormValues, ticket?: string | null) => {
+      if (loggingIn.current) return;
+      loggingIn.current = true;
+      setError(null);
+      try {
+        await login({
+          username: String(values.username),
+          password: String(values.password),
+          entry: values.entry ? String(values.entry) : "admin",
+          captcha_id: ticket ?? undefined,
+          captcha_code: ticket ? "PASS" : undefined,
+        });
+      } catch (err) {
+        const failure = err as Error & {
+          code?: string;
+          pending_token?: string;
+        };
+        if (failure.code === "mfa_required" && failure.pending_token) {
+          setMfaPending(failure.pending_token);
+          setMfaCode("");
+          setMfaOpen(true);
+          return;
+        }
+        setError(
+          captchaRequired && failure.code === "bad_request"
+            ? t("auth.captchaInvalid")
+            : (failure.message ?? t("auth.loginFailed")),
+        );
+      } finally {
+        loggingIn.current = false;
+        pendingRef.current = null;
+      }
+    },
+    [captchaRequired, login, t],
+  );
+
+  const submitMfa = useCallback(async () => {
+    if (!mfaPending || !mfaCode.trim()) return;
+    setMfaBusy(true);
+    setError(null);
+    try {
+      await authApi.mfaChallenge({
+        pending_token: mfaPending,
+        code: mfaCode.trim(),
+      });
+      setMfaOpen(false);
+      await finishAfterSession();
+    } catch (err) {
+      setError((err as Error).message ?? t("auth.mfaInvalid"));
+    } finally {
+      setMfaBusy(false);
+    }
+  }, [finishAfterSession, mfaCode, mfaPending, t]);
+
+  const openCaptchaModal = useCallback(
+    (values: FormValues) => {
+      pendingRef.current = values;
+      setModalOpen(true);
+      void loadCaptcha();
+    },
+    [loadCaptcha],
+  );
+
+  const closeCaptchaModal = useCallback(() => {
+    setModalOpen(false);
+    setChallenge(null);
+    pendingRef.current = null;
+  }, []);
 
   return (
     <div className="fa-login">
@@ -95,35 +191,26 @@ export function LoginPage() {
           </Typography.Paragraph>
 
           {error ? (
-            <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} closable onClose={() => setError(null)} />
+            <Alert
+              type="error"
+              showIcon
+              message={error}
+              style={{ marginBottom: 16 }}
+              closable
+              onClose={() => setError(null)}
+            />
           ) : null}
 
           <Form
             form={form}
             layout="vertical"
             requiredMark={false}
-            onFinish={async (values) => {
-              setError(null);
-              try {
-                await login({
-                  username: String(values.username),
-                  password: String(values.password),
-                  entry: values.entry ? String(values.entry) : "admin",
-                  captcha_id: challenge?.id,
-                  captcha_code: values.captcha_code ? String(values.captcha_code) : undefined,
-                });
-              } catch (err) {
-                const failure = err as Error & { code?: string };
-                setError(
-                  captchaRequired && failure.code === "bad_request"
-                    ? t("auth.captchaInvalid")
-                    : (failure.message ?? t("auth.loginFailed")),
-                );
-                if (captchaRequired) {
-                  form.resetFields(["captcha_code"]);
-                  void loadCaptcha();
-                }
+            onFinish={(values) => {
+              if (captchaRequired) {
+                openCaptchaModal(values);
+                return;
               }
+              void submitLogin(values);
             }}
           >
             <Form.Item
@@ -138,33 +225,12 @@ export function LoginPage() {
               label={t("auth.password")}
               rules={[{ required: true, message: t("auth.passwordRequired") }]}
             >
-              <Input.Password size="large" prefix={<LockOutlined />} autoComplete="current-password" />
+              <Input.Password
+                size="large"
+                prefix={<LockOutlined />}
+                autoComplete="current-password"
+              />
             </Form.Item>
-            {captchaRequired ? (
-              <Form.Item
-                name="captcha_code"
-                label={t("auth.captcha")}
-                rules={[{ required: true, message: t("auth.captchaRequired") }]}
-              >
-                <Input
-                  size="large"
-                  prefix={<SafetyOutlined />}
-                  autoComplete="off"
-                  placeholder={t("auth.captchaPlaceholder")}
-                  addonAfter={
-                    challenge ? (
-                      <img
-                        src={`data:image/png;base64,${challenge.image_base64}`}
-                        alt={t("auth.captcha")}
-                        title={t("auth.captchaRefresh")}
-                        onClick={() => void loadCaptcha()}
-                        className="fa-captcha"
-                      />
-                    ) : null
-                  }
-                />
-              </Form.Item>
-            ) : null}
             <Button
               type="link"
               size="small"
@@ -178,7 +244,13 @@ export function LoginPage() {
                 <Input size="large" placeholder="admin" />
               </Form.Item>
             ) : null}
-            <Button type="primary" size="large" block htmlType="submit" loading={isPending}>
+            <Button
+              type="primary"
+              size="large"
+              block
+              htmlType="submit"
+              loading={isPending || modalOpen}
+            >
               {t("auth.login")}
             </Button>
           </Form>
@@ -188,6 +260,59 @@ export function LoginPage() {
           </div>
         </div>
       </section>
+
+      <Modal
+        open={modalOpen}
+        title={t("auth.captchaModalTitle")}
+        footer={null}
+        centered
+        destroyOnHidden
+        maskClosable={!isPending}
+        keyboard={!isPending}
+        width={400}
+        className="fa-slider-captcha-modal"
+        onCancel={closeCaptchaModal}
+      >
+        <p className="fa-slider-captcha-modal-desc">{t("auth.captchaOverlay")}</p>
+        <SliderCaptcha
+          challenge={challenge}
+          disabled={isPending}
+          loading={captchaLoading}
+          resetKey={sliderReset}
+          onRefresh={() => void loadCaptcha()}
+          onPassed={(ticket) => {
+            const values = pendingRef.current;
+            window.setTimeout(() => {
+              setModalOpen(false);
+              setChallenge(null);
+              if (values) void submitLogin(values, ticket);
+            }, 420);
+          }}
+        />
+      </Modal>
+
+      <Modal
+        open={mfaOpen}
+        title={t("auth.mfaTitle")}
+        okText={t("auth.mfaVerify")}
+        confirmLoading={mfaBusy}
+        onOk={() => void submitMfa()}
+        onCancel={() => {
+          setMfaOpen(false);
+          setMfaPending(null);
+        }}
+        destroyOnHidden
+      >
+        <Typography.Paragraph type="secondary">{t("auth.mfaHint")}</Typography.Paragraph>
+        <Input
+          size="large"
+          value={mfaCode}
+          onChange={(e) => setMfaCode(e.target.value)}
+          placeholder={t("auth.mfaCode")}
+          autoComplete="one-time-code"
+          onPressEnter={() => void submitMfa()}
+        />
+      </Modal>
     </div>
   );
 }

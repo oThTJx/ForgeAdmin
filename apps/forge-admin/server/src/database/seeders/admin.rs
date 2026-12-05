@@ -1,6 +1,7 @@
 use crate::seed::seed_admin;
 use forge_auth::{PasswordHasher, UserDirectory};
-use forge_module_system::{SharedCatalog, SharedNotifications};
+use forge_module_messaging::InboxStore;
+use forge_module_system::SharedCatalog;
 use forge_seed::{report, SeedContext, SeedFuture, SeedReport, Seeder};
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ pub struct AdminSeeder {
     pub users: Arc<dyn UserDirectory>,
     pub catalog: SharedCatalog,
     pub hasher: Arc<dyn PasswordHasher>,
-    pub notifications: SharedNotifications,
+    pub inbox: Option<Arc<dyn InboxStore>>,
 }
 
 impl Seeder for AdminSeeder {
@@ -36,7 +37,7 @@ impl Seeder for AdminSeeder {
                 self.catalog.as_ref(),
                 self.hasher.as_ref(),
                 &self.password,
-                Some(self.notifications.as_ref()),
+                self.inbox.as_deref(),
             )
             .await
             .map_err(|e| forge_seed::SeedError::RunFailed {

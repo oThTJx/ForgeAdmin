@@ -5,8 +5,8 @@
 use forge_admin_runtime::{
     i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
     AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
-    PermissionContribution, PermissionPolicy, ResourceDataProvider, ResourceProviderContribution,
-    TableResourceProvider,
+    MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
+    ResourceProviderContribution, TableResourceProvider,
 };
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
 use forge_data::{Executor, Statement};
@@ -25,8 +25,19 @@ pub const RESOURCE_ID: &str = "orders";
 
 /// Columns used by [`TableResourceProvider`] and resource field policy.
 pub const ORDERS_COLUMNS: &[&str] = &[
-    "id", "title", "qty", "owner_id", "site", "dept_id", "deleted", "version",
+    "id",
+    "title",
+    "qty",
+    "owner_id",
+    "site",
+    "dept_id",
+    "tenant_id",
+    "deleted",
+    "version",
 ];
+
+const TENANT_ID_SQL: &str = "ALTER TABLE orders ADD COLUMN IF NOT EXISTS tenant_id TEXT;
+UPDATE orders SET tenant_id = 'default' WHERE tenant_id IS NULL;";
 
 pub fn resource_definition() -> AdminResourceSpec {
     let mut spec = AdminResourceSpec::new(RESOURCE_ID, "orders.access")
@@ -43,6 +54,7 @@ pub fn resource_definition() -> AdminResourceSpec {
         .field(AdminFieldSpec::text("owner_id"))
         .field(AdminFieldSpec::text("site"))
         .field(AdminFieldSpec::text("dept_id"))
+        .field(AdminFieldSpec::text("tenant_id").read_only())
         .field(AdminFieldSpec::bool("deleted").read_only())
         .scope("dept", "orders.scope.dept")
         .scope("all", "orders.scope.all");
@@ -58,6 +70,7 @@ pub fn resource_definition() -> AdminResourceSpec {
                 "site".into(),
                 "owner_id".into(),
                 "dept_id".into(),
+                "tenant_id".into(),
                 "version".into(),
             ],
             labels: None,
@@ -98,6 +111,10 @@ pub fn resource_definition() -> AdminResourceSpec {
         },
     };
     spec
+}
+
+pub fn migration_fragments() -> Vec<MigrationFragment> {
+    vec![MigrationFragment::new(1, "orders-tenant-id", TENANT_ID_SQL)]
 }
 
 fn permission_codes() -> Vec<&'static str> {
@@ -155,8 +172,8 @@ impl OrdersModule {
 /// Idempotent demo row for local / CI (schema comes from host frozen migrations).
 pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
     db.execute(Statement::new(
-        "INSERT INTO orders (id, title, qty, owner_id, site, dept_id)
-         VALUES ('o1', 'Sample order', 1, 'admin', 'hq', 'root')
+        "INSERT INTO orders (id, title, qty, owner_id, site, dept_id, tenant_id)
+         VALUES ('o1', 'Sample order', 1, 'admin', 'hq', 'root', 'default')
          ON CONFLICT (id) DO NOTHING",
         vec![],
     ))
@@ -194,10 +211,11 @@ impl Module for OrdersModule {
             .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || Ok(provider_di.clone()))
             .map_err(|e| ModuleError::Message(e.to_string()))?;
 
-        // Orders DDL is frozen in host migrations 1/4/5/8; register ownership only.
-        registrar.contribute_merge(MigrationContribution::owner(MODULE_ID), |dst, src| {
-            dst.merge(src)
-        })?;
+        // Base DDL is frozen in host migrations 1/4/5/8; tenant_id is module-local.
+        registrar.contribute_merge(
+            MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
+            |dst, src| dst.merge(src),
+        )?;
         registrar.contribute_merge(
             ResourceProviderContribution::single(RESOURCE_ID, provider),
             |dst, src| dst.merge(src),

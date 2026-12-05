@@ -41,8 +41,10 @@ export const I18N_NAMESPACE_ALIAS: Record<string, string> = {
   "system.sessions": "sessions",
   "system.login_logs": "loginLogs",
   "system.audit": "audit",
-  "system.notifications": "common",
   "system.monitor": "monitor",
+  "messaging.inbox": "messaging",
+  "messaging.campaigns": "messaging",
+  "messaging.deliveries": "messaging",
   "storage.files": "files",
   "task.jobs": "jobs",
   "task.schedules": "jobs",
@@ -276,12 +278,14 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       "resource_id",
     ],
   },
-  "system.notifications": {
-    titleKey: "common.message",
+  "messaging.inbox": {
+    titleKey: "messaging.inboxTitle",
     untranslated: [
       ...TECH_FIELDS,
       "body",
-      "read_at",
+      "category",
+      "campaign_id",
+      "source_module",
       "user_id",
       "created_at_unix",
       "level",
@@ -289,6 +293,14 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       "read_at_unix",
       "title",
     ],
+  },
+  "messaging.campaigns": {
+    titleKey: "messaging.campaignsTitle",
+    untranslated: [...TECH_FIELDS, "audience", "channels", "status", "title", "body"],
+  },
+  "messaging.deliveries": {
+    titleKey: "messaging.campaignsTitle",
+    untranslated: [...TECH_FIELDS, "campaign_id", "channel", "status", "user_id"],
   },
   "system.monitor": {
     titleKey: "server.title",

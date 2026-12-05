@@ -33,7 +33,16 @@ export function createAuthProvider(client: AdminApiClient) {
   return {
     loginConfig: () =>
       client.get<{ captcha_required: boolean }>("/auth/login-config"),
-    captcha: () => client.get<{ id: string; image: string }>("/auth/captcha"),
+    captcha: () =>
+      client.get<{
+        id: string;
+        background_base64: string;
+        piece_base64: string;
+        piece_y: number;
+        width: number;
+        height: number;
+        piece_size: number;
+      }>("/auth/captcha"),
     async login(vars: LoginVars) {
       const res = await client.post<{ ok?: boolean }>("/auth/login", {
         username: vars.username,

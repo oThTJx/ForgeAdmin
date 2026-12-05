@@ -7,7 +7,8 @@ mod samples;
 use forge_admin_runtime::MenuSeed;
 use forge_auth::{PasswordHasher, UserDirectory};
 use forge_data::Executor;
-use forge_module_system::{CatalogStore, NotificationStore, SharedCatalog, SharedNotifications};
+use forge_module_messaging::InboxStore;
+use forge_module_system::{CatalogStore, SharedCatalog};
 use forge_seed::{SeedError, SeedRegistry};
 use std::sync::Arc;
 
@@ -21,7 +22,7 @@ pub struct ProductSeedInput {
     pub catalog: SharedCatalog,
     pub users: Arc<dyn UserDirectory>,
     pub hasher: Arc<dyn PasswordHasher>,
-    pub notifications: SharedNotifications,
+    pub inbox: Option<Arc<dyn InboxStore>>,
     pub menus: Vec<MenuSeed>,
     pub db: Arc<dyn Executor>,
 }
@@ -38,7 +39,7 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
         users: input.users,
         catalog: input.catalog,
         hasher: input.hasher,
-        notifications: input.notifications,
+        inbox: input.inbox,
     }))?;
     #[cfg(feature = "orders")]
     registry.register(Arc::new(OrdersSampleSeeder {
@@ -53,4 +54,3 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
 
 /// Trait objects used by seeders (re-export convenience).
 pub type DynCatalog = dyn CatalogStore;
-pub type DynNotifications = dyn NotificationStore;

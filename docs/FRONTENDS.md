@@ -31,7 +31,7 @@ apps/forge-admin/web/          # 唯一前端 package
 1. **内部分层**：契约 / 运行时 / UI 分目录；不要把资源定义、i18n、HTTP 客户端散落到页面文件里重复实现。
 2. **schema checksum**：`src/shell/manifest.ts` 必须导出 `schemaChecksum: ADMIN_SCHEMA_CHECKSUM`。
 3. **菜单契约**：服务端 `component_key` 必须存在于 `src/registry.tsx`。
-4. **验收**：`node scripts/check-admin-frontends.mjs` + `scripts/check-frontend-isolation.sh`（或 `.ps1`）+ `pnpm` lint/typecheck/test/build。本地 Playwright 辅助脚本（`apps/forge-admin/web/scripts/ui-*.mjs`）不是 CI 门禁。
+4. **验收**：`node scripts/check-admin-frontends.mjs` + `scripts/check-frontend-isolation.sh`（或 `.ps1`）+ `pnpm` lint/typecheck/test/build。本地 Playwright 辅助脚本（`apps/forge-admin/web/scripts/ui-*.mjs`）默认不是 CI 门禁；在 Admin stack 已启动时设 `REQUIRE_E2E=1` 可经 `scripts/check-standards.ps1` 跑黄金路径（`e2e-admin.ps1` / `.sh`）。
 
 ## 本地开发
 
@@ -68,7 +68,12 @@ powershell -File scripts/check-frontend-isolation.ps1   # or bash scripts/check-
 
 # 需要 dev-admin-stack.sh 已运行；UI_EDGE 指向 Chrome/Edge
 bash scripts/e2e-admin.sh
+# 或 Windows：
+powershell -File scripts/e2e-admin.ps1
 CRUD=1 bash scripts/e2e-admin.sh
+
+# 把门禁挂进 standards（stack 必须已起）：
+REQUIRE_E2E=1 powershell -File scripts/check-standards.ps1
 ```
 
 E2E 截图输出到 `.dev/shots-*`（gitignored）。

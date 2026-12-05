@@ -38,6 +38,15 @@ pub enum StorageDriver {
     S3,
 }
 
+/// Multi-tenant filter mode (`FORGE_TENANT_MODE=off|required`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TenantMode {
+    #[default]
+    Off,
+    /// AND `tenant_id` onto Admin list/get scopes from identity attr `tenant`.
+    Required,
+}
+
 #[derive(Clone, Copy)]
 enum EnvMode {
     Admin,
@@ -84,6 +93,18 @@ pub struct AppConfig {
     pub profile_path: Option<std::path::PathBuf>,
     /// Optional `--bundles-dir` / pairs with a file profile.
     pub bundles_dir: Option<std::path::PathBuf>,
+    /// Optional SMTP for messaging email channel (`FORGE_SMTP_HOST` + `FORGE_SMTP_FROM`).
+    pub smtp: Option<forge_messaging_smtp::SmtpConfig>,
+    /// MFA secret cipher / recovery pepper (`FORGE_MFA_PEPPER`). Required off loopback.
+    pub mfa_pepper: Option<String>,
+    /// API key HMAC pepper (`FORGE_API_KEY_PEPPER`). Required off loopback.
+    pub api_key_pepper: Option<String>,
+    /// WebAuthn RP id (`FORGE_WEBAUTHN_RP_ID`); default derived from origin host.
+    pub webauthn_rp_id: Option<String>,
+    /// WebAuthn origin (`FORGE_WEBAUTHN_ORIGIN`); falls back to `FORGE_PUBLIC_URL`.
+    pub webauthn_origin: Option<String>,
+    /// Tenant row filter mode (`FORGE_TENANT_MODE`).
+    pub tenant_mode: TenantMode,
 }
 
 impl AppConfig {
@@ -266,6 +287,13 @@ impl AppConfig {
             false,
             "FORGE_SEED_FORCE",
         )?;
+        let smtp = forge_messaging_smtp::SmtpConfig::from_env()?;
+
+        let mfa_pepper = optional_env_secret("FORGE_MFA_PEPPER");
+        let api_key_pepper = optional_env_secret("FORGE_API_KEY_PEPPER");
+        let webauthn_rp_id = optional_env_secret("FORGE_WEBAUTHN_RP_ID");
+        let webauthn_origin = optional_env_secret("FORGE_WEBAUTHN_ORIGIN");
+        let tenant_mode = parse_tenant_mode(std::env::var("FORGE_TENANT_MODE").ok().as_deref())?;
 
         Ok(Self {
             database_url,
@@ -291,6 +319,12 @@ impl AppConfig {
             seed_force,
             profile_path: None,
             bundles_dir: None,
+            smtp,
+            mfa_pepper,
+            api_key_pepper,
+            webauthn_rp_id,
+            webauthn_origin,
+            tenant_mode,
         })
     }
 
@@ -329,6 +363,12 @@ impl AppConfig {
             seed_force: false,
             profile_path: None,
             bundles_dir: None,
+            smtp: None,
+            mfa_pepper: None,
+            api_key_pepper: None,
+            webauthn_rp_id: None,
+            webauthn_origin: None,
+            tenant_mode: TenantMode::Off,
         }
     }
 
@@ -469,6 +509,28 @@ fn is_loopback_host(host: &str) -> bool {
     matches!(h, "127.0.0.1" | "::1" | "localhost")
 }
 
+fn optional_env_secret(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Parse `FORGE_TENANT_MODE` (`off` default, or `required`).
+pub fn parse_tenant_mode(raw: Option<&str>) -> Result<TenantMode, String> {
+    let raw = raw
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("off");
+    match raw.to_ascii_lowercase().as_str() {
+        "off" | "0" | "false" | "none" => Ok(TenantMode::Off),
+        "required" | "on" | "1" | "true" => Ok(TenantMode::Required),
+        other => Err(format!(
+            "FORGE_TENANT_MODE must be off|required, got {other}"
+        )),
+    }
+}
+
 /// Parse `FORGE_CACHE_DRIVER` / `FORGE_CACHE_NAMESPACE`.
 ///
 /// `redis` requires a non-empty Redis URL. Default driver is `none`.
@@ -556,6 +618,12 @@ mod tests {
             seed_force: false,
             profile_path: None,
             bundles_dir: None,
+            smtp: None,
+            mfa_pepper: None,
+            api_key_pepper: None,
+            webauthn_rp_id: None,
+            webauthn_origin: None,
+            tenant_mode: TenantMode::Off,
         };
         assert_eq!(cfg.max_body_bytes(), 100 * 2 + 256 * 1024);
     }

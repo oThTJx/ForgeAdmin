@@ -99,7 +99,18 @@ async function syncLocale(me: Identity) {
 export function forgeAuthProvider() {
   return {
     login: async (vars: LoginVars) => {
-      await authApi.login(vars);
+      const res = await authApi.login(vars);
+      if (res.mfa_required) {
+        const err = new Error("mfa_required") as Error & {
+          code?: string;
+          pending_token?: string;
+          factors?: string[];
+        };
+        err.code = "mfa_required";
+        err.pending_token = res.pending_token;
+        err.factors = res.factors;
+        throw err;
+      }
       const me = await authApi.me().catch(() => null);
       if (me) await syncLocale(me);
       return { success: true, redirectTo: "/dashboard" };

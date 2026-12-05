@@ -5,7 +5,6 @@
 
 use crate::captcha::CaptchaSettings;
 use crate::catalog::{CatalogStore, UserProfileExtra};
-use crate::notifications::NotificationStore;
 use forge_admin_runtime::{mount_admin_meta, mount_audit_log, mount_saved_views, PermissionPolicy};
 use forge_auth::{
     CurrentUser, PasswordHasher, SessionStore, UserAccount, UserDirectory, UserStatus,
@@ -18,17 +17,21 @@ use std::sync::Arc;
 
 pub type SharedCatalog = Arc<dyn CatalogStore>;
 pub type SharedCaptchas = Arc<CaptchaSettings>;
-pub type SharedNotifications = Arc<dyn NotificationStore>;
 pub type SharedUsers = Arc<dyn UserDirectory>;
 pub type SharedSessions = Arc<dyn SessionStore>;
 pub type SharedHasher = Arc<dyn PasswordHasher>;
 pub type SharedInvalidation = Arc<dyn SessionInvalidation>;
 
+mod api_keys;
 mod auth;
+mod mfa;
 mod monitor;
-mod notifications;
+mod security;
 mod system;
 mod users;
+
+pub use auth::{LoginMfaDeps, SharedLoginMfa};
+pub use mfa::{SharedTotpVerifier, SharedWebAuthn};
 
 pub(super) const LIST_PAGE: u64 = 20;
 
@@ -73,7 +76,15 @@ pub(super) fn public_routes() -> Router {
     Router::new()
         .get("/auth/login-config", HandlerFn::new(auth::login_config))
         .get("/auth/captcha", HandlerFn::new(auth::captcha))
+        .post(
+            "/auth/captcha/verify",
+            HandlerFnBody::new(auth::captcha_verify),
+        )
         .post("/auth/login", HandlerFnBody::new(auth::login))
+        .post(
+            "/auth/mfa/challenge",
+            HandlerFnBody::new(mfa::mfa_challenge),
+        )
 }
 
 pub(super) fn protected_routes() -> Router {
@@ -85,6 +96,43 @@ pub(super) fn protected_routes() -> Router {
             HandlerFnBody::new(auth::change_password),
         )
         .post("/auth/locale", HandlerFnBody::new(auth::set_locale))
+        .get("/auth/mfa/status", HandlerFn::new(mfa::mfa_status))
+        .post(
+            "/auth/mfa/totp/enroll",
+            HandlerFn::new(mfa::totp_enroll),
+        )
+        .post(
+            "/auth/mfa/totp/confirm",
+            HandlerFnBody::new(mfa::totp_confirm),
+        )
+        .post(
+            "/auth/mfa/totp/disable",
+            HandlerFnBody::new(mfa::totp_disable),
+        )
+        .post(
+            "/auth/mfa/webauthn/register/begin",
+            HandlerFn::new(mfa::webauthn_register_begin),
+        )
+        .post(
+            "/auth/mfa/webauthn/register/finish",
+            HandlerFnBody::new(mfa::webauthn_register_finish),
+        )
+        .delete(
+            "/auth/mfa/webauthn/{id}",
+            HandlerFn::new(mfa::webauthn_revoke),
+        )
+        .get(
+            "/admin/security/api-keys",
+            HandlerFn::new(api_keys::list_keys),
+        )
+        .post(
+            "/admin/security/api-keys",
+            HandlerFnBody::new(api_keys::issue_key),
+        )
+        .delete(
+            "/admin/security/api-keys/{id}",
+            HandlerFn::new(api_keys::revoke_key),
+        )
         .get(
             "/admin/access",
             HandlerFn::new(monitor::access_check_handler),
@@ -94,6 +142,10 @@ pub(super) fn protected_routes() -> Router {
         .get(
             "/admin/system/monitor",
             HandlerFn::new(monitor::system_monitor),
+        )
+        .get(
+            "/admin/security/status",
+            HandlerFn::new(security::security_status),
         )
         .get("/admin/users", HandlerFn::new(users::list_users))
         .post("/admin/users", HandlerFnBody::new(users::create_user))
@@ -169,15 +221,6 @@ pub(super) fn protected_routes() -> Router {
         .delete(
             "/admin/sessions/{id}",
             HandlerFn::new(monitor::kick_session),
-        )
-        .get("/admin/notifications", HandlerFn::new(notifications::list))
-        .post(
-            "/admin/notifications/read",
-            HandlerFnBody::new(notifications::mark_read),
-        )
-        .post(
-            "/admin/notifications/read-all",
-            HandlerFn::new(notifications::read_all),
         )
         .merge(mount_audit_log::<PermissionPolicy>())
         .merge(mount_admin_meta::<PermissionPolicy>())

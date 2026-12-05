@@ -11,10 +11,12 @@ use forge_contracts::cache::CacheStore;
 use forge_data::Executor;
 use forge_data_postgres::PgDatabase;
 use forge_kernel::di::ContainerBuilder;
+use forge_module_messaging::SharedRealtimeHub;
 use forge_module_storage::SharedStorage;
 use forge_module_system::{
-    SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedNotifications,
-    SharedSavedViews, SharedSessions, SharedUsers,
+    LoginMfaDeps, SharedApiKeys, SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation,
+    SharedLoginMfa, SharedMfaPending, SharedSavedViews, SharedSessions, SharedTotpStore,
+    SharedTotpVerifier, SharedUsers, SharedWebAuthn, SharedWebAuthnCreds,
 };
 use forge_module_task::SharedJobAdmin;
 use forge_web::{OriginPolicy, UrlGenerator};
@@ -33,7 +35,6 @@ pub struct DiInputs {
     pub sessions: SharedSessions,
     pub hasher: SharedHasher,
     pub captchas: SharedCaptchas,
-    pub notifications: SharedNotifications,
     pub saved_views: SharedSavedViews,
     pub audit: SharedAudit,
     pub admin: AppAdmin,
@@ -44,6 +45,13 @@ pub struct DiInputs {
     pub http_metrics: Arc<forge_web::Metrics>,
     pub urls: Arc<UrlGenerator>,
     pub capability_catalog: CapabilityCatalog,
+    pub realtime_hub: SharedRealtimeHub,
+    pub totp: SharedTotpStore,
+    pub totp_verifier: SharedTotpVerifier,
+    pub mfa_pending: SharedMfaPending,
+    pub webauthn_creds: SharedWebAuthnCreds,
+    pub webauthn: SharedWebAuthn,
+    pub api_keys: SharedApiKeys,
     /// Durable run kinds contributed by enabled Modules (`agent-run` feature).
     #[cfg(feature = "agent-run")]
     pub run_kinds: Vec<String>,
@@ -61,7 +69,6 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
         sessions,
         hasher,
         captchas,
-        notifications,
         saved_views,
         audit,
         admin,
@@ -72,6 +79,13 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
         http_metrics,
         urls,
         capability_catalog: _capability_catalog,
+        realtime_hub,
+        totp,
+        totp_verifier,
+        mfa_pending,
+        webauthn_creds,
+        webauthn,
+        api_keys,
         #[cfg(feature = "agent-run")]
         run_kinds,
     } = input;
@@ -86,17 +100,36 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
         .map_err(|e| e.to_string())?;
     b.singleton::<SharedUsers>(move || Ok(users.clone()))
         .map_err(|e| e.to_string())?;
+    let login_mfa: SharedLoginMfa = Arc::new(LoginMfaDeps {
+        totp: totp.clone(),
+        pending: mfa_pending.clone(),
+        sessions: sessions.clone(),
+    });
     b.singleton::<SharedSessions>(move || Ok(sessions.clone()))
         .map_err(|e| e.to_string())?;
     b.singleton::<SharedHasher>(move || Ok(hasher.clone()))
         .map_err(|e| e.to_string())?;
     b.singleton::<SharedCaptchas>(move || Ok(captchas.clone()))
         .map_err(|e| e.to_string())?;
-    b.singleton::<SharedNotifications>(move || Ok(notifications.clone()))
+    b.singleton::<SharedRealtimeHub>(move || Ok(realtime_hub.clone()))
         .map_err(|e| e.to_string())?;
     b.singleton::<SharedSavedViews>(move || Ok(saved_views.clone()))
         .map_err(|e| e.to_string())?;
     b.singleton::<SharedInvalidation>(move || Ok(invalidation.clone()))
+        .map_err(|e| e.to_string())?;
+    b.singleton::<SharedTotpStore>(move || Ok(totp.clone()))
+        .map_err(|e| e.to_string())?;
+    b.singleton::<SharedTotpVerifier>(move || Ok(totp_verifier.clone()))
+        .map_err(|e| e.to_string())?;
+    b.singleton::<SharedMfaPending>(move || Ok(mfa_pending.clone()))
+        .map_err(|e| e.to_string())?;
+    b.singleton::<SharedWebAuthnCreds>(move || Ok(webauthn_creds.clone()))
+        .map_err(|e| e.to_string())?;
+    b.singleton::<SharedWebAuthn>(move || Ok(webauthn.clone()))
+        .map_err(|e| e.to_string())?;
+    b.singleton::<SharedApiKeys>(move || Ok(api_keys.clone()))
+        .map_err(|e| e.to_string())?;
+    b.singleton::<SharedLoginMfa>(move || Ok(login_mfa.clone()))
         .map_err(|e| e.to_string())?;
     let audit_for_di = audit.clone();
     b.singleton::<SharedAudit>(move || Ok(audit_for_di.clone()))

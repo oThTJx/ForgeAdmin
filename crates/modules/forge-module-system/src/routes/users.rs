@@ -1,17 +1,25 @@
 //! User management routes.
 
 use super::{
-    public_user, require_perm, SharedCatalog, SharedHasher, SharedInvalidation,
-    SharedNotifications, SharedUsers, LIST_PAGE,
+    public_user, require_perm, SharedCatalog, SharedHasher, SharedInvalidation, SharedUsers,
+    LIST_PAGE,
 };
 use crate::catalog::UserProfileExtra;
-use crate::notifications::NotificationRecord;
-use forge_auth::{unix_now, CurrentUser, UserAccount, UserStatus};
+use forge_auth::{CurrentUser, UserAccount, UserStatus};
+use forge_kernel::core::{IdempotencyKey, ModuleContext, ModuleId};
+use forge_module_messaging_api::{MessageCategory, MessagePublisher, NotifyRequest};
 use forge_web::{Inject, Json, Path, Query, WebError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use uuid::Uuid;
+
+type SharedPublisher = Arc<dyn MessagePublisher>;
+
+fn system_ctx() -> ModuleContext {
+    ModuleContext::system(ModuleId::new("forge.module.system"), Uuid::new_v4().to_string())
+}
 
 pub(super) async fn list_users(
     user: CurrentUser,
@@ -53,7 +61,7 @@ pub(super) async fn create_user(
     Inject(users): Inject<SharedUsers>,
     Inject(hasher): Inject<SharedHasher>,
     Inject(catalog): Inject<SharedCatalog>,
-    Inject(notifications): Inject<SharedNotifications>,
+    Inject(publisher): Inject<SharedPublisher>,
     Json(input): Json<UserWrite>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.create")?;
@@ -120,8 +128,12 @@ pub(super) async fn create_user(
         .get_user_extra(id.clone())
         .await
         .map_err(WebError::Internal)?;
-    let welcome = welcome_notification(&id, &account.locale);
-    let _ = notifications.create(welcome).await;
+    let welcome = welcome_notify(&id, &account.locale);
+    let key = IdempotencyKey::new(format!("welcome:{id}"))
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+    let _ = publisher
+        .notify_user(&system_ctx(), &key, welcome)
+        .await;
     Ok(Json(json!({ "data": public_user(&account, &extra) })))
 }
 
@@ -271,7 +283,7 @@ pub(super) async fn reset_password(
     Inject(users): Inject<SharedUsers>,
     Inject(hasher): Inject<SharedHasher>,
     Inject(inv): Inject<SharedInvalidation>,
-    Inject(notifications): Inject<SharedNotifications>,
+    Inject(publisher): Inject<SharedPublisher>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.update")?;
@@ -291,43 +303,49 @@ pub(super) async fn reset_password(
     users.save(account).await.map_err(WebError::from)?;
     let _ = inv.revoke_user_sessions(&id).await;
     let note = if locale.starts_with("en") {
-        NotificationRecord::new(
+        NotifyRequest::in_app(
             id.clone(),
             "Password reset",
             "An administrator reset your password. Sign in with the new one.",
-            unix_now(),
         )
+        .with_category(MessageCategory::Security)
+        .with_source("forge.module.system")
     } else {
-        NotificationRecord::new(
+        NotifyRequest::in_app(
             id.clone(),
             "密码已重置",
             "管理员重置了你的登录密码，请使用新密码重新登录。",
-            unix_now(),
-        )
+            )
+        .with_category(MessageCategory::Security)
+        .with_source("forge.module.system")
     };
-    let _ = notifications.create(note).await;
+    let key = IdempotencyKey::new(format!("pwreset:{id}:{}", Uuid::new_v4()))
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+    let _ = publisher.notify_user(&system_ctx(), &key, note).await;
     Ok(Json(json!({ "ok": true })))
 }
 
 /// First-login welcome message, localized to the target account.
-fn welcome_notification(user_id: &str, locale: &str) -> NotificationRecord {
+fn welcome_notify(user_id: &str, locale: &str) -> NotifyRequest {
     if locale.starts_with("en") {
-        NotificationRecord::new(
+        NotifyRequest::in_app(
             user_id,
             "Welcome",
             "Your account is ready. You can change your password in Profile.",
-            unix_now(),
         )
         .with_level("success")
         .with_link("/profile")
+        .with_category(MessageCategory::System)
+        .with_source("forge.module.system")
     } else {
-        NotificationRecord::new(
+        NotifyRequest::in_app(
             user_id,
             "欢迎使用",
             "账号已创建，可在个人中心修改密码。",
-            unix_now(),
         )
         .with_level("success")
         .with_link("/profile")
+        .with_category(MessageCategory::System)
+        .with_source("forge.module.system")
     }
 }

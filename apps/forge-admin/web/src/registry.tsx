@@ -3,7 +3,7 @@ import { lazy, type ComponentType } from "react";
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: d3bf11547542d515f1e31fc872c50e241c58be2f5a077dc8e4ea71648c4ab88a
+ * SHA-256: 009e05c22b9eb5b7a21161407f4e54a14821ce1edc19c240394de2f0166b59d5
  *
  * componentKey → page. Module UI under src/admin/modules/<name> is imported only
  * when the active schema includes that module's resource/component_key.
@@ -47,6 +47,12 @@ export const componentRegistry: Record<string, ComponentType> = {
   ),
   "ops.jobs": lazy(() =>
     import("./pages/jobs").then((m) => ({ default: m.JobsPage })),
+  ),
+  "ops.messaging.campaigns": lazy(() =>
+    import("./pages/messaging").then((m) => ({ default: m.MessagingCampaignsPage })),
+  ),
+  "ops.messaging.inbox": lazy(() =>
+    import("./pages/messaging").then((m) => ({ default: m.MessagingInboxPage })),
   ),
   profile: lazy(() =>
     import("./pages/profile").then((m) => ({ default: m.ProfilePage })),

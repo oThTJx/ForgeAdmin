@@ -1,7 +1,7 @@
 import { BellOutlined } from "@ant-design/icons";
 import { timeAgo, type NotificationRow } from "@/admin";
 import { App, Badge, Button, Empty, Popover, Tag, Typography } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { adminApi } from "../forge-client";
@@ -12,6 +12,12 @@ const LEVEL_COLOR: Record<string, string> = {
   info: "blue",
 };
 
+function realtimeWsUrl(): string {
+  const proto = window.location.protocol === "https:" ? "wss" : "ws";
+  const host = window.location.host;
+  return `${proto}://${host}/realtime/ws`;
+}
+
 export function NotificationBell() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
@@ -19,10 +25,11 @@ export function NotificationBell() {
   const [rows, setRows] = useState<NotificationRow[]>([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
+  const wsRef = useRef<WebSocket | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const body = await adminApi.notifications(8);
+      const body = await adminApi.messagingInbox({ limit: 8 });
       setRows(body.data ?? []);
       setUnread(body.unread ?? 0);
     } catch {
@@ -33,13 +40,44 @@ export function NotificationBell() {
   useEffect(() => {
     void load();
     const timer = window.setInterval(() => void load(), 60_000);
-    return () => window.clearInterval(timer);
+
+    let closed = false;
+    let retry: number | undefined;
+    const connect = () => {
+      if (closed) return;
+      try {
+        const ws = new WebSocket(realtimeWsUrl());
+        wsRef.current = ws;
+        ws.onmessage = () => {
+          void load();
+        };
+        ws.onclose = () => {
+          wsRef.current = null;
+          if (!closed) {
+            retry = window.setTimeout(connect, 15_000);
+          }
+        };
+        ws.onerror = () => {
+          ws.close();
+        };
+      } catch {
+        /* fall back to poll */
+      }
+    };
+    connect();
+
+    return () => {
+      closed = true;
+      window.clearInterval(timer);
+      if (retry) window.clearTimeout(retry);
+      wsRef.current?.close();
+    };
   }, [load]);
 
   const openItem = async (row: NotificationRow) => {
     if (!row.read_at_unix) {
       try {
-        await adminApi.markNotificationsRead([row.id]);
+        await adminApi.markMessagingInboxRead([row.id]);
       } catch {
         /* reconcile on refresh */
       }
@@ -53,7 +91,7 @@ export function NotificationBell() {
 
   const readAll = async () => {
     try {
-      await adminApi.markAllNotificationsRead();
+      await adminApi.markAllMessagingInboxRead();
       message.success(t("notifications.markAllRead"));
     } finally {
       void load();
@@ -86,7 +124,9 @@ export function NotificationBell() {
                   ) : null}
                   {row.title}
                 </span>
-                <span className="fa-muted">{timeAgo(row.created_at_unix, i18n.language as "zh-CN" | "en-US")}</span>
+                <span className="fa-muted">
+                  {timeAgo(row.created_at_unix, i18n.language as "zh-CN" | "en-US")}
+                </span>
               </div>
               <div className="fa-notification-body">{row.body}</div>
             </button>
@@ -94,6 +134,18 @@ export function NotificationBell() {
         ) : (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("notifications.empty")} />
         )}
+      </div>
+      <div className="fa-notifications-foot">
+        <Button
+          type="link"
+          size="small"
+          onClick={() => {
+            setOpen(false);
+            navigate("/ops/messaging/inbox");
+          }}
+        >
+          {t("notifications.all")}
+        </Button>
       </div>
     </div>
   );

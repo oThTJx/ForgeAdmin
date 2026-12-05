@@ -1632,6 +1632,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "email-encoding"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9f690ae2169f2ceb3f45b28b6fcd8fa16839f2f5c8818546774b9425f5f71004"
+dependencies = [
+ "base64 0.23.1",
+ "memchr",
+]
+
+[[package]]
+name = "email_address"
+version = "0.2.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5ab6bbd053d3cdc62ba3de82aae11530a97bbd5b3a572fbdbcd0f0e545e3ff21"
+
+[[package]]
 name = "encoding_rs"
 version = "0.8.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1846,6 +1862,7 @@ dependencies = [
  "forge-jobs",
  "forge-kernel",
  "forge-mcp",
+ "forge-messaging-smtp",
  "forge-model",
  "forge-module-affiliate",
  "forge-module-case-analysis",
@@ -1853,6 +1870,8 @@ dependencies = [
  "forge-module-distribution",
  "forge-module-health",
  "forge-module-mall",
+ "forge-module-messaging",
+ "forge-module-messaging-api",
  "forge-module-orders",
  "forge-module-storage",
  "forge-module-system",
@@ -2061,10 +2080,12 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "forge-admin-runtime",
+ "forge-analytics",
  "forge-compose",
  "forge-contracts",
  "forge-data",
  "forge-kernel",
+ "forge-module-distribution",
  "forge-web",
  "serde",
  "serde_json",
@@ -2223,6 +2244,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-messaging-smtp"
+version = "0.1.0"
+dependencies = [
+ "forge-module-messaging-api",
+ "lettre",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-model"
 version = "0.1.0"
 dependencies = [
@@ -2328,6 +2359,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-module-messaging"
+version = "0.1.0"
+dependencies = [
+ "forge-admin-runtime",
+ "forge-auth",
+ "forge-contracts",
+ "forge-data",
+ "forge-data-postgres",
+ "forge-jobs",
+ "forge-kernel",
+ "forge-module-messaging-api",
+ "forge-web",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "forge-module-messaging-api"
+version = "0.1.0"
+dependencies = [
+ "forge-kernel",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "forge-module-orders"
 version = "0.1.0"
 dependencies = [
@@ -2369,13 +2431,17 @@ dependencies = [
  "forge-contracts",
  "forge-data-postgres",
  "forge-kernel",
+ "forge-module-messaging-api",
  "forge-web",
+ "hmac 0.12.1",
  "http 1.6.0",
  "image",
  "rand 0.8.8",
+ "rand_core 0.6.4",
  "redis",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx",
  "sysinfo",
  "tokio",
@@ -3396,6 +3462,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "lettre"
+version = "0.11.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15000d8223b52e56d577590183331413c0ef732ebdd9c9b6aebce15824aba899"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "email-encoding",
+ "email_address",
+ "fastrand",
+ "futures-io",
+ "futures-util",
+ "httpdate",
+ "idna",
+ "mime",
+ "nom",
+ "percent-encoding",
+ "quoted_printable",
+ "rustls 0.23.48",
+ "socket2 0.6.5",
+ "tokio",
+ "tokio-rustls 0.26.6",
+ "url",
+ "webpki-roots",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3569,6 +3662,15 @@ name = "multiversion_no_op"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
+
+[[package]]
+name = "nom"
+version = "8.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "ntapi"
@@ -4194,6 +4296,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "quoted_printable"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "478e0585659a122aa407eb7e3c0e1fa51b1d8a870038bd29f0cf4a8551eea972"
+
+[[package]]
 name = "r-efi"
 version = "5.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4559,6 +4667,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
 dependencies = [
  "aws-lc-rs",
+ "log",
  "once_cell",
  "ring",
  "rustls-pki-types",

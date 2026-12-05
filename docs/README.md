@@ -14,6 +14,13 @@ Live docs only. Historical research and completed plans live under `archive/`.
 | [RELEASE.md](RELEASE.md) | Release checklist |
 | [UPGRADING.md](UPGRADING.md) | Format / MSRV / dependency upgrades |
 | [SUPPORTED-VERSIONS.md](SUPPORTED-VERSIONS.md) | Pinned toolchain floors |
+| [ops/MULTI-TENANCY.md](ops/MULTI-TENANCY.md) | Tenant isolation grades + author checklist |
+| [ops/ENTERPRISE-AUTH.md](ops/ENTERPRISE-AUTH.md) | MFA / WebAuthn / API key surface matrix |
+| [ops/AUDIT-CONSISTENCY.md](ops/AUDIT-CONSISTENCY.md) | Audit vs write-path same-tx policy |
+| [ops/WORKFLOW-TEMPORAL.md](ops/WORKFLOW-TEMPORAL.md) | Temporal adapter ops (no History embed) |
+| [ops/SEARCH.md](ops/SEARCH.md) | Search grades L0 filter / L1 FTS / L2 external |
+| [ops/OPENAPI-CLIENTS.md](ops/OPENAPI-CLIENTS.md) | OpenAPI export + client generation |
+| [ops/BACKUP.md](ops/BACKUP.md) | Backup / agent-run retention |
 | [superpowers/README.md](superpowers/README.md) | Current program index (Plan 0 authorized) |
 | `archive/research/` | Historical design research (ADR drafts, reviews) |
 | `archive/references/` | Third-party source samples used during research |

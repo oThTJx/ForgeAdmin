@@ -41,20 +41,19 @@ Seam / Contribution**. This ADR ratifies how invokable contract metadata fits
    stay typed Rust.
 6. **No parallel package world.** Do not create `crates/capabilities/`,
    `FOUNDATION.md`, or `LAYER-CONTRACTS.md`. Dependency-layer authority stays in
-   [`PLATFORM-CONTRACTS.md`](../PLATFORM-CONTRACTS.md). Detailed DTO shapes land
-   in `forge-contracts` in later Plan 1 tasks; Kernel stays generic and must not
-   depend on those DTOs.
-7. **Catalog is derived.** A future compose/Profile catalog is built only from
-   atomic Capability Contributions (observations). Hand-written second catalogs
+   [`PLATFORM-CONTRACTS.md`](../PLATFORM-CONTRACTS.md). Capability DTOs live in
+   `forge-contracts`; Kernel stays generic and must not depend on those DTOs.
+7. **Catalog is derived.** Compose/Profile catalog is built only from atomic
+   Capability Contributions (observations). Host preflight and
+   `forge inspect --json` consume that catalog. Hand-written second catalogs
    are forbidden (same rule as Seam `describe` vs `Module::descriptor`).
 
 ### Compatibility note (0.2 MCP)
 
-Read-only MCP meta tools that project `AdminResourceSpec` directly are a
-**temporary exception** to “Projection references a Capability” so 0.2 can ship
-before this catalog exists. New business capabilities must not be added through
-`AdminResource` as a substitute Capability. The exception retires when Plan 1 +
-Plan 4A expose the catalog.
+Read-only MCP meta tools that project `AdminResourceSpec` directly remain a
+**temporary exception** to “Projection references a Capability”. New business
+capabilities must not be added through `AdminResource` as a substitute
+Capability. Prefer catalog bindings (Plan 4A projections) for new tools.
 
 ## Ontology consistency checklist
 
@@ -82,8 +81,6 @@ If any box cannot be checked, the change is inconsistent with this ADR.
 
 ## Package / relation examples
 
-Illustrative only; CapabilityBinding types arrive in later Plan 1 tasks.
-
 ### Module → Contribution
 
 `forge-module-orders` owns `MenuContribution` and `AdminResourceContribution`
@@ -92,15 +89,15 @@ the sole owner; the host only consumes merged Contributions.
 
 ### Contribution → CapabilityBinding
 
-Planned: a Module contributes `CapabilityContribution { bindings }`, where each
-`CapabilityBinding` pairs one `CapabilityDescriptor` with one invokable handler.
-Descriptor-only or handler-only registration is invalid. Until that slot ships,
-Router / Job / AdminResource Contributions continue as compatibility paths.
+A Module contributes `CapabilityContribution` with atomic `CapabilityBinding`s
+(each pairs one `CapabilityDescriptor` with one invokable handler). Live
+examples: `distribution.accrue`, `mall.order.create`, `analytics.query`.
+Descriptor-only or handler-only registration is invalid. Router / Job /
+AdminResource Contributions remain valid for CRUD and non-catalog surfaces.
 
 ### Capability → Projection
 
-Planned: an Agent Tool or HTTP OpenAPI operation carries
-`ProjectionDescriptor { kind, capability_id, version, … }` and does not redefine
+Agent Tool / HTTP surfaces reference a capability id and must not redefine
 effect/policy. Example kinds: `Http`, `Admin`, `Cli`, `AgentTool`. Tool ∈
 ProjectionKind.
 
@@ -115,8 +112,8 @@ preflight and `ModuleApp` topo use these edges; they are not Capability ids.
 - Docs and gates continue to forbid Extension / plugins / `capabilities/` trees.
 - STANDARDS §0 vocabulary table stays five rows; Capability stays in the
   subordinate-metadata note + this ADR.
-- Implementation (typed descriptors, atomic binding, catalog, preflight order)
-  is deferred to Plan 1 Tasks 3+; this ADR is documentation ratification only.
+- Plan 1 runtime (typed descriptors, atomic binding, catalog, preflight,
+  `forge inspect --json`) is landed; this ADR remains the ontology authority.
 - Contract ownership and layer edges: [`PLATFORM-CONTRACTS.md`](../PLATFORM-CONTRACTS.md).
 
 ## References

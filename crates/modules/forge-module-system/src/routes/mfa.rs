@@ -1,0 +1,329 @@
+//! TOTP / WebAuthn MFA enroll + login challenge.
+
+use super::{SharedHasher, SharedSessions, SharedUsers};
+use crate::enterprise_auth::{
+    SharedMfaPending, SharedTotpStore, SharedWebAuthnCreds, MFA_PENDING_TTL_SECS,
+};
+use forge_auth::{
+    expiry_from_ttl, new_session_id, set_session_cookie, unix_now, CurrentUser, RegistrationFinish,
+    SessionRecord, TotpVerifier, WebAuthnRegistration, WebAuthnService,
+};
+use forge_web::{Inject, Json, Path, PeerAddr, WebError, WebResponse};
+use http::StatusCode;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::sync::Arc;
+use std::time::Duration;
+use uuid::Uuid;
+
+pub type SharedTotpVerifier = Arc<TotpVerifier>;
+pub type SharedWebAuthn = Arc<WebAuthnService>;
+
+const DEFAULT_SESSION_TTL: Duration = Duration::from_secs(60 * 60 * 12);
+
+#[derive(Deserialize)]
+pub(super) struct TotpConfirmIn {
+    code: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct TotpDisableIn {
+    password: Option<String>,
+    code: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct MfaChallengeIn {
+    pending_token: String,
+    code: Option<String>,
+    recovery_code: Option<String>,
+}
+
+pub(super) async fn totp_enroll(
+    user: CurrentUser,
+    Inject(store): Inject<SharedTotpStore>,
+    Inject(verifier): Inject<SharedTotpVerifier>,
+) -> Result<Json<Value>, WebError> {
+    if store
+        .is_enabled(&user.user.id)
+        .await
+        .map_err(WebError::Internal)?
+    {
+        return Err(WebError::BadRequest("totp already enabled".into()));
+    }
+    let enrollment = verifier
+        .enroll(&user.user.username)
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+    store
+        .save(&user.user.id, enrollment.account)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({
+        "otpauth_uri": enrollment.otpauth_uri,
+        "recovery_codes": enrollment.recovery_codes,
+        "pending": true,
+    })))
+}
+
+pub(super) async fn totp_confirm(
+    user: CurrentUser,
+    Inject(store): Inject<SharedTotpStore>,
+    Inject(verifier): Inject<SharedTotpVerifier>,
+    Json(input): Json<TotpConfirmIn>,
+) -> Result<Json<Value>, WebError> {
+    let mut account = store
+        .get(&user.user.id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or_else(|| WebError::BadRequest("enroll first".into()))?;
+    verifier
+        .verify(&mut account, &input.code)
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+    store
+        .confirm(&user.user.id, account)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "ok": true, "enabled": true })))
+}
+
+pub(super) async fn totp_disable(
+    user: CurrentUser,
+    Inject(store): Inject<SharedTotpStore>,
+    Inject(verifier): Inject<SharedTotpVerifier>,
+    Inject(users): Inject<SharedUsers>,
+    Inject(hasher): Inject<SharedHasher>,
+    Json(input): Json<TotpDisableIn>,
+) -> Result<Json<Value>, WebError> {
+    let mut account = store
+        .get(&user.user.id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or_else(|| WebError::BadRequest("totp not enabled".into()))?;
+    let mut ok = false;
+    if let Some(code) = input.code.as_deref() {
+        ok = verifier.verify(&mut account, code).is_ok();
+    }
+    if !ok {
+        if let Some(pw) = input.password.as_deref() {
+            let account_user = users
+                .find_by_id(&user.user.id)
+                .await
+                .map_err(WebError::from)?
+                .ok_or(WebError::NotFound)?;
+            ok = hasher
+                .verify(pw, &account_user.password)
+                .map_err(WebError::from)?;
+        }
+    }
+    if !ok {
+        return Err(WebError::Unauthorized("verify failed".into()));
+    }
+    store
+        .delete(&user.user.id)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub(super) async fn mfa_status(
+    user: CurrentUser,
+    Inject(totp): Inject<SharedTotpStore>,
+    Inject(creds): Inject<SharedWebAuthnCreds>,
+) -> Result<Json<Value>, WebError> {
+    let totp_on = totp
+        .is_enabled(&user.user.id)
+        .await
+        .map_err(WebError::Internal)?;
+    let keys = creds
+        .list_for_user(&user.user.id)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({
+        "totp": totp_on,
+        "webauthn_count": keys.len(),
+        "webauthn": keys.iter().map(|k| json!({
+            "id": k.id,
+            "sign_count": k.sign_count,
+            "origin": k.origin,
+        })).collect::<Vec<_>>(),
+    })))
+}
+
+pub(super) async fn mfa_challenge(
+    Inject(pending): Inject<SharedMfaPending>,
+    Inject(totp): Inject<SharedTotpStore>,
+    Inject(verifier): Inject<SharedTotpVerifier>,
+    Inject(users): Inject<SharedUsers>,
+    Inject(sessions): Inject<SharedSessions>,
+    PeerAddr(peer): PeerAddr,
+    Json(input): Json<MfaChallengeIn>,
+) -> Result<WebResponse, WebError> {
+    let client_ip = peer.map(|addr| addr.ip().to_string());
+    let ticket = pending
+        .consume(&input.pending_token, unix_now(), client_ip.as_deref())
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or_else(|| WebError::Unauthorized("mfa pending expired".into()))?;
+
+    let mut account = totp
+        .get(&ticket.user_id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or_else(|| WebError::Unauthorized("mfa not configured".into()))?;
+
+    let verified = if let Some(code) = input.code.as_deref() {
+        verifier.verify(&mut account, code).is_ok()
+    } else if let Some(rc) = input.recovery_code.as_deref() {
+        verifier.consume_recovery_code(&mut account, rc).is_ok()
+    } else {
+        false
+    };
+    if !verified {
+        return Err(WebError::Unauthorized("invalid mfa code".into()));
+    }
+    totp.confirm(&ticket.user_id, account)
+        .await
+        .map_err(WebError::Internal)?;
+
+    let user = users
+        .find_by_id(&ticket.user_id)
+        .await
+        .map_err(WebError::from)?
+        .ok_or(WebError::Unauthorized("user missing".into()))?;
+    let now = unix_now();
+    let session = SessionRecord {
+        session_id: new_session_id(),
+        user_id: user.id.clone(),
+        permissions: user.permissions.clone(),
+        perm_version: user.perm_version,
+        entry_id: Some("admin".into()),
+        created_at_unix: now,
+        expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
+    };
+    sessions
+        .create(session.clone())
+        .await
+        .map_err(WebError::from)?;
+    session_response(&session.session_id, session.expires_at_unix)
+}
+
+pub(super) async fn issue_pending_for_login(
+    pending: &SharedMfaPending,
+    user_id: String,
+    client_ip: Option<String>,
+    factors: Vec<String>,
+) -> Result<crate::enterprise_auth::MfaPendingTicket, String> {
+    let ticket = crate::enterprise_auth::MfaPendingTicket {
+        token: Uuid::new_v4().to_string(),
+        user_id,
+        client_ip,
+        factors,
+        expires_at_unix: unix_now() + MFA_PENDING_TTL_SECS,
+    };
+    pending.save(ticket.clone()).await?;
+    Ok(ticket)
+}
+
+fn session_response(session_id: &str, expires_at: Option<u64>) -> Result<WebResponse, WebError> {
+    let max_age = expires_at
+        .map(|exp| exp.saturating_sub(unix_now()))
+        .unwrap_or(DEFAULT_SESSION_TTL.as_secs());
+    let mut resp = WebResponse::json(
+        StatusCode::OK,
+        &json!({
+            "token": session_id,
+            "expires_at": expires_at,
+        }),
+    )?;
+    resp.headers.insert(
+        http::header::SET_COOKIE,
+        set_session_cookie(session_id, max_age),
+    );
+    Ok(resp)
+}
+
+#[derive(Deserialize)]
+pub(super) struct WebAuthnRegFinishIn {
+    challenge_id: String,
+    challenge_b64: String,
+    credential_id: String,
+    public_key_b64: String,
+    sign_count: u32,
+    client_data_json_b64: String,
+    authenticator_data_b64: String,
+    signature_b64: String,
+    client_origin: String,
+}
+
+fn b64(s: &str) -> Result<Vec<u8>, WebError> {
+    use base64::Engine;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(s)
+        .or_else(|_| base64::engine::general_purpose::STANDARD.decode(s))
+        .map_err(|e| WebError::BadRequest(e.to_string()))
+}
+
+pub(super) async fn webauthn_register_begin(
+    user: CurrentUser,
+    Inject(wa): Inject<SharedWebAuthn>,
+) -> Result<Json<Value>, WebError> {
+    let reg = wa
+        .begin_registration(&user.user.id)
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+    Ok(Json(json!({
+        "challenge_id": reg.challenge_id,
+        "challenge_b64": base64::Engine::encode(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+            &reg.challenge
+        ),
+        "rp_id": reg.rp_id,
+        "origin": reg.origin,
+        "user_id": reg.user_id,
+    })))
+}
+
+pub(super) async fn webauthn_register_finish(
+    user: CurrentUser,
+    Inject(wa): Inject<SharedWebAuthn>,
+    Inject(store): Inject<SharedWebAuthnCreds>,
+    Json(input): Json<WebAuthnRegFinishIn>,
+) -> Result<Json<Value>, WebError> {
+    let challenge = b64(&input.challenge_b64)?;
+    let client_data = b64(&input.client_data_json_b64)?;
+    let auth_data = b64(&input.authenticator_data_b64)?;
+    let signature = b64(&input.signature_b64)?;
+    let registration = WebAuthnRegistration {
+        challenge_id: input.challenge_id,
+        challenge,
+        rp_id: wa.rp_id().to_string(),
+        origin: wa.origin().to_string(),
+        user_id: user.user.id.clone(),
+        created_at_unix: unix_now(),
+    };
+    let finish = RegistrationFinish {
+        client_origin: &input.client_origin,
+        credential_id: input.credential_id,
+        public_key: b64(&input.public_key_b64)?,
+        sign_count: input.sign_count,
+        client_data_json: &client_data,
+        authenticator_data: &auth_data,
+        signature: &signature,
+    };
+    let cred = wa
+        .finish_registration(&registration, finish)
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+    store.save(cred.clone()).await.map_err(WebError::Internal)?;
+    Ok(Json(json!({ "ok": true, "id": cred.id })))
+}
+
+pub(super) async fn webauthn_revoke(
+    user: CurrentUser,
+    Inject(store): Inject<SharedWebAuthnCreds>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, WebError> {
+    store
+        .revoke(&id, &user.user.id)
+        .await
+        .map_err(WebError::BadRequest)?;
+    Ok(Json(json!({ "ok": true })))
+}

@@ -6,15 +6,28 @@ cd "$(dirname "$0")/.."
 violations=()
 add() { violations+=("$1"); }
 
-core_modules=(forge-module-system forge-module-task forge-module-storage)
+core_modules=(
+  forge-module-system
+  forge-module-task
+  forge-module-storage
+  forge-module-messaging
+  forge-module-messaging-api
+)
 sample_modules=(forge-module-orders forge-module-crm)
 profile_modules=(forge-module-health forge-module-worker)
+ecosystem_modules=(
+  forge-module-distribution
+  forge-module-distribution-api
+  forge-module-mall
+  forge-module-affiliate
+  forge-module-case-analysis
+)
 
 for d in crates/modules/*/; do
   [ -d "$d" ] || continue
   name=$(basename "$d")
   case "$name" in
-    forge-module-system|forge-module-task|forge-module-storage|forge-module-orders|forge-module-crm|forge-module-health|forge-module-worker|forge-module-distribution|forge-module-distribution-api|forge-module-mall|forge-module-affiliate|forge-module-case-analysis) ;;
+    forge-module-system|forge-module-task|forge-module-storage|forge-module-messaging|forge-module-messaging-api|forge-module-orders|forge-module-crm|forge-module-health|forge-module-worker|forge-module-distribution|forge-module-distribution-api|forge-module-mall|forge-module-affiliate|forge-module-case-analysis) ;;
     *) add "crates/modules/$name — unexpected module crate" ;;
   esac
 done
@@ -37,6 +50,8 @@ for p in \
   crates/modules/forge-module-system \
   crates/modules/forge-module-task \
   crates/modules/forge-module-storage \
+  crates/modules/forge-module-messaging \
+  crates/modules/forge-module-messaging-api \
   crates/modules/forge-module-orders \
   crates/modules/forge-module-crm \
   crates/modules/forge-module-health \
@@ -60,6 +75,8 @@ for needle in \
   crates/modules/forge-module-system \
   crates/modules/forge-module-task \
   crates/modules/forge-module-storage \
+  crates/modules/forge-module-messaging \
+  crates/modules/forge-module-messaging-api \
   crates/modules/forge-module-orders \
   crates/modules/forge-module-crm \
   crates/modules/forge-module-health \
@@ -144,7 +161,7 @@ done < <(
     crates/modules 2>/dev/null || true
 )
 
-for name in "${core_modules[@]}" "${sample_modules[@]}" "${profile_modules[@]}"; do
+for name in "${core_modules[@]}" "${sample_modules[@]}" "${profile_modules[@]}" "${ecosystem_modules[@]}"; do
   toml="crates/modules/$name/Cargo.toml"
   if [ -f "$toml" ]; then
     pkg=$(grep -E '^\s*name\s*=' "$toml" | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
@@ -183,6 +200,37 @@ done < <(
   grep -RIn -E 'cargo[[:space:]]+(test|check|build|run).*forge-extension-' \
     .github 2>/dev/null || true
 )
+
+# AI authoring structural fixtures (Plan 3B) — prefer PowerShell harness
+if [ -f scripts/ai-authoring/check-scenario.ps1 ]; then
+  if command -v pwsh >/dev/null 2>&1; then
+    pwsh -NoProfile -File scripts/ai-authoring/check-scenario.ps1 -Scenario AllFixtures \
+      || add "ai-authoring AllFixtures failed"
+    if pwsh -NoProfile -File scripts/ai-authoring/check-scenario.ps1 -Scenario incomplete; then
+      add "ai-authoring incomplete scenario must fail (negative harness)"
+    fi
+  elif command -v powershell >/dev/null 2>&1; then
+    powershell -NoProfile -File scripts/ai-authoring/check-scenario.ps1 -Scenario AllFixtures \
+      || add "ai-authoring AllFixtures failed"
+    if powershell -NoProfile -File scripts/ai-authoring/check-scenario.ps1 -Scenario incomplete; then
+      add "ai-authoring incomplete scenario must fail (negative harness)"
+    fi
+  else
+    add "ai-authoring harness requires pwsh/powershell"
+  fi
+else
+  add "missing scripts/ai-authoring/check-scenario.ps1"
+fi
+
+# Optional browser e2e golden path (opt-in; needs running Admin stack)
+if [ "${REQUIRE_E2E:-0}" = "1" ]; then
+  echo "== REQUIRE_E2E=1: browser golden path =="
+  if [ -f scripts/e2e-admin.sh ]; then
+    bash scripts/e2e-admin.sh || add "REQUIRE_E2E browser golden path failed (e2e-admin.sh)"
+  else
+    add "REQUIRE_E2E=1 but scripts/e2e-admin.sh missing"
+  fi
+fi
 
 if [ "${#violations[@]}" -gt 0 ]; then
   echo "standards violations:"

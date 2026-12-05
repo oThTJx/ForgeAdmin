@@ -1,23 +1,56 @@
 //! Product-level HTTP handlers: health, readiness, metrics, OpenAPI, Swagger UI.
 
+use forge_auth::CurrentUser;
 use forge_data_postgres::PgDatabase;
+use forge_module_messaging::SharedRealtimeHub;
 use forge_web::{
     Headers, Inject, Json, OriginPolicy, Query, ResponseBody, WebError, WebResponse,
     WebSocketConnection, WebSocketFuture, WebSocketHandler, WebSocketMessage, WebSocketUpgrade,
 };
 use serde::Deserialize;
+use serde_json::json;
 use std::sync::Arc;
 
-/// Authenticated realtime echo WebSocket (cookie/Bearer via AuthSessionMiddleware).
-struct RealtimeEcho;
+/// Authenticated realtime hub: pushes messaging events for the current user.
+struct RealtimeUserHub {
+    user_id: String,
+    hub: SharedRealtimeHub,
+}
 
-impl WebSocketHandler for RealtimeEcho {
+impl WebSocketHandler for RealtimeUserHub {
     fn call<'a>(&'a self, mut socket: Box<dyn WebSocketConnection>) -> WebSocketFuture<'a, ()> {
         Box::pin(async move {
-            while let Some(msg) = socket.recv().await? {
-                match msg {
-                    WebSocketMessage::Close => break,
-                    other => socket.send(other).await?,
+            let mut rx = self.hub.subscribe(&self.user_id);
+            let hello = json!({
+                "type": "realtime.hello",
+                "user_id": self.user_id,
+            })
+            .to_string();
+            socket.send(WebSocketMessage::Text(hello)).await?;
+
+            loop {
+                tokio::select! {
+                    incoming = socket.recv() => {
+                        match incoming? {
+                            Some(WebSocketMessage::Close) | None => break,
+                            Some(other) => {
+                                // Keep echo behavior for pings / client keepalives.
+                                if !matches!(other, WebSocketMessage::Text(_)) {
+                                    socket.send(other).await?;
+                                }
+                            }
+                        }
+                    }
+                    event = rx.recv() => {
+                        match event {
+                            Ok(value) => {
+                                let body = value.to_string();
+                                socket.send(WebSocketMessage::Text(body)).await?;
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                        }
+                    }
                 }
             }
             socket.close().await
@@ -25,17 +58,22 @@ impl WebSocketHandler for RealtimeEcho {
     }
 }
 
-/// `GET /realtime/ws` — Origin policy then WebSocket upgrade.
+/// `GET /realtime/ws` — Origin policy then WebSocket upgrade (per-user messaging hub).
 pub async fn realtime_ws(
     Headers(headers): Headers,
+    user: CurrentUser,
     Inject(policy): Inject<Arc<OriginPolicy>>,
+    Inject(hub): Inject<SharedRealtimeHub>,
     upgrade: WebSocketUpgrade,
 ) -> Result<WebResponse, WebError> {
     policy.check(
         headers.get(http::header::ORIGIN),
         headers.get(http::header::HOST),
     )?;
-    Ok(upgrade.accept(Arc::new(RealtimeEcho)))
+    Ok(upgrade.accept(Arc::new(RealtimeUserHub {
+        user_id: user.user.id.clone(),
+        hub: (*hub).clone(),
+    })))
 }
 
 #[derive(Clone)]

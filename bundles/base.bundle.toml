@@ -14,3 +14,8 @@ enable = true
 id = "storage"
 module = "forge.module.storage"
 enable = true
+
+[[modules]]
+id = "messaging"
+module = "forge.module.messaging"
+enable = true

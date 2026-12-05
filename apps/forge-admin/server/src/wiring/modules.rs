@@ -175,10 +175,20 @@ pub fn build_modules(
     })
 }
 
+/// Optional messaging slots when the profile enables forge.module.messaging.
+pub struct MessagingAssembleSlots {
+    pub audience: forge_module_messaging::AudienceResolverSlot,
+    pub inbox: forge_module_messaging::InboxStoreSlot,
+    pub campaigns: forge_module_messaging::CampaignStoreSlot,
+    pub hub: forge_module_messaging::RealtimeHubSlot,
+    pub email: forge_module_messaging::EmailTransportSlot,
+}
+
 /// Admin host path: bind Executor into DI + ServiceBag, then [`build_modules`].
 pub async fn assemble(
     db: &PgDatabase,
     resolved: &ResolvedProfile,
+    messaging: Option<MessagingAssembleSlots>,
 ) -> Result<ModuleAssembly, String> {
     let executor: Arc<dyn Executor> = Arc::new(db.clone());
     let mut services = ContainerBuilder::new();
@@ -189,6 +199,13 @@ pub async fn assemble(
 
     let mut bag = ServiceBag::new();
     bag.insert(Arc::new(SharedExecutor(executor)));
+    if let Some(slots) = messaging {
+        bag.insert(Arc::new(slots.audience));
+        bag.insert(Arc::new(slots.inbox));
+        bag.insert(Arc::new(slots.campaigns));
+        bag.insert(Arc::new(slots.hub));
+        bag.insert(Arc::new(slots.email));
+    }
     let build_ctx = ModuleBuildContext::new(Arc::new(bag));
     build_modules(resolved, &build_ctx, services)
 }

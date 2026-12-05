@@ -1,5 +1,6 @@
 //! AdminRuntime construction from Contribution specs + providers.
 
+use crate::config::TenantMode;
 use forge_admin_runtime::{
     project_admin, AdminProjection, AdminResourceSpec, AdminRuntime, AdminUnitOfWork, AuditSink,
     PermissionPolicy, ProjectAdminOutput, ResourceDataProvider,
@@ -24,8 +25,13 @@ pub fn build_runtime(
     outbox: Arc<OutboxAppenderAdapter<PgOutboxStore>>,
     resources: Vec<AdminResourceSpec>,
     mut providers: HashMap<String, Arc<dyn ResourceDataProvider>>,
+    tenant_mode: TenantMode,
 ) -> Result<AdminRuntime<PermissionPolicy>, String> {
-    let mut admin_rt = AdminRuntime::new(PermissionPolicy::new().scope_by_dept("dept_id"))
+    let mut policy = PermissionPolicy::new().scope_by_dept("dept_id");
+    if tenant_mode == TenantMode::Required {
+        policy = policy.enforce_tenant("tenant_id");
+    }
+    let mut admin_rt = AdminRuntime::new(policy)
         .with_audit(audit)
         .with_transaction_factory(uow)
         .with_outbox(outbox)

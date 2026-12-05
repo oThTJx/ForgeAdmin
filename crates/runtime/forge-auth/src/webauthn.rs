@@ -365,6 +365,19 @@ impl WebAuthnService {
             .cloned()
     }
 
+    /// Import durable credentials (e.g. from Postgres) before assertion ceremonies.
+    pub fn upsert_credential(&self, cred: WebAuthnCredential) {
+        let id = cred.id.clone();
+        let user_id = cred.user_id.clone();
+        let mut creds = self.credentials.lock().expect("poison");
+        let mut by_user = self.by_user.lock().expect("poison");
+        creds.insert(id.clone(), cred);
+        let entry = by_user.entry(user_id).or_default();
+        if !entry.iter().any(|x| x == &id) {
+            entry.push(id);
+        }
+    }
+
     fn consume_challenge(
         &self,
         challenge_id: &str,

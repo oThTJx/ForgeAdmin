@@ -4,6 +4,7 @@ import type {
   Identity,
   LoginResponse,
   LoginVars,
+  MfaChallengeVars,
 } from "./types";
 
 const ME_TTL_MS = 3_000;
@@ -11,7 +12,7 @@ const ME_TTL_MS = 3_000;
 /** Minimal client surface used by shell auth helpers. */
 export type AuthHttpClient = Pick<
   AdminApiClient,
-  "get" | "post" | "clearInflight" | "resetUnauthorizedLatch"
+  "get" | "post" | "del" | "clearInflight" | "resetUnauthorizedLatch"
 >;
 
 export type AuthApi = ReturnType<typeof createAuthApi>;
@@ -21,7 +22,7 @@ export type AuthApi = ReturnType<typeof createAuthApi>;
  * cookie; no tokens are stored client-side except the chosen entry name.
  *
  * Prefer `createAuthProvider` for new code; this keeps the historic shell API
- * (`invalidateMe`, captcha `image_base64`, locale / password helpers).
+ * (`invalidateMe`, slider captcha, locale / password helpers).
  */
 export function createAuthApi(client: AuthHttpClient) {
   let meCache: { at: number; value: Identity } | null = null;
@@ -50,6 +51,9 @@ export function createAuthApi(client: AuthHttpClient) {
         captcha_id: vars.captcha_id,
         captcha_code: vars.captcha_code,
       });
+      if (res.mfa_required) {
+        return res;
+      }
       if (vars.entry) {
         try {
           localStorage.setItem("forge_entry", vars.entry);
@@ -61,6 +65,42 @@ export function createAuthApi(client: AuthHttpClient) {
       client.resetUnauthorizedLatch();
       return res;
     },
+    async mfaChallenge(vars: MfaChallengeVars) {
+      const res = await client.post<LoginResponse>("/auth/mfa/challenge", {
+        pending_token: vars.pending_token,
+        code: vars.code,
+        recovery_code: vars.recovery_code,
+      });
+      invalidateMe();
+      client.resetUnauthorizedLatch();
+      return res;
+    },
+    mfaStatus: () =>
+      client.get<{ totp: boolean; webauthn_count: number }>("/auth/mfa/status"),
+    totpEnroll: () =>
+      client.post<{ otpauth_uri: string; recovery_codes: string[]; pending: boolean }>(
+        "/auth/mfa/totp/enroll",
+      ),
+    totpConfirm: (code: string) =>
+      client.post<{ ok: boolean; enabled: boolean }>("/auth/mfa/totp/confirm", { code }),
+    totpDisable: (body: { password?: string; code?: string }) =>
+      client.post<{ ok: boolean }>("/auth/mfa/totp/disable", body),
+    listApiKeys: () =>
+      client.get<{
+        data: Array<{
+          id: string;
+          actor: string;
+          scopes: string[];
+          expires_at?: number | null;
+          last_used_at?: number | null;
+        }>;
+      }>("/admin/security/api-keys"),
+    issueApiKey: (scopes: string[], expires_at?: number) =>
+      client.post<{ plaintext: string; data: { id: string } }>("/admin/security/api-keys", {
+        scopes,
+        expires_at,
+      }),
+    revokeApiKey: (id: string) => client.del<{ ok: boolean }>(`/admin/security/api-keys/${id}`),
     async logout() {
       try {
         await client.post<{ ok: boolean }>("/auth/logout");

@@ -29,6 +29,7 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | Auth / RBAC / Scope→SQL / 字段权限 / 审计 | deny-by-default AdminRuntime 写路径 | `cargo test -p forge-auth -p forge-admin-runtime` |
 | Jobs PG / OpenAPI / 分页过滤 / obs | 运行时能力 | workspace tests + `scripts/ci.sh` |
 | 样本业务 | `forge-module-orders` + `forge-module-crm` | Admin registry + schema drift gate |
+| 消息底座 | `forge-module-messaging`（收件箱 / 广播 / Log 通道 / Realtime 推送） | core：`base` + `worker` bundle；`-api` 发布面 |
 | 生态证明 | distribution / mall / affiliate（默认 bundle 关闭） | `modules.toml` + strip matrix；非默认 CRUD |
 | 组合词汇 | Module / Bundle / Profile / Seam / Contribution | [`STANDARDS.md`](STANDARDS.md)；`scripts/check-standards.*` |
 | 单一产品前端 | Ant Design Pro at `apps/forge-admin/web` | [`FRONTENDS.md`](FRONTENDS.md)；`node scripts/check-admin-frontends.mjs` |
@@ -41,7 +42,7 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | 版本 | 内容 | 计划 |
 |------|------|------|
 | 0.2 | 只读 MCP 元工具（`AdminResourceSpec` → `admin.list_resources` 等） | **已落地**：HTTP host 接真实 `AdminRuntime`；stdio 通过 `--host-url` 代理到同一 `/mcp` 权限/审计链路 |
-| 0.2 | Capability catalog / 模块生态 | [Plan 1](superpowers/plans/2026-12-04-foundation-contracts-plan.md)（[ADR-022](ADR/022-contribution-contract-metadata.md) 已批准：Capability = Contribution 携带的从属契约元数据）· [Plan 2](superpowers/plans/2026-12-04-module-ecosystem-plan.md) |
+| 0.2 | Capability catalog / 模块生态 | Plan 1 runtime **已落地**（host 预检 + `forge inspect --json` 吐 Contribution 观测；[ADR-022](ADR/022-contribution-contract-metadata.md)）· 生态扩展见 [Plan 2](superpowers/plans/2026-12-04-module-ecosystem-plan.md) · 契约细节 [Plan 1](superpowers/plans/2026-12-04-foundation-contracts-plan.md) |
 | 0.3 | 模块链接、HTTP MCP、运营/客户助手、可选依赖；受控 metrics/`analytics.snapshot` 缝已落地 | **已落地**：模型网关、Capability ToolSource、签名客户会话与 PG 会话存储已接 host |
 | 0.4 | KB（audience + citations） | **已落地**：PG FTS `docs.search`、audience 过滤、版本校验和 citations；MemoryKb 仅用于测试 |
 | 0.5 | Durable agent runs + case-analysis tracer | **已落地**：[Plan 5](superpowers/plans/2026-12-04-durable-agent-runs-plan.md)；host executor、PG dedupe、对象存储 artifacts、review 恢复和 case-analysis tracer |
@@ -58,6 +59,19 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | examples 下第二套产品 SPA | **不做**（仅保留 HTTP smoke） |
 | 审计与业务同事务 / 哈希链 | 仍推迟 |
 | 双提交 CSRF | 同源 Cookie 场景已够用；跨站再补 |
+
+## 竞争缺口补齐（文档 + 可发现入口，进行中）
+
+| 项 | 状态 | 证据 |
+|----|------|------|
+| 多租户产品路径 | 文档落地；host `FORGE_TENANT_MODE` 样板待做 | [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md) |
+| MFA / WebAuthn / API Key 可发现 | status API + Profile 卡片；enroll UX 待做 | `GET /admin/security/status` · [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md) |
+| 审计与写路径一致 | 策略文档；host 已同库 UoW+audit | [`ops/AUDIT-CONSISTENCY.md`](ops/AUDIT-CONSISTENCY.md) |
+| Temporal 运维样板 | 文档（FailClosed + 无 History 内嵌） | [`ops/WORKFLOW-TEMPORAL.md`](ops/WORKFLOW-TEMPORAL.md) |
+| 搜索分级 | L0/L1/L2 文档 | [`ops/SEARCH.md`](ops/SEARCH.md) |
+| 浏览器 e2e 门禁 | 可选 `REQUIRE_E2E=1` → `e2e-admin` | [`FRONTENDS.md`](FRONTENDS.md) |
+| OpenAPI 客户端 | 导出与生成指南 | [`ops/OPENAPI-CLIENTS.md`](ops/OPENAPI-CLIENTS.md) |
+| AI authoring 夹具 | AllFixtures + event-consumer patterns + evidence | `scripts/ai-authoring/` |
 
 ## 刻意不做（持续）
 

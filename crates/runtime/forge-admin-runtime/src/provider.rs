@@ -40,6 +40,21 @@ fn is_soft_deleted(resource: &AdminResourceSpec, record: &Record) -> bool {
 }
 
 /// Soft-delete flags are server-owned; client payloads never set them.
+fn scope_column_keys(scope: &RecordScope) -> BTreeSet<String> {
+    match scope {
+        RecordScope::OwnerOnly { .. } => BTreeSet::new(),
+        RecordScope::AttrBound { key, .. } => [key.clone()].into_iter().collect(),
+        RecordScope::AttrsBound { attrs } => attrs.iter().map(|(k, _)| k.clone()).collect(),
+        RecordScope::DeptTree { key, .. } => [key.clone()].into_iter().collect(),
+        RecordScope::And(a, b) => {
+            let mut keys = scope_column_keys(a);
+            keys.extend(scope_column_keys(b));
+            keys
+        }
+        _ => BTreeSet::new(),
+    }
+}
+
 fn strip_soft_field(resource: &AdminResourceSpec, data: &mut Value) {
     strip_named_field(data, resource.soft_delete_field.as_deref());
 }
@@ -771,13 +786,8 @@ impl<P: AdminPolicy> AdminRuntime<P> {
 
         // Columns the caller's record scope depends on must not be cleared by an
         // omitted field, or the legal write would eject the row from its scope.
-        let mut scope_keys: BTreeSet<String> = match self.policy.record_scope(principal, resource) {
-            RecordScope::OwnerOnly { .. } => BTreeSet::new(),
-            RecordScope::AttrBound { key, .. } => [key].into_iter().collect(),
-            RecordScope::AttrsBound { attrs } => attrs.into_iter().map(|(k, _)| k).collect(),
-            RecordScope::DeptTree { key, .. } => [key].into_iter().collect(),
-            _ => BTreeSet::new(),
-        };
+        let mut scope_keys: BTreeSet<String> =
+            scope_column_keys(&self.policy.record_scope(principal, resource));
         // Ownership must survive a replace even when scope is All/attr-based.
         scope_keys.insert(self.policy.owner_field().to_string());
 

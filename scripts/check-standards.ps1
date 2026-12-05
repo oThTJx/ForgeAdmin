@@ -12,7 +12,13 @@ function Has-TrackedContent([string]$path) {
     return @(git ls-files -- $path).Count -gt 0
 }
 
-$coreModules = @("forge-module-system", "forge-module-task", "forge-module-storage")
+$coreModules = @(
+    "forge-module-system",
+    "forge-module-task",
+    "forge-module-storage",
+    "forge-module-messaging",
+    "forge-module-messaging-api"
+)
 $sampleModules = @("forge-module-orders", "forge-module-crm")
 $profileModules = @("forge-module-health", "forge-module-worker")
 $ecosystemModules = @(
@@ -242,6 +248,42 @@ $ciHits = Get-ChildItem ".github" -Recurse -File -ErrorAction SilentlyContinue |
 foreach ($h in @($ciHits)) {
     $rel = $h.Path.Substring((Get-Location).Path.Length + 1)
     Add-Violation "CI references deleted extension crate in ${rel}:$($h.LineNumber)"
+}
+
+# 13) AI authoring structural fixtures (Plan 3B)
+$authoring = Join-Path $PSScriptRoot "ai-authoring/check-scenario.ps1"
+if (Test-Path $authoring) {
+    & powershell -File $authoring -Scenario AllFixtures
+    if ($LASTEXITCODE -ne 0) {
+        Add-Violation "ai-authoring AllFixtures failed"
+    }
+    & powershell -File $authoring -Scenario incomplete
+    if ($LASTEXITCODE -eq 0) {
+        Add-Violation "ai-authoring incomplete scenario must fail (negative harness)"
+    }
+} else {
+    Add-Violation "missing scripts/ai-authoring/check-scenario.ps1"
+}
+
+# 14) Optional browser e2e golden path (opt-in; needs running Admin stack)
+# Set REQUIRE_E2E=1 when API :3020 + web :5180 are up (see docs/FRONTENDS.md).
+if ($env:REQUIRE_E2E -eq "1") {
+    Write-Host "== REQUIRE_E2E=1: browser golden path =="
+    $e2ePs1 = Join-Path $PSScriptRoot "e2e-admin.ps1"
+    $e2eSh = Join-Path $PSScriptRoot "e2e-admin.sh"
+    if (Test-Path $e2ePs1) {
+        & powershell -NoProfile -File $e2ePs1
+        if ($LASTEXITCODE -ne 0) {
+            Add-Violation "REQUIRE_E2E browser golden path failed (e2e-admin.ps1)"
+        }
+    } elseif (Test-Path $e2eSh) {
+        bash $e2eSh
+        if ($LASTEXITCODE -ne 0) {
+            Add-Violation "REQUIRE_E2E browser golden path failed (e2e-admin.sh)"
+        }
+    } else {
+        Add-Violation "REQUIRE_E2E=1 but scripts/e2e-admin.(ps1|sh) missing"
+    }
 }
 
 if ($violations.Count -gt 0) {

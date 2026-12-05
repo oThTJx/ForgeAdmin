@@ -22,6 +22,7 @@ Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or mod
 
 - Host package: `forge-admin-server` (bin `forge-admin`)
 - UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) — see `docs/FRONTENDS.md`
+- Core modules always linked: `system` / `task` / `storage` / `messaging` (inbox + campaigns + channel delivery)
 - Sample business modules: `forge-module-orders` + `forge-module-crm` (default Cargo features on)
 - Ecosystem proofs (off by default): `forge-module-distribution` / `mall` / `affiliate`; optional `forge-module-case-analysis` — see `modules.toml`
 - AI surfaces (`assistant`, `agent-run`, `mcp-http`) are **opt-in Cargo features**; profile `[ai]`/`[assistant]`/`[agent.runs]` alone does not compile them in
@@ -39,4 +40,5 @@ Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or mod
 | `docs/ROADMAP.md` | Priorities |
 | `docs/STABILITY.md` | API grades |
 | `docs/UPGRADING.md` | Format / ledger upgrades |
+| `docs/ops/*` | Multi-tenancy, enterprise auth, audit, Temporal, search, OpenAPI clients |
 | `docs/archive/` | Historical research only |
