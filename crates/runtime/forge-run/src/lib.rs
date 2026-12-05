@@ -1,11 +1,15 @@
 //! Durable agent runs (Plan 5). Feature-gated in the host as `agent-run`.
 
+mod local;
 mod memory;
 pub mod pg;
 mod state;
+mod step;
 
 pub use forge_contracts::run::{
     AgentRun, ArtifactRef, NewRun, RunError, RunId, RunStatus, RunStore,
 };
+pub use local::{LocalRunner, RunnerError};
 pub use memory::MemoryRunStore;
 pub use state::assert_transition;
+pub use step::{step_idempotency_key, NewArtifact, RunStep, StepError, StepOutput};

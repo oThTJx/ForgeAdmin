@@ -158,24 +158,24 @@ pub struct StepOutput {
 - Local runner executes steps in order with retry (3) and checkpoint after each
   success; idempotency key = `run:{id}:step:{name}:{attempt}`.
 
-- [ ] **Step 1: Write the failing executor test**
+- [x] **Step 1: Write the failing executor test**
 
 A step that fails twice then succeeds runs three times; completed steps are not
 re-executed after a simulated restart.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-run --test executor`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement executor and local runner**
+- [x] **Step 3: Implement executor and local runner**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-run
