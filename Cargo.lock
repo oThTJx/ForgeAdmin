@@ -2220,6 +2220,7 @@ version = "0.1.0"
 dependencies = [
  "forge-admin-runtime",
  "forge-contracts",
+ "forge-data",
  "forge-kernel",
  "forge-module-distribution",
  "forge-module-distribution-api",
