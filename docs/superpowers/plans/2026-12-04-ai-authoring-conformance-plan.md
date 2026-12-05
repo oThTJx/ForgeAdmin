@@ -124,21 +124,21 @@ pub struct ModuleConformanceInput {
 pub fn assert_module_conformance(input: ModuleConformanceInput);
 ```
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Use a valid non-CRUD Module, an undeclared contribution, a Seam cycle, and a
 shutdown leak.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `cargo test -p forge-conformance --test module`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement conformance**
+- [x] **Step 3: Implement conformance**
 
 Reuse Kernel/Compose validation. Do not add an independent descriptor parser.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-conformance`
 Expected: PASS.
