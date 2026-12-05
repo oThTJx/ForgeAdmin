@@ -66,12 +66,10 @@ Final Checkpoint.
 `AdminResourceSpec` only. Plan 3B Tasks 8–12 (assistant) require Plan 2 Task 2
 (`ModuleContext`) + 3A; capability-id tools require Plan 4A after Plan 1.
 
-**Current authorization:** Plan 0 only. Plans 1–5 are frozen until Plan 0's
-Final Checkpoint passes; the plan set is a program, not this week's task list.
-
-Plan 5 depends on Plans 1–4 and stays blocked until the 0.3 assistant
-checkpoints and 4A/4B pass. Every AI capability (assistant, analytics, knowledge,
-MCP, runs) is optional: a Cargo feature plus a profile section, absent by default.
+**Current authorization:** Plan 0 Final Checkpoint passed (`v0.1.0`). Plans 1–5
+implementation trains are **complete** on `feature/projections` (see program
+index). Every AI capability (assistant, analytics, knowledge, MCP, runs) remains
+optional: a Cargo feature plus a profile section, absent by default.
 
 ## Plan-set review resolutions (2026-12-04)
 

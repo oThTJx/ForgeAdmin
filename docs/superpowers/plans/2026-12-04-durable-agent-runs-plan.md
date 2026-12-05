@@ -15,8 +15,9 @@ metrics), Plan 3A (`ModelGateway`), Plan 3B Tasks 8–13 (assistant, tool source
 KB retrieval), and Plan 4A (capability tool adapter). Do not start before the 0.3
 assistant checkpoints pass.
 
-**Status:** 0.5 track. Blocked by Plans 0–4. Optional capability: absent
-feature/profile means no run routes, tables, or dependencies.
+**Status:** **Done** (0.5). Tasks 1–8 + Final Checkpoint on `feature/projections`.
+Optional capability: absent feature/profile means no run routes, tables, or
+dependencies.
 
 ## Global Constraints
 

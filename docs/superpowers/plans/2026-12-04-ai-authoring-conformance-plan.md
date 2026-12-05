@@ -29,7 +29,8 @@ projection is exercised.
   adapter when projecting non-Admin Query capabilities.
 - Task 13 (KB): 0.4; after 0.3 assistant checkpoints.
 
-**Status:** Multi-train Plan 3B (do not treat as one sprint):
+**Status:** **Done** — all trains complete on `feature/projections` (Tasks 1–13 +
+Final Checkpoint). Historical train map:
 
 | Train | Tasks | Gate |
 |---|---|---|

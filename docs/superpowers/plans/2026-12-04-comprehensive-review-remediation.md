@@ -305,7 +305,7 @@ git commit -m "refactor: one host binary with profile and role selection"
 - [x] Binary copied outside the repo boots with `--check-profile`
 - [x] No duplicate host crates remain; profiles cover admin, api-minimal, worker
 - [x] `scripts/ci.sh` still references only existing packages
-- [ ] Human review before contract/UI work
+- [x] Human review before contract/UI work
 
 ### Task 4: Declare Host DI Dependencies (P1)
 
@@ -451,7 +451,7 @@ git commit -m "feat: derive admin resources from the stable schema and i18n"
 - [x] Rust and web suites pass
 - [x] Removing a binding fails at boot; adding a schema field changes the list without hand edits
 - [x] Every visible field has a translated label (no raw-key fallback)
-- [ ] Human review before docs/release work
+- [x] Human review before docs/release work
 
 ### Task 7: Narrative, Docs, and Gate Honesty (P1)
 
