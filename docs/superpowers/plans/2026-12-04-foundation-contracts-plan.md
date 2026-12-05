@@ -239,27 +239,27 @@ pub struct CapabilityError {
 }
 ```
 
-- [ ] **Step 1: Write failing descriptor tests**
+- [x] **Step 1: Write failing descriptor tests**
 
 Reject empty ids, invalid versions, duplicate policy demands, schema refs
 without checksums, destructive capabilities without required idempotency, and
 mutating capabilities without an audit declaration. Assert exact stable error
 codes for each failure.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `cargo test -p forge-contracts --test capability_descriptor`
 Expected: FAIL because the contract does not exist.
 
-- [ ] **Step 3: Implement typed builders and validation**
+- [x] **Step 3: Implement typed builders and validation**
 
 Use a builder returning `Result`; do not add a general schema DSL.
 
-- [ ] **Step 4: Add format fixtures**
+- [x] **Step 4: Add format fixtures**
 
 Test current-major JSON round-trip and unknown-major rejection.
 
-- [ ] **Step 5: Verify GREEN**
+- [x] **Step 5: Verify GREEN**
 
 Run:
 
@@ -270,7 +270,7 @@ cargo clippy -p forge-contracts --all-targets -- -D warnings
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/contracts/forge-contracts
@@ -279,9 +279,9 @@ git commit -m "feat: add capability descriptor contracts"
 
 ### Checkpoint: after Tasks 1–3
 
-- [ ] ADR-022 and the layer fixtures pass
-- [ ] `CapabilityDescriptor` validation rejects every frozen error case
-- [ ] `cargo test -p forge-contracts` and `check-dep-edges` pass
+- [x] ADR-022 and the layer fixtures pass
+- [x] `CapabilityDescriptor` validation rejects every frozen error case
+- [x] `cargo test -p forge-contracts` and `check-dep-edges` pass
 - [ ] Human review of the descriptor ontology before binding work
 
 ### Task 4: Bind Descriptor and Invocation Atomically
