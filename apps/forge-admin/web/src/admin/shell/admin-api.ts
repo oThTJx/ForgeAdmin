@@ -68,9 +68,18 @@ export function createAdminApi(client: AdminApiHttpClient) {
       const qs = new URLSearchParams();
       qs.set("_start", String(query.start ?? 0));
       qs.set("_limit", String(query.limit ?? 50));
-      return client.get<ListEnvelope<Record<string, unknown>>>(
-        `/admin/messaging/campaigns?${qs}`,
-      );
+      return client.get<
+        ListEnvelope<{
+          id: string;
+          title: string;
+          body: string;
+          level: string;
+          status: string;
+          audience_kind: string;
+          created_at_unix: number;
+          sent_at_unix?: number | null;
+        }>
+      >(`/admin/messaging/campaigns?${qs}`);
     },
     sendMessagingCampaign: (body: {
       title: string;
