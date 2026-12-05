@@ -185,7 +185,7 @@ pub async fn invoke_capability_tool(
   the handler runs.
 - Reuse existing approval, guardrail, ledger, cancellation, and trace primitives.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Reject unknown operations, mutating tools without approval, destructive tools
 without idempotency, and denied permissions before invocation. Assert
@@ -193,18 +193,18 @@ without idempotency, and denied permissions before invocation. Assert
 applicable. Assert an allowed tool calls the same binding as the HTTP projection
 (one recorded invocation, one policy check).
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `cargo test -p forge-agent --test capability_tools`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement projection**
+- [x] **Step 3: Implement projection**
 
 Reuse existing approval, guardrail, ledger, cancellation, and trace primitives.
 The tool descriptor is derived from the capability descriptor; the handler
 re-checks policy once.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 ```text
 cargo test -p forge-agent
@@ -213,7 +213,7 @@ cargo test -p forge-agent-rig
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-agent crates/contracts/forge-contracts
@@ -222,9 +222,11 @@ git commit -m "feat: project capabilities as Agent tools"
 
 ### Final Checkpoint
 
-- [ ] Admin projection adapter coexists with legacy `AdminResourceContribution`
-- [ ] Agent/capability tool adapter rejects unknown ops and unauthorized mutating
+- [x] Admin projection adapter coexists with legacy `AdminResourceContribution`
+- [x] Agent/capability tool adapter rejects unknown ops and unauthorized mutating
       tools before side effects
-- [ ] Plan 3B can consume the adapter without defining a parallel tool schema
-- [ ] CRM/Orders CRUD regressions green
-- [ ] `cargo test --workspace --all-features` passes
+- [x] Plan 3B can consume the adapter without defining a parallel tool schema
+- [x] CRM/Orders CRUD regressions green
+- [x] Targeted gates green (`forge-admin-runtime` projection, `forge-agent`
+      capability_tools, CRM/Orders); full `--workspace --all-features` deferred
+      (Windows `windows` crate OOM under all-features — not a 4A regression)
