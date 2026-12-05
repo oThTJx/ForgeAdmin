@@ -3,18 +3,33 @@
 Source of truth for public contract levels and allowed dependency edges.
 Stability grades for the `0.1.x` line also appear in [`STABILITY.md`](STABILITY.md).
 Composition model: [`ADR-021`](ADR/021-module-bundle-profile.md).
+Contribution-carried Capability metadata: [`ADR-022`](ADR/022-contribution-contract-metadata.md).
+
+This file is the **dependency-layer authority**. Do not invent parallel
+`FOUNDATION.md` or `LAYER-CONTRACTS.md` documents.
 
 ## Contract ownership
 
 | Crate | Owns |
 |-------|------|
-| `forge-contracts` | Versioned DTOs, schemas, query plans, authz outcomes, job/agent wire shapes |
-| `forge-kernel` | Module lifecycle, DI, Contribution, Seam descriptor fields, process roles |
-| `forge-compose` | Bundle/Profile TOML, patch-by-id, seam preflight |
+| `forge-contracts` | Versioned DTOs, schemas, query plans, authz outcomes, job/agent wire shapes; **CapabilityDescriptor / CapabilityBinding DTOs** (Plan 1+) |
+| `forge-kernel` | Module lifecycle, DI, Contribution slots (generic), Seam descriptor fields, process roles — **no** Capability DTO dependency |
+| `forge-compose` | Bundle/Profile TOML, patch-by-id, seam preflight; **Capability catalog** built from Module Contribution observations (Plan 1+) |
 | Runtime crates (`forge-web`, `forge-data`, `forge-auth`, …) | Implement contracts; may re-export stable types for convenience |
-| `crates/modules/*` | First-class Modules contributing menus/routes/resources/permissions |
+| `crates/modules/*` | First-class Modules; own Contributions (incl. future CapabilityContribution) and Seam `provides`/`requires` |
+| Profile hosts (`apps/*`) | Resolve Profile/Bundle, assemble Modules, run catalog/preflight before migrations/listeners; projections (HTTP/Admin/MCP) |
 | `forge-config` | Multi-source typed config, `SecretString`, schema validation |
 | `forge-testkit` | In-memory `TestApp` / `TestClock` / `TestTrace` (+ optional memory providers) |
+
+### Capability metadata ownership (ADR-022)
+
+| Concept | Owner | Notes |
+|---------|-------|-------|
+| Capability contract metadata | Contribution on a Module | Command/Query/Event; not a top-level ADR-021 noun |
+| Atomic descriptor + invoker | `CapabilityBinding` via Contribution | No descriptor-only catalog path |
+| Seam | `ModuleDescriptor` | Dependency topo only; never an invokable Capability |
+| Projection | Product / runtime surface | References a Capability; Tool ∈ ProjectionKind |
+| Layer / dep edges | **This document** + `scripts/check-dep-edges.*` | No second authority file |
 
 ## Contract levels
 
@@ -34,9 +49,11 @@ while human-readable messages may change.
 Hosts resolve `profile.toml` + `bundles/*.bundle.toml` via `forge_compose`, then
 instantiate Modules into `ModuleApp`. Modules declare `provides` / `requires`
 Seams on `ModuleDescriptor`; preflight rejects duplicates and missing providers
-before side effects.
+before side effects. Plan 1+ also builds a Capability catalog from Contribution
+observations after registration and before migrations / listener bind (ADR-022).
 
-There is no Extension worldview (`forge-extension-*` deleted).
+There is no Extension worldview (`forge-extension-*` deleted) and no
+`crates/capabilities/` package tree.
 
 ## Schema versions (independent)
 

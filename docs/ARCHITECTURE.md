@@ -40,12 +40,19 @@ profile.toml + bundles
 
 | Layer | Owns | Does not own |
 |-------|------|--------------|
-| `forge-contracts` | Stable DTOs (Admin spec, Agent run, jobs enqueue, events, obs) | I/O |
-| `crates/runtime/*` | Capability behavior (authz, queues, agent runner, Admin CRUD) | Product wiring |
+| `forge-contracts` | Stable DTOs (Admin spec, Agent run, jobs enqueue, events, obs; CapabilityDescriptor / Binding in Plan 1+) | I/O; Seam topo |
+| `crates/runtime/*` | Runtime behavior (authz, queues, agent runner, Admin CRUD) | Product wiring; Capability catalog authority |
 | `crates/adapters/*` | Drivers (Postgres, Axum, Temporal, Rig, OTLP) | Business rules |
-| `crates/modules/forge-module-*` | Module contributions (menus, routes, resources, migrations, jobs) | Host process |
-| `apps/forge-admin/server` | Profile resolve, wiring slices, host ledger, OpenAPI | Framework internals |
+| `crates/modules/forge-module-*` | Module Contributions (menus, routes, resources, migrations, jobs; future CapabilityContribution) | Host process |
+| `forge-compose` | Bundle/Profile resolve, seam preflight, Capability catalog from Contributions (Plan 1+) | Module business logic |
+| `apps/forge-admin/server` | Profile resolve, wiring slices, host ledger, OpenAPI / projections | Framework internals |
 | `apps/api-minimal` / `apps/worker` | Non-Admin Profile proofs | Admin modules |
+
+**Ontology (ADR-021 + ADR-022):** top-level nouns remain Module / Bundle / Profile /
+Seam / Contribution. Capability contract metadata is Contribution-carried and
+subordinate; Projection (HTTP / Admin / CLI / Agent Tool) references a Capability.
+Tool is a ProjectionKind. No `crates/capabilities/`. Layer authority:
+[PLATFORM-CONTRACTS.md](PLATFORM-CONTRACTS.md).
 
 ## Process roles
 
@@ -60,4 +67,4 @@ Single Ant Design Pro SPA at `apps/forge-admin/web`. See [FRONTENDS.md](FRONTEND
 
 ## Norms
 
-[STANDARDS.md](STANDARDS.md) · [ADR-021](ADR/021-module-bundle-profile.md) · [AGENTS.md](../AGENTS.md)
+[STANDARDS.md](STANDARDS.md) · [ADR-021](ADR/021-module-bundle-profile.md) · [ADR-022](ADR/022-contribution-contract-metadata.md) · [PLATFORM-CONTRACTS.md](PLATFORM-CONTRACTS.md) · [AGENTS.md](../AGENTS.md)

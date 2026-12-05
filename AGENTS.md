@@ -1,10 +1,10 @@
 # Agent guide (Forge)
 
-Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or module code. It is the **source of truth** for layout, modules, authz, frontend, migrations, and host assembly. See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md).
+Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or module code. It is the **source of truth** for layout, modules, authz, frontend, migrations, and host assembly. See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md) and [`docs/ADR/022-contribution-contract-metadata.md`](docs/ADR/022-contribution-contract-metadata.md).
 
 ## Hard rules
 
-- Vocabulary: **Module / Bundle / Profile / Seam / Contribution** only (no Extension worldview).
+- Vocabulary: **Module / Bundle / Profile / Seam / Contribution** only (no Extension worldview). Capability contract metadata is **Contribution-carried and subordinate** (ADR-022) — not a sixth top-level noun; Tool is a ProjectionKind.
 - First-class modules → `crates/modules/forge-module-*` (Cargo name = directory; id = `forge.module.*`). Composition → `crates/compose/` + `bundles/`.
 - Forbidden trees: root/`crates`/`apps` `plugins/`, `capabilities/`, `extensions/`, `forge-extension-*`, `forge-plugin-*`.
 - Assemble only in thin Profile hosts under `apps/*` via `forge_compose` + `ModuleApp` / `ModuleRegistration`.
@@ -29,7 +29,9 @@ Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or mod
 | Doc | Use |
 |-----|-----|
 | `docs/STANDARDS.md` | Norms (authoritative “how”) |
-| `docs/ADR/021-module-bundle-profile.md` | Composition decision |
+| `docs/ADR/021-module-bundle-profile.md` | Composition decision (five top-level nouns) |
+| `docs/ADR/022-contribution-contract-metadata.md` | Capability = Contribution-carried subordinate metadata |
+| `docs/PLATFORM-CONTRACTS.md` | Contract ownership + dependency-layer authority |
 | `docs/FRONTENDS.md` | Product web layout, ports, e2e |
 | `docs/ARCHITECTURE.md` | One-page map |
 | `docs/ROADMAP.md` | Priorities |

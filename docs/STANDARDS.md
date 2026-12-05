@@ -2,9 +2,9 @@
 
 目标：用**可执行的约定**约束实现质量。业务 CRUD 由 AI 按本规范生成即可，不以代码生成器/向导作为主路径。
 
-权威入口：本文件 · [`AGENTS.md`](../AGENTS.md) · [`.cursor/rules/forge-standards.mdc`](../.cursor/rules/forge-standards.mdc) · [`ADR-021`](ADR/021-module-bundle-profile.md)
+权威入口：本文件 · [`AGENTS.md`](../AGENTS.md) · [`.cursor/rules/forge-standards.mdc`](../.cursor/rules/forge-standards.mdc) · [`ADR-021`](ADR/021-module-bundle-profile.md) · [`ADR-022`](ADR/022-contribution-contract-metadata.md)
 
-**裁决优先级**：本文件 > ADR-021 > `AGENTS.md` / Cursor rules（后两者必须是本文件的压缩投影，不得另立第二套协议）。
+**裁决优先级**：本文件 > ADR-021 / ADR-022 > `AGENTS.md` / Cursor rules（后两者必须是本文件的压缩投影，不得另立第二套协议）。依赖层权威：[`PLATFORM-CONTRACTS.md`](PLATFORM-CONTRACTS.md)（禁止并行 `FOUNDATION.md` / `LAYER-CONTRACTS.md`）。
 
 ---
 
@@ -23,6 +23,12 @@
 > **对外叙事 vs 对内词汇（2026-12-04）**：代码、目录与结构文档只使用上面的五个词；
 > README/营销文案可以说“类型化契约、编译期裁剪、fail-closed、单二进制”，
 > 但不得据此新增结构名词，也不得把 Capability/Hook/Projection 升格为第六个顶层词。
+
+> **Capability 契约元数据（ADR-022）**：Capability = Contribution 携带的可调用
+> Command/Query/Event **从属**契约元数据（非第六顶层词、非 Seam、不复活
+> `crates/capabilities/`）。Projection（HTTP/Admin/CLI/Agent Tool）引用 Capability；
+> Tool ∈ ProjectionKind。现有 Router/Job/Migration/AdminResource/Provider 槽在未挂
+> Capability 元数据时仍有效。一致性清单见 ADR-022。
 
 ---
 
@@ -103,6 +109,7 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 | `ResourceProviderContribution` | CRUD provider（按 resource id） |
 | `MigrationContribution` | 模块 SQL 片段 + owner |
 | `JobHandlerContribution`（`forge-jobs`） | Job 定义 + handler；host 只安装进 `JobRegistry` |
+| `CapabilityContribution`（Plan 1+） | 原子 `CapabilityBinding`（descriptor + invoker）；见 [ADR-022](ADR/022-contribution-contract-metadata.md) |
 
 样板：[`forge-module-orders`](../crates/modules/forge-module-orders)、[`forge-module-crm`](../crates/modules/forge-module-crm)。
 

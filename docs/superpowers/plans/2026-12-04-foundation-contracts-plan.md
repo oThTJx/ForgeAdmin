@@ -75,24 +75,24 @@ PowerShell/Bash dependency gates.
 - ADR-021 remains unchanged at the top level. No `crates/capabilities/` or
   parallel capability package world is introduced.
 
-- [ ] **Step 1: Write an ontology consistency checklist**
+- [x] **Step 1: Write an ontology consistency checklist**
 
 Add it as a section of `docs/ADR/022-contribution-contract-metadata.md`. The
 checklist must reject definitions that make Seam, Capability, Contribution, or
 Projection aliases of one another.
 
-- [ ] **Step 2: Write ADR-022 and contract ownership**
+- [x] **Step 2: Write ADR-022 and contract ownership**
 
 Use the ontology above and place the dependency-layer authority in
 `docs/PLATFORM-CONTRACTS.md`. Do not create parallel `FOUNDATION.md` or
 `LAYER-CONTRACTS.md` authorities.
 
-- [ ] **Step 3: Review package examples**
+- [x] **Step 3: Review package examples**
 
 Document one valid example for each relation: Module→Contribution,
 Contribution→CapabilityBinding, Capability→Projection, Module→Seam.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run:
 
@@ -103,7 +103,7 @@ git diff --check
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/ADR/022-contribution-contract-metadata.md docs/PLATFORM-CONTRACTS.md docs/ARCHITECTURE.md docs/STANDARDS.md docs/ROADMAP.md AGENTS.md
