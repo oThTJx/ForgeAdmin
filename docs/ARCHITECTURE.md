@@ -6,8 +6,10 @@ Forge = **可裁剪 Kernel** + **Module / Bundle / Profile 组合** + **薄 Prof
 ┌──────────────────────────────────────────────────────────────────────┐
 │ Profiles: apps/{forge-admin,api-minimal,worker} + profile.toml         │
 │ Bundles: bundles/*.bundle.toml                                         │
-│ Modules: crates/modules/forge-module-{system,task,storage,orders,crm,│
-│          health,worker}                                              │
+│ Modules: crates/modules/forge-module-* (see modules.toml)            │
+│   core: system,task,storage · samples: orders,crm                    │
+│   ecosystem proofs: distribution,mall,affiliate · profiles: health,  │
+│   worker · optional: case-analysis                                   │
 │ Compose: crates/compose/forge-compose (resolve + seam preflight)       │
 ├──────────────┬──────────────┬──────────────────┬─────────────────────┤
 │ forge-web    │ forge-auth   │ forge-admin-runtime │ forge-jobs         │

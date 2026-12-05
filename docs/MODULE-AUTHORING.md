@@ -38,6 +38,10 @@ Capability metadata is Contribution-carried (ADR-022).
 - `forge-module-*` may depend on platform crates and other modules' `-api` only.
 - `scripts/check-dep-edges.ps1 -Fixture bad-module-dep` proves impl→impl edges fail.
 - Do not revive `crates/capabilities/`, Extension*, or root `packages/` UI SDKs.
+- **Ecosystem proofs** (`distribution` / `mall` / `affiliate`) demonstrate
+  Capability + hooks + strip; they may use in-memory stores. Do not treat them
+  as default Admin CRUD product modules unless you add PG providers, Bundle
+  enablement, and schema/registry coverage.
 
 ## Host wiring
 

@@ -29,6 +29,7 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | Auth / RBAC / Scope→SQL / 字段权限 / 审计 | deny-by-default AdminRuntime 写路径 | `cargo test -p forge-auth -p forge-admin-runtime` |
 | Jobs PG / OpenAPI / 分页过滤 / obs | 运行时能力 | workspace tests + `scripts/ci.sh` |
 | 样本业务 | `forge-module-orders` + `forge-module-crm` | Admin registry + schema drift gate |
+| 生态证明 | distribution / mall / affiliate（默认 bundle 关闭） | `modules.toml` + strip matrix；非默认 CRUD |
 | 组合词汇 | Module / Bundle / Profile / Seam / Contribution | [`STANDARDS.md`](STANDARDS.md)；`scripts/check-standards.*` |
 | 单一产品前端 | Ant Design Pro at `apps/forge-admin/web` | [`FRONTENDS.md`](FRONTENDS.md)；`node scripts/check-admin-frontends.mjs` |
 

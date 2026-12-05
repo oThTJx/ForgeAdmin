@@ -2,8 +2,11 @@ name = "admin"
 kind = "admin"
 bundles = ["base", "admin"]
 
-# Optional AI model policy (Plan 3A). Absent `[ai]` disables the gateway.
-# Keys are env names only — never put secrets here.
+# Optional AI model policy (Plan 3A). Validated at boot when present.
+# Wiring (ModelGateway / assistant / runs) still requires matching Cargo
+# features on forge-admin-server (`assistant`, `agent-run`, …) — default
+# product build does NOT enable those features. Keys are env names only.
+
 [ai]
 default = "openai/gpt-4o-mini"
 # gateway_url = "https://litellm.example/v1"
@@ -44,7 +47,8 @@ context_window = 8191
 cost_per_1k_input = 0.02
 cost_per_1k_output = 0.0
 
-# Optional assistant (Plan 3B). Feature `assistant` + `[ai]` required at runtime.
+# Optional assistant (Plan 3B). Ignored unless built with `--features assistant`
+# (also needs `[ai]` + provider env at runtime).
 [assistant.operator]
 instructions = "You are the Forge operator assistant. Use the docs.search tool for product guidance and never invent SQL."
 locale = "zh-CN"
@@ -65,13 +69,15 @@ tools = ["docs.search"]
 max_turns = 10
 handoff_queue = "support"
 
-# Optional knowledge base (Plan 3B Task 13 / 0.4). Feature `kb` required at compile time.
+# Optional knowledge base (Plan 3B Task 13 / 0.4). Requires `--features assistant`
+# (pulls assistant-kb).
 [assistant.knowledge]
 enabled = true
 tool = "docs.search"
 index = "scripts/kb/out/index.json"
 
-# Optional durable agent runs (Plan 5). Feature `agent-run` required at compile time.
+# Optional durable agent runs (Plan 5). Ignored unless built with `--features agent-run`
+# (case-analysis tracer also needs `module-case-analysis`).
 [agent.runs]
 enabled = true
 permission = "runs.create"

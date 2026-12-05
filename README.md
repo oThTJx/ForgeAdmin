@@ -16,7 +16,7 @@ crates/
   contracts/               ← forge-contracts
   runtime/                 ← web/data/auth/admin-runtime/jobs/…
   adapters/                ← axum, postgres
-  modules/                 ← system/task/storage/orders/crm + profile health/worker
+  modules/                 ← see modules.toml (core + samples + ecosystem proofs)
   umbrella/forge           ← feature-gated re-exports
   tools/forge-cli          ← check/doctor/schema/migrate + optional `new app`
 examples/                  ← capability slices（不是产品）
@@ -46,6 +46,26 @@ PG_BIN=/d/software/PostgreSQL/bin bash scripts/dev-admin-stack.sh
 ```
 
 Login: username `admin`, password = `FORGE_ADMIN_PASSWORD`. Entry `admin`.
+
+### Optional host features
+
+Default binary links **orders + crm + health + worker**. Profile TOML may carry
+`[ai]` / `[assistant.*]` / `[agent.runs]` **policy text**, but routes and DI
+only activate when you build the matching Cargo features:
+
+```bash
+# Operator/customer assistant + KB (needs OPENAI_API_KEY / provider env)
+cargo run -p forge-admin-server --features assistant
+
+# Durable agent runs (+ optional case-analysis tracer)
+cargo run -p forge-admin-server --features agent-run,module-case-analysis
+
+# Ecosystem proofs (not in default admin.bundle.toml)
+cargo run -p forge-admin-server --features module-mall
+# then enable via a Profile/Bundle that lists forge.module.mall (+ distribution)
+```
+
+Authoritative module ↔ feature map: root [`modules.toml`](modules.toml).
 
 ### Object storage
 

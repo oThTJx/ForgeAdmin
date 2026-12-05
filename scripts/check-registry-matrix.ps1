@@ -1,4 +1,5 @@
 # Compare forge-admin --list-modules output against expected ids per feature set.
+# Keep in sync with modules.toml + apps/forge-admin/server/Cargo.toml features.
 $ErrorActionPreference = "Stop"
 
 function Get-ModuleList([string[]]$CargoArgs) {
@@ -58,9 +59,34 @@ Assert-Same "orders" `
     (Get-ModuleList @("--no-default-features", "--features", "orders")) `
     ($core + @("forge.module.orders"))
 
+Assert-Same "crm" `
+    (Get-ModuleList @("--no-default-features", "--features", "crm")) `
+    ($core + @("forge.module.crm"))
+
+Assert-Same "module-distribution" `
+    (Get-ModuleList @("--no-default-features", "--features", "module-distribution")) `
+    ($core + @("forge.module.distribution"))
+
+# module-mall pulls module-distribution via Cargo feature deps.
+Assert-Same "module-mall" `
+    (Get-ModuleList @("--no-default-features", "--features", "module-mall")) `
+    ($core + @("forge.module.distribution", "forge.module.mall"))
+
+Assert-Same "module-affiliate" `
+    (Get-ModuleList @("--no-default-features", "--features", "module-affiliate")) `
+    ($core + @("forge.module.affiliate", "forge.module.distribution"))
+
+Assert-Same "module-case-analysis" `
+    (Get-ModuleList @("--no-default-features", "--features", "module-case-analysis")) `
+    ($core + @("forge.module.case_analysis"))
+
 $all = $core + @(
+    "forge.module.affiliate",
+    "forge.module.case_analysis",
     "forge.module.crm",
+    "forge.module.distribution",
     "forge.module.health",
+    "forge.module.mall",
     "forge.module.orders",
     "forge.module.worker"
 )

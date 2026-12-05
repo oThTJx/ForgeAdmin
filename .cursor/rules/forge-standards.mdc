@@ -10,7 +10,7 @@ Follow `docs/STANDARDS.md` (authoritative), `AGENTS.md`, and `docs/AUTHORING.md`
 ## Layout
 
 - Framework under `crates/` (kernel, contracts, runtime, adapters, compose, umbrella, tools).
-- All modules: `crates/modules/forge-module-{system,task,storage,orders,crm}` (Cargo name = directory; id `forge.module.*`).
+- All modules: `crates/modules/forge-module-*` (Cargo name = directory; id `forge.module.*`). Inventory: root `modules.toml` (core / samples / ecosystem proofs / profile modules).
 - Bundles: `bundles/*.bundle.toml`. Profiles: `apps/*/profile.toml`; **one** host binary (`forge-admin`).
 - Admin product: `apps/forge-admin/` (`server` + single `web`). `apps/api-minimal` / `apps/worker` are profile dirs only (`--profile` / `--role`), not extra hosts. No `extensions/` / `capabilities/` / `plugins/` trees.
 - Frontend is one package: `apps/forge-admin/web` with layers `src/spec` → `src/admin` → UI. No root `packages/`, no multi-shell `web-*`.

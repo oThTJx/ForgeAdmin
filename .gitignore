@@ -7,6 +7,13 @@ node_modules/
 dist/
 *.tsbuildinfo
 
+# --- Forbidden leftovers (never re-track; delete local copies if present) ---
+/packages/
+/apps/forge-admin/web-shadcn/
+/apps/forge-admin/web-vben/
+/apps/forge-admin/web-soybean/
+/apps/forge-admin/web-tailadmin/
+
 # --- Runtime / local product data ---
 /data/
 

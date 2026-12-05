@@ -4,8 +4,24 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `scripts/check-registry-matrix` expected module lists now match `modules.toml`
+  (distribution / mall / affiliate / case-analysis under the matching features
+  and `--all-features`), so the CI registry gate no longer fails closed on a
+  stale allowlist.
+- Analytics capabilities are included directly in capability preflight instead
+  of mutating the already-frozen Contribution registry during host assembly.
+- Removed descriptor-only `capability.case.*` declarations from the
+  case-analysis module until real `CapabilityBinding`s exist.
+
 ### Changed
 
+- Docs / AGENTS / STANDARDS / ARCHITECTURE / bundles README clarify the module
+  inventory (`modules.toml`), mark mall/distribution/affiliate as optional
+  ecosystem proofs, and spell out that profile `[ai]`/`[assistant]`/`[agent.runs]`
+  need matching Cargo features (`assistant`, `agent-run`, …) on the default
+  product binary.
 - Customer assistant routes now require a signed `Authorization: Bearer` session
   token verified with `FORGE_CUSTOMER_SESSION_SECRET`; the previous unsigned
   `x-forge-customer-id` header path is removed. Operator and customer assistant
@@ -28,13 +44,6 @@
 - Durable runs execute through the host, use Postgres-backed dedupe, persist
   artifact references, write bytes to the configured object store, and
   reconstruct pending review checkpoints after restart.
-
-### Fixed
-
-- Analytics capabilities are included directly in capability preflight instead
-  of mutating the already-frozen Contribution registry during host assembly.
-- Removed descriptor-only `capability.case.*` declarations from the
-  case-analysis module until real `CapabilityBinding`s exist.
 
 ## [0.1.0] — 2026-12-04
 

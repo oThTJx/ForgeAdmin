@@ -37,7 +37,7 @@
 | 放这里 | 放什么 |
 |--------|--------|
 | `crates/` | 框架：kernel / contracts / runtime / adapters / compose / umbrella / tools |
-| `crates/modules/forge-module-*` | 全部一等 Module（system / task / storage / orders / crm） |
+| `crates/modules/forge-module-*` | 全部一等 Module；权威清单见根 `modules.toml`（核心 system/task/storage；样板 orders/crm；生态 distribution/mall/affiliate；profile health/worker；可选 case-analysis） |
 | `crates/compose/forge-compose` | Bundle / Profile resolve + seam preflight |
 | `bundles/` | 仅 TOML（无平行业务代码） |
 | `crates/runtime/*` + `crates/adapters/*` | 能力行为与驱动；**不**放产品 Profile 组装 |
@@ -58,9 +58,9 @@
 - 根 `plugins/`、`crates/plugins/`、`apps/*/plugins/`、`crates/capabilities/`、`crates/extensions/`、`apps/*/extensions/` **禁止存在**
 - 禁止 `forge-extension-*` / `ExtensionHost` / `Extension` trait / `forge-plugin-*` 回潮
 - 根目录不得存在 `packages/`；禁止多套 `web-*` 壳与 `@forge/admin-*` workspace 包
-- 核心 Module（system/task/storage）**不得**依赖样板业务 Module（orders/crm）
+- 核心 Module（system/task/storage）**不得**依赖样板业务 Module（orders/crm）或生态 Module（distribution/mall/affiliate/case-analysis）
 
-**门禁**：`scripts/check-dep-edges.ps1` · `scripts/check-standards.ps1` · `node scripts/check-admin-frontends.mjs` · `scripts/check-frontend-isolation.sh`
+**门禁**：`scripts/check-dep-edges.ps1` · `scripts/check-standards.ps1` · `scripts/check-registry-matrix.ps1` · `node scripts/check-admin-frontends.mjs` · `scripts/check-frontend-isolation.ps1`
 
 ---
 
@@ -114,7 +114,8 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 | `JobHandlerContribution`（`forge-jobs`） | Job 定义 + handler；host 只安装进 `JobRegistry` |
 | `CapabilityContribution`（Plan 1+） | 原子 `CapabilityBinding`（descriptor + invoker）；见 [ADR-022](ADR/022-contribution-contract-metadata.md) |
 
-样板：[`forge-module-orders`](../crates/modules/forge-module-orders)、[`forge-module-crm`](../crates/modules/forge-module-crm)。
+样板 CRUD：[`forge-module-orders`](../crates/modules/forge-module-orders)、[`forge-module-crm`](../crates/modules/forge-module-crm)。  
+生态证明（默认 Admin bundle **不**启用；内存/Capability 切片，非默认产品 CRUD）：[`forge-module-distribution`](../crates/modules/forge-module-distribution)、[`forge-module-mall`](../crates/modules/forge-module-mall)、[`forge-module-affiliate`](../crates/modules/forge-module-affiliate)。启用需 host feature + Bundle/Profile；UI 仅在 schema 含对应 `component_key` 时进入 `registry.tsx`（`check-strip-matrix`：base / mall / full）。
 
 ### 2.6 权限 / 菜单
 
