@@ -9,6 +9,9 @@ use crate::config::{AiConfig, ConfigError, Purpose};
 use crate::provider::{Completion, CompletionRequest, Provider, ProviderError};
 use crate::registry::ModelId;
 use crate::router::{Requirements, RouteError};
+use crate::usage::{
+    actual_cost, estimate_reservation, CallTimer, UsageLedger, UsageRecord,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FallbackReason {
@@ -33,6 +36,7 @@ pub struct GatewayCompletion {
     pub model: ModelId,
     pub attempted: Vec<String>,
     pub fallback_reason: Option<FallbackReason>,
+    pub usage: Option<UsageRecord>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -115,7 +119,9 @@ pub struct ModelGateway {
     config: AiConfig,
     providers: HashMap<String, Arc<dyn Provider>>,
     circuits: CircuitBreaker,
+    ledger: UsageLedger,
     force_primary_failures: AtomicU64,
+    run_id: Option<String>,
 }
 
 impl ModelGateway {
@@ -124,7 +130,9 @@ impl ModelGateway {
             config,
             providers: HashMap::new(),
             circuits: CircuitBreaker::default(),
+            ledger: UsageLedger::new(),
             force_primary_failures: AtomicU64::new(0),
+            run_id: None,
         })
     }
 
@@ -133,8 +141,17 @@ impl ModelGateway {
         self
     }
 
+    pub fn with_run_id(mut self, run_id: impl Into<String>) -> Self {
+        self.run_id = Some(run_id.into());
+        self
+    }
+
     pub fn config(&self) -> &AiConfig {
         &self.config
+    }
+
+    pub fn ledger(&self) -> &UsageLedger {
+        &self.ledger
     }
 
     /// Test-only: next `n` attempts on the first candidate return RateLimited.
@@ -166,6 +183,20 @@ impl ModelGateway {
                 .get(&model_id.0)
                 .ok_or_else(|| GatewayError::Route(RouteError::UnknownModel(model_id.0.clone())))?;
 
+            // Budget gate before any provider I/O for this candidate.
+            let estimate = estimate_reservation(
+                &req,
+                desc,
+                self.config.limits.max_tokens_per_call,
+            );
+            if self
+                .ledger
+                .check(self.config.limits.max_cost_per_run_micros, estimate.reserved_micros)
+                .is_err()
+            {
+                return Err(GatewayError::BudgetExceeded);
+            }
+
             if !self.circuits.allow(&desc.provider) {
                 fallback_reason = Some(FallbackReason::ServerError);
                 continue;
@@ -182,6 +213,7 @@ impl ModelGateway {
             let mut same_model_attempts = 0u8;
             loop {
                 same_model_attempts += 1;
+                let timer = CallTimer::start();
                 let result = if idx == 0
                     && self.force_primary_failures.load(Ordering::SeqCst) > 0
                 {
@@ -194,11 +226,42 @@ impl ModelGateway {
                 match result {
                     Ok(completion) => {
                         self.circuits.record_success(&desc.provider);
+                        let reason = if idx > 0 { fallback_reason } else { None };
+                        let cost = actual_cost(
+                            desc,
+                            completion.usage.input_tokens,
+                            completion.usage.output_tokens,
+                        );
+                        let record = UsageRecord {
+                            purpose,
+                            provider: desc.provider.clone(),
+                            model: model_id.0.clone(),
+                            input_tokens: completion.usage.input_tokens,
+                            output_tokens: completion.usage.output_tokens,
+                            cost_micros: cost,
+                            latency_ms: timer.elapsed_ms(),
+                            fallback_reason: reason,
+                            run_id: self.run_id.clone(),
+                            estimated: false,
+                        };
+                        self.ledger.commit(record.clone());
+                        tracing::info!(
+                            target: "forge.model",
+                            purpose = ?purpose,
+                            model = %model_id.0,
+                            provider = %desc.provider,
+                            input_tokens = record.input_tokens,
+                            output_tokens = record.output_tokens,
+                            cost_micros = record.cost_micros,
+                            latency_ms = record.latency_ms,
+                            "model_completion"
+                        );
                         return Ok(GatewayCompletion {
                             completion,
                             model: model_id.clone(),
                             attempted,
-                            fallback_reason: if idx > 0 { fallback_reason } else { None },
+                            fallback_reason: reason,
+                            usage: Some(record),
                         });
                     }
                     Err(err) => {

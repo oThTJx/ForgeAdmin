@@ -1841,6 +1841,7 @@ dependencies = [
  "forge-events",
  "forge-jobs",
  "forge-kernel",
+ "forge-model",
  "forge-module-affiliate",
  "forge-module-crm",
  "forge-module-distribution",
@@ -1863,6 +1864,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite 0.26.2",
+ "toml",
  "tracing",
 ]
 
@@ -2193,6 +2195,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml",
+ "tracing",
 ]
 
 [[package]]
