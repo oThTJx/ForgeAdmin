@@ -72,6 +72,8 @@ pub struct AppConfig {
     pub cache_namespace: String,
     /// Outbox relay batch size (`FORGE_EVENT_RELAY_BATCH`, default 100, must be > 0).
     pub event_relay_batch: usize,
+    /// Job worker idle sleep when the queue is empty (`FORGE_JOB_IDLE_MS`, default 1000).
+    pub job_idle: Duration,
     /// Browser WebSocket Origin policy (`FORGE_WS_ALLOWED_ORIGINS`; default same-origin).
     pub ws_origins: OriginPolicy,
     /// Run named seeders after migrations (`FORGE_RUN_SEEDS`, product default `1`).
@@ -253,6 +255,7 @@ impl AppConfig {
 
         let event_relay_batch =
             parse_event_relay_batch(std::env::var("FORGE_EVENT_RELAY_BATCH").ok().as_deref())?;
+        let job_idle = parse_job_idle_ms(std::env::var("FORGE_JOB_IDLE_MS").ok().as_deref())?;
 
         let ws_origins =
             parse_ws_allowed_origins(std::env::var("FORGE_WS_ALLOWED_ORIGINS").ok().as_deref())?;
@@ -286,6 +289,7 @@ impl AppConfig {
             cache_driver,
             cache_namespace,
             event_relay_batch,
+            job_idle,
             ws_origins,
             run_seeds,
             seed_force,
@@ -323,6 +327,7 @@ impl AppConfig {
             cache_driver: CacheDriver::None,
             cache_namespace: "forge".into(),
             event_relay_batch: 100,
+            job_idle: Duration::from_millis(1000),
             ws_origins: OriginPolicy::same_origin(),
             run_seeds: true,
             seed_force: false,
@@ -449,6 +454,20 @@ pub fn parse_event_relay_batch(raw: Option<&str>) -> Result<usize, String> {
     Ok(n)
 }
 
+/// Parse `FORGE_JOB_IDLE_MS` (default 1000).
+pub fn parse_job_idle_ms(raw: Option<&str>) -> Result<Duration, String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(Duration::from_millis(1000));
+    };
+    let n: u64 = raw
+        .parse()
+        .map_err(|_| format!("FORGE_JOB_IDLE_MS must be a positive integer, got {raw}"))?;
+    if n == 0 {
+        return Err("FORGE_JOB_IDLE_MS must be > 0".into());
+    }
+    Ok(Duration::from_millis(n))
+}
+
 fn is_loopback_host(host: &str) -> bool {
     let h = host.trim().trim_matches(|c| c == '[' || c == ']');
     matches!(h, "127.0.0.1" | "::1" | "localhost")
@@ -535,6 +554,7 @@ mod tests {
             cache_driver: CacheDriver::None,
             cache_namespace: "forge".into(),
             event_relay_batch: 100,
+            job_idle: Duration::from_millis(1000),
             ws_origins: OriginPolicy::same_origin(),
             run_seeds: true,
             seed_force: false,

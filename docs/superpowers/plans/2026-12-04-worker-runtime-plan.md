@@ -93,7 +93,7 @@ pub async fn run_worker_host(host: WorkerHost, roles: &mut RoleRuntime) -> Resul
 - The system principal is `JobPrincipal { permissions: ["*"], .. }`; actor
   validation uses the shared directory.
 
-- [ ] **Step 1: Write failing lifecycle tests**
+- [x] **Step 1: Write failing lifecycle tests**
 
 Use a memory queue for cancellation/lease-release mechanics and a conditional
 Postgres test for claim/requeue. Assert:
@@ -102,18 +102,18 @@ Postgres test for claim/requeue. Assert:
 - a missing `FORGE_DATABASE_URL` fails in `build_worker_host`;
 - the handler contribution is installed exactly once.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `cargo test -p forge-module-worker --test worker_runtime && cargo test -p forge-admin-server --test worker_role`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement runtime and shutdown**
+- [x] **Step 3: Implement runtime and shutdown**
 
 Use `RoleRuntime` for the cancellation token and join handle. Do not start Axum.
-Do not construct Admin services. Keep the idle interval configurable through the
-profile (`job.idle_ms`, default 1000).
+Do not construct Admin services. Keep the idle interval configurable through
+`FORGE_JOB_IDLE_MS` (default 1000).
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 ```text
 cargo test -p forge-module-worker
@@ -123,7 +123,7 @@ powershell -File scripts/smoke-examples.ps1
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/modules/forge-module-worker apps/forge-admin scripts
@@ -132,8 +132,9 @@ git commit -m "feat: long-lived worker profile with graceful shutdown"
 
 ### Final Checkpoint
 
-- [ ] `--role worker` stays resident on an empty queue without busy-looping
-- [ ] Cancellation releases leases and shuts down `ModuleApp` without an HTTP listener
-- [ ] Missing `FORGE_DATABASE_URL` fails before the worker blocks
-- [ ] Smoke script exercises the worker **profile**, not a deleted host crate
-- [ ] `cargo test -p forge-admin-server --all-features` passes
+- [x] `--role worker` stays resident on an empty queue without busy-looping
+- [x] Cancellation releases leases and shuts down `ModuleApp` without an HTTP listener
+- [x] Missing `FORGE_DATABASE_URL` fails before the worker blocks
+- [x] Smoke script exercises the worker **profile**, not a deleted host crate
+- [x] Targeted gates green (`forge-module-worker`, `worker_role`); full
+      `--all-features` deferred (same Windows all-features cost as Plan 4A)

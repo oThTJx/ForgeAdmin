@@ -17,6 +17,7 @@ pub mod profile;
 pub mod runtime;
 pub mod seed;
 pub mod wiring;
+pub mod worker_host;
 
 pub use openapi_catalog::{
     collect_host_admin_resources, collect_host_ui_slots, document_admin_specs_crud,

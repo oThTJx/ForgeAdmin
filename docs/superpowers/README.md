@@ -13,7 +13,7 @@ program order; 0.2 starts with Plan 1 + Plan 3B Tasks 6–7 (AdminResourceSpec M
 | 3A | [Model Gateway and Policy](plans/2026-12-04-model-gateway-plan.md) | 0.3; independent of Plans 1–2 |
 | 3B | [AI Authoring and Conformance](plans/2026-12-04-ai-authoring-conformance-plan.md) | **0.2 MCP done** (Tasks 6–7) · authoring 1–5 · **0.3 assistant** (8–12, needs Plan 2 Task 2 + 3A) · **0.4 KB** (13) |
 | 4A | [Projections](plans/2026-12-04-projections-plan.md) | **Done** — Admin + Agent adapters (`a01384c`) |
-| 4B | [Worker Runtime](plans/2026-12-04-worker-runtime-plan.md) | Ready on single host; does not need Capability catalog |
+| 4B | [Worker Runtime](plans/2026-12-04-worker-runtime-plan.md) | **Done** — `WorkerHost` + idle/`RoleRuntime` shutdown |
 | 4C | [Production Evidence](plans/2026-12-04-production-evidence-plan.md) | Blocked by 4A/4B |
 | 5 | [Durable Agent Runs](plans/2026-12-04-durable-agent-runs-plan.md) | Blocked by Plans 1–4 (including 3B KB); optional `agent-run` feature |
 

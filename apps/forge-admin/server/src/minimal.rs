@@ -3,17 +3,18 @@
 use crate::config::AppConfig;
 use crate::obs::{install_observability, shutdown_signal};
 use crate::runtime;
+use crate::worker_host::{build_worker_host, run_worker_host};
 use crate::wiring::modules::{self, ModuleAssembly};
 use forge_compose::{HostKind, ResolvedProfile};
 use forge_data::{Executor, SharedExecutor};
 use forge_data_postgres::PgDatabase;
-use forge_jobs::{JobPrincipal, JobQueue, JobRegistry, JobWorker, MemoryJobQueue};
+use forge_jobs::{JobQueue, MemoryJobQueue};
 use forge_kernel::module::{ModuleBuildContext, ServiceBag};
 use forge_kernel::runtime::RuntimeRolePlan;
+use forge_module_system::SharedUsers;
 use forge_web::Router;
 use forge_web_axum::ForgeAxumState;
 use std::sync::Arc;
-use std::time::Duration;
 
 /// Run a minimal profile: HTTP from module routers and/or in-process job worker.
 pub async fn run(config: AppConfig, resolved: ResolvedProfile) -> Result<(), String> {
@@ -82,7 +83,7 @@ pub async fn run(config: AppConfig, resolved: ResolvedProfile) -> Result<(), Str
 
     let mut roles = runtime::RoleRuntime::default();
     if role_plan.workers {
-        start_minimal_worker(&modules, &mut roles)?;
+        start_minimal_worker(&config, &mut modules, &mut roles)?;
     }
     if role_plan.scheduler {
         return Err("minimal host does not support --role scheduler yet".into());
@@ -132,24 +133,16 @@ fn merge_minimal_router(public: Router, protected: Router) -> Router {
 }
 
 fn start_minimal_worker(
-    modules: &ModuleAssembly,
+    config: &AppConfig,
+    modules: &mut ModuleAssembly,
     roles: &mut runtime::RoleRuntime,
 ) -> Result<(), String> {
-    let mut registry = JobRegistry::new();
-    for entry in modules.job_handlers.entries.iter() {
-        registry.register(entry.definition.clone(), entry.handler.clone());
-    }
+    let handlers = std::mem::take(&mut modules.job_handlers);
     let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
-    let worker = JobWorker::new(registry, queue);
-    let cancel = worker.cancellation().clone();
-    let handle = tokio::spawn(async move {
-        let system = JobPrincipal {
-            permissions: vec!["*".into()],
-            ..Default::default()
-        };
-        worker.run_forever(&system, Duration::from_secs(1)).await;
-    });
-    roles.worker = Some((cancel, handle));
+    let host = build_worker_host(handlers, queue, config)?;
+    // Minimal worker profile has no Admin user directory; use an empty shared stub.
+    let users: SharedUsers = Arc::new(forge_auth::MemoryUserDirectory::new());
+    run_worker_host(host, users, roles);
     tracing::info!("minimal host: memory job worker started");
     Ok(())
 }
