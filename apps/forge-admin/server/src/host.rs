@@ -181,6 +181,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             http_metrics: http.http_metrics,
             urls: http.urls,
             capability_catalog: modules.capability_catalog.clone(),
+            #[cfg(feature = "agent-run")]
+            run_kinds: modules.run_kinds,
         },
     )
     .await?;

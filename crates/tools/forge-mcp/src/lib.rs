@@ -94,10 +94,13 @@ impl FixtureServer {
     }
 
     /// Build an MCP surface directly from the product AdminRuntime.
+    ///
+    /// The stored `actor` is a deny-all placeholder. Product HTTP / proxied stdio
+    /// must pass the authenticated principal through [`Self::tools_call_with`]
+    /// (or `handle_rpc_as`); never treat the placeholder as a privilege grant.
     pub fn from_admin(
         runtime: Arc<AdminRuntime<PermissionPolicy>>,
         audit: Arc<dyn AuditSink>,
-        actor: AdminPrincipal,
     ) -> Self {
         let resources: Vec<AdminResourceSpec> = runtime.resources().cloned().collect();
         Self {
@@ -105,7 +108,7 @@ impl FixtureServer {
             schema: build_admin_schema(&resources),
             audit: Arc::new(MemoryAuditLog::default()),
             sink: audit,
-            actor,
+            actor: AdminPrincipal::new("mcp-unbound", std::iter::empty::<&str>()),
         }
     }
 

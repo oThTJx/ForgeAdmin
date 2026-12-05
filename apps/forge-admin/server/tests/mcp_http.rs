@@ -225,14 +225,7 @@ async fn admin_backed_mcp_queries_registered_runtime_resource() {
     let mut runtime = AdminRuntime::new(PermissionPolicy::new());
     runtime.register(widgets, store).expect("register widgets");
     let audit = Arc::new(MemoryAuditLog::default());
-    let gateway = McpHttpGateway::from_admin(
-        Arc::new(runtime),
-        audit,
-        AdminPrincipal::new(
-            "u1",
-            ["widgets.access", "widgets.read", "widgets.scope.all"],
-        ),
-    );
+    let gateway = McpHttpGateway::from_admin(Arc::new(runtime), audit);
     let actor = AdminPrincipal::new(
         "u1",
         ["widgets.access", "widgets.read", "widgets.scope.all"],
@@ -249,4 +242,18 @@ async fn admin_backed_mcp_queries_registered_runtime_resource() {
         .await
         .expect("query widgets");
     assert!(result.to_string().contains("real-widget"), "{result}");
+
+    // Stored placeholder actor is deny-all; product paths must pass the session principal.
+    let denied = gateway
+        .server
+        .tools_call("admin.query_records", json!({"resource":"widgets"}))
+        .await
+        .expect_err("mcp-unbound placeholder must not grant access");
+    assert!(
+        denied.message.contains("forbidden")
+            || denied.message.contains("deny")
+            || denied.code == -32001,
+        "got {:?}",
+        denied
+    );
 }

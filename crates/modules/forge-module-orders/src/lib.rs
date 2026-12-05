@@ -233,3 +233,130 @@ impl Module for OrdersModule {
         Box::pin(async { Ok(()) })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_admin_runtime::{secure_query, AdminPrincipal, PermissionPolicy, UserQuery};
+    use forge_data::{MemoryDatabase, Value as DataValue};
+    use forge_kernel::module::{Module, ModuleAppBuilder};
+
+    #[test]
+    fn resource_declares_soft_delete_optimistic_lock_and_scopes() {
+        let spec = resource_definition();
+        assert_eq!(spec.id, RESOURCE_ID);
+        assert_eq!(spec.soft_delete_field.as_deref(), Some("deleted"));
+        assert_eq!(spec.version_field.as_deref(), Some("version"));
+        assert!(
+            spec.scopes.iter().any(|s| s.key == "dept"),
+            "expected dept scope: {:?}",
+            spec.scopes
+        );
+        assert!(
+            spec.scopes.iter().any(|s| s.key == "all"),
+            "expected all scope: {:?}",
+            spec.scopes
+        );
+        for code in permission_codes() {
+            assert!(
+                code.starts_with("orders."),
+                "permission codes must use orders.* shape: {code}"
+            );
+        }
+        let menu = &menu_seeds()[0];
+        assert_eq!(menu.component_key.as_deref(), Some("biz.orders"));
+        assert_eq!(menu.owner_id, MODULE_ID);
+        assert!(!menu.title_i18n.is_empty());
+    }
+
+    #[test]
+    fn soft_delete_filter_binds_boolean() {
+        let db: Arc<dyn Executor> = Arc::new(MemoryDatabase::new());
+        let provider = TableResourceProvider::new(db, "orders", "id", ORDERS_COLUMNS.iter().copied())
+            .with_column_types([
+                ("qty", ColumnType::Int),
+                ("deleted", ColumnType::Bool),
+                ("version", ColumnType::Int),
+            ]);
+        let principal = AdminPrincipal::new("admin", ["orders.access", "orders.scope.all"])
+            .with_entry("admin");
+        let mut query = UserQuery::new(RESOURCE_ID);
+        query.filters.insert("deleted".into(), "false".into());
+        let secured = secure_query(
+            &PermissionPolicy::new(),
+            &principal,
+            &resource_definition(),
+            query,
+        )
+        .expect("secured query");
+        let statement = provider.list_statement(&secured);
+        assert!(
+            statement
+                .parameters
+                .iter()
+                .any(|value| matches!(value, DataValue::Bool(false))),
+            "soft-delete filter must bind BOOLEAN, got {:?}",
+            statement.parameters
+        );
+    }
+
+    /// Minimal seam provider so Orders can assemble alone in unit tests.
+    struct TestSystemModule;
+
+    impl Module for TestSystemModule {
+        fn descriptor(&self) -> ModuleDescriptor {
+            ModuleDescriptor::new("forge.module.test-system").provides("admin.system")
+        }
+
+        fn register(&self, _registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
+            Ok(())
+        }
+
+        fn initialize<'a>(
+            &'a self,
+            _ctx: &'a ModuleInitContext,
+        ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn shutdown<'a>(
+            &'a self,
+            _ctx: &'a ModuleShutdownContext,
+        ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[test]
+    fn register_contributes_resource_menu_and_permissions() {
+        let db: Arc<dyn Executor> = Arc::new(MemoryDatabase::new());
+        let module = OrdersModule::new(db);
+        assert_eq!(module.descriptor().id.0, MODULE_ID);
+
+        let mut app = ModuleAppBuilder::new()
+            .module(TestSystemModule)
+            .module_arc(Arc::new(module) as Arc<dyn Module>)
+            .build()
+            .expect("build orders module app");
+        let resources = app
+            .contributions_mut()
+            .take::<AdminResourceContribution>()
+            .expect("orders AdminResourceContribution");
+        assert!(resources.resources.iter().any(|r| r.id == RESOURCE_ID));
+        let menus = app
+            .contributions_mut()
+            .take::<MenuContribution>()
+            .expect("orders MenuContribution");
+        assert!(menus.seeds.iter().any(|s| s.id == "biz.orders"));
+        let perms = app
+            .contributions_mut()
+            .take::<PermissionContribution>()
+            .expect("orders PermissionContribution");
+        assert!(perms.codes.iter().any(|c| c == "orders.access"));
+        let providers = app
+            .contributions_mut()
+            .take::<ResourceProviderContribution>()
+            .expect("orders ResourceProviderContribution");
+        assert!(providers.providers.contains_key(RESOURCE_ID));
+    }
+}

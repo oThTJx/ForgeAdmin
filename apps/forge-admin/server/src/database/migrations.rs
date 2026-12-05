@@ -12,6 +12,9 @@ use forge_data::{
 };
 use forge_data_postgres::{list_applied_module_ids, PgDatabase, PgMigrationStore};
 
+// LEGACY (frozen): orders DDL was baked into host ledger versions 1/4/5/8 before
+// MigrationContribution fragments. Do **not** add new business tables here —
+// new Modules must ship DDL via `MigrationContribution` (see forge-module-crm).
 const ORDERS_SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS orders (
     id TEXT PRIMARY KEY,

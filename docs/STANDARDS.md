@@ -112,6 +112,7 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 | `ResourceProviderContribution` | CRUD provider（按 resource id） |
 | `MigrationContribution` | 模块 SQL 片段 + owner |
 | `JobHandlerContribution`（`forge-jobs`） | Job 定义 + handler；host 只安装进 `JobRegistry` |
+| `RunKindContribution`（`forge-run`） | 模块声明的 durable run kind；host 仅在 Module 启用且贡献存在时挂 executor |
 | `CapabilityContribution`（Plan 1+） | 原子 `CapabilityBinding`（descriptor + invoker）；见 [ADR-022](ADR/022-contribution-contract-metadata.md) |
 
 样板 CRUD：[`forge-module-orders`](../crates/modules/forge-module-orders)、[`forge-module-crm`](../crates/modules/forge-module-crm)。  

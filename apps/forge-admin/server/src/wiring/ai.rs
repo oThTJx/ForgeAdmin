@@ -202,6 +202,7 @@ pub async fn bind_agent_runs(
     b: &mut ContainerBuilder,
     db: &PgDatabase,
     object_store: Arc<dyn forge_contracts::storage::ObjectStore>,
+    run_kinds: Vec<String>,
 ) -> Result<(), String> {
     use forge_run::{PgDedupe, PgRunStore, RunLifecycleStore, RunStore, RunTrigger};
 
@@ -215,17 +216,21 @@ pub async fn bind_agent_runs(
     let enabled = agent_runs_enabled();
     let trigger = Arc::new(RunTrigger::new(store.clone(), dedupe, enabled));
     let permission = agent_runs_permission();
-    let mut supported_kinds = Vec::new();
+    // Only kinds contributed by enabled Modules are executable (fail closed otherwise).
+    let supported_kinds = run_kinds;
     #[cfg(feature = "module-case-analysis")]
     let executor: Option<Arc<dyn crate::http::RunExecutor>> = {
         use forge_module_case_analysis::{CaseAnalysisTracer, RUN_KIND};
-        let tracer = Arc::new(CaseAnalysisTracer::with_components(
-            "host",
-            store.clone() as Arc<dyn RunStore>,
-            Arc::new(forge_run::RunArtifactStore::with_object_store(object_store)),
-        ));
-        supported_kinds.push(RUN_KIND.into());
-        Some(tracer)
+        if supported_kinds.iter().any(|kind| kind == RUN_KIND) {
+            Some(Arc::new(CaseAnalysisTracer::with_components(
+                "host",
+                store.clone() as Arc<dyn RunStore>,
+                Arc::new(forge_run::RunArtifactStore::with_object_store(object_store)),
+            )))
+        } else {
+            let _ = object_store;
+            None
+        }
     };
     #[cfg(not(feature = "module-case-analysis"))]
     let executor: Option<Arc<dyn crate::http::RunExecutor>> = {

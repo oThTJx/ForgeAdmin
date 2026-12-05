@@ -17,7 +17,7 @@ use forge_kernel::module::{
 };
 use forge_run::{
     Citation, LocalRunner, MemoryRunStore, NewArtifact, NewRun, ReviewItem, ReviewQueue,
-    RunArtifactStore, RunId, RunStatus, RunStep, StepError, StepOutput,
+    RunArtifactStore, RunId, RunKindContribution, RunStatus, RunStep, StepError, StepOutput,
 };
 use serde_json::{json, Value};
 
@@ -47,7 +47,12 @@ impl Module for CaseAnalysisModule {
         catalog_descriptor()
     }
 
-    fn register(&self, _registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
+    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
+        // Advertise the durable run kind this Module owns. The host installs a
+        // matching executor only when this Contribution is present (module enabled).
+        registrar.contribute_merge(RunKindContribution::single(RUN_KIND), |dst, src| {
+            dst.merge(src)
+        })?;
         Ok(())
     }
 

@@ -14,6 +14,18 @@
   of mutating the already-frozen Contribution registry during host assembly.
 - Removed descriptor-only `capability.case.*` declarations from the
   case-analysis module until real `CapabilityBinding`s exist.
+- Durable run executors are wired only for kinds contributed by **enabled**
+  Modules (`RunKindContribution`); compiling `module-case-analysis` without
+  enabling the Module no longer exposes `case.analysis`.
+- HTTP MCP `from_admin` no longer takes a fake empty-perm principal; the
+  stored actor is an explicit deny-all `mcp-unbound` placeholder and request
+  paths must pass the session principal.
+
+### Added
+
+- `forge_run::RunKindContribution` so Modules can advertise durable run kinds.
+- Module-level tests for `forge-module-orders` (resource shape, soft-delete
+  filter typing, Contribution registration).
 
 ### Changed
 

@@ -29,9 +29,10 @@ impl McpHttpGateway {
             forge_admin_runtime::AdminRuntime<forge_admin_runtime::PermissionPolicy>,
         >,
         audit: std::sync::Arc<dyn forge_admin_runtime::AuditSink>,
-        actor: AdminPrincipal,
     ) -> Self {
-        Self::new(FixtureServer::from_admin(runtime, audit, actor))
+        // Default fixture actor is deny-all; HTTP uses the session principal via
+        // `handle_rpc_as` / `tools_call_with` on each request.
+        Self::new(FixtureServer::from_admin(runtime, audit))
     }
 }
 

@@ -20,6 +20,8 @@ use forge_contracts::capability::CapabilityContribution;
 use forge_data::{Executor, SharedExecutor};
 use forge_data_postgres::PgDatabase;
 use forge_jobs::JobHandlerContribution;
+#[cfg(feature = "agent-run")]
+use forge_run::RunKindContribution;
 use forge_kernel::core::ModuleId;
 use forge_kernel::di::ContainerBuilder;
 use forge_kernel::module::{
@@ -41,6 +43,9 @@ pub struct ModuleAssembly {
     pub migration_fragments: Vec<MigrationFragment>,
     pub migration_owners: Vec<String>,
     pub job_handlers: JobHandlerContribution,
+    /// Durable run kinds contributed by enabled Modules (empty without `agent-run`).
+    #[cfg(feature = "agent-run")]
+    pub run_kinds: Vec<String>,
     /// Capability catalog from Contribution observations (preflighted).
     pub capability_catalog: CapabilityCatalog,
     /// Governed metrics registry (analytics.query / analytics.snapshot).
@@ -145,6 +150,12 @@ pub fn build_modules(
         .contributions_mut()
         .take::<JobHandlerContribution>()
         .unwrap_or_default();
+    #[cfg(feature = "agent-run")]
+    let run_kinds = registration
+        .contributions_mut()
+        .take::<RunKindContribution>()
+        .unwrap_or_default()
+        .kinds;
 
     Ok(ModuleAssembly {
         registration,
@@ -157,6 +168,8 @@ pub fn build_modules(
         migration_fragments: migrations.fragments,
         migration_owners: migrations.owners,
         job_handlers,
+        #[cfg(feature = "agent-run")]
+        run_kinds,
         capability_catalog,
         analytics,
     })

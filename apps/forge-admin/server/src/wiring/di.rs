@@ -44,6 +44,9 @@ pub struct DiInputs {
     pub http_metrics: Arc<forge_web::Metrics>,
     pub urls: Arc<UrlGenerator>,
     pub capability_catalog: CapabilityCatalog,
+    /// Durable run kinds contributed by enabled Modules (`agent-run` feature).
+    #[cfg(feature = "agent-run")]
+    pub run_kinds: Vec<String>,
 }
 
 /// Bind host + module seams into the open Module registration container (single DI graph).
@@ -69,6 +72,8 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
         http_metrics,
         urls,
         capability_catalog: _capability_catalog,
+        #[cfg(feature = "agent-run")]
+        run_kinds,
     } = input;
 
     let auth_for_gateway = auth.clone();
@@ -130,11 +135,7 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
 
     #[cfg(feature = "mcp-http")]
     {
-        let gateway = crate::http::McpHttpGateway::from_admin(
-            admin.clone(),
-            audit.clone(),
-            forge_admin_runtime::AdminPrincipal::new("mcp-http", std::iter::empty::<&str>()),
-        );
+        let gateway = crate::http::McpHttpGateway::from_admin(admin.clone(), audit.clone());
         b.singleton::<crate::http::McpHttpGateway>(move || Ok(gateway.clone()))
             .map_err(|e| e.to_string())?;
     }
@@ -143,7 +144,7 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
     crate::wiring::ai::bind_assistant(b, &db, &_capability_catalog).await?;
 
     #[cfg(feature = "agent-run")]
-    crate::wiring::ai::bind_agent_runs(b, &db, run_object_store).await?;
+    crate::wiring::ai::bind_agent_runs(b, &db, run_object_store, run_kinds).await?;
 
     let optional_cache: Option<Arc<Cache>> = match config.cache_driver {
         CacheDriver::None => None,
