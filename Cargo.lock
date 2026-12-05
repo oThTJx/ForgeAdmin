@@ -1829,6 +1829,7 @@ dependencies = [
  "forge-events",
  "forge-jobs",
  "forge-kernel",
+ "forge-module-affiliate",
  "forge-module-crm",
  "forge-module-distribution",
  "forge-module-health",
@@ -2152,6 +2153,16 @@ dependencies = [
  "thiserror",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "forge-module-affiliate"
+version = "0.1.0"
+dependencies = [
+ "forge-kernel",
+ "forge-module-distribution",
+ "forge-module-distribution-api",
+ "tokio",
 ]
 
 [[package]]

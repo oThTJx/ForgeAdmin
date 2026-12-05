@@ -13,7 +13,7 @@ use forge_admin_runtime::{
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
 use forge_contracts::capability::{
     AuditClass, CapabilityBinding, CapabilityContribution, CapabilityDescriptor, CapabilityInvoker,
-    CapabilityKind, CapabilityPolicy, EffectClass, IdempotencyClass,
+    CapabilityKind, CapabilityPolicy, EffectClass, IdempotencyClass, ModuleContextBridge,
 };
 use forge_kernel::core::{ActorKind, Identity, ModuleContext, ModuleId};
 use forge_kernel::module::{

@@ -76,6 +76,20 @@ pub trait DistributionHook: Send + Sync + 'static {
 
 pub type DistributionHooks = HookSet<Arc<dyn DistributionHook>>;
 
+/// Reject duplicate [`DistributionHook::code`] values (fail closed at startup).
+pub fn assert_unique_hook_codes(hooks: &DistributionHooks) -> Result<(), ApiError> {
+    let mut seen = std::collections::BTreeSet::new();
+    for hook in hooks.iter() {
+        let code = hook.code();
+        if !seen.insert(code) {
+            return Err(ApiError::Conflict(format!(
+                "duplicate distribution hook code: `{code}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Explicit public surface list for conformance (every id needs a binding).
 pub trait DistributionSurface {
     fn capability_ids() -> &'static [&'static str];

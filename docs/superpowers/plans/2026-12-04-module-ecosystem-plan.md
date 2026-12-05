@@ -373,26 +373,26 @@ git commit -m "feat: mall consumes distribution contract idempotently"
 - `registrar.add_hook::<Arc<dyn DistributionHook>>(Arc::new(CpsRule { bps: 1200 }))`.
 - `CpsRule` is pure; duplicate code `"cps"` fails startup.
 
-- [ ] **Step 1: Write the failing hook test**
+- [x] **Step 1: Write the failing hook test**
 
 With affiliate enabled, 10 000 cents → 1200 bps; duplicate registration → startup
 error naming `"cps"`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-module-affiliate`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the extender**
+- [x] **Step 3: Implement the extender**
 
 No edit to distribution is allowed; the test compiles against `-api` only.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-module-affiliate -p forge-module-distribution`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/modules/forge-module-affiliate Cargo.toml modules.toml
@@ -401,8 +401,8 @@ git commit -m "feat: affiliate extends distribution via pure policy"
 
 ### Checkpoint: after Tasks 4–6
 
-- [ ] Tracer bullet runs with query, command, and hook paths
-- [ ] Affiliate has no dependency on the distribution implementation
+- [x] Tracer bullet runs with query, command, and hook paths
+- [x] Affiliate has no dependency on the distribution implementation
 - [ ] Human review of the `-api` surface before freeze
 
 ### Task 7: Dependency-Aware Resolution and Contract Versions

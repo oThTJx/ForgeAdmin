@@ -45,6 +45,7 @@ members = [
     "crates/modules/forge-module-distribution-api",
     "crates/modules/forge-module-distribution",
     "crates/modules/forge-module-mall",
+    "crates/modules/forge-module-affiliate",
     # Composition (Bundle/Profile)
     "crates/compose/forge-compose",
     # Umbrella + tooling
@@ -129,6 +130,7 @@ forge-module-crm = { path = "crates/modules/forge-module-crm" }
 forge-module-distribution-api = { path = "crates/modules/forge-module-distribution-api" }
 forge-module-distribution = { path = "crates/modules/forge-module-distribution" }
 forge-module-mall = { path = "crates/modules/forge-module-mall" }
+forge-module-affiliate = { path = "crates/modules/forge-module-affiliate" }
 forge = { path = "crates/umbrella/forge", default-features = false }
 thiserror = "2"
 inventory = "0.3"

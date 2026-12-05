@@ -21,8 +21,10 @@ use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleRegistrar, ModuleResult,
     ModuleShutdownContext,
 };
+use forge_kernel::module::ContributionRegistry;
 use forge_module_distribution_api::{
-    DistributionHook, DistributionHooks, DistributionService, DistributionSurface, MODULE_ID,
+    assert_unique_hook_codes, DistributionHook, DistributionHooks, DistributionService,
+    DistributionSurface, MODULE_ID,
 };
 use serde_json::{json, Value};
 use std::future::Future;
@@ -56,6 +58,24 @@ impl DistributionModule {
 
     pub fn service(&self) -> Arc<MemoryDistributionService> {
         Arc::clone(&self.service)
+    }
+
+    /// Apply merged `HookSet<Arc<dyn DistributionHook>>` from contributions.
+    ///
+    /// Call after `ModuleAppBuilder::build` / register (hooks are contributed during
+    /// `register`, before `initialize`). Duplicate hook codes fail closed.
+    pub fn install_contribution_hooks(
+        service: &MemoryDistributionService,
+        contributions: &ContributionRegistry,
+    ) -> ModuleResult<()> {
+        let hooks = contributions
+            .get::<DistributionHooks>()
+            .cloned()
+            .unwrap_or_default();
+        assert_unique_hook_codes(&hooks)
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        service.set_hooks(hooks);
+        Ok(())
     }
 
     pub fn catalog_descriptor() -> ModuleDescriptor {

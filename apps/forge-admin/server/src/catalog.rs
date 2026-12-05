@@ -20,6 +20,8 @@ fn link_compiled_modules() {
     let _ = forge_module_distribution::DISTRIBUTION_MODULE_ID;
     #[cfg(feature = "module-mall")]
     let _ = forge_module_mall::MODULE_ID;
+    #[cfg(feature = "module-affiliate")]
+    let _ = forge_module_affiliate::MODULE_ID;
     #[cfg(feature = "profile-health")]
     let _ = forge_module_health::MODULE_ID;
     #[cfg(feature = "profile-worker")]

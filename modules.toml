@@ -59,6 +59,14 @@ feature = "module-mall"
 requires = ["forge.module.distribution"]
 
 [[module]]
+id = "forge.module.affiliate"
+crate = "forge-module-affiliate"
+api = ""
+contract_version = "0.2.0"
+feature = "module-affiliate"
+requires = ["forge.module.distribution"]
+
+[[module]]
 id = "forge.module.health"
 crate = "forge-module-health"
 api = ""

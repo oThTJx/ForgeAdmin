@@ -1,0 +1,16 @@
+[package]
+name = "forge-module-affiliate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Affiliate extender: pure DistributionHook (cps)"
+publish = false
+
+[dependencies]
+forge-kernel = { workspace = true }
+forge-module-distribution-api = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+forge-module-distribution = { workspace = true }
