@@ -16,10 +16,12 @@ postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 [dependencies]
 forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }
+forge-compose = { workspace = true }
 forge-data = { workspace = true }
 forge-web = { workspace = true, optional = true }
 forge-auth = { workspace = true, optional = true }
 forge-data-postgres = { workspace = true, optional = true }
+semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { version = "0.8", default-features = false, features = [

@@ -106,34 +106,35 @@ pub fn project_admin(
 - Colliding `resource_id` keeps the legacy contribution and records a
   `ProjectionError::Conflict` diagnostic; it never silently overwrites.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Test projected command visibility, no-Admin non-CRUD composition, legacy
 `AdminResourceContribution` CRUD unchanged, and an override winning over a
 projected view.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `cargo test -p forge-admin-runtime --test projection`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the compatibility adapter**
+- [x] **Step 3: Implement the compatibility adapter**
 
 Do not rewrite CRM/Orders as part of this task. Reuse `AdminResourceSpec` and
 `ActionSpec`; the projected action invokes the capability binding, not a second
 handler.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-admin-runtime -p forge-module-orders -p forge-module-crm`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-admin-runtime apps/forge-admin/server
 git commit -m "feat: project capabilities as Admin resources"
 ```
+
 
 ### Task 2: Add Agent Tool Projection
 
