@@ -90,6 +90,7 @@ pub fn check_profile_compose(rows: &[ModuleRow]) -> CheckReport {
         kind: forge_compose::HostKind::Admin,
         bundles: Vec::new(),
         modules: rows.to_vec(),
+        ai: None,
     };
     let resolved = ResolvedProfile {
         name: profile.name.clone(),

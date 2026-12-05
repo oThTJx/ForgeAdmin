@@ -2062,12 +2062,16 @@ version = "0.1.0"
 dependencies = [
  "forge-agent",
  "forge-agent-rig",
+ "forge-compose",
+ "forge-contracts",
  "forge-jobs",
+ "forge-kernel",
  "forge-obs",
  "forge-obs-langfuse",
  "serde",
  "serde_json",
  "tokio",
+ "toml",
 ]
 
 [[package]]
@@ -2173,6 +2177,17 @@ dependencies = [
  "thiserror",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "forge-model"
+version = "0.1.0"
+dependencies = [
+ "forge-compose",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml",
 ]
 
 [[package]]

@@ -112,26 +112,26 @@ pub fn load_ai_config(profile: &ProfileManifest) -> Result<AiConfig, ConfigError
 - Invalid model id, missing provider, or a purpose pointing at an unknown model
   fails at startup with the offending key.
 
-- [ ] **Step 1: Write the failing config test**
+- [x] **Step 1: Write the failing config test**
 
 A profile with `tool_use = "no-such-model"` returns `UnknownModel { purpose, model }`.
 A valid profile resolves `chat → default`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-model --test config`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement registry and loader**
+- [x] **Step 3: Implement registry and loader**
 
 Parse TOML; validate that every purpose model exists and its provider is configured.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-model`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-model Cargo.toml apps
