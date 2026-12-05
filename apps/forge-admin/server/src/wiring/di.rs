@@ -138,7 +138,7 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
     crate::wiring::ai::bind_assistant(b)?;
 
     #[cfg(feature = "agent-run")]
-    crate::wiring::ai::bind_agent_runs(b, &db)?;
+    crate::wiring::ai::bind_agent_runs(b, &db).await?;
 
     let optional_cache: Option<Arc<Cache>> = match config.cache_driver {
         CacheDriver::None => None,

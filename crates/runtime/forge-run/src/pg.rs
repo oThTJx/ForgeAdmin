@@ -42,7 +42,16 @@ mod store {
     use super::SCHEMA_SQL;
 
     fn block_on<T>(fut: impl std::future::Future<Output = T>) -> T {
-        tokio::runtime::Handle::current().block_on(fut)
+        // RunStore is sync; host HTTP/DI are async. Prefer block_in_place so we
+        // do not panic/deadlock when already on a multi-thread Tokio worker.
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => tokio::task::block_in_place(|| handle.block_on(fut)),
+            Err(_) => tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("pg runstore runtime")
+                .block_on(fut),
+        }
     }
 
     fn status_str(s: RunStatus) -> &'static str {

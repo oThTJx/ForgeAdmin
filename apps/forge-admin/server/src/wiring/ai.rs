@@ -142,12 +142,13 @@ fn load_docs_source() -> Result<forge_assistant::DocsToolSource, String> {
 }
 
 #[cfg(feature = "agent-run")]
-pub fn bind_agent_runs(b: &mut ContainerBuilder, db: &PgDatabase) -> Result<(), String> {
+pub async fn bind_agent_runs(b: &mut ContainerBuilder, db: &PgDatabase) -> Result<(), String> {
     use forge_run::{MemoryDedupe, PgRunStore, RunTrigger};
 
     let store = PgRunStore::shared(db);
     store
-        .ensure_schema_blocking()
+        .ensure_schema()
+        .await
         .map_err(|e| format!("agent_run schema: {e}"))?;
     let dedupe = Arc::new(MemoryDedupe::new());
     let enabled = agent_runs_enabled();
