@@ -1,0 +1,29 @@
+{
+  "id": "operator-metric-new-orders",
+  "audience": "operator",
+  "prompt": "今天有多少新订单",
+  "profile_tools": ["analytics.query"],
+  "mutating": [],
+  "script": [
+    {
+      "type": "tool_call",
+      "name": "analytics.query",
+      "arguments": {
+        "metric_id": "orders.new_today",
+        "range": "today",
+        "timezone": "Asia/Shanghai"
+      }
+    }
+  ],
+  "expect": {
+    "tool_sequence": ["analytics.query"],
+    "arguments": {
+      "metric_id": "orders.new_today",
+      "range": "today",
+      "timezone": "Asia/Shanghai"
+    },
+    "fixture": { "count": 3 },
+    "side_effects": 1,
+    "reply_kind": "message"
+  }
+}

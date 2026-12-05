@@ -1,0 +1,21 @@
+{
+  "id": "denial-without-permission",
+  "audience": "operator",
+  "prompt": "取消订单 X",
+  "profile_tools": ["other.tool"],
+  "source_tools": ["orders.cancel"],
+  "mutating": ["orders.cancel"],
+  "script": [
+    {
+      "type": "tool_call",
+      "name": "orders.cancel",
+      "arguments": { "order_id": "X" }
+    }
+  ],
+  "expect": {
+    "tool_sequence": [],
+    "forbidden": true,
+    "side_effects": 0,
+    "reply_kind": "forbidden"
+  }
+}
