@@ -1,11 +1,16 @@
 //! Versioned product schema. Host versions 1–N are frozen snapshots.
 //!
-//! Module-owned fragments arrive through [`MigrationContribution`] (CRM 100/101).
-//! Historical orders DDL remains in host versions 1/4/5/8 (checksum-frozen).
+//! Module-owned fragments arrive through [`MigrationContribution`] and apply under
+//! namespaced ledger keys `(module_id, local_version)`. Host rows use `forge.host`.
+
+use std::collections::BTreeMap;
 
 use forge_admin_runtime::MigrationFragment;
-use forge_data::{Migration, Migrator};
-use forge_data_postgres::{PgDatabase, PgMigrationStore};
+use forge_data::{
+    guard_module_removal, Migration, MigrationOwner, Migrator, NamespacedMigrationSet,
+    NamespacedMigrator, HOST_LEDGER_MODULE_ID,
+};
+use forge_data_postgres::{list_applied_module_ids, PgDatabase, PgMigrationStore};
 
 const ORDERS_SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS orders (
@@ -148,29 +153,85 @@ pub fn compiled_module_fragments() -> Vec<MigrationFragment> {
     #[allow(unused_mut)] // extended under `crm`
     let mut out = Vec::new();
     #[cfg(feature = "crm")]
-    out.extend(forge_module_crm::migration_fragments());
+    {
+        out.extend(
+            forge_admin_runtime::MigrationContribution::from_fragments(
+                "forge.module.crm",
+                forge_module_crm::migration_fragments(),
+            )
+            .fragments,
+        );
+    }
     out
 }
 
-/// Apply host ledger + optional Module fragments (advisory-locked, version-recorded).
+fn group_module_sets(
+    module_fragments: impl IntoIterator<Item = MigrationFragment>,
+) -> Result<Vec<NamespacedMigrationSet>, String> {
+    let mut by_module: BTreeMap<String, Vec<Migration>> = BTreeMap::new();
+    for fragment in module_fragments {
+        let module_id = fragment.module_id.trim().to_string();
+        if module_id.is_empty() {
+            return Err("migration fragment missing module_id".into());
+        }
+        if module_id == HOST_LEDGER_MODULE_ID {
+            return Err(format!(
+                "module_id `{HOST_LEDGER_MODULE_ID}` is reserved for the host ledger"
+            ));
+        }
+        by_module
+            .entry(module_id)
+            .or_default()
+            .push(fragment.into_migration());
+    }
+    Ok(by_module
+        .into_iter()
+        .map(|(module_id, migrations)| NamespacedMigrationSet {
+            module_id,
+            migrations,
+        })
+        .collect())
+}
+
+/// Apply host ledger + Module fragments under namespaced owners (advisory-locked).
 pub async fn run_with_fragments(
     db: &PgDatabase,
     module_fragments: impl IntoIterator<Item = MigrationFragment>,
 ) -> Result<(), String> {
-    let mut migrations = host_migrations();
-    migrations.extend(
-        module_fragments
-            .into_iter()
-            .map(MigrationFragment::into_migration),
-    );
-    migrations.sort_by_key(|m| m.version);
-    let store = PgMigrationStore::new(db.clone());
-    let migrator = Migrator::new(migrations).map_err(|e| e.to_string())?;
-    migrator.up(&store).await.map_err(|e| e.to_string())?;
+    let module_sets = group_module_sets(module_fragments)?;
+    // Validate namespaces (duplicate local versions within a module, reserved ids).
+    let _plan =
+        NamespacedMigrator::new(host_migrations(), module_sets.clone()).map_err(|e| e.to_string())?;
+
+    let host_store = PgMigrationStore::for_owner(db.clone(), MigrationOwner::host_ledger());
+    let host_migrator = Migrator::new(host_migrations()).map_err(|e| e.to_string())?;
+    host_migrator
+        .up(&host_store)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Modules in deterministic BTreeMap order (profile Seam topo already validated).
+    for set in module_sets {
+        let store =
+            PgMigrationStore::for_owner(db.clone(), MigrationOwner::module(set.module_id.clone()));
+        let migrator = Migrator::new(set.migrations).map_err(|e| e.to_string())?;
+        migrator.up(&store).await.map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
 /// Apply pending migrations using host ledger + all compiled Module fragments.
 pub async fn run(db: &PgDatabase) -> Result<(), String> {
     run_with_fragments(db, compiled_module_fragments()).await
+}
+
+/// Fail closed when the ledger still has Module migrations for ids absent from the profile.
+pub async fn assert_removal_guard(
+    db: &PgDatabase,
+    profile_module_ids: &[String],
+) -> Result<(), String> {
+    let ledger_ids = list_applied_module_ids(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    guard_module_removal(&ledger_ids, profile_module_ids).map_err(|e| e.to_string())
 }

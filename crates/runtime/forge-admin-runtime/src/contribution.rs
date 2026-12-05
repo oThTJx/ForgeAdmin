@@ -84,25 +84,30 @@ impl ResourceProviderContribution {
     }
 }
 
-/// One SQL fragment a Module registers into the profile-owned linear ledger.
+/// One SQL fragment a Module registers into the namespaced ledger.
+///
+/// Ledger key is `(module_id, local_version)`. Host rows use `forge.host`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MigrationFragment {
-    pub version: i64,
+    pub module_id: String,
+    pub local_version: i64,
     pub name: String,
     pub up_sql: String,
 }
 
 impl MigrationFragment {
-    pub fn new(version: i64, name: impl Into<String>, up_sql: impl Into<String>) -> Self {
+    /// Build a fragment; `module_id` is stamped by [`MigrationContribution::from_fragments`].
+    pub fn new(local_version: i64, name: impl Into<String>, up_sql: impl Into<String>) -> Self {
         Self {
-            version,
+            module_id: String::new(),
+            local_version,
             name: name.into(),
             up_sql: up_sql.into(),
         }
     }
 
     pub fn into_migration(self) -> forge_data::Migration {
-        forge_data::Migration::new(self.version, self.name, self.up_sql)
+        forge_data::Migration::new(self.local_version, self.name, self.up_sql)
     }
 }
 
@@ -121,9 +126,18 @@ impl MigrationContribution {
         }
     }
 
-    pub fn from_fragments(module_id: impl Into<String>, fragments: Vec<MigrationFragment>) -> Self {
+    pub fn from_fragments(
+        module_id: impl Into<String>,
+        mut fragments: Vec<MigrationFragment>,
+    ) -> Self {
+        let id = module_id.into();
+        for fragment in &mut fragments {
+            if fragment.module_id.trim().is_empty() {
+                fragment.module_id = id.clone();
+            }
+        }
         Self {
-            owners: vec![module_id.into()],
+            owners: vec![id],
             fragments,
         }
     }

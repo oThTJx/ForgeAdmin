@@ -95,6 +95,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         "module migration contribution"
     );
     // Side effects only after capability preflight succeeded.
+    crate::database::migrations::assert_removal_guard(&db, &modules.migration_owners).await?;
     crate::database::migrations::run_with_fragments(&db, modules.migration_fragments.clone())
         .await?;
     modules

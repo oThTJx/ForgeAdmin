@@ -100,6 +100,9 @@ pub struct MigrationOwner {
     pub id: String,
 }
 
+/// Canonical host ledger module id for namespaced migrations (Plan 2 Task 8).
+pub const HOST_LEDGER_MODULE_ID: &str = "forge.host";
+
 impl MigrationOwner {
     pub fn new(kind: MigrationOwnerKind, id: impl Into<String>) -> Self {
         Self {
@@ -108,8 +111,14 @@ impl MigrationOwner {
         }
     }
 
+    /// Host ledger owner (`module_id = forge.host`). Prefer [`Self::host_ledger`].
     pub fn host_admin() -> Self {
-        Self::new(MigrationOwnerKind::Host, "forge.host.forge-admin")
+        Self::host_ledger()
+    }
+
+    /// Host ledger owner used by [`NamespacedMigrator`] (`module_id = forge.host`).
+    pub fn host_ledger() -> Self {
+        Self::new(MigrationOwnerKind::Host, HOST_LEDGER_MODULE_ID)
     }
 
     pub fn module(id: impl Into<String>) -> Self {
@@ -650,4 +659,114 @@ impl MigrationStore for MemoryOwnedMigrationStoreHandle<'_> {
             Ok(())
         })
     }
+}
+
+impl MemoryOwnedMigrationLedger {
+    /// Distinct module owner ids present in the ledger (excludes host).
+    pub fn applied_module_ids(&self) -> Vec<String> {
+        let guard = self.by_owner.lock().expect("poison");
+        let mut ids: Vec<String> = guard
+            .keys()
+            .filter_map(|key| {
+                let (kind, id) = key.split_once(':')?;
+                (kind == MigrationOwnerKind::Module.as_str()).then(|| id.to_string())
+            })
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+}
+
+/// One Module's migrations under a local version namespace.
+#[derive(Debug, Clone)]
+pub struct NamespacedMigrationSet {
+    pub module_id: String,
+    pub migrations: Vec<Migration>,
+}
+
+/// Host-first, then Module topological namespaces. Overlapping local versions are allowed.
+pub struct NamespacedMigrator {
+    host: Migrator,
+    modules: Vec<(String, Migrator)>,
+}
+
+impl NamespacedMigrator {
+    pub fn new(
+        host_migrations: Vec<Migration>,
+        module_sets: Vec<NamespacedMigrationSet>,
+    ) -> DataResult<Self> {
+        let host = Migrator::new(host_migrations)?;
+        let mut modules = Vec::with_capacity(module_sets.len());
+        let mut seen = HashSet::new();
+        for set in module_sets {
+            if set.module_id.trim().is_empty() {
+                return Err(DataError::Message(
+                    "namespaced migration module_id must not be empty".into(),
+                ));
+            }
+            if set.module_id == HOST_LEDGER_MODULE_ID {
+                return Err(DataError::Message(format!(
+                    "module_id `{HOST_LEDGER_MODULE_ID}` is reserved for the host ledger"
+                )));
+            }
+            if !seen.insert(set.module_id.clone()) {
+                return Err(DataError::Message(format!(
+                    "duplicate namespaced migration module_id: {}",
+                    set.module_id
+                )));
+            }
+            modules.push((set.module_id, Migrator::new(set.migrations)?));
+        }
+        Ok(Self { host, modules })
+    }
+
+    /// Apply pending host then module migrations. Returns newly applied `(module_id, local_version)`.
+    pub async fn up_owned(
+        &self,
+        ledger: &MemoryOwnedMigrationLedger,
+    ) -> DataResult<Vec<(String, i64)>> {
+        let mut newly = Vec::new();
+        {
+            let store = ledger.for_owner(MigrationOwner::host_ledger());
+            for version in self.host.up(&store).await? {
+                newly.push((HOST_LEDGER_MODULE_ID.to_string(), version));
+            }
+        }
+        for (module_id, migrator) in &self.modules {
+            let store = ledger.for_owner(MigrationOwner::module(module_id.clone()));
+            for version in migrator.up(&store).await? {
+                newly.push((module_id.clone(), version));
+            }
+        }
+        Ok(newly)
+    }
+}
+
+/// Fail closed when the ledger contains Module migrations absent from the profile.
+///
+/// Host ledger id (`forge.host`) is ignored. Message format is stable for tests:
+/// `module <id> has applied migrations; add a removal migration`.
+pub fn guard_module_removal(
+    ledger_module_ids: &[impl AsRef<str>],
+    profile_module_ids: &[impl AsRef<str>],
+) -> DataResult<()> {
+    let profile: HashSet<&str> = profile_module_ids
+        .iter()
+        .map(|id| id.as_ref())
+        .filter(|id| *id != HOST_LEDGER_MODULE_ID)
+        .collect();
+    let mut orphans: Vec<&str> = ledger_module_ids
+        .iter()
+        .map(|id| id.as_ref())
+        .filter(|id| *id != HOST_LEDGER_MODULE_ID && !profile.contains(id))
+        .collect();
+    orphans.sort();
+    orphans.dedup();
+    if let Some(id) = orphans.first() {
+        return Err(DataError::Message(format!(
+            "module {id} has applied migrations; add a removal migration"
+        )));
+    }
+    Ok(())
 }

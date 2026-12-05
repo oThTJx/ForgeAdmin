@@ -197,6 +197,17 @@ async fn run_ledger_cutover(pool: &sqlx::PgPool) -> DataResult<()> {
             .map_err(map_sqlx)?;
     }
 
+    // Dev-only: collapse legacy host owner id onto the canonical forge.host namespace.
+    sqlx::query(
+        "UPDATE forge_schema_migrations
+         SET owner_id = $1
+         WHERE owner_kind = 'host' AND owner_id = 'forge.host.forge-admin'",
+    )
+    .bind(forge_data::HOST_LEDGER_MODULE_ID)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_sqlx)?;
+
     tx.commit().await.map_err(map_sqlx)?;
     Ok(())
 }
@@ -228,6 +239,22 @@ impl PgMigrationStore {
     pub fn owner(&self) -> &MigrationOwner {
         &self.owner
     }
+}
+
+/// Distinct Module owner ids present in the canonical ledger (excludes host).
+pub async fn list_applied_module_ids(db: &PgDatabase) -> DataResult<Vec<String>> {
+    // Ensure cutover/backfill has run so host id remaps are visible.
+    let bootstrap = PgMigrationStore::new(db.clone());
+    bootstrap.ensure_table().await?;
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT DISTINCT owner_id FROM forge_schema_migrations
+         WHERE owner_kind = 'module'
+         ORDER BY owner_id ASC",
+    )
+    .fetch_all(db.pool())
+    .await
+    .map_err(map_sqlx)?;
+    Ok(rows.into_iter().map(|(id,)| id).collect())
 }
 
 /// Owned ledger helper (module / extension). Same storage as [`PgMigrationStore`].

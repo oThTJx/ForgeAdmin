@@ -85,7 +85,7 @@ async fn postgres_migrator_applies_once() {
     .unwrap();
     db.execute(Statement::new(
         "DELETE FROM forge_schema_migrations
-         WHERE owner_kind = 'host' AND owner_id = 'forge.host.forge-admin'
+         WHERE owner_kind = 'host' AND owner_id = 'forge.host'
            AND version >= 9000 AND version < 9100",
         vec![],
     ))
@@ -111,7 +111,7 @@ async fn postgres_migrator_applies_once() {
     .unwrap();
     db.execute(Statement::new(
         "DELETE FROM forge_schema_migrations
-         WHERE owner_kind = 'host' AND owner_id = 'forge.host.forge-admin'
+         WHERE owner_kind = 'host' AND owner_id = 'forge.host'
            AND version = 9001",
         vec![],
     ))

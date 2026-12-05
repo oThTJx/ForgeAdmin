@@ -16,9 +16,10 @@ pub use executor::{ExecutionResult, Executor, Transaction};
 pub struct SharedExecutor(pub std::sync::Arc<dyn Executor>);
 pub use memory::{MemoryDatabase, MemoryTransaction};
 pub use migration::{
-    AppliedMigration, MemoryMigrationStore, MemoryOwnedMigrationLedger, Migration,
-    MigrationAttempt, MigrationAttemptOutcome, MigrationChecksum, MigrationIdentity,
-    MigrationOwner, MigrationOwnerKind, MigrationStore, Migrator,
+    guard_module_removal, AppliedMigration, MemoryMigrationStore, MemoryOwnedMigrationLedger,
+    Migration, MigrationAttempt, MigrationAttemptOutcome, MigrationChecksum, MigrationIdentity,
+    MigrationOwner, MigrationOwnerKind, MigrationStore, Migrator, NamespacedMigrationSet,
+    NamespacedMigrator, HOST_LEDGER_MODULE_ID,
 };
 pub use query::{
     compile_condition, compile_query_plan, escape_like_metacharacters, ColumnRef, CompareOperator,

@@ -10,7 +10,7 @@ mod pool;
 
 pub use convert::map_sqlx;
 pub use error::{PgAdaptError, PgAdaptResult};
-pub use migration::{PgMigrationStore, PgOwnedMigrationStore};
+pub use migration::{list_applied_module_ids, PgMigrationStore, PgOwnedMigrationStore};
 pub use outbox::{
     append_event_in, append_event_via_pool, PgOutboxStore, SCHEMA_SQL as PG_OUTBOX_SCHEMA_SQL,
 };

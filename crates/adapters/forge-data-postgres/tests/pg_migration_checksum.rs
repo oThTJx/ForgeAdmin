@@ -20,7 +20,7 @@ async fn postgres_rejects_changed_applied_checksum() {
     store.ensure_table().await.unwrap();
     sqlx::query(
         "DELETE FROM forge_schema_migrations
-         WHERE owner_kind = 'host' AND owner_id = 'forge.host.forge-admin'
+         WHERE owner_kind = 'host' AND owner_id = 'forge.host'
            AND version >= 9200 AND version < 9300",
     )
     .execute(db.pool())
@@ -40,7 +40,7 @@ async fn postgres_rejects_changed_applied_checksum() {
 
     sqlx::query(
         "DELETE FROM forge_schema_migrations
-         WHERE owner_kind = 'host' AND owner_id = 'forge.host.forge-admin' AND version = 9201",
+         WHERE owner_kind = 'host' AND owner_id = 'forge.host' AND version = 9201",
     )
     .execute(db.pool())
     .await
@@ -63,7 +63,7 @@ async fn owned_ledgers_are_independent_under_canonical_table() {
     // Isolate from other ignored suites that may leave host/extension rows.
     sqlx::query(
         "DELETE FROM forge_schema_migrations
-         WHERE (owner_kind = 'host' AND owner_id = 'forge.host.forge-admin')
+         WHERE (owner_kind = 'host' AND owner_id = 'forge.host')
             OR (owner_kind = 'extension' AND owner_id = 'forge.extension.orders')",
     )
     .execute(db.pool())
@@ -82,7 +82,7 @@ async fn owned_ledgers_are_independent_under_canonical_table() {
         "DELETE FROM forge_schema_migrations
          WHERE version = 9210
            AND (
-             (owner_kind = 'host' AND owner_id = 'forge.host.forge-admin')
+             (owner_kind = 'host' AND owner_id = 'forge.host')
              OR (owner_kind = 'extension' AND owner_id = 'forge.extension.orders')
            )",
     )

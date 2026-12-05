@@ -459,26 +459,26 @@ git commit -m "feat: resolve module dependencies and contract versions"
 - Removal guard: on startup, if the ledger contains a module absent from the
   profile, fail with `module <id> has applied migrations; add a removal migration`.
 
-- [ ] **Step 1: Write the failing ledger test**
+- [x] **Step 1: Write the failing ledger test**
 
 Two modules with overlapping local versions apply in dependency order; rerun is
 a no-op; removing a migrated module fails startup.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-data --test module_ledger`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement namespaced ledger and guard**
+- [x] **Step 3: Implement namespaced ledger and guard**
 
 Dev-only backfill for existing local databases; published versions untouched.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-data -p forge-admin-server`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-data crates/contracts apps/forge-admin/server
