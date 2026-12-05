@@ -63,3 +63,13 @@ tools = ["payment.refund"]
 guardrails = ["never invent SQL", "mutating tools require confirmation"]
 examples = ["帮我退款订单 A"]
 
+[assistant.customer]
+instructions = "You help the signed-in customer with their own orders. Never access other tenants."
+locale = "zh-CN"
+timezone = "Asia/Shanghai"
+sources = ["capabilities"]
+tools = ["orders.read"]
+[assistant.customer.escalation]
+max_turns = 10
+handoff_queue = "support"
+

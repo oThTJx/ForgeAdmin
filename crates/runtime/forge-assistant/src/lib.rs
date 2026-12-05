@@ -2,6 +2,7 @@
 
 mod confirmation;
 mod context;
+mod customer;
 mod engine;
 mod model_loop;
 mod profile;
@@ -12,6 +13,9 @@ mod tool_source;
 
 pub use confirmation::{ConfirmationStore, PendingConfirmation};
 pub use context::{assemble_prompt, ContextBudget};
+pub use customer::{
+    customer_tool_allowlist, require_customer, HandoffLog, HandoffRecord,
+};
 pub use engine::{
     chat, AssistantError, AssistantRuntime, AssistantSession, AuditRow, ChatInput, ChatReply,
 };

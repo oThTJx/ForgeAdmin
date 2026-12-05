@@ -58,6 +58,21 @@ pub fn assemble(
         "/admin/assistant/chat",
         forge_web::HandlerFnBody::new(crate::http::assistant_chat),
     );
+    // Customer assistant is public HTTP surface (customer session injected by host).
+    #[cfg(feature = "assistant")]
+    let login_routes = login_routes
+        .named(
+            "host.customer.assistant.chat",
+            Method::POST,
+            "/assistant/chat",
+            forge_web::HandlerFnBody::new(crate::http::customer_assistant_chat),
+        )
+        .named(
+            "host.customer.assistant.escalate",
+            Method::POST,
+            "/assistant/escalate",
+            forge_web::HandlerFnBody::new(crate::http::customer_assistant_escalate),
+        );
     let protected = protected.merge(protected_routes);
 
     let http_metrics = Arc::new(forge_web::Metrics::new());
