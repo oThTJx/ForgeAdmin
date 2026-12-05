@@ -191,6 +191,46 @@ pub trait EmailTransport: Send + Sync {
     ) -> MsgFuture<'a, ()>;
 }
 
+/// Structured SMS payload (CN providers need sign + template code + params).
+#[derive(Debug, Clone)]
+pub struct SmsMessage {
+    pub to: String,
+    /// Free-text body (log / Twilio-style drivers).
+    pub body: Option<String>,
+    pub sign_name: Option<String>,
+    pub template_code: Option<String>,
+    pub template_params: std::collections::BTreeMap<String, String>,
+}
+
+impl SmsMessage {
+    pub fn plain(to: impl Into<String>, body: impl Into<String>) -> Self {
+        Self {
+            to: to.into(),
+            body: Some(body.into()),
+            sign_name: None,
+            template_code: None,
+            template_params: std::collections::BTreeMap::new(),
+        }
+    }
+}
+
 pub trait SmsTransport: Send + Sync {
     fn send<'a>(&'a self, to: &'a str, body: &'a str) -> MsgFuture<'a, ()>;
+
+    /// Template-aware send; default falls back to [`SmsTransport::send`] using `body`
+    /// or a JSON rendering of template fields.
+    fn send_message<'a>(&'a self, msg: &'a SmsMessage) -> MsgFuture<'a, ()> {
+        Box::pin(async move {
+            if let Some(body) = msg.body.as_deref() {
+                return self.send(&msg.to, body).await;
+            }
+            let fallback = format!(
+                "template={} sign={} params={}",
+                msg.template_code.as_deref().unwrap_or(""),
+                msg.sign_name.as_deref().unwrap_or(""),
+                serde_json::to_string(&msg.template_params).unwrap_or_default()
+            );
+            self.send(&msg.to, &fallback).await
+        })
+    }
 }

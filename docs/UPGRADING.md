@@ -77,6 +77,17 @@ over silent dual-read when a major format is unknown.
   `forge-messaging-smtp`). Optional `FORGE_SMTP_PORT` (587/465),
   `FORGE_SMTP_USER` / `FORGE_SMTP_PASSWORD` (both or neither),
   `FORGE_SMTP_TLS=starttls|wrapper|none`.
+- Admin-configurable integrations vault (`forge-module-integrations`): set
+  `FORGE_INTEGRATIONS_PEPPER` (required off loopback). See
+  [ops/INTEGRATIONS.md](ops/INTEGRATIONS.md). SMS drivers are host-injected
+  (`SmsTransportSlot`); default remains `LogSmsTransport` until a provider
+  connection is applied.
+- Integrations migration **v2** adds `forge_payment_webhook_events` (idempotency).
+  Do not mutate v1 SQL. If an interim build wrote payment DDL into v1 and
+  checksum fails, reset that owner ledger row or recreate the DB in non-prod.
+- C-end member auth (`forge-module-member`, feature `member`): routes under
+  `/member/auth/*` (not a second `/api` prefix on the server). Dry-run gates:
+  `FORGE_SMS_DRY_RUN`, `FORGE_OAUTH_DRY_RUN`, `FORGE_PAYMENT_DRY_RUN` (all default on).
 - No legacy `/admin/notifications*` routes — inbox is `/admin/messaging/inbox` only.
 
 ## Object storage and S3

@@ -99,6 +99,10 @@ pub struct AppConfig {
     pub mfa_pepper: Option<String>,
     /// API key HMAC pepper (`FORGE_API_KEY_PEPPER`). Required off loopback.
     pub api_key_pepper: Option<String>,
+    /// Integrations vault cipher pepper (`FORGE_INTEGRATIONS_PEPPER`). Required off loopback.
+    pub integrations_pepper: Option<String>,
+    /// Explicit CORS origins for C-end browsers (`FORGE_MEMBER_CORS_ORIGINS`, comma-separated).
+    pub member_cors_origins: Vec<String>,
     /// WebAuthn RP id (`FORGE_WEBAUTHN_RP_ID`); default derived from origin host.
     pub webauthn_rp_id: Option<String>,
     /// WebAuthn origin (`FORGE_WEBAUTHN_ORIGIN`); falls back to `FORGE_PUBLIC_URL`.
@@ -291,9 +295,19 @@ impl AppConfig {
 
         let mfa_pepper = optional_env_secret("FORGE_MFA_PEPPER");
         let api_key_pepper = optional_env_secret("FORGE_API_KEY_PEPPER");
+        let integrations_pepper = optional_env_secret("FORGE_INTEGRATIONS_PEPPER");
         let webauthn_rp_id = optional_env_secret("FORGE_WEBAUTHN_RP_ID");
         let webauthn_origin = optional_env_secret("FORGE_WEBAUTHN_ORIGIN");
         let tenant_mode = parse_tenant_mode(std::env::var("FORGE_TENANT_MODE").ok().as_deref())?;
+        let member_cors_origins = std::env::var("FORGE_MEMBER_CORS_ORIGINS")
+            .ok()
+            .map(|s| {
+                s.split(',')
+                    .map(|p| p.trim().to_string())
+                    .filter(|p| !p.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
 
         Ok(Self {
             database_url,
@@ -322,6 +336,8 @@ impl AppConfig {
             smtp,
             mfa_pepper,
             api_key_pepper,
+            integrations_pepper,
+            member_cors_origins,
             webauthn_rp_id,
             webauthn_origin,
             tenant_mode,
@@ -366,6 +382,8 @@ impl AppConfig {
             smtp: None,
             mfa_pepper: None,
             api_key_pepper: None,
+            integrations_pepper: None,
+            member_cors_origins: Vec::new(),
             webauthn_rp_id: None,
             webauthn_origin: None,
             tenant_mode: TenantMode::Off,
@@ -621,6 +639,8 @@ mod tests {
             smtp: None,
             mfa_pepper: None,
             api_key_pepper: None,
+            integrations_pepper: None,
+            member_cors_origins: Vec::new(),
             webauthn_rp_id: None,
             webauthn_origin: None,
             tenant_mode: TenantMode::Off,

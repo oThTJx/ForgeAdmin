@@ -1845,6 +1845,7 @@ dependencies = [
 name = "forge-admin-server"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum 0.8.9",
  "base64 0.22.1",
  "bytes",
@@ -1869,7 +1870,9 @@ dependencies = [
  "forge-module-crm",
  "forge-module-distribution",
  "forge-module-health",
+ "forge-module-integrations",
  "forge-module-mall",
+ "forge-module-member",
  "forge-module-messaging",
  "forge-module-messaging-api",
  "forge-module-orders",
@@ -2341,6 +2344,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-module-integrations"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "forge-admin-runtime",
+ "forge-auth",
+ "forge-data",
+ "forge-data-postgres",
+ "forge-kernel",
+ "forge-web",
+ "http 1.6.0",
+ "rsa",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "forge-module-mall"
 version = "0.1.0"
 dependencies = [
@@ -2355,6 +2382,29 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "forge-module-member"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "forge-admin-runtime",
+ "forge-auth",
+ "forge-data",
+ "forge-data-postgres",
+ "forge-kernel",
+ "forge-module-messaging-api",
+ "forge-web",
+ "hex",
+ "http 1.6.0",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tokio",
+ "tracing",
  "uuid",
 ]
 

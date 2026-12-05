@@ -52,6 +52,8 @@ pub struct DiInputs {
     pub webauthn_creds: SharedWebAuthnCreds,
     pub webauthn: SharedWebAuthn,
     pub api_keys: SharedApiKeys,
+    /// Integrations AI vault HotSwap (always present; empty until openai_compat enabled).
+    pub ai_vault: forge_module_integrations::SharedAiVault,
     /// Durable run kinds contributed by enabled Modules (`agent-run` feature).
     #[cfg(feature = "agent-run")]
     pub run_kinds: Vec<String>,
@@ -86,6 +88,7 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
         webauthn_creds,
         webauthn,
         api_keys,
+        ai_vault,
         #[cfg(feature = "agent-run")]
         run_kinds,
     } = input;
@@ -174,7 +177,9 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
     }
 
     #[cfg(feature = "assistant")]
-    crate::wiring::ai::bind_assistant(b, &db, &_capability_catalog).await?;
+    crate::wiring::ai::bind_assistant(b, &db, &_capability_catalog, ai_vault).await?;
+    #[cfg(not(feature = "assistant"))]
+    let _ = ai_vault;
 
     #[cfg(feature = "agent-run")]
     crate::wiring::ai::bind_agent_runs(b, &db, run_object_store, run_kinds).await?;

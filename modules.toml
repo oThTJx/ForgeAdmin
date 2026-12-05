@@ -35,6 +35,22 @@ feature = ""
 requires = ["forge.module.task"]
 
 [[module]]
+id = "forge.module.integrations"
+crate = "forge-module-integrations"
+api = ""
+contract_version = "0.1.0"
+feature = ""
+requires = []
+
+[[module]]
+id = "forge.module.member"
+crate = "forge-module-member"
+api = ""
+contract_version = "0.1.0"
+feature = "member"
+requires = ["forge.module.integrations"]
+
+[[module]]
 id = "forge.module.orders"
 crate = "forge-module-orders"
 api = ""

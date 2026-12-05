@@ -30,6 +30,9 @@ export const componentRegistry: Record<string, ComponentType> = {
   dashboard: lazy(() =>
     import("./pages/dashboard").then((m) => ({ default: m.DashboardPage })),
   ),
+  "member.users": lazy(() =>
+    import("./pages/members").then((m) => ({ default: m.MembersPage })),
+  ),
   "monitor.audit": lazy(() =>
     import("./pages/audit").then((m) => ({ default: m.AuditPage })),
   ),
@@ -62,6 +65,24 @@ export const componentRegistry: Record<string, ComponentType> = {
   ),
   "system.dicts": lazy(() =>
     import("./pages/dicts").then((m) => ({ default: m.DictsPage })),
+  ),
+  "system.infra.ai": lazy(() =>
+    import("./pages/integrations").then((m) => ({ default: m.AiConfigPage })),
+  ),
+  "system.infra.channels": lazy(() =>
+    import("./pages/integrations").then((m) => ({ default: m.ChannelsConfigPage })),
+  ),
+  "system.infra.mail": lazy(() =>
+    import("./pages/integrations").then((m) => ({ default: m.MailConfigPage })),
+  ),
+  "system.infra.payment": lazy(() =>
+    import("./pages/integrations").then((m) => ({ default: m.PaymentConfigPage })),
+  ),
+  "system.infra.sms": lazy(() =>
+    import("./pages/integrations").then((m) => ({ default: m.SmsConfigPage })),
+  ),
+  "system.infra.storage": lazy(() =>
+    import("./pages/integrations").then((m) => ({ default: m.StorageConfigPage })),
   ),
   "system.menus": lazy(() =>
     import("./pages/menus").then((m) => ({ default: m.MenusPage })),

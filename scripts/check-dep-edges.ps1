@@ -106,6 +106,7 @@ function Get-PackageRuleViolations {
     $adminModules = @(
         "forge-module-system", "forge-module-task", "forge-module-storage",
         "forge-module-messaging", "forge-module-messaging-api",
+        "forge-module-integrations", "forge-module-member",
         "forge-module-orders", "forge-module-crm", "forge-admin-server"
     )
     $profileModules = @("forge-module-health", "forge-module-worker")
@@ -136,15 +137,17 @@ function Get-PackageRuleViolations {
         "forge-obs"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $extensionDead
         "forge-auth"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
         "forge-admin-runtime"  = $adminModules + $extensionDead
-        "forge-module-system"  = @("forge-module-orders", "forge-module-crm", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-admin-server") + $extensionDead
-        "forge-module-task"    = @("forge-module-orders", "forge-module-crm", "forge-module-system", "forge-module-storage", "forge-module-messaging", "forge-admin-server") + $extensionDead
-        "forge-module-storage" = @("forge-module-orders", "forge-module-crm", "forge-module-system", "forge-module-task", "forge-module-messaging", "forge-admin-server") + $extensionDead
-        "forge-module-messaging" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
-        "forge-module-messaging-api" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
-        "forge-module-orders"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-crm", "forge-admin-server") + $extensionDead
-        "forge-module-crm"     = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-orders", "forge-admin-server") + $extensionDead
-        "forge-module-health"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-orders", "forge-module-crm", "forge-module-worker", "forge-admin-server") + $extensionDead
-        "forge-module-worker"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-orders", "forge-module-crm", "forge-module-health", "forge-admin-server") + $extensionDead
+        "forge-module-system"  = @("forge-module-orders", "forge-module-crm", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
+        "forge-module-task"    = @("forge-module-orders", "forge-module-crm", "forge-module-system", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
+        "forge-module-storage" = @("forge-module-orders", "forge-module-crm", "forge-module-system", "forge-module-task", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
+        "forge-module-messaging" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
+        "forge-module-messaging-api" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
+        "forge-module-integrations" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-member", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
+        "forge-module-member" = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-orders", "forge-module-crm", "forge-admin-server") + $extensionDead
+        "forge-module-orders"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-crm", "forge-admin-server") + $extensionDead
+        "forge-module-crm"     = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-admin-server") + $extensionDead
+        "forge-module-health"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-module-crm", "forge-module-worker", "forge-admin-server") + $extensionDead
+        "forge-module-worker"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-module-crm", "forge-module-health", "forge-admin-server") + $extensionDead
         "agent-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs") + $adminModules + $extensionDead
         "jobs-cli"             = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent") + $adminModules + $extensionDead
         "minimal-kernel"       = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $adminModules + $extensionDead

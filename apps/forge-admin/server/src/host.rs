@@ -13,9 +13,9 @@ use forge_kernel::module::ModuleApp;
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_messaging::{
     AudienceResolverSlot, CampaignStoreSlot, EmailTransportSlot, InboxStoreSlot, LogEmailTransport,
-    PgCampaignStore, PgInboxStore, RealtimeHub, RealtimeHubSlot,
+    LogSmsTransport, PgCampaignStore, PgInboxStore, RealtimeHub, RealtimeHubSlot, SmsTransportSlot,
 };
-use forge_module_messaging_api::EmailTransport;
+use forge_module_messaging_api::{EmailTransport, SmsTransport};
 use forge_module_system::{
     CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgSavedViewStore, RedisCaptchaStore,
     SharedCatalog, SharedHasher, SharedSavedViews, SharedSessions, SharedUsers,
@@ -102,34 +102,141 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .modules
         .iter()
         .any(|row| row.enable && row.module == forge_module_messaging::MODULE_ID);
+    let integrations_enabled = resolved
+        .modules
+        .iter()
+        .any(|row| row.enable && row.module == forge_module_integrations::MODULE_ID);
+    #[cfg(feature = "member")]
+    let member_enabled = resolved
+        .modules
+        .iter()
+        .any(|row| row.enable && row.module == forge_module_member::MODULE_ID);
     let inbox_store: Arc<dyn forge_module_messaging::InboxStore> =
         Arc::new(PgInboxStore::new(db.clone()));
     let campaign_store: Arc<dyn forge_module_messaging::CampaignStore> =
         Arc::new(PgCampaignStore::new(db.clone()));
     let realtime_hub = Arc::new(RealtimeHub::new());
+
+    let email0: Arc<dyn EmailTransport> = match &config.smtp {
+        Some(smtp) => forge_messaging_smtp::SmtpEmailTransport::shared(smtp)
+            .map_err(|e| format!("smtp transport: {e}"))?,
+        None => Arc::new(LogEmailTransport),
+    };
+    let sms0: Arc<dyn SmsTransport> = Arc::new(LogSmsTransport);
+    let objects0 = crate::config::build_object_store(&config).await?;
+
+    let ai_vault = forge_module_integrations::empty_ai_vault();
+    let (email_driver, sms_driver, objects_driver, integrations_slots, vault_for_wechat) =
+        if integrations_enabled {
+            let pepper = resolve_integrations_pepper(
+                config.integrations_pepper.as_deref(),
+                is_loopback_host(&config.listen.host),
+            )?;
+            let store: Arc<dyn forge_module_integrations::ConnectionStore> = Arc::new(
+                forge_module_integrations::PgConnectionStore::with_pepper(db.clone(), &pepper)
+                    .map_err(|e| format!("integrations vault: {e}"))?,
+            );
+            let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_ai_vault(
+                store.clone(),
+                email0,
+                sms0,
+                objects0,
+                ai_vault.clone(),
+            );
+            runtime
+                .boot_apply_all()
+                .await
+                .map_err(|e| format!("integrations boot apply: {e}"))?;
+            let apply: Arc<dyn forge_module_integrations::IntegrationApply> = runtime.clone();
+            let payment_events: Arc<dyn forge_module_integrations::PaymentEventStore> =
+                Arc::new(forge_module_integrations::PgPaymentEventStore::new(db.clone()));
+            (
+                runtime.email_facade(),
+                runtime.sms_facade(),
+                runtime.objects_facade(),
+                Some((
+                    store.clone(),
+                    apply,
+                    payment_events,
+                    ai_vault.clone(),
+                )),
+                Some(store),
+            )
+        } else {
+            (email0, sms0, objects0, None, None)
+        };
+
+    let sms_for_member = sms_driver.clone();
     let messaging_slots = if messaging_enabled {
         let audience = Arc::new(wiring::audience::CatalogAudienceResolver::new(
             users.clone(),
             catalog.clone(),
         ));
-        let email: Arc<dyn EmailTransport> = match &config.smtp {
-            Some(smtp) => forge_messaging_smtp::SmtpEmailTransport::shared(smtp)
-                .map_err(|e| format!("smtp transport: {e}"))?,
-            None => Arc::new(LogEmailTransport),
-        };
         Some(wiring::modules::MessagingAssembleSlots {
             audience: AudienceResolverSlot(audience),
             inbox: InboxStoreSlot(inbox_store.clone()),
             campaigns: CampaignStoreSlot(campaign_store.clone()),
             hub: RealtimeHubSlot(realtime_hub.clone()),
-            email: EmailTransportSlot(email),
+            email: EmailTransportSlot(email_driver),
+            sms: SmsTransportSlot(sms_driver),
         })
     } else {
         None
     };
 
+    #[cfg(feature = "member")]
+    let (member_slots, payment_member_auth) = if member_enabled {
+        let store: Arc<dyn forge_module_member::MemberStore> =
+            Arc::new(forge_module_member::PgMemberStore::new(db.clone()));
+        let wechat: Arc<dyn forge_module_member::WeChatLogin> =
+            Arc::new(HostWeChatLogin {
+                vault: vault_for_wechat.clone(),
+            });
+        let auth: Arc<dyn forge_module_integrations::PaymentMemberAuth> =
+            Arc::new(HostPaymentMemberAuth {
+                store: store.clone(),
+            });
+        (
+            Some(wiring::modules::MemberAssembleSlots {
+                members: forge_module_member::MemberStoreSlot(store),
+                wechat: forge_module_member::WeChatLoginSlot(wechat),
+                sms: forge_module_member::MemberSmsSlot(sms_for_member),
+            }),
+            Some(auth),
+        )
+    } else {
+        (None, None)
+    };
+    #[cfg(feature = "member")]
+    let member_slots = member_slots;
+    #[cfg(not(feature = "member"))]
+    let payment_member_auth: Option<Arc<dyn forge_module_integrations::PaymentMemberAuth>> = None;
+    #[cfg(not(feature = "member"))]
+    let _ = (vault_for_wechat, sms_for_member);
+
+    let integrations_slots = match integrations_slots {
+        Some((store, apply, payment_events, ai_vault)) => {
+            Some(wiring::modules::IntegrationsAssembleSlots {
+                connections: forge_module_integrations::ConnectionStoreSlot(store),
+                apply: forge_module_integrations::OptionalApplySlot(Some(apply)),
+                payment_events: forge_module_integrations::PaymentEventStoreSlot(payment_events),
+                payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot(
+                    payment_member_auth,
+                ),
+                ai_vault: forge_module_integrations::AiVaultSlot(ai_vault),
+            })
+        }
+        None => None,
+    };
+
+    let extra = wiring::modules::ExtraAssembleSlots {
+        integrations: integrations_slots,
+        #[cfg(feature = "member")]
+        member: member_slots,
+    };
+
     // assemble = register Contributions → capability catalog preflight.
-    let mut modules = wiring::modules::assemble(&db, &resolved, messaging_slots).await?;
+    let mut modules = wiring::modules::assemble(&db, &resolved, messaging_slots, extra).await?;
     let capability_ids: Vec<String> = modules
         .capability_catalog
         .inspect()
@@ -169,7 +276,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         config.event_relay_batch,
         &mut jobs.role_runtime,
     );
-    let storage = wiring::storage::build(&config, &db).await?;
+    let storage = wiring::storage::build(&config, &db, objects_driver).await?;
 
     let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
     let audit: Arc<dyn AuditSink> = pg_audit;
@@ -241,6 +348,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             webauthn_creds: enterprise.webauthn_creds,
             webauthn: enterprise.webauthn,
             api_keys: enterprise.api_keys,
+            ai_vault,
             #[cfg(feature = "agent-run")]
             run_kinds: modules.run_kinds,
         },
@@ -276,4 +384,101 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         runtime_roles: jobs.role_runtime,
         module_app,
     })
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    let h = host.trim().trim_matches(|c| c == '[' || c == ']');
+    matches!(h, "127.0.0.1" | "::1" | "localhost")
+}
+
+fn resolve_integrations_pepper(configured: Option<&str>, loopback: bool) -> Result<Vec<u8>, String> {
+    if let Some(raw) = configured {
+        let bytes = raw.as_bytes().to_vec();
+        if bytes.is_empty() {
+            return Err("FORGE_INTEGRATIONS_PEPPER is empty".into());
+        }
+        return Ok(bytes);
+    }
+    if loopback {
+        tracing::warn!(
+            "FORGE_INTEGRATIONS_PEPPER unset; using ephemeral loopback pepper (dev only)"
+        );
+        return Ok(b"forge-dev-FORGE_INTEGRATIONS_PEPPER-pepper".to_vec());
+    }
+    Err("FORGE_INTEGRATIONS_PEPPER is required for non-loopback binds".into())
+}
+
+#[cfg(feature = "member")]
+#[cfg(feature = "member")]
+struct HostPaymentMemberAuth {
+    store: Arc<dyn forge_module_member::MemberStore>,
+}
+
+#[cfg(feature = "member")]
+#[async_trait::async_trait]
+impl forge_module_integrations::PaymentMemberAuth for HostPaymentMemberAuth {
+    async fn require_member_id(&self, bearer_token: &str) -> Result<String, String> {
+        let member = self
+            .store
+            .resolve_session(bearer_token)
+            .await?
+            .ok_or_else(|| "invalid member session".to_string())?;
+        if member.status != "active" {
+            return Err("member disabled".into());
+        }
+        Ok(member.id)
+    }
+}
+
+#[cfg(feature = "member")]
+struct HostWeChatLogin {
+    vault: Option<Arc<dyn forge_module_integrations::ConnectionStore>>,
+}
+
+#[cfg(feature = "member")]
+#[async_trait::async_trait]
+impl forge_module_member::WeChatLogin for HostWeChatLogin {
+    async fn mnp_login(&self, code: &str) -> Result<(String, Option<String>), String> {
+        let Some(store) = &self.vault else {
+            return Ok((format!("dev_mnp_{code}"), None));
+        };
+        let Some(row) = store.get("wechat_mnp").await? else {
+            return Ok((format!("dev_mnp_{code}"), None));
+        };
+        if !row.enabled {
+            return Ok((format!("dev_mnp_{code}"), None));
+        }
+        let app_id = row
+            .config_json
+            .get("app_id")
+            .and_then(|v| v.as_str())
+            .ok_or("wechat_mnp.app_id required")?;
+        let secret = store
+            .secret("wechat_mnp", "app_secret")
+            .await?
+            .ok_or("wechat_mnp.app_secret required")?;
+        wiring::providers::wechat_mnp_code2session(app_id, &secret, code).await
+    }
+
+    async fn oa_login(&self, code: &str) -> Result<(String, Option<String>), String> {
+        let Some(store) = &self.vault else {
+            return Ok((format!("dev_oa_{code}"), None));
+        };
+        let Some(row) = store.get("wechat_oa").await? else {
+            return Ok((format!("dev_oa_{code}"), None));
+        };
+        if !row.enabled {
+            return Ok((format!("dev_oa_{code}"), None));
+        }
+        let app_id = row
+            .config_json
+            .get("app_id")
+            .and_then(|v| v.as_str())
+            .ok_or("wechat_oa.app_id required")?;
+        let secret = store
+            .secret("wechat_oa", "app_secret")
+            .await?
+            .ok_or("wechat_oa.app_secret required")?;
+        wiring::providers::wechat_oa_oauth(app_id, &secret, code).await
+    }
 }

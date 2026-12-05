@@ -12,8 +12,9 @@ core_modules=(
   forge-module-storage
   forge-module-messaging
   forge-module-messaging-api
+  forge-module-integrations
 )
-sample_modules=(forge-module-orders forge-module-crm)
+sample_modules=(forge-module-orders forge-module-crm forge-module-member)
 profile_modules=(forge-module-health forge-module-worker)
 ecosystem_modules=(
   forge-module-distribution
@@ -27,7 +28,7 @@ for d in crates/modules/*/; do
   [ -d "$d" ] || continue
   name=$(basename "$d")
   case "$name" in
-    forge-module-system|forge-module-task|forge-module-storage|forge-module-messaging|forge-module-messaging-api|forge-module-orders|forge-module-crm|forge-module-health|forge-module-worker|forge-module-distribution|forge-module-distribution-api|forge-module-mall|forge-module-affiliate|forge-module-case-analysis) ;;
+    forge-module-system|forge-module-task|forge-module-storage|forge-module-messaging|forge-module-messaging-api|forge-module-integrations|forge-module-member|forge-module-orders|forge-module-crm|forge-module-health|forge-module-worker|forge-module-distribution|forge-module-distribution-api|forge-module-mall|forge-module-affiliate|forge-module-case-analysis) ;;
     *) add "crates/modules/$name — unexpected module crate" ;;
   esac
 done
@@ -52,6 +53,8 @@ for p in \
   crates/modules/forge-module-storage \
   crates/modules/forge-module-messaging \
   crates/modules/forge-module-messaging-api \
+  crates/modules/forge-module-integrations \
+  crates/modules/forge-module-member \
   crates/modules/forge-module-orders \
   crates/modules/forge-module-crm \
   crates/modules/forge-module-health \
@@ -77,6 +80,8 @@ for needle in \
   crates/modules/forge-module-storage \
   crates/modules/forge-module-messaging \
   crates/modules/forge-module-messaging-api \
+  crates/modules/forge-module-integrations \
+  crates/modules/forge-module-member \
   crates/modules/forge-module-orders \
   crates/modules/forge-module-crm \
   crates/modules/forge-module-health \

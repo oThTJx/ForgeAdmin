@@ -19,3 +19,8 @@ enable = true
 id = "messaging"
 module = "forge.module.messaging"
 enable = true
+
+[[modules]]
+id = "integrations"
+module = "forge.module.integrations"
+enable = true

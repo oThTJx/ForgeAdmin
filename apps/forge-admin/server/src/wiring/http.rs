@@ -94,12 +94,16 @@ pub fn assemble(
     let protected = protected.merge(protected_routes);
 
     let http_metrics = Arc::new(forge_web::Metrics::new());
+    let mut cors = CorsMiddleware::new();
+    if !config.member_cors_origins.is_empty() {
+        cors = cors.allow_origins(config.member_cors_origins.clone());
+    }
     let mut api = Router::new()
         .layer(Arc::new(AccessLogMiddleware::new(Arc::new(
             TracingAccessLog,
         ))))
         .layer(Arc::new(RequestIdMiddleware::new()))
-        .layer(Arc::new(CorsMiddleware::new()))
+        .layer(Arc::new(cors))
         .layer(Arc::new(SecurityHeadersMiddleware::new()))
         .layer(Arc::new(TimeoutMiddleware::new(Duration::from_secs(30))))
         .named(
@@ -138,6 +142,11 @@ pub fn assemble(
     openapi_docs = openapi_catalog::document_system_routes(openapi_docs);
     if messaging_enabled {
         openapi_docs = openapi_catalog::document_messaging_routes(openapi_docs);
+    }
+    openapi_docs = openapi_catalog::document_integrations_routes(openapi_docs);
+    #[cfg(feature = "member")]
+    {
+        openapi_docs = openapi_catalog::document_member_routes(openapi_docs);
     }
     openapi_docs = openapi_catalog::document_task_routes(openapi_docs);
     openapi_docs = openapi_catalog::document_storage_routes(openapi_docs);

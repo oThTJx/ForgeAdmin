@@ -8,7 +8,6 @@ use crate::inbox::{InboxRecord, InboxStore};
 use crate::link::validate_in_app_link;
 use forge_jobs::{JobEnvelope, JobQueue};
 use forge_kernel::core::{IdempotencyKey, ModuleContext};
-use crate::channels::LogSmsTransport;
 use forge_module_messaging_api::{
     ApiError, Audience, AudienceResolver, CampaignRequest, Channel, EmailTransport,
     MessageCategory, MessagePublisher, MsgFuture, NotifyRequest, SmsTransport,
@@ -45,6 +44,7 @@ impl MessagingService {
         hub: Arc<RealtimeHub>,
         queue: Option<Arc<dyn JobQueue>>,
         email: Arc<dyn EmailTransport>,
+        sms: Arc<dyn SmsTransport>,
     ) -> Self {
         Self {
             inbox,
@@ -53,7 +53,7 @@ impl MessagingService {
             hub,
             queue,
             email,
-            sms: Arc::new(LogSmsTransport),
+            sms,
             seen_keys: Mutex::new(HashSet::new()),
         }
     }

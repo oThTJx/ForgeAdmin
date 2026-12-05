@@ -1,0 +1,39 @@
+[package]
+name = "forge-module-integrations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Forge integrations: encrypted vault, channel/mail/sms/storage/payment config"
+publish = false
+
+[features]
+default = []
+postgres = ["dep:forge-data-postgres", "dep:sqlx"]
+
+[dependencies]
+forge-kernel = { workspace = true }
+forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
+forge-auth = { workspace = true, features = ["web"] }
+forge-web = { workspace = true }
+forge-data = { workspace = true }
+forge-data-postgres = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
+http = { workspace = true }
+bytes = { workspace = true }
+async-trait = "0.1"
+sha2 = "0.10"
+base64 = "0.22"
+rsa = { version = "0.9", default-features = false, features = ["std", "pem", "sha2"] }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "json",
+], optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

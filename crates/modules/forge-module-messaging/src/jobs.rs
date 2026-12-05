@@ -1,7 +1,6 @@
 //! Async channel delivery job.
 
 use crate::campaign::CampaignStore;
-use crate::channels::LogSmsTransport;
 use forge_jobs::{JobDefinition, JobHandler, JobInvokeContext};
 use forge_module_messaging_api::{EmailTransport, SmsTransport};
 use serde_json::{json, Value};
@@ -29,11 +28,15 @@ pub struct DeliverJob {
 }
 
 impl DeliverJob {
-    pub fn new(campaigns: Arc<dyn CampaignStore>, email: Arc<dyn EmailTransport>) -> Self {
+    pub fn new(
+        campaigns: Arc<dyn CampaignStore>,
+        email: Arc<dyn EmailTransport>,
+        sms: Arc<dyn SmsTransport>,
+    ) -> Self {
         Self {
             campaigns,
             email,
-            sms: Arc::new(LogSmsTransport),
+            sms,
         }
     }
 }

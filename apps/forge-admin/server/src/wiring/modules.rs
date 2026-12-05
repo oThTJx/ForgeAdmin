@@ -182,6 +182,31 @@ pub struct MessagingAssembleSlots {
     pub campaigns: forge_module_messaging::CampaignStoreSlot,
     pub hub: forge_module_messaging::RealtimeHubSlot,
     pub email: forge_module_messaging::EmailTransportSlot,
+    pub sms: forge_module_messaging::SmsTransportSlot,
+}
+
+/// Optional integrations vault when forge.module.integrations is enabled.
+pub struct IntegrationsAssembleSlots {
+    pub connections: forge_module_integrations::ConnectionStoreSlot,
+    pub apply: forge_module_integrations::OptionalApplySlot,
+    pub payment_events: forge_module_integrations::PaymentEventStoreSlot,
+    pub payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot,
+    pub ai_vault: forge_module_integrations::AiVaultSlot,
+}
+
+/// Optional member store when forge.module.member is compiled + enabled.
+#[cfg(feature = "member")]
+pub struct MemberAssembleSlots {
+    pub members: forge_module_member::MemberStoreSlot,
+    pub wechat: forge_module_member::WeChatLoginSlot,
+    pub sms: forge_module_member::MemberSmsSlot,
+}
+
+/// Extra host slots beyond messaging (integrations / member).
+pub struct ExtraAssembleSlots {
+    pub integrations: Option<IntegrationsAssembleSlots>,
+    #[cfg(feature = "member")]
+    pub member: Option<MemberAssembleSlots>,
 }
 
 /// Admin host path: bind Executor into DI + ServiceBag, then [`build_modules`].
@@ -189,6 +214,7 @@ pub async fn assemble(
     db: &PgDatabase,
     resolved: &ResolvedProfile,
     messaging: Option<MessagingAssembleSlots>,
+    extra: ExtraAssembleSlots,
 ) -> Result<ModuleAssembly, String> {
     let executor: Arc<dyn Executor> = Arc::new(db.clone());
     let mut services = ContainerBuilder::new();
@@ -205,6 +231,20 @@ pub async fn assemble(
         bag.insert(Arc::new(slots.campaigns));
         bag.insert(Arc::new(slots.hub));
         bag.insert(Arc::new(slots.email));
+        bag.insert(Arc::new(slots.sms));
+    }
+    if let Some(slots) = extra.integrations {
+        bag.insert(Arc::new(slots.connections));
+        bag.insert(Arc::new(slots.apply));
+        bag.insert(Arc::new(slots.payment_events));
+        bag.insert(Arc::new(slots.payment_member_auth));
+        bag.insert(Arc::new(slots.ai_vault));
+    }
+    #[cfg(feature = "member")]
+    if let Some(slots) = extra.member {
+        bag.insert(Arc::new(slots.members));
+        bag.insert(Arc::new(slots.wechat));
+        bag.insert(Arc::new(slots.sms));
     }
     let build_ctx = ModuleBuildContext::new(Arc::new(bag));
     build_modules(resolved, &build_ctx, services)

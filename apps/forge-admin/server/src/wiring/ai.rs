@@ -47,6 +47,7 @@ pub async fn bind_assistant(
     b: &mut ContainerBuilder,
     db: &PgDatabase,
     capability_catalog: &CapabilityCatalog,
+    ai_vault: forge_module_integrations::SharedAiVault,
 ) -> Result<(), String> {
     use forge_assistant::{
         apply_skills, load_profiles_from_toml, load_skills, AssistantRuntime, CapabilityToolSource,
@@ -98,7 +99,7 @@ pub async fn bind_assistant(
         p.tools = tools.into_iter().map(|t| t.name).collect();
     }
 
-    let model = assistant_model(&manifest)?;
+    let model = assistant_model(&manifest, ai_vault)?;
     let store = Arc::new(crate::assistant_store::PgConversationStore::new(db));
     store
         .ensure_schema()
@@ -136,6 +137,7 @@ pub async fn bind_assistant(
 #[cfg(feature = "assistant")]
 fn assistant_model(
     manifest: &ProfileManifest,
+    ai_vault: forge_module_integrations::SharedAiVault,
 ) -> Result<Arc<dyn forge_assistant::ModelLoop>, String> {
     use forge_assistant::GatewayModelLoop;
     use forge_model::{load_ai_config, ModelGateway, OpenAiCompatProvider};
@@ -147,11 +149,42 @@ fn assistant_model(
     let mut gateway =
         ModelGateway::new(ai.clone()).map_err(|e| format!("assistant model gateway: {e}"))?;
     for provider_name in ai.providers.keys() {
-        let provider = OpenAiCompatProvider::from_ai_config(&ai, provider_name)
+        let env_provider = OpenAiCompatProvider::from_ai_config(&ai, provider_name)
             .map_err(|e| format!("assistant provider `{provider_name}`: {e}"))?;
+        let provider = VaultPreferProvider {
+            vault: ai_vault.clone(),
+            fallback: env_provider,
+        };
         gateway = gateway.with_provider(provider_name.clone(), Arc::new(provider));
     }
     Ok(Arc::new(GatewayModelLoop::new(Arc::new(gateway))))
+}
+
+/// Prefer Admin vault `openai_compat` credentials when enabled; else profile env key.
+#[cfg(feature = "assistant")]
+struct VaultPreferProvider {
+    vault: forge_module_integrations::SharedAiVault,
+    fallback: forge_model::OpenAiCompatProvider,
+}
+
+#[cfg(feature = "assistant")]
+impl forge_model::Provider for VaultPreferProvider {
+    fn complete<'a>(
+        &'a self,
+        req: forge_model::CompletionRequest,
+    ) -> forge_model::ProviderFuture<'a> {
+        Box::pin(async move {
+            if let Some(snap) = self.vault.get().as_ref() {
+                let live = forge_model::OpenAiCompatProvider::with_base_url(
+                    &snap.base_url,
+                    snap.api_key.clone(),
+                )
+                .map_err(|e| forge_model::ProviderError::Invalid(e.to_string()))?;
+                return live.complete(req).await;
+            }
+            self.fallback.complete(req).await
+        })
+    }
 }
 
 #[cfg(feature = "assistant-kb")]

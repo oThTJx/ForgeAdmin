@@ -17,9 +17,10 @@ $coreModules = @(
     "forge-module-task",
     "forge-module-storage",
     "forge-module-messaging",
-    "forge-module-messaging-api"
+    "forge-module-messaging-api",
+    "forge-module-integrations"
 )
-$sampleModules = @("forge-module-orders", "forge-module-crm")
+$sampleModules = @("forge-module-orders", "forge-module-crm", "forge-module-member")
 $profileModules = @("forge-module-health", "forge-module-worker")
 $ecosystemModules = @(
     "forge-module-distribution",
@@ -91,6 +92,8 @@ foreach ($needle in @(
         'crates/modules/forge-module-system',
         'crates/modules/forge-module-task',
         'crates/modules/forge-module-storage',
+        'crates/modules/forge-module-integrations',
+        'crates/modules/forge-module-member',
         'crates/modules/forge-module-orders',
         'crates/modules/forge-module-crm',
         'crates/modules/forge-module-health',

@@ -1362,6 +1362,191 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
 }
 
+/// Integrations vault Admin routes.
+pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
+    builder
+        .operation(
+            Method::GET,
+            "/admin/integrations",
+            protected(
+                "listIntegrations",
+                "List integration providers",
+                "integrations",
+                "integrations.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/integrations/{provider_key}",
+            protected(
+                "getIntegration",
+                "Get one integration provider",
+                "integrations",
+                "integrations.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/integrations/{provider_key}",
+            protected(
+                "putIntegration",
+                "Upsert integration provider",
+                "integrations",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/integrations/{provider_key}/disable",
+            protected(
+                "disableIntegration",
+                "Disable integration provider",
+                "integrations",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/integrations/{provider_key}/test",
+            protected(
+                "testIntegration",
+                "Probe integration provider",
+                "integrations",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/webhooks/payment/wechat_pay",
+            public_op(
+                "paymentWebhookWechat",
+                "WeChat Pay notify webhook",
+                "payments",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/webhooks/payment/alipay",
+            public_op(
+                "paymentWebhookAlipay",
+                "Alipay notify webhook",
+                "payments",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/webhooks/payment/{provider}",
+            public_op(
+                "paymentWebhookInfo",
+                "Payment webhook info",
+                "payments",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/payments/intent",
+            public_op(
+                "memberPaymentIntent",
+                "Create C-end payment intent (dry-run by default)",
+                "payments",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+}
+
+/// C-end member auth + Admin member list.
+#[cfg(feature = "member")]
+pub fn document_member_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
+    builder
+        .operation(
+            Method::GET,
+            "/member/auth/me",
+            public_op("memberMe", "Current member profile", "member-auth")
+                .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/auth/sms/send",
+            public_op("memberSmsSend", "Send member SMS login code", "member-auth")
+                .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/auth/sms/login",
+            public_op("memberSmsLogin", "Member SMS login", "member-auth")
+                .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/auth/wechat/mnp/login",
+            public_op(
+                "memberWechatMnpLogin",
+                "WeChat mini-program login",
+                "member-auth",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/auth/wechat/oa/login",
+            public_op(
+                "memberWechatOaLogin",
+                "WeChat official-account / H5 login",
+                "member-auth",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/auth/bind/mobile",
+            public_op(
+                "memberBindMobile",
+                "Bind mobile to current member",
+                "member-auth",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/member/auth/oauth/{provider}/start",
+            public_op(
+                "memberOAuthStart",
+                "Start member OAuth / OIDC login",
+                "member-auth",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/auth/oauth/{provider}/callback",
+            public_op(
+                "memberOAuthCallback",
+                "Complete member OAuth / OIDC login",
+                "member-auth",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/members",
+            protected(
+                "listMembers",
+                "List members",
+                "member",
+                "member.read",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+}
+
 /// Messaging inbox / campaign / delivery routes (core module).
 pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
     builder
@@ -1652,13 +1837,53 @@ mod tests {
             .post("/admin/messaging/notify", HandlerFn::new(ok))
     }
 
+    fn integrations_route_stubs() -> Router {
+        Router::new()
+            .get("/admin/integrations", HandlerFn::new(ok))
+            .get("/admin/integrations/{provider_key}", HandlerFn::new(ok))
+            .put("/admin/integrations/{provider_key}", HandlerFn::new(ok))
+            .post(
+                "/admin/integrations/{provider_key}/disable",
+                HandlerFn::new(ok),
+            )
+            .post(
+                "/admin/integrations/{provider_key}/test",
+                HandlerFn::new(ok),
+            )
+            .post("/webhooks/payment/wechat_pay", HandlerFn::new(ok))
+            .post("/webhooks/payment/alipay", HandlerFn::new(ok))
+            .get("/webhooks/payment/{provider}", HandlerFn::new(ok))
+            .post("/member/payments/intent", HandlerFn::new(ok))
+    }
+
+    #[cfg(feature = "member")]
+    fn member_route_stubs() -> (Router, Router) {
+        let public = Router::new()
+            .get("/member/auth/me", HandlerFn::new(ok))
+            .post("/member/auth/sms/send", HandlerFn::new(ok))
+            .post("/member/auth/sms/login", HandlerFn::new(ok))
+            .post("/member/auth/wechat/mnp/login", HandlerFn::new(ok))
+            .post("/member/auth/wechat/oa/login", HandlerFn::new(ok))
+            .post("/member/auth/bind/mobile", HandlerFn::new(ok))
+            .get("/member/auth/oauth/{provider}/start", HandlerFn::new(ok))
+            .post("/member/auth/oauth/{provider}/callback", HandlerFn::new(ok));
+        let protected = Router::new().get("/admin/members", HandlerFn::new(ok));
+        (public, protected)
+    }
+
     fn host_ops(expose_docs: bool) -> Router {
         let mut api = Router::new()
             .get("/health", HandlerFn::new(ok))
             .get("/ready", HandlerFn::new(ok))
             .get("/metrics", HandlerFn::new(ok))
             .get("/realtime/ws", HandlerFn::new(ok))
-            .nest("", messaging_route_stubs());
+            .nest("", messaging_route_stubs())
+            .nest("", integrations_route_stubs());
+        #[cfg(feature = "member")]
+        {
+            let (member_public, member_protected) = member_route_stubs();
+            api = api.nest("", member_public).nest("", member_protected);
+        }
         if expose_docs {
             api = api.get("/docs", HandlerFn::new(ok));
         }
@@ -1730,6 +1955,11 @@ mod tests {
         docs = document_host_ops(docs, expose_docs);
         docs = document_system_routes(docs);
         docs = document_messaging_routes(docs);
+        docs = document_integrations_routes(docs);
+        #[cfg(feature = "member")]
+        {
+            docs = document_member_routes(docs);
+        }
         docs = document_task_routes(docs);
         docs = document_storage_routes(docs);
         let mut business = Vec::new();

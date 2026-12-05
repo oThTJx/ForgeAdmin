@@ -212,6 +212,34 @@ const IMPORT_CATALOG = {
     importPath: "./pages/messaging",
     exportName: "MessagingCampaignsPage",
   },
+  "system.infra.mail": {
+    importPath: "./pages/integrations",
+    exportName: "MailConfigPage",
+  },
+  "system.infra.sms": {
+    importPath: "./pages/integrations",
+    exportName: "SmsConfigPage",
+  },
+  "system.infra.storage": {
+    importPath: "./pages/integrations",
+    exportName: "StorageConfigPage",
+  },
+  "system.infra.channels": {
+    importPath: "./pages/integrations",
+    exportName: "ChannelsConfigPage",
+  },
+  "system.infra.payment": {
+    importPath: "./pages/integrations",
+    exportName: "PaymentConfigPage",
+  },
+  "system.infra.ai": {
+    importPath: "./pages/integrations",
+    exportName: "AiConfigPage",
+  },
+  "member.users": {
+    importPath: "./pages/members",
+    exportName: "MembersPage",
+  },
   "biz.orders": { importPath: "./pages/orders", exportName: "OrderList" },
   "biz.crm.customers": {
     importPath: "./pages/crm",
@@ -285,12 +313,21 @@ const SHELL_KEYS = [
   "system.depts",
   "system.dicts",
   "system.params",
+  "system.infra.mail",
+  "system.infra.sms",
+  "system.infra.storage",
+  "system.infra.channels",
+  "system.infra.payment",
+  "system.infra.ai",
+  "member.users",
   "monitor.sessions",
   "monitor.login_logs",
   "monitor.audit",
   "monitor.server",
   "ops.jobs",
   "ops.files",
+  "ops.messaging.inbox",
+  "ops.messaging.campaigns",
   "profile",
 ];
 

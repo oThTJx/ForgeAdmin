@@ -14,10 +14,12 @@ name = "export-admin-schema"
 path = "src/bin/export-admin-schema.rs"
 
 [features]
-default = ["orders", "crm", "profile-health", "profile-worker"]
+default = ["orders", "crm", "member", "profile-health", "profile-worker"]
 # Sample business modules (crates/modules); feature only trims binary size.
 orders = ["dep:forge-module-orders"]
 crm = ["dep:forge-module-crm"]
+# C-end member identity + /member/auth/* APIs.
+member = ["dep:forge-module-member"]
 module-distribution = ["dep:forge-module-distribution"]
 module-mall = ["dep:forge-module-mall", "module-distribution"]
 module-affiliate = ["dep:forge-module-affiliate", "module-distribution"]
@@ -29,7 +31,7 @@ profile-worker = ["dep:forge-module-worker"]
 # Build with OTLP export + W3C trace propagation; enable at runtime via FORGE_OTLP_ENDPOINT.
 otel = ["forge-obs/otel", "forge-web-axum/otel"]
 # Enable live AWS SDK S3 object storage (`FORGE_STORAGE_DRIVER=s3`).
-storage-s3 = ["dep:forge-storage-s3", "forge-storage-s3/live"]
+storage-s3 = ["forge-storage-s3/live"]
 # Read-only MCP over HTTP (`POST /mcp`); off by default.
 mcp-http = ["dep:forge-mcp"]
 # Operator/customer assistant (`POST /admin/assistant/chat`); off by default.
@@ -70,9 +72,11 @@ forge-module-task = { workspace = true, features = ["postgres"] }
 forge-module-storage = { workspace = true, features = ["postgres"] }
 forge-module-messaging-api = { workspace = true }
 forge-module-messaging = { workspace = true, features = ["postgres"] }
+forge-module-integrations = { workspace = true, features = ["postgres"] }
+forge-module-member = { workspace = true, optional = true, features = ["postgres"] }
 forge-messaging-smtp = { workspace = true }
 forge-storage = { workspace = true }
-forge-storage-s3 = { workspace = true, optional = true }
+forge-storage-s3 = { workspace = true }
 forge-seed = { workspace = true, features = ["postgres"] }
 forge-module-orders = { workspace = true, optional = true }
 forge-module-crm = { workspace = true, optional = true }
@@ -88,6 +92,8 @@ bytes = { workspace = true }
 base64 = "0.22"
 hmac = "0.12"
 sha2 = "0.10"
+async-trait = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { workspace = true }
 http = { workspace = true }
 tracing = { workspace = true }

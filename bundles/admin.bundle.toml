@@ -10,3 +10,8 @@ enable = true
 id = "crm"
 module = "forge.module.crm"
 enable = true
+
+[[modules]]
+id = "member"
+module = "forge.module.member"
+enable = true

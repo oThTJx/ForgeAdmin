@@ -138,6 +138,46 @@ export function createAdminApi(client: AdminApiHttpClient) {
         `/admin/access?resource=${encodeURIComponent(resource)}&action=${encodeURIComponent(action)}`,
       ),
 
+    integrations: {
+      list: () =>
+        client.get<{
+          providers: Array<Record<string, unknown>>;
+          catalog: unknown;
+        }>("/admin/integrations"),
+      get: (providerKey: string) =>
+        client.get<Record<string, unknown>>(
+          `/admin/integrations/${encodeURIComponent(providerKey)}`,
+        ),
+      put: (
+        providerKey: string,
+        body: {
+          enabled?: boolean;
+          config?: Record<string, unknown>;
+          secrets?: Record<string, string | null | undefined>;
+        },
+      ) =>
+        client.put<Record<string, unknown>>(
+          `/admin/integrations/${encodeURIComponent(providerKey)}`,
+          body,
+        ),
+      disable: (providerKey: string) =>
+        client.post<{ ok: boolean }>(
+          `/admin/integrations/${encodeURIComponent(providerKey)}/disable`,
+        ),
+      test: (providerKey: string, body: { target?: string }) =>
+        client.post<{ ok: boolean; error?: string }>(
+          `/admin/integrations/${encodeURIComponent(providerKey)}/test`,
+          body,
+        ),
+    },
+
+    members: {
+      list: (query?: { start?: number; limit?: number }) =>
+        client.get<{ data: Array<Record<string, unknown>>; total: number }>(
+          `/admin/members${shellListQuery(query ?? {})}`,
+        ),
+    },
+
     /** Generic CRUD list; `filters` are exact matches unless the key ends with `_contains`. */
     listResource: (
       resource: CrudResource,

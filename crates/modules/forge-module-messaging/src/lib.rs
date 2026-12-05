@@ -32,7 +32,7 @@ use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleRegistrar, ModuleResult,
     ModuleShutdownContext,
 };
-use forge_module_messaging_api::{AudienceResolver, EmailTransport};
+use forge_module_messaging_api::{AudienceResolver, EmailTransport, SmsTransport};
 use forge_web::RouterContribution;
 use std::future::Future;
 use std::pin::Pin;
@@ -50,6 +50,9 @@ pub struct RealtimeHubSlot(pub Arc<RealtimeHub>);
 
 /// Host-selected email driver (`LogEmailTransport` or SMTP adapter).
 pub struct EmailTransportSlot(pub Arc<dyn EmailTransport>);
+
+/// Host-selected SMS driver (`LogSmsTransport` or vendor adapter).
+pub struct SmsTransportSlot(pub Arc<dyn SmsTransport>);
 
 /// Optional job queue for channel fan-out (inserted by host when available).
 pub struct JobQueueSlot(pub Option<Arc<dyn forge_jobs::JobQueue>>);
@@ -145,6 +148,7 @@ pub struct MessagingModule {
     publisher: Arc<MessagingService>,
     hub: Arc<RealtimeHub>,
     email: Arc<dyn EmailTransport>,
+    sms: Arc<dyn SmsTransport>,
 }
 
 impl MessagingModule {
@@ -164,6 +168,7 @@ impl MessagingModule {
         hub: Arc<RealtimeHub>,
         queue: Option<Arc<dyn forge_jobs::JobQueue>>,
         email: Arc<dyn EmailTransport>,
+        sms: Arc<dyn SmsTransport>,
     ) -> Self {
         let publisher = Arc::new(MessagingService::new(
             inbox.clone(),
@@ -172,6 +177,7 @@ impl MessagingModule {
             hub.clone(),
             queue,
             email.clone(),
+            sms.clone(),
         ));
         Self {
             inbox,
@@ -179,6 +185,7 @@ impl MessagingModule {
             publisher,
             hub,
             email,
+            sms,
         }
     }
 }
@@ -189,6 +196,7 @@ forge_kernel::forge_module_registration!(MODULE_ID, MessagingModule::catalog_des
     let campaigns = ctx.require::<CampaignStoreSlot>()?;
     let hub = ctx.require::<RealtimeHubSlot>()?;
     let email = ctx.require::<EmailTransportSlot>()?;
+    let sms = ctx.require::<SmsTransportSlot>()?;
     // Job queue is wired after modules; channel fan-out uses inline transports when absent.
     let queue = ctx
         .require::<JobQueueSlot>()
@@ -201,6 +209,7 @@ forge_kernel::forge_module_registration!(MODULE_ID, MessagingModule::catalog_des
         hub.0.clone(),
         queue,
         email.0.clone(),
+        sms.0.clone(),
     )) as Arc<dyn Module>)
 });
 
@@ -258,6 +267,7 @@ impl Module for MessagingModule {
                 Arc::new(jobs::DeliverJob::new(
                     campaigns.clone(),
                     self.email.clone(),
+                    self.sms.clone(),
                 )),
             ),
             |dst, src| dst.merge(src),

@@ -89,9 +89,13 @@ pub struct RequestId(pub String);
 /// Simple CORS layer (ADR-018). Handles `OPTIONS` preflight.
 ///
 /// **Secure by default**: no origin is allowed until you call
-/// [`CorsMiddleware::allow_origin`]. An admin API should never ship `*`.
+/// [`CorsMiddleware::allow_origin`] / [`CorsMiddleware::allow_origins`].
+/// An admin API should never ship `*`.
 pub struct CorsMiddleware {
     pub allow_origin: &'static str,
+    /// Dynamic allowlist (e.g. C-end H5). When non-empty, the request `Origin`
+    /// is echoed only if it matches an entry exactly.
+    pub allow_origins: Vec<String>,
     pub allow_methods: &'static str,
     pub allow_headers: &'static str,
     pub max_age_secs: u32,
@@ -101,6 +105,7 @@ impl Default for CorsMiddleware {
     fn default() -> Self {
         Self {
             allow_origin: "",
+            allow_origins: Vec::new(),
             allow_methods: "GET, POST, PUT, PATCH, DELETE, OPTIONS",
             allow_headers: "authorization, content-type, x-request-id",
             max_age_secs: 600,
@@ -122,11 +127,43 @@ impl CorsMiddleware {
         self
     }
 
-    fn apply_headers(&self, response: &mut WebResponse) {
-        if self.allow_origin.is_empty() {
-            return;
+    pub fn allow_origins(mut self, origins: impl IntoIterator<Item = String>) -> Self {
+        let list: Vec<String> = origins
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        assert!(
+            list.iter().all(|o| o != "*"),
+            "wildcard Access-Control-Allow-Origin is forbidden for Forge Admin APIs"
+        );
+        self.allow_origins = list;
+        self
+    }
+
+    fn resolve_origin(&self, request_origin: Option<&str>) -> Option<String> {
+        if !self.allow_origins.is_empty() {
+            let Some(req) = request_origin else {
+                return None;
+            };
+            return self
+                .allow_origins
+                .iter()
+                .find(|o| o.as_str() == req)
+                .cloned();
         }
-        if let Ok(v) = HeaderValue::from_str(self.allow_origin) {
+        if self.allow_origin.is_empty() {
+            None
+        } else {
+            Some(self.allow_origin.to_string())
+        }
+    }
+
+    fn apply_headers(&self, response: &mut WebResponse, request_origin: Option<&str>) {
+        let Some(origin) = self.resolve_origin(request_origin) else {
+            return;
+        };
+        if let Ok(v) = HeaderValue::from_str(&origin) {
             response
                 .headers
                 .insert(http::header::ACCESS_CONTROL_ALLOW_ORIGIN, v);
@@ -147,26 +184,35 @@ impl CorsMiddleware {
                 .insert(http::header::ACCESS_CONTROL_MAX_AGE, v);
         }
     }
+
+    fn cors_enabled(&self) -> bool {
+        !self.allow_origin.is_empty() || !self.allow_origins.is_empty()
+    }
 }
 
 impl Middleware for CorsMiddleware {
     fn call<'a>(&'a self, env: &'a mut RequestEnv, next: Next<'a>) -> MiddlewareFuture<'a> {
         Box::pin(async move {
-            // CORS disabled (no allowed origin): pass through untouched.
-            if self.allow_origin.is_empty() {
+            if !self.cors_enabled() {
                 return next.run(env).await;
             }
+            let request_origin = env
+                .parts
+                .headers
+                .get(http::header::ORIGIN)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string());
             if env.parts.method == Method::OPTIONS {
                 let mut response = WebResponse {
                     status: StatusCode::NO_CONTENT,
                     headers: Default::default(),
                     body: crate::response::ResponseBody::Empty,
                 };
-                self.apply_headers(&mut response);
+                self.apply_headers(&mut response, request_origin.as_deref());
                 return response;
             }
             let mut response = next.run(env).await;
-            self.apply_headers(&mut response);
+            self.apply_headers(&mut response, request_origin.as_deref());
             response
         })
     }
