@@ -436,28 +436,28 @@ git commit -m "feat: add read-only MCP stdio server"
   `429 rate_limited`.
 - Audit rows include actor, tool, resource, decision, IP and user agent.
 
-- [ ] **Step 1: Write the failing HTTP test**
+- [x] **Step 1: Write the failing HTTP test**
 
 Log in, `POST /mcp` `tools/list`, assert 200 and the same tool set as stdio;
 without a session assert 401; with a read-blocked actor assert a JSON-RPC error
 and no data leak.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-admin-server --test mcp_http`
 Expected: FAIL (404).
 
-- [ ] **Step 3: Implement the endpoint behind the feature**
+- [x] **Step 3: Implement the endpoint behind the feature**
 
 Feature `mcp-http` is off by default; the route is not registered when the
 feature is absent. Reuse the stdio tool registry and policy path.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-admin-server --features mcp-http --test mcp_http`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/forge-admin/server

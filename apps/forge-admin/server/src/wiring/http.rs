@@ -43,8 +43,15 @@ pub fn assemble(
             Method::GET,
             "/realtime/ws",
             HandlerFn::new(crate::http::realtime_ws),
-        )
-        .merge(protected_routes);
+        );
+    #[cfg(feature = "mcp-http")]
+    let protected = protected.named(
+        "host.mcp",
+        Method::POST,
+        "/mcp",
+        forge_web::HandlerFnBody::new(crate::http::mcp_http),
+    );
+    let protected = protected.merge(protected_routes);
 
     let http_metrics = Arc::new(forge_web::Metrics::new());
     let mut api = Router::new()

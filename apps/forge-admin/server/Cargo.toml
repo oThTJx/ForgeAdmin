@@ -28,6 +28,8 @@ profile-worker = ["dep:forge-module-worker"]
 otel = ["forge-obs/otel", "forge-web-axum/otel"]
 # Enable live AWS SDK S3 object storage (`FORGE_STORAGE_DRIVER=s3`).
 storage-s3 = ["dep:forge-storage-s3", "forge-storage-s3/live"]
+# Read-only MCP over HTTP (`POST /mcp`); off by default.
+mcp-http = ["dep:forge-mcp"]
 
 [dependencies]
 forge-kernel = { workspace = true }
@@ -45,6 +47,7 @@ forge-cache-redis = { workspace = true }
 forge-obs = { workspace = true }
 forge-analytics = { workspace = true }
 forge-compose = { workspace = true }
+forge-mcp = { workspace = true, optional = true }
 forge-module-system = { workspace = true, features = ["postgres", "redis"] }
 forge-module-task = { workspace = true, features = ["postgres"] }
 forge-module-storage = { workspace = true, features = ["postgres"] }
@@ -69,3 +72,4 @@ tracing = { workspace = true }
 axum = { workspace = true }
 futures-util = { workspace = true }
 tokio-tungstenite = "0.26"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
