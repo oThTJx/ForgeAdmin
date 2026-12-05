@@ -2427,6 +2427,7 @@ dependencies = [
  "forge-contracts",
  "forge-data-postgres",
  "forge-kernel",
+ "forge-workflow",
  "serde",
  "serde_json",
  "sqlx",

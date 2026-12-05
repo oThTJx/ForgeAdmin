@@ -196,26 +196,26 @@ git commit -m "feat: step executor with checkpointed retries"
 - Feature `agent-run-temporal` enables the adapter; without it the local runner
   remains the only engine.
 
-- [ ] **Step 1: Write the failing adapter test**
+- [x] **Step 1: Write the failing adapter test**
 
 With a stub workflow engine, a two-step run produces two activity calls and a
 single `Succeeded` transition; a workflow retry does not duplicate the step.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-run --features agent-run-temporal --test workflow_adapter`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the adapter**
+- [x] **Step 3: Implement the adapter**
 
 Reuse the existing `forge-workflow` trait; do not add a second workflow engine.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run --features agent-run-temporal`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-run crates/adapters/forge-workflow-temporal
@@ -224,8 +224,8 @@ git commit -m "feat: run workflow adapter"
 
 ### Checkpoint: after Tasks 1–3
 
-- [ ] State machine, executor, and adapter suites pass
-- [ ] Crash/restart simulation resumes without duplicate effects
+- [x] State machine, executor, and adapter suites pass
+- [x] Crash/restart simulation resumes without duplicate effects
 - [ ] Human review of the run boundary before artifacts and review UI
 
 ### Task 4: Artifacts and Citations

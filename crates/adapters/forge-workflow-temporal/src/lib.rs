@@ -8,6 +8,10 @@
 //! until an official Temporal SDK binding is wired. [`RecordingTemporalClient`]
 //! exists only for conformance / unit tests.
 
+mod run;
+
+pub use run::{agent_run_memory_engine, agent_run_temporal_engine};
+
 use forge_contracts::workflow::{
     ActivityInvocation, StartWorkflow, WorkflowDefinition, WorkflowEngine, WorkflowError,
     WorkflowFuture, WorkflowHandle, WorkflowSignal,
