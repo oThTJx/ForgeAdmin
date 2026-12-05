@@ -1,6 +1,7 @@
 //! Durable agent runs (Plan 5). Feature-gated in the host as `agent-run`.
 
 mod artifact;
+mod lifecycle;
 mod local;
 mod memory;
 pub mod pg;
@@ -18,6 +19,7 @@ pub use artifact::{
 pub use forge_contracts::run::{
     AgentRun, ArtifactRef, NewRun, RunError, RunId, RunStatus, RunStore,
 };
+pub use lifecycle::RunLifecycleStore;
 pub use local::{LocalRunner, RunnerError};
 pub use memory::MemoryRunStore;
 pub use pg::SCHEMA_SQL as AGENT_RUN_SCHEMA_SQL;

@@ -4,16 +4,61 @@ use forge_assistant::{
     chat, customer_tool_allowlist, require_customer, AssistantRuntime, AssistantSession, ChatInput,
     ChatReply, HandoffLog, SessionId, ToolCall,
 };
-use forge_web::{Inject, Json, WebError};
+use forge_kernel::core::{AttrMap, Identity};
+use forge_web::{
+    FromRequestParts, Headers, Inject, Json, RequestEnv, WebError, WebResult,
+};
 use serde::Deserialize;
 use serde_json::json;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
-/// Customer identity extracted by host middleware (not admin cookie).
+/// Header carrying the customer user id until a real customer-session middleware exists.
+pub const CUSTOMER_ID_HEADER: &str = "x-forge-customer-id";
+
+/// Customer identity extracted per request (not a process-wide anonymous singleton).
 #[derive(Clone, Debug)]
 pub struct CustomerPrincipal {
     pub user_id: String,
-    pub identity: forge_kernel::core::Identity,
+    pub identity: Identity,
+}
+
+impl CustomerPrincipal {
+    pub fn from_user_id(user_id: impl Into<String>) -> Self {
+        let user_id = user_id.into();
+        Self {
+            identity: Identity {
+                user_id: Some(user_id.clone()),
+                entry: None,
+                attrs: AttrMap::new(),
+                perm_version: 0,
+            },
+            user_id,
+        }
+    }
+}
+
+impl FromRequestParts for CustomerPrincipal {
+    fn from_parts<'a>(
+        env: &'a RequestEnv,
+    ) -> Pin<Box<dyn Future<Output = WebResult<Self>> + Send + 'a>> {
+        Box::pin(async move {
+            let Headers(headers) = Headers::from_parts(env).await?;
+            let raw = headers
+                .get(CUSTOMER_ID_HEADER)
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    WebError::Unauthorized(format!("missing {CUSTOMER_ID_HEADER} header"))
+                })?;
+            if raw.len() > 128 || raw.chars().any(|c| c.is_control()) {
+                return Err(WebError::Unauthorized("invalid customer id".into()));
+            }
+            Ok(CustomerPrincipal::from_user_id(raw))
+        })
+    }
 }
 
 /// DI bundle for customer assistant.
@@ -43,9 +88,9 @@ pub struct EscalateBody {
     pub session_id: Option<String>,
 }
 
-/// `POST /assistant/chat` — customer session (caller must inject CustomerPrincipal).
+/// `POST /assistant/chat` — requires `x-forge-customer-id`.
 pub async fn customer_assistant_chat(
-    Inject(principal): Inject<CustomerPrincipal>,
+    principal: CustomerPrincipal,
     Inject(gateway): Inject<CustomerAssistantGateway>,
     Json(body): Json<CustomerChatBody>,
 ) -> Result<Json<serde_json::Value>, WebError> {
@@ -86,7 +131,7 @@ pub async fn customer_assistant_chat(
 
 /// `POST /assistant/escalate` — write one handoff record.
 pub async fn customer_assistant_escalate(
-    Inject(principal): Inject<CustomerPrincipal>,
+    principal: CustomerPrincipal,
     Inject(gateway): Inject<CustomerAssistantGateway>,
     Json(body): Json<EscalateBody>,
 ) -> Result<Json<serde_json::Value>, WebError> {

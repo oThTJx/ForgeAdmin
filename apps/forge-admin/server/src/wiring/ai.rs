@@ -3,10 +3,38 @@
 use forge_compose::ProfileManifest;
 use forge_data_postgres::PgDatabase;
 use forge_kernel::di::ContainerBuilder;
+use serde::Deserialize;
 use std::sync::Arc;
 
 const PROFILE_TOML: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../profile.toml"));
+
+#[derive(Debug, Deserialize)]
+struct ProfileAgentRunsFile {
+    #[serde(default)]
+    agent: Option<AgentTable>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AgentTable {
+    #[serde(default)]
+    runs: Option<AgentRunsTable>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AgentRunsTable {
+    #[serde(default)]
+    enabled: Option<bool>,
+    #[serde(default)]
+    permission: Option<String>,
+}
+
+fn agent_runs_section() -> Option<AgentRunsTable> {
+    toml::from_str::<ProfileAgentRunsFile>(PROFILE_TOML)
+        .ok()
+        .and_then(|p| p.agent)
+        .and_then(|a| a.runs)
+}
 
 #[cfg(feature = "assistant")]
 pub fn bind_assistant(b: &mut ContainerBuilder) -> Result<(), String> {
@@ -14,7 +42,6 @@ pub fn bind_assistant(b: &mut ContainerBuilder) -> Result<(), String> {
         apply_skills, load_profiles_from_toml, load_skills, AssistantRuntime,
         MemoryConversationStore, ReplyModel, ToolDefinition,
     };
-    use forge_kernel::core::{AttrMap, Identity};
 
     let manifest: ProfileManifest =
         toml::from_str(PROFILE_TOML).map_err(|e| format!("assistant profile parse: {e}"))?;
@@ -83,19 +110,7 @@ pub fn bind_assistant(b: &mut ContainerBuilder) -> Result<(), String> {
         };
         b.singleton::<crate::http::CustomerAssistantGateway>(move || Ok(cg.clone()))
             .map_err(|e| e.to_string())?;
-        // Placeholder principal until a customer-session middleware replaces it.
-        // Inject succeeds; tool handlers still self-scope on user_id.
-        let principal = crate::http::CustomerPrincipal {
-            user_id: "anonymous".into(),
-            identity: Identity {
-                user_id: Some("anonymous".into()),
-                entry: None,
-                attrs: AttrMap::new(),
-                perm_version: 0,
-            },
-        };
-        b.singleton::<crate::http::CustomerPrincipal>(move || Ok(principal.clone()))
-            .map_err(|e| e.to_string())?;
+        // CustomerPrincipal is request-scoped via `x-forge-customer-id` (no DI singleton).
     }
 
     Ok(())
@@ -143,13 +158,14 @@ fn load_docs_source() -> Result<forge_assistant::DocsToolSource, String> {
 
 #[cfg(feature = "agent-run")]
 pub async fn bind_agent_runs(b: &mut ContainerBuilder, db: &PgDatabase) -> Result<(), String> {
-    use forge_run::{MemoryDedupe, PgRunStore, RunTrigger};
+    use forge_run::{MemoryDedupe, PgRunStore, RunLifecycleStore, RunTrigger};
 
     let store = PgRunStore::shared(db);
     store
         .ensure_schema()
         .await
         .map_err(|e| format!("agent_run schema: {e}"))?;
+    let shared = crate::ops::SharedRunStore::new(store.clone() as Arc<dyn RunLifecycleStore>);
     let dedupe = Arc::new(MemoryDedupe::new());
     let enabled = agent_runs_enabled();
     let trigger = Arc::new(RunTrigger::new(store, dedupe, enabled));
@@ -160,23 +176,21 @@ pub async fn bind_agent_runs(b: &mut ContainerBuilder, db: &PgDatabase) -> Resul
     };
     b.singleton::<crate::http::RunsGateway>(move || Ok(gateway.clone()))
         .map_err(|e| e.to_string())?;
+    b.singleton::<crate::ops::SharedRunStore>(move || Ok(shared.clone()))
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 #[cfg(feature = "agent-run")]
 fn agent_runs_enabled() -> bool {
-    let Ok(manifest) = toml::from_str::<ProfileManifest>(PROFILE_TOML) else {
-        return false;
-    };
-    // `[agent.runs]` lives under top-level agent table if present; profile uses [agent.runs].
-    // ProfileManifest may expose raw tables — fall back to string contains for fail-open enable.
-    let _ = manifest;
-    PROFILE_TOML.contains("[agent.runs]")
-        && !PROFILE_TOML.contains("[agent.runs]\nenabled = false")
+    agent_runs_section()
+        .map(|r| r.enabled.unwrap_or(true))
+        .unwrap_or(false)
 }
 
 #[cfg(feature = "agent-run")]
 fn agent_runs_permission() -> String {
-    // Default matches apps/forge-admin/profile.toml
-    "runs.create".into()
+    agent_runs_section()
+        .and_then(|r| r.permission)
+        .unwrap_or_else(|| "runs.create".into())
 }

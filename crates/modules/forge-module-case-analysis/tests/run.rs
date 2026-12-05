@@ -2,7 +2,7 @@
 
 use forge_kernel::core::Identity;
 use forge_module_case_analysis::{CaseAnalysisTracer, RUN_KIND};
-use forge_run::{NewRun, RunStatus, RunStore};
+use forge_run::{NewRun, RunStatus};
 use serde_json::json;
 
 #[tokio::test]

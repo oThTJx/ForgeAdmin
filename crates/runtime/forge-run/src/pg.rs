@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS agent_run (
   created_by JSONB NOT NULL,
   tenant TEXT,
   last_checkpoint JSONB,
-  idempotency_key TEXT UNIQUE
+  idempotency_key TEXT UNIQUE,
+  completed_at BIGINT
 );
 CREATE TABLE IF NOT EXISTS agent_run_step (
   run_id TEXT NOT NULL REFERENCES agent_run(id) ON DELETE CASCADE,
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS agent_run_step (
   output JSONB NOT NULL,
   PRIMARY KEY (run_id, step)
 );
+ALTER TABLE agent_run ADD COLUMN IF NOT EXISTS completed_at BIGINT;
 "#;
 
 #[cfg(feature = "postgres")]
@@ -230,12 +232,28 @@ mod store {
         ) -> Result<(), RunError> {
             crate::state::assert_transition(expected, next)?;
             block_on(async {
+                let completed = if next.is_terminal() {
+                    Some(
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs() as i64)
+                            .unwrap_or(0),
+                    )
+                } else {
+                    None
+                };
                 let res = sqlx::query(
-                    "UPDATE agent_run SET status = $1 WHERE id = $2 AND status = $3",
+                    r#"
+                    UPDATE agent_run
+                    SET status = $1,
+                        completed_at = COALESCE($4, completed_at)
+                    WHERE id = $2 AND status = $3
+                    "#,
                 )
                 .bind(status_str(next))
                 .bind(&id.0)
                 .bind(status_str(expected))
+                .bind(completed)
                 .execute(&self.pool)
                 .await
                 .map_err(|e| RunError::Conflict(e.to_string()))?;
@@ -286,6 +304,45 @@ mod store {
                 .await
                 .map_err(|e| RunError::Conflict(e.to_string()))?;
                 Ok(())
+            })
+        }
+    }
+
+    impl crate::lifecycle::RunLifecycleStore for PgRunStore {
+        fn list_ids(&self) -> Vec<RunId> {
+            block_on(async {
+                let rows: Vec<(String,)> = sqlx::query_as("SELECT id FROM agent_run")
+                    .fetch_all(&self.pool)
+                    .await
+                    .unwrap_or_default();
+                rows.into_iter().map(|(id,)| RunId(id)).collect()
+            })
+        }
+
+        fn delete(&self, id: &RunId) -> Result<(), RunError> {
+            block_on(async {
+                let res = sqlx::query("DELETE FROM agent_run WHERE id = $1")
+                    .bind(&id.0)
+                    .execute(&self.pool)
+                    .await
+                    .map_err(|e| RunError::Conflict(e.to_string()))?;
+                if res.rows_affected() == 0 {
+                    return Err(RunError::NotFound);
+                }
+                Ok(())
+            })
+        }
+
+        fn completed_at(&self, id: &RunId) -> Option<u64> {
+            block_on(async {
+                let row: Option<(Option<i64>,)> =
+                    sqlx::query_as("SELECT completed_at FROM agent_run WHERE id = $1")
+                        .bind(&id.0)
+                        .fetch_optional(&self.pool)
+                        .await
+                        .ok()
+                        .flatten();
+                row.and_then(|(v,)| v.map(|n| n as u64))
             })
         }
     }

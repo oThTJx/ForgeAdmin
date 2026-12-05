@@ -425,6 +425,8 @@ git commit -m "feat: run evals, retention, and operations"
 - [x] Feature-off build has zero run routes, tables, or dependencies
 - [x] Docs cover run lifecycle, retention, and the capability/tool contract
 - **Honesty:** host feature `agent-run` enables `forge-run/postgres` and binds
-  `RunsGateway` with `PgRunStore` (`wiring/ai.rs`); schema is ensured at bind
-  via `SCHEMA_SQL`. Platform e2e / `cargo test --workspace --all-features`
-  remain deferred (Windows OOM).
+  `RunsGateway` + `SharedRunStore` with `PgRunStore` (`wiring/ai.rs`); schema is
+  ensured at bind via `SCHEMA_SQL`. Retention uses `RunLifecycleStore` (memory or
+  PG). `CaseAnalysisTracer::with_store` accepts any `RunStore`. Live
+  `tests/pg_store.rs` soft-skips without `FORGE_DATABASE_URL`. Platform e2e /
+  `cargo test --workspace --all-features` remain deferred (Windows OOM).

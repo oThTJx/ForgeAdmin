@@ -1,8 +1,8 @@
 //! Run / artifact retention policy (Plan 5 Task 8).
 
-use forge_contracts::run::{RunId, RunStatus, RunStore};
+use forge_contracts::run::{RunId, RunStatus};
 
-use crate::memory::MemoryRunStore;
+use crate::lifecycle::RunLifecycleStore;
 
 #[derive(Debug, Clone)]
 pub struct RetentionPolicy {
@@ -29,7 +29,7 @@ pub struct RetentionReport {
 
 /// Purge expired completed runs. Failed runs retain traces within `failed_days`.
 pub fn apply_retention(
-    store: &MemoryRunStore,
+    store: &dyn RunLifecycleStore,
     policy: &RetentionPolicy,
     now_unix_secs: u64,
     purge_artifacts: &mut dyn FnMut(&RunId),

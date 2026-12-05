@@ -1,6 +1,6 @@
 //! Periodic retention for durable agent runs (feature `agent-run`).
 
-use forge_run::{apply_retention, MemoryRunStore, RetentionPolicy, RetentionReport};
+use forge_run::{apply_retention, RetentionPolicy, RetentionReport, RunLifecycleStore};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -17,9 +17,9 @@ impl Default for RunRetentionConfig {
     }
 }
 
-/// Apply retention once against an in-process store (tests / single-node hosts).
+/// Apply retention once against any lifecycle-capable store (memory or Postgres).
 pub fn run_retention_once(
-    store: &MemoryRunStore,
+    store: &dyn RunLifecycleStore,
     config: &RunRetentionConfig,
     mut on_purge_artifact: impl FnMut(&forge_run::RunId),
 ) -> RetentionReport {
@@ -30,5 +30,16 @@ pub fn run_retention_once(
     apply_retention(store, &config.policy, now, &mut on_purge_artifact)
 }
 
-/// Shared store handle for hosts that keep MemoryRunStore in DI.
-pub type SharedRunStore = Arc<MemoryRunStore>;
+/// DI handle for the host lifecycle store (Postgres when `agent-run` is on).
+#[derive(Clone)]
+pub struct SharedRunStore(pub Arc<dyn RunLifecycleStore>);
+
+impl SharedRunStore {
+    pub fn new(store: Arc<dyn RunLifecycleStore>) -> Self {
+        Self(store)
+    }
+
+    pub fn as_store(&self) -> &dyn RunLifecycleStore {
+        self.0.as_ref()
+    }
+}

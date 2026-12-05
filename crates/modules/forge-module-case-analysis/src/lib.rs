@@ -13,6 +13,7 @@ use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
     ModuleShutdownContext,
 };
+use forge_contracts::run::RunStore;
 use forge_run::{
     Citation, LocalRunner, MemoryRunStore, NewArtifact, NewRun, ReviewItem, ReviewQueue,
     RunArtifactStore, RunId, RunStatus, RunStep, StepError, StepOutput,
@@ -97,7 +98,7 @@ impl RunStep for NamedStep {
 
 /// Orchestrates a case-analysis run with review gating finalize.
 pub struct CaseAnalysisTracer {
-    pub store: Arc<MemoryRunStore>,
+    pub store: Arc<dyn RunStore>,
     pub artifacts: Arc<RunArtifactStore>,
     pub reviews: Arc<ReviewQueue>,
     pub approved: Arc<AtomicBool>,
@@ -105,9 +106,15 @@ pub struct CaseAnalysisTracer {
 }
 
 impl CaseAnalysisTracer {
+    /// In-memory store for unit tests / local demos.
     pub fn new(tenant: impl Into<String>) -> Self {
+        Self::with_store(tenant, Arc::new(MemoryRunStore::new()))
+    }
+
+    /// Product hosts should pass [`forge_run::PgRunStore`] (or any [`RunStore`]).
+    pub fn with_store(tenant: impl Into<String>, store: Arc<dyn RunStore>) -> Self {
         Self {
-            store: Arc::new(MemoryRunStore::new()),
+            store,
             artifacts: Arc::new(RunArtifactStore::new()),
             reviews: Arc::new(ReviewQueue::new()),
             approved: Arc::new(AtomicBool::new(false)),

@@ -4,7 +4,7 @@
 
 use forge_admin_server::http::{
     customer_assistant_chat, customer_assistant_escalate, CustomerAssistantGateway,
-    CustomerPrincipal,
+    CUSTOMER_ID_HEADER,
 };
 use forge_assistant::{
     load_profiles_from_toml, tool_call, AssistantRuntime, HandoffLog, MemoryConversationStore,
@@ -104,20 +104,9 @@ handoff_queue = "support"
         profile,
         handoffs: handoffs.clone(),
     };
-    let principal = CustomerPrincipal {
-        user_id: user_id.into(),
-        identity: Identity {
-            user_id: Some(user_id.into()),
-            entry: None,
-            attrs: AttrMap::new(),
-            perm_version: 0,
-        },
-    };
 
     let mut b = ContainerBuilder::new();
     b.singleton::<CustomerAssistantGateway>(move || Ok(gateway.clone()))
-        .unwrap();
-    b.singleton::<CustomerPrincipal>(move || Ok(principal.clone()))
         .unwrap();
     let container = b.build().unwrap();
 
@@ -147,14 +136,18 @@ handoff_queue = "support"
     (addr, handoffs, handle)
 }
 
-async fn post(addr: SocketAddr, path: &str, body: Value) -> (StatusCode, Value) {
+async fn post(
+    addr: SocketAddr,
+    path: &str,
+    customer_id: Option<&str>,
+    body: Value,
+) -> (StatusCode, Value) {
     let client = reqwest::Client::new();
-    let resp = client
-        .post(format!("http://{addr}{path}"))
-        .json(&body)
-        .send()
-        .await
-        .expect("send");
+    let mut req = client.post(format!("http://{addr}{path}")).json(&body);
+    if let Some(id) = customer_id {
+        req = req.header(CUSTOMER_ID_HEADER, id);
+    }
+    let resp = req.send().await.expect("send");
     let status = resp.status();
     let v = resp.json::<Value>().await.unwrap_or(json!({}));
     (status, v)
@@ -166,6 +159,7 @@ async fn customer_orders_are_self_scoped() {
     let (status, body) = post(
         addr,
         "/assistant/chat",
+        Some("alice"),
         json!({"message":"我的订单","session_id":"c1"}),
     )
     .await;
@@ -174,6 +168,20 @@ async fn customer_orders_are_self_scoped() {
     let text = body["text"].as_str().unwrap_or("");
     assert!(text.contains("alice"), "{text}");
     assert!(!text.contains("bob"));
+    handle.abort();
+}
+
+#[tokio::test]
+async fn missing_customer_header_is_401() {
+    let (addr, _h, handle) = boot("alice").await;
+    let (status, _) = post(
+        addr,
+        "/assistant/chat",
+        None,
+        json!({"message":"hi","session_id":"c1"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
     handle.abort();
 }
 
@@ -203,6 +211,7 @@ async fn escalate_creates_exactly_one_handoff() {
     let (status, body) = post(
         addr,
         "/assistant/escalate",
+        Some("alice"),
         json!({"note":"需要人工","session_id":"c1"}),
     )
     .await;

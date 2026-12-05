@@ -15,7 +15,7 @@ pub use assistant::{assistant_chat, AssistantGateway};
 #[cfg(feature = "assistant")]
 pub use customer_assistant::{
     customer_assistant_chat, customer_assistant_escalate, CustomerAssistantGateway,
-    CustomerPrincipal,
+    CustomerPrincipal, CUSTOMER_ID_HEADER,
 };
 #[cfg(feature = "agent-run")]
 pub use runs::{start_run, RunsGateway};

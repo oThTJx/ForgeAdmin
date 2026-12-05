@@ -123,12 +123,20 @@ impl MemoryRunStore {
             .expect("poison")
             .insert(id.0.clone(), unix_secs);
     }
+}
 
-    pub fn completed_at(&self, id: &RunId) -> Option<u64> {
-        self.completed_at.lock().expect("poison").get(&id.0).copied()
+impl crate::lifecycle::RunLifecycleStore for MemoryRunStore {
+    fn list_ids(&self) -> Vec<RunId> {
+        self.runs
+            .lock()
+            .expect("poison")
+            .keys()
+            .cloned()
+            .map(RunId)
+            .collect()
     }
 
-    pub fn delete(&self, id: &RunId) -> Result<(), RunError> {
+    fn delete(&self, id: &RunId) -> Result<(), RunError> {
         self.runs
             .lock()
             .expect("poison")
@@ -138,13 +146,7 @@ impl MemoryRunStore {
         Ok(())
     }
 
-    pub fn list_ids(&self) -> Vec<RunId> {
-        self.runs
-            .lock()
-            .expect("poison")
-            .keys()
-            .cloned()
-            .map(RunId)
-            .collect()
+    fn completed_at(&self, id: &RunId) -> Option<u64> {
+        self.completed_at.lock().expect("poison").get(&id.0).copied()
     }
 }
