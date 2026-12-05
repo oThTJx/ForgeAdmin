@@ -13,7 +13,8 @@ impl Seeder for MenusSeeder {
     }
 
     fn version(&self) -> u64 {
-        1
+        // Bump when Module menu contributions grow (e.g. messaging inbox/campaigns).
+        2
     }
 
     fn order(&self) -> i32 {
@@ -21,7 +22,7 @@ impl Seeder for MenusSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v1-capability-and-extension-menus"
+        "v2-messaging-menus"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {
