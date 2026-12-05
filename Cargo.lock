@@ -2126,6 +2126,7 @@ name = "forge-kernel"
 version = "0.1.0"
 dependencies = [
  "inventory",
+ "semver",
  "serde",
  "thiserror",
  "tokio",

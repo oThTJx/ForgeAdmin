@@ -368,31 +368,31 @@ git commit -m "feat: bind descriptors and invokers atomically"
 - Duplicate capability ownership is rejected by the compose catalog after
   registration.
 
-- [ ] **Step 1: Write failing lifecycle tests**
+- [x] **Step 1: Write failing lifecycle tests**
 
 Reject invalid Module versions and prove existing Router/Job/AdminResource
 Contributions continue to register without capability metadata.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `cargo test -p forge-kernel --test module_module_lifecycle capability_contract`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement Kernel-generic version validation**
+- [x] **Step 3: Implement Kernel-generic version validation**
 
 Do not add capability ids to `ModuleDescriptor` and do not link the Kernel to
 `forge-contracts`.
 
-- [ ] **Step 4: Document evolution**
+- [x] **Step 4: Document evolution**
 
 Add additive/breaking/deprecation rules for Module and Seam contracts.
 
-- [ ] **Step 5: Verify**
+- [x] **Step 5: Verify**
 
 Run: `cargo test -p forge-kernel`
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/kernel crates/modules crates/testing docs/CONTRACT-EVOLUTION.md

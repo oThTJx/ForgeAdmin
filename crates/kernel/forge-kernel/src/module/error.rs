@@ -6,6 +6,13 @@ pub enum ModuleError {
     #[error("duplicate module id: {0}")]
     DuplicateModule(ModuleId),
 
+    #[error("invalid module version for `{module}`: `{version}` ({message})")]
+    InvalidVersion {
+        module: ModuleId,
+        version: String,
+        message: String,
+    },
+
     #[error("missing required module dependency: {module} -> {dependency}")]
     MissingDependency {
         module: ModuleId,

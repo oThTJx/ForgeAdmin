@@ -569,6 +569,8 @@ impl CrmModule {
     /// Catalog / preflight descriptor (no live providers required).
     pub fn catalog_descriptor() -> ModuleDescriptor {
         ModuleDescriptor::new(MODULE_ID)
+            .try_version(env!("CARGO_PKG_VERSION"))
+            .expect("CARGO_PKG_VERSION must be valid semver")
             .provides("biz.crm")
             .requires("admin.system")
     }

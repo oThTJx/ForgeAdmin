@@ -1,4 +1,5 @@
 use crate::core::ModuleId;
+use crate::module::error::{ModuleError, ModuleResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DependencyKind {
@@ -15,10 +16,12 @@ pub struct ModuleDependency {
 /// Stable seam name (e.g. `auth`, `admin.runtime`, `jobs.queue`).
 pub type SeamName = String;
 
+/// Module contract surface (Seams + deps). Capability ids are **not** listed here;
+/// ownership is derived from the ModuleId that registered a CapabilityContribution.
 #[derive(Debug, Clone)]
 pub struct ModuleDescriptor {
     pub id: ModuleId,
-    pub version: String,
+    pub version: semver::Version,
     pub dependencies: Vec<ModuleDependency>,
     /// Seams this module provides after `register`.
     pub provides: Vec<SeamName>,
@@ -30,16 +33,39 @@ impl ModuleDescriptor {
     pub fn new(id: impl Into<ModuleId>) -> Self {
         Self {
             id: id.into(),
-            version: "0.1.0".into(),
+            version: semver::Version::new(0, 1, 0),
             dependencies: Vec::new(),
             provides: Vec::new(),
             requires: Vec::new(),
         }
     }
 
-    pub fn version(mut self, version: impl Into<String>) -> Self {
-        self.version = version.into();
+    /// Set a pre-validated semantic version.
+    pub fn version(mut self, version: semver::Version) -> Self {
+        self.version = version;
         self
+    }
+
+    /// Parse and set a semantic version string. Invalid input fails closed.
+    pub fn try_version(mut self, version: &str) -> ModuleResult<Self> {
+        self.version = semver::Version::parse(version).map_err(|e| ModuleError::InvalidVersion {
+            module: self.id.clone(),
+            version: version.to_string(),
+            message: e.to_string(),
+        })?;
+        Ok(self)
+    }
+
+    /// Kernel-generic validation (no Capability catalog / forge-contracts link).
+    pub fn validate(&self) -> ModuleResult<()> {
+        // `semver::Version` is always structurally valid; keep this hook for
+        // future Module/Seam contract checks without Capability re-declaration.
+        if self.id.as_str().trim().is_empty() {
+            return Err(ModuleError::Message(
+                "module descriptor id must not be empty".into(),
+            ));
+        }
+        Ok(())
     }
 
     pub fn depends_on(mut self, id: impl Into<ModuleId>) -> Self {

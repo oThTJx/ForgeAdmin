@@ -302,6 +302,110 @@ async fn optional_dependency_absent_still_builds() {
     assert_eq!(&*log.lock().unwrap(), &["app.core"]);
 }
 
+#[test]
+fn capability_contract_rejects_invalid_module_version() {
+    let err = ModuleDescriptor::new("app.bad")
+        .try_version("not-a-version")
+        .expect_err("invalid semver");
+    assert!(matches!(
+        err,
+        forge_kernel::module::ModuleError::InvalidVersion { .. }
+    ));
+}
+
+#[test]
+fn capability_contract_default_module_version_is_semver() {
+    let d = ModuleDescriptor::new("app.ok");
+    assert_eq!(d.version.to_string(), "0.1.0");
+    d.validate().expect("default descriptor valid");
+    // Capability ids are intentionally absent from ModuleDescriptor.
+    let _ = d.provides;
+    let _ = d.requires;
+}
+
+/// Stand-ins for Router / Job / AdminResource contributions: Kernel remains
+/// generic and Modules may register them without Capability metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RouterContribution {
+    paths: Vec<&'static str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct JobHandlerContribution {
+    name: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AdminResourceContribution {
+    resource: &'static str,
+}
+
+struct CompatProjectionModule;
+
+impl Module for CompatProjectionModule {
+    fn descriptor(&self) -> ModuleDescriptor {
+        ModuleDescriptor::new("forge.compat")
+            .try_version("1.2.3")
+            .expect("valid")
+    }
+
+    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
+        registrar.contribute(RouterContribution {
+            paths: vec!["/compat"],
+        })?;
+        registrar.contribute(JobHandlerContribution { name: "compat.job" })?;
+        registrar.contribute(AdminResourceContribution {
+            resource: "compat",
+        })?;
+        Ok(())
+    }
+
+    fn initialize<'a>(
+        &'a self,
+        _ctx: &'a ModuleInitContext,
+    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn shutdown<'a>(
+        &'a self,
+        _ctx: &'a ModuleShutdownContext,
+    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[tokio::test]
+async fn capability_contract_legacy_contributions_register_without_capability_metadata() {
+    let mut app = ModuleAppBuilder::new()
+        .module(CompatProjectionModule)
+        .build()
+        .unwrap();
+    assert_eq!(
+        app.contributions()
+            .get::<RouterContribution>()
+            .expect("router")
+            .paths,
+        vec!["/compat"]
+    );
+    assert_eq!(
+        app.contributions()
+            .get::<JobHandlerContribution>()
+            .expect("job")
+            .name,
+        "compat.job"
+    );
+    assert_eq!(
+        app.contributions()
+            .get::<AdminResourceContribution>()
+            .expect("admin resource")
+            .resource,
+        "compat"
+    );
+    app.start().await.unwrap();
+    app.shutdown().await.unwrap();
+}
+
 #[tokio::test]
 async fn di_service_registered_by_module() {
     use forge_kernel::di::DiResult;

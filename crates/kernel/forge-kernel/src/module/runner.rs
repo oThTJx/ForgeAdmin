@@ -45,7 +45,12 @@ impl ModuleAppBuilder {
         self
     }
 
-    /// Describe → resolve DAG → register contributions into the open ContainerBuilder.
+    /// Describe → validate Module versions (semver) → resolve DAG → register contributions
+    /// into the open ContainerBuilder.
+    ///
+    /// Capability ids are not part of [`ModuleDescriptor`]; ownership comes from the
+    /// Module that contributes a CapabilityContribution (contracts crate). Kernel stays
+    /// free of `forge-contracts`.
     ///
     /// Host may bind additional seams on [`ModuleRegistration::services_mut`] before
     /// [`ModuleRegistration::finish`].

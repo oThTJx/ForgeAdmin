@@ -24,7 +24,10 @@ impl JobHandler for EchoJob {
 
 /// Catalog / preflight descriptor (same body as [`Module::descriptor`]).
 pub fn catalog_descriptor() -> ModuleDescriptor {
-    ModuleDescriptor::new(MODULE_ID).provides("jobs.worker")
+    ModuleDescriptor::new(MODULE_ID)
+        .try_version(env!("CARGO_PKG_VERSION"))
+        .expect("CARGO_PKG_VERSION must be valid semver")
+        .provides("jobs.worker")
 }
 
 forge_kernel::forge_module_registration!(

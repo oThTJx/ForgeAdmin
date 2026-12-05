@@ -13,6 +13,7 @@ mod runner;
 
 pub use contribution::ContributionRegistry;
 pub use descriptor::{DependencyKind, ModuleDependency, ModuleDescriptor, SeamName};
+pub use semver::Version as ModuleVersion;
 pub use error::{ModuleError, ModuleResult};
 pub use factory::{
     compiled, compiled_ids, ModuleBuildContext, ModuleRegistrationEntry, ServiceBag,

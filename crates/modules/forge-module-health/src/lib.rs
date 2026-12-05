@@ -16,7 +16,10 @@ pub struct HealthModule;
 
 /// Catalog / preflight descriptor (same body as [`Module::descriptor`]).
 pub fn catalog_descriptor() -> ModuleDescriptor {
-    ModuleDescriptor::new(MODULE_ID).provides("http.health")
+    ModuleDescriptor::new(MODULE_ID)
+        .try_version(env!("CARGO_PKG_VERSION"))
+        .expect("CARGO_PKG_VERSION must be valid semver")
+        .provides("http.health")
 }
 
 forge_kernel::forge_module_registration!(

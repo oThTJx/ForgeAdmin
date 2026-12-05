@@ -377,6 +377,8 @@ pub struct TaskModule;
 pub fn catalog_descriptor() -> ModuleDescriptor {
     // No hard require on admin.system so Profile `worker` can mount task alone.
     ModuleDescriptor::new(MODULE_ID)
+        .try_version(env!("CARGO_PKG_VERSION"))
+        .expect("CARGO_PKG_VERSION must be valid semver")
         .provides("admin.task")
         .provides("jobs.queue")
 }

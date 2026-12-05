@@ -644,6 +644,8 @@ pub struct SystemModule;
 /// Catalog / preflight descriptor (same body as [`Module::descriptor`]).
 pub fn catalog_descriptor() -> ModuleDescriptor {
     ModuleDescriptor::new(MODULE_ID)
+        .try_version(env!("CARGO_PKG_VERSION"))
+        .expect("CARGO_PKG_VERSION must be valid semver")
         .provides("admin.system")
         .provides("menus")
         .provides("permissions")
