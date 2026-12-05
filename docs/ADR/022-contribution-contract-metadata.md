@@ -58,7 +58,7 @@ Plan 4A expose the catalog.
 
 ## Ontology consistency checklist
 
-Reject any definition, diagram, or PR that fails **all** of the following.
+Reject any definition, diagram, or PR that fails **any** of the following.
 These four terms are **not** aliases of one another:
 
 | Term | Must mean | Must not mean |
