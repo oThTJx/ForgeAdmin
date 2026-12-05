@@ -88,3 +88,7 @@ pub struct DistributionAccruedV1 {
     pub order_id: String,
     pub bps: u32,
 }
+
+/// Host/`ModuleBuildContext` handle so consumers inject the same provider instance.
+#[derive(Clone)]
+pub struct SharedDistributionService(pub Arc<dyn DistributionService>);

@@ -335,26 +335,26 @@ git commit -m "feat: distribution provider with idempotent command"
   `IdempotencyKey(format!("order:{}", order_id))`; on error, enqueue a retry job
   with the same key.
 
-- [ ] **Step 1: Write the failing flow test**
+- [x] **Step 1: Write the failing flow test**
 
 10 000 cents yields `commission_bps = 1000`, one accrual row; a retried order
 does not double-accrue.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-module-mall`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the module**
+- [x] **Step 3: Implement the module**
 
 Mall never reads distribution tables; it only calls the contract.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-module-mall -p forge-module-distribution`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/modules/forge-module-mall Cargo.toml modules.toml

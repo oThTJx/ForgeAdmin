@@ -1,0 +1,22 @@
+[package]
+name = "forge-module-mall"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Mall consumer module (depends on distribution -api)"
+publish = false
+
+[dependencies]
+forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
+forge-module-distribution-api = { workspace = true }
+forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
+forge-web = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+forge-module-distribution = { workspace = true }

@@ -1832,6 +1832,7 @@ dependencies = [
  "forge-module-crm",
  "forge-module-distribution",
  "forge-module-health",
+ "forge-module-mall",
  "forge-module-orders",
  "forge-module-storage",
  "forge-module-system",
@@ -2199,6 +2200,22 @@ dependencies = [
  "forge-web",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "forge-module-mall"
+version = "0.1.0"
+dependencies = [
+ "forge-admin-runtime",
+ "forge-contracts",
+ "forge-kernel",
+ "forge-module-distribution",
+ "forge-module-distribution-api",
+ "forge-web",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
