@@ -73,3 +73,9 @@ tools = ["orders.read"]
 max_turns = 10
 handoff_queue = "support"
 
+# Optional knowledge base (Plan 3B Task 13 / 0.4). Feature `kb` required at compile time.
+[assistant.knowledge]
+enabled = true
+tool = "docs.search"
+index = "scripts/kb/out/index.json"
+

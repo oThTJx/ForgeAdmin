@@ -6,6 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 description = "Assistant engine: profiles, tool sources, confirmation (Plan 3B)"
 
+[features]
+default = []
+kb = []
+
 [dependencies]
 forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }

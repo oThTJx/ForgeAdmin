@@ -23,6 +23,10 @@ pub use model_loop::{tool_call, ModelLoop, ModelLoopFuture, ModelStep, ScriptedM
 pub use profile::{load_profiles, load_profiles_from_toml, AssistantProfile, Audience, EscalationPolicy};
 pub use skill::{apply_skills, load_skills, AssistantSkill};
 pub use sources::McpToolSource;
+#[cfg(feature = "kb")]
+pub use sources::{
+    content_version, DocAudience, DocHit, DocsToolSource, IndexedDoc, MemoryKb,
+};
 pub use store::{
     ConversationState, ConversationStore, MemoryConversationStore, SessionId, StoreError, Turn,
     TurnRole,
