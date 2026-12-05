@@ -1833,6 +1833,7 @@ dependencies = [
  "bytes",
  "forge-admin-runtime",
  "forge-analytics",
+ "forge-assistant",
  "forge-auth",
  "forge-cache",
  "forge-cache-redis",
@@ -1936,6 +1937,25 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "forge-assistant"
+version = "0.1.0"
+dependencies = [
+ "forge-agent",
+ "forge-compose",
+ "forge-contracts",
+ "forge-kernel",
+ "forge-model",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror",
+ "tokio",
+ "toml",
+ "uuid",
 ]
 
 [[package]]

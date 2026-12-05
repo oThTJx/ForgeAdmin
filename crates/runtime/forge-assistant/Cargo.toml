@@ -1,0 +1,25 @@
+[package]
+name = "forge-assistant"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Assistant engine: profiles, tool sources, confirmation (Plan 3B)"
+
+[dependencies]
+forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
+forge-compose = { workspace = true }
+forge-agent = { workspace = true }
+forge-model = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+toml = { workspace = true }
+uuid = { workspace = true }
+sha2 = "0.10"
+hex = "0.4"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

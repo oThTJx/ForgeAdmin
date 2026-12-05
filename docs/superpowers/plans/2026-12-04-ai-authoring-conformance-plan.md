@@ -574,7 +574,7 @@ pub trait ConversationStore: Send + Sync {
 - `ConversationStore` is Postgres-backed with TTL and tenant/user namespace; a
   restart restores the thread.
 
-- [ ] **Step 1: Write the failing operator test**
+- [x] **Step 1: Write the failing operator test**
 
 Ask "帮我退款订单 A": assert `pending_confirmation`, zero refund rows, and no
 state change. Confirm twice with the token: exactly one refund and one audit row.
@@ -583,23 +583,23 @@ An actor without `payment.refund` gets `forbidden` and no proposal.
 After 20 turns, assert history is summarized under `ContextBudget`, and a cold
 restart restores the conversation from `ConversationStore`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-admin-server --features assistant --test assistant_operator`
 Expected: FAIL (route and engine missing).
 
-- [ ] **Step 3: Implement profile loading, tool loop, and confirmation**
+- [x] **Step 3: Implement profile loading, tool loop, and confirmation**
 
 Reuse `forge-agent` + rig for the model loop, Task 6 meta tools plus Plan 4A
 capability-id tool adapter (when present), and the existing Command/idempotency
 path. Do not add a second authorization check.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-assistant -p forge-admin-server --features assistant`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-assistant apps/forge-admin Cargo.toml

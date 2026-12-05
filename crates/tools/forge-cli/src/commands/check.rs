@@ -91,6 +91,7 @@ pub fn check_profile_compose(rows: &[ModuleRow]) -> CheckReport {
         bundles: Vec::new(),
         modules: rows.to_vec(),
         ai: None,
+        assistant: None,
     };
     let resolved = ResolvedProfile {
         name: profile.name.clone(),

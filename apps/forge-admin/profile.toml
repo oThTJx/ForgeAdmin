@@ -43,3 +43,14 @@ streaming = false
 context_window = 8191
 cost_per_1k_input = 0.02
 cost_per_1k_output = 0.0
+
+# Optional assistant (Plan 3B). Feature `assistant` + `[ai]` required at runtime.
+[assistant.operator]
+instructions = "You are the Forge operator assistant. Prefer tools; never invent SQL."
+locale = "zh-CN"
+timezone = "Asia/Shanghai"
+sources = ["capabilities"]
+tools = []
+[assistant.operator.escalation]
+max_turns = 20
+handoff_queue = "ops"

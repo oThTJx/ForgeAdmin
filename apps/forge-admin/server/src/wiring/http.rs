@@ -51,6 +51,13 @@ pub fn assemble(
         "/mcp",
         forge_web::HandlerFnBody::new(crate::http::mcp_http),
     );
+    #[cfg(feature = "assistant")]
+    let protected = protected.named(
+        "host.assistant.chat",
+        Method::POST,
+        "/admin/assistant/chat",
+        forge_web::HandlerFnBody::new(crate::http::assistant_chat),
+    );
     let protected = protected.merge(protected_routes);
 
     let http_metrics = Arc::new(forge_web::Metrics::new());

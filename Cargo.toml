@@ -21,6 +21,7 @@ members = [
     "crates/runtime/forge-storage",
     "crates/runtime/forge-analytics",
     "crates/runtime/forge-model",
+    "crates/runtime/forge-assistant",
     # Testing
     "crates/testing/forge-testkit",
     "crates/testing/forge-conformance",
@@ -119,6 +120,7 @@ forge-obs = { path = "crates/runtime/forge-obs" }
 forge-storage = { path = "crates/runtime/forge-storage" }
 forge-analytics = { path = "crates/runtime/forge-analytics" }
 forge-model = { path = "crates/runtime/forge-model" }
+forge-assistant = { path = "crates/runtime/forge-assistant" }
 forge-storage-s3 = { path = "crates/adapters/forge-storage-s3" }
 forge-testkit = { path = "crates/testing/forge-testkit" }
 forge-conformance = { path = "crates/testing/forge-conformance" }
