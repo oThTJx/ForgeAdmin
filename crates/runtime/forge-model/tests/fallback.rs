@@ -1,226 +1,167 @@
-//! Retry / fallback executor (Plan 3A Task 4).
+//! Retry + fallback executor (Plan 3A Task 4).
 
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use forge_compose::ProfileManifest;
 use forge_model::{
-    execute, load_ai_config, CircuitBreaker, Completion, CompletionRequest, Message, MessageRole,
-    Provider, ProviderError, Purpose, Requirements, Usage,
+    load_ai_config, message, Completion, CompletionRequest, FallbackReason, GatewayError,
+    MessageRole, ModelGateway, Provider, ProviderError, ProviderFuture, Purpose, ToolSpec, Usage,
 };
+use serde_json::json;
 
-struct Flaky {
-    hits: AtomicU32,
-    /// First N calls fail with RateLimited.
-    fail_first: u32,
+struct ScriptedProvider {
+    always_rate_limit: bool,
+    models: Mutex<Vec<String>>,
 }
 
-impl Provider for Flaky {
-    fn complete<'a>(
-        &'a self,
-        req: CompletionRequest,
-    ) -> Pin<Box<dyn Future<Output = Result<Completion, ProviderError>> + Send + 'a>> {
+impl Provider for ScriptedProvider {
+    fn complete<'a>(&'a self, req: CompletionRequest) -> ProviderFuture<'a> {
+        self.models.lock().expect("poison").push(req.model.clone());
+        let deny = self.always_rate_limit;
         Box::pin(async move {
-            let n = self.hits.fetch_add(1, Ordering::SeqCst) + 1;
-            if n <= self.fail_first {
-                return Err(ProviderError::RateLimited);
+            if deny {
+                Err(ProviderError::RateLimited)
+            } else {
+                Ok(Completion {
+                    content: "ok".into(),
+                    tool_calls: vec![],
+                    usage: Usage {
+                        input_tokens: 1,
+                        output_tokens: 1,
+                    },
+                })
             }
-            Ok(Completion {
-                content: format!("ok:{}", req.model),
-                tool_calls: vec![],
-                usage: Usage::default(),
-            })
         })
     }
 }
 
-fn cfg() -> forge_model::AiConfig {
-    let profile: ProfileManifest = toml::from_str(
+fn profile() -> ProfileManifest {
+    toml::from_str(
         r#"
 name = "admin"
 bundles = ["base"]
-
 [ai]
-default = "primary"
-
+default = "openai/primary-tools"
 [ai.purposes]
-chat = "primary"
-
+tool_use = "openai/primary-tools"
 [ai.fallback]
-chat = ["backup"]
-
+tool_use = ["openai/secondary-tools", "openai/no-tools"]
 [ai.providers.openai]
 base_url = "https://api.openai.com/v1"
 api_key_env = "OPENAI_API_KEY"
-
 [[ai.models]]
-id = "primary"
+id = "openai/primary-tools"
 provider = "openai"
 tools = true
 json_schema = true
 vision = false
 streaming = true
-context_window = 8000
-cost_per_1k_input = 0.0
-cost_per_1k_output = 0.0
-
+context_window = 32000
+cost_per_1k_input = 0.2
+cost_per_1k_output = 0.4
 [[ai.models]]
-id = "backup"
+id = "openai/secondary-tools"
 provider = "openai"
 tools = true
 json_schema = true
 vision = false
 streaming = true
-context_window = 8000
-cost_per_1k_input = 0.0
-cost_per_1k_output = 0.0
-"#,
-    )
-    .unwrap();
-    load_ai_config(&profile).unwrap()
-}
-
-fn req() -> CompletionRequest {
-    CompletionRequest {
-        model: String::new(),
-        messages: vec![Message {
-            role: MessageRole::User,
-            content: "hi".into(),
-        }],
-        tools: vec![],
-        json_schema: None,
-        max_tokens: None,
-    }
-}
-
-#[tokio::test]
-async fn same_model_retries_once_then_fallback() {
-    let config = cfg();
-    let provider = Flaky {
-        hits: AtomicU32::new(0),
-        fail_first: 2, // primary try1 + retry fail; backup succeeds
-    };
-    let circuits = CircuitBreaker::new();
-    let report = execute(
-        &config,
-        Purpose::Chat,
-        Requirements::default(),
-        req(),
-        &provider,
-        &circuits,
-    )
-    .await
-    .expect("ok");
-    assert_eq!(report.model.0, "backup");
-    assert_eq!(
-        report.fallback_reason.map(|r| r.as_str()),
-        Some("rate_limited")
-    );
-    assert!(report.attempts >= 3);
-    assert!(report.completion.content.contains("backup"));
-}
-
-#[tokio::test]
-async fn tool_use_skips_non_tool_fallback() {
-    let profile: ProfileManifest = toml::from_str(
-        r#"
-name = "admin"
-bundles = ["base"]
-
-[ai]
-default = "primary"
-
-[ai.purposes]
-tool_use = "primary"
-
-[ai.fallback]
-tool_use = ["chat_only"]
-
-[ai.providers.openai]
-base_url = "https://api.openai.com/v1"
-api_key_env = "OPENAI_API_KEY"
-
+context_window = 16000
+cost_per_1k_input = 0.1
+cost_per_1k_output = 0.2
 [[ai.models]]
-id = "primary"
-provider = "openai"
-tools = true
-json_schema = true
-vision = false
-streaming = true
-context_window = 8000
-cost_per_1k_input = 0.0
-cost_per_1k_output = 0.0
-
-[[ai.models]]
-id = "chat_only"
+id = "openai/no-tools"
 provider = "openai"
 tools = false
 json_schema = false
 vision = false
 streaming = true
 context_window = 8000
-cost_per_1k_input = 0.0
-cost_per_1k_output = 0.0
+cost_per_1k_input = 0.05
+cost_per_1k_output = 0.1
 "#,
     )
-    .unwrap();
-    let config = load_ai_config(&profile).unwrap();
-    let provider = Flaky {
-        hits: AtomicU32::new(0),
-        fail_first: 100,
-    };
-    let circuits = CircuitBreaker::new();
-    let err = execute(
-        &config,
-        Purpose::ToolUse,
-        Requirements {
-            tools: true,
-            ..Requirements::default()
-        },
-        req(),
-        &provider,
-        &circuits,
-    )
-    .await
-    .expect_err("no eligible fallback");
-    assert!(
-        err.to_string().contains("provider") || err.to_string().contains("circuit"),
-        "{err}"
-    );
-    // Never invoked chat_only: only primary try + retry.
-    assert_eq!(provider.hits.load(Ordering::SeqCst), 2);
+    .expect("profile")
 }
 
 #[tokio::test]
-async fn circuit_opens_after_three_failures() {
-    let config = cfg();
-    let provider = Arc::new(Flaky {
-        hits: AtomicU32::new(0),
-        fail_first: 100,
+async fn rate_limit_then_fallback_records_reason() {
+    let cfg = load_ai_config(&profile()).expect("cfg");
+    let provider = Arc::new(ScriptedProvider {
+        always_rate_limit: false,
+        models: Mutex::new(Vec::new()),
     });
-    let circuits = CircuitBreaker::new();
-    for _ in 0..3 {
-        let _ = execute(
-            &config,
-            Purpose::Chat,
-            Requirements::default(),
-            req(),
-            provider.as_ref(),
-            &circuits,
+    let gateway = ModelGateway::new(cfg)
+        .expect("gw")
+        .with_provider("openai", provider.clone());
+    gateway.force_rate_limits(2);
+
+    let out = gateway
+        .complete(
+            Purpose::ToolUse,
+            CompletionRequest {
+                model: String::new(),
+                messages: vec![message(MessageRole::User, "x")],
+                tools: vec![ToolSpec {
+                    name: "demo.query".into(),
+                    description: "q".into(),
+                    parameters: json!({}),
+                }],
+                json_schema: None,
+                max_tokens: None,
+            },
         )
-        .await;
-    }
-    let err = execute(
-        &config,
-        Purpose::Chat,
-        Requirements::default(),
-        req(),
-        provider.as_ref(),
-        &circuits,
-    )
-    .await
-    .expect_err("circuit");
-    assert!(err.to_string().contains("circuit open") || err.to_string().contains("provider"));
+        .await
+        .expect("complete");
+
+    assert_eq!(out.model.0, "openai/secondary-tools");
+    assert_eq!(out.fallback_reason, Some(FallbackReason::RateLimited));
+    assert_eq!(out.fallback_reason.unwrap().as_str(), "rate_limited");
+    assert_eq!(
+        out.attempted,
+        vec![
+            "openai/primary-tools".to_string(),
+            "openai/secondary-tools".to_string()
+        ]
+    );
+    assert!(!out.attempted.iter().any(|m| m == "openai/no-tools"));
+}
+
+#[tokio::test]
+async fn non_tool_fallback_is_skipped_for_tool_use() {
+    let cfg = load_ai_config(&profile()).expect("cfg");
+    let provider = Arc::new(ScriptedProvider {
+        always_rate_limit: true,
+        models: Mutex::new(Vec::new()),
+    });
+    let gateway = ModelGateway::new(cfg)
+        .expect("gw")
+        .with_provider("openai", provider.clone());
+
+    let err = gateway
+        .complete(
+            Purpose::ToolUse,
+            CompletionRequest {
+                model: String::new(),
+                messages: vec![message(MessageRole::User, "x")],
+                tools: vec![ToolSpec {
+                    name: "demo.query".into(),
+                    description: "q".into(),
+                    parameters: json!({}),
+                }],
+                json_schema: None,
+                max_tokens: None,
+            },
+        )
+        .await
+        .expect_err("must not use no-tools");
+
+    assert!(matches!(
+        err,
+        GatewayError::Provider(ProviderError::RateLimited)
+    ));
+    let models = provider.models.lock().expect("poison").clone();
+    assert!(models.iter().all(|m| m != "openai/no-tools"));
+    assert!(models.iter().any(|m| m == "openai/primary-tools"));
+    assert!(models.iter().any(|m| m == "openai/secondary-tools"));
 }

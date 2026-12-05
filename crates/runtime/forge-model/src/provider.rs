@@ -26,6 +26,8 @@ pub enum MessageRole {
 pub struct Message {
     pub role: MessageRole,
     pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -35,7 +37,7 @@ pub struct ToolCall {
     pub arguments: Value,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Usage {
     pub input_tokens: u32,
     pub output_tokens: u32,
@@ -48,12 +50,15 @@ pub struct Completion {
     pub usage: Usage,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompletionRequest {
     pub model: String,
     pub messages: Vec<Message>,
+    #[serde(default)]
     pub tools: Vec<ToolSpec>,
+    #[serde(default)]
     pub json_schema: Option<Value>,
+    #[serde(default)]
     pub max_tokens: Option<u32>,
 }
 
@@ -65,13 +70,13 @@ pub enum ProviderError {
     Server(String),
     #[error("provider timeout")]
     Timeout,
-    #[error("invalid provider request/response: {0}")]
+    #[error("invalid provider response: {0}")]
     Invalid(String),
 }
 
+pub type ProviderFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<Completion, ProviderError>> + Send + 'a>>;
+
 pub trait Provider: Send + Sync {
-    fn complete<'a>(
-        &'a self,
-        req: CompletionRequest,
-    ) -> Pin<Box<dyn Future<Output = Result<Completion, ProviderError>> + Send + 'a>>;
+    fn complete<'a>(&'a self, req: CompletionRequest) -> ProviderFuture<'a>;
 }

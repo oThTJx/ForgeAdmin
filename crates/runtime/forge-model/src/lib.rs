@@ -11,21 +11,18 @@ mod registry;
 mod router;
 mod usage;
 
-pub use config::{
-    load_ai_config, AiConfig, AiLimits, ConfigError, ProviderConfig, ProviderEndpoint, Purpose,
-};
+pub use config::{load_ai_config, AiConfig, AiLimits, ConfigError, ProviderConfig, Purpose};
 pub use executor::{
-    execute, CircuitBreaker, ExecuteError, ExecutionReport, FallbackReason, GatewayError,
-    ModelGateway,
+    CircuitBreaker, FallbackReason, GatewayCompletion, GatewayError, ModelGateway,
 };
-pub use openai_compat::OpenAiCompatProvider;
+pub use openai_compat::{message, OpenAiCompatProvider};
 pub use provider::{
-    Completion, CompletionRequest, Message, MessageRole, Provider, ProviderError, ToolCall,
-    ToolSpec, Usage,
+    Completion, CompletionRequest, Message, MessageRole, Provider, ProviderError, ProviderFuture,
+    ToolCall, ToolSpec, Usage,
 };
 pub use registry::{ModelCapabilities, ModelDescriptor, ModelId, ModelRegistry};
 pub use router::{resolve, Requirements, RouteError};
 pub use usage::{
-    actual_cost_micros, estimate_cost_micros, estimate_prompt_tokens, BudgetCheck, BudgetExceeded,
-    BudgetLedger, UsageRecord,
+    actual_cost, estimate_prompt_tokens, estimate_reservation, BudgetCheck, BudgetExceeded,
+    CallTimer, CostEstimate, UsageLedger, UsageRecord,
 };

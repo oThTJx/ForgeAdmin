@@ -53,16 +53,6 @@ pub struct ProviderConfig {
     pub gateway_url: Option<String>,
 }
 
-/// Resolved HTTP endpoint for a named provider.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProviderEndpoint {
-    pub base_url: String,
-    pub api_key_env: String,
-    pub via_gateway: bool,
-    pub budget_advisory: bool,
-    pub budget_owner: Option<String>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiLimits {
     pub max_cost_per_run_micros: u64,
@@ -95,38 +85,42 @@ impl AiConfig {
         self.enabled
     }
 
+    /// When `gateway_url` is set, provider `base_url` is ignored for HTTP.
+    pub fn uses_external_gateway(&self) -> bool {
+        self.gateway_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .is_some()
+    }
+
+    /// Effective OpenAI-compatible base URL for a provider.
+    pub fn effective_base_url(&self, provider: &str) -> Result<String, ConfigError> {
+        if let Some(gw) = self
+            .gateway_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Ok(gw.trim_end_matches('/').to_string());
+        }
+        let p = self.providers.get(provider).ok_or_else(|| {
+            ConfigError::Invalid(format!("unknown provider `{provider}`"))
+        })?;
+        if let Some(gw) = p
+            .gateway_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Ok(gw.trim_end_matches('/').to_string());
+        }
+        Ok(p.base_url.trim_end_matches('/').to_string())
+    }
+
     /// Resolve the model for a purpose; omitted purposes fall back to `default`.
     pub fn model_for(&self, purpose: Purpose) -> &ModelId {
         self.purposes.get(&purpose).unwrap_or(&self.default)
-    }
-
-    /// Effective OpenAI-compatible base URL: top-level `gateway_url` wins.
-    ///
-    /// When a gateway is set, local budget checks become advisory (`budget_advisory`).
-    pub fn provider_endpoint(&self, provider: &str) -> Option<ProviderEndpoint> {
-        let cfg = self.providers.get(provider)?;
-        let (base_url, via_gateway) = if let Some(gw) = self
-            .gateway_url
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-        {
-            (gw.trim_end_matches('/').to_string(), true)
-        } else if let Some(gw) = cfg.gateway_url.as_deref().filter(|s| !s.trim().is_empty()) {
-            (gw.trim_end_matches('/').to_string(), true)
-        } else {
-            (cfg.base_url.trim_end_matches('/').to_string(), false)
-        };
-        Some(ProviderEndpoint {
-            base_url,
-            api_key_env: cfg.api_key_env.clone(),
-            via_gateway,
-            budget_advisory: via_gateway,
-            budget_owner: if via_gateway {
-                Some("external_gateway".into())
-            } else {
-                None
-            },
-        })
     }
 
     pub fn disabled() -> Self {

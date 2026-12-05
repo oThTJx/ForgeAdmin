@@ -1,14 +1,17 @@
-//! Completion executor: retry, fallback, circuit breaker (Plan 3A Task 4).
+//! Retry / fallback / circuit breaker over providers (Plan 3A Task 4).
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::config::{AiConfig, ConfigError, Purpose};
 use crate::provider::{Completion, CompletionRequest, Provider, ProviderError};
 use crate::registry::ModelId;
-use crate::router::{resolve, Requirements, RouteError};
-use crate::usage::{actual_cost_micros, BudgetExceeded, BudgetLedger};
+use crate::router::{Requirements, RouteError};
+use crate::usage::{
+    actual_cost, estimate_reservation, CallTimer, UsageLedger, UsageRecord,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FallbackReason {
@@ -25,248 +28,334 @@ impl FallbackReason {
             Self::Timeout => "timeout",
         }
     }
-
-    fn from_error(err: &ProviderError) -> Option<Self> {
-        match err {
-            ProviderError::RateLimited => Some(Self::RateLimited),
-            ProviderError::Timeout => Some(Self::Timeout),
-            ProviderError::Server(_) => Some(Self::ServerError),
-            ProviderError::Invalid(_) => None,
-        }
-    }
 }
 
-#[derive(Debug, Clone)]
-pub struct ExecutionReport {
+#[derive(Debug, Clone, PartialEq)]
+pub struct GatewayCompletion {
     pub completion: Completion,
     pub model: ModelId,
+    pub attempted: Vec<String>,
     pub fallback_reason: Option<FallbackReason>,
-    pub attempts: u32,
+    pub usage: Option<UsageRecord>,
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum ExecuteError {
-    #[error(transparent)]
-    Route(#[from] RouteError),
-    #[error("provider failed after retries: {0}")]
-    Provider(ProviderError),
-    #[error("circuit open for model `{model}`")]
-    CircuitOpen { model: String },
-}
-
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GatewayError {
     #[error(transparent)]
     Route(#[from] RouteError),
-    #[error(transparent)]
-    BudgetExceeded(#[from] BudgetExceeded),
+    #[error("budget exceeded")]
+    BudgetExceeded,
     #[error(transparent)]
     Provider(#[from] ProviderError),
-    #[error(transparent)]
-    Execute(#[from] ExecuteError),
-    #[error(transparent)]
-    Config(#[from] ConfigError),
+    #[error("circuit open for provider `{0}`")]
+    CircuitOpen(String),
+    #[error("no provider registered for `{0}`")]
+    MissingProvider(String),
 }
 
-#[derive(Debug, Default)]
-struct Circuit {
+struct CircuitState {
     failures: u32,
     open_until: Option<Instant>,
 }
 
-/// Process-local circuit state (3 consecutive failures → 30s open).
-#[derive(Debug, Default)]
+impl Default for CircuitState {
+    fn default() -> Self {
+        Self {
+            failures: 0,
+            open_until: None,
+        }
+    }
+}
+
+/// Per-provider circuit: open after 3 consecutive failures for 30s; half-open probe.
 pub struct CircuitBreaker {
-    inner: Mutex<HashMap<String, Circuit>>,
+    states: Mutex<HashMap<String, CircuitState>>,
+    open_for: Duration,
+    threshold: u32,
+}
+
+impl Default for CircuitBreaker {
+    fn default() -> Self {
+        Self {
+            states: Mutex::new(HashMap::new()),
+            open_for: Duration::from_secs(30),
+            threshold: 3,
+        }
+    }
 }
 
 impl CircuitBreaker {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    fn allow(&self, model: &str) -> bool {
-        let mut guard = self.inner.lock().expect("poison");
-        let c = guard.entry(model.to_string()).or_default();
-        if let Some(until) = c.open_until {
+    pub fn allow(&self, provider: &str) -> bool {
+        let mut guard = self.states.lock().expect("poison");
+        let state = guard.entry(provider.to_string()).or_default();
+        if let Some(until) = state.open_until {
             if Instant::now() < until {
                 return false;
             }
-            // half-open: allow one probe
-            c.open_until = None;
-            c.failures = 0;
+            state.open_until = None;
         }
         true
     }
 
-    fn record_success(&self, model: &str) {
-        let mut guard = self.inner.lock().expect("poison");
-        guard.insert(model.to_string(), Circuit::default());
+    pub fn record_success(&self, provider: &str) {
+        let mut guard = self.states.lock().expect("poison");
+        let state = guard.entry(provider.to_string()).or_default();
+        state.failures = 0;
+        state.open_until = None;
     }
 
-    fn record_failure(&self, model: &str) {
-        let mut guard = self.inner.lock().expect("poison");
-        let c = guard.entry(model.to_string()).or_default();
-        c.failures = c.failures.saturating_add(1);
-        if c.failures >= 3 {
-            c.open_until = Some(Instant::now() + Duration::from_secs(30));
+    pub fn record_failure(&self, provider: &str) {
+        let mut guard = self.states.lock().expect("poison");
+        let state = guard.entry(provider.to_string()).or_default();
+        state.failures = state.failures.saturating_add(1);
+        if state.failures >= self.threshold {
+            state.open_until = Some(Instant::now() + self.open_for);
         }
     }
 }
 
-fn eligible(config: &AiConfig, id: &ModelId, req: Requirements) -> bool {
-    let Some(desc) = config.registry.get(id.as_str()) else {
-        return false;
-    };
-    if req.tools && !desc.capabilities.tools {
-        return false;
-    }
-    if req.json_schema && !desc.capabilities.json_schema {
-        return false;
-    }
-    if req.vision && !desc.capabilities.vision {
-        return false;
-    }
-    if req.min_context > 0 && desc.context_window < req.min_context {
-        return false;
-    }
-    true
-}
-
-/// One same-model retry for 429/5xx/timeout, then one fallback attempt.
-/// Non-eligible fallbacks (e.g. non-tool for tool-use) are skipped.
-pub async fn execute(
-    config: &AiConfig,
-    purpose: Purpose,
-    req: Requirements,
-    mut completion: CompletionRequest,
-    provider: &dyn Provider,
-    circuits: &CircuitBreaker,
-) -> Result<ExecutionReport, ExecuteError> {
-    let primary = resolve(config, purpose, req)?;
-    let mut chain = vec![primary.clone()];
-    if let Some(fb) = config.fallback.get(&purpose) {
-        for id in fb {
-            if id != &primary && eligible(config, id, req) {
-                chain.push(id.clone());
-            }
-        }
-    }
-
-    let mut last_err: Option<ProviderError> = None;
-    let mut fallback_reason = None;
-    let mut attempts = 0u32;
-
-    for (i, model) in chain.into_iter().enumerate() {
-        if !circuits.allow(model.as_str()) {
-            if i == 0 {
-                return Err(ExecuteError::CircuitOpen {
-                    model: model.0.clone(),
-                });
-            }
-            continue;
-        }
-        completion.model = model.0.clone();
-        // Same-model: initial + one retry.
-        for try_n in 0..2 {
-            attempts += 1;
-            match provider.complete(completion.clone()).await {
-                Ok(out) => {
-                    circuits.record_success(model.as_str());
-                    return Ok(ExecutionReport {
-                        completion: out,
-                        model,
-                        fallback_reason: if i > 0 { fallback_reason } else { None },
-                        attempts,
-                    });
-                }
-                Err(err) => {
-                    circuits.record_failure(model.as_str());
-                    let reason = FallbackReason::from_error(&err);
-                    last_err = Some(err);
-                    if reason.is_none() {
-                        break;
-                    }
-                    fallback_reason = reason;
-                    if try_n == 0 {
-                        continue; // same-model retry
-                    }
-                }
-            }
-            break; // move to fallback
-        }
-    }
-
-    Err(ExecuteError::Provider(
-        last_err.unwrap_or_else(|| ProviderError::Server("exhausted".into())),
-    ))
-}
-
-/// Facade used by assistant / durable runs (purpose only — no hard-coded model names).
+/// Purpose-routed completion facade used by assistant / runs.
 pub struct ModelGateway {
-    pub config: AiConfig,
+    config: AiConfig,
+    providers: HashMap<String, Arc<dyn Provider>>,
     circuits: CircuitBreaker,
-    pub budget: BudgetLedger,
+    ledger: UsageLedger,
+    force_primary_failures: AtomicU64,
+    run_id: Option<String>,
 }
 
 impl ModelGateway {
     pub fn new(config: AiConfig) -> Result<Self, ConfigError> {
-        if !config.enabled() {
-            return Err(ConfigError::Invalid(
-                "[ai] is disabled; enable the profile section to use ModelGateway".into(),
-            ));
-        }
         Ok(Self {
             config,
-            circuits: CircuitBreaker::new(),
-            budget: BudgetLedger::new(),
+            providers: HashMap::new(),
+            circuits: CircuitBreaker::default(),
+            ledger: UsageLedger::new(),
+            force_primary_failures: AtomicU64::new(0),
+            run_id: None,
         })
+    }
+
+    pub fn with_provider(mut self, name: impl Into<String>, provider: Arc<dyn Provider>) -> Self {
+        self.providers.insert(name.into(), provider);
+        self
+    }
+
+    pub fn with_run_id(mut self, run_id: impl Into<String>) -> Self {
+        self.run_id = Some(run_id.into());
+        self
+    }
+
+    pub fn config(&self) -> &AiConfig {
+        &self.config
+    }
+
+    pub fn ledger(&self) -> &UsageLedger {
+        &self.ledger
+    }
+
+    /// Test-only: next `n` attempts on the first candidate return RateLimited.
+    pub fn force_rate_limits(&self, n: u64) {
+        self.force_primary_failures.store(n, Ordering::SeqCst);
     }
 
     pub async fn complete(
         &self,
         purpose: Purpose,
         req: CompletionRequest,
-        requirements: Requirements,
-        provider: &dyn Provider,
-    ) -> Result<ExecutionReport, GatewayError> {
-        let model = resolve(&self.config, purpose, requirements)?;
-        let reserved = self.budget.reserve(&self.config, &model, &req)?;
-        let started = Instant::now();
-        let report = match execute(
-            &self.config,
-            purpose,
-            requirements,
-            req,
-            provider,
-            &self.circuits,
-        )
-        .await
-        {
-            Ok(r) => r,
-            Err(e) => {
-                self.budget.release_reservation(reserved);
-                return Err(GatewayError::Execute(e));
-            }
+    ) -> Result<GatewayCompletion, GatewayError> {
+        let requirements = Requirements {
+            tools: !req.tools.is_empty(),
+            json_schema: req.json_schema.is_some(),
+            vision: false,
+            min_context: 0,
         };
-        let cost = actual_cost_micros(&self.config, &report.model, &report.completion.usage);
-        let provider_name = self
-            .config
-            .registry
-            .get(report.model.as_str())
-            .map(|d| d.provider.clone())
-            .unwrap_or_default();
-        self.budget.settle(
-            reserved,
-            purpose,
-            provider_name,
-            report.model.0.clone(),
-            report.completion.usage,
-            cost,
-            started,
-            report.fallback_reason,
-            None,
-        );
-        Ok(report)
+
+        let candidates = eligible_candidates(&self.config, purpose, requirements)?;
+        let mut attempted = Vec::new();
+        let mut fallback_reason: Option<FallbackReason> = None;
+
+        for (idx, model_id) in candidates.iter().enumerate() {
+            attempted.push(model_id.0.clone());
+            let desc = self
+                .config
+                .registry
+                .get(&model_id.0)
+                .ok_or_else(|| GatewayError::Route(RouteError::UnknownModel(model_id.0.clone())))?;
+
+            // Budget gate before any provider I/O for this candidate.
+            // External gateway_url: local budget is advisory only (owner is the gateway).
+            let estimate = estimate_reservation(
+                &req,
+                desc,
+                self.config.limits.max_tokens_per_call,
+            );
+            if let Err(exceeded) = self.ledger.check(
+                self.config.limits.max_cost_per_run_micros,
+                estimate.reserved_micros,
+            ) {
+                if self.config.uses_external_gateway() {
+                    tracing::warn!(
+                        target: "forge.model",
+                        spent = exceeded.spent_micros,
+                        reserved = exceeded.reserved_micros,
+                        budget = exceeded.budget_micros,
+                        "budget advisory exceeded under external gateway"
+                    );
+                } else {
+                    return Err(GatewayError::BudgetExceeded);
+                }
+            }
+
+            if !self.circuits.allow(&desc.provider) {
+                fallback_reason = Some(FallbackReason::ServerError);
+                continue;
+            }
+
+            let provider = self
+                .providers
+                .get(&desc.provider)
+                .ok_or_else(|| GatewayError::MissingProvider(desc.provider.clone()))?;
+
+            let mut call_req = req.clone();
+            call_req.model = model_id.0.clone();
+
+            let mut same_model_attempts = 0u8;
+            loop {
+                same_model_attempts += 1;
+                let timer = CallTimer::start();
+                let result = if idx == 0
+                    && self.force_primary_failures.load(Ordering::SeqCst) > 0
+                {
+                    self.force_primary_failures.fetch_sub(1, Ordering::SeqCst);
+                    Err(ProviderError::RateLimited)
+                } else {
+                    provider.complete(call_req.clone()).await
+                };
+
+                match result {
+                    Ok(completion) => {
+                        self.circuits.record_success(&desc.provider);
+                        let reason = if idx > 0 { fallback_reason } else { None };
+                        let cost = actual_cost(
+                            desc,
+                            completion.usage.input_tokens,
+                            completion.usage.output_tokens,
+                        );
+                        let record = UsageRecord {
+                            purpose,
+                            provider: desc.provider.clone(),
+                            model: model_id.0.clone(),
+                            input_tokens: completion.usage.input_tokens,
+                            output_tokens: completion.usage.output_tokens,
+                            cost_micros: cost,
+                            latency_ms: timer.elapsed_ms(),
+                            fallback_reason: reason,
+                            run_id: self.run_id.clone(),
+                            estimated: false,
+                        };
+                        self.ledger.commit(record.clone());
+                        tracing::info!(
+                            target: "forge.model",
+                            purpose = ?purpose,
+                            model = %model_id.0,
+                            provider = %desc.provider,
+                            input_tokens = record.input_tokens,
+                            output_tokens = record.output_tokens,
+                            cost_micros = record.cost_micros,
+                            latency_ms = record.latency_ms,
+                            "model_completion"
+                        );
+                        return Ok(GatewayCompletion {
+                            completion,
+                            model: model_id.clone(),
+                            attempted,
+                            fallback_reason: reason,
+                            usage: Some(record),
+                        });
+                    }
+                    Err(err) => {
+                        self.circuits.record_failure(&desc.provider);
+                        let reason = match &err {
+                            ProviderError::RateLimited => FallbackReason::RateLimited,
+                            ProviderError::Timeout => FallbackReason::Timeout,
+                            ProviderError::Server(_) => FallbackReason::ServerError,
+                            ProviderError::Invalid(_) => return Err(GatewayError::Provider(err)),
+                        };
+                        fallback_reason = Some(reason);
+                        let retryable = matches!(
+                            reason,
+                            FallbackReason::RateLimited
+                                | FallbackReason::ServerError
+                                | FallbackReason::Timeout
+                        );
+                        if retryable && same_model_attempts < 2 {
+                            continue;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        Err(match fallback_reason {
+            Some(FallbackReason::RateLimited) => GatewayError::Provider(ProviderError::RateLimited),
+            Some(FallbackReason::Timeout) => GatewayError::Provider(ProviderError::Timeout),
+            Some(FallbackReason::ServerError) => {
+                GatewayError::Provider(ProviderError::Server("all candidates failed".into()))
+            }
+            None => GatewayError::Route(RouteError::NoEligibleModel {
+                purpose,
+                missing: vec!["provider"],
+            }),
+        })
     }
+}
+
+fn eligible_candidates(
+    config: &AiConfig,
+    purpose: Purpose,
+    req: Requirements,
+) -> Result<Vec<ModelId>, GatewayError> {
+    let mut ordered = Vec::new();
+    ordered.push(config.model_for(purpose).0.clone());
+    if let Some(fb) = config.fallback.get(&purpose) {
+        for id in fb {
+            if !ordered.iter().any(|c| c == &id.0) {
+                ordered.push(id.0.clone());
+            }
+        }
+    }
+
+    let mut filtered = Vec::new();
+    for id in ordered {
+        let Some(desc) = config.registry.get(&id) else {
+            return Err(GatewayError::Route(RouteError::UnknownModel(id)));
+        };
+        if req.tools && !desc.capabilities.tools {
+            continue;
+        }
+        if req.json_schema && !desc.capabilities.json_schema {
+            continue;
+        }
+        if req.vision && !desc.capabilities.vision {
+            continue;
+        }
+        if req.min_context > 0 && desc.context_window < req.min_context {
+            continue;
+        }
+        filtered.push(ModelId(id));
+    }
+
+    if filtered.is_empty() {
+        return Err(GatewayError::Route(RouteError::NoEligibleModel {
+            purpose,
+            missing: if req.tools {
+                vec!["tools"]
+            } else {
+                vec!["eligible"]
+            },
+        }));
+    }
+    Ok(filtered)
 }

@@ -1,7 +1,7 @@
-//! Purpose → model routing with capability eligibility (Plan 3A Task 3).
+//! Deterministic purpose → model routing with eligibility + fallback.
 
 use crate::config::{AiConfig, Purpose};
-use crate::registry::ModelId;
+use crate::registry::{ModelDescriptor, ModelId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Requirements {
@@ -13,59 +13,72 @@ pub struct Requirements {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RouteError {
-    #[error("no eligible model for purpose {purpose:?}; missing {missing:?}")]
+    #[error("no eligible model for purpose `{purpose:?}`: missing {missing:?}")]
     NoEligibleModel {
         purpose: Purpose,
         missing: Vec<&'static str>,
     },
     #[error("unknown model `{0}`")]
     UnknownModel(String),
-    #[error("ai config disabled")]
-    Disabled,
 }
 
-/// Deterministic: purpose mapping → eligibility → fallback chain.
+/// Resolve a model for `purpose` under `req`. Order: primary → fallbacks.
 pub fn resolve(
     config: &AiConfig,
     purpose: Purpose,
     req: Requirements,
 ) -> Result<ModelId, RouteError> {
     if !config.enabled() {
-        return Err(RouteError::Disabled);
+        return Err(RouteError::NoEligibleModel {
+            purpose,
+            missing: vec!["ai_disabled"],
+        });
     }
 
-    let mut candidates = Vec::new();
-    candidates.push(config.model_for(purpose).clone());
+    let mut candidates: Vec<String> = Vec::new();
+    candidates.push(config.model_for(purpose).0.clone());
     if let Some(fb) = config.fallback.get(&purpose) {
-        candidates.extend(fb.iter().cloned());
+        for id in fb {
+            if !candidates.iter().any(|c| c == &id.0) {
+                candidates.push(id.0.clone());
+            }
+        }
     }
 
     let mut last_missing = Vec::new();
-    for id in candidates {
-        let Some(desc) = config.registry.get(id.as_str()) else {
-            return Err(RouteError::UnknownModel(id.0));
+    for id in &candidates {
+        let Some(desc) = config.registry.get(id) else {
+            return Err(RouteError::UnknownModel(id.clone()));
         };
-        let mut missing = Vec::new();
-        if req.tools && !desc.capabilities.tools {
-            missing.push("tools");
+        match eligibility(desc, req) {
+            Ok(()) => return Ok(ModelId(id.clone())),
+            Err(missing) => last_missing = missing,
         }
-        if req.json_schema && !desc.capabilities.json_schema {
-            missing.push("json_schema");
-        }
-        if req.vision && !desc.capabilities.vision {
-            missing.push("vision");
-        }
-        if req.min_context > 0 && desc.context_window < req.min_context {
-            missing.push("context");
-        }
-        if missing.is_empty() {
-            return Ok(id);
-        }
-        last_missing = missing;
     }
 
     Err(RouteError::NoEligibleModel {
         purpose,
         missing: last_missing,
     })
+}
+
+fn eligibility(desc: &ModelDescriptor, req: Requirements) -> Result<(), Vec<&'static str>> {
+    let mut missing = Vec::new();
+    if req.tools && !desc.capabilities.tools {
+        missing.push("tools");
+    }
+    if req.json_schema && !desc.capabilities.json_schema {
+        missing.push("json_schema");
+    }
+    if req.vision && !desc.capabilities.vision {
+        missing.push("vision");
+    }
+    if req.min_context > 0 && desc.context_window < req.min_context {
+        missing.push("context_window");
+    }
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(missing)
+    }
 }

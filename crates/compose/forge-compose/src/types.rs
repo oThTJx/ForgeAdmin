@@ -52,6 +52,9 @@ pub struct ProfileManifest {
     /// Optional `[ai]` model policy (Plan 3A). Parsed/validated by `forge-model`.
     #[serde(default)]
     pub ai: Option<toml::Value>,
+    /// Optional `[assistant]` profiles (Plan 3B). Parsed by `forge-assistant`.
+    #[serde(default)]
+    pub assistant: Option<toml::Value>,
 }
 
 impl ProfileManifest {
@@ -63,6 +66,7 @@ impl ProfileManifest {
             bundles,
             modules: Vec::new(),
             ai: None,
+            assistant: None,
         }
     }
 }

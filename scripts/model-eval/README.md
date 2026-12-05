@@ -1,8 +1,10 @@
 # Model evaluation gate (Plan 3A)
 
-Deterministic fixture suite for purpose routing. Live-model runs are optional
-evidence packages, not required CI.
+CI runs the deterministic fixture suite:
 
 ```bash
-node scripts/model-eval/run.cjs --dry-run
+node scripts/model-eval/run.mjs --dry-run
 ```
+
+Live-model runs are optional evidence packages (not required CI). A model id
+change for a purpose must keep the affected fixture green.

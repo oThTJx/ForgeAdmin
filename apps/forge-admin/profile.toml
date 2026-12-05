@@ -6,6 +6,7 @@ bundles = ["base", "admin"]
 # Keys are env names only — never put secrets here.
 [ai]
 default = "openai/gpt-4o-mini"
+# gateway_url = "https://litellm.example/v1"
 
 [ai.purposes]
 chat = "openai/gpt-4o-mini"

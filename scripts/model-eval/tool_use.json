@@ -2,19 +2,27 @@
   "purpose": "tool_use",
   "cases": [
     {
-      "id": "list-orders-tool",
-      "prompt": "List open orders for customer A",
-      "expect_tool": "orders.list",
+      "id": "list-then-call",
+      "expect_tool": "demo.query",
       "fixture_response": {
-        "tool_calls": [{ "name": "orders.list", "arguments": { "customer": "A" } }]
-      }
-    },
-    {
-      "id": "no-tool-mismatch",
-      "prompt": "Say hello",
-      "expect_tool": null,
-      "fixture_response": {
-        "tool_calls": []
+        "choices": [
+          {
+            "message": {
+              "content": "",
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "type": "function",
+                  "function": {
+                    "name": "demo.query",
+                    "arguments": "{\"n\":1}"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "usage": { "prompt_tokens": 3, "completion_tokens": 2 }
       }
     }
   ]

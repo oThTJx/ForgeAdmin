@@ -1,12 +1,12 @@
-//! Usage accounting and budgets (Plan 3A Task 5).
+//! Usage accounting and run budgets (Plan 3A Task 5).
 
 use std::sync::Mutex;
 use std::time::Instant;
 
-use crate::config::{AiConfig, Purpose};
-use crate::provider::{CompletionRequest, Usage};
-use crate::registry::ModelId;
+use crate::config::Purpose;
 use crate::executor::FallbackReason;
+use crate::provider::CompletionRequest;
+use crate::registry::ModelDescriptor;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct UsageRecord {
@@ -17,7 +17,7 @@ pub struct UsageRecord {
     pub output_tokens: u32,
     pub cost_micros: u64,
     pub latency_ms: u64,
-    pub fallback_reason: Option<&'static str>,
+    pub fallback_reason: Option<FallbackReason>,
     pub run_id: Option<String>,
     pub estimated: bool,
 }
@@ -28,130 +28,127 @@ pub struct BudgetCheck {
     pub reserved_micros: u64,
 }
 
-/// Estimate prompt tokens: `ceil(input_bytes / 4)` (no tokenizer in 0.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CostEstimate {
+    pub prompt_tokens: u32,
+    pub max_output_tokens: u32,
+    pub reserved_micros: u64,
+    pub estimated: bool,
+}
+
+/// Fallback tokenizer: `ceil(input_bytes / 4)`.
 pub fn estimate_prompt_tokens(req: &CompletionRequest) -> u32 {
-    let bytes: usize = req.messages.iter().map(|m| m.content.len()).sum();
-    let tools: usize = req
-        .tools
+    let bytes: usize = req
+        .messages
         .iter()
-        .map(|t| t.name.len() + t.description.len() + t.parameters.to_string().len())
-        .sum();
-    let total = bytes.saturating_add(tools);
-    ((total + 3) / 4) as u32
+        .map(|m| m.content.len())
+        .sum::<usize>()
+        .saturating_add(
+            req.tools
+                .iter()
+                .map(|t| t.name.len() + t.description.len() + t.parameters.to_string().len())
+                .sum(),
+        );
+    let tokens = (bytes + 3) / 4;
+    tokens.max(1) as u32
 }
 
-pub fn estimate_cost_micros(
-    config: &AiConfig,
-    model: &ModelId,
-    prompt_tokens: u32,
-    max_out: u32,
-) -> Option<u64> {
-    let desc = config.registry.get(model.as_str())?;
-    let in_cost = (prompt_tokens as f64 / 1000.0) * desc.cost_per_1k_input;
-    let out_cost = (max_out as f64 / 1000.0) * desc.cost_per_1k_output;
-    Some(((in_cost + out_cost) * 1_000_000.0).ceil() as u64)
-}
-
-pub fn actual_cost_micros(config: &AiConfig, model: &ModelId, usage: &Usage) -> u64 {
-    let Some(desc) = config.registry.get(model.as_str()) else {
+pub fn cost_micros(tokens: u32, cost_per_1k: f64) -> u64 {
+    if tokens == 0 || cost_per_1k <= 0.0 {
         return 0;
-    };
-    let in_cost = (usage.input_tokens as f64 / 1000.0) * desc.cost_per_1k_input;
-    let out_cost = (usage.output_tokens as f64 / 1000.0) * desc.cost_per_1k_output;
-    ((in_cost + out_cost) * 1_000_000.0).ceil() as u64
+    }
+    let dollars = (tokens as f64 / 1000.0) * cost_per_1k;
+    (dollars * 1_000_000.0).ceil() as u64
 }
 
-/// Per-run budget ledger (fail closed when reserved estimate exceeds limit).
+pub fn estimate_reservation(
+    req: &CompletionRequest,
+    desc: &ModelDescriptor,
+    default_max_tokens: u32,
+) -> CostEstimate {
+    let prompt_tokens = estimate_prompt_tokens(req);
+    let max_output_tokens = req.max_tokens.unwrap_or(default_max_tokens).max(1);
+    let reserved_micros = cost_micros(prompt_tokens, desc.cost_per_1k_input)
+        .saturating_add(cost_micros(max_output_tokens, desc.cost_per_1k_output));
+    CostEstimate {
+        prompt_tokens,
+        max_output_tokens,
+        reserved_micros,
+        estimated: true,
+    }
+}
+
+pub fn actual_cost(desc: &ModelDescriptor, input_tokens: u32, output_tokens: u32) -> u64 {
+    cost_micros(input_tokens, desc.cost_per_1k_input)
+        .saturating_add(cost_micros(output_tokens, desc.cost_per_1k_output))
+}
+
+/// In-memory budget + usage ledger for a single run (or process).
 #[derive(Debug, Default)]
-pub struct BudgetLedger {
+pub struct UsageLedger {
     spent_micros: Mutex<u64>,
     records: Mutex<Vec<UsageRecord>>,
 }
 
-impl BudgetLedger {
+impl UsageLedger {
     pub fn new() -> Self {
         Self::default()
     }
 
-    pub fn check(&self) -> BudgetCheck {
-        let spent = *self.spent_micros.lock().expect("poison");
-        BudgetCheck {
-            spent_micros: spent,
-            reserved_micros: 0,
-        }
-    }
-
-    /// Reserve estimated cost; returns Err if over budget.
-    pub fn reserve(
-        &self,
-        config: &AiConfig,
-        model: &ModelId,
-        req: &CompletionRequest,
-    ) -> Result<u64, BudgetExceeded> {
-        let prompt = estimate_prompt_tokens(req);
-        let max_out = req
-            .max_tokens
-            .unwrap_or(config.limits.max_tokens_per_call)
-            .min(config.limits.max_tokens_per_call);
-        let estimate = estimate_cost_micros(config, model, prompt, max_out).unwrap_or(0);
-        let mut spent = self.spent_micros.lock().expect("poison");
-        if spent.saturating_add(estimate) > config.limits.max_cost_per_run_micros {
-            return Err(BudgetExceeded {
-                spent_micros: *spent,
-                estimate_micros: estimate,
-                limit_micros: config.limits.max_cost_per_run_micros,
-            });
-        }
-        *spent = spent.saturating_add(estimate);
-        Ok(estimate)
-    }
-
-    /// Settle after a call: replace reservation with actual cost and append a row.
-    pub fn settle(
-        &self,
-        reserved: u64,
-        purpose: Purpose,
-        provider: String,
-        model: String,
-        usage: Usage,
-        cost_micros: u64,
-        started: Instant,
-        fallback_reason: Option<FallbackReason>,
-        run_id: Option<String>,
-    ) {
-        let mut spent = self.spent_micros.lock().expect("poison");
-        *spent = spent.saturating_sub(reserved).saturating_add(cost_micros);
-        self.records.lock().expect("poison").push(UsageRecord {
-            purpose,
-            provider,
-            model,
-            input_tokens: usage.input_tokens,
-            output_tokens: usage.output_tokens,
-            cost_micros,
-            latency_ms: started.elapsed().as_millis() as u64,
-            fallback_reason: fallback_reason.map(|r| r.as_str()),
-            run_id,
-            estimated: false,
-        });
+    pub fn spent_micros(&self) -> u64 {
+        *self.spent_micros.lock().expect("poison")
     }
 
     pub fn records(&self) -> Vec<UsageRecord> {
         self.records.lock().expect("poison").clone()
     }
 
-    /// Undo a reservation when the provider call fails before settle.
-    pub fn release_reservation(&self, reserved: u64) {
+    pub fn check(
+        &self,
+        budget_micros: u64,
+        reserved_micros: u64,
+    ) -> Result<BudgetCheck, BudgetExceeded> {
+        let spent = self.spent_micros();
+        if spent.saturating_add(reserved_micros) > budget_micros {
+            return Err(BudgetExceeded {
+                spent_micros: spent,
+                reserved_micros,
+                budget_micros,
+            });
+        }
+        Ok(BudgetCheck {
+            spent_micros: spent,
+            reserved_micros,
+        })
+    }
+
+    pub fn commit(&self, record: UsageRecord) {
         let mut spent = self.spent_micros.lock().expect("poison");
-        *spent = spent.saturating_sub(reserved);
+        *spent = spent.saturating_add(record.cost_micros);
+        self.records.lock().expect("poison").push(record);
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "budget exceeded: spent={spent_micros} estimate={estimate_micros} limit={limit_micros}"
-)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BudgetExceeded {
     pub spent_micros: u64,
-    pub estimate_micros: u64,
-    pub limit_micros: u64,
+    pub reserved_micros: u64,
+    pub budget_micros: u64,
+}
+
+/// Timing helper for latency_ms.
+pub struct CallTimer {
+    start: Instant,
+}
+
+impl CallTimer {
+    pub fn start() -> Self {
+        Self {
+            start: Instant::now(),
+        }
+    }
+
+    pub fn elapsed_ms(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
 }
