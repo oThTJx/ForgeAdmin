@@ -7,7 +7,7 @@ use forge_contracts::capability::{
     CapabilityErrorCode, CapabilityInvokeContext, CapabilityInvoker, CapabilityKind,
     CapabilityPolicy, EffectClass, IdempotencyClass,
 };
-use forge_contracts::kernel::core::Identity;
+use forge_contracts::kernel::core::{Identity, ModuleId};
 
 fn base_policy() -> CapabilityPolicy {
     CapabilityPolicy {
@@ -80,7 +80,8 @@ fn paired_binding_is_accepted() {
 fn contribution_rejects_duplicate_capability_ids() {
     let a = CapabilityBinding::try_new(descriptor("orders.create"), Some(invoker())).unwrap();
     let b = CapabilityBinding::try_new(descriptor("orders.create"), Some(invoker())).unwrap();
-    let err = CapabilityContribution::try_new(vec![a, b]).expect_err("duplicate id");
+    let err = CapabilityContribution::try_new(ModuleId::new("forge.module.orders"), vec![a, b])
+        .expect_err("duplicate id");
     assert_eq!(err.code, CapabilityErrorCode::Duplicate);
     assert_eq!(err.code.as_code(), "CAPABILITY_DUPLICATE");
 }
@@ -89,8 +90,14 @@ fn contribution_rejects_duplicate_capability_ids() {
 fn contribution_accepts_unique_bindings() {
     let a = CapabilityBinding::try_new(descriptor("orders.create"), Some(invoker())).unwrap();
     let b = CapabilityBinding::try_new(descriptor("orders.list"), Some(invoker())).unwrap();
-    let contrib = CapabilityContribution::try_new(vec![a, b]).expect("unique");
-    assert_eq!(contrib.bindings().len(), 2);
+    let contrib =
+        CapabilityContribution::try_new(ModuleId::new("forge.module.orders"), vec![a, b])
+            .expect("unique");
+    assert_eq!(contrib.entries().len(), 2);
+    assert_eq!(
+        contrib.entries()[0].module_id,
+        ModuleId::new("forge.module.orders")
+    );
 }
 
 #[tokio::test]

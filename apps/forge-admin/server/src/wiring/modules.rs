@@ -1,12 +1,15 @@
 //! Profile resolve → ModuleRegistration → typed contributions.
 
 use crate::catalog;
+use crate::wiring::capability_preflight::{
+    observations_from_registration, run_capability_preflight,
+};
 use forge_admin_runtime::{
     AdminResourceContribution, AdminResourceSpec, MenuContribution, MenuSeed,
     MigrationContribution, MigrationFragment, PermissionContribution, ResourceDataProvider,
     ResourceProviderContribution,
 };
-use forge_compose::{dump_profile, preflight_seams, ResolvedProfile};
+use forge_compose::{dump_profile, preflight_seams, CapabilityCatalog, ResolvedProfile};
 use forge_data::{Executor, SharedExecutor};
 use forge_data_postgres::PgDatabase;
 use forge_jobs::JobHandlerContribution;
@@ -30,9 +33,14 @@ pub struct ModuleAssembly {
     pub migration_fragments: Vec<MigrationFragment>,
     pub migration_owners: Vec<String>,
     pub job_handlers: JobHandlerContribution,
+    /// Capability catalog from Contribution observations (preflighted).
+    pub capability_catalog: CapabilityCatalog,
 }
 
 /// Build modules from the resolved profile using a factory context (no hard-coded sets).
+///
+/// Order: register Contributions → capability catalog preflight → return fragments
+/// (host then migrates / starts / binds listeners).
 pub fn build_modules(
     resolved: &ResolvedProfile,
     ctx: &ModuleBuildContext,
@@ -43,6 +51,7 @@ pub fn build_modules(
     preflight_seams(resolved, catalog::describe).map_err(|e| format!("profile preflight: {e}"))?;
 
     let mut module_builder = ModuleAppBuilder::new().with_services(services);
+    let mut module_ids = Vec::new();
     for row in &resolved.modules {
         if !row.enable {
             continue;
@@ -51,12 +60,17 @@ pub fn build_modules(
             .ok_or_else(|| format!("module not compiled: {}", row.module))?;
         let module = (entry.build)(ctx)
             .map_err(|e| format!("build module {}: {e}", row.module))?;
+        module_ids.push(module.descriptor().id.clone());
         module_builder = module_builder.module_arc(module);
     }
 
     let mut registration = module_builder
         .register()
         .map_err(|e| format!("assemble modules: {e}"))?;
+
+    // Capability catalog preflight: after Contributions, before migrations/listeners.
+    let observations = observations_from_registration(&registration);
+    let capability_catalog = run_capability_preflight(&module_ids, observations, &[])?;
 
     let menus = registration
         .contributions_mut()
@@ -108,6 +122,7 @@ pub fn build_modules(
         migration_fragments: migrations.fragments,
         migration_owners: migrations.owners,
         job_handlers,
+        capability_catalog,
     })
 }
 

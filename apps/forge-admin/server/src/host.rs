@@ -86,12 +86,15 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         config.profile_path.clone(),
         config.bundles_dir.clone(),
     )?;
+    // assemble = register Contributions → capability catalog preflight.
     let mut modules = wiring::modules::assemble(&db, &resolved).await?;
     tracing::info!(
         owners = ?modules.migration_owners,
         fragments = modules.migration_fragments.len(),
+        capabilities = modules.capability_catalog.len(),
         "module migration contribution"
     );
+    // Side effects only after capability preflight succeeded.
     crate::database::migrations::run_with_fragments(&db, modules.migration_fragments.clone())
         .await?;
     modules
@@ -103,6 +106,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let users_dyn: SharedUsers = users.clone();
     let mut jobs =
         wiring::jobs::build(&db, &role_plan, modules.job_handlers, users_dyn.clone()).await?;
+    // Listener bind (outbox dispatcher) stays after migrate + module start.
     let outbox = wiring::outbox::build(
         &db,
         &role_plan,

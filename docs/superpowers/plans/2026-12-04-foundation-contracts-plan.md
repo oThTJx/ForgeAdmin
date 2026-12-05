@@ -482,21 +482,21 @@ git commit -m "feat: build the single capability catalog in composition"
   preflight → migrations → initialize → listener.
 - Removing a non-CRUD Module leaves no host-specific branch.
 
-- [ ] **Step 1: Write failing integration tests**
+- [x] **Step 1: Write failing integration tests**
 
 Use a migration marker and a fake capability conflict. Assert no migration
 marker or listener is created.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `cargo test -p forge-admin-server --test capability_preflight`
 Expected: FAIL at the required ordering/preflight assertion.
 
-- [ ] **Step 3: Implement preflight ordering**
+- [x] **Step 3: Implement preflight ordering**
 
 Preserve the single sealed DI graph.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run:
 
@@ -507,7 +507,7 @@ cargo test -p forge-conformance --test removal
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/forge-admin/server crates/testing/forge-conformance
@@ -518,5 +518,5 @@ git commit -m "test: prove preflight ordering and module removal safety"
 
 - [ ] `cargo test -p forge-contracts -p forge-kernel -p forge-compose` passes
 - [ ] `powershell -File scripts/check-dep-edges.ps1` and `check-standards.ps1` pass
-- [ ] Removing a module leaves no host branch; capability preflight runs before migrations
+- [x] Removing a module leaves no host branch; capability preflight runs before migrations
 - [ ] `forge inspect --json` can consume the same catalog objects

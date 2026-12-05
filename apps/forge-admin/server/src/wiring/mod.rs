@@ -2,6 +2,7 @@
 
 pub mod admin;
 pub mod auth;
+pub mod capability_preflight;
 pub mod di;
 pub mod http;
 pub mod jobs;

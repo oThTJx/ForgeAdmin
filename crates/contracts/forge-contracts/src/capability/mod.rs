@@ -10,7 +10,7 @@ mod error;
 mod policy;
 
 pub use binding::{CapabilityBinding, CapabilityInvokeContext, CapabilityInvoker};
-pub use contribution::CapabilityContribution;
+pub use contribution::{CapabilityContribution, OwnedCapabilityBinding};
 pub use descriptor::{
     AuditClass, CapabilityDescriptor, CapabilityDescriptorBuilder, CapabilityKind, EffectClass,
     IdempotencyClass, SchemaRef, CAPABILITY_DESCRIPTOR_FORMAT,
