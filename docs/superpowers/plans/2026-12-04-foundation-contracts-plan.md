@@ -282,7 +282,7 @@ git commit -m "feat: add capability descriptor contracts"
 - [x] ADR-022 and the layer fixtures pass
 - [x] `CapabilityDescriptor` validation rejects every frozen error case
 - [x] `cargo test -p forge-contracts` and `check-dep-edges` pass
-- [ ] Human review of the descriptor ontology before binding work
+- [x] Human review of the descriptor ontology before binding work
 
 ### Task 4: Bind Descriptor and Invocation Atomically
 
@@ -319,28 +319,28 @@ pub struct CapabilityContribution {
 }
 ```
 
-- [ ] **Step 1: Write failing atomicity tests**
+- [x] **Step 1: Write failing atomicity tests**
 
 Reject a public descriptor-only constructor, duplicate capability ids, and a
 binding whose invoker is absent.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `cargo test -p forge-contracts --test capability_binding`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement atomic contribution**
+- [x] **Step 3: Implement atomic contribution**
 
 Only the paired constructor may be public. Keep projection-specific metadata
 outside this contribution. Do not introduce runtime reflection or dynamic
 handler lookup.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-contracts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/contracts/forge-contracts

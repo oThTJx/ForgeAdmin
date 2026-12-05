@@ -3,10 +3,14 @@
 //! Capability is subordinate to ADR-021 vocabulary; it is not a top-level
 //! assembly noun and does not revive `crates/capabilities/`.
 
+mod binding;
+mod contribution;
 mod descriptor;
 mod error;
 mod policy;
 
+pub use binding::{CapabilityBinding, CapabilityInvokeContext, CapabilityInvoker};
+pub use contribution::CapabilityContribution;
 pub use descriptor::{
     AuditClass, CapabilityDescriptor, CapabilityDescriptorBuilder, CapabilityKind, EffectClass,
     IdempotencyClass, SchemaRef, CAPABILITY_DESCRIPTOR_FORMAT,
