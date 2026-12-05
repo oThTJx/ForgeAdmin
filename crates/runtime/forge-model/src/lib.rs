@@ -7,6 +7,7 @@ mod config;
 mod openai_compat;
 mod provider;
 mod registry;
+mod router;
 
 pub use config::{load_ai_config, AiConfig, AiLimits, ConfigError, ProviderConfig, Purpose};
 pub use openai_compat::{message, OpenAiCompatProvider};
@@ -15,3 +16,4 @@ pub use provider::{
     ToolSpec, Usage,
 };
 pub use registry::{ModelCapabilities, ModelDescriptor, ModelId, ModelRegistry};
+pub use router::{resolve, Requirements, RouteError};
