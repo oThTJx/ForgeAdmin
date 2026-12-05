@@ -503,26 +503,26 @@ git commit -m "feat: namespace module migrations and guard removal"
 - Strip matrix builds `base`, `mall`, `full` and asserts table/route/menu/column/
   component-import sets.
 
-- [ ] **Step 1: Write the failing strip test**
+- [x] **Step 1: Write the failing strip test**
 
 With mall: resource `mall.order`, route `/admin/mall/*`, table `mall_order`,
 component import present. Without mall (row removed): all four absent.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-admin-server --test strip_matrix`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement feature gating, UI packaging, registry**
+- [x] **Step 3: Implement feature gating, UI packaging, registry**
 
 Migrations and admin resources come from contributions only; no host DDL.
 
-- [ ] **Step 4: Add the matrix script and verify**
+- [x] **Step 4: Add the matrix script and verify**
 
 Run: `powershell -File scripts/check-strip-matrix.ps1`
 Expected: PASS for all three builds.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/forge-admin crates/modules scripts

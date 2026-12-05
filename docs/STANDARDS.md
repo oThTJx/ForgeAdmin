@@ -151,7 +151,7 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 4. 文案：`web/src/admin/shell/i18n/{zh-CN,en-US}.ts`，EN/ZH 键对齐。
 5. API：`credentials: "include"`；401 由 `@/admin` 统一回登录。
 6. 导出 `src/shell/manifest.ts`（`schemaChecksum` + `componentKeys`）。
-7. 修改后跑：`pnpm --filter forge-admin-web lint typecheck test build`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`。
+7. 修改后跑：`pnpm --filter forge-admin-web lint typecheck test build`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`；模块裁剪面跑 `scripts/check-strip-matrix.ps1`（base / mall / full）。
 
 ---
 

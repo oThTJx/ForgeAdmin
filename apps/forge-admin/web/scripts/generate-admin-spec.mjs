@@ -176,3 +176,148 @@ writeFileSync(outPath, body);
 console.log(
   `generated ${outPath} (${ids.length} resources, sha256=${sha256.slice(0, 12)}…)`,
 );
+
+// --- registry.tsx from active schema (Task 9) ---
+const registryPath = join(root, "src", "registry.tsx");
+
+/** component_key → { importPath, exportName } */
+const IMPORT_CATALOG = {
+  dashboard: { importPath: "./pages/dashboard", exportName: "DashboardPage" },
+  "system.users": { importPath: "./pages/users", exportName: "UsersPage" },
+  "system.roles": { importPath: "./pages/roles", exportName: "RolesPage" },
+  "system.menus": { importPath: "./pages/menus", exportName: "MenusPage" },
+  "system.depts": { importPath: "./pages/depts", exportName: "DeptsPage" },
+  "system.dicts": { importPath: "./pages/dicts", exportName: "DictsPage" },
+  "system.params": { importPath: "./pages/params", exportName: "ParamsPage" },
+  "monitor.sessions": {
+    importPath: "./pages/sessions",
+    exportName: "SessionsPage",
+  },
+  "monitor.login_logs": {
+    importPath: "./pages/login-logs",
+    exportName: "LoginLogsPage",
+  },
+  "monitor.audit": { importPath: "./pages/audit", exportName: "AuditPage" },
+  "monitor.server": {
+    importPath: "./pages/server-monitor",
+    exportName: "ServerMonitorPage",
+  },
+  "ops.jobs": { importPath: "./pages/jobs", exportName: "JobsPage" },
+  "ops.files": { importPath: "./pages/files", exportName: "FilesPage" },
+  "biz.orders": { importPath: "./pages/orders", exportName: "OrderList" },
+  "biz.crm.customers": {
+    importPath: "./pages/crm",
+    exportName: "CrmCustomersPage",
+  },
+  "biz.crm.contacts": {
+    importPath: "./pages/crm",
+    exportName: "CrmContactsPage",
+  },
+  "biz.crm.opportunities": {
+    importPath: "./pages/crm",
+    exportName: "CrmOpportunitiesPage",
+  },
+  "biz.crm.activities": {
+    importPath: "./pages/crm",
+    exportName: "CrmActivitiesPage",
+  },
+  "biz.crm.products": {
+    importPath: "./pages/crm",
+    exportName: "CrmProductsPage",
+  },
+  "biz.mall": {
+    importPath: "./admin/modules/mall/OrderList",
+    exportName: "MallOrderList",
+  },
+  "biz.distribution": {
+    importPath: "./admin/modules/distribution/PlanList",
+    exportName: "DistributionPlanList",
+  },
+  profile: { importPath: "./pages/profile", exportName: "ProfilePage" },
+};
+
+/** resource id → shell component key (null = no page). */
+const RESOURCE_COMPONENT_MAP = {
+  activities: "biz.crm.activities",
+  contacts: "biz.crm.contacts",
+  customers: "biz.crm.customers",
+  opportunities: "biz.crm.opportunities",
+  orders: "biz.orders",
+  products: "biz.crm.products",
+  "mall.order": "biz.mall",
+  "distribution.plan": "biz.distribution",
+  "storage.files": "ops.files",
+  "system.audit": "monitor.audit",
+  "system.depts": "system.depts",
+  "system.dict_items": "system.dicts",
+  "system.dict_types": "system.dicts",
+  "system.login_logs": "monitor.login_logs",
+  "system.menus": "system.menus",
+  "system.monitor": "monitor.server",
+  "system.notifications": null,
+  "system.params": "system.params",
+  "system.roles": "system.roles",
+  "system.sessions": "monitor.sessions",
+  "system.users": "system.users",
+  "task.jobs": "ops.jobs",
+  "task.schedules": "ops.jobs",
+};
+
+const SHELL_KEYS = [
+  "dashboard",
+  "system.users",
+  "system.roles",
+  "system.menus",
+  "system.depts",
+  "system.dicts",
+  "system.params",
+  "monitor.sessions",
+  "monitor.login_logs",
+  "monitor.audit",
+  "monitor.server",
+  "ops.jobs",
+  "ops.files",
+  "profile",
+];
+
+const activeKeys = new Set(SHELL_KEYS);
+for (const resource of doc.resources) {
+  for (const key of collectComponentKeys(resource)) {
+    activeKeys.add(key);
+  }
+  const mapped = RESOURCE_COMPONENT_MAP[resource.id];
+  if (typeof mapped === "string") {
+    activeKeys.add(mapped);
+  }
+}
+
+const registryEntries = [...activeKeys]
+  .filter((k) => IMPORT_CATALOG[k])
+  .sort((a, b) => a.localeCompare(b))
+  .map((key) => {
+    const { importPath, exportName } = IMPORT_CATALOG[key];
+    const keyLit = /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ? key : JSON.stringify(key);
+    return `  ${keyLit}: lazy(() =>
+    import(${JSON.stringify(importPath)}).then((m) => ({ default: m.${exportName} })),
+  ),`;
+  });
+
+const registryBody = `import { lazy, type ComponentType } from "react";
+
+/**
+ * GENERATED FILE — do not edit by hand.
+ * Source: apps/forge-admin/web/src/spec/admin-schema.json
+ * SHA-256: ${sha256}
+ *
+ * componentKey → page. Module UI under src/admin/modules/<name> is imported only
+ * when the active schema includes that module's resource/component_key.
+ */
+export const componentRegistry: Record<string, ComponentType> = {
+${registryEntries.join("\n")}
+};
+`;
+
+writeFileSync(registryPath, registryBody);
+console.log(
+  `generated ${registryPath} (${registryEntries.length} keys; mall=${activeKeys.has("biz.mall")})`,
+);

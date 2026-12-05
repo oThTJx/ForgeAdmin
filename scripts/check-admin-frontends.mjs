@@ -41,6 +41,8 @@ const RESOURCE_COMPONENT_MAP = {
   opportunities: "biz.crm.opportunities",
   orders: "biz.orders",
   products: "biz.crm.products",
+  "mall.order": "biz.mall",
+  "distribution.plan": "biz.distribution",
   "storage.files": "ops.files",
   "system.audit": "monitor.audit",
   "system.depts": "system.depts",

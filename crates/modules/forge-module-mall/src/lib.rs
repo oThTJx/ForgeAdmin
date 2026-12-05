@@ -1,4 +1,4 @@
-//! Mall consumer module (Plan 2 Task 5).
+//! Mall consumer module (Plan 2 Task 5 / Task 9 strip surface).
 //!
 //! Depends on `forge-module-distribution-api` only — never reads distribution tables.
 
@@ -7,14 +7,16 @@ mod service;
 pub use service::{MallOrder, MallOrderService, MemoryRetryQueue};
 
 use forge_admin_runtime::{
-    i18n_map, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec, MenuContribution,
-    MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
+    i18n_map, mount_resource_crud, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec,
+    MenuContribution, MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
+    PermissionPolicy, ResourceDataProvider, ResourceProviderContribution, TableResourceProvider,
 };
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
 use forge_contracts::capability::{
     AuditClass, CapabilityBinding, CapabilityContribution, CapabilityDescriptor, CapabilityInvoker,
     CapabilityKind, CapabilityPolicy, EffectClass, IdempotencyClass, ModuleContextBridge,
 };
+use forge_data::Executor;
 use forge_kernel::core::{ActorKind, Identity, ModuleContext, ModuleId};
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
@@ -23,15 +25,21 @@ use forge_kernel::module::{
 use forge_module_distribution_api::{
     DistributionService, SharedDistributionService, MODULE_ID as DISTRIBUTION_MODULE_ID,
 };
+use forge_web::{Router, RouterContribution};
 use serde_json::{json, Value};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
 pub const MODULE_ID: &str = "forge.module.mall";
-const RESOURCE_ID: &str = "mall.order";
+pub const RESOURCE_ID: &str = "mall.order";
+pub const COMPONENT_KEY: &str = "biz.mall";
+pub const ADMIN_ROUTE_PREFIX: &str = "/admin/mall";
+pub const TABLE_NAME: &str = "mall_order";
 
-const MALL_ORDER_SCHEMA_SQL: &str = r#"
+const MALL_ORDER_COLUMNS: &[&str] = &["id", "buyer_id", "total_cents", "accrual_id", "created_at"];
+
+pub const MALL_ORDER_SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS mall_order (
     id TEXT PRIMARY KEY,
     buyer_id TEXT NOT NULL,
@@ -42,15 +50,23 @@ CREATE TABLE IF NOT EXISTS mall_order (
 "#;
 
 pub struct MallModule {
+    db: Option<Arc<dyn Executor>>,
     orders: Arc<MallOrderService>,
 }
 
 impl MallModule {
-    /// Inject the distribution contract (same Arc the provider binds in DI).
+    /// Distribution contract only (unit tests / capability path).
     pub fn new(distribution: Arc<dyn DistributionService>) -> Self {
         Self {
+            db: None,
             orders: Arc::new(MallOrderService::new(distribution)),
         }
+    }
+
+    /// Attach host Executor for Admin CRUD provider + `/admin/mall` routes.
+    pub fn with_db(mut self, db: Arc<dyn Executor>) -> Self {
+        self.db = Some(db);
+        self
     }
 
     pub fn orders(&self) -> Arc<MallOrderService> {
@@ -91,7 +107,7 @@ impl MallModule {
         )]
     }
 
-    fn resource_definition() -> AdminResourceSpec {
+    pub fn resource_definition() -> AdminResourceSpec {
         let mut spec = AdminResourceSpec::new(RESOURCE_ID, "mall.order.access")
             .owner(MODULE_ID)
             .entries(["admin"])
@@ -103,7 +119,7 @@ impl MallModule {
             list: ViewSpec {
                 kind: ViewKind::List,
                 enabled: true,
-                component_key: None,
+                component_key: Some(COMPONENT_KEY.into()),
                 fields: vec![
                     "id".into(),
                     "buyer_id".into(),
@@ -142,20 +158,54 @@ impl MallModule {
         spec
     }
 
-    fn menu_seeds() -> Vec<MenuSeed> {
+    pub fn menu_seeds() -> Vec<MenuSeed> {
         vec![MenuSeed {
             id: "biz.mall".into(),
             parent_id: None,
             title: "商城".into(),
             title_i18n: i18n_map("商城", "Mall"),
             path: Some("/biz/mall".into()),
-            component_key: Some("biz.mall".into()),
+            component_key: Some(COMPONENT_KEY.into()),
             permission: Some("mall.order.access".into()),
             menu_type: "menu".into(),
             sort: 46,
             owner_id: MODULE_ID.into(),
         }]
     }
+
+    pub fn routes() -> Router {
+        mount_resource_crud::<PermissionPolicy>(ADMIN_ROUTE_PREFIX, RESOURCE_ID)
+    }
+
+    pub fn build_provider(db: Arc<dyn Executor>) -> Arc<dyn ResourceDataProvider> {
+        Arc::new(TableResourceProvider::new(
+            db,
+            TABLE_NAME,
+            "id",
+            MALL_ORDER_COLUMNS.iter().copied(),
+        ))
+    }
+
+    /// Strip-matrix helpers (table / route / resource / component).
+    pub fn strip_markers() -> MallStripMarkers {
+        MallStripMarkers {
+            resource_id: RESOURCE_ID,
+            table: TABLE_NAME,
+            route_prefix: ADMIN_ROUTE_PREFIX,
+            component_key: COMPONENT_KEY,
+            migration_sql: MALL_ORDER_SCHEMA_SQL,
+        }
+    }
+}
+
+/// Observable strip surface for CI / unit tests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MallStripMarkers {
+    pub resource_id: &'static str,
+    pub table: &'static str,
+    pub route_prefix: &'static str,
+    pub component_key: &'static str,
+    pub migration_sql: &'static str,
 }
 
 struct CreateOrderInvoker {
@@ -210,8 +260,11 @@ forge_kernel::forge_module_registration!(
     MODULE_ID,
     MallModule::catalog_descriptor,
     |ctx| {
+        let exec = ctx.require::<forge_data::SharedExecutor>()?;
         let shared = ctx.require::<SharedDistributionService>()?;
-        Ok(Arc::new(MallModule::new(Arc::clone(&shared.0))) as Arc<dyn Module>)
+        Ok(Arc::new(
+            MallModule::new(Arc::clone(&shared.0)).with_db(Arc::clone(&exec.0)),
+        ) as Arc<dyn Module>)
     }
 );
 
@@ -225,6 +278,18 @@ impl Module for MallModule {
         registrar
             .services()
             .bind::<MallOrderService>(move || Ok(Arc::clone(&orders)))
+            .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
+
+        let db = self.db.clone().ok_or_else(|| {
+            forge_kernel::module::ModuleError::Message(
+                "mall module requires SharedExecutor for Admin CRUD".into(),
+            )
+        })?;
+        let provider = Self::build_provider(db);
+        let provider_di = provider.clone();
+        registrar
+            .services()
+            .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || Ok(provider_di.clone()))
             .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
 
         let contrib = CapabilityContribution::try_new(
@@ -257,6 +322,13 @@ impl Module for MallModule {
             AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
             |dst, src| dst.merge(src),
         )?;
+        registrar.contribute_merge(
+            ResourceProviderContribution::single(RESOURCE_ID, provider),
+            |dst, src| dst.merge(src),
+        )?;
+        registrar.contribute_merge(RouterContribution::from_router(Self::routes()), |dst, src| {
+            dst.merge(src)
+        })?;
         Ok(())
     }
 

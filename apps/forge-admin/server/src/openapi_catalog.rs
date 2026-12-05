@@ -206,6 +206,10 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
     resources.push(forge_module_orders::resource_definition());
     #[cfg(feature = "crm")]
     resources.extend(forge_module_crm::resource_definitions());
+    #[cfg(feature = "module-mall")]
+    resources.push(forge_module_mall::MallModule::resource_definition());
+    #[cfg(feature = "module-distribution")]
+    resources.push(forge_module_distribution::DistributionModule::resource_definition());
     resources
 }
 

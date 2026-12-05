@@ -12,6 +12,7 @@ forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }
 forge-module-distribution-api = { workspace = true }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
+forge-data = { workspace = true }
 forge-web = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

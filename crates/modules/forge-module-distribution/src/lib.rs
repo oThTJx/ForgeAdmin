@@ -146,7 +146,7 @@ impl DistributionModule {
         ]
     }
 
-    fn resource_definition() -> AdminResourceSpec {
+    pub fn resource_definition() -> AdminResourceSpec {
         let mut spec = AdminResourceSpec::new(RESOURCE_ID, "distribution.plan.access")
             .owner(MODULE_ID)
             .entries(["admin"])
@@ -158,7 +158,7 @@ impl DistributionModule {
             list: ViewSpec {
                 kind: ViewKind::List,
                 enabled: true,
-                component_key: None,
+                component_key: Some("biz.distribution".into()),
                 fields: vec![
                     "id".into(),
                     "order_id".into(),
