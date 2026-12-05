@@ -7,6 +7,7 @@ mod descriptor;
 mod error;
 mod factory;
 mod graph;
+mod hook;
 mod registrar;
 mod registry;
 mod runner;
@@ -15,6 +16,7 @@ pub use contribution::ContributionRegistry;
 pub use descriptor::{
     DependencyKind, ModuleDependency, ModuleDependencyKind, ModuleDescriptor, SeamName,
 };
+pub use hook::HookSet;
 pub use semver::Version as ModuleVersion;
 pub use error::{ModuleError, ModuleResult};
 pub use factory::{

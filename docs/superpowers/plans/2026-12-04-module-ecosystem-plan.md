@@ -207,27 +207,27 @@ impl<'a> ModuleRegistrar<'a> {
 - Purity is a documented contract plus review rule; no IO types are available in
   the hook trait's signature.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Three modules register `Arc<dyn Rule>`; assert order of insertion and that one
 module can register twice.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-kernel --test hook_set`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement and document purity**
+- [x] **Step 3: Implement and document purity**
 
 Add a `//!` section in `hook.rs` stating the purity rule and its escape
 hatch (event consumer).
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-kernel`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/kernel/forge-kernel
@@ -236,7 +236,7 @@ git commit -m "feat: typed hook sets with purity rule"
 
 ### Checkpoint: after Tasks 1–3
 
-- [ ] `check-modules` gates the repo; context and hook tests pass
+- [x] `check-modules` gates the repo; context and hook tests pass
 - [ ] Human review of `ModuleContext` and the purity rule before module APIs exist
 
 ### Task 4: Distribution Provider
