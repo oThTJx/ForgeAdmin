@@ -424,3 +424,7 @@ git commit -m "feat: run evals, retention, and operations"
 - [x] Crash/restart and duplicate-trigger tests pass
 - [x] Feature-off build has zero run routes, tables, or dependencies
 - [x] Docs cover run lifecycle, retention, and the capability/tool contract
+- **Honesty:** host feature `agent-run` enables `forge-run/postgres` and binds
+  `RunsGateway` with `PgRunStore` (`wiring/ai.rs`); schema is ensured at bind
+  via `SCHEMA_SQL`. Platform e2e / `cargo test --workspace --all-features`
+  remain deferred (Windows OOM).

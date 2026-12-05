@@ -19,7 +19,9 @@ pub use customer::{
 pub use engine::{
     chat, AssistantError, AssistantRuntime, AssistantSession, AuditRow, ChatInput, ChatReply,
 };
-pub use model_loop::{tool_call, ModelLoop, ModelLoopFuture, ModelStep, ScriptedModel};
+pub use model_loop::{
+    tool_call, ModelLoop, ModelLoopFuture, ModelStep, ReplyModel, ScriptedModel,
+};
 pub use profile::{load_profiles, load_profiles_from_toml, AssistantProfile, Audience, EscalationPolicy};
 pub use skill::{apply_skills, load_skills, AssistantSkill};
 pub use sources::McpToolSource;

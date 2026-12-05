@@ -51,3 +51,24 @@ pub fn tool_call(name: &str, args: Value) -> ToolCall {
         arguments: args,
     }
 }
+
+/// Host boot model when no live provider key is configured: always replies,
+/// never invents tool calls. Replace with a gateway-backed loop for production AI.
+pub struct ReplyModel {
+    pub text: String,
+}
+
+impl ReplyModel {
+    pub fn online() -> Self {
+        Self {
+            text: "Assistant runtime is online. Configure a model API key under [ai] to enable live tool use.".into(),
+        }
+    }
+}
+
+impl ModelLoop for ReplyModel {
+    fn next<'a>(&'a self, _prompt: &'a str, _tools: &'a [String]) -> ModelLoopFuture<'a> {
+        let text = self.text.clone();
+        Box::pin(async move { Ok(ModelStep::Message(text)) })
+    }
+}

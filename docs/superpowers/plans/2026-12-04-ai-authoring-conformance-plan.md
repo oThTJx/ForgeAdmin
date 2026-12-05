@@ -30,7 +30,8 @@ projection is exercised.
 - Task 13 (KB): 0.4; after 0.3 assistant checkpoints.
 
 **Status:** **Done** — all trains complete on `feature/projections` (Tasks 1–13 +
-Final Checkpoint). Historical train map:
+Final Checkpoint). Host DI binds assistant gateways; 0.4 is MemoryKb + indexer
+(PG FTS reader deferred). Historical train map:
 
 | Train | Tasks | Gate |
 |---|---|---|
@@ -823,3 +824,9 @@ git commit -m "feat: audienced knowledge base tool source"
 - [x] Operator, customer, and skill-enabled transcripts replay deterministically
 - [x] Adding a tool source or skill needs no engine edit; docs list the contracts
 - [x] (0.4) Docs search is audience-filtered, cited, and version-checked
+- **Honesty (0.4):** production host path is `MemoryKb` loaded from
+  `scripts/kb/out/index.json` via feature `assistant` → `assistant-kb`.
+  `index-docs.mjs` still emits `index.sql` (`to_tsvector`) as the future PG FTS
+  adapter; there is no live Postgres FTS reader in `forge-assistant` yet.
+  Host DI binds `AssistantGateway` / `CustomerAssistantGateway` when `assistant`
+  is on (`wiring/ai.rs`).

@@ -20,6 +20,9 @@ pub use forge_contracts::run::{
 };
 pub use local::{LocalRunner, RunnerError};
 pub use memory::MemoryRunStore;
+pub use pg::SCHEMA_SQL as AGENT_RUN_SCHEMA_SQL;
+#[cfg(feature = "postgres")]
+pub use pg::PgRunStore;
 pub use retention::{apply_retention, RetentionPolicy, RetentionReport};
 pub use review::{ReviewError, ReviewItem, ReviewQueue};
 pub use state::assert_transition;

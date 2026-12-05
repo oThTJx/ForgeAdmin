@@ -1,7 +1,8 @@
 //! Audienced knowledge-base ToolSource (`docs.search`). Feature `kb`.
 //!
-//! Postgres `to_tsvector` / `ts_rank` is the production index path; unit tests use
-//! an in-memory corpus with the same audience + version contracts.
+//! Default runtime corpus is [`MemoryKb`] (host loads `scripts/kb/out/index.json`).
+//! `scripts/kb/index-docs.mjs` also emits `index.sql` (`to_tsvector` / `ts_rank`)
+//! for a future Postgres FTS adapter — not wired as a live reader yet.
 
 use std::collections::HashMap;
 use std::future::Future;

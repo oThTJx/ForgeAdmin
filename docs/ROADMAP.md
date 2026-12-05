@@ -42,8 +42,8 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | 0.2 | 只读 MCP 元工具（`AdminResourceSpec` → `admin.list_resources` 等） | **已落地**：`mcp_admin_tools` + `forge-mcp` stdio；不依赖 Capability catalog |
 | 0.2 | Capability catalog / 模块生态 | [Plan 1](superpowers/plans/2026-12-04-foundation-contracts-plan.md)（[ADR-022](ADR/022-contribution-contract-metadata.md) 已批准：Capability = Contribution 携带的从属契约元数据）· [Plan 2](superpowers/plans/2026-12-04-module-ecosystem-plan.md) |
 | 0.3 | 模块链接、HTTP MCP、运营/客户助手、可选依赖；受控 metrics/`analytics.snapshot` 缝已落地 | **已落地**（`feature/projections`）：Plan 3A + 3B Tasks 8–12；[Plan 2](superpowers/plans/2026-12-04-module-ecosystem-plan.md) Task 11 |
-| 0.4 | KB（audience FTS / citations） | **已落地**：3B Task 13（`forge-assistant` feature `kb`） |
-| 0.5 | Durable agent runs + case-analysis tracer | **已落地**：[Plan 5](superpowers/plans/2026-12-04-durable-agent-runs-plan.md)（feature `agent-run` / `module-case-analysis`） |
+| 0.4 | KB（audience + citations） | **已落地（MemoryKb + indexer）**：3B Task 13；host `assistant`→`assistant-kb` 启动时装载 `scripts/kb/out/index.json`。`index.sql`/`to_tsvector` 为后续 PG FTS，尚无 live reader |
+| 0.5 | Durable agent runs + case-analysis tracer | **已落地**：[Plan 5](superpowers/plans/2026-12-04-durable-agent-runs-plan.md)；host `agent-run`→`PgRunStore` + `RunsGateway` DI |
 
 程序总序见 [`superpowers/README.md`](superpowers/README.md)。Plan 0 已关闭；0.3–0.5 实现列车在 `feature/projections`。
 

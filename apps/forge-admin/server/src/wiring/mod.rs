@@ -1,6 +1,8 @@
 //! Host wiring slices — `host::build` only orchestrates.
 
 pub mod admin;
+#[cfg(any(feature = "assistant", feature = "agent-run"))]
+pub mod ai;
 pub mod auth;
 pub mod capability_preflight;
 pub mod di;

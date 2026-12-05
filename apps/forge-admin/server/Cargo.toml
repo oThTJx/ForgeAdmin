@@ -33,9 +33,11 @@ storage-s3 = ["dep:forge-storage-s3", "forge-storage-s3/live"]
 # Read-only MCP over HTTP (`POST /mcp`); off by default.
 mcp-http = ["dep:forge-mcp"]
 # Operator/customer assistant (`POST /admin/assistant/chat`); off by default.
-assistant = ["dep:forge-assistant"]
-# Durable agent runs (Plan 5); off by default.
-agent-run = ["dep:forge-run"]
+# Includes `kb` so `[assistant.knowledge]` can load DocsToolSource at boot.
+assistant = ["dep:forge-assistant", "forge-assistant/kb", "assistant-kb"]
+assistant-kb = []
+# Durable agent runs (Plan 5); off by default. Enables Postgres RunStore.
+agent-run = ["dep:forge-run", "forge-run/postgres"]
 
 [dependencies]
 forge-kernel = { workspace = true }
