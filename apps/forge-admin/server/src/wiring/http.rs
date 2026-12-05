@@ -43,8 +43,44 @@ pub fn assemble(
             Method::GET,
             "/realtime/ws",
             HandlerFn::new(crate::http::realtime_ws),
+        );
+    #[cfg(feature = "mcp-http")]
+    let protected = protected.named(
+        "host.mcp",
+        Method::POST,
+        "/mcp",
+        forge_web::HandlerFnBody::new(crate::http::mcp_http),
+    );
+    #[cfg(feature = "assistant")]
+    let protected = protected.named(
+        "host.assistant.chat",
+        Method::POST,
+        "/admin/assistant/chat",
+        forge_web::HandlerFnBody::new(crate::http::assistant_chat),
+    );
+    #[cfg(feature = "agent-run")]
+    let protected = protected.named(
+        "host.runs.start",
+        Method::POST,
+        "/admin/runs",
+        forge_web::HandlerFnBody::new(crate::http::start_run),
+    );
+    // Customer assistant is public HTTP surface (customer session injected by host).
+    #[cfg(feature = "assistant")]
+    let login_routes = login_routes
+        .named(
+            "host.customer.assistant.chat",
+            Method::POST,
+            "/assistant/chat",
+            forge_web::HandlerFnBody::new(crate::http::customer_assistant_chat),
         )
-        .merge(protected_routes);
+        .named(
+            "host.customer.assistant.escalate",
+            Method::POST,
+            "/assistant/escalate",
+            forge_web::HandlerFnBody::new(crate::http::customer_assistant_escalate),
+        );
+    let protected = protected.merge(protected_routes);
 
     let http_metrics = Arc::new(forge_web::Metrics::new());
     let mut api = Router::new()

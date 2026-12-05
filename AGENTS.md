@@ -1,6 +1,6 @@
 # Agent guide (Forge)
 
-Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or module code. It is the **source of truth** for layout, modules, authz, frontend, migrations, and host assembly. See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md) and [`docs/ADR/022-contribution-contract-metadata.md`](docs/ADR/022-contribution-contract-metadata.md).
+Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or module code. It is the **source of truth** for layout, modules, authz, frontend, migrations, and host assembly. For AI/human authoring shape choices (CRUD vs command vs job vs projection), use **[`docs/AUTHORING.md`](docs/AUTHORING.md)**. See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md) and [`docs/ADR/022-contribution-contract-metadata.md`](docs/ADR/022-contribution-contract-metadata.md).
 
 ## Hard rules
 

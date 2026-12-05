@@ -5,10 +5,16 @@
 
 mod agent;
 mod jobs;
+mod module;
 mod observability;
 
 pub use agent::run_agent_conformance;
 pub use jobs::{memory_job_queue, run_job_conformance};
+pub use module::{
+    assert_module_conformance, check_module_conformance, ModuleConformanceError,
+    ModuleConformanceInput, CODE_BUILD, CODE_CAPABILITY, CODE_CONTRIBUTION, CODE_CYCLE,
+    CODE_SEAM, CODE_SHUTDOWN,
+};
 pub use observability::run_observability_conformance;
 
 use serde::{Deserialize, Serialize};

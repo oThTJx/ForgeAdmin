@@ -119,3 +119,11 @@ Cache is never authority for identity, permissions, user status, or sessions.
 | Host `FORGE_RUN_SEEDS` / `FORGE_SEED_FORCE` | **Experimental** | Default run on, force off |
 
 Seed IDs are stable (`forge.host.admin`, `forge.module.system.menus`, extension samples). A changed checksum under the same version requires force. The ledger prevents repeat success; authors must keep seed writes idempotent — the advisory lock does not make arbitrary pool writes transactional.
+
+## Observability / doctor codes (stable-intent)
+
+| Surface | Level | Notes |
+|---------|-------|-------|
+| W3C `traceparent` + `capability.id` on capability attempt spans | **Stable-intent** | Deny-before-execute has no handler span |
+| `forge_http_requests_total` / `forge_capability_calls_total` | **Stable-intent** | Registered once in `forge-web::Metrics` |
+| Doctor codes `CONTRACT_VERSION` / `FEATURE_MISSING` / `STARTUP_DI` / `RUNTIME_DOWN` | **Stable-intent** | Machine code ≠ human hint text |

@@ -1,12 +1,22 @@
 //! AdminRuntime construction from Contribution specs + providers.
 
 use forge_admin_runtime::{
-    AdminResourceSpec, AdminRuntime, AdminUnitOfWork, AuditSink, PermissionPolicy,
-    ResourceDataProvider,
+    project_admin, AdminProjection, AdminResourceSpec, AdminRuntime, AdminUnitOfWork, AuditSink,
+    PermissionPolicy, ProjectAdminOutput, ResourceDataProvider,
 };
+use forge_compose::CapabilityCatalog;
 use forge_events::{OutboxAppenderAdapter, PgOutboxStore};
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// Merge capability Admin projections with legacy resource specs (legacy wins).
+pub fn merge_admin_projections(
+    catalog: &CapabilityCatalog,
+    projections: &[AdminProjection],
+    legacy: &[AdminResourceSpec],
+) -> Result<ProjectAdminOutput, forge_admin_runtime::ProjectionError> {
+    project_admin(catalog, projections, legacy)
+}
 
 pub fn build_runtime(
     audit: Arc<dyn AuditSink>,

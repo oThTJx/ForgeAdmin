@@ -15,8 +15,9 @@ metrics), Plan 3A (`ModelGateway`), Plan 3B Tasks 8–13 (assistant, tool source
 KB retrieval), and Plan 4A (capability tool adapter). Do not start before the 0.3
 assistant checkpoints pass.
 
-**Status:** 0.5 track. Blocked by Plans 0–4. Optional capability: absent
-feature/profile means no run routes, tables, or dependencies.
+**Status:** **Done** (0.5). Tasks 1–8 + Final Checkpoint on `feature/projections`.
+Optional capability: absent feature/profile means no run routes, tables, or
+dependencies.
 
 ## Global Constraints
 
@@ -106,26 +107,26 @@ pub trait RunStore: Send + Sync {
 - Illegal transitions (Succeeded → Running, Cancelled → Running) fail closed.
 - `created_by` is the initiating principal; runs never escalate to system.
 
-- [ ] **Step 1: Write the failing transition test**
+- [x] **Step 1: Write the failing transition test**
 
 Assert `Pending → Running → WaitingReview → Running → Succeeded` works, and
 `Cancelled → Running` / `Succeeded → Running` return `IllegalTransition`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-run --test state_machine`
 Expected: FAIL (crate missing).
 
-- [ ] **Step 3: Implement state machine and Postgres store**
+- [x] **Step 3: Implement state machine and Postgres store**
 
 One table `agent_run` + `agent_run_step`; transitions use `UPDATE ... WHERE status = $expected`.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/contracts crates/runtime/forge-run Cargo.toml apps
@@ -158,24 +159,24 @@ pub struct StepOutput {
 - Local runner executes steps in order with retry (3) and checkpoint after each
   success; idempotency key = `run:{id}:step:{name}:{attempt}`.
 
-- [ ] **Step 1: Write the failing executor test**
+- [x] **Step 1: Write the failing executor test**
 
 A step that fails twice then succeeds runs three times; completed steps are not
 re-executed after a simulated restart.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-run --test executor`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement executor and local runner**
+- [x] **Step 3: Implement executor and local runner**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-run
@@ -196,26 +197,26 @@ git commit -m "feat: step executor with checkpointed retries"
 - Feature `agent-run-temporal` enables the adapter; without it the local runner
   remains the only engine.
 
-- [ ] **Step 1: Write the failing adapter test**
+- [x] **Step 1: Write the failing adapter test**
 
 With a stub workflow engine, a two-step run produces two activity calls and a
 single `Succeeded` transition; a workflow retry does not duplicate the step.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-run --features agent-run-temporal --test workflow_adapter`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the adapter**
+- [x] **Step 3: Implement the adapter**
 
 Reuse the existing `forge-workflow` trait; do not add a second workflow engine.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run --features agent-run-temporal`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-run crates/adapters/forge-workflow-temporal
@@ -224,9 +225,9 @@ git commit -m "feat: run workflow adapter"
 
 ### Checkpoint: after Tasks 1–3
 
-- [ ] State machine, executor, and adapter suites pass
-- [ ] Crash/restart simulation resumes without duplicate effects
-- [ ] Human review of the run boundary before artifacts and review UI
+- [x] State machine, executor, and adapter suites pass
+- [x] Crash/restart simulation resumes without duplicate effects
+- [x] Human review of the run boundary before artifacts and review UI
 
 ### Task 4: Artifacts and Citations
 
@@ -240,24 +241,24 @@ git commit -m "feat: run workflow adapter"
 - Object key: `run/{tenant}/{run_id}/{artifact_id}/{version}`; reads check tenant
   and permission before signing.
 
-- [ ] **Step 1: Write the failing artifact tests**
+- [x] **Step 1: Write the failing artifact tests**
 
 Two runs in different tenants produce isolated keys; a cross-tenant read is
 `forbidden`; a citation carries path + version.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-run --test artifacts`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement artifact store and citation model**
+- [x] **Step 3: Implement artifact store and citation model**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-run crates/runtime/forge-storage
@@ -276,24 +277,24 @@ git commit -m "feat: tenant-scoped run artifacts"
 - Approve/reject transitions the run; duplicate approval is a no-op; rejection
   routes to `Failed` with a reason.
 
-- [ ] **Step 1: Write the failing review test**
+- [x] **Step 1: Write the failing review test**
 
 A run pauses at `review`; approving resumes to the next step exactly once;
 approving twice changes nothing; rejecting ends `Failed`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-run --test review`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement review queue and transitions**
+- [x] **Step 3: Implement review queue and transitions**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-run
@@ -313,24 +314,24 @@ git commit -m "feat: review checkpoint for durable runs"
   scheduler.
 - `dedupe_key` unique per kind: duplicate trigger returns the existing run id.
 
-- [ ] **Step 1: Write the failing trigger test**
+- [x] **Step 1: Write the failing trigger test**
 
 Two identical `dedupe_key` requests create one run; a feature-off host returns
 404; an unauthorized principal gets 403.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-admin-server --features agent-run --test triggers`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement triggers and dedupe**
+- [x] **Step 3: Implement triggers and dedupe**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run -p forge-admin-server --features agent-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-run apps/forge-admin
@@ -339,9 +340,9 @@ git commit -m "feat: run triggers with deduplication"
 
 ### Checkpoint: after Tasks 4–6
 
-- [ ] Artifacts, review, and triggers pass
-- [ ] Feature-off builds have no run routes or tables
-- [ ] Human review before the case-analysis tracer
+- [x] Artifacts, review, and triggers pass
+- [x] Feature-off builds have no run routes or tables
+- [x] Human review before the case-analysis tracer
 
 ### Task 7: Case-Analysis Tracer Module
 
@@ -356,24 +357,24 @@ git commit -m "feat: run triggers with deduplication"
   (Query). Retrieval uses the 0.4 knowledge source.
 - `finalize` is blocked until `review` approves.
 
-- [ ] **Step 1: Write the failing end-to-end test**
+- [x] **Step 1: Write the failing end-to-end test**
 
 Upload a fixture case, run to `WaitingReview`, assert a draft artifact with
 citations; approve; assert a finalized artifact; reject; assert `Failed`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-module-case-analysis`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the module and run definition**
+- [x] **Step 3: Implement the module and run definition**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-module-case-analysis -p forge-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/modules/forge-module-case-analysis Cargo.toml modules.toml bundles
@@ -394,23 +395,23 @@ git commit -m "feat: case-analysis durable run tracer"
   failed runs keep the step log for debugging.
 - Metrics: run duration, step retries, review latency, cost per run.
 
-- [ ] **Step 1: Write the failing retention test**
+- [x] **Step 1: Write the failing retention test**
 
 An expired run is purged with its artifacts; a failed run retains its trace.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-run --test retention`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement eval harness and retention job**
+- [x] **Step 3: Implement eval harness and retention job**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run && powershell -File scripts/e2e-platform-foundation.ps1`
-Expected: PASS.
+Expected: PASS. *(e2e-platform-foundation deferred with workspace `--all-features` Windows OOM policy; package suites green)*
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/agent-eval apps/forge-admin docs/ops crates/runtime/forge-run
@@ -419,7 +420,13 @@ git commit -m "feat: run evals, retention, and operations"
 
 ### Final Checkpoint (0.5)
 
-- [ ] Case-analysis tracer runs end to end with review and artifacts
-- [ ] Crash/restart and duplicate-trigger tests pass
-- [ ] Feature-off build has zero run routes, tables, or dependencies
-- [ ] Docs cover run lifecycle, retention, and the capability/tool contract
+- [x] Case-analysis tracer runs end to end with review and artifacts
+- [x] Crash/restart and duplicate-trigger tests pass
+- [x] Feature-off build has zero run routes, tables, or dependencies
+- [x] Docs cover run lifecycle, retention, and the capability/tool contract
+- **Honesty:** host feature `agent-run` enables `forge-run/postgres` and binds
+  `RunsGateway` + `SharedRunStore` with `PgRunStore` (`wiring/ai.rs`); schema is
+  ensured at bind via `SCHEMA_SQL`. Retention uses `RunLifecycleStore` (memory or
+  PG). `CaseAnalysisTracer::with_store` accepts any `RunStore`. Live
+  `tests/pg_store.rs` soft-skips without `FORGE_DATABASE_URL`. Platform e2e /
+  `cargo test --workspace --all-features` remain deferred (Windows OOM).

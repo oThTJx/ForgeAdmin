@@ -1,0 +1,141 @@
+//! Tenant-scoped run artifacts with citations (Plan 5 Task 4).
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use forge_contracts::run::{ArtifactRef, RunId};
+use forge_contracts::storage::{ObjectKey, ObjectStore, ObjectStoreError, PutObject};
+use forge_storage::MemoryObjectStore;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Citation {
+    pub path: String,
+    pub version: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewArtifact {
+    pub name: String,
+    pub kind: String,
+    pub bytes: Vec<u8>,
+    pub citations: Vec<Citation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredArtifact {
+    pub reference: ArtifactRef,
+    pub key: String,
+    pub kind: String,
+    pub citations: Vec<Citation>,
+    pub tenant: String,
+}
+
+#[derive(Debug, thiserror::Error, Clone, PartialEq, Eq)]
+pub enum ArtifactError {
+    #[error("forbidden")]
+    Forbidden,
+    #[error("not found")]
+    NotFound,
+    #[error("invalid: {0}")]
+    Invalid(String),
+    #[error("store: {0}")]
+    Store(String),
+}
+
+impl From<ObjectStoreError> for ArtifactError {
+    fn from(e: ObjectStoreError) -> Self {
+        match e {
+            ObjectStoreError::Forbidden(_) => ArtifactError::Forbidden,
+            ObjectStoreError::NotFound(_) => ArtifactError::NotFound,
+            other => ArtifactError::Store(other.to_string()),
+        }
+    }
+}
+
+/// Object key: `run/{tenant}/{run_id}/{artifact_id}/{version}`.
+pub fn artifact_object_key(tenant: &str, run_id: &str, artifact_id: &str, version: u32) -> String {
+    let tenant = if tenant.is_empty() { "_none" } else { tenant };
+    format!("run/{tenant}/{run_id}/{artifact_id}/{version}")
+}
+
+pub struct RunArtifactStore {
+    objects: MemoryObjectStore,
+    meta: Mutex<HashMap<String, StoredArtifact>>,
+}
+
+impl RunArtifactStore {
+    pub fn new() -> Self {
+        Self {
+            objects: MemoryObjectStore::new(b"forge-run-test-key"),
+            meta: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub async fn put(
+        &self,
+        tenant: &str,
+        run_id: &RunId,
+        artifact: NewArtifact,
+    ) -> Result<StoredArtifact, ArtifactError> {
+        if artifact.name.is_empty() {
+            return Err(ArtifactError::Invalid("name required".into()));
+        }
+        let id = Uuid::new_v4().to_string();
+        let version = 1u32;
+        let key_s = artifact_object_key(tenant, &run_id.0, &id, version);
+        let key = ObjectKey::new(key_s.clone()).map_err(|e| ArtifactError::Invalid(e.to_string()))?;
+        self.objects
+            .put(PutObject {
+                key: key.clone(),
+                bytes: artifact.bytes,
+                content_type: "application/octet-stream".into(),
+            })
+            .await?;
+        let stored = StoredArtifact {
+            reference: ArtifactRef {
+                id: id.clone(),
+                name: artifact.name,
+                version,
+            },
+            key: key_s.clone(),
+            kind: artifact.kind,
+            citations: artifact.citations,
+            tenant: tenant.to_string(),
+        };
+        self.meta
+            .lock()
+            .expect("poison")
+            .insert(key_s, stored.clone());
+        Ok(stored)
+    }
+
+    /// Read bytes only when the caller tenant matches the artifact tenant.
+    pub async fn get_bytes(
+        &self,
+        caller_tenant: &str,
+        key: &str,
+    ) -> Result<(Vec<u8>, StoredArtifact), ArtifactError> {
+        let meta = self
+            .meta
+            .lock()
+            .expect("poison")
+            .get(key)
+            .cloned()
+            .ok_or(ArtifactError::NotFound)?;
+        if meta.tenant != caller_tenant {
+            return Err(ArtifactError::Forbidden);
+        }
+        let object_key =
+            ObjectKey::new(key.to_string()).map_err(|e| ArtifactError::Invalid(e.to_string()))?;
+        let bytes = self.objects.get_bytes(&object_key).await?;
+        Ok((bytes, meta))
+    }
+}
+
+impl Default for RunArtifactStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}

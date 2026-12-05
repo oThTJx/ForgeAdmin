@@ -59,14 +59,29 @@ impl FixtureServer {
     }
 
     pub async fn tools_call(&self, name: &str, arguments: Value) -> Result<Value, CallError> {
+        self.tools_call_with(&self.actor, name, arguments, None, None)
+            .await
+    }
+
+    /// Tool call with an explicit actor (HTTP session principal) and request meta.
+    pub async fn tools_call_with(
+        &self,
+        actor: &AdminPrincipal,
+        name: &str,
+        arguments: Value,
+        client_ip: Option<&str>,
+        user_agent: Option<&str>,
+    ) -> Result<Value, CallError> {
         if !MCP_ADMIN_TOOL_NAMES.contains(&name) {
-            self.audit_decision(name, None, "deny_unknown_tool").await;
+            self.audit_decision(actor, name, None, "deny_unknown_tool", client_ip, user_agent)
+                .await;
             return Err(CallError::invalid_params(format!("unknown tool: {name}")));
         }
 
         match name {
             "admin.list_resources" => {
-                self.audit_decision(name, None, "allow").await;
+                self.audit_decision(actor, name, None, "allow", client_ip, user_agent)
+                    .await;
                 let resources: Vec<Value> = self
                     .schema
                     .resources
@@ -89,18 +104,34 @@ impl FixtureServer {
                     .iter()
                     .find(|r| r.id == resource)
                     .ok_or_else(|| CallError::invalid_params(format!("unknown resource: {resource}")))?;
-                self.audit_decision(name, Some(resource.as_str()), "allow").await;
+                self.audit_decision(
+                    actor,
+                    name,
+                    Some(resource.as_str()),
+                    "allow",
+                    client_ip,
+                    user_agent,
+                )
+                .await;
                 Ok(tool_text(serde_json::to_value(spec).unwrap_or(json!({}))))
             }
             "admin.query_records" => {
                 let resource = required_str(&arguments, "resource")?;
                 match self
                     .runtime
-                    .list(&self.actor, UserQuery::new(&resource))
+                    .list(actor, UserQuery::new(&resource))
                     .await
                 {
                     Ok(page) => {
-                        self.audit_decision(name, Some(resource.as_str()), "allow").await;
+                        self.audit_decision(
+                            actor,
+                            name,
+                            Some(resource.as_str()),
+                            "allow",
+                            client_ip,
+                            user_agent,
+                        )
+                        .await;
                         let items: Vec<Value> = page
                             .items
                             .iter()
@@ -117,12 +148,27 @@ impl FixtureServer {
                         })))
                     }
                     Err(AdminError::Forbidden(reason)) => {
-                        self.audit_decision(name, Some(resource.as_str()), "deny")
-                            .await;
+                        self.audit_decision(
+                            actor,
+                            name,
+                            Some(resource.as_str()),
+                            "deny",
+                            client_ip,
+                            user_agent,
+                        )
+                        .await;
                         Err(CallError::forbidden(reason))
                     }
                     Err(e) => {
-                        self.audit_decision(name, Some(resource.as_str()), "error").await;
+                        self.audit_decision(
+                            actor,
+                            name,
+                            Some(resource.as_str()),
+                            "error",
+                            client_ip,
+                            user_agent,
+                        )
+                        .await;
                         Err(CallError::failed(e.to_string()))
                     }
                 }
@@ -132,28 +178,58 @@ impl FixtureServer {
                 let id = required_str(&arguments, "id")?;
                 match self
                     .runtime
-                    .view(&self.actor, &resource, &RecordId::new(&id))
+                    .view(actor, &resource, &RecordId::new(&id))
                     .await
                 {
                     Ok(Some(record)) => {
-                        self.audit_decision(name, Some(resource.as_str()), "allow").await;
+                        self.audit_decision(
+                            actor,
+                            name,
+                            Some(resource.as_str()),
+                            "allow",
+                            client_ip,
+                            user_agent,
+                        )
+                        .await;
                         Ok(tool_text(json!({
                             "id": record.id.0,
                             "data": record.data,
                         })))
                     }
                     Ok(None) => {
-                        self.audit_decision(name, Some(resource.as_str()), "not_found")
-                            .await;
+                        self.audit_decision(
+                            actor,
+                            name,
+                            Some(resource.as_str()),
+                            "not_found",
+                            client_ip,
+                            user_agent,
+                        )
+                        .await;
                         Err(CallError::invalid_params("record not found"))
                     }
                     Err(AdminError::Forbidden(reason)) => {
-                        self.audit_decision(name, Some(resource.as_str()), "deny")
-                            .await;
+                        self.audit_decision(
+                            actor,
+                            name,
+                            Some(resource.as_str()),
+                            "deny",
+                            client_ip,
+                            user_agent,
+                        )
+                        .await;
                         Err(CallError::forbidden(reason))
                     }
                     Err(e) => {
-                        self.audit_decision(name, Some(resource.as_str()), "error").await;
+                        self.audit_decision(
+                            actor,
+                            name,
+                            Some(resource.as_str()),
+                            "error",
+                            client_ip,
+                            user_agent,
+                        )
+                        .await;
                         Err(CallError::failed(e.to_string()))
                     }
                 }
@@ -162,9 +238,17 @@ impl FixtureServer {
         }
     }
 
-    async fn audit_decision(&self, tool: &str, resource: Option<&str>, decision: &str) {
+    async fn audit_decision(
+        &self,
+        actor: &AdminPrincipal,
+        tool: &str,
+        resource: Option<&str>,
+        decision: &str,
+        client_ip: Option<&str>,
+        user_agent: Option<&str>,
+    ) {
         let entry = AuditEntry::new(
-            self.actor.identity.user_id.clone(),
+            actor.identity.user_id.clone(),
             resource.unwrap_or("mcp"),
             None,
             "mcp.tool_call",
@@ -173,6 +257,8 @@ impl FixtureServer {
                 "tool": tool,
                 "resource": resource,
                 "decision": decision,
+                "client_ip": client_ip,
+                "user_agent": user_agent,
             })),
         );
         let _ = self.audit.append(entry).await;
@@ -222,6 +308,17 @@ impl CallError {
 
 /// Handle one JSON-RPC request object; returns a response object (or None for notifications).
 pub async fn handle_rpc(server: &FixtureServer, req: Value) -> Option<Value> {
+    handle_rpc_as(server, &server.actor, req, None, None).await
+}
+
+/// HTTP / multi-principal entry: same tool registry and policy path as stdio.
+pub async fn handle_rpc_as(
+    server: &FixtureServer,
+    actor: &AdminPrincipal,
+    req: Value,
+    client_ip: Option<&str>,
+    user_agent: Option<&str>,
+) -> Option<Value> {
     let id = req.get("id").cloned();
     let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
     let params = req.get("params").cloned().unwrap_or(json!({}));
@@ -244,7 +341,10 @@ pub async fn handle_rpc(server: &FixtureServer, req: Value) -> Option<Value> {
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
-            match server.tools_call(name, arguments).await {
+            match server
+                .tools_call_with(actor, name, arguments, client_ip, user_agent)
+                .await
+            {
                 Ok(v) => v,
                 Err(e) => {
                     return Some(json!({

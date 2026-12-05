@@ -112,26 +112,26 @@ pub fn load_ai_config(profile: &ProfileManifest) -> Result<AiConfig, ConfigError
 - Invalid model id, missing provider, or a purpose pointing at an unknown model
   fails at startup with the offending key.
 
-- [ ] **Step 1: Write the failing config test**
+- [x] **Step 1: Write the failing config test**
 
 A profile with `tool_use = "no-such-model"` returns `UnknownModel { purpose, model }`.
 A valid profile resolves `chat → default`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-model --test config`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement registry and loader**
+- [x] **Step 3: Implement registry and loader**
 
 Parse TOML; validate that every purpose model exists and its provider is configured.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-model`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-model Cargo.toml apps
@@ -191,26 +191,26 @@ pub enum ProviderError {
   via `base_url`.
 - Tool calls and usage are mapped into the shared `Completion` type.
 
-- [ ] **Step 1: Write the failing provider test**
+- [x] **Step 1: Write the failing provider test**
 
 Against a local fixture server, a tool-use response yields one tool call and
 usage; a 429 maps to `RateLimited`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-model --test provider`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the adapter**
+- [x] **Step 3: Implement the adapter**
 
 Reuse `rig` where it fits; keep provider-specific mapping in this crate.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-model`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-model
@@ -249,27 +249,27 @@ pub enum RouteError {
 - `NoEligibleModel { purpose, missing: ["tools"] }` is explicit.
 - Tenant/profile override, when present, is applied before global defaults.
 
-- [ ] **Step 1: Write the failing routing tests**
+- [x] **Step 1: Write the failing routing tests**
 
 `tool_use` with tools skips a model whose `tools = false` and picks the next
 fallback. A context requirement larger than every model fails with
 `NoEligibleModel`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-model --test router`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the resolver**
+- [x] **Step 3: Implement the resolver**
 
 No randomness, no model-based routing.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-model`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-model
@@ -278,9 +278,9 @@ git commit -m "feat: deterministic purpose routing"
 
 ### Checkpoint: after Tasks 1–3
 
-- [ ] Config, provider, and routing suites pass
-- [ ] A tool-use request cannot land on a non-tool model
-- [ ] Human review before budgets and fallback behavior
+- [x] Config, provider, and routing suites pass
+- [x] A tool-use request cannot land on a non-tool model
+- [x] Human review before budgets and fallback behavior
 
 ### Task 4: Retry, Fallback, Circuit Breaker, Timeout
 
@@ -315,24 +315,24 @@ impl ModelGateway {
 }
 ```
 
-- [ ] **Step 1: Write the failing fallback test**
+- [x] **Step 1: Write the failing fallback test**
 
 Primary returns 429 twice; executor falls back once and succeeds, recording
 `fallback_reason = rate_limited`. A non-tool fallback is skipped for tool use.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-model --test fallback`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement executor**
+- [x] **Step 3: Implement executor**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-model`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-model
@@ -355,24 +355,24 @@ git commit -m "feat: retries, fallback, and circuit breaker"
   Over-budget returns `BudgetExceeded` before the provider call.
 - OTel span attributes + Langfuse event reuse `forge-obs`; no second telemetry stack.
 
-- [ ] **Step 1: Write the failing budget test**
+- [x] **Step 1: Write the failing budget test**
 
 A run with a $0.01 budget rejects a request estimated above it; the provider is
 never called. Usage rows carry model and cost.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-model --test usage`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement accounting and telemetry**
+- [x] **Step 3: Implement accounting and telemetry**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-model`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-model apps
@@ -393,24 +393,24 @@ git commit -m "feat: usage accounting and budgets"
 - `gateway_url` set → all requests go to that base URL; local budget becomes
   advisory and the owner is recorded in the config.
 
-- [ ] **Step 1: Write the failing gateway test**
+- [x] **Step 1: Write the failing gateway test**
 
 With `gateway_url`, the adapter targets the gateway; without it, the provider
 `base_url`. The eval script fails on a tool-call mismatch.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-model --test gateway`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement gateway passthrough and eval script**
+- [x] **Step 3: Implement gateway passthrough and eval script**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
-Run: `cargo test -p forge-model && node scripts/model-eval/run.mjs --dry-run`
+Run: `cargo test -p forge-model && node scripts/model-eval/run.cjs --dry-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-model scripts/model-eval
@@ -419,7 +419,7 @@ git commit -m "feat: model eval gate and gateway passthrough"
 
 ### Final Checkpoint (3A)
 
-- [ ] Multi-provider config resolves by purpose; tool-use never downgrades
-- [ ] Budgets and usage records work per run/session/tenant
-- [ ] Gateway passthrough tested; keys only from env
-- [ ] Plan 3B can call `Purpose::ToolUse` with no model name in product code
+- [x] Multi-provider config resolves by purpose; tool-use never downgrades
+- [x] Budgets and usage records work per run/session/tenant
+- [x] Gateway passthrough tested; keys only from env
+- [x] Plan 3B can call `Purpose::ToolUse` with no model name in product code

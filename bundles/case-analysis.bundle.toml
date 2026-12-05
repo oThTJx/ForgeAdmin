@@ -1,0 +1,9 @@
+name = "case-analysis"
+
+# Optional sample profile modules for durable case-analysis runs (Plan 5).
+# Host feature: `module-case-analysis` (off by default).
+
+[[modules]]
+id = "case-analysis"
+module = "forge.module.case_analysis"
+enable = true

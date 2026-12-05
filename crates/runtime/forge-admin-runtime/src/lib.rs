@@ -16,6 +16,7 @@ mod menu_seed;
 mod meta;
 mod outbox;
 mod policy;
+mod projection;
 mod provider;
 mod query_params;
 mod relation;
@@ -46,6 +47,10 @@ mod xlsx;
 pub use contribution::{
     AdminResourceContribution, MenuContribution, MigrationContribution, MigrationFragment,
     PermissionContribution, ResourceProviderContribution, UiSlotContribution,
+};
+pub use projection::{
+    project_admin, AdminProjection, AdminProjectionContribution, ProjectAdminOutput,
+    ProjectionError, ProjectionErrorCode,
 };
 pub use xlsx::{export_bytes, import_rows};
 

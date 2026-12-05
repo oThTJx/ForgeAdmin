@@ -38,11 +38,18 @@ impl Default for Series {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct CapabilityKey {
+    capability: String,
+    decision: String,
+}
+
 /// Process-wide request metrics.
 pub struct Metrics {
     started: Instant,
     inflight: AtomicU64,
     series: Mutex<BTreeMap<Key, Series>>,
+    capability_calls: Mutex<BTreeMap<CapabilityKey, u64>>,
 }
 
 impl Default for Metrics {
@@ -57,7 +64,21 @@ impl Metrics {
             started: Instant::now(),
             inflight: AtomicU64::new(0),
             series: Mutex::new(BTreeMap::new()),
+            capability_calls: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// Record one capability invocation decision (`allow` / `deny`). Registered once.
+    pub fn capability_call(&self, capability: &str, decision: &str) {
+        let key = CapabilityKey {
+            capability: capability.to_string(),
+            decision: decision.to_string(),
+        };
+        let mut guard = self
+            .capability_calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard.entry(key).or_insert(0) += 1;
     }
 
     pub fn request_started(&self) {
@@ -114,6 +135,24 @@ impl Metrics {
                 out,
                 "forge_http_requests_total{{{labels},status=\"{}\"}} {}",
                 key.status, series.count
+            );
+        }
+
+        out.push_str(
+            "# HELP forge_capability_calls_total Capability invocations by decision\n",
+        );
+        out.push_str("# TYPE forge_capability_calls_total counter\n");
+        let cap = self
+            .capability_calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for (key, count) in cap.iter() {
+            let _ = writeln!(
+                out,
+                "forge_capability_calls_total{{capability=\"{}\",decision=\"{}\"}} {}",
+                escape(&key.capability),
+                escape(&key.decision),
+                count
             );
         }
 

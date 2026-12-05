@@ -4,6 +4,7 @@
 //! Runs never hold Data transactions across tools.
 
 mod approval;
+mod capability_tool;
 mod checkpoint;
 mod error;
 mod guardrail;
@@ -19,6 +20,10 @@ mod trace;
 pub use approval::{
     recover_after_crash, schema_for, ApprovalExecutor, CountingTool, ToolApproval,
     ToolApprovalDecision,
+};
+pub use capability_tool::{
+    capability_tools, invoke_capability_tool, ApprovalRequirement, CapabilityTool, ProjectionError,
+    ProjectionErrorCode,
 };
 pub use checkpoint::{Checkpoint, Checkpointer, MemoryCheckpointer};
 pub use error::{AgentError, AgentResult};

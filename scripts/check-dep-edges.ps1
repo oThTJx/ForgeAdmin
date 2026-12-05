@@ -101,7 +101,7 @@ function Get-PackageRuleViolations {
     $capability = @(
         "forge-web", "forge-web-axum", "forge-config", "forge-admin-runtime", "forge-agent",
         "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs", "forge-obs",
-        "forge-analytics"
+        "forge-analytics", "forge-model"
     )
     $adminModules = @(
         "forge-module-system", "forge-module-task", "forge-module-storage",
@@ -124,7 +124,8 @@ function Get-PackageRuleViolations {
     $rules = @{
         "forge-contracts"      = $capability + $adapters + $adminModules + $profileModules + $apps + $dbDrivers + $uiFrameworks + $extensionDead + @("forge-testkit", "forge-compose")
         "forge-kernel"         = $frameworkNoHost + $adapters + $apps + $extensionDead
-        "forge-compose"        = $adminModules + $apps + $extensionDead + @("forge-web", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data")
+        "forge-compose"        = $adminModules + $apps + $extensionDead + @("forge-web", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data", "forge-model")
+        "forge-model"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data") + $adminModules + $extensionDead
         "forge-web"            = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
         "forge-config"         = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $apps + $extensionDead
         "forge-data"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres", "forge-obs") + $adminModules + $extensionDead

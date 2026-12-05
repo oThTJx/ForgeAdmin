@@ -57,6 +57,8 @@ fn profile_loads_repo_bundles() {
         kind: HostKind::Admin,
         bundles: vec!["base".into(), "admin".into()],
         modules: vec![],
+        ai: None,
+        assistant: None,
     };
     let resolved = resolve_profile(&profile, root.join("bundles")).expect("resolve");
     assert_eq!(resolved.name, "admin");

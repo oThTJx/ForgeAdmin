@@ -1,0 +1,33 @@
+﻿{
+  "inspect_schema_version": 1,
+  "profile": {
+    "name": "workspace",
+    "kind": "admin"
+  },
+  "modules": [
+    {
+      "id": "forge.module.crm",
+      "enable": true
+    },
+    {
+      "id": "forge.module.orders",
+      "enable": true
+    },
+    {
+      "id": "forge.module.storage",
+      "enable": true
+    },
+    {
+      "id": "forge.module.system",
+      "enable": true
+    },
+    {
+      "id": "forge.module.task",
+      "enable": true
+    }
+  ],
+  "seams": [],
+  "capabilities": [],
+  "projections": [],
+  "diagnostics": []
+}

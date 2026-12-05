@@ -122,6 +122,24 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
     b.singleton::<Arc<OriginPolicy>>(move || Ok(ws_origins.clone()))
         .map_err(|e| e.to_string())?;
 
+    #[cfg(feature = "mcp-http")]
+    {
+        // Live AdminRuntime→MCP bridge lands with host schema export; fixture keeps
+        // the feature-gated route injectable for smoke / integration tests.
+        let gateway = crate::http::McpHttpGateway::new(forge_mcp::FixtureServer::notes(
+            "host",
+            &["*"],
+        ));
+        b.singleton::<crate::http::McpHttpGateway>(move || Ok(gateway.clone()))
+            .map_err(|e| e.to_string())?;
+    }
+
+    #[cfg(feature = "assistant")]
+    crate::wiring::ai::bind_assistant(b)?;
+
+    #[cfg(feature = "agent-run")]
+    crate::wiring::ai::bind_agent_runs(b, &db).await?;
+
     let optional_cache: Option<Arc<Cache>> = match config.cache_driver {
         CacheDriver::None => None,
         CacheDriver::Memory => {

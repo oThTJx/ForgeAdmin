@@ -66,12 +66,10 @@ Final Checkpoint.
 `AdminResourceSpec` only. Plan 3B Tasks 8–12 (assistant) require Plan 2 Task 2
 (`ModuleContext`) + 3A; capability-id tools require Plan 4A after Plan 1.
 
-**Current authorization:** Plan 0 only. Plans 1–5 are frozen until Plan 0's
-Final Checkpoint passes; the plan set is a program, not this week's task list.
-
-Plan 5 depends on Plans 1–4 and stays blocked until the 0.3 assistant
-checkpoints and 4A/4B pass. Every AI capability (assistant, analytics, knowledge,
-MCP, runs) is optional: a Cargo feature plus a profile section, absent by default.
+**Current authorization:** Plan 0 Final Checkpoint passed (`v0.1.0`). Plans 1–5
+implementation trains are **complete** on `feature/projections` (see program
+index). Every AI capability (assistant, analytics, knowledge, MCP, runs) remains
+optional: a Cargo feature plus a profile section, absent by default.
 
 ## Plan-set review resolutions (2026-12-04)
 
@@ -115,15 +113,15 @@ Invoker         JSON boundary that converts CapabilityInvokeContext -> ModuleCon
 
 ## Milestones
 
-- [ ] **M0:** Release gate: binary boots outside the repo, one host, registry catalog, schema-driven UI.
-- [ ] **M1:** Capability descriptors, atomic bindings, catalog, and preflight pass.
-- [ ] **M2:** Module ecosystem: `-api` contracts, pure hooks, namespaced migrations, strip matrix.
-- [ ] **M3:** Model policy resolves by purpose; AI-authoring conformance and inspect diagnostics pass.
-- [ ] **M4:** Assistant (operator/customer) and Admin consume the Capability
+- [x] **M0:** Release gate: binary boots outside the repo, one host, registry catalog, schema-driven UI.
+- [x] **M1:** Capability descriptors, atomic bindings, catalog, and preflight pass.
+- [x] **M2:** Module ecosystem: `-api` contracts, pure hooks, namespaced migrations, strip matrix.
+- [x] **M3:** Model policy resolves by purpose; AI-authoring conformance and inspect diagnostics pass.
+- [x] **M4:** Assistant (operator/customer) and Admin consume the Capability
       catalog; 0.2 MCP meta tools consume `AdminResourceSpec` as a compatibility
       projection, and join the catalog after Plan 1 + Plan 4A.
-- [ ] **M5:** Worker role and production evidence baseline recorded.
-- [ ] **M6:** Durable runs: case-analysis tracer with review, artifacts, and restart proof.
+- [x] **M5:** Worker role and production evidence baseline recorded.
+- [x] **M6:** Durable runs: case-analysis tracer with review, artifacts, and restart proof.
 
 ## Final Acceptance
 

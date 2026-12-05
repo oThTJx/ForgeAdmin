@@ -113,3 +113,13 @@ over silent dual-read when a major format is unknown.
 | `apps/worker` | Jobs worker, no HTTP |
 
 Copy a profile host, adjust path deps, then `cargo check` / `cargo run`.
+
+## Observability and doctor
+
+- Capability attempt spans must carry `traceparent` and `capability.id`.
+  Unsupported contract majors fail closed before handler execution; doctor maps
+  that class to `CONTRACT_VERSION`.
+- Metric names `forge_http_requests_total` and `forge_capability_calls_total`
+  are stable-intent; do not dual-register under a second prefix.
+- `forge doctor` frozen codes: `CONTRACT_VERSION`, `FEATURE_MISSING`,
+  `STARTUP_DI`, `RUNTIME_DOWN`.

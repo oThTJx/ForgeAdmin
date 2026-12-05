@@ -81,3 +81,11 @@ api = ""
 contract_version = "0.1.0"
 feature = "profile-worker"
 requires = []
+
+[[module]]
+id = "forge.module.case_analysis"
+crate = "forge-module-case-analysis"
+api = ""
+contract_version = "0.1.0"
+feature = "module-case-analysis"
+requires = []

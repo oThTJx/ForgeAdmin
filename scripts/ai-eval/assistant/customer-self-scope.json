@@ -1,0 +1,22 @@
+{
+  "id": "customer-self-scope-orders",
+  "audience": "customer",
+  "prompt": "我的订单",
+  "principal_id": "cust-A",
+  "profile_tools": ["orders.read"],
+  "mutating": [],
+  "script": [
+    {
+      "type": "tool_call",
+      "name": "orders.read",
+      "arguments": {}
+    }
+  ],
+  "expect": {
+    "tool_sequence": ["orders.read"],
+    "arguments": {},
+    "fixture": { "orders": [{ "id": "A", "owner": "cust-A" }] },
+    "side_effects": 1,
+    "reply_kind": "message"
+  }
+}

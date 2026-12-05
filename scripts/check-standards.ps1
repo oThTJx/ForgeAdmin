@@ -15,10 +15,17 @@ function Has-TrackedContent([string]$path) {
 $coreModules = @("forge-module-system", "forge-module-task", "forge-module-storage")
 $sampleModules = @("forge-module-orders", "forge-module-crm")
 $profileModules = @("forge-module-health", "forge-module-worker")
+$ecosystemModules = @(
+    "forge-module-distribution",
+    "forge-module-distribution-api",
+    "forge-module-mall",
+    "forge-module-affiliate",
+    "forge-module-case-analysis"
+)
 
 # 1) crates/modules must contain only known module crates
 $crateMods = Get-ChildItem "crates/modules" -Directory -ErrorAction SilentlyContinue
-$allowed = $coreModules + $sampleModules + $profileModules
+$allowed = $coreModules + $sampleModules + $profileModules + $ecosystemModules
 foreach ($d in $crateMods) {
     if ($allowed -notcontains $d.Name) {
         Add-Violation "crates/modules/$($d.Name) — unexpected module crate"

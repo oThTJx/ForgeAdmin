@@ -1,0 +1,2 @@
+id = "dictionary"
+modules = ["forge.module.dictionary"]

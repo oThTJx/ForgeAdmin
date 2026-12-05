@@ -6,6 +6,7 @@
 //! - Profile resolve + seam preflight (`forge-compose`)
 //! - Process role parsing (`ProcessRole::from_str`)
 
+use crate::commands::doctor::{classify_failure, DoctorReport};
 use crate::commands::migrate;
 use crate::error::{CliError, CliResult};
 use forge_compose::{
@@ -23,6 +24,16 @@ use std::str::FromStr;
 pub struct CheckReport {
     pub ok: bool,
     pub errors: Vec<String>,
+}
+
+impl CheckReport {
+    /// Map each error string into a frozen [`DoctorReport`] (Plan 3B Task 5).
+    pub fn doctor_reports(&self, path: &str) -> Vec<DoctorReport> {
+        self.errors
+            .iter()
+            .map(|e| classify_failure(e, path))
+            .collect()
+    }
 }
 
 async fn ok_handler() -> Json<serde_json::Value> {
@@ -79,6 +90,8 @@ pub fn check_profile_compose(rows: &[ModuleRow]) -> CheckReport {
         kind: forge_compose::HostKind::Admin,
         bundles: Vec::new(),
         modules: rows.to_vec(),
+        ai: None,
+        assistant: None,
     };
     let resolved = ResolvedProfile {
         name: profile.name.clone(),

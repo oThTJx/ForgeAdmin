@@ -1,0 +1,23 @@
+{
+  "id": "operator-cancel-order",
+  "audience": "operator",
+  "prompt": "取消订单 X",
+  "profile_tools": ["orders.cancel"],
+  "mutating": ["orders.cancel"],
+  "script": [
+    {
+      "type": "tool_call",
+      "name": "orders.cancel",
+      "arguments": { "order_id": "X" }
+    }
+  ],
+  "confirm": true,
+  "expect": {
+    "tool_sequence": ["orders.cancel"],
+    "arguments": { "order_id": "X" },
+    "fixture": { "cancelled": "X" },
+    "side_effects": 1,
+    "audit": ["pending_confirmation", "confirmed"],
+    "reply_kind": "pending_then_message"
+  }
+}

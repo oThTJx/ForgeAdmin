@@ -49,6 +49,26 @@ pub struct ProfileManifest {
     /// Optional profile-local overrides applied after bundles.
     #[serde(default)]
     pub modules: Vec<ModuleRow>,
+    /// Optional `[ai]` model policy (Plan 3A). Parsed/validated by `forge-model`.
+    #[serde(default)]
+    pub ai: Option<toml::Value>,
+    /// Optional `[assistant]` profiles (Plan 3B). Parsed by `forge-assistant`.
+    #[serde(default)]
+    pub assistant: Option<toml::Value>,
+}
+
+impl ProfileManifest {
+    /// Construct a profile without an `[ai]` section (common in unit tests).
+    pub fn new(name: impl Into<String>, bundles: Vec<String>) -> Self {
+        Self {
+            name: name.into(),
+            kind: HostKind::default(),
+            bundles,
+            modules: Vec::new(),
+            ai: None,
+            assistant: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

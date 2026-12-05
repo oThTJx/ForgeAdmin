@@ -20,6 +20,9 @@ members = [
     "crates/runtime/forge-obs",
     "crates/runtime/forge-storage",
     "crates/runtime/forge-analytics",
+    "crates/runtime/forge-model",
+    "crates/runtime/forge-assistant",
+    "crates/runtime/forge-run",
     # Testing
     "crates/testing/forge-testkit",
     "crates/testing/forge-conformance",
@@ -43,6 +46,7 @@ members = [
     "crates/modules/forge-module-worker",
     "crates/modules/forge-module-orders",
     "crates/modules/forge-module-crm",
+    "crates/modules/forge-module-case-analysis",
     "crates/modules/forge-module-distribution-api",
     "crates/modules/forge-module-distribution",
     "crates/modules/forge-module-mall",
@@ -117,11 +121,15 @@ forge-obs-langfuse = { path = "crates/adapters/forge-obs-langfuse" }
 forge-obs = { path = "crates/runtime/forge-obs" }
 forge-storage = { path = "crates/runtime/forge-storage" }
 forge-analytics = { path = "crates/runtime/forge-analytics" }
+forge-model = { path = "crates/runtime/forge-model" }
+forge-assistant = { path = "crates/runtime/forge-assistant" }
+forge-run = { path = "crates/runtime/forge-run" }
 forge-storage-s3 = { path = "crates/adapters/forge-storage-s3" }
 forge-testkit = { path = "crates/testing/forge-testkit" }
 forge-conformance = { path = "crates/testing/forge-conformance" }
 forge-bench = { path = "crates/testing/forge-bench" }
 forge-compose = { path = "crates/compose/forge-compose" }
+forge-mcp = { path = "crates/tools/forge-mcp" }
 forge-module-system = { path = "crates/modules/forge-module-system" }
 forge-module-task = { path = "crates/modules/forge-module-task" }
 forge-module-storage = { path = "crates/modules/forge-module-storage" }
@@ -129,6 +137,7 @@ forge-module-health = { path = "crates/modules/forge-module-health" }
 forge-module-worker = { path = "crates/modules/forge-module-worker" }
 forge-module-orders = { path = "crates/modules/forge-module-orders" }
 forge-module-crm = { path = "crates/modules/forge-module-crm" }
+forge-module-case-analysis = { path = "crates/modules/forge-module-case-analysis" }
 forge-module-distribution-api = { path = "crates/modules/forge-module-distribution-api" }
 forge-module-distribution = { path = "crates/modules/forge-module-distribution" }
 forge-module-mall = { path = "crates/modules/forge-module-mall" }

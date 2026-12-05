@@ -9,6 +9,8 @@ description = "Agent capability: Run/Turn/Tool/Checkpoint (ADR-009)"
 [dependencies]
 forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }
+forge-compose = { workspace = true }
+semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

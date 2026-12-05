@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Forge standards
 
-Follow `docs/STANDARDS.md` (authoritative) and `AGENTS.md`. Vocabulary: Module / Bundle / Profile / Seam / Contribution (ADR-021).
+Follow `docs/STANDARDS.md` (authoritative), `AGENTS.md`, and `docs/AUTHORING.md` for shape choices. Vocabulary: Module / Bundle / Profile / Seam / Contribution (ADR-021).
 
 ## Layout
 

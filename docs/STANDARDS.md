@@ -72,6 +72,9 @@
 2. **只**通过 `register(&mut ModuleRegistrar)` 写入 Contribution；**禁止**供 host 拼装的公开旁路：
    `menu_seeds` / `permission_codes` / `protected_routes` / `public_routes` / `audit_resources` / `default_menu_seeds` / `system_permission_codes`。
 3. `ModuleDescriptor` 必须声明 Seam：`provides` / `requires`（可另加 `depends_on`）。
+4. Module 合规模块：`forge-conformance::assert_module_conformance`（Kernel topo +
+   Compose `preflight_seams`）。Seam 环、缺失 Seam、未声明的 `JobHandlerContribution`
+   （无 `jobs.*` provide）、shutdown 超时均 fail closed；禁止另写描述符解析器。
 4. 菜单：`owner_id` = 模块 id；`component_key` + `title_i18n` 必填。
 5. 需要 CRUD 时：在模块内用注入的 `Executor` 构造 provider，贡献 `AdminResourceContribution` + `ResourceProviderContribution`（可选 `bind_named`）；**禁止** host 先 `register(spec, provider)` 再丢弃 Contribution。
 
@@ -176,6 +179,9 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 ---
 
 ## 7. AI 协作工作流
+
+形状选择（CRUD / Command / Job / Event / Tool projection）见 [`AUTHORING.md`](AUTHORING.md)；
+禁止以业务模板生成器代替 Contribution + 测试。
 
 实现新业务资源时，一次性交付：
 

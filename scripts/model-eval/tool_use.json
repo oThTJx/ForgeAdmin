@@ -1,0 +1,29 @@
+{
+  "purpose": "tool_use",
+  "cases": [
+    {
+      "id": "list-then-call",
+      "expect_tool": "demo.query",
+      "fixture_response": {
+        "choices": [
+          {
+            "message": {
+              "content": "",
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "type": "function",
+                  "function": {
+                    "name": "demo.query",
+                    "arguments": "{\"n\":1}"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "usage": { "prompt_tokens": 3, "completion_tokens": 2 }
+      }
+    }
+  ]
+}

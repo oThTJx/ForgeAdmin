@@ -21,6 +21,8 @@ crm = ["dep:forge-module-crm"]
 module-distribution = ["dep:forge-module-distribution"]
 module-mall = ["dep:forge-module-mall", "module-distribution"]
 module-affiliate = ["dep:forge-module-affiliate", "module-distribution"]
+# Optional case-analysis durable-run tracer (Plan 5); off by default.
+module-case-analysis = ["dep:forge-module-case-analysis", "agent-run"]
 # Non-admin profile modules (compiled into the single host binary).
 profile-health = ["dep:forge-module-health"]
 profile-worker = ["dep:forge-module-worker"]
@@ -28,6 +30,14 @@ profile-worker = ["dep:forge-module-worker"]
 otel = ["forge-obs/otel", "forge-web-axum/otel"]
 # Enable live AWS SDK S3 object storage (`FORGE_STORAGE_DRIVER=s3`).
 storage-s3 = ["dep:forge-storage-s3", "forge-storage-s3/live"]
+# Read-only MCP over HTTP (`POST /mcp`); off by default.
+mcp-http = ["dep:forge-mcp"]
+# Operator/customer assistant (`POST /admin/assistant/chat`); off by default.
+# Includes `kb` so `[assistant.knowledge]` can load DocsToolSource at boot.
+assistant = ["dep:forge-assistant", "forge-assistant/kb", "assistant-kb"]
+assistant-kb = []
+# Durable agent runs (Plan 5); off by default. Enables Postgres RunStore.
+agent-run = ["dep:forge-run", "forge-run/postgres"]
 
 [dependencies]
 forge-kernel = { workspace = true }
@@ -45,6 +55,11 @@ forge-cache-redis = { workspace = true }
 forge-obs = { workspace = true }
 forge-analytics = { workspace = true }
 forge-compose = { workspace = true }
+forge-model = { workspace = true }
+toml = { workspace = true }
+forge-mcp = { workspace = true, optional = true }
+forge-assistant = { workspace = true, optional = true }
+forge-run = { workspace = true, optional = true }
 forge-module-system = { workspace = true, features = ["postgres", "redis"] }
 forge-module-task = { workspace = true, features = ["postgres"] }
 forge-module-storage = { workspace = true, features = ["postgres"] }
@@ -56,6 +71,7 @@ forge-module-crm = { workspace = true, optional = true }
 forge-module-distribution = { workspace = true, optional = true }
 forge-module-mall = { workspace = true, optional = true }
 forge-module-affiliate = { workspace = true, optional = true }
+forge-module-case-analysis = { workspace = true, optional = true }
 forge-module-health = { workspace = true, optional = true }
 forge-module-worker = { workspace = true, optional = true }
 serde = { workspace = true }
@@ -69,3 +85,4 @@ tracing = { workspace = true }
 axum = { workspace = true }
 futures-util = { workspace = true }
 tokio-tungstenite = "0.26"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

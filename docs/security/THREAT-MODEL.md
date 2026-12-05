@@ -91,3 +91,15 @@ and primary mitigations already owned by platform contracts.
 - **Mitigations:** `forge migrate check` rejects changed applied checksums;
   Module packaging embeds migration digests; the Profile host owns the linear
   ledger and applies Module migration fragments.
+
+## Capability projection observability
+
+- **Asset:** Admin/Agent projections of contribution-bound capabilities.
+- **Threats:** denied calls still entering handlers; missing `traceparent` /
+  `capability.id` on spans; metrics that invent a second decision authority.
+- **Mitigations:** deny-before-execute emits a diagnostic event without a
+  handler span (`forge-obs` capability trace recorder); HTTP counters remain
+  `forge_http_requests_total`; capability decisions use
+  `forge_capability_calls_total{capability,decision}` once; `forge doctor`
+  classifies failures with frozen codes (`CONTRACT_VERSION`, `FEATURE_MISSING`,
+  `STARTUP_DI`, `RUNTIME_DOWN`).

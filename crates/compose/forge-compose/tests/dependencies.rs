@@ -47,6 +47,8 @@ fn mall_only_profile_auto_adds_distribution_before_mall() {
         kind: HostKind::Admin,
         bundles: vec![],
         modules: vec![row("mall", "forge.module.mall", true)],
+        ai: None,
+        assistant: None,
     };
     let resolved = resolve_with_catalog(&profile, &[], describe).expect("resolve");
     let ids: Vec<_> = resolved.modules.iter().map(|m| m.module.as_str()).collect();
@@ -67,6 +69,8 @@ fn disabled_provider_errors() {
             row("dist", "forge.module.distribution", false),
             row("mall", "forge.module.mall", true),
         ],
+        ai: None,
+        assistant: None,
     };
     let err = resolve_with_catalog(&profile, &[], describe).expect_err("disabled dep");
     match err {
@@ -91,6 +95,8 @@ fn contract_mismatch_names_both_versions() {
             row("dist", "forge.module.distribution", true),
             row("mall", "forge.module.mall-strict", true),
         ],
+        ai: None,
+        assistant: None,
     };
     let err = resolve_with_catalog(&profile, &[], describe).expect_err("mismatch");
     let msg = err.to_string();
@@ -119,6 +125,8 @@ fn missing_dependency_errors_when_unknown() {
         kind: HostKind::Admin,
         bundles: vec![],
         modules: vec![row("mall", "forge.module.mall", true)],
+        ai: None,
+        assistant: None,
     };
     let err = resolve_with_catalog(&profile, &[], |id| match id {
         // Mall is known but its required provider cannot be described.
@@ -155,6 +163,8 @@ fn bundle_then_profile_still_expands() {
         kind: HostKind::Admin,
         bundles: vec!["shop".into()],
         modules: vec![],
+        ai: None,
+        assistant: None,
     };
     let resolved = resolve_with_catalog(&profile, &bundles, describe).expect("resolve");
     assert_eq!(resolved.modules[0].module, "forge.module.distribution");

@@ -105,8 +105,14 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .map_err(|e| format!("start modules: {e}"))?;
 
     let users_dyn: SharedUsers = users.clone();
-    let mut jobs =
-        wiring::jobs::build(&db, &role_plan, modules.job_handlers, users_dyn.clone()).await?;
+    let mut jobs = wiring::jobs::build(
+        &db,
+        &role_plan,
+        modules.job_handlers,
+        users_dyn.clone(),
+        &config,
+    )
+    .await?;
     // Listener bind (outbox dispatcher) stays after migrate + module start.
     let outbox = wiring::outbox::build(
         &db,

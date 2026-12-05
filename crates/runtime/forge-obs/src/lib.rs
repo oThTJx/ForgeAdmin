@@ -4,10 +4,15 @@
 //! installs subscribers, owns W3C [`TraceContext`] helpers / redaction, and optional
 //! OTLP export. Langfuse stays **external**.
 
+mod capability_trace;
 mod context;
 mod redaction;
 mod tracing_bridge;
 
+pub use capability_trace::{
+    CapabilityAttempt, CapabilityDecision, CapabilitySpanAttrs, CapabilitySpanKind,
+    CapabilitySpanRecord, CapabilityTraceEvent, CapabilityTraceRecorder,
+};
 pub use context::{from_header_map, TraceContext};
 pub use redaction::Redactor;
 pub use tracing_bridge::TracingTraceSink;

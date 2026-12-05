@@ -1,9 +1,11 @@
 //! Install Module-contributed job handlers; start workers/scheduler.
 
+use crate::config::AppConfig;
 use crate::runtime;
+use crate::worker_host::{build_worker_host, run_worker_host};
 use forge_data_postgres::PgDatabase;
 use forge_jobs::{
-    JobHandlerContribution, JobHandlerEntry, JobQueue, JobRegistry, PgJobQueue, ScheduleSpec,
+    JobHandlerContribution, JobHandlerEntry, JobQueue, PgJobQueue, ScheduleSpec,
 };
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_system::SharedUsers;
@@ -20,22 +22,16 @@ pub async fn build(
     role_plan: &RuntimeRolePlan,
     handlers: JobHandlerContribution,
     users: SharedUsers,
+    config: &AppConfig,
 ) -> Result<JobsBundle, String> {
     let pg_queue = Arc::new(PgJobQueue::new(db.clone()));
     let job_queue: Arc<dyn JobQueue> = pg_queue;
-    let mut registry = JobRegistry::new();
     let mut has_demo_echo = false;
-    for JobHandlerEntry {
-        definition,
-        handler,
-    } in handlers.entries
-    {
+    for JobHandlerEntry { definition, .. } in &handlers.entries {
         if definition.name == "demo.echo" {
             has_demo_echo = true;
         }
-        registry.register(definition, handler);
     }
-    let registry = Arc::new(registry);
     let schedule_store = Arc::new(PgScheduleStore::new(db.clone()));
     if role_plan.scheduler
         && has_demo_echo
@@ -56,14 +52,14 @@ pub async fn build(
             .await;
     }
 
+    let host = build_worker_host(handlers, job_queue.clone(), config)?;
+    let registry = Arc::clone(&host.registry);
     let mut role_runtime = runtime::RoleRuntime::default();
-    runtime::start_worker(
-        role_plan,
-        registry.clone(),
-        job_queue.clone(),
-        users,
-        &mut role_runtime,
-    );
+    if role_plan.workers {
+        run_worker_host(host, users, &mut role_runtime);
+    } else {
+        tracing::info!("process role: workers disabled");
+    }
     runtime::start_scheduler(
         role_plan,
         schedule_store.clone(),
