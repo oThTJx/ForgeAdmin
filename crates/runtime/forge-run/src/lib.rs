@@ -7,6 +7,7 @@ pub mod pg;
 mod review;
 mod state;
 mod step;
+mod trigger;
 #[cfg(feature = "agent-run-temporal")]
 mod workflow;
 
@@ -20,6 +21,9 @@ pub use local::{LocalRunner, RunnerError};
 pub use memory::MemoryRunStore;
 pub use review::{ReviewError, ReviewItem, ReviewQueue};
 pub use state::assert_transition;
+pub use trigger::{
+    DedupeIndex, MemoryDedupe, RunTrigger, TriggerError, TriggerRequest, TriggerResult,
+};
 pub use step::{step_idempotency_key, RunStep, StepError, StepOutput};
 #[cfg(feature = "agent-run-temporal")]
 pub use workflow::{RunWorkflow, RunWorkflowError};

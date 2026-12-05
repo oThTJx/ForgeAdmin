@@ -79,3 +79,8 @@ enabled = true
 tool = "docs.search"
 index = "scripts/kb/out/index.json"
 
+# Optional durable agent runs (Plan 5). Feature `agent-run` required at compile time.
+[agent.runs]
+enabled = true
+permission = "runs.create"
+

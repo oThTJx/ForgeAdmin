@@ -313,24 +313,24 @@ git commit -m "feat: review checkpoint for durable runs"
   scheduler.
 - `dedupe_key` unique per kind: duplicate trigger returns the existing run id.
 
-- [ ] **Step 1: Write the failing trigger test**
+- [x] **Step 1: Write the failing trigger test**
 
 Two identical `dedupe_key` requests create one run; a feature-off host returns
 404; an unauthorized principal gets 403.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-admin-server --features agent-run --test triggers`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement triggers and dedupe**
+- [x] **Step 3: Implement triggers and dedupe**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run -p forge-admin-server --features agent-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-run apps/forge-admin
@@ -339,9 +339,9 @@ git commit -m "feat: run triggers with deduplication"
 
 ### Checkpoint: after Tasks 4–6
 
-- [ ] Artifacts, review, and triggers pass
-- [ ] Feature-off builds have no run routes or tables
-- [ ] Human review before the case-analysis tracer
+- [x] Artifacts, review, and triggers pass
+- [x] Feature-off builds have no run routes or tables
+- [x] Human review before the case-analysis tracer
 
 ### Task 7: Case-Analysis Tracer Module
 
