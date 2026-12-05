@@ -64,8 +64,60 @@ fn inspect_json_is_versioned_and_deterministic() {
         .expect("inspect b");
     assert_eq!(a, b);
     let value: serde_json::Value = serde_json::from_str(&a).expect("json");
-    assert_eq!(value["format_version"], 1);
+    assert_eq!(value["inspect_schema_version"], 1);
+    for key in [
+        "profile",
+        "modules",
+        "seams",
+        "capabilities",
+        "projections",
+        "diagnostics",
+    ] {
+        assert!(value.get(key).is_some(), "missing {key}");
+    }
+    let modules = value["modules"].as_array().unwrap();
+    assert_eq!(modules.len(), 2);
+    assert_eq!(modules[0]["id"], "forge.module.system");
+    assert_eq!(modules[1]["id"], "forge.module.task");
     assert!(value["capabilities"].as_array().unwrap().is_empty());
+    let doc = inspect::parse_inspect_json(&a).expect("parse");
+    assert_eq!(doc.inspect_schema_version, inspect::INSPECT_SCHEMA_VERSION);
+}
+
+#[test]
+fn inspect_rejects_unsupported_major() {
+    let err = inspect::require_inspect_major(99).expect_err("major");
+    assert_eq!(err.exit_code(), INCOMPATIBLE_STATE);
+    assert!(
+        err.to_string()
+            .contains(inspect::INSPECT_SCHEMA_VERSION_UNSUPPORTED),
+        "{err}"
+    );
+}
+
+#[test]
+fn inspect_missing_capability_emits_diagnostic() {
+    use forge_compose::build_capability_catalog;
+    use forge_kernel::core::ModuleId;
+
+    let ids = [ModuleId::new("forge.module.demo")];
+    let catalog = build_capability_catalog(&ids, Vec::new()).expect("catalog");
+    let doc = inspect::build_inspect_document(
+        "demo",
+        "minimal",
+        &[("forge.module.demo".into(), true)],
+        &[("http.health".into(), "forge.module.demo".into())],
+        &catalog,
+        vec![inspect::InspectDiagnostic {
+            code: "CAPABILITY_MISSING".into(),
+            message: "required capability `demo.query` not observed".into(),
+        }],
+    )
+    .expect("doc");
+    let raw = inspect::render_document(&doc).expect("json");
+    let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(value["diagnostics"][0]["code"], "CAPABILITY_MISSING");
+    assert_eq!(value["seams"][0]["name"], "http.health");
 }
 
 #[test]

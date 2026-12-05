@@ -166,26 +166,26 @@ Expected: PASS.
 }
 ```
 
-- [ ] **Step 1: Write failing golden tests**
+- [x] **Step 1: Write failing golden tests**
 
 Assert exact field names, sorted arrays, stable exit codes, and diagnostics for a
 missing capability/Seam. Assert `INSPECT_SCHEMA_VERSION_UNSUPPORTED` for an
 unknown inspect major.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `cargo test -p forge-cli --test cli inspect`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement inspect from startup graph/catalog**
+- [x] **Step 3: Implement inspect from startup graph/catalog**
 
 Do not read hand-written catalog files.
 
-- [ ] **Step 4: Add unknown inspect-major rejection**
+- [x] **Step 4: Add unknown inspect-major rejection**
 
 Consumers must fail rather than guess when the schema major is unsupported.
 
-- [ ] **Step 5: Verify**
+- [x] **Step 5: Verify**
 
 Run:
 
@@ -215,17 +215,17 @@ Expected: PASS and valid JSON.
   - Agent Tool projection.
 - It must explicitly reject fixed business templates/code generators.
 
-- [ ] **Step 1: Write authoring scenarios**
+- [x] **Step 1: Write authoring scenarios**
 
 For each shape, specify required contracts, tests, migrations, policy, and
 projection.
 
-- [ ] **Step 2: Add an anti-goal checklist**
+- [x] **Step 2: Add an anti-goal checklist**
 
 Reject hidden host branches, descriptor-only capabilities, manual catalog maps,
 and generated files as the authority.
 
-- [ ] **Step 3: Verify links and examples**
+- [x] **Step 3: Verify links and examples**
 
 Run the standards gate and check all referenced paths exist.
 

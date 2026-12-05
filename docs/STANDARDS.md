@@ -180,6 +180,9 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 
 ## 7. AI 协作工作流
 
+形状选择（CRUD / Command / Job / Event / Tool projection）见 [`AUTHORING.md`](AUTHORING.md)；
+禁止以业务模板生成器代替 Contribution + 测试。
+
 实现新业务资源时，一次性交付：
 
 1. `crates/modules/forge-module-<name>/`（`Module` + Contribution + Resource；包名与目录一致）
