@@ -276,24 +276,24 @@ git commit -m "feat: tenant-scoped run artifacts"
 - Approve/reject transitions the run; duplicate approval is a no-op; rejection
   routes to `Failed` with a reason.
 
-- [ ] **Step 1: Write the failing review test**
+- [x] **Step 1: Write the failing review test**
 
 A run pauses at `review`; approving resumes to the next step exactly once;
 approving twice changes nothing; rejecting ends `Failed`.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-run --test review`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement review queue and transitions**
+- [x] **Step 3: Implement review queue and transitions**
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-run`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/runtime/forge-run

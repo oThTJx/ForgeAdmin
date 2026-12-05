@@ -4,6 +4,7 @@ mod artifact;
 mod local;
 mod memory;
 pub mod pg;
+mod review;
 mod state;
 mod step;
 #[cfg(feature = "agent-run-temporal")]
@@ -17,6 +18,7 @@ pub use forge_contracts::run::{
 };
 pub use local::{LocalRunner, RunnerError};
 pub use memory::MemoryRunStore;
+pub use review::{ReviewError, ReviewItem, ReviewQueue};
 pub use state::assert_transition;
 pub use step::{step_idempotency_key, RunStep, StepError, StepOutput};
 #[cfg(feature = "agent-run-temporal")]
