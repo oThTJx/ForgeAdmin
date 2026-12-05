@@ -4,6 +4,7 @@
 
 mod authz;
 mod cancel;
+mod context;
 mod error;
 mod id;
 mod principal;
@@ -13,6 +14,7 @@ pub use authz::{
     NoopSessionInvalidation, PolicyObligation, RowConstraint, SessionInvalidation,
 };
 pub use cancel::Cancellation;
+pub use context::{ActorKind, ModuleContext};
 pub use error::{CoreError, CoreResult};
-pub use id::{ModuleId, ScopeId};
+pub use id::{IdempotencyKey, ModuleId, ScopeId, TenantId, IDEMPOTENCY_KEY_MAX_LEN};
 pub use principal::{AttrMap, EntryId};

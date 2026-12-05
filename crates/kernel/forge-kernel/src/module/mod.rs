@@ -12,7 +12,9 @@ mod registry;
 mod runner;
 
 pub use contribution::ContributionRegistry;
-pub use descriptor::{DependencyKind, ModuleDependency, ModuleDescriptor, SeamName};
+pub use descriptor::{
+    DependencyKind, ModuleDependency, ModuleDependencyKind, ModuleDescriptor, SeamName,
+};
 pub use semver::Version as ModuleVersion;
 pub use error::{ModuleError, ModuleResult};
 pub use factory::{

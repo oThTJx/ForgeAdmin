@@ -7,10 +7,15 @@ pub enum DependencyKind {
     Optional,
 }
 
+/// Plan 2 alias for [`DependencyKind`].
+pub type ModuleDependencyKind = DependencyKind;
+
 #[derive(Debug, Clone)]
 pub struct ModuleDependency {
     pub id: ModuleId,
     pub kind: DependencyKind,
+    /// Optional semver requirement against the provider `-api` contract_version.
+    pub contract_req: Option<String>,
 }
 
 /// Stable seam name (e.g. `auth`, `admin.runtime`, `jobs.queue`).
@@ -72,6 +77,7 @@ impl ModuleDescriptor {
         self.dependencies.push(ModuleDependency {
             id: id.into(),
             kind: DependencyKind::Required,
+            contract_req: None,
         });
         self
     }
@@ -80,6 +86,21 @@ impl ModuleDescriptor {
         self.dependencies.push(ModuleDependency {
             id: id.into(),
             kind: DependencyKind::Optional,
+            contract_req: None,
+        });
+        self
+    }
+
+    /// Required dependency with an `-api` contract version requirement.
+    pub fn depends_on_contract(
+        mut self,
+        id: impl Into<ModuleId>,
+        req: impl Into<String>,
+    ) -> Self {
+        self.dependencies.push(ModuleDependency {
+            id: id.into(),
+            kind: DependencyKind::Required,
+            contract_req: Some(req.into()),
         });
         self
     }

@@ -158,28 +158,28 @@ impl ModuleDescriptor {
 - The `-api` typed method takes `&ModuleContext`; the capability invoker converts
   `CapabilityInvokeContext` and calls the same method. No second implementation.
 
-- [ ] **Step 1: Write the failing context tests**
+- [x] **Step 1: Write the failing context tests**
 
 Assert `from_invoke` carries identity and trace, system actors are distinguishable,
 `require_user` rejects a system actor, and a typed `-api` method and its binding
 reach the same recorded call.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-kernel --test module_context && cargo test -p forge-contracts --test context_bridge`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement context and the bridge**
+- [x] **Step 3: Implement context and the bridge**
 
 `IdempotencyKey` is a newtype over `String` with a length bound; no UUID
 generation inside the kernel.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cargo test -p forge-kernel -p forge-contracts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/kernel/forge-kernel crates/contracts/forge-contracts

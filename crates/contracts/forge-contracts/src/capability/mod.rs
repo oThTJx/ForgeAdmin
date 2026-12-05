@@ -9,7 +9,9 @@ mod descriptor;
 mod error;
 mod policy;
 
-pub use binding::{CapabilityBinding, CapabilityInvokeContext, CapabilityInvoker};
+pub use binding::{
+    CapabilityBinding, CapabilityInvokeContext, CapabilityInvoker, ModuleContextBridge,
+};
 pub use contribution::{CapabilityContribution, OwnedCapabilityBinding};
 pub use descriptor::{
     AuditClass, CapabilityDescriptor, CapabilityDescriptorBuilder, CapabilityKind, EffectClass,

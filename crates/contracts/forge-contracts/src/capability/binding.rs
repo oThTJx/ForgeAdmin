@@ -4,7 +4,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use forge_kernel::core::Identity;
+use forge_kernel::core::{ActorKind, Identity, ModuleContext};
 use serde_json::Value;
 
 use super::descriptor::CapabilityDescriptor;
@@ -16,6 +16,22 @@ pub struct CapabilityInvokeContext {
     pub identity: Identity,
     pub trace_id: Option<String>,
     pub idempotency_key: Option<String>,
+}
+
+/// Bridge CapabilityInvokeContext → ModuleContext (contracts side; Kernel stays free of this crate).
+pub trait ModuleContextBridge {
+    fn from_invoke(ctx: CapabilityInvokeContext, actor: ActorKind) -> ModuleContext;
+}
+
+impl ModuleContextBridge for ModuleContext {
+    fn from_invoke(ctx: CapabilityInvokeContext, actor: ActorKind) -> ModuleContext {
+        ModuleContext {
+            identity: ctx.identity,
+            tenant: None,
+            trace_id: ctx.trace_id.unwrap_or_default(),
+            actor,
+        }
+    }
 }
 
 /// JSON Projection-boundary invoker (typed handlers live inside Modules).
