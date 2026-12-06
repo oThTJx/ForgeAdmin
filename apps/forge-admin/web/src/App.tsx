@@ -19,17 +19,20 @@ import { AdminLayout } from "./layout/AdminLayout";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { MenuProvider } from "./menu-context";
 import { LoginPage } from "./pages/login";
+import { SchemaDriftProvider } from "./schema-drift-context";
 import { TabProvider } from "./tab-context";
 import { refineI18nProvider } from "./i18n/refine";
 import "@refinedev/antd/dist/reset.css";
 
 function AuthenticatedShell() {
   return (
-    <MenuProvider>
-      <TabProvider>
-        <AdminLayout />
-      </TabProvider>
-    </MenuProvider>
+    <SchemaDriftProvider>
+      <MenuProvider>
+        <TabProvider>
+          <AdminLayout />
+        </TabProvider>
+      </MenuProvider>
+    </SchemaDriftProvider>
   );
 }
 

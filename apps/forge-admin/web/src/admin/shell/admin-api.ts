@@ -26,6 +26,7 @@ export type AdminApiHttpClient = Pick<
 
 export type AuditQuery = {
   limit?: number;
+  offset?: number;
   resource_id?: string;
   record_id?: string;
   action?: string;
@@ -33,6 +34,30 @@ export type AuditQuery = {
 };
 
 export type AdminApi = ReturnType<typeof createAdminApi>;
+
+export type RunRow = {
+  id: string;
+  kind: string;
+  status: string;
+  input?: unknown;
+  current_step?: number;
+  artifacts?: RunArtifactRow[];
+  created_by?: string | null;
+  tenant?: string | null;
+  last_checkpoint?: unknown;
+};
+
+export type RunStepRow = {
+  index: number;
+  checkpoint?: unknown;
+  status: string;
+};
+
+export type RunArtifactRow = {
+  id: string;
+  name: string;
+  version: number;
+};
 
 /** Compat list query string matching historic shell `buildListQuery` (`?_start=…`). */
 function shellListQuery(query: {
@@ -63,8 +88,86 @@ export function createAdminApi(client: AdminApiHttpClient) {
     },
     markMessagingInboxRead: (ids: string[]) =>
       client.post<{ updated?: number }>("/admin/messaging/inbox/read", { ids }),
+    markMessagingInboxUnread: (ids: string[]) =>
+      client.post<{ updated?: number }>("/admin/messaging/inbox/unread", { ids }),
+    assignMessagingInbox: (ids: string[], userId: string) =>
+      client.post<{ updated?: number }>("/admin/messaging/inbox/assign", {
+        ids,
+        user_id: userId,
+      }),
     markAllMessagingInboxRead: () =>
       client.post<{ updated?: number }>("/admin/messaging/inbox/read-all"),
+    messagingDeliveries: (query: {
+      start?: number;
+      limit?: number;
+      campaignId?: string;
+    } = {}) => {
+      const qs = new URLSearchParams();
+      qs.set("_start", String(query.start ?? 0));
+      qs.set("_limit", String(query.limit ?? 50));
+      if (query.campaignId) qs.set("campaign_id", query.campaignId);
+      return client.get<
+        ListEnvelope<{
+          id: string;
+          campaign_id?: string | null;
+          user_id: string;
+          channel: string;
+          address?: string | null;
+          status: string;
+          error?: string | null;
+          attempts: number;
+          updated_at_unix: number;
+        }>
+      >(`/admin/messaging/deliveries?${qs}`);
+    },
+    exportMessagingDeliveries: (query: { campaignId?: string } = {}) => {
+      const qs = new URLSearchParams();
+      if (query.campaignId) qs.set("campaign_id", query.campaignId);
+      const text = qs.toString();
+      return client.blob(`/admin/messaging/deliveries/export${text ? `?${text}` : ""}`);
+    },
+    messagingSuppressions: (query: { start?: number; limit?: number } = {}) => {
+      const qs = new URLSearchParams();
+      qs.set("_start", String(query.start ?? 0));
+      qs.set("_limit", String(query.limit ?? 50));
+      return client.get<
+        ListEnvelope<{
+          id: string;
+          channel: string;
+          address: string;
+          reason?: string | null;
+          created_by?: string | null;
+          created_at_unix: number;
+        }>
+      >(`/admin/messaging/suppressions?${qs}`);
+    },
+    addMessagingSuppression: (body: {
+      channel: string;
+      address: string;
+      reason?: string;
+    }) =>
+      client.post<{
+        data: {
+          id: string;
+          channel: string;
+          address: string;
+          reason?: string | null;
+        };
+      }>("/admin/messaging/suppressions", body),
+    removeMessagingSuppression: (id: string) =>
+      client.post<{ ok: boolean }>(
+        `/admin/messaging/suppressions/${encodeURIComponent(id)}/delete`,
+        {},
+      ),
+    messagingChannels: () =>
+      client.get<{
+        data: {
+          in_app: boolean;
+          email: boolean;
+          sms: boolean;
+          sms_disabled_reason?: string | null;
+        };
+      }>("/admin/messaging/channels"),
     messagingCampaigns: (query: { start?: number; limit?: number } = {}) => {
       const qs = new URLSearchParams();
       qs.set("_start", String(query.start ?? 0));
@@ -82,6 +185,31 @@ export function createAdminApi(client: AdminApiHttpClient) {
         }>
       >(`/admin/messaging/campaigns?${qs}`);
     },
+    previewMessagingCampaign: (body: {
+      title: string;
+      body: string;
+      level?: string;
+      link?: string;
+      audience: { kind: string; ids?: string[] };
+      channels?: string[];
+      draft_id?: string;
+    }) =>
+      client.post<{ data: { count: number; sample: string[] } }>(
+        "/admin/messaging/campaigns/preview",
+        body,
+      ),
+    saveMessagingCampaignDraft: (body: {
+      title: string;
+      body: string;
+      level?: string;
+      link?: string;
+      audience: { kind: string; ids?: string[] };
+      channels?: string[];
+    }) =>
+      client.post<{ data: { id: string; status: string } }>(
+        "/admin/messaging/campaigns",
+        body,
+      ),
     sendMessagingCampaign: (body: {
       title: string;
       body: string;
@@ -89,10 +217,16 @@ export function createAdminApi(client: AdminApiHttpClient) {
       link?: string;
       audience: { kind: string; ids?: string[] };
       channels?: string[];
+      draft_id?: string;
     }, idempotencyKey?: string) =>
       client.post<{ data: { id: string } }>("/admin/messaging/campaigns/send", body, {
         idempotencyKey,
       }),
+    cancelMessagingCampaign: (id: string) =>
+      client.post<{ ok: boolean; data: { id: string; status: string } }>(
+        `/admin/messaging/campaigns/${encodeURIComponent(id)}/cancel`,
+        {},
+      ),
 
     sessions: () => client.get<{ data: SessionRow[] }>("/admin/sessions"),
     kickSession: (id: string) =>
@@ -104,31 +238,116 @@ export function createAdminApi(client: AdminApiHttpClient) {
     audit: (query: AuditQuery = {}) => {
       const qs = new URLSearchParams();
       if (query.limit != null) qs.set("limit", String(query.limit));
+      if (query.offset != null) qs.set("offset", String(query.offset));
       if (query.resource_id) qs.set("resource_id", query.resource_id);
       if (query.record_id) qs.set("record_id", query.record_id);
       if (query.action) qs.set("action", query.action);
       if (query.actor_user_id) qs.set("actor_user_id", query.actor_user_id);
       const text = qs.toString();
-      return client.get<{ data: AuditRow[] }>(`/admin/audit${text ? `?${text}` : ""}`);
+      return client.get<{ data: AuditRow[]; total: number; offset?: number; limit?: number }>(
+        `/admin/audit${text ? `?${text}` : ""}`,
+      );
+    },
+    auditExport: (query: AuditQuery & { format?: "csv" | "json" } = {}) => {
+      const qs = new URLSearchParams();
+      qs.set("format", query.format ?? "csv");
+      if (query.resource_id) qs.set("resource_id", query.resource_id);
+      if (query.record_id) qs.set("record_id", query.record_id);
+      if (query.action) qs.set("action", query.action);
+      if (query.actor_user_id) qs.set("actor_user_id", query.actor_user_id);
+      return client.blob(`/admin/audit/export?${qs.toString()}`);
     },
 
     jobs: () => client.get<{ data: JobsSnapshot }>("/admin/jobs"),
     enqueueJob: (name: string, payload: unknown = {}) =>
       client.post<{ data: JobEnvelope }>("/admin/jobs", { name, payload }),
-    createSchedule: (body: { job: string; cron: string; payload?: unknown; enabled?: boolean }) =>
-      client.post<{ data: unknown }>("/admin/job-schedules", body),
+    createSchedule: (body: {
+      job: string;
+      cron: string;
+      payload?: unknown;
+      enabled?: boolean;
+      timezone?: string;
+    }) => client.post<{ data: unknown }>("/admin/job-schedules", body),
     updateSchedule: (
       id: string,
-      body: { job: string; cron: string; payload?: unknown; enabled?: boolean },
+      body: {
+        job: string;
+        cron: string;
+        payload?: unknown;
+        enabled?: boolean;
+        timezone?: string;
+      },
     ) => client.put<{ data: unknown }>(`/admin/job-schedules/${encodeURIComponent(id)}`, body),
     deleteSchedule: (id: string) =>
       client.del<{ ok: boolean }>(`/admin/job-schedules/${encodeURIComponent(id)}`),
+    pauseSchedule: (id: string) =>
+      client.post<{ data: unknown }>(`/admin/job-schedules/${encodeURIComponent(id)}/pause`),
+    resumeSchedule: (id: string) =>
+      client.post<{ data: unknown }>(`/admin/job-schedules/${encodeURIComponent(id)}/resume`),
+    runScheduleNow: (id: string) =>
+      client.post<{ data: JobEnvelope }>(
+        `/admin/job-schedules/${encodeURIComponent(id)}/run-now`,
+      ),
+    previewSchedule: (body: { cron: string; timezone?: string; from_unix?: number }) =>
+      client.post<{ data: { next_run_unix?: number | null } }>(
+        "/admin/job-schedules/preview",
+        body,
+      ),
     requeueDead: (id: string) =>
       client.post<{ data: JobEnvelope }>(`/admin/jobs/dead/${encodeURIComponent(id)}/requeue`),
     discardDead: (id: string) =>
       client.del<{ ok: boolean }>(`/admin/jobs/dead/${encodeURIComponent(id)}`),
+    purgeDeadLetters: (olderThanSecs?: number) =>
+      client.post<{ ok: boolean; purged: number }>("/admin/jobs/dead/purge", {
+        older_than_secs: olderThanSecs,
+      }),
 
-    files: () => client.get<{ data: FileRow[]; total: number }>("/admin/files"),
+    files: (query?: { page?: number; page_size?: number; q?: string }) => {
+      const qs = new URLSearchParams();
+      if (query?.page) qs.set("page", String(query.page));
+      if (query?.page_size) qs.set("page_size", String(query.page_size));
+      if (query?.q) qs.set("q", query.q);
+      const suffix = qs.toString() ? `?${qs}` : "";
+      return client.get<{
+        data: FileRow[];
+        total: number;
+        page?: number;
+        page_size?: number;
+        usage_bytes?: number;
+        quota_bytes?: number;
+        direct_upload?: boolean;
+      }>(`/admin/files${suffix}`);
+    },
+    fileCapabilities: () =>
+      client.get<{
+        direct_upload: boolean;
+        max_bytes: number;
+        quota_bytes_per_owner: number;
+        allowed_exts: string[];
+        upload_intent_ttl_secs: number;
+      }>("/admin/files/capabilities"),
+    createUploadUrl: (body: {
+      filename: string;
+      content_type: string;
+      expected_size: number;
+      expected_sha256?: string;
+    }) =>
+      client.post<{
+        intent_id: string;
+        url: string;
+        key: string;
+        expires_at: number;
+        headers: Record<string, string>;
+      }>("/admin/files/upload-url", body),
+    completeUpload: (intentId: string, expectedSha256?: string) => {
+      const qs = expectedSha256
+        ? `?expected_sha256=${encodeURIComponent(expectedSha256)}`
+        : "";
+      return client.post<{ data: FileRow }>(
+        `/admin/files/${encodeURIComponent(intentId)}/complete${qs}`,
+      );
+    },
+    reaperFiles: () => client.post<{ ok: boolean; purged: number }>("/admin/files/reaper"),
     uploadFile: (filename: string, contentBase64: string) =>
       client.post<{ data: FileRow }>("/admin/files", {
         filename,
@@ -174,6 +393,28 @@ export function createAdminApi(client: AdminApiHttpClient) {
           `/admin/integrations/${encodeURIComponent(providerKey)}/test`,
           body,
         ),
+      paymentEvents: (query: { start?: number; limit?: number } = {}) => {
+        const qs = new URLSearchParams();
+        qs.set("_start", String(query.start ?? 0));
+        qs.set("_limit", String(query.limit ?? 50));
+        return client.get<
+          ListEnvelope<{
+            provider: string;
+            event_id: string;
+            status: string;
+            out_trade_no?: string | null;
+            amount_cents?: number | null;
+            trade_state?: string | null;
+            enqueue_error?: string | null;
+            created_at_unix: number;
+          }>
+        >(`/admin/payment-events?${qs}`);
+      },
+      redrivePaymentEvent: (provider: string, eventId: string) =>
+        client.post<{ ok: boolean; status: string }>(
+          `/admin/payment-events/${encodeURIComponent(provider)}/${encodeURIComponent(eventId)}/redrive`,
+          {},
+        ),
     },
 
     ai: {
@@ -213,17 +454,134 @@ export function createAdminApi(client: AdminApiHttpClient) {
         client.get<{ data: Array<Record<string, unknown>>; total: number }>(
           `/admin/members${shellListQuery(query ?? {})}`,
         ),
+      get: (id: string) =>
+        client.get<{ data: Record<string, unknown> }>(
+          `/admin/members/${encodeURIComponent(id)}`,
+        ),
+      enable: (id: string) =>
+        client.post<{ data: Record<string, unknown> }>(
+          `/admin/members/${encodeURIComponent(id)}/enable`,
+        ),
+      disable: (id: string) =>
+        client.post<{ data: Record<string, unknown>; sessions_revoked?: number }>(
+          `/admin/members/${encodeURIComponent(id)}/disable`,
+        ),
+      revokeSessions: (id: string) =>
+        client.post<{ ok: boolean; sessions_revoked?: number }>(
+          `/admin/members/${encodeURIComponent(id)}/revoke-sessions`,
+        ),
     },
 
     assistantChat: (body: {
       message: string;
       confirmation_token?: string;
+      pending_tool?: { name: string; arguments?: unknown };
       session_id?: string;
     }) =>
       client.post<
         | { kind: "message"; text: string }
-        | { kind: "pending_confirmation"; token: string; tool: string }
+        | {
+            kind: "pending_confirmation";
+            token: string;
+            pending_tool: { name: string; arguments?: unknown };
+          }
       >("/admin/assistant/chat", body),
+
+    runs: {
+      list: (query?: { limit?: number; status?: string }) => {
+        const params = new URLSearchParams();
+        if (query?.limit != null) params.set("limit", String(query.limit));
+        if (query?.status) params.set("status", query.status);
+        const qs = params.toString();
+        return client.get<{ data: RunRow[]; total: number }>(
+          `/admin/runs${qs ? `?${qs}` : ""}`,
+        );
+      },
+      kinds: () =>
+        client.get<{ data: string[]; total: number }>("/admin/runs/kinds"),
+      get: (id: string) =>
+        client.get<{ data: RunRow }>(`/admin/runs/${encodeURIComponent(id)}`),
+      steps: (id: string) =>
+        client.get<{ data: RunStepRow[] }>(
+          `/admin/runs/${encodeURIComponent(id)}/steps`,
+        ),
+      artifacts: (id: string) =>
+        client.get<{ data: RunArtifactRow[] }>(
+          `/admin/runs/${encodeURIComponent(id)}/artifacts`,
+        ),
+      start: (body: { kind: string; input?: unknown; dedupe_key?: string }) =>
+        client.post<{ run_id: string; created: boolean }>("/admin/runs", body),
+      review: (id: string, body: { decision: "approve" | "reject"; reason?: string }) =>
+        client.post<{ ok: boolean; run_id: string }>(
+          `/admin/runs/${encodeURIComponent(id)}/review`,
+          body,
+        ),
+      restart: (id: string) =>
+        client.post<{ ok: boolean; run_id: string }>(
+          `/admin/runs/${encodeURIComponent(id)}/restart`,
+        ),
+    },
+
+    kb: {
+      status: () =>
+        client.get<{
+          enabled: boolean;
+          tool: string;
+          index: string;
+          index_exists: boolean;
+          document_count: number;
+          last_rebuild_at: number | null;
+          last_error: string | null;
+        }>("/admin/kb/status"),
+      rebuild: () =>
+        client.post<{ ok: boolean; document_count: number; index: string }>(
+          "/admin/kb/rebuild",
+        ),
+      search: (query: {
+        q: string;
+        audience?: "operator" | "customer";
+        limit?: number;
+      }) => {
+        const params = new URLSearchParams();
+        params.set("q", query.q);
+        if (query.audience) params.set("audience", query.audience);
+        if (query.limit != null) params.set("limit", String(query.limit));
+        return client.get<{
+          query: string;
+          audience: string;
+          citations: Array<{
+            path: string;
+            version: string;
+            snippet: string;
+            audience: string;
+          }>;
+        }>(`/admin/kb/search?${params.toString()}`);
+      },
+    },
+
+    mcp: {
+      tools: () =>
+        client.get<{
+          allowlist: string[];
+          tools: Array<{ name: string; description?: string }>;
+        }>("/admin/mcp/tools"),
+      audit: (query?: { limit?: number }) => {
+        const params = new URLSearchParams();
+        if (query?.limit != null) params.set("limit", String(query.limit));
+        const qs = params.toString();
+        return client.get<{
+          data: Array<{
+            at: number;
+            actor_user_id?: string | null;
+            tool: string;
+            resource?: string | null;
+            decision: string;
+            client_ip?: string | null;
+          }>;
+          total: number;
+        }>(`/admin/mcp/audit${qs ? `?${qs}` : ""}`);
+      },
+    },
 
     /** Generic CRUD list; `filters` are exact matches unless the key ends with `_contains`. */
     listResource: (
@@ -277,6 +635,18 @@ export function createAdminApi(client: AdminApiHttpClient) {
       if (!resource.resetPasswordPath) throw new Error("password reset not supported");
       return client.post<{ ok: boolean }>(resource.resetPasswordPath(id), { password });
     },
+    recordAction: (
+      resource: CrudResource,
+      id: string,
+      action: string,
+      body: Record<string, unknown> = {},
+      idempotencyKey?: string,
+    ) =>
+      client.post<{ data?: Record<string, unknown> }>(
+        `${resource.writePath}/${encodeURIComponent(id)}/actions/${encodeURIComponent(action)}`,
+        body,
+        { idempotencyKey },
+      ),
   };
 }
 

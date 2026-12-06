@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Visual + interaction smoke for the product web. Requires dev-admin-stack.sh (API + SPA).
-# UI_EDGE: path to Chrome/Edge. SMOKE=1 (default) screenshots; CRUD=1 also mutates test rows.
+# UI_EDGE / UI_CHROME: browser path. SMOKE=1 (default) screenshots;
+# CRUD=1 also mutates test rows; GOLDEN=1 runs Task 32 golden path
+# (login → dashboard → CRUD → upload → jobs → campaign → audit).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -32,3 +34,8 @@ if [ "${CRUD:-0}" = "1" ]; then
   echo "== web CRUD smoke =="
   (cd apps/forge-admin/web && node scripts/ui-crud-check.mjs)
 fi
+if [ "${GOLDEN:-0}" = "1" ] || [ "${CRUD:-0}" = "1" ]; then
+  echo "== web golden path (Task 32) =="
+  (cd apps/forge-admin/web && node scripts/ui-golden-path.mjs)
+fi
+echo "e2e-admin OK"

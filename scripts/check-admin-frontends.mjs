@@ -43,6 +43,7 @@ const RESOURCE_COMPONENT_MAP = {
   products: "biz.crm.products",
   "mall.order": "biz.mall",
   "distribution.plan": "biz.distribution",
+  "affiliate.settlement": "biz.affiliate",
   "storage.files": "ops.files",
   "system.audit": "monitor.audit",
   "system.depts": "system.depts",
@@ -69,7 +70,40 @@ const MENU_SEED_GLOBS = [
   "crates/modules/forge-module-messaging/src/lib.rs",
   "crates/modules/forge-module-orders/src/lib.rs",
   "crates/modules/forge-module-crm/src/lib.rs",
+  "crates/modules/forge-module-integrations/src/lib.rs",
+  "crates/modules/forge-module-distribution/src/lib.rs",
+  "crates/modules/forge-module-mall/src/lib.rs",
+  "crates/modules/forge-module-affiliate/src/lib.rs",
+  "crates/modules/forge-module-case-analysis/src/lib.rs",
+  "crates/modules/forge-module-member/src/lib.rs",
 ];
+
+/** Pages that may exist without a registry import (feature-gated / helpers). */
+const PAGE_ALLOWLIST = new Set([
+  "login.tsx",
+  "crud-page.tsx",
+  "dashboard-view.ts",
+  // Feature-gated modules: page file ships always; registry entry appears when schema includes the resource.
+  "affiliate.tsx",
+  "mall.tsx",
+  "distribution.tsx",
+  "members.tsx",
+  "assistant.tsx",
+  "kb.tsx",
+  "mcp.tsx",
+  "runs.tsx",
+]);
+
+/** Registry keys that are shell-owned (not MenuContribution seeds). */
+const SHELL_ONLY_KEYS = new Set([
+  "dashboard",
+  "profile",
+  "ops.assistant",
+  "ops.kb",
+  "ops.mcp",
+  "ops.runs",
+  "member.users",
+]);
 
 const SCHEMA_JSON = "apps/forge-admin/web/src/spec/admin-schema.json";
 const SCHEMA_GENERATED = "apps/forge-admin/web/src/spec/generated.ts";
@@ -143,17 +177,38 @@ function flattenDictKeys(obj, prefix = "", out = []) {
   return out;
 }
 
-function parseTsStringObject(source, exportName) {
+/** Find `{...}` for `const en|zh = {` while ignoring braces inside strings. */
+function extractTsObjectBody(source, exportName) {
   const idx = source.search(
-    new RegExp(`(?:const|let|var|export\\s+default)\\s+${exportName}\\b|=\\s*\\{`),
+    new RegExp(`(?:const|let|var|export\\s+default)\\s+${exportName}\\b`),
   );
   if (idx < 0) return null;
   const braceStart = source.indexOf("{", idx);
   if (braceStart < 0) return null;
   let depth = 0;
   let end = -1;
+  let inStr = false;
+  let strQ = "";
+  let esc = false;
   for (let i = braceStart; i < source.length; i++) {
     const ch = source[i];
+    if (inStr) {
+      if (esc) {
+        esc = false;
+        continue;
+      }
+      if (ch === "\\") {
+        esc = true;
+        continue;
+      }
+      if (ch === strQ) inStr = false;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      inStr = true;
+      strQ = ch;
+      continue;
+    }
     if (ch === "{") depth++;
     else if (ch === "}") {
       depth--;
@@ -164,57 +219,77 @@ function parseTsStringObject(source, exportName) {
     }
   }
   if (end < 0) return null;
-  const body = source.slice(braceStart, end + 1);
-  const jsonish = body
-    .replace(/\/\/[^\n]*/g, "")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/([,{]\s*)([A-Za-z_][\w]*)(\s*:)/g, '$1"$2"$3')
-    .replace(/,(\s*[}\]])/g, "$1")
-    .replace(/'/g, '"');
-  try {
-    return JSON.parse(jsonish);
-  } catch {
-    const keys = [];
-    const stack = [];
-    const lines = body.split("\n");
-    for (const line of lines) {
-      const open = (line.match(/{/g) || []).length;
-      const close = (line.match(/}/g) || []).length;
-      const keyMatch = line.match(/^\s*([A-Za-z_][\w]*)\s*:/);
-      if (keyMatch && !line.includes("{")) {
-        keys.push([...stack, keyMatch[1]].join("."));
+  return source.slice(braceStart, end + 1);
+}
+
+/** Collect dotted i18n keys from a TS object literal (string-aware). */
+function collectKeysFromObjectBody(body) {
+  const keys = [];
+  const stack = [];
+  let inStr = false;
+  let strQ = "";
+  let esc = false;
+  let lineStart = 0;
+  for (let i = 0; i <= body.length; i++) {
+    const ch = i < body.length ? body[i] : "\n";
+    if (inStr) {
+      if (esc) {
+        esc = false;
+        continue;
       }
-      const nestKey = line.match(/^\s*([A-Za-z_][\w]*)\s*:\s*\{/);
-      if (nestKey) stack.push(nestKey[1]);
-      for (let i = 0; i < open - (nestKey ? 1 : 0); i++) {
-        /* ignore anonymous */
+      if (ch === "\\") {
+        esc = true;
+        continue;
       }
-      for (let i = 0; i < close; i++) stack.pop();
+      if (ch === strQ) inStr = false;
+      continue;
     }
-    return keys;
+    if (ch === '"' || ch === "'" || ch === "`") {
+      inStr = true;
+      strQ = ch;
+      continue;
+    }
+    if (ch === "\n" || i === body.length) {
+      const line = body.slice(lineStart, i);
+      lineStart = i + 1;
+      const nest = line.match(/^\s*([A-Za-z_][\w]*)\s*:\s*\{/);
+      if (nest) {
+        stack.push(nest[1]);
+        continue;
+      }
+      const leaf = line.match(/^\s*([A-Za-z_][\w]*)\s*:/);
+      if (leaf && !/^\s*[A-Za-z_][\w]*\s*:\s*\{/.test(line)) {
+        keys.push([...stack, leaf[1]].join("."));
+      }
+      const closes = (line.match(/}/g) || []).length;
+      for (let c = 0; c < closes; c++) stack.pop();
+    }
   }
+  return keys;
 }
 
 function collectI18nKeys(source) {
-  const parsed = parseTsStringObject(source, "en")
-    || parseTsStringObject(source, "zh")
-    || parseTsStringObject(source, "default");
-  if (Array.isArray(parsed)) return parsed;
-  if (parsed && typeof parsed === "object") return flattenDictKeys(parsed);
-  const keys = [];
-  const stack = [];
-  for (const line of source.split("\n")) {
-    const nest = line.match(/^\s*([A-Za-z_][\w]*)\s*:\s*\{/);
-    if (nest) {
-      stack.push(nest[1]);
-      continue;
+  for (const name of ["en", "zh", "default"]) {
+    const body = extractTsObjectBody(source, name);
+    if (!body) continue;
+    // Prefer JSON when the object is plain enough; fall back to line walk.
+    const jsonish = body
+      .replace(/\/\/[^\n]*/g, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/([,{]\s*)([A-Za-z_][\w]*)(\s*:)/g, '$1"$2"$3')
+      .replace(/,(\s*[}\]])/g, "$1");
+    // Do not globally rewrite apostrophes — they break contractions inside strings.
+    try {
+      const parsed = JSON.parse(jsonish);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return flattenDictKeys(parsed);
+      }
+    } catch {
+      /* use line walk */
     }
-    const leaf = line.match(/^\s*([A-Za-z_][\w]*)\s*:\s*["'`]/);
-    if (leaf) keys.push([...stack, leaf[1]].join("."));
-    const closes = (line.match(/}/g) || []).length;
-    for (let i = 0; i < closes; i++) stack.pop();
+    return collectKeysFromObjectBody(body);
   }
-  return keys;
+  return collectKeysFromObjectBody(source);
 }
 
 function checkProductLayout() {
@@ -292,6 +367,7 @@ function checkWeb(schema) {
     if (!src) continue;
     for (const key of extractQuotedKeys(src, [
       /component_key:\s*Some\(\s*"([^"]+)"/g,
+      /COMPONENT_KEY\s*(?::\s*&(?:'static\s+)?str)?\s*=\s*"([^"]+)"/g,
     ])) {
       menuKeys.add(key);
     }
@@ -335,17 +411,22 @@ function checkWeb(schema) {
 
   const registrySrc = read(`${base}/${WEB.registry}`);
   if (!registrySrc) return;
+  // Only keys of `componentRegistry` — ignore `default:` inside lazy().then().
   const componentKeys = extractQuotedKeys(registrySrc, [
-    /^\s*["']([a-z][a-z0-9_.]*)["']\s*:/gm,
-    /^\s*([a-z][a-z0-9_]*)\s*:/gm,
+    /^\s*["']([a-z][a-z0-9_.]*)["']\s*:\s*lazy\s*\(/gm,
+    /^\s*([a-z][a-z0-9_]*)\s*:\s*lazy\s*\(/gm,
   ]);
 
-  for (const key of menuKeys) {
-    if (!componentKeys.has(key)) {
-      fail(`${WEB.name} missing menu component_key "${key}"`);
-    }
-  }
+  /** Feature-gated menus may be absent from the base registry (strip matrix). */
+  const FEATURE_GATED_KEYS = new Set([
+    "biz.mall",
+    "biz.distribution",
+    "biz.affiliate",
+    "biz.distribution.commission",
+    "member.users",
+  ]);
 
+  const schemaMappedKeys = new Set();
   if (schema?.resourceIds) {
     for (const id of schema.resourceIds) {
       if (!(id in RESOURCE_COMPONENT_MAP)) {
@@ -354,11 +435,57 @@ function checkWeb(schema) {
       }
       const mapped = RESOURCE_COMPONENT_MAP[id];
       if (mapped === null) continue;
+      schemaMappedKeys.add(mapped);
       if (!componentKeys.has(mapped)) {
         fail(
           `${WEB.name} missing component key "${mapped}" for resource "${id}"`,
         );
       }
+    }
+  }
+
+  for (const key of menuKeys) {
+    if (FEATURE_GATED_KEYS.has(key) && !schemaMappedKeys.has(key)) {
+      continue;
+    }
+    if (!componentKeys.has(key)) {
+      fail(`${WEB.name} missing menu component_key "${key}"`);
+    }
+  }
+
+  // Orphan registry keys: in registry but never seeded and not shell-owned.
+  for (const key of componentKeys) {
+    if (SHELL_ONLY_KEYS.has(key)) continue;
+    if (menuKeys.has(key)) continue;
+    if (schemaMappedKeys.has(key)) continue;
+    fail(`${WEB.name} orphan registry key "${key}" (no menu seed / schema map)`);
+  }
+
+  // Orphan pages: under src/pages but never imported by registry (unless allowlisted).
+  const pagesDir = join(ROOT, base, "src/pages");
+  if (existsSync(pagesDir)) {
+    const registryImports = new Set();
+    for (const m of registrySrc.matchAll(/import\(\s*["'](\.\/pages\/[^"']+)["']/g)) {
+      const p = m[1].replace(/^\.\/pages\//, "");
+      registryImports.add(p.endsWith(".tsx") || p.endsWith(".ts") ? p : `${p}.tsx`);
+      // Also accept bare module names resolving to .tsx
+      registryImports.add(p);
+    }
+    for (const name of readdirSync(pagesDir)) {
+      if (!/\.(tsx|ts)$/.test(name)) continue;
+      if (PAGE_ALLOWLIST.has(name)) continue;
+      const stem = name.replace(/\.(tsx|ts)$/, "");
+      if (
+        registryImports.has(name) ||
+        registryImports.has(stem) ||
+        registryImports.has(`./pages/${stem}`) ||
+        [...registryImports].some((i) => i === stem || i === name || i.endsWith(`/${stem}`))
+      ) {
+        continue;
+      }
+      // Registry uses `./pages/foo` — check that form.
+      if (registrySrc.includes(`./pages/${stem}`)) continue;
+      fail(`${WEB.name} orphan page src/pages/${name} (not in registry)`);
     }
   }
 

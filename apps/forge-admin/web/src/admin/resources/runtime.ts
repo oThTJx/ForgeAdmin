@@ -1,7 +1,35 @@
 import type { AdminMetaDocument, AdminMetaResource } from "./meta-types";
 import type { AdminApiClient } from "../http/client";
+import {
+  compareSchemaChecksum,
+  type SchemaDriftStatus,
+} from "./schema-drift";
+
+export type { SchemaDriftStatus } from "./schema-drift";
+export { compareSchemaChecksum } from "./schema-drift";
 
 export type AdminResourceRuntime = ReturnType<typeof createAdminResourceRuntime>;
+
+/**
+ * Boot-time drift check: fetch `/admin/meta` and compare to the committed shell
+ * artifact checksum (`ADMIN_SCHEMA_CHECKSUM` / `shellManifest.schemaChecksum`).
+ */
+export async function checkRuntimeSchemaDrift(
+  client: Pick<AdminApiClient, "get">,
+  expectedChecksum: string,
+): Promise<SchemaDriftStatus> {
+  try {
+    const doc = await client.get<AdminMetaDocument>("/admin/meta");
+    return compareSchemaChecksum(expectedChecksum, doc.checksum);
+  } catch (e) {
+    return {
+      matched: false,
+      expected: expectedChecksum,
+      actual: null,
+      error: e instanceof Error ? e.message : String(e),
+    };
+  }
+}
 
 /**
  * Loads authorized Admin metadata and exposes resource projections for shells.
@@ -29,5 +57,10 @@ export function createAdminResourceRuntime(client: AdminApiClient) {
     return doc.resources.find((r) => r.id === id);
   }
 
-  return { load, invalidate, listResources, getResource };
+  async function checkDrift(expectedChecksum: string): Promise<SchemaDriftStatus> {
+    const doc = await load();
+    return compareSchemaChecksum(expectedChecksum, doc.checksum);
+  }
+
+  return { load, invalidate, listResources, getResource, checkDrift };
 }

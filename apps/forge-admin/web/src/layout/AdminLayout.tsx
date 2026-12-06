@@ -39,6 +39,7 @@ import { useLocation, useNavigate } from "react-router";
 import { useMenus } from "../menu-context";
 import { useTabs } from "../tab-context";
 import { useThemeSettings } from "../theme-context";
+import { SchemaDriftBanner } from "../components/SchemaDriftBanner";
 import { CommandPalette } from "./CommandPalette";
 import { HeaderActions } from "./HeaderActions";
 import { LockScreen } from "./LockScreen";
@@ -279,6 +280,7 @@ export function AdminLayout() {
         contentStyle={{ padding: 0 }}
       >
         <div className="fa-content">
+          <SchemaDriftBanner />
           {isSide ? (
             <div className="fa-topbar">
               <Breadcrumb

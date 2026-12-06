@@ -13,6 +13,7 @@ pub(crate) struct SeedRunInput<'a> {
     pub db: &'a PgDatabase,
     pub admin_password: String,
     pub seed_force: bool,
+    pub seed_samples: bool,
     pub catalog: SharedCatalog,
     pub users: SharedUsers,
     pub hasher: SharedHasher,
@@ -26,6 +27,7 @@ pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
         db,
         admin_password,
         seed_force,
+        seed_samples,
         catalog,
         users,
         hasher,
@@ -46,6 +48,7 @@ pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
         inbox,
         menus,
         db: Arc::new(db.clone()),
+        seed_samples,
     })
     .map_err(|e| format!("product seed registry: {e}"))?;
     let runner_ctx = context(container);

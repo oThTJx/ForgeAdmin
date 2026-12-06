@@ -1,0 +1,47 @@
+/**
+ * Task 31: every operator page must wire empty / error(+retry) states.
+ * Static source matrix — avoids mounting every page under Vitest.
+ */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const WEB_SRC = resolve(import.meta.dirname, "../../src");
+
+/** Non-CRUD pages that own their own list/table UX (not CrudPage). */
+const OPERATOR_PAGES: { id: string; path: string }[] = [
+  { id: "files", path: "pages/files.tsx" },
+  { id: "jobs", path: "pages/jobs.tsx" },
+  { id: "sessions", path: "pages/sessions.tsx" },
+  { id: "audit", path: "pages/audit.tsx" },
+  { id: "login-logs", path: "pages/login-logs.tsx" },
+  { id: "members", path: "pages/members.tsx" },
+  { id: "server-monitor", path: "pages/server-monitor.tsx" },
+  { id: "dicts", path: "pages/dicts.tsx" },
+  { id: "messaging-campaigns", path: "admin/modules/messaging/campaigns.tsx" },
+  { id: "messaging-inbox", path: "admin/modules/messaging/inbox.tsx" },
+  { id: "messaging-deliveries", path: "admin/modules/messaging/deliveries.tsx" },
+  { id: "runs", path: "admin/modules/runs/RunsPage.tsx" },
+  { id: "crud-page", path: "pages/crud-page.tsx" },
+];
+
+describe("page states matrix", () => {
+  for (const page of OPERATOR_PAGES) {
+    it(`${page.id} uses AdminState with error/retry or empty tone`, () => {
+      const src = readFileSync(resolve(WEB_SRC, page.path), "utf8");
+      expect(src, `${page.id} must import AdminState`).toMatch(/AdminState/);
+      expect(
+        src.includes('tone="error"') || src.includes("tone: \"error\""),
+        `${page.id} must render an error AdminState`,
+      ).toBe(true);
+      expect(
+        src.includes("common.retry") || src.includes("states.retry") || src.includes("onClick={() => void load"),
+        `${page.id} must offer retry after load failure`,
+      ).toBe(true);
+      expect(
+        /loading/.test(src) || src.includes("request={") || src.includes("actionRef"),
+        `${page.id} must track loading (state or ProTable request)`,
+      ).toBe(true);
+    });
+  }
+});

@@ -14,7 +14,8 @@ use forge_admin_runtime::{
 };
 use forge_analytics::{AnalyticsCapabilitySet, AnalyticsRegistry, MetricContribution};
 use forge_compose::{
-    dump_profile, preflight_seams, CapabilityCatalog, CapabilityObservation, ResolvedProfile,
+    dump_profile, preflight_seams, CapabilityCatalog, CapabilityObservation, HostKind,
+    ResolvedProfile,
 };
 use forge_contracts::capability::CapabilityContribution;
 use forge_data::{Executor, SharedExecutor};
@@ -112,6 +113,9 @@ pub fn build_modules(
     );
     let capability_catalog = run_capability_preflight(&module_ids, observations, &[])?;
 
+    // Menu / Permission / PublicRouter stay optional (Missing → empty).
+    // Admin host: Router / AdminResource / Migration / JobHandler must be present
+    // (Empty batch is OK; Missing contribution fails closed).
     let menus = registration
         .contributions_mut()
         .take::<MenuContribution>()
@@ -122,34 +126,48 @@ pub fn build_modules(
         .take::<PermissionContribution>()
         .unwrap_or_default()
         .codes;
-    let protected_routes = registration
-        .contributions_mut()
-        .take::<RouterContribution>()
-        .unwrap_or_default()
-        .router;
     let public_routes = registration
         .contributions_mut()
         .take::<PublicRouterContribution>()
         .unwrap_or_default()
         .router;
-    let resources = registration
-        .contributions_mut()
-        .take::<AdminResourceContribution>()
-        .unwrap_or_default()
-        .resources;
     let providers = registration
         .contributions_mut()
         .take::<ResourceProviderContribution>()
         .unwrap_or_default()
         .providers;
-    let migrations = registration
-        .contributions_mut()
-        .take::<MigrationContribution>()
-        .unwrap_or_default();
-    let job_handlers = registration
-        .contributions_mut()
-        .take::<JobHandlerContribution>()
-        .unwrap_or_default();
+
+    let admin_required = resolved.kind == HostKind::Admin;
+    let (protected_routes, resources, migrations, job_handlers) = if admin_required {
+        let bag = registration.contributions_mut();
+        let protected_routes = bag
+            .take_required::<RouterContribution>("router")
+            .map_err(|e| format!("assemble contributions: {e}"))?
+            .router;
+        let resources = bag
+            .take_required::<AdminResourceContribution>("admin.resource")
+            .map_err(|e| format!("assemble contributions: {e}"))?
+            .resources;
+        let migrations = bag
+            .take_required::<MigrationContribution>("migration")
+            .map_err(|e| format!("assemble contributions: {e}"))?;
+        let job_handlers = bag
+            .take_required::<JobHandlerContribution>("job.handler")
+            .map_err(|e| format!("assemble contributions: {e}"))?;
+        (protected_routes, resources, migrations, job_handlers)
+    } else {
+        let bag = registration.contributions_mut();
+        (
+            bag.take::<RouterContribution>()
+                .unwrap_or_default()
+                .router,
+            bag.take::<AdminResourceContribution>()
+                .unwrap_or_default()
+                .resources,
+            bag.take::<MigrationContribution>().unwrap_or_default(),
+            bag.take::<JobHandlerContribution>().unwrap_or_default(),
+        )
+    };
     #[cfg(feature = "agent-run")]
     let run_kinds = registration
         .contributions_mut()
@@ -180,9 +198,13 @@ pub struct MessagingAssembleSlots {
     pub audience: forge_module_messaging::AudienceResolverSlot,
     pub inbox: forge_module_messaging::InboxStoreSlot,
     pub campaigns: forge_module_messaging::CampaignStoreSlot,
+    pub recipients: forge_module_messaging::RecipientDirectorySlot,
+    pub suppressions: forge_module_messaging::SuppressionStoreSlot,
     pub hub: forge_module_messaging::RealtimeHubSlot,
     pub email: forge_module_messaging::EmailTransportSlot,
     pub sms: forge_module_messaging::SmsTransportSlot,
+    /// Shared job queue (same instance host workers use). Required by messaging seam.
+    pub job_queue: forge_module_messaging::JobQueueSlot,
 }
 
 /// Optional integrations vault when forge.module.integrations is enabled.
@@ -191,6 +213,7 @@ pub struct IntegrationsAssembleSlots {
     pub apply: forge_module_integrations::OptionalApplySlot,
     pub payment_events: forge_module_integrations::PaymentEventStoreSlot,
     pub payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot,
+    pub payment_job_queue: forge_module_integrations::PaymentJobQueueSlot,
     pub ai_vault: forge_module_integrations::AiVaultSlot,
 }
 
@@ -200,6 +223,7 @@ pub struct MemberAssembleSlots {
     pub members: forge_module_member::MemberStoreSlot,
     pub wechat: forge_module_member::WeChatLoginSlot,
     pub sms: forge_module_member::MemberSmsSlot,
+    pub sms_codes: forge_module_member::SmsCodesSlot,
 }
 
 /// Extra host slots beyond messaging (integrations / member).
@@ -225,19 +249,37 @@ pub async fn assemble(
 
     let mut bag = ServiceBag::new();
     bag.insert(Arc::new(SharedExecutor(executor)));
+    // Seed one DistributionService instance for distribution + mall/affiliate factories.
+    #[cfg(feature = "module-distribution")]
+    {
+        use forge_module_distribution::api::{
+            DistributionHooks, DistributionService, SharedDistributionService,
+        };
+        use forge_module_distribution::{DefaultCommissionHook, MemoryDistributionService};
+        let mem = Arc::new(MemoryDistributionService::new());
+        mem.set_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)));
+        bag.insert(Arc::clone(&mem));
+        bag.insert(Arc::new(SharedDistributionService(
+            Arc::clone(&mem) as Arc<dyn DistributionService>
+        )));
+    }
     if let Some(slots) = messaging {
         bag.insert(Arc::new(slots.audience));
         bag.insert(Arc::new(slots.inbox));
         bag.insert(Arc::new(slots.campaigns));
+        bag.insert(Arc::new(slots.recipients));
+        bag.insert(Arc::new(slots.suppressions));
         bag.insert(Arc::new(slots.hub));
         bag.insert(Arc::new(slots.email));
         bag.insert(Arc::new(slots.sms));
+        bag.insert(Arc::new(slots.job_queue));
     }
     if let Some(slots) = extra.integrations {
         bag.insert(Arc::new(slots.connections));
         bag.insert(Arc::new(slots.apply));
         bag.insert(Arc::new(slots.payment_events));
         bag.insert(Arc::new(slots.payment_member_auth));
+        bag.insert(Arc::new(slots.payment_job_queue));
         bag.insert(Arc::new(slots.ai_vault));
     }
     #[cfg(feature = "member")]
@@ -245,6 +287,7 @@ pub async fn assemble(
         bag.insert(Arc::new(slots.members));
         bag.insert(Arc::new(slots.wechat));
         bag.insert(Arc::new(slots.sms));
+        bag.insert(Arc::new(slots.sms_codes));
     }
     let build_ctx = ModuleBuildContext::new(Arc::new(bag));
     build_modules(resolved, &build_ctx, services)

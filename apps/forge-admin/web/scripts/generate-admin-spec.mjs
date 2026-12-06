@@ -212,9 +212,17 @@ const IMPORT_CATALOG = {
     importPath: "./pages/messaging",
     exportName: "MessagingCampaignsPage",
   },
+  "ops.messaging.deliveries": {
+    importPath: "./pages/messaging",
+    exportName: "MessagingDeliveriesPage",
+  },
   "ops.assistant": {
     importPath: "./pages/assistant",
     exportName: "AssistantPage",
+  },
+  "ops.runs": {
+    importPath: "./pages/runs",
+    exportName: "RunsPage",
   },
   "system.infra.mail": {
     importPath: "./pages/integrations",
@@ -285,6 +293,10 @@ const IMPORT_CATALOG = {
     importPath: "./admin/modules/distribution/CommissionTab",
     exportName: "DistributionCommissionTab",
   },
+  "biz.affiliate": {
+    importPath: "./admin/modules/affiliate/SettlementList",
+    exportName: "AffiliateSettlementList",
+  },
   profile: { importPath: "./pages/profile", exportName: "ProfilePage" },
 };
 
@@ -298,6 +310,7 @@ const RESOURCE_COMPONENT_MAP = {
   products: "biz.crm.products",
   "mall.order": "biz.mall",
   "distribution.plan": "biz.distribution",
+  "affiliate.settlement": "biz.affiliate",
   "storage.files": "ops.files",
   "system.audit": "monitor.audit",
   "system.depts": "system.depts",
@@ -314,7 +327,7 @@ const RESOURCE_COMPONENT_MAP = {
   "task.schedules": "ops.jobs",
   "messaging.inbox": "ops.messaging.inbox",
   "messaging.campaigns": "ops.messaging.campaigns",
-  "messaging.deliveries": null,
+  "messaging.deliveries": "ops.messaging.deliveries",
 };
 
 const SHELL_KEYS = [
@@ -342,7 +355,9 @@ const SHELL_KEYS = [
   "ops.files",
   "ops.messaging.inbox",
   "ops.messaging.campaigns",
+  "ops.messaging.deliveries",
   "ops.assistant",
+  "ops.runs",
   "profile",
 ];
 

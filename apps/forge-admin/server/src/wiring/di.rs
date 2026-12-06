@@ -1,7 +1,7 @@
 //! Bind request-time Shared* services into the ModuleApp ContainerBuilder.
 
 use crate::config::{AppConfig, CacheDriver};
-use crate::http::{DbPing, MetricsDoc, OpenApiDoc};
+use crate::http::{DbPing, MetricsDoc, OpenApiDoc, ReadyDeps};
 use forge_admin_runtime::{AdminRuntime, PermissionPolicy, SharedAudit};
 use forge_auth::{AuthGateway, SharedAuth};
 use forge_cache::{Cache, MemoryCacheStore};
@@ -41,6 +41,7 @@ pub struct DiInputs {
     pub permission_codes: Arc<Vec<String>>,
     pub job_admin: SharedJobAdmin,
     pub storage: SharedStorage,
+    pub job_queue: Arc<dyn forge_jobs::JobQueue>,
     pub openapi_value: Value,
     pub http_metrics: Arc<forge_web::Metrics>,
     pub urls: Arc<UrlGenerator>,
@@ -77,6 +78,7 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
         permission_codes,
         job_admin,
         storage,
+        job_queue,
         openapi_value,
         http_metrics,
         urls,
@@ -146,10 +148,14 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
         .map_err(|e| e.to_string())?;
     #[cfg(feature = "agent-run")]
     let run_object_store = storage.object_store().clone();
+    let ready_db = db.clone();
+    let ready_objects = storage.object_store().clone();
+    let ready_queue = job_queue.clone();
     b.singleton::<SharedStorage>(move || Ok(storage.clone()))
         .map_err(|e| e.to_string())?;
     b.singleton::<OpenApiDoc>(move || Ok(OpenApiDoc(openapi_value.clone())))
         .map_err(|e| e.to_string())?;
+    forge_web::install_metrics(http_metrics.clone());
     let metrics_for_di = http_metrics.clone();
     let metrics_token = config.metrics_token.clone();
     b.singleton::<MetricsDoc>(move || {
@@ -162,6 +168,14 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
     let db_for_ready = db.clone();
     b.singleton::<DbPing>(move || Ok(DbPing(db_for_ready.clone())))
         .map_err(|e| e.to_string())?;
+    b.singleton::<ReadyDeps>(move || {
+        Ok(ReadyDeps {
+            db: ready_db.clone(),
+            objects: ready_objects.clone(),
+            queue: ready_queue.clone(),
+        })
+    })
+    .map_err(|e| e.to_string())?;
     let urls_for_di = urls.clone();
     b.singleton::<Arc<UrlGenerator>>(move || Ok(urls_for_di.clone()))
         .map_err(|e| e.to_string())?;

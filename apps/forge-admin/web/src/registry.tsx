@@ -3,7 +3,7 @@ import { lazy, type ComponentType } from "react";
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 009e05c22b9eb5b7a21161407f4e54a14821ce1edc19c240394de2f0166b59d5
+ * SHA-256: a17d68ba00cdec929023932e58733b09b3829007969ac3f16c49f8fcfe381576
  *
  * componentKey → page. Module UI under src/admin/modules/<name> is imported only
  * when the active schema includes that module's resource/component_key.
@@ -23,6 +23,14 @@ export const componentRegistry: Record<string, ComponentType> = {
   ),
   "biz.crm.products": lazy(() =>
     import("./pages/crm").then((m) => ({ default: m.CrmProductsPage })),
+  ),
+  "biz.distribution": lazy(() =>
+    import("./pages/distribution").then((m) => ({
+      default: m.DistributionPlanList,
+    })),
+  ),
+  "biz.mall": lazy(() =>
+    import("./pages/mall").then((m) => ({ default: m.MallOrderList })),
   ),
   "biz.orders": lazy(() =>
     import("./pages/orders").then((m) => ({ default: m.OrderList })),
@@ -54,11 +62,23 @@ export const componentRegistry: Record<string, ComponentType> = {
   "ops.jobs": lazy(() =>
     import("./pages/jobs").then((m) => ({ default: m.JobsPage })),
   ),
+  "ops.kb": lazy(() =>
+    import("./pages/kb").then((m) => ({ default: m.KbPage })),
+  ),
+  "ops.mcp": lazy(() =>
+    import("./pages/mcp").then((m) => ({ default: m.McpPage })),
+  ),
   "ops.messaging.campaigns": lazy(() =>
     import("./pages/messaging").then((m) => ({ default: m.MessagingCampaignsPage })),
   ),
+  "ops.messaging.deliveries": lazy(() =>
+    import("./pages/messaging").then((m) => ({ default: m.MessagingDeliveriesPage })),
+  ),
   "ops.messaging.inbox": lazy(() =>
     import("./pages/messaging").then((m) => ({ default: m.MessagingInboxPage })),
+  ),
+  "ops.runs": lazy(() =>
+    import("./pages/runs").then((m) => ({ default: m.RunsPage })),
   ),
   profile: lazy(() =>
     import("./pages/profile").then((m) => ({ default: m.ProfilePage })),

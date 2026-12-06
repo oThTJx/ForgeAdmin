@@ -5,7 +5,7 @@ import {
   ReloadOutlined,
   RocketOutlined,
 } from "@ant-design/icons";
-import type { JobSchedule, JobsSnapshot, JobEnvelope } from "@/admin";
+import { hasPermission, type JobSchedule, type JobsSnapshot, type JobEnvelope } from "@/admin";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
 import {
@@ -22,23 +22,46 @@ import {
   Tabs,
   Tag,
 } from "antd";
+import { useGetIdentity } from "@refinedev/core";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "../forge-client";
 
 type EnqueueForm = { name: string; payload?: string };
-type ScheduleForm = { job: string; cron: string; payload?: string; enabled?: boolean };
+type ScheduleForm = {
+  job: string;
+  cron: string;
+  timezone?: string;
+  payload?: string;
+  enabled?: boolean;
+};
+
+function formatNextRun(unix?: number | null): string {
+  if (!unix) return "-";
+  try {
+    return new Date(unix * 1000).toLocaleString();
+  } catch {
+    return String(unix);
+  }
+}
 
 export function JobsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
+  const { data: identity } = useGetIdentity<{ permissions?: string[] }>();
+  const permissions = identity?.permissions ?? [];
+  const allowEnqueue = hasPermission(permissions, "task", "enqueue");
+  const allowSchedule = hasPermission(permissions, "task", "schedule");
   const [snapshot, setSnapshot] = useState<JobsSnapshot>({
     definitions: [],
     schedules: [],
     recent: [],
     dead_letters: [],
+    backlog: { pending: 0, running: 0, retrying: 0, failed: 0 },
+    scheduler_failures: [],
   });
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [enqueueOpen, setEnqueueOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [editing, setEditing] = useState<JobSchedule | null>(null);
@@ -50,7 +73,9 @@ export function JobsPage() {
     try {
       const body = await adminApi.jobs();
       setSnapshot(body.data);
+      setLoadError(null);
     } catch (error) {
+      setLoadError((error as Error).message);
       message.error((error as Error).message);
     } finally {
       setLoading(false);
@@ -93,10 +118,17 @@ export function JobsPage() {
         ? {
             job: row.job,
             cron: row.cron,
+            timezone: row.timezone ?? "UTC",
             payload: JSON.stringify(row.payload ?? {}),
             enabled: row.enabled,
           }
-        : { job: undefined, cron: "* * * * *", payload: "{}", enabled: true },
+        : {
+            job: undefined,
+            cron: "* * * * *",
+            timezone: "UTC",
+            payload: "{}",
+            enabled: true,
+          },
     );
     setScheduleOpen(true);
   };
@@ -108,6 +140,7 @@ export function JobsPage() {
     const body = {
       job: values.job,
       cron: values.cron,
+      timezone: values.timezone?.trim() || "UTC",
       payload,
       enabled: Boolean(values.enabled),
     };
@@ -136,9 +169,11 @@ export function JobsPage() {
           variant="borderless"
           className="fa-card"
           extra={
-            <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => openSchedule()}>
-              {t("jobs.newSchedule")}
-            </Button>
+            allowSchedule ? (
+              <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => openSchedule()}>
+                {t("jobs.newSchedule")}
+              </Button>
+            ) : null
           }
         >
           <Table<JobSchedule>
@@ -147,7 +182,14 @@ export function JobsPage() {
             dataSource={snapshot.schedules}
             pagination={false}
             locale={{
-              emptyText: (
+              emptyText: loadError ? (
+                <AdminState
+                  tone="error"
+                  title={t("common.loadFailed")}
+                  description={loadError}
+                  action={<Button onClick={() => void load()}>{t("common.retry")}</Button>}
+                />
+              ) : (
                 <AdminState
                   title={t("jobs.scheduleEmpty")}
                   description={t("jobs.scheduleEmptyBody")}
@@ -157,6 +199,18 @@ export function JobsPage() {
             columns={[
               { title: t("jobs.job"), dataIndex: "job" },
               { title: t("jobs.cron"), dataIndex: "cron", render: (value: string) => <Tag>{value}</Tag> },
+              {
+                title: t("jobs.timezone"),
+                dataIndex: "timezone",
+                width: 140,
+                render: (value?: string) => value || "UTC",
+              },
+              {
+                title: t("jobs.nextRun"),
+                dataIndex: "next_run_unix",
+                width: 180,
+                render: (value?: number | null) => formatNextRun(value),
+              },
               {
                 title: t("jobs.enabled"),
                 dataIndex: "enabled",
@@ -170,9 +224,34 @@ export function JobsPage() {
               },
               {
                 title: t("common.operations"),
-                width: 160,
+                width: 280,
                 render: (_, row) => (
-                  <Space>
+                  <Space wrap>
+                    <Button size="small" type="link" icon={<RocketOutlined />} onClick={() =>
+                      adminApi
+                        .runScheduleNow(row.id)
+                        .then(() => {
+                          message.success(t("jobs.ranNow"));
+                          void load();
+                        })
+                        .catch((error: Error) => message.error(error.message))
+                    }>
+                      {t("jobs.runNow")}
+                    </Button>
+                    <Button
+                      size="small"
+                      type="link"
+                      onClick={() =>
+                        (row.enabled ? adminApi.pauseSchedule(row.id) : adminApi.resumeSchedule(row.id))
+                          .then(() => {
+                            message.success(row.enabled ? t("jobs.paused") : t("jobs.resumed"));
+                            void load();
+                          })
+                          .catch((error: Error) => message.error(error.message))
+                      }
+                    >
+                      {row.enabled ? t("jobs.pause") : t("jobs.resume")}
+                    </Button>
                     <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openSchedule(row)}>
                       {t("common.edit")}
                     </Button>
@@ -327,6 +406,9 @@ export function JobsPage() {
     },
   ];
 
+  const backlog = snapshot.backlog ?? { pending: 0, running: 0, retrying: 0, failed: 0 };
+  const failures = snapshot.scheduler_failures ?? [];
+
   return (
     <AdminPage
       title={t("jobs.title")}
@@ -335,12 +417,63 @@ export function JobsPage() {
           <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
             {t("common.refresh")}
           </Button>
-          <Button type="primary" icon={<RocketOutlined />} onClick={() => setEnqueueOpen(true)}>
-            {t("jobs.enqueue")}
-          </Button>
+          {allowEnqueue ? (
+            <Button
+              onClick={() =>
+                adminApi
+                  .purgeDeadLetters()
+                  .then((res) => {
+                    message.success(t("jobs.purged", { count: res.purged }));
+                    void load();
+                  })
+                  .catch((error: Error) => message.error(error.message))
+              }
+            >
+              {t("jobs.purgeDead")}
+            </Button>
+          ) : null}
+          {allowEnqueue ? (
+            <Button type="primary" icon={<RocketOutlined />} onClick={() => setEnqueueOpen(true)}>
+              {t("jobs.enqueue")}
+            </Button>
+          ) : null}
         </Space>
       }
     >
+      <Space wrap style={{ marginBottom: 16 }}>
+        <Tag>
+          {t("jobs.backlog")}: {t("jobs.pending")} {backlog.pending}
+        </Tag>
+        <Tag color="processing">
+          {t("jobs.running")} {backlog.running}
+        </Tag>
+        <Tag color="warning">
+          {t("jobs.retrying")} {backlog.retrying}
+        </Tag>
+        <Tag color="error">
+          {t("jobs.failed")} {backlog.failed}
+        </Tag>
+      </Space>
+      {failures.length > 0 ? (
+        <Card size="small" className="fa-card" style={{ marginBottom: 16 }} title={t("jobs.schedulerFailures")}>
+          <Table
+            size="small"
+            pagination={false}
+            rowKey={(row) => `${row.schedule_id}:${row.at_unix}:${row.message}`}
+            dataSource={failures.slice(0, 10)}
+            columns={[
+              { title: "ID", dataIndex: "schedule_id", ellipsis: true },
+              { title: t("common.message"), dataIndex: "message", ellipsis: true },
+              {
+                title: t("common.time"),
+                dataIndex: "at_unix",
+                width: 180,
+                render: (value: number) => formatNextRun(value),
+              },
+            ]}
+          />
+        </Card>
+      ) : null}
       <Tabs items={tabs} />
 
       <Modal
@@ -372,6 +505,14 @@ export function JobsPage() {
           </Form.Item>
           <Form.Item name="cron" label={t("jobs.cronLabel")} rules={[{ required: true }]}>
             <Input placeholder="*/5 * * * *" />
+          </Form.Item>
+          <Form.Item
+            name="timezone"
+            label={t("jobs.timezone")}
+            rules={[{ required: true }]}
+            extra={t("jobs.timezoneHint")}
+          >
+            <Input placeholder="UTC" />
           </Form.Item>
           <Form.Item name="payload" label="Payload JSON">
             <Input.TextArea rows={3} placeholder="{}" />

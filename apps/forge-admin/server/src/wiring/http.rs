@@ -2,6 +2,7 @@
 
 use crate::config::AppConfig;
 use crate::openapi_catalog;
+use forge_admin_runtime::AdminResourceSpec;
 use forge_auth::AuthSessionMiddleware;
 use forge_data_postgres::PgDatabase;
 use forge_module_system::PgIdempotencyStore;
@@ -21,6 +22,22 @@ pub struct HttpBundle {
     pub urls: Arc<UrlGenerator>,
 }
 
+/// Owners whose CRUD OpenAPI is emitted from Contribution specs (not dual-defined).
+fn openapi_business_specs(resources: &[AdminResourceSpec]) -> Vec<AdminResourceSpec> {
+    const OWNERS: &[&str] = &[
+        "forge.module.orders",
+        "forge.module.crm",
+        "forge.module.mall",
+        "forge.module.distribution",
+        "forge.module.affiliate",
+    ];
+    resources
+        .iter()
+        .filter(|spec| OWNERS.iter().any(|o| *o == spec.owner_id))
+        .cloned()
+        .collect()
+}
+
 pub fn assemble(
     config: &AppConfig,
     db: &PgDatabase,
@@ -29,6 +46,8 @@ pub fn assemble(
     realtime_hub: forge_module_messaging::SharedRealtimeHub,
     // When false, omit messaging OpenAPI ops so `build_checked` matches routes.
     messaging_enabled: bool,
+    // Admin resources from Module contributions (OpenAPI CRUD for business owners).
+    contributed_resources: &[AdminResourceSpec],
 ) -> Result<HttpBundle, String> {
     let trust_forwarded = config.trust_forwarded;
     let login_limit =
@@ -91,21 +110,65 @@ pub fn assemble(
             HandlerFn::new(crate::http::ai_policy::test_provider),
         );
     #[cfg(feature = "mcp-http")]
-    let protected = protected.named(
-        "host.mcp",
-        Method::POST,
-        "/mcp",
-        forge_web::HandlerFnBody::new(crate::http::mcp_http),
-    );
+    let protected = protected
+        .named(
+            "host.mcp",
+            Method::POST,
+            "/mcp",
+            forge_web::HandlerFnBody::new(crate::http::mcp_http),
+        )
+        .named(
+            "host.mcp.tools",
+            Method::GET,
+            "/admin/mcp/tools",
+            forge_web::HandlerFn::new(crate::http::mcp_tools),
+        )
+        .named(
+            "host.mcp.audit",
+            Method::GET,
+            "/admin/mcp/audit",
+            forge_web::HandlerFn::new(crate::http::mcp_audit),
+        );
     #[cfg(feature = "assistant")]
-    let protected = protected.named(
-        "host.assistant.chat",
-        Method::POST,
-        "/admin/assistant/chat",
-        forge_web::HandlerFnBody::new(crate::http::assistant_chat),
-    );
+    let protected = protected
+        .named(
+            "host.assistant.chat",
+            Method::POST,
+            "/admin/assistant/chat",
+            forge_web::HandlerFnBody::new(crate::http::assistant_chat),
+        )
+        .named(
+            "host.kb.status",
+            Method::GET,
+            "/admin/kb/status",
+            forge_web::HandlerFn::new(crate::http::kb_status),
+        )
+        .named(
+            "host.kb.rebuild",
+            Method::POST,
+            "/admin/kb/rebuild",
+            forge_web::HandlerFn::new(crate::http::kb_rebuild),
+        )
+        .named(
+            "host.kb.search",
+            Method::GET,
+            "/admin/kb/search",
+            forge_web::HandlerFn::new(crate::http::kb_search),
+        );
     #[cfg(feature = "agent-run")]
     let protected = protected
+        .named(
+            "host.runs.list",
+            Method::GET,
+            "/admin/runs",
+            forge_web::HandlerFn::new(crate::http::list_runs),
+        )
+        .named(
+            "host.runs.kinds",
+            Method::GET,
+            "/admin/runs/kinds",
+            forge_web::HandlerFn::new(crate::http::list_run_kinds),
+        )
         .named(
             "host.runs.start",
             Method::POST,
@@ -113,10 +176,34 @@ pub fn assemble(
             forge_web::HandlerFnBody::new(crate::http::start_run),
         )
         .named(
+            "host.runs.get",
+            Method::GET,
+            "/admin/runs/{id}",
+            forge_web::HandlerFn::new(crate::http::get_run),
+        )
+        .named(
+            "host.runs.steps",
+            Method::GET,
+            "/admin/runs/{id}/steps",
+            forge_web::HandlerFn::new(crate::http::get_run_steps),
+        )
+        .named(
+            "host.runs.artifacts",
+            Method::GET,
+            "/admin/runs/{id}/artifacts",
+            forge_web::HandlerFn::new(crate::http::get_run_artifacts),
+        )
+        .named(
             "host.runs.review",
             Method::POST,
             "/admin/runs/{id}/review",
             forge_web::HandlerFnBody::new(crate::http::review_run),
+        )
+        .named(
+            "host.runs.restart",
+            Method::POST,
+            "/admin/runs/{id}/restart",
+            forge_web::HandlerFn::new(crate::http::restart_run),
         );
     // Customer assistant is public HTTP surface (customer session injected by host).
     #[cfg(feature = "assistant")]
@@ -194,12 +281,7 @@ pub fn assemble(
     openapi_docs = openapi_catalog::document_task_routes(openapi_docs);
     openapi_docs = openapi_catalog::document_storage_routes(openapi_docs);
     {
-        #[allow(unused_mut)] // pushed under `orders` / `crm`
-        let mut business = Vec::new();
-        #[cfg(feature = "orders")]
-        business.push(forge_module_orders::resource_definition());
-        #[cfg(feature = "crm")]
-        business.extend(forge_module_crm::resource_definitions());
+        let business = openapi_business_specs(contributed_resources);
         openapi_docs = openapi_catalog::document_admin_specs_crud(openapi_docs, &business);
     }
 

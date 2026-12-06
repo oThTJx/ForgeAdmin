@@ -5,7 +5,14 @@ pub mod admin;
 pub mod ai;
 #[cfg(feature = "assistant")]
 pub mod assistant_contrib;
+#[cfg(feature = "assistant")]
+pub mod kb_contrib;
+#[cfg(feature = "mcp-http")]
+pub mod mcp_contrib;
+#[cfg(feature = "agent-run")]
+pub mod runs_contrib;
 pub mod audience;
+pub mod recipients;
 pub mod auth;
 pub mod capability_preflight;
 pub mod di;

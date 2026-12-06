@@ -143,9 +143,7 @@ impl CorsMiddleware {
 
     fn resolve_origin(&self, request_origin: Option<&str>) -> Option<String> {
         if !self.allow_origins.is_empty() {
-            let Some(req) = request_origin else {
-                return None;
-            };
+            let req = request_origin?;
             return self
                 .allow_origins
                 .iter()

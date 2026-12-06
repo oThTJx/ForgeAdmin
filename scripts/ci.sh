@@ -115,6 +115,15 @@ if node scripts/check-docs-links.mjs --fixture dead-command; then
 fi
 node scripts/check-docs-links.mjs --fixture valid
 
+echo "== docs claims =="
+node scripts/check-docs-claims.mjs
+# overclaim fixture must detect banned phrases (exits 0 after hits; 1 if clean).
+if ! node scripts/check-docs-claims.mjs --fixture overclaim; then
+  echo "docs-claims overclaim fixture must detect" >&2
+  exit 1
+fi
+node scripts/check-docs-claims.mjs --fixture valid
+
 echo "== dependency edges =="
 # Enforces PLATFORM-CONTRACTS.md edges (contracts / kernel / plugin-api bans).
 # Prefer PowerShell when present (Windows agents); otherwise bash+jq twin for Linux CI.
@@ -142,8 +151,11 @@ corepack prepare pnpm@11.22.0 --activate
 pnpm install --frozen-lockfile
 pnpm --filter "./apps/forge-admin/**" run lint
 pnpm --filter "./apps/forge-admin/**" run typecheck
+pnpm --filter "./apps/forge-admin/**" run test
 pnpm --filter "./apps/forge-admin/**" run build
 node scripts/check-admin-frontends.mjs
+# Missing menu component_key must fail closed (fixture exits 0 under --expect-fail).
+node scripts/check-admin-frontends.mjs --expect-fail --root scripts/fixtures/admin-frontends-missing-key
 if command -v pwsh >/dev/null 2>&1; then
   pwsh -NoProfile -File scripts/check-frontend-isolation.ps1
 elif command -v powershell >/dev/null 2>&1; then
@@ -212,5 +224,16 @@ echo "== shell syntax =="
 for f in scripts/*.sh; do
   bash -n "$f"
 done
+
+if [ "${REQUIRE_BACKUP:-0}" = "1" ]; then
+  echo "== backup/restore rehearsal (Task 33) =="
+  if command -v pwsh >/dev/null 2>&1; then
+    SKIP_BOOT="${SKIP_BOOT:-0}" pwsh -NoProfile -File scripts/backup-restore.ps1
+  elif command -v powershell >/dev/null 2>&1; then
+    SKIP_BOOT="${SKIP_BOOT:-0}" powershell -NoProfile -File scripts/backup-restore.ps1
+  else
+    SKIP_BOOT="${SKIP_BOOT:-0}" bash scripts/backup-restore.sh
+  fi
+fi
 
 echo "CI OK"

@@ -47,8 +47,11 @@ export { createAccessProvider, type AccessProvider } from "./access/access";
 export { fetchMenuTree } from "./menu/tree";
 
 export {
+  checkRuntimeSchemaDrift,
+  compareSchemaChecksum,
   createAdminResourceRuntime,
   type AdminResourceRuntime,
+  type SchemaDriftStatus,
 } from "./resources/runtime";
 export type {
   AdminMetaAction,
@@ -96,6 +99,8 @@ export {
   type JobDefinition,
   type JobSchedule,
   type JobEnvelope,
+  type JobQueueBacklog,
+  type SchedulerFailure,
   type JobsSnapshot,
   type SessionRow,
   type LoginLogRow,

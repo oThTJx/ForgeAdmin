@@ -143,6 +143,8 @@ export type JobSchedule = {
   cron: string;
   payload?: unknown;
   enabled: boolean;
+  timezone?: string;
+  next_run_unix?: number | null;
 };
 
 export type JobEnvelope = {
@@ -152,10 +154,25 @@ export type JobEnvelope = {
   [key: string]: unknown;
 };
 
+export type JobQueueBacklog = {
+  pending: number;
+  running: number;
+  retrying: number;
+  failed: number;
+};
+
+export type SchedulerFailure = {
+  at_unix: number;
+  schedule_id: string;
+  message: string;
+};
+
 export type JobsSnapshot = {
   definitions: JobDefinition[];
   schedules: JobSchedule[];
   recent: JobEnvelope[];
+  backlog?: JobQueueBacklog;
+  scheduler_failures?: SchedulerFailure[];
   dead_letters: Array<{ envelope?: JobEnvelope; message?: string }>;
 };
 

@@ -212,35 +212,61 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
 }
 
 /// Collect Admin specs from Module contributions (same path as host assembly).
+///
+/// Sample/business modules are registered into the ModuleApp (with a memory
+/// Executor) so OpenAPI/schema export reads `AdminResourceContribution` only —
+/// no dual `resource_definition()` bypass.
 #[allow(dead_code)] // public for lib / export-admin-schema; host bin embeds this module too
 pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
     use forge_admin_runtime::AdminResourceContribution;
+    use forge_data::{Executor, MemoryDatabase, SharedExecutor};
     use forge_kernel::module::ModuleAppBuilder;
     use forge_module_storage::StorageModule;
     use forge_module_system::SystemModule;
     use forge_module_task::TaskModule;
+    use std::sync::Arc;
 
-    let mut app = ModuleAppBuilder::new()
+    let db: Arc<dyn Executor> = Arc::new(MemoryDatabase::new());
+    let mut builder = ModuleAppBuilder::new()
         .module(SystemModule)
         .module(TaskModule)
-        .module(StorageModule)
-        .build()
-        .expect("schema ModuleApp");
-    #[allow(unused_mut)] // extended under `orders` / `crm`
+        .module(StorageModule);
+    #[cfg(feature = "orders")]
+    {
+        builder = builder.module(forge_module_orders::OrdersModule::new(db.clone()));
+    }
+    #[cfg(feature = "crm")]
+    {
+        builder = builder.module(forge_module_crm::CrmModule::new(db.clone()));
+    }
+    #[cfg(feature = "module-distribution")]
+    {
+        builder = builder.module(forge_module_distribution::DistributionModule::memory());
+    }
+    #[cfg(feature = "module-mall")]
+    {
+        let distribution = forge_module_distribution::DistributionModule::memory().service();
+        builder = builder.module(
+            forge_module_mall::MallModule::new(distribution).with_db(db.clone()),
+        );
+    }
+    #[cfg(feature = "module-affiliate")]
+    {
+        builder = builder.module(
+            forge_module_affiliate::AffiliateModule::new().with_db(db.clone()),
+        );
+    }
+    // SharedExecutor kept for parity with factory builds (unused in direct `.module`).
+    let _ = SharedExecutor(db);
+
+    let mut app = builder.build().expect("schema ModuleApp");
     let mut resources = app
         .contributions_mut()
-        .take::<AdminResourceContribution>()
-        .unwrap_or_default()
+        .take_required::<AdminResourceContribution>("admin.resource")
+        .expect("core modules contribute AdminResource")
         .resources;
+    // Messaging still exports pure defs (assemble needs runtime seams).
     resources.extend(forge_module_messaging::resource_definitions());
-    #[cfg(feature = "orders")]
-    resources.push(forge_module_orders::resource_definition());
-    #[cfg(feature = "crm")]
-    resources.extend(forge_module_crm::resource_definitions());
-    #[cfg(feature = "module-mall")]
-    resources.push(forge_module_mall::MallModule::resource_definition());
-    #[cfg(feature = "module-distribution")]
-    resources.push(forge_module_distribution::DistributionModule::resource_definition());
     resources
 }
 
@@ -867,6 +893,17 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "OkEnvelope"),
         )
         .operation(
+            Method::POST,
+            "/auth/mfa/webauthn/register/soft",
+            protected(
+                "authWebAuthnRegisterSoft",
+                "Loopback-only soft WebAuthn enroll (demo ceremony)",
+                "auth",
+                "session",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
             Method::DELETE,
             "/auth/mfa/webauthn/{id}",
             protected(
@@ -1295,8 +1332,24 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 .query_param("resource_id", "Filter by resource id")
                 .query_param("action", "Filter by action")
                 .query_param("actor_user_id", "Filter by actor")
-                .query_param("limit", "Max rows (1-500)")
+                .query_param("limit", "Page size (1-500)")
+                .query_param("offset", "Page offset")
                 .json_response("200", "AuditListEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/audit/export",
+            protected(
+                "exportAuditLog",
+                "Export filtered audit log (csv|json, up to 10000 rows)",
+                "system",
+                "audit.read",
+            )
+            .query_param("format", "csv or json")
+            .query_param("resource_id", "Filter by resource id")
+            .query_param("action", "Filter by action")
+            .query_param("actor_user_id", "Filter by actor")
+            .response("200", "CSV or JSON attachment"),
         )
         .operation(
             Method::GET,
@@ -1777,6 +1830,17 @@ pub fn document_task_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "OkEnvelope"),
         )
         .operation(
+            Method::POST,
+            "/admin/jobs/dead/purge",
+            protected(
+                "purgeDeadJobs",
+                "Purge dead letters older than retention",
+                "ops",
+                "task.enqueue",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
             Method::GET,
             "/admin/job-schedules",
             protected(
@@ -1793,6 +1857,18 @@ pub fn document_task_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             protected(
                 "createJobSchedule",
                 "Create job schedule",
+                "ops",
+                "task.schedule",
+            )
+            .json_request("JobSchedule")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/job-schedules/preview",
+            protected(
+                "previewJobSchedule",
+                "Preview next cron firings for a schedule",
                 "ops",
                 "task.schedule",
             )
@@ -1822,6 +1898,39 @@ pub fn document_task_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             )
             .json_response("200", "OkEnvelope"),
         )
+        .operation(
+            Method::POST,
+            "/admin/job-schedules/{id}/pause",
+            protected(
+                "pauseJobSchedule",
+                "Pause a job schedule",
+                "ops",
+                "task.schedule",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/job-schedules/{id}/resume",
+            protected(
+                "resumeJobSchedule",
+                "Resume a paused job schedule",
+                "ops",
+                "task.schedule",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/job-schedules/{id}/run-now",
+            protected(
+                "runJobScheduleNow",
+                "Enqueue a schedule's job immediately",
+                "ops",
+                "task.enqueue",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
 }
 
 /// Storage plugin file routes.
@@ -1832,6 +1941,17 @@ pub fn document_storage_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             "/admin/files",
             protected("listFiles", "List files", "ops", "storage.access")
                 .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/files/capabilities",
+            protected(
+                "storageCapabilities",
+                "Storage driver capabilities (direct upload, etc.)",
+                "ops",
+                "storage.access",
+            )
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::POST,
@@ -1856,6 +1976,17 @@ pub fn document_storage_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             )
             .json_request("FileUploadUrlRequest")
             .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/files/reaper",
+            protected(
+                "reaperExpiredIntents",
+                "Purge expired upload intents",
+                "ops",
+                "storage.delete",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::POST,
@@ -2068,11 +2199,19 @@ mod tests {
         }
         docs = document_task_routes(docs);
         docs = document_storage_routes(docs);
-        let mut business = Vec::new();
-        #[cfg(feature = "orders")]
-        business.push(forge_module_orders::resource_definition());
-        #[cfg(feature = "crm")]
-        business.extend(forge_module_crm::resource_definitions());
+        let business: Vec<_> = collect_host_admin_resources()
+            .into_iter()
+            .filter(|spec| {
+                matches!(
+                    spec.owner_id.as_str(),
+                    "forge.module.orders"
+                        | "forge.module.crm"
+                        | "forge.module.mall"
+                        | "forge.module.distribution"
+                        | "forge.module.affiliate"
+                )
+            })
+            .collect();
         document_admin_specs_crud(docs, &business)
     }
 

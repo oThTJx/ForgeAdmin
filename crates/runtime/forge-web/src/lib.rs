@@ -39,7 +39,10 @@ pub use idempotency::{
 };
 pub use inject::Inject;
 pub use listen::HttpListenConfig;
-pub use metrics::Metrics;
+pub use metrics::{
+    install_metrics, record_domain_failure, Metrics, DOMAIN_DELIVERY, DOMAIN_JOB, DOMAIN_LOGIN,
+    DOMAIN_WEBHOOK,
+};
 pub use middleware::{
     AccessLogMiddleware, AccessLogRecord, AccessLogSink, CorsMiddleware, Middleware,
     MiddlewareFuture, Next, RateLimitMiddleware, RequestId, RequestIdMiddleware,

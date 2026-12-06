@@ -1,6 +1,7 @@
 import { LogoutOutlined, ReloadOutlined } from "@ant-design/icons";
-import { formatDateTime, type SessionRow } from "@/admin";
+import { formatDateTime, hasPermission, type SessionRow } from "@/admin";
 import { App, Button, Popconfirm, Table, Tag, Tooltip, Typography } from "antd";
+import { useGetIdentity } from "@refinedev/core";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
@@ -10,6 +11,9 @@ import { adminApi } from "../forge-client";
 export function SessionsPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
+  const { data: identity } = useGetIdentity<{ permissions?: string[] }>();
+  const permissions = identity?.permissions ?? [];
+  const allowKick = hasPermission(permissions, "system.session", "kick");
   const [rows, setRows] = useState<SessionRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -90,16 +94,17 @@ export function SessionsPage() {
             {
               title: t("common.operations"),
               width: 140,
-              render: (_, row) => (
-                <Popconfirm
-                  title={t("sessions.kick") + "?"}
-                  onConfirm={() => void kick(String(row.id))}
-                >
-                  <Button danger size="small" icon={<LogoutOutlined />}>
-                    {t("sessions.kick")}
-                  </Button>
-                </Popconfirm>
-              ),
+              render: (_, row) =>
+                allowKick ? (
+                  <Popconfirm
+                    title={t("sessions.kick") + "?"}
+                    onConfirm={() => void kick(String(row.id))}
+                  >
+                    <Button danger size="small" icon={<LogoutOutlined />}>
+                      {t("sessions.kick")}
+                    </Button>
+                  </Popconfirm>
+                ) : null,
             },
           ]}
           locale={{

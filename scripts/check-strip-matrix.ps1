@@ -37,10 +37,13 @@ $genSpec = Get-Content -Raw "apps/forge-admin/web/scripts/generate-admin-spec.mj
 foreach ($needle in @(
         'admin/modules/mall/OrderList',
         'admin/modules/distribution/PlanList',
+        'admin/modules/affiliate/SettlementList',
         '"mall.order"',
         '"distribution.plan"',
+        '"affiliate.settlement"',
         '"biz.mall"',
-        '"biz.distribution"'
+        '"biz.distribution"',
+        '"biz.affiliate"'
     )) {
     if ($genSpec -notlike "*$needle*") {
         throw "generate-admin-spec.mjs missing strip wiring: $needle"
@@ -49,8 +52,10 @@ foreach ($needle in @(
 
 $mallUi = "apps/forge-admin/web/src/admin/modules/mall/OrderList.tsx"
 $distUi = "apps/forge-admin/web/src/admin/modules/distribution/PlanList.tsx"
+$affUi = "apps/forge-admin/web/src/admin/modules/affiliate/SettlementList.tsx"
 if (-not (Test-Path $mallUi)) { throw "missing mall module UI: $mallUi" }
 if (-not (Test-Path $distUi)) { throw "missing distribution module UI: $distUi" }
+if (-not (Test-Path $affUi)) { throw "missing affiliate module UI: $affUi" }
 
 # Active committed schema is the base strip artifact — must not import mall/distribution UI.
 $schemaPath = "apps/forge-admin/web/src/spec/admin-schema.json"
@@ -64,11 +69,17 @@ if ($resourceIds -contains "mall.order") {
 if ($resourceIds -contains "distribution.plan") {
     throw "committed admin-schema.json unexpectedly contains distribution.plan (base strip)"
 }
+if ($resourceIds -contains "affiliate.settlement") {
+    throw "committed admin-schema.json unexpectedly contains affiliate.settlement (base strip)"
+}
 if ($registry -match 'admin/modules/mall') {
     throw "base registry.tsx must not import admin/modules/mall"
 }
 if ($registry -match 'admin/modules/distribution') {
     throw "base registry.tsx must not import admin/modules/distribution"
+}
+if ($registry -match 'admin/modules/affiliate') {
+    throw "base registry.tsx must not import admin/modules/affiliate"
 }
 
 # Source markers: table / columns / route / component for mall.

@@ -2,12 +2,12 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 009e05c22b9eb5b7a21161407f4e54a14821ce1edc19c240394de2f0166b59d5
+ * SHA-256: a17d68ba00cdec929023932e58733b09b3829007969ac3f16c49f8fcfe381576
  */
 
 export const ADMIN_SCHEMA_VERSION = 1 as const;
-export const ADMIN_SCHEMA_CHECKSUM = "1fb7208dc0f09755" as const;
-export const ADMIN_SCHEMA_SHA256 = "009e05c22b9eb5b7a21161407f4e54a14821ce1edc19c240394de2f0166b59d5" as const;
+export const ADMIN_SCHEMA_CHECKSUM = "751023801673a1f1" as const;
+export const ADMIN_SCHEMA_SHA256 = "a17d68ba00cdec929023932e58733b09b3829007969ac3f16c49f8fcfe381576" as const;
 
 export const RESOURCE_IDS = [
   "activities",
@@ -112,14 +112,18 @@ export type MessagingCampaignsInput = {
 };
 
 export type MessagingDeliveriesRow = {
+    address?: string;
+    attempts?: number;
+    campaign_id?: string;
     channel?: string;
+    error?: string;
     id: string;
     status?: string;
+    user_id?: string;
 };
 
 export type MessagingDeliveriesInput = {
-    channel?: string;
-    status?: string;
+    // no writable fields
 };
 
 export type MessagingInboxRow = {
@@ -166,6 +170,8 @@ export type OrdersRow = {
     owner_id?: string;
     qty?: number;
     site?: string;
+    status: string;
+    tenant_id?: string;
     title: string;
     version?: number;
 };
@@ -415,6 +421,7 @@ export type TaskSchedulesRow = {
     id: string;
     job: string;
     payload?: unknown;
+    timezone?: string;
 };
 
 export type TaskSchedulesInput = {
@@ -422,6 +429,7 @@ export type TaskSchedulesInput = {
     enabled?: boolean;
     job: string;
     payload?: unknown;
+    timezone?: string;
 };
 
 export type ResourceTypeMap = {
@@ -461,7 +469,7 @@ export type ResourceTypeMap = {
     id: "messaging.deliveries";
     row: MessagingDeliveriesRow;
     input: MessagingDeliveriesInput;
-    fields: "channel" | "id" | "status";
+    fields: "address" | "attempts" | "campaign_id" | "channel" | "error" | "id" | "status" | "user_id";
     actions: never;
     componentKeys: never;
   };
@@ -485,8 +493,8 @@ export type ResourceTypeMap = {
     id: "orders";
     row: OrdersRow;
     input: OrdersInput;
-    fields: "deleted" | "dept_id" | "id" | "owner_id" | "qty" | "site" | "title" | "version";
-    actions: "create" | "delete" | "update";
+    fields: "deleted" | "dept_id" | "id" | "owner_id" | "qty" | "site" | "status" | "tenant_id" | "title" | "version";
+    actions: "cancel" | "create" | "delete" | "mark_paid" | "update";
     componentKeys: never;
   };
   "products": {
@@ -605,7 +613,7 @@ export type ResourceTypeMap = {
     id: "task.schedules";
     row: TaskSchedulesRow;
     input: TaskSchedulesInput;
-    fields: "cron" | "enabled" | "id" | "job" | "payload";
+    fields: "cron" | "enabled" | "id" | "job" | "payload" | "timezone";
     actions: "create" | "delete" | "update";
     componentKeys: never;
   };
@@ -616,10 +624,10 @@ export const RESOURCES = {
   "contacts": {"id":"contacts","accessPermission":"contacts.access","ownerId":"forge.module.crm","fields":["customer_id","deleted","dept_id","email","id","name","owner_id","phone","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "customers": {"id":"customers","accessPermission":"customers.access","ownerId":"forge.module.crm","fields":["deleted","dept_id","id","industry","name","owner_id","status","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "messaging.campaigns": {"id":"messaging.campaigns","accessPermission":"messaging.campaign.read","ownerId":"forge.module.messaging","fields":["id","status","title"],"actions":[],"componentKeys":[]} as const,
-  "messaging.deliveries": {"id":"messaging.deliveries","accessPermission":"messaging.delivery.read","ownerId":"forge.module.messaging","fields":["channel","id","status"],"actions":[],"componentKeys":[]} as const,
+  "messaging.deliveries": {"id":"messaging.deliveries","accessPermission":"messaging.delivery.read","ownerId":"forge.module.messaging","fields":["address","attempts","campaign_id","channel","error","id","status","user_id"],"actions":[],"componentKeys":[]} as const,
   "messaging.inbox": {"id":"messaging.inbox","accessPermission":"messaging.inbox.read","ownerId":"forge.module.messaging","fields":["body","category","id","level","title"],"actions":[],"componentKeys":[]} as const,
   "opportunities": {"id":"opportunities","accessPermission":"opportunities.access","ownerId":"forge.module.crm","fields":["amount","customer_id","deleted","dept_id","id","owner_id","stage","title","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "orders": {"id":"orders","accessPermission":"orders.access","ownerId":"forge.module.orders","fields":["deleted","dept_id","id","owner_id","qty","site","title","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
+  "orders": {"id":"orders","accessPermission":"orders.access","ownerId":"forge.module.orders","fields":["deleted","dept_id","id","owner_id","qty","site","status","tenant_id","title","version"],"actions":["cancel","create","delete","mark_paid","update"],"componentKeys":[]} as const,
   "products": {"id":"products","accessPermission":"products.access","ownerId":"forge.module.crm","fields":["deleted","dept_id","id","name","owner_id","price","sku","unit","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "storage.files": {"id":"storage.files","accessPermission":"storage.access","ownerId":"forge.module.storage","fields":["content_type","created_at_unix","id","name","sha256","size","stored_name","uploaded_by"],"actions":["create","delete"],"componentKeys":[]} as const,
   "system.audit": {"id":"system.audit","accessPermission":"audit.read","ownerId":"forge.module.system","fields":["action","actor_user_id","after","at_unix","before","id","record_id","resource_id"],"actions":[],"componentKeys":[]} as const,
@@ -634,7 +642,7 @@ export const RESOURCES = {
   "system.sessions": {"id":"system.sessions","accessPermission":"system.session.access","ownerId":"forge.module.system","fields":["created_at_unix","entry_id","expires_at_unix","id","perm_version","user_id"],"actions":["delete"],"componentKeys":[]} as const,
   "system.users": {"id":"system.users","accessPermission":"system.user.access","ownerId":"forge.module.system","fields":["allowed_entries","attrs","dept_id","id","locale","perm_version","permissions","role_ids","status","username"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "task.jobs": {"id":"task.jobs","accessPermission":"task.access","ownerId":"forge.module.task","fields":["attempt","enqueued_by","id","name"],"actions":["create"],"componentKeys":[]} as const,
-  "task.schedules": {"id":"task.schedules","accessPermission":"task.access","ownerId":"forge.module.task","fields":["cron","enabled","id","job","payload"],"actions":["create","delete","update"],"componentKeys":[]} as const
+  "task.schedules": {"id":"task.schedules","accessPermission":"task.access","ownerId":"forge.module.task","fields":["cron","enabled","id","job","payload","timezone"],"actions":["create","delete","update"],"componentKeys":[]} as const
 } as const satisfies {
   [K in ResourceId]: {
     id: K;

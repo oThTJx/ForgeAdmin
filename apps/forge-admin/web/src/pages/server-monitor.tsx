@@ -34,6 +34,7 @@ export function ServerMonitorPage() {
   const [snapshot, setSnapshot] = useState<MonitorSnapshot | null>(null);
   const [dbOk, setDbOk] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshedAt, setRefreshedAt] = useState<number>(0);
 
   const load = useCallback(async () => {
@@ -41,8 +42,11 @@ export function ServerMonitorPage() {
     try {
       setSnapshot(await adminApi.monitor());
       setRefreshedAt(Date.now());
+      setLoadError(null);
     } catch (error) {
-      message.error((error as Error).message || t("server.loadFailed"));
+      const text = (error as Error).message || t("server.loadFailed");
+      setLoadError(text);
+      message.error(text);
     } finally {
       setLoading(false);
     }
@@ -153,7 +157,14 @@ export function ServerMonitorPage() {
           pagination={false}
           dataSource={snapshot?.disks ?? []}
           locale={{
-            emptyText: (
+            emptyText: loadError ? (
+              <AdminState
+                tone="error"
+                title={t("common.loadFailed")}
+                description={loadError}
+                action={<Button onClick={() => void load()}>{t("common.retry")}</Button>}
+              />
+            ) : (
               <AdminState
                 title={t("server.noDisks")}
                 description={t("server.noDisksBody")}

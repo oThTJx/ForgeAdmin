@@ -18,9 +18,10 @@ async fn open_db() -> Option<(String, PgDatabase)> {
     Some((url, db))
 }
 
-fn test_config(database_url: &str, run_seeds: bool) -> AppConfig {
+fn test_config(database_url: &str, run_seeds: bool, seed_samples: bool) -> AppConfig {
     let mut cfg = support::test_config(database_url);
     cfg.run_seeds = run_seeds;
+    cfg.seed_samples = seed_samples;
     cfg.seed_force = false;
     cfg
 }
@@ -34,13 +35,13 @@ async fn startup_twice_is_idempotent() {
     store.ensure_schema().await.expect("schema");
 
     let _ = host::build(HostBuildInput {
-        config: test_config(&url, true),
+        config: test_config(&url, true, true),
         database: db.clone(),
     })
     .await
     .expect("first build");
     let _ = host::build(HostBuildInput {
-        config: test_config(&url, true),
+        config: test_config(&url, true, true),
         database: db.clone(),
     })
     .await
@@ -72,11 +73,54 @@ async fn disabled_seeding_writes_nothing() {
         .expect("clear admin ledger");
 
     let _ = host::build(HostBuildInput {
-        config: test_config(&url, false),
+        config: test_config(&url, false, false),
         database: db,
     })
     .await
     .expect("build with seeds disabled");
 
     assert!(store.get("forge.host.admin").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn samples_opt_in_default_off() {
+    let Some((url, db)) = open_db().await else {
+        return;
+    };
+    let store = PgSeedStore::new(db.clone());
+    store.ensure_schema().await.expect("schema");
+    for id in [
+        #[cfg(feature = "orders")]
+        "forge.module.orders.sample",
+        #[cfg(feature = "crm")]
+        "forge.module.crm.sample",
+    ] {
+        let _ = store.delete(id).await;
+    }
+
+    let _ = host::build(HostBuildInput {
+        config: test_config(&url, true, false),
+        database: db,
+    })
+    .await
+    .expect("build without sample seeds");
+
+    #[cfg(feature = "orders")]
+    assert!(
+        store
+            .get("forge.module.orders.sample")
+            .await
+            .unwrap()
+            .is_none(),
+        "orders sample must stay off without FORGE_SEED_SAMPLES"
+    );
+    #[cfg(feature = "crm")]
+    assert!(
+        store
+            .get("forge.module.crm.sample")
+            .await
+            .unwrap()
+            .is_none(),
+        "crm sample must stay off without FORGE_SEED_SAMPLES"
+    );
 }

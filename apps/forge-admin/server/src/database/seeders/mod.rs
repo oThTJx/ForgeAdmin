@@ -25,6 +25,8 @@ pub struct ProductSeedInput {
     pub inbox: Option<Arc<dyn InboxStore>>,
     pub menus: Vec<MenuSeed>,
     pub db: Arc<dyn Executor>,
+    /// When false (default), skip orders/CRM demo sample seeders.
+    pub seed_samples: bool,
 }
 
 /// Stable product seed registry shared by `app` and integration tests.
@@ -41,14 +43,18 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
         hasher: input.hasher,
         inbox: input.inbox,
     }))?;
-    #[cfg(feature = "orders")]
-    registry.register(Arc::new(OrdersSampleSeeder {
-        db: input.db.clone(),
-    }))?;
-    #[cfg(feature = "crm")]
-    registry.register(Arc::new(CrmSampleSeeder { db: input.db }))?;
-    #[cfg(not(any(feature = "orders", feature = "crm")))]
-    let _ = input.db;
+    if input.seed_samples {
+        #[cfg(feature = "orders")]
+        registry.register(Arc::new(OrdersSampleSeeder {
+            db: input.db.clone(),
+        }))?;
+        #[cfg(feature = "crm")]
+        registry.register(Arc::new(CrmSampleSeeder { db: input.db }))?;
+        #[cfg(not(any(feature = "orders", feature = "crm")))]
+        let _ = input.db;
+    } else {
+        let _ = input.db;
+    }
     Ok(registry)
 }
 

@@ -4,17 +4,21 @@ import {
   fileToBase64,
   formatBytes,
   formatDateTime,
+  hasPermission,
   type FileRow,
 } from "@/admin";
 import {
   App,
   Button,
+  Input,
   Modal,
   Space,
   Table,
+  Tag,
   Typography,
   Upload,
 } from "antd";
+import { useGetIdentity } from "@refinedev/core";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
@@ -24,7 +28,18 @@ import { adminApi } from "../forge-client";
 export function FilesPage() {
   const { t, i18n } = useTranslation();
   const { message, modal } = App.useApp();
+  const { data: identity } = useGetIdentity<{ permissions?: string[] }>();
+  const permissions = identity?.permissions ?? [];
+  const allowUpload = hasPermission(permissions, "storage", "upload");
+  const allowDelete = hasPermission(permissions, "storage", "delete");
   const [rows, setRows] = useState<FileRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [query, setQuery] = useState("");
+  const [usageBytes, setUsageBytes] = useState(0);
+  const [quotaBytes, setQuotaBytes] = useState(0);
+  const [directUpload, setDirectUpload] = useState(false);
   const [loading, setLoading] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -34,8 +49,12 @@ export function FilesPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const body = await adminApi.files();
+      const body = await adminApi.files({ page, page_size: pageSize, q: query || undefined });
       setRows(body.data ?? []);
+      setTotal(body.total ?? 0);
+      setUsageBytes(body.usage_bytes ?? 0);
+      setQuotaBytes(body.quota_bytes ?? 0);
+      setDirectUpload(Boolean(body.direct_upload));
       setLoadError(null);
     } catch (error) {
       setLoadError((error as Error).message);
@@ -43,7 +62,7 @@ export function FilesPage() {
     } finally {
       setLoading(false);
     }
-  }, [message]);
+  }, [message, page, pageSize, query]);
 
   useEffect(() => {
     void load();
@@ -53,8 +72,25 @@ export function FilesPage() {
     if (!file) return;
     setUploading(true);
     try {
-      const content = await fileToBase64(file);
-      await adminApi.uploadFile(file.name, content);
+      if (directUpload) {
+        const intent = await adminApi.createUploadUrl({
+          filename: file.name,
+          content_type: file.type || "application/octet-stream",
+          expected_size: file.size,
+        });
+        const headers = new Headers(intent.headers ?? {});
+        if (!headers.has("content-type")) {
+          headers.set("content-type", file.type || "application/octet-stream");
+        }
+        const put = await fetch(intent.url, { method: "PUT", headers, body: file });
+        if (!put.ok) {
+          throw new Error(`direct upload failed (${put.status})`);
+        }
+        await adminApi.completeUpload(intent.intent_id);
+      } else {
+        const content = await fileToBase64(file);
+        await adminApi.uploadFile(file.name, content);
+      }
       message.success(t("common.uploaded"));
       setUploadOpen(false);
       setFile(null);
@@ -97,12 +133,45 @@ export function FilesPage() {
           <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
             {t("common.refresh")}
           </Button>
-          <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>
-            {t("common.upload")}
-          </Button>
+          {allowDelete ? (
+            <Button
+              onClick={() =>
+                adminApi
+                  .reaperFiles()
+                  .then((res) => {
+                    message.success(t("files.reaperDone", { count: res.purged }));
+                    void load();
+                  })
+                  .catch((error: Error) => message.error(error.message))
+              }
+            >
+              {t("files.reaper")}
+            </Button>
+          ) : null}
+          {allowUpload ? (
+            <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>
+              {t("common.upload")}
+            </Button>
+          ) : null}
         </Space>
       }
     >
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Input.Search
+          allowClear
+          placeholder={t("common.searchPlaceholder")}
+          onSearch={(value) => {
+            setPage(1);
+            setQuery(value.trim());
+          }}
+          style={{ width: 260 }}
+        />
+        <Tag>
+          {t("files.usage")}: {formatBytes(usageBytes)}
+          {quotaBytes > 0 ? ` / ${formatBytes(quotaBytes)}` : ""}
+        </Tag>
+        {directUpload ? <Tag color="processing">{t("files.directUpload")}</Tag> : null}
+      </Space>
       <div className="fa-card fa-table-card">
         <Table<FileRow>
           className="fa-protable"
@@ -110,6 +179,16 @@ export function FilesPage() {
           loading={loading}
           dataSource={rows}
           scroll={rows.length ? { x: 820 } : undefined}
+          pagination={{
+            current: page,
+            pageSize,
+            total,
+            showSizeChanger: true,
+            onChange: (nextPage, nextSize) => {
+              setPage(nextPage);
+              setPageSize(nextSize);
+            },
+          }}
           locale={{
             emptyText: loadError ? (
               <AdminState
@@ -149,9 +228,11 @@ export function FilesPage() {
                   <Button size="small" type="link" icon={<DownloadOutlined />} onClick={() => void download(row)}>
                     {t("files.download")}
                   </Button>
-                  <Button size="small" type="link" danger icon={<DeleteOutlined />} onClick={() => remove(row)}>
-                    {t("common.delete")}
-                  </Button>
+                  {allowDelete ? (
+                    <Button size="small" type="link" danger icon={<DeleteOutlined />} onClick={() => remove(row)}>
+                      {t("common.delete")}
+                    </Button>
+                  ) : null}
                 </Space>
               ),
             },
@@ -171,6 +252,9 @@ export function FilesPage() {
         }}
         okText={t("common.upload")}
       >
+        {directUpload ? (
+          <Typography.Paragraph type="secondary">{t("files.directUploadHint")}</Typography.Paragraph>
+        ) : null}
         <Upload.Dragger
           accept="*"
           maxCount={1}

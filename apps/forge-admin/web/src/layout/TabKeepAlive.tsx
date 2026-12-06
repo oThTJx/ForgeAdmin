@@ -74,8 +74,15 @@ export function TabKeepAlive() {
               className="fa-tab-pane"
               style={{ display: isActive ? "block" : "none" }}
             >
-              {t("common.unknownPage")}
-              {tab.component_key}
+              <div className="fa-state-page">
+                <div className="fa-state-panel" role="alert">
+                  <h1>{t("states.unknownPageTitle")}</h1>
+                  <p>
+                    {t("states.unknownPageBody", { key: tab.component_key })}
+                  </p>
+                  <code style={{ color: "var(--fa-text-2)" }}>{tab.component_key}</code>
+                </div>
+              </div>
             </div>
           );
         }

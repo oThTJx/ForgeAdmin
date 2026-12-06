@@ -14,6 +14,8 @@ export type CreateAdminClientOptions = {
   onUnauthorized?: () => void;
 };
 
+const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
 export type RequestOptions = {
   method?: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
@@ -39,6 +41,8 @@ export function createAdminApiClient(options: CreateAdminClientOptions = {}) {
   let translate: TranslateFn | undefined = options.translate;
   let onUnauthorized = options.onUnauthorized;
   let unauthorizedNotified = false;
+  /** When set, POST/PUT/PATCH/DELETE fail closed (schema drift / maintenance). */
+  let mutationBlockReason: string | null = null;
 
   const inflight = new Map<string, Promise<unknown>>();
 
@@ -53,6 +57,21 @@ export function createAdminApiClient(options: CreateAdminClientOptions = {}) {
   function setUnauthorizedHandler(fn: (() => void) | undefined) {
     onUnauthorized = fn;
     unauthorizedNotified = false;
+  }
+
+  /** Block destructive HTTP verbs until cleared (`null`). */
+  function setMutationGuard(reason: string | null) {
+    mutationBlockReason = reason;
+  }
+
+  function mutationGuardReason(): string | null {
+    return mutationBlockReason;
+  }
+
+  function assertMutationsAllowed(method: string) {
+    if (!mutationBlockReason) return;
+    if (!MUTATING.has(method.toUpperCase())) return;
+    throw new AdminApiError(mutationBlockReason, 409, "schema_drift");
   }
 
   function notifyUnauthorized() {
@@ -80,6 +99,8 @@ export function createAdminApiClient(options: CreateAdminClientOptions = {}) {
   }
 
   async function raw<T>(path: string, init: RequestOptions = {}): Promise<T> {
+    const method = (init.method ?? "GET").toUpperCase();
+    assertMutationsAllowed(method);
     const headers = new Headers(init.headers);
     let body: BodyInit | undefined;
     if (init.body !== undefined) {
@@ -100,7 +121,7 @@ export function createAdminApiClient(options: CreateAdminClientOptions = {}) {
     }
 
     const res = await fetchImpl(`${baseUrl}${path}`, {
-      method: init.method ?? "GET",
+      method,
       headers,
       body,
       signal: init.signal,
@@ -169,6 +190,8 @@ export function createAdminApiClient(options: CreateAdminClientOptions = {}) {
     blob,
     setTranslate,
     setUnauthorizedHandler,
+    setMutationGuard,
+    mutationGuardReason,
     clearInflight,
     resetUnauthorizedLatch,
   };

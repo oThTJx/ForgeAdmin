@@ -49,6 +49,10 @@ fn expected_resource_ids() -> BTreeSet<&'static str> {
     {
         ids.insert("mall.order");
     }
+    #[cfg(feature = "module-affiliate")]
+    {
+        ids.insert("affiliate.settlement");
+    }
     ids
 }
 

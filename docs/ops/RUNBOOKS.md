@@ -1,0 +1,79 @@
+# Operations runbooks
+
+Symptom → diagnose → remediate → verify. Pair with [`DASHBOARDS.md`](DASHBOARDS.md)
+for scrape targets and alert thresholds. Health probes: `GET /health` (liveness),
+`GET /ready` (DB + object-store + job-queue checks), `GET /metrics` (token).
+
+## Jobs
+
+| | |
+|--|--|
+| **Symptom** | Backlog grows; dead letters; schedules miss fires |
+| **Diagnose** | Admin → 任务; `forge_http_requests_total{route="/admin/jobs"}`; worker logs; `JobQueue` stats via `/ready` `checks.job_queue` |
+| **Remediate** | Requeue dead letter; fix handler permission; restart `--role worker`; purge only after root-cause |
+| **Verify** | Enqueue `demo.echo`; recent list shows success; dead-letter count drops |
+
+## Campaigns / messaging
+
+| | |
+|--|--|
+| **Symptom** | Send stuck in `sending`; deliveries `failed`; inbox empty |
+| **Diagnose** | Campaign detail + deliveries CSV; channel driver logs; consent/suppression list |
+| **Remediate** | Cancel stuck campaign; fix SMTP/SMS vault; remove false suppression; redrive failed deliveries |
+| **Verify** | Preview → send with idempotency key; delivery status `sent`; inbox row for self |
+
+## Files / object store
+
+| | |
+|--|--|
+| **Symptom** | Upload 413/timeout; download 404; reaper does nothing |
+| **Diagnose** | `/ready` `checks.object_store`; `FORGE_STORAGE_DIR` / S3 bucket; quota; audit `storage.files` |
+| **Remediate** | Free disk / raise quota; restore missing objects after DB restore ([BACKUP.md](BACKUP.md)); run reaper with `storage.delete` |
+| **Verify** | Upload tiny file; download; delete; `/ready` still green |
+
+## Integrations (vault / HotSwap)
+
+| | |
+|--|--|
+| **Symptom** | Provider test fails; HotSwap not applied; SMS/mail silent |
+| **Diagnose** | 系统 → 基础设施; vault pepper; provider status; audit |
+| **Remediate** | Re-enter secrets; rotate; disable bad provider; confirm `FORGE_*_DRY_RUN` off in prod |
+| **Verify** | Provider **Test** succeeds; send probe message |
+
+## AI (gateway / assistant / runs)
+
+| | |
+|--|--|
+| **Symptom** | Assistant empty/SSRF deny; runs stuck `WaitingReview`; KB rebuild fails |
+| **Diagnose** | AI routing page; run detail steps; KB status; outbound allow-list |
+| **Remediate** | Fix model/provider; approve/reject run; rebuild KB index path; enable feature + Module |
+| **Verify** | Chat turn; start `case.analysis` (Proof) when Module on; KB search returns citations |
+
+## Payment webhooks
+
+| | |
+|--|--|
+| **Symptom** | Orders not `paid`; webhook 401/409; duplicate settlement |
+| **Diagnose** | Payment events Admin; `forge_payment_webhook_events`; signature/freshness logs; counter `forge_domain_failures_total{kind="webhook"}` |
+| **Remediate** | Fix provider secret; clock skew; redrive event; never bypass verify in prod |
+| **Verify** | Replay fixture once → mark_paid; second replay idempotent |
+
+## Tenant
+
+| | |
+|--|--|
+| **Symptom** | Boot fail-closed; cross-tenant bleed; module refused |
+| **Diagnose** | Boot preflight logs; `docs/ops/MULTI-TENANCY.md`; profile module list |
+| **Remediate** | Align tenant mode with Module allowlist; fix scope grants; do not disable fail-closed |
+| **Verify** | Login as two tenants; lists scoped; `/ready` 200 |
+
+## Worker profile probe
+
+`--role worker` / `apps/worker` binds **no HTTP**. Liveness is the probe file:
+
+| Env | Default |
+|-----|---------|
+| `FORGE_WORKER_PROBE_PATH` | `.dev/worker.probe` |
+
+The worker refreshes the file mtime/contents while `run_forever` is alive. Alert if
+mtime older than `2 × FORGE_JOB_IDLE_MS` (idle sleep) + 30s slack.

@@ -1,5 +1,7 @@
-# Visual + interaction smoke for the product web. Requires dev-admin-stack (API + SPA).
-# UI_EDGE: path to Chrome/Edge. SMOKE=1 (default) screenshots; CRUD=1 also mutates test rows.
+﻿# Visual + interaction smoke for the product web. Requires dev-admin-stack (API + SPA).
+# UI_EDGE / UI_CHROME: browser path. SMOKE=1 (default) screenshots;
+# CRUD=1 also mutates test rows; GOLDEN=1 runs Task 32 golden path
+# (login → dashboard → CRUD → upload → jobs → campaign → audit).
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
@@ -40,6 +42,11 @@ try {
         Reset-CrudData
         Write-Host "== web CRUD smoke =="
         node scripts/ui-crud-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    if ($env:GOLDEN -eq "1" -or $env:CRUD -eq "1") {
+        Write-Host "== web golden path (Task 32) =="
+        node scripts/ui-golden-path.mjs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
 } finally {

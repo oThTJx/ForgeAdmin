@@ -1,14 +1,13 @@
-import { chromium } from "playwright-core";
 import fs from "node:fs/promises";
 import path from "node:path";
+import {
+  defaultCredentials,
+  defaultShotsDir,
+  launchBrowser,
+} from "./browser.mjs";
 
-const BASE = process.env.UI_BASE ?? "http://127.0.0.1:5180";
-const USER = process.env.UI_USER ?? "admin";
-const PASS = process.env.UI_PASS ?? "Admin12345";
-const EDGE =
-  process.env.UI_EDGE ??
-  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
-const OUT = process.env.UI_SHOTS ?? "D:/wwwroot/base-admin/.dev/shots";
+const { base: BASE, user: USER, pass: PASS } = defaultCredentials();
+const OUT = defaultShotsDir();
 
 const FALLBACK_ROUTES = [
   ["dashboard", "/dashboard"],
@@ -78,7 +77,7 @@ function mergeRoutes(discovered) {
 }
 
 await fs.mkdir(OUT, { recursive: true });
-const browser = await chromium.launch({ executablePath: EDGE, headless: true });
+const browser = await launchBrowser();
 const context = await browser.newContext({
   viewport: { width: 1440, height: 900 },
   locale: "zh-CN",

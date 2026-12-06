@@ -19,6 +19,7 @@ export function DictsPage() {
   const { message } = App.useApp();
   const [types, setTypes] = useState<DictTypeRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [manageOpen, setManageOpen] = useState(false);
 
@@ -28,12 +29,15 @@ export function DictsPage() {
       const body = await client.get<{ data: DictTypeRow[] }>("/admin/dict-types?_limit=200");
       const next = body.data ?? [];
       setTypes(next);
+      setLoadError(null);
       setSelectedCode((prev) => {
         if (prev && next.some((row) => row.code === prev)) return prev;
         return next[0]?.code ?? null;
       });
     } catch (error) {
-      message.error((error as Error).message || t("common.loadFailed"));
+      const text = (error as Error).message || t("common.loadFailed");
+      setLoadError(text);
+      message.error(text);
     } finally {
       setLoading(false);
     }
@@ -70,7 +74,18 @@ export function DictsPage() {
             size="small"
             loading={loading}
             locale={{
-              emptyText: (
+              emptyText: loadError ? (
+                <AdminState
+                  tone="error"
+                  title={t("common.loadFailed")}
+                  description={loadError}
+                  action={
+                    <Button type="link" onClick={() => void loadTypes()}>
+                      {t("common.retry")}
+                    </Button>
+                  }
+                />
+              ) : (
                 <AdminState
                   title={t("states.noDictTypesTitle")}
                   description={t("states.noDictTypesBody")}

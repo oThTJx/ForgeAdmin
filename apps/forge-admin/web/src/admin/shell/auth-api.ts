@@ -82,7 +82,11 @@ export function createAuthApi(client: AuthHttpClient) {
       return res;
     },
     mfaStatus: () =>
-      client.get<{ totp: boolean; webauthn_count: number }>("/auth/mfa/status"),
+      client.get<{
+        totp: boolean;
+        webauthn_count: number;
+        webauthn?: Array<{ id: string; sign_count?: number; origin?: string }>;
+      }>("/auth/mfa/status"),
     totpEnroll: () =>
       client.post<{ otpauth_uri: string; recovery_codes: string[]; pending: boolean }>(
         "/auth/mfa/totp/enroll",
@@ -91,6 +95,10 @@ export function createAuthApi(client: AuthHttpClient) {
       client.post<{ ok: boolean; enabled: boolean }>("/auth/mfa/totp/confirm", { code }),
     totpDisable: (body: { password?: string; code?: string }) =>
       client.post<{ ok: boolean }>("/auth/mfa/totp/disable", body),
+    webauthnRegisterSoft: () =>
+      client.post<{ ok: boolean; id: string; soft?: boolean }>("/auth/mfa/webauthn/register/soft"),
+    webauthnRevoke: (id: string) =>
+      client.del<{ ok: boolean }>(`/auth/mfa/webauthn/${encodeURIComponent(id)}`),
     listApiKeys: () =>
       client.get<{
         data: Array<{
@@ -101,11 +109,16 @@ export function createAuthApi(client: AuthHttpClient) {
           last_used_at?: number | null;
         }>;
       }>("/admin/security/api-keys"),
-    issueApiKey: (scopes: string[], expires_at?: number) =>
-      client.post<{ plaintext: string; data: { id: string } }>("/admin/security/api-keys", {
-        scopes,
-        expires_at,
-      }),
+    issueApiKey: (body: {
+      scopes: string[];
+      expires_at?: number;
+      inherit_permissions?: boolean;
+    }) =>
+      client.post<{
+        plaintext: string;
+        warning?: string | null;
+        data: { id: string; scopes: string[]; expires_at?: number | null };
+      }>("/admin/security/api-keys", body),
     revokeApiKey: (id: string) => client.del<{ ok: boolean }>(`/admin/security/api-keys/${id}`),
     async logout() {
       try {

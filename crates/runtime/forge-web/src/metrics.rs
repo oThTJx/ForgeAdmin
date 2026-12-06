@@ -6,8 +6,24 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+/// Process-wide metrics handle so Modules / workers can record domain failures
+/// without threading `Arc<Metrics>` through every Contribution.
+static INSTALLED: OnceLock<Arc<Metrics>> = OnceLock::new();
+
+/// Install the host Metrics instance once (idempotent if already set).
+pub fn install_metrics(metrics: Arc<Metrics>) {
+    let _ = INSTALLED.set(metrics);
+}
+
+/// Record a domain failure when the host has installed Metrics; no-op otherwise.
+pub fn record_domain_failure(kind: &str) {
+    if let Some(metrics) = INSTALLED.get() {
+        metrics.domain_failure(kind);
+    }
+}
 
 /// Fixed histogram buckets in seconds.
 pub const BUCKETS: [f64; 11] = [
@@ -44,12 +60,20 @@ struct CapabilityKey {
     decision: String,
 }
 
+/// Bounded domain-failure kinds (Task 34). Unknown kinds are still counted but
+/// operators should stick to the documented set.
+pub const DOMAIN_LOGIN: &str = "login";
+pub const DOMAIN_DELIVERY: &str = "delivery";
+pub const DOMAIN_JOB: &str = "job";
+pub const DOMAIN_WEBHOOK: &str = "webhook";
+
 /// Process-wide request metrics.
 pub struct Metrics {
     started: Instant,
     inflight: AtomicU64,
     series: Mutex<BTreeMap<Key, Series>>,
     capability_calls: Mutex<BTreeMap<CapabilityKey, u64>>,
+    domain_failures: Mutex<BTreeMap<String, u64>>,
 }
 
 impl Default for Metrics {
@@ -65,7 +89,22 @@ impl Metrics {
             inflight: AtomicU64::new(0),
             series: Mutex::new(BTreeMap::new()),
             capability_calls: Mutex::new(BTreeMap::new()),
+            domain_failures: Mutex::new(BTreeMap::from([
+                (DOMAIN_LOGIN.into(), 0),
+                (DOMAIN_DELIVERY.into(), 0),
+                (DOMAIN_JOB.into(), 0),
+                (DOMAIN_WEBHOOK.into(), 0),
+            ])),
         }
+    }
+
+    /// Increment a domain failure counter (`login` / `delivery` / `job` / `webhook`).
+    pub fn domain_failure(&self, kind: &str) {
+        let mut guard = self
+            .domain_failures
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard.entry(kind.to_string()).or_insert(0) += 1;
     }
 
     /// Record one capability invocation decision (`allow` / `deny`). Registered once.
@@ -155,6 +194,23 @@ impl Metrics {
         }
 
         out.push_str(
+            "# HELP forge_domain_failures_total Domain failure events (login/delivery/job/webhook)\n",
+        );
+        out.push_str("# TYPE forge_domain_failures_total counter\n");
+        let domain = self
+            .domain_failures
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for (kind, count) in domain.iter() {
+            let _ = writeln!(
+                out,
+                "forge_domain_failures_total{{kind=\"{}\"}} {}",
+                escape(kind),
+                count
+            );
+        }
+
+        out.push_str(
             "# HELP forge_http_request_duration_seconds HTTP request latency\n\
              # TYPE forge_http_request_duration_seconds histogram\n",
         );
@@ -228,5 +284,18 @@ mod tests {
         metrics.request_finished("GET", "/a\"b\\c", 200, Duration::from_millis(1));
         let text = metrics.render();
         assert!(text.contains("route=\"/a\\\"b\\\\c\""), "{text}");
+    }
+
+    #[test]
+    fn domain_failure_counters_render() {
+        let metrics = Metrics::new();
+        metrics.domain_failure(DOMAIN_LOGIN);
+        metrics.domain_failure(DOMAIN_WEBHOOK);
+        metrics.domain_failure(DOMAIN_WEBHOOK);
+        let text = metrics.render();
+        assert!(text.contains("forge_domain_failures_total{kind=\"login\"} 1"));
+        assert!(text.contains("forge_domain_failures_total{kind=\"webhook\"} 2"));
+        assert!(text.contains("forge_domain_failures_total{kind=\"delivery\"} 0"));
+        assert!(text.contains("forge_domain_failures_total{kind=\"job\"} 0"));
     }
 }

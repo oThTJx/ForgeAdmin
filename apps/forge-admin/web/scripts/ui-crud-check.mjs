@@ -1,12 +1,15 @@
-import { chromium } from "playwright-core";
+import {
+  defaultCredentials,
+  defaultShotsDir,
+  launchBrowser,
+  path,
+} from "./browser.mjs";
 
-const BASE = "http://127.0.0.1:5180";
-const SHOTS = "D:/wwwroot/base-admin/.dev/shots";
+const { base: BASE } = defaultCredentials();
+const SHOTS = defaultShotsDir();
 const TEST_USER = `uitest${process.pid}`;
-const browser = await chromium.launch({
-  executablePath: process.env.UI_EDGE ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  headless: true,
-});
+await (await import("node:fs/promises")).mkdir(SHOTS, { recursive: true });
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
@@ -131,7 +134,7 @@ try {
   console.log("CRUD checks passed");
 } catch (error) {
   console.error("CRUD CHECK FAILED:", error.message);
-  await page.screenshot({ path: `${SHOTS}/crud-fail.png`, fullPage: true });
+  await page.screenshot({ path: path.join(SHOTS, "crud-fail.png"), fullPage: true });
   process.exitCode = 1;
 } finally {
   if (errors.length) {

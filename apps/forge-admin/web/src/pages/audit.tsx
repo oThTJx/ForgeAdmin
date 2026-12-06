@@ -1,7 +1,6 @@
 import { DownloadOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import {
-  auditRowsToCsv,
-  downloadText,
+  downloadBlob,
   formatDateTime,
   listSchemaResourceIds,
   permissionParts,
@@ -15,10 +14,15 @@ import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
 import { adminApi } from "../forge-client";
 
+const PAGE_SIZE = 50;
+
 export function AuditPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const [rows, setRows] = useState<AuditRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [form] = Form.useForm<AuditQuery>();
@@ -35,17 +39,24 @@ export function AuditPage() {
     "purge",
     "import",
     "export",
+    "save",
+    "reset_password",
   ].map((action) => ({
     value: action,
     label: t(`audit.actionValues.${action}`, { defaultValue: action }),
   }));
 
   const load = useCallback(
-    async (query?: AuditQuery) => {
+    async (query?: AuditQuery, nextPage = page, nextSize = pageSize) => {
       setLoading(true);
       try {
-        const body = await adminApi.audit({ limit: 500, ...query });
+        const body = await adminApi.audit({
+          ...query,
+          limit: nextSize,
+          offset: (nextPage - 1) * nextSize,
+        });
         setRows(body.data ?? []);
+        setTotal(body.total ?? body.data?.length ?? 0);
         setLoadError(null);
       } catch (error) {
         setLoadError((error as Error).message);
@@ -54,40 +65,43 @@ export function AuditPage() {
         setLoading(false);
       }
     },
-    [message],
+    [message, page, pageSize],
   );
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void load(form.getFieldsValue(), page, pageSize);
+  }, [page, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps -- intentional page-driven reload
 
-  const exportCsv = () => {
-    downloadText(auditRowsToCsv(rows), "audit.csv", "text/csv;charset=utf-8");
-    message.success(t("common.saved"));
-  };
-
-  const exportJson = () => {
-    downloadText(JSON.stringify(rows, null, 2), "audit.json", "application/json;charset=utf-8");
-    message.success(t("common.saved"));
+  const exportFile = async (format: "csv" | "json") => {
+    try {
+      const blob = await adminApi.auditExport({
+        ...form.getFieldsValue(),
+        format,
+      });
+      downloadBlob(blob, `audit.${format}`);
+      message.success(t("common.saved"));
+    } catch (error) {
+      message.error((error as Error).message);
+    }
   };
 
   return (
     <AdminPage
       title={t("audit.title")}
-      subtitle={t("audit.limitReached", { count: 500 })}
+      subtitle={t("audit.serverPaged", { total, defaultValue: `Server-paged · ${total} rows` })}
       extra={
         <Space wrap>
           <Button
             icon={<ReloadOutlined />}
             loading={loading}
-            onClick={() => void load(form.getFieldsValue())}
+            onClick={() => void load(form.getFieldsValue(), page, pageSize)}
           >
             {t("common.refresh")}
           </Button>
-          <Button icon={<DownloadOutlined />} onClick={exportCsv}>
+          <Button icon={<DownloadOutlined />} onClick={() => void exportFile("csv")}>
             {t("audit.exportCsv")}
           </Button>
-          <Button icon={<DownloadOutlined />} onClick={exportJson}>
+          <Button icon={<DownloadOutlined />} onClick={() => void exportFile("json")}>
             {t("audit.exportJson")}
           </Button>
         </Space>
@@ -97,7 +111,10 @@ export function AuditPage() {
         <Form<AuditQuery>
           form={form}
           layout="inline"
-          onFinish={(values) => void load(values)}
+          onFinish={(values) => {
+            setPage(1);
+            void load(values, 1, pageSize);
+          }}
           className="fa-filter-form"
         >
           <Form.Item name="resource_id" label={t("audit.resource")}>
@@ -124,7 +141,8 @@ export function AuditPage() {
               <Button
                 onClick={() => {
                   form.resetFields();
-                  void load();
+                  setPage(1);
+                  void load({}, 1, pageSize);
                 }}
               >
                 {t("common.reset")}
@@ -150,7 +168,16 @@ export function AuditPage() {
               </pre>
             ),
           }}
-          pagination={{ pageSize: 20, showSizeChanger: true }}
+          pagination={{
+            current: page,
+            pageSize,
+            total,
+            showSizeChanger: true,
+            onChange: (next, size) => {
+              setPage(next);
+              setPageSize(size);
+            },
+          }}
           columns={[
             {
               title: t("common.time"),
@@ -187,7 +214,7 @@ export function AuditPage() {
                 title={t("common.loadFailed")}
                 description={loadError}
                 action={
-                  <Button onClick={() => void load(form.getFieldsValue())}>
+                  <Button onClick={() => void load(form.getFieldsValue(), page, pageSize)}>
                     {t("common.retry")}
                   </Button>
                 }
