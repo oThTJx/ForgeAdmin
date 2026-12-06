@@ -129,11 +129,23 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         MenuSeed {
             id: "system".into(),
             parent_id: None,
-            title: "系统管理".into(),
-            title_i18n: i18n_map("系统管理", "System"),
+            title: "身份与权限".into(),
+            title_i18n: i18n_map("身份与权限", "Identity & access"),
             path: None,
             component_key: None,
             permission: Some("system.user.access".into()),
+            menu_type: "dir".into(),
+            sort: 20,
+            owner_id: MODULE_ID.into(),
+        },
+        MenuSeed {
+            id: "business".into(),
+            parent_id: None,
+            title: "业务运营".into(),
+            title_i18n: i18n_map("业务运营", "Business"),
+            path: None,
+            component_key: None,
+            permission: None,
             menu_type: "dir".into(),
             sort: 10,
             owner_id: MODULE_ID.into(),
@@ -219,7 +231,20 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             component_key: None,
             permission: Some("system.session.access".into()),
             menu_type: "dir".into(),
-            sort: 20,
+            sort: 40,
+            owner_id: MODULE_ID.into(),
+        },
+        // Parent for task / storage / messaging leaves (MineAdmin-style 运维分组).
+        MenuSeed {
+            id: "ops".into(),
+            parent_id: None,
+            title: "平台运维".into(),
+            title_i18n: i18n_map("平台运维", "Platform operations"),
+            path: None,
+            component_key: None,
+            permission: None,
+            menu_type: "dir".into(),
+            sort: 30,
             owner_id: MODULE_ID.into(),
         },
         MenuSeed {
@@ -285,7 +310,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
     ]
 }
 
-/// Apply menu seeds into catalog (idempotent insert; existing rows win).
+/// Apply menu seeds into catalog (module-owned rows are refreshed on re-seed).
 pub async fn apply_menu_seeds(catalog: &dyn CatalogStore, seeds: &[MenuSeed]) -> CatalogResult<()> {
     for s in seeds {
         catalog
@@ -707,5 +732,31 @@ impl Module for SystemModule {
         _ctx: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+
+    #[test]
+    fn product_navigation_uses_operator_domains() {
+        let seeds = default_menu_seeds();
+        let top_level: Vec<_> = seeds
+            .iter()
+            .filter(|menu| menu.parent_id.is_none())
+            .map(|menu| menu.id.as_str())
+            .collect();
+
+        assert_eq!(
+            top_level,
+            vec!["dashboard", "system", "business", "monitor", "ops", "profile"]
+        );
+        let system = seeds.iter().find(|menu| menu.id == "system").unwrap();
+        let business = seeds.iter().find(|menu| menu.id == "business").unwrap();
+        let ops = seeds.iter().find(|menu| menu.id == "ops").unwrap();
+        assert_eq!(system.title_i18n["zh-CN"], "身份与权限");
+        assert_eq!(business.title_i18n["en-US"], "Business");
+        assert_eq!(ops.title_i18n["zh-CN"], "平台运维");
     }
 }

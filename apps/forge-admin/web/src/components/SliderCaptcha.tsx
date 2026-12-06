@@ -76,6 +76,15 @@ export function SliderCaptcha({
 
   const snapHome = useCallback(() => {
     setPhase("failed");
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion) {
+      offsetRef.current = 0;
+      setOffset(0);
+      setPhase("idle");
+      return;
+    }
     const from = offsetRef.current;
     const started = performance.now();
     const duration = 280;

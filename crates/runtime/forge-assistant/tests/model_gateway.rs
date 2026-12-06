@@ -64,7 +64,7 @@ async fn gateway_model_loop_routes_tool_use_and_maps_tool_calls() {
     let gateway = ModelGateway::new(config)
         .expect("gateway")
         .with_provider("test", provider);
-    let model = GatewayModelLoop::new(Arc::new(gateway));
+    let model = GatewayModelLoop::new(forge_kernel::HotSwap::shared(Arc::new(gateway)));
 
     let step = model
         .next("find recent orders", &["orders.read".into()])

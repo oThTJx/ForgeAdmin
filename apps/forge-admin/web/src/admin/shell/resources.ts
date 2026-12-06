@@ -7,6 +7,7 @@ import {
   type EditorType as DerivedEditorType,
   type FieldEditor as DerivedFieldEditor,
   type ResourceMeta,
+  type SchemaRelation,
 } from "@/admin/resources/derive";
 import {
   I18N_NAMESPACE_ALIAS,
@@ -66,6 +67,7 @@ export type CrudCapabilities = {
 
 export type CrudResource = {
   key: string;
+  schemaId: string;
   titleKey: string;
   listPath: string;
   writePath: string;
@@ -74,6 +76,7 @@ export type CrudResource = {
   searchable: boolean;
   capabilities: CrudCapabilities;
   columns: ColumnDef[];
+  relations: SchemaRelation[];
   initialValues?: Record<string, unknown>;
   prepareInitial?: (row: Record<string, unknown>) => Record<string, unknown>;
   toBody?: (
@@ -89,12 +92,12 @@ function aliasI18nKey(resourceId: string, suffix: string): string {
 }
 
 function columnFromDerived(resourceId: string, col: DerivedColumn): ColumnDef {
-  const fieldSuffix = col.labelKey.startsWith(`${resourceId}.`)
-    ? col.labelKey.slice(resourceId.length + 1)
-    : col.key;
+  const labelKey = col.labelKey.startsWith(`${resourceId}.`)
+    ? aliasI18nKey(resourceId, col.labelKey.slice(resourceId.length + 1))
+    : col.labelKey;
   return {
     key: col.key,
-    labelKey: aliasI18nKey(resourceId, fieldSuffix),
+    labelKey,
     required: col.required,
     editable: col.editable,
     onlyCreate: col.onlyCreate,
@@ -114,6 +117,7 @@ function toCrudResource(meta: ResourceMeta): CrudResource {
   const hasVersion = meta.columns.some((c) => c.key === "version");
   return {
     key: meta.id,
+    schemaId: meta.id,
     // Prefer override/schema titleKey (already a full i18n path when overridden).
     titleKey: meta.titleKey.includes(".")
       ? meta.titleKey
@@ -133,6 +137,7 @@ function toCrudResource(meta: ResourceMeta): CrudResource {
       versionField: behavior.versionField ?? (hasVersion ? "version" : undefined),
     },
     columns: meta.columns.map((c) => columnFromDerived(meta.id, c)),
+    relations: meta.relations,
     initialValues: behavior.initialValues,
     prepareInitial: behavior.prepareInitial,
     toBody: behavior.toBody,
@@ -155,7 +160,7 @@ export const crudResources: Record<string, CrudResource> = { ...bySchemaId };
 for (const [schemaId, menuKey] of Object.entries(SCHEMA_TO_MENU_KEY)) {
   const resource = bySchemaId[schemaId];
   if (resource) {
-    crudResources[menuKey] = { ...resource, key: menuKey };
+    crudResources[menuKey] = { ...resource, key: menuKey, schemaId };
   }
 }
 

@@ -13,8 +13,9 @@ impl Seeder for MenusSeeder {
     }
 
     fn version(&self) -> u64 {
-        // Bump when Module menu contributions grow (infra + member menus).
-        3
+        // Bump when Module/host menu contributions grow.
+        // v8: operator-domain navigation groups.
+        8
     }
 
     fn order(&self) -> i32 {
@@ -22,7 +23,7 @@ impl Seeder for MenusSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v3-integrations-member-menus"
+        "v8-operator-domain-navigation"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {

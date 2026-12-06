@@ -95,6 +95,7 @@ pub(super) fn protected_routes() -> Router {
             "/auth/change-password",
             HandlerFnBody::new(auth::change_password),
         )
+        .post("/auth/reauth", HandlerFnBody::new(auth::reauth))
         .post("/auth/locale", HandlerFnBody::new(auth::set_locale))
         .get("/auth/mfa/status", HandlerFn::new(mfa::mfa_status))
         .post(

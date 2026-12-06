@@ -307,14 +307,14 @@ fn menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "biz.crm".into(),
-            parent_id: None,
+            parent_id: Some("business".into()),
             title: "CRM".into(),
             title_i18n: i18n_map("客户关系", "CRM"),
             path: None,
             component_key: None,
             permission: Some("customers.access".into()),
             menu_type: "dir".into(),
-            sort: 35,
+            sort: 30,
             owner_id: MODULE_ID.into(),
         },
         MenuSeed {

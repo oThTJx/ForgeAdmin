@@ -69,7 +69,9 @@ export {
   type SavedView,
   type SavedViewCreate,
   type SavedViewProvider,
+  type SavedViewVisibility,
 } from "./resources/saved-views";
+export { defaultProTableOptions, mapCrudWriteError } from "./shell/table-ux";
 
 export {
   DEFAULT_I18N_BUNDLES,
@@ -197,6 +199,8 @@ export {
   type AdminApiHttpClient,
   type AuditQuery,
 } from "./shell/admin-api";
+
+export { permissionParts, type PermissionKind, type PermissionParts } from "./shell/permissions";
 
 export {
   createAuthApi,

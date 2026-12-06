@@ -1,3 +1,7 @@
+import {
+  clearSessionHint,
+  markSessionHint,
+} from "../auth/session-hint";
 import type { AdminApiClient } from "../http/client";
 import type {
   CaptchaChallenge,
@@ -63,6 +67,7 @@ export function createAuthApi(client: AuthHttpClient) {
       }
       invalidateMe();
       client.resetUnauthorizedLatch();
+      markSessionHint();
       return res;
     },
     async mfaChallenge(vars: MfaChallengeVars) {
@@ -73,6 +78,7 @@ export function createAuthApi(client: AuthHttpClient) {
       });
       invalidateMe();
       client.resetUnauthorizedLatch();
+      markSessionHint();
       return res;
     },
     mfaStatus: () =>
@@ -112,6 +118,7 @@ export function createAuthApi(client: AuthHttpClient) {
         } catch {
           /* private mode */
         }
+        clearSessionHint();
         invalidateMe();
         client.resetUnauthorizedLatch();
       }
@@ -123,6 +130,9 @@ export function createAuthApi(client: AuthHttpClient) {
         old_password: oldPassword,
         new_password: newPassword,
       }),
+    /** Verify password without rotating the session (lock screen). */
+    reauth: (password: string) =>
+      client.post<{ ok: boolean }>("/auth/reauth", { password }),
     setLocale: (locale: string) => client.post<{ ok: boolean }>("/auth/locale", { locale }),
   };
 }

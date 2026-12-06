@@ -108,8 +108,12 @@ export function createAdminApiClient(options: CreateAdminClientOptions = {}) {
     });
 
     if (!res.ok) {
-      if (res.status === 401) notifyUnauthorized();
-      throw await parseFailure(res);
+      const err = await parseFailure(res);
+      // Credential failures are also HTTP 401; do not treat them as session expiry.
+      if (res.status === 401 && err.code !== "invalid_credentials") {
+        notifyUnauthorized();
+      }
+      throw err;
     }
     if (res.status === 204) return undefined as T;
     const type = res.headers.get("content-type") ?? "";
@@ -138,8 +142,11 @@ export function createAdminApiClient(options: CreateAdminClientOptions = {}) {
       credentials: "include",
     });
     if (!res.ok) {
-      if (res.status === 401) notifyUnauthorized();
-      throw await parseFailure(res);
+      const err = await parseFailure(res);
+      if (res.status === 401 && err.code !== "invalid_credentials") {
+        notifyUnauthorized();
+      }
+      throw err;
     }
     return res.blob();
   }

@@ -45,6 +45,9 @@ export const componentRegistry: Record<string, ComponentType> = {
   "monitor.sessions": lazy(() =>
     import("./pages/sessions").then((m) => ({ default: m.SessionsPage })),
   ),
+  "ops.assistant": lazy(() =>
+    import("./pages/assistant").then((m) => ({ default: m.AssistantPage })),
+  ),
   "ops.files": lazy(() =>
     import("./pages/files").then((m) => ({ default: m.FilesPage })),
   ),
@@ -66,8 +69,14 @@ export const componentRegistry: Record<string, ComponentType> = {
   "system.dicts": lazy(() =>
     import("./pages/dicts").then((m) => ({ default: m.DictsPage })),
   ),
-  "system.infra.ai": lazy(() =>
-    import("./pages/integrations").then((m) => ({ default: m.AiConfigPage })),
+  "system.infra.ai.models": lazy(() =>
+    import("./pages/ai").then((m) => ({ default: m.AiModelsPage })),
+  ),
+  "system.infra.ai.providers": lazy(() =>
+    import("./pages/ai").then((m) => ({ default: m.AiProvidersPage })),
+  ),
+  "system.infra.ai.routing": lazy(() =>
+    import("./pages/ai").then((m) => ({ default: m.AiRoutingPage })),
   ),
   "system.infra.channels": lazy(() =>
     import("./pages/integrations").then((m) => ({ default: m.ChannelsConfigPage })),

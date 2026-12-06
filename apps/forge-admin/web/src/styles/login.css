@@ -1,0 +1,184 @@
+/* ---------- login ---------- */
+
+.fa-login {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(420px, 0.95fr);
+  grid-template-rows: minmax(0, 1fr);
+  background: var(--fa-canvas);
+}
+
+.fa-login-brand {
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  padding: 56px;
+  color: var(--fa-login-rail-text);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--fa-login-rail-bg);
+}
+
+.fa-login-brand::before {
+  content: "";
+  position: absolute;
+  top: -160px;
+  right: -120px;
+  width: 480px;
+  height: 480px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--fa-brand) 22%, transparent) 0%,
+    transparent 70%
+  );
+  pointer-events: none;
+}
+
+.fa-login-brand-inner {
+  position: relative;
+  z-index: 1;
+  max-width: 520px;
+}
+
+.fa-login-logo {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--fa-radius-md);
+  background: var(--fa-primary);
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--fa-on-primary);
+  margin-bottom: var(--fa-space-5);
+}
+
+.fa-login-title.ant-typography {
+  color: var(--fa-login-rail-text);
+  font-size: 36px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  margin: 0 0 8px;
+  line-height: 1.15;
+}
+
+.fa-login-tagline.ant-typography {
+  color: var(--fa-login-rail-muted);
+  font-size: var(--fa-font-lg);
+  margin-bottom: var(--fa-space-6);
+}
+
+.fa-login-features {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--fa-login-rail-text);
+  font-size: var(--fa-font-sm);
+}
+
+.fa-login-features li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fa-login-features .anticon {
+  color: var(--fa-primary);
+  font-size: var(--fa-font-lg);
+}
+
+.fa-login-brand-foot {
+  position: absolute;
+  left: 56px;
+  bottom: 28px;
+  font-size: var(--fa-font-xs);
+  color: var(--fa-login-rail-faint);
+}
+
+.fa-login-panel {
+  min-width: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: var(--fa-space-6);
+  background: var(--fa-canvas);
+}
+
+.fa-login-lang {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+}
+
+.fa-login-card {
+  width: min(400px, 100%);
+  background: var(--fa-card-bg);
+  border-radius: var(--fa-radius-lg);
+  padding: 32px;
+  box-shadow: var(--fa-shadow-pop);
+  border: 1px solid var(--fa-border);
+}
+
+.fa-login-card .ant-typography-secondary {
+  color: var(--fa-text-2);
+}
+
+.fa-login-card .ant-form-item-label > label {
+  font-size: var(--fa-font-sm);
+  color: var(--fa-text-2);
+}
+
+.fa-login-card .ant-input-affix-wrapper:focus-within {
+  box-shadow: 0 0 0 3px var(--fa-brand-soft);
+}
+
+.fa-login-advanced {
+  margin: 0 0 var(--fa-space-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fa-text-3);
+  font: inherit;
+  font-size: var(--fa-font-xs);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.fa-login-advanced:hover {
+  color: var(--fa-text-2);
+}
+
+.fa-login-mobile-brand {
+  display: none;
+  margin-bottom: var(--fa-space-5);
+}
+
+.fa-login-mobile-brand strong {
+  display: block;
+  color: var(--fa-text-1);
+  font-size: var(--fa-font-xl);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.fa-login-mobile-brand p {
+  margin: 4px 0 0;
+  color: var(--fa-text-2);
+  font-size: var(--fa-font-sm);
+}
+
+.fa-login-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: var(--fa-space-5);
+  font-size: var(--fa-font-xs);
+  color: var(--fa-muted);
+}

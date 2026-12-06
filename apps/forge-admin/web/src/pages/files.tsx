@@ -6,11 +6,9 @@ import {
   formatDateTime,
   type FileRow,
 } from "@/admin";
-import { PageContainer } from "@ant-design/pro-components";
 import {
   App,
   Button,
-  Card,
   Modal,
   Space,
   Table,
@@ -19,6 +17,8 @@ import {
 } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AdminPage } from "../components/AdminPage";
+import { AdminState } from "../components/AdminState";
 import { adminApi } from "../forge-client";
 
 export function FilesPage() {
@@ -29,13 +29,16 @@ export function FilesPage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const body = await adminApi.files();
       setRows(body.data ?? []);
+      setLoadError(null);
     } catch (error) {
+      setLoadError((error as Error).message);
       message.error((error as Error).message);
     } finally {
       setLoading(false);
@@ -86,27 +89,42 @@ export function FilesPage() {
     });
 
   return (
-    <PageContainer
-      header={{
-        title: t("files.title"),
-        subTitle: t("files.uploadHint"),
-        extra: [
-          <Button key="refresh" icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+    <AdminPage
+      title={t("files.title")}
+      subtitle={t("files.subtitle")}
+      extra={
+        <Space wrap>
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
             {t("common.refresh")}
-          </Button>,
-          <Button key="upload" type="primary" icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>
+          </Button>
+          <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>
             {t("common.upload")}
-          </Button>,
-        ],
-      }}
+          </Button>
+        </Space>
+      }
     >
-      <Card variant="borderless" className="fa-card">
+      <div className="fa-card fa-table-card">
         <Table<FileRow>
+          className="fa-protable"
           rowKey="id"
           loading={loading}
           dataSource={rows}
-          scroll={{ x: 820 }}
-          locale={{ emptyText: t("files.empty") }}
+          scroll={rows.length ? { x: 820 } : undefined}
+          locale={{
+            emptyText: loadError ? (
+              <AdminState
+                tone="error"
+                title={t("common.loadFailed")}
+                description={loadError}
+                action={<Button onClick={() => void load()}>{t("common.retry")}</Button>}
+              />
+            ) : (
+              <AdminState
+                title={t("states.noFilesTitle")}
+                description={t("states.noFilesBody")}
+              />
+            ),
+          }}
           columns={[
             {
               title: t("files.fileName"),
@@ -139,7 +157,7 @@ export function FilesPage() {
             },
           ]}
         />
-      </Card>
+      </div>
 
       <Modal
         title={t("files.uploadTitle")}
@@ -170,6 +188,6 @@ export function FilesPage() {
           <p className="ant-upload-hint">{t("files.uploadHint")}</p>
         </Upload.Dragger>
       </Modal>
-    </PageContainer>
+    </AdminPage>
   );
 }

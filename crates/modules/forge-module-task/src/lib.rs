@@ -394,14 +394,14 @@ fn permission_codes() -> Vec<&'static str> {
 fn menu_seeds() -> Vec<MenuSeed> {
     vec![MenuSeed {
         id: "ops.jobs".into(),
-        parent_id: None,
+        parent_id: Some("ops".into()),
         title: "任务队列".into(),
         title_i18n: i18n_map("任务队列", "Jobs"),
         path: Some("/ops/jobs".into()),
         component_key: Some("ops.jobs".into()),
         permission: Some("task.access".into()),
         menu_type: "menu".into(),
-        sort: 30,
+        sort: 1,
         owner_id: MODULE_ID.into(),
     }]
 }

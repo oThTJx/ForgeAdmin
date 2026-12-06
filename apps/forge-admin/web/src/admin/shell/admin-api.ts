@@ -27,6 +27,7 @@ export type AdminApiHttpClient = Pick<
 export type AuditQuery = {
   limit?: number;
   resource_id?: string;
+  record_id?: string;
   action?: string;
   actor_user_id?: string;
 };
@@ -88,7 +89,10 @@ export function createAdminApi(client: AdminApiHttpClient) {
       link?: string;
       audience: { kind: string; ids?: string[] };
       channels?: string[];
-    }) => client.post<{ data: { id: string } }>("/admin/messaging/campaigns/send", body),
+    }, idempotencyKey?: string) =>
+      client.post<{ data: { id: string } }>("/admin/messaging/campaigns/send", body, {
+        idempotencyKey,
+      }),
 
     sessions: () => client.get<{ data: SessionRow[] }>("/admin/sessions"),
     kickSession: (id: string) =>
@@ -101,6 +105,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
       const qs = new URLSearchParams();
       if (query.limit != null) qs.set("limit", String(query.limit));
       if (query.resource_id) qs.set("resource_id", query.resource_id);
+      if (query.record_id) qs.set("record_id", query.record_id);
       if (query.action) qs.set("action", query.action);
       if (query.actor_user_id) qs.set("actor_user_id", query.actor_user_id);
       const text = qs.toString();
@@ -171,12 +176,54 @@ export function createAdminApi(client: AdminApiHttpClient) {
         ),
     },
 
+    ai: {
+      policy: () => client.get<Record<string, unknown>>("/admin/ai/policy"),
+      putProviders: (body: {
+        providers: Record<
+          string,
+          { base_url: string; api_key_env: string; gateway_url?: string | null }
+        >;
+        secrets?: Record<string, string | null | undefined>;
+      }) => client.put<{ ok: boolean }>("/admin/ai/providers", body),
+      putModels: (body: { models: Array<Record<string, unknown>> }) =>
+        client.put<{ ok: boolean }>("/admin/ai/models", body),
+      putRouting: (body: {
+        default: string;
+        gateway_url?: string | null;
+        purposes: Record<string, string>;
+        fallback: Record<string, string[]>;
+        limits?: { max_cost_per_run_micros: number; max_tokens_per_call: number } | null;
+      }) => client.put<{ ok: boolean }>("/admin/ai/routing", body),
+      resolve: (body: {
+        purpose: string;
+        need_tools?: boolean;
+        need_json_schema?: boolean;
+        need_vision?: boolean;
+        min_context?: number;
+      }) => client.post<Record<string, unknown>>("/admin/ai/resolve", body),
+      reset: () => client.post<{ ok: boolean; source?: string }>("/admin/ai/reset"),
+      testProvider: (id: string) =>
+        client.post<{ ok: boolean; error?: string }>(
+          `/admin/ai/providers/${encodeURIComponent(id)}/test`,
+        ),
+    },
+
     members: {
       list: (query?: { start?: number; limit?: number }) =>
         client.get<{ data: Array<Record<string, unknown>>; total: number }>(
           `/admin/members${shellListQuery(query ?? {})}`,
         ),
     },
+
+    assistantChat: (body: {
+      message: string;
+      confirmation_token?: string;
+      session_id?: string;
+    }) =>
+      client.post<
+        | { kind: "message"; text: string }
+        | { kind: "pending_confirmation"; token: string; tool: string }
+      >("/admin/assistant/chat", body),
 
     /** Generic CRUD list; `filters` are exact matches unless the key ends with `_contains`. */
     listResource: (

@@ -1,5 +1,6 @@
 //! Host HTTP surface (non-CRUD handlers).
 
+pub mod ai_policy;
 #[cfg(feature = "assistant")]
 pub mod assistant;
 #[cfg(feature = "assistant")]

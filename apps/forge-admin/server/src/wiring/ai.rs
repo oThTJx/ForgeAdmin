@@ -1,15 +1,95 @@
-//! Optional AI surface DI: assistant + durable runs (Plan 3B / 5).
+//! AI policy HotSwap + optional assistant / durable runs (Plan 3A / 3B / 5).
 
+use crate::ai_policy::{
+    apply_overlay, shared_ai_config, AiPolicyStore, SharedAiConfig, SharedModelGateway,
+};
 #[cfg(feature = "assistant")]
-use forge_compose::{CapabilityCatalog, ProfileManifest};
-#[cfg(any(feature = "assistant", feature = "agent-run"))]
+use forge_compose::CapabilityCatalog;
+use forge_compose::ProfileManifest;
 use forge_data_postgres::PgDatabase;
 use forge_kernel::di::ContainerBuilder;
+use forge_kernel::HotSwap;
+use forge_model::{load_ai_config, AiConfig, ModelGateway, OpenAiCompatProvider};
 #[cfg(feature = "agent-run")]
 use serde::Deserialize;
 use std::sync::Arc;
 
 const PROFILE_TOML: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../profile.toml"));
+
+/// Bind SharedAiConfig + optional ModelGateway HotSwap (profile baseline + DB overlay).
+pub async fn bind_ai_policy(
+    b: &mut ContainerBuilder,
+    db: &PgDatabase,
+    ai_vault: forge_module_integrations::SharedAiVault,
+) -> Result<(SharedAiConfig, SharedModelGateway), String> {
+    let manifest: ProfileManifest =
+        toml::from_str(PROFILE_TOML).map_err(|e| format!("ai policy profile parse: {e}"))?;
+    let baseline = load_ai_config(&manifest).map_err(|e| format!("ai policy [ai]: {e}"))?;
+    let store = Arc::new(AiPolicyStore::new(db));
+    store.ensure_schema().await?;
+    let overlay = store.load_overlay().await?;
+    let (live, source) = apply_overlay(&baseline, overlay).map_err(|e| e.to_string())?;
+    tracing::info!(source, enabled = live.enabled(), "ai policy loaded");
+    let shared_ai = shared_ai_config(live.clone());
+    let gateway = build_model_gateway(&live, ai_vault.clone())?;
+    let shared_gw = HotSwap::shared(Arc::new(gateway));
+    let baseline_arc = Arc::new(baseline);
+    let store_di = store.clone();
+    let ai_di = shared_ai.clone();
+    let gw_di = shared_gw.clone();
+    b.singleton::<Arc<AiPolicyStore>>(move || Ok(store_di.clone()))
+        .map_err(|e| e.to_string())?;
+    b.singleton::<SharedAiConfig>(move || Ok(ai_di.clone()))
+        .map_err(|e| e.to_string())?;
+    b.singleton::<SharedModelGateway>(move || Ok(gw_di.clone()))
+        .map_err(|e| e.to_string())?;
+    // Boot baseline for POST /admin/ai/reset (profile.toml, not overlay).
+    b.singleton::<Arc<AiConfig>>(move || Ok(baseline_arc.clone()))
+        .map_err(|e| e.to_string())?;
+    Ok((shared_ai, shared_gw))
+}
+
+/// Rebuild providers from live config + vault (Admin HotSwap).
+pub fn build_model_gateway(
+    ai: &AiConfig,
+    ai_vault: forge_module_integrations::SharedAiVault,
+) -> Result<ModelGateway, String> {
+    if !ai.enabled() {
+        return ModelGateway::new(ai.clone()).map_err(|e| format!("model gateway: {e}"));
+    }
+    let mut gateway =
+        ModelGateway::new(ai.clone()).map_err(|e| format!("model gateway: {e}"))?;
+    for provider_name in ai.providers.keys() {
+        let env_provider = match OpenAiCompatProvider::from_ai_config(ai, provider_name) {
+            Ok(p) => p,
+            Err(_) => {
+                let base = ai
+                    .effective_base_url(provider_name)
+                    .map_err(|e| format!("provider `{provider_name}`: {e}"))?;
+                OpenAiCompatProvider::with_base_url(&base, "").map_err(|e| {
+                    format!("provider `{provider_name}` base url: {e}")
+                })?
+            }
+        };
+        let provider = VaultPreferProvider {
+            vault: ai_vault.clone(),
+            fallback: env_provider,
+            provider_name: provider_name.clone(),
+        };
+        gateway = gateway.with_provider(provider_name.clone(), Arc::new(provider));
+    }
+    Ok(gateway)
+}
+
+pub fn reload_model_gateway(
+    shared_gw: &SharedModelGateway,
+    ai: &AiConfig,
+    ai_vault: forge_module_integrations::SharedAiVault,
+) -> Result<(), String> {
+    let next = build_model_gateway(ai, ai_vault)?;
+    shared_gw.replace(Arc::new(next));
+    Ok(())
+}
 
 #[cfg(feature = "agent-run")]
 #[derive(Debug, Deserialize)]
@@ -47,7 +127,8 @@ pub async fn bind_assistant(
     b: &mut ContainerBuilder,
     db: &PgDatabase,
     capability_catalog: &CapabilityCatalog,
-    ai_vault: forge_module_integrations::SharedAiVault,
+    shared_ai: SharedAiConfig,
+    shared_gw: SharedModelGateway,
 ) -> Result<(), String> {
     use forge_assistant::{
         apply_skills, load_profiles_from_toml, load_skills, AssistantRuntime, CapabilityToolSource,
@@ -99,7 +180,11 @@ pub async fn bind_assistant(
         p.tools = tools.into_iter().map(|t| t.name).collect();
     }
 
-    let model = assistant_model(&manifest, ai_vault)?;
+    if !shared_ai.get().enabled() {
+        return Err("feature `assistant` requires an enabled [ai] profile section".into());
+    }
+    let model: Arc<dyn forge_assistant::ModelLoop> =
+        Arc::new(forge_assistant::GatewayModelLoop::new(shared_gw));
     let store = Arc::new(crate::assistant_store::PgConversationStore::new(db));
     store
         .ensure_schema()
@@ -134,53 +219,52 @@ pub async fn bind_assistant(
     Ok(())
 }
 
-#[cfg(feature = "assistant")]
-fn assistant_model(
-    manifest: &ProfileManifest,
-    ai_vault: forge_module_integrations::SharedAiVault,
-) -> Result<Arc<dyn forge_assistant::ModelLoop>, String> {
-    use forge_assistant::GatewayModelLoop;
-    use forge_model::{load_ai_config, ModelGateway, OpenAiCompatProvider};
-
-    let ai = load_ai_config(manifest).map_err(|e| format!("assistant [ai] config: {e}"))?;
-    if !ai.enabled() {
-        return Err("feature `assistant` requires an enabled [ai] profile section".into());
-    }
-    let mut gateway =
-        ModelGateway::new(ai.clone()).map_err(|e| format!("assistant model gateway: {e}"))?;
-    for provider_name in ai.providers.keys() {
-        let env_provider = OpenAiCompatProvider::from_ai_config(&ai, provider_name)
-            .map_err(|e| format!("assistant provider `{provider_name}`: {e}"))?;
-        let provider = VaultPreferProvider {
-            vault: ai_vault.clone(),
-            fallback: env_provider,
-        };
-        gateway = gateway.with_provider(provider_name.clone(), Arc::new(provider));
-    }
-    Ok(Arc::new(GatewayModelLoop::new(Arc::new(gateway))))
-}
-
-/// Prefer Admin vault `openai_compat` credentials when enabled; else profile env key.
-#[cfg(feature = "assistant")]
+/// Prefer Admin vault credentials for this provider name (`ai.{name}` / legacy openai); else profile env key.
 struct VaultPreferProvider {
     vault: forge_module_integrations::SharedAiVault,
     fallback: forge_model::OpenAiCompatProvider,
+    provider_name: String,
 }
 
-#[cfg(feature = "assistant")]
 impl forge_model::Provider for VaultPreferProvider {
     fn complete<'a>(
         &'a self,
         req: forge_model::CompletionRequest,
     ) -> forge_model::ProviderFuture<'a> {
         Box::pin(async move {
-            if let Some(snap) = self.vault.get().as_ref() {
+            let snap = {
+                let state = self.vault.get();
+                state
+                    .get(self.provider_name.as_str())
+                    .cloned()
+                    .or_else(|| {
+                        // Legacy single-card vault was keyed as `openai`.
+                        if self.provider_name == "openai" {
+                            state.get("openai").cloned()
+                        } else {
+                            None
+                        }
+                    })
+            };
+            if let Some(snap) = snap {
+                if snap.api_key.trim().is_empty() {
+                    return Err(forge_model::ProviderError::Invalid(format!(
+                        "AI vault for `{}` has an empty api key; set env key or fix 大模型 → 供应商",
+                        self.provider_name
+                    )));
+                }
                 let live = forge_model::OpenAiCompatProvider::with_base_url(
                     &snap.base_url,
                     snap.api_key.clone(),
                 )
                 .map_err(|e| forge_model::ProviderError::Invalid(e.to_string()))?;
                 return live.complete(req).await;
+            }
+            if self.fallback.api_key().trim().is_empty() {
+                return Err(forge_model::ProviderError::Invalid(format!(
+                    "missing credentials for `{}`: set env key or enable vault (大模型 → 供应商)",
+                    self.provider_name
+                )));
             }
             self.fallback.complete(req).await
         })
@@ -297,12 +381,13 @@ fn agent_runs_permission() -> String {
         .unwrap_or_else(|| "runs.create".into())
 }
 
-#[cfg(all(test, feature = "assistant"))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    use forge_module_integrations::empty_ai_vault;
 
     #[test]
-    fn assistant_model_fails_closed_when_provider_key_is_missing() {
+    fn model_gateway_boots_without_env_key_for_vault_hotswap() {
         let manifest: ProfileManifest = toml::from_str(
             r#"
 name = "test"
@@ -328,10 +413,7 @@ cost_per_1k_output = 0.0
         )
         .expect("manifest");
         std::env::remove_var("FORGE_ASSISTANT_TEST_MISSING_KEY");
-        let err = match assistant_model(&manifest) {
-            Ok(_) => panic!("missing key must fail closed"),
-            Err(err) => err,
-        };
-        assert!(err.contains("FORGE_ASSISTANT_TEST_MISSING_KEY"), "{err}");
+        let ai = load_ai_config(&manifest).expect("ai");
+        build_model_gateway(&ai, empty_ai_vault()).expect("boot without env key");
     }
 }

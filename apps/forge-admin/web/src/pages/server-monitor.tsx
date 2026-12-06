@@ -6,7 +6,6 @@ import {
   percentUsed,
   type MonitorSnapshot,
 } from "@/admin";
-import { PageContainer } from "@ant-design/pro-components";
 import {
   App,
   Button,
@@ -23,6 +22,8 @@ import {
 } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AdminPage } from "../components/AdminPage";
+import { AdminState } from "../components/AdminState";
 import { adminApi } from "../forge-client";
 
 type DiskRow = MonitorSnapshot["disks"][number];
@@ -64,16 +65,14 @@ export function ServerMonitorPage() {
   const locale = i18n.language as "zh-CN" | "en-US";
 
   return (
-    <PageContainer
-      header={{
-        title: t("server.title"),
-        subTitle: t("server.autoRefresh"),
-        extra: [
-          <Button key="refresh" icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
-            {t("common.refresh")}
-          </Button>,
-        ],
-      }}
+    <AdminPage
+      title={t("server.title")}
+      subtitle={t("server.autoRefresh")}
+      extra={
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+          {t("common.refresh")}
+        </Button>
+      }
     >
       <Row gutter={[16, 16]}>
         <Col xs={24} md={8}>
@@ -153,7 +152,14 @@ export function ServerMonitorPage() {
           size="small"
           pagination={false}
           dataSource={snapshot?.disks ?? []}
-          locale={{ emptyText: t("server.noDisks") }}
+          locale={{
+            emptyText: (
+              <AdminState
+                title={t("server.noDisks")}
+                description={t("server.noDisksBody")}
+              />
+            ),
+          }}
           columns={[
             { title: t("server.mount"), dataIndex: "mount" },
             { title: t("server.fs"), dataIndex: "file_system" },
@@ -177,6 +183,6 @@ export function ServerMonitorPage() {
           ]}
         />
       </Card>
-    </PageContainer>
+    </AdminPage>
   );
 }

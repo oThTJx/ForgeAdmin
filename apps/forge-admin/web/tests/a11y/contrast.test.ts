@@ -1,52 +1,49 @@
-/**
- * Regression guard for muted-on-background contrast.
- *
- * Measured pairs (WCAG relative luminance) against `styles.css` tokens:
- * - light: `--fa-muted` #526173 on `--fa-bg` #f4f7fb → ~5.89:1
- * - dark:  `--fa-muted` #cbd5e1 on `--fa-bg` #0a0f1a → ~12.90:1
- *
- * Do not change `--fa-muted` without updating these fixtures.
- */
-
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  contrastRatio,
+  ensureControlPair,
+  ensureContrast,
+  readableForeground,
+} from "../../src/styles/theme-color";
 
-function channel(hex: string): [number, number, number] {
-  const n = hex.replace("#", "");
-  return [
-    Number.parseInt(n.slice(0, 2), 16),
-    Number.parseInt(n.slice(2, 4), 16),
-    Number.parseInt(n.slice(4, 6), 16),
-  ];
+function cssToken(name: string): string {
+  const css = fs.readFileSync(
+    path.resolve(process.cwd(), "src/styles/tokens.css"),
+    "utf8",
+  );
+  const match = css.match(
+    new RegExp(`${name}:\\s*((?:#[0-9a-fA-F]{6})|(?:oklch\\([^)]*\\)))`),
+  );
+  if (!match) throw new Error(`missing CSS token ${name}`);
+  return match[1];
 }
 
-function linearize(c: number): number {
-  const s = c / 255;
-  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-}
+describe("theme contrast", () => {
+  it("keeps the default brand readable on the default light canvas", () => {
+    const brand = cssToken("--fa-brand");
+    const canvas = cssToken("--fa-canvas");
+    expect(contrastRatio(ensureContrast(brand, canvas), canvas)).toBeGreaterThanOrEqual(4.5);
+  });
 
-function luminance(hex: string): number {
-  const [r, g, b] = channel(hex).map(linearize) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
+  it("adjusts unsafe custom colors until normal text reaches AA", () => {
+    const adjusted = ensureContrast("#4f6bff", "#f5f6f8");
+    expect(contrastRatio(adjusted, "#f5f6f8")).toBeGreaterThanOrEqual(4.5);
+  });
 
-function contrastRatio(fg: string, bg: string): number {
-  const a = luminance(fg);
-  const b = luminance(bg);
-  const lighter = Math.max(a, b);
-  const darker = Math.min(a, b);
-  return (lighter + 0.05) / (darker + 0.05);
-}
+  it("chooses a readable foreground for colored primary buttons", () => {
+    expect(readableForeground("#ffd400")).toBe("#202529");
+    expect(contrastRatio(readableForeground("#ffd400"), "#ffd400")).toBeGreaterThanOrEqual(4.5);
+  });
 
-describe("muted text contrast", () => {
-  it("keeps light and dark muted ≥ 4.5:1 against background", () => {
-    const light = contrastRatio("#526173", "#f4f7fb");
-    const dark = contrastRatio("#cbd5e1", "#0a0f1a");
+  it("also adapts the accent for dark surfaces", () => {
+    const accent = ensureContrast("#3d55e0", "#15181e");
+    expect(contrastRatio(accent, "#15181e")).toBeGreaterThanOrEqual(4.5);
+  });
 
-    expect(light).toBeGreaterThanOrEqual(4.5);
-    expect(dark).toBeGreaterThanOrEqual(4.5);
-
-    // Documented fixtures from Plan 0 Task 11 (rounded).
-    expect(light).toBeCloseTo(5.89, 2);
-    expect(dark).toBeCloseTo(12.9, 1);
+  it("keeps primary control text readable even when neither default foreground passes", () => {
+    const pair = ensureControlPair("#b06645");
+    expect(contrastRatio(pair.foreground, pair.background)).toBeGreaterThanOrEqual(4.5);
   });
 });

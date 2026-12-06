@@ -51,14 +51,14 @@ fn menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "member".into(),
-            parent_id: None,
+            parent_id: Some("business".into()),
             title: "会员".into(),
             title_i18n: i18n_map("会员", "Members"),
             path: None,
             component_key: None,
             permission: Some("member.read".into()),
             menu_type: "dir".into(),
-            sort: 40,
+            sort: 20,
             owner_id: MODULE_ID.into(),
         },
         MenuSeed {

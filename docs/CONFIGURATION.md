@@ -1,0 +1,241 @@
+---
+audience: operator
+title: Forge configuration reference
+---
+
+# Configuration reference
+
+Forge uses four configuration layers. They are deliberately separate:
+
+| Layer | Owns | Does not own |
+|-------|------|--------------|
+| Environment variables | process address, credentials, infrastructure endpoints, operational switches | Module composition |
+| Profile TOML | host kind, enabled bundles, AI policy, assistant policy, run policy | whether an optional crate was compiled |
+| Bundle TOML | ordered Module rows and patch-by-id overrides | secrets or process networking |
+| Cargo features | which optional code is linked into the binary | runtime enablement by itself |
+
+The profile host fails closed when a Profile enables a Module that was not
+compiled with the matching Cargo feature.
+
+## Profile resolution
+
+The Admin binary resolves configuration in this order:
+
+1. `--profile <path>`
+2. `FORGE_PROFILE_DIR`
+3. The embedded Admin profile
+
+Use `--bundles-dir <path>` with a file-based profile when the Bundle TOML files
+are not in the default repository location. Inspect the result without booting:
+
+```powershell
+cargo run -p forge-admin-server --bin forge-admin -- --check-profile
+cargo run -p forge-admin-server --bin forge-admin -- --list-modules
+```
+
+The same binary exposes the non-Admin profiles:
+
+```powershell
+cargo run -p forge-admin-server --bin forge-admin -- --profile apps/api-minimal/profile.toml --role api --check-profile
+cargo run -p forge-admin-server --bin forge-admin -- --profile apps/worker/profile.toml --role worker --check-profile
+```
+
+## Environment file behavior
+
+`deploy/compose.yml` reads `.env` through Docker Compose. A local
+`cargo run -p forge-admin-server` does not load `.env` automatically. Export the
+required variables in the shell or use your process manager's secret injection.
+
+The Docker/Compose-only variables `POSTGRES_PASSWORD` and `REDIS_PASSWORD`
+interpolate the Compose services. The Rust process consumes the resulting
+`FORGE_DATABASE_URL` and `FORGE_REDIS_URL`.
+
+## Core process
+
+| Variable | Required | Default | Purpose |
+|----------|----------|---------|---------|
+| `FORGE_DATABASE_URL` | Admin; worker/scheduler roles | none | PostgreSQL connection string |
+| `FORGE_ADMIN_PASSWORD` | Admin boot | none | Seed password for the missing `admin` user; weak known values are rejected |
+| `FORGE_HTTP_ADDR` | No | `127.0.0.1:3020` | Full bind address; takes precedence over host/port |
+| `FORGE_HTTP_HOST` | No | `127.0.0.1` | Bind host when `FORGE_HTTP_ADDR` is unset |
+| `FORGE_HTTP_PORT` | No | `3020` | Bind port when `FORGE_HTTP_ADDR` is unset |
+| `FORGE_PROCESS_ROLE` | No | `all` | `api`, `worker`, `scheduler`, combinations, or `all` |
+| `FORGE_PUBLIC_URL` | Production | none | Absolute public origin used for links, cookies, and WebAuthn fallback |
+| `FORGE_PROFILE_DIR` | No | embedded | File profile location when `--profile` is absent |
+| `FORGE_RUN_SEEDS` | No | `1` for Admin | Run named product seeders after migrations |
+| `FORGE_SEED_FORCE` | No | `0` | Re-run a seeder when its checksum changed |
+
+`FORGE_ADMIN_PASSWORD` must be at least eight characters and include letters and
+digits. Values such as `admin123` and `password1` are explicitly rejected.
+
+## Authentication and sessions
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `FORGE_SESSION_TTL_SECS` | `43200` | Twelve-hour session lifetime |
+| `FORGE_CAPTCHA` | `on` | Set `off` only for controlled automation |
+| `FORGE_COOKIE_SECURE` | auto | Auto-enables Secure when `FORGE_PUBLIC_URL` is HTTPS |
+| `FORGE_MFA_PEPPER` | required off loopback | MFA secret encryption / recovery pepper |
+| `FORGE_API_KEY_PEPPER` | required off loopback | API key HMAC pepper |
+| `FORGE_INTEGRATIONS_PEPPER` | required off loopback | Integrations vault encryption pepper |
+| `FORGE_WEBAUTHN_RP_ID` | derived | WebAuthn relying-party id |
+| `FORGE_WEBAUTHN_ORIGIN` | public URL fallback | Browser origin allowed for WebAuthn |
+| `FORGE_MEMBER_CORS_ORIGINS` | same-origin only | Comma-separated C-end browser origins |
+| `FORGE_CUSTOMER_SESSION_SECRET` | required for customer assistant | At least 32 bytes for signed customer bearer tokens |
+
+Peppers are cryptographic roots. Rotate them with a migration plan; changing one
+without re-encrypting dependent data can make existing enrollments or vault
+entries unreadable.
+
+## PostgreSQL, Redis, and cache
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `FORGE_DB_MAX_CONNECTIONS` | adapter default | Maximum pool size |
+| `FORGE_DB_MIN_CONNECTIONS` | adapter default | Minimum idle pool size |
+| `FORGE_DB_ACQUIRE_TIMEOUT_SECS` | adapter default | Connection acquisition timeout |
+| `FORGE_DB_IDLE_TIMEOUT_SECS` | adapter default | Idle connection timeout |
+| `FORGE_DB_MAX_LIFETIME_SECS` | adapter default | Maximum connection lifetime |
+| `FORGE_REDIS_URL` | none | Session, captcha, login lockout, and optional cache backend |
+| `FORGE_CACHE_DRIVER` | `none` | `none`, `memory`, or `redis` |
+| `FORGE_CACHE_NAMESPACE` | `forge` | Cache key namespace |
+| `FORGE_EVENT_RELAY_BATCH` | `100` | Outbox relay batch size; must be positive |
+| `FORGE_JOB_IDLE_MS` | `1000` | Worker idle delay; must be positive |
+
+PostgreSQL remains the authority for users, permissions, sessions, jobs, runs,
+audit, and product data. A cache can accelerate reads but must not become the
+source of truth for authorization.
+
+## Storage
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `FORGE_STORAGE_DRIVER` | `local` | `local` or `s3` |
+| `FORGE_STORAGE_DIR` | `./data/files` | Local object root |
+| `FORGE_MAX_UPLOAD_BYTES` | `10485760` | Maximum object size |
+| `FORGE_UPLOAD_EXTS` | built-in allowlist | Comma-separated extension allowlist |
+| `FORGE_UPLOAD_INTENT_TTL_SECS` | `900` | Direct-upload intent lifetime |
+| `FORGE_S3_BUCKET` | required for S3 | Bucket name |
+| `FORGE_S3_REGION` | `us-east-1` | AWS region |
+| `FORGE_S3_ENDPOINT` | AWS default | Compatible custom endpoint |
+| `FORGE_S3_PREFIX` | `objects` | Object-key prefix |
+| `FORGE_S3_PUBLIC_BASE` | none | Optional public object base |
+| `FORGE_STORAGE_SIGNING_KEY` | none | Signing key when required by the selected store |
+
+S3 mode also requires a binary built with `--features storage-s3`. AWS
+credentials come from the standard AWS credential chain, not from `FORGE_*`
+variables.
+
+## Messaging and integrations
+
+SMTP is enabled when `FORGE_SMTP_HOST` is set:
+
+| Variable | Required | Notes |
+|----------|----------|-------|
+| `FORGE_SMTP_HOST` | with SMTP | SMTP server |
+| `FORGE_SMTP_PORT` | when host is set | SMTP port |
+| `FORGE_SMTP_FROM` | when host is set | Sender address |
+| `FORGE_SMTP_TLS` | No | `starttls`, `wrapper`, or `none` |
+| `FORGE_SMTP_USER` | No | Must be paired with password |
+| `FORGE_SMTP_PASSWORD` | No | Must be paired with user |
+
+Integration dry-run switches default to safe local behavior:
+
+- `FORGE_SMS_DRY_RUN`
+- `FORGE_WECHAT_DRY_RUN`
+- `FORGE_PAYMENT_DRY_RUN`
+- `FORGE_OAUTH_DRY_RUN`
+
+Set a dry-run switch to `0` only after the matching live adapter and vault
+credentials are configured.
+
+## HTTP, proxy, and tenancy
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `FORGE_TRUST_FORWARDED` | `0` | Set to `1` only behind a trusted proxy that overwrites forwarded headers |
+| `FORGE_WS_ALLOWED_ORIGINS` | same-origin | Comma-separated absolute origins for cross-site WebSocket upgrades |
+| `FORGE_TENANT_MODE` | `off` | `off` or `required`; required adds tenant row constraints from identity attrs |
+| `FORGE_EXPOSE_DOCS` | loopback only | Serve `/docs` and `/openapi.json` |
+| `FORGE_METRICS_TOKEN` | required off loopback | Token checked by `GET /metrics` |
+
+Do not trust forwarded headers merely because the service is behind a proxy.
+Enable forwarding only when the edge overwrites client-supplied values.
+
+## Observability
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `RUST_LOG` | `info` | `tracing` filter |
+| `FORGE_OTLP_ENDPOINT` | none | OTLP gRPC endpoint; also build with `--features otel` |
+
+Logs go to stderr by default. The metrics endpoint requires the configured token
+when it is exposed.
+
+## AI runtime
+
+| Variable | Purpose |
+|----------|---------|
+| `FORGE_CARGO_FEATURES` | Docker build-only list of features for the API image |
+| `OPENAI_API_KEY` | Example provider key referenced by `[ai.providers.openai].api_key_env` |
+| `FORGE_CUSTOMER_SESSION_SECRET` | Signs customer-assistant bearer sessions |
+
+Provider API keys are not stored in Profile TOML. The Profile names the
+environment variable; the Admin AI provider page can write a vault secret that
+takes precedence over the environment value. See [`AI-PLATFORM.md`](AI-PLATFORM.md).
+
+The checked-in Admin profile contains a valid default `[ai]` policy. Runtime AI
+surfaces still require the relevant Cargo features. For example:
+
+```toml
+[ai]
+default = "openai/gpt-4o-mini"
+
+[ai.purposes]
+chat = "openai/gpt-4o-mini"
+tool_use = "openai/gpt-4o-mini"
+
+[ai.providers.openai]
+base_url = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+
+[[ai.models]]
+id = "openai/gpt-4o-mini"
+provider = "openai"
+tools = true
+json_schema = true
+vision = false
+streaming = true
+context_window = 128000
+cost_per_1k_input = 0.15
+cost_per_1k_output = 0.6
+```
+
+## Feature and policy matrix
+
+| Capability | Cargo feature | Profile / runtime policy |
+|------------|---------------|--------------------------|
+| Orders | `orders` (default) | `admin` Bundle |
+| CRM | `crm` (default) | `admin` Bundle |
+| Member identity | `member` (default) | `admin` Bundle |
+| Ecosystem distribution | `module-distribution` | Enable `forge.module.distribution` in a Bundle |
+| Ecosystem mall | `module-mall` | Enable distribution and mall in a Bundle |
+| Ecosystem affiliate | `module-affiliate` | Enable distribution and affiliate in a Bundle |
+| Operator/customer assistant | `assistant` | `[ai]` and `[assistant.*]` |
+| Durable agent runs | `agent-run` | `[agent.runs]` |
+| Case-analysis run tracer | `module-case-analysis` | Case-analysis Module plus `[agent.runs]` |
+| Read-only HTTP MCP | `mcp-http` | No extra profile section |
+| S3 object storage | `storage-s3` | `FORGE_STORAGE_DRIVER=s3` |
+| OTLP export | `otel` | `FORGE_OTLP_ENDPOINT` |
+
+## Production checklist
+
+- Replace all sample secrets and keep them outside source control.
+- Set `FORGE_PUBLIC_URL` to the real HTTPS origin.
+- Set `FORGE_COOKIE_SECURE=1` if auto-detection is not appropriate.
+- Keep `FORGE_TRUST_FORWARDED=0` unless the proxy contract is enforced.
+- Require `FORGE_METRICS_TOKEN` on non-loopback binds.
+- Keep `/docs` closed on public binds unless intentionally published.
+- Use explicit CORS/WebSocket origin allowlists.
+- Confirm `--check-profile` succeeds in the exact release image.
+- Confirm migration and seed policy before first production boot.

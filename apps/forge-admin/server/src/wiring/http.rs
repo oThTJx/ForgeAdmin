@@ -47,6 +47,48 @@ pub fn assemble(
             Method::GET,
             "/realtime/ws",
             HandlerFn::new(crate::http::realtime_ws),
+        )
+        .named(
+            "host.ai.policy",
+            Method::GET,
+            "/admin/ai/policy",
+            HandlerFn::new(crate::http::ai_policy::get_policy),
+        )
+        .named(
+            "host.ai.providers.put",
+            Method::PUT,
+            "/admin/ai/providers",
+            forge_web::HandlerFnBody::new(crate::http::ai_policy::put_providers),
+        )
+        .named(
+            "host.ai.models.put",
+            Method::PUT,
+            "/admin/ai/models",
+            forge_web::HandlerFnBody::new(crate::http::ai_policy::put_models),
+        )
+        .named(
+            "host.ai.routing.put",
+            Method::PUT,
+            "/admin/ai/routing",
+            forge_web::HandlerFnBody::new(crate::http::ai_policy::put_routing),
+        )
+        .named(
+            "host.ai.resolve",
+            Method::POST,
+            "/admin/ai/resolve",
+            forge_web::HandlerFnBody::new(crate::http::ai_policy::resolve_purpose),
+        )
+        .named(
+            "host.ai.reset",
+            Method::POST,
+            "/admin/ai/reset",
+            HandlerFn::new(crate::http::ai_policy::reset_policy),
+        )
+        .named(
+            "host.ai.providers.test",
+            Method::POST,
+            "/admin/ai/providers/{id}/test",
+            HandlerFn::new(crate::http::ai_policy::test_provider),
         );
     #[cfg(feature = "mcp-http")]
     let protected = protected.named(
@@ -144,6 +186,7 @@ pub fn assemble(
         openapi_docs = openapi_catalog::document_messaging_routes(openapi_docs);
     }
     openapi_docs = openapi_catalog::document_integrations_routes(openapi_docs);
+    openapi_docs = openapi_catalog::document_ai_policy_routes(openapi_docs);
     #[cfg(feature = "member")]
     {
         openapi_docs = openapi_catalog::document_member_routes(openapi_docs);

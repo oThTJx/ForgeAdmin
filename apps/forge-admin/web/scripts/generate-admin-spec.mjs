@@ -212,6 +212,10 @@ const IMPORT_CATALOG = {
     importPath: "./pages/messaging",
     exportName: "MessagingCampaignsPage",
   },
+  "ops.assistant": {
+    importPath: "./pages/assistant",
+    exportName: "AssistantPage",
+  },
   "system.infra.mail": {
     importPath: "./pages/integrations",
     exportName: "MailConfigPage",
@@ -232,9 +236,17 @@ const IMPORT_CATALOG = {
     importPath: "./pages/integrations",
     exportName: "PaymentConfigPage",
   },
-  "system.infra.ai": {
-    importPath: "./pages/integrations",
-    exportName: "AiConfigPage",
+  "system.infra.ai.providers": {
+    importPath: "./pages/ai",
+    exportName: "AiProvidersPage",
+  },
+  "system.infra.ai.models": {
+    importPath: "./pages/ai",
+    exportName: "AiModelsPage",
+  },
+  "system.infra.ai.routing": {
+    importPath: "./pages/ai",
+    exportName: "AiRoutingPage",
   },
   "member.users": {
     importPath: "./pages/members",
@@ -318,7 +330,9 @@ const SHELL_KEYS = [
   "system.infra.storage",
   "system.infra.channels",
   "system.infra.payment",
-  "system.infra.ai",
+  "system.infra.ai.providers",
+  "system.infra.ai.models",
+  "system.infra.ai.routing",
   "member.users",
   "monitor.sessions",
   "monitor.login_logs",
@@ -328,6 +342,7 @@ const SHELL_KEYS = [
   "ops.files",
   "ops.messaging.inbox",
   "ops.messaging.campaigns",
+  "ops.assistant",
   "profile",
 ];
 

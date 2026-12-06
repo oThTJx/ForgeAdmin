@@ -4,6 +4,18 @@ Rust + Postgres 的类型化中后台底座：契约单源、编译期裁剪、f
 
 产品面是可裁剪的 **Forge Admin**（Module / Bundle / Profile 是实现词汇，不是对外第一句话）。
 
+## 文档入口
+
+| 我要… | 从这里开始 |
+|-------|------------|
+| 第一次启动产品 | [快速开始](docs/GETTING-STARTED.md) |
+| 查看环境变量、Profile、Feature | [配置参考](docs/CONFIGURATION.md) |
+| 使用后台、任务、文件、消息与 AI 页面 | [用户指南](docs/USER-GUIDE.md) |
+| 启用或治理 AI 助手、MCP、Agent Runs | [AI 平台指南](docs/AI-PLATFORM.md) |
+| 修改代码或新增 Module | [贡献指南](CONTRIBUTING.md) · [AI 协作指南](docs/AI-COLLABORATION.md) · [开发规范](docs/STANDARDS.md) |
+| 跑测试、补证据、发布 | [测试指南](docs/TESTING.md) · [发布清单](docs/RELEASE.md) |
+| 排查启动或运行问题 | [故障排查](docs/TROUBLESHOOTING.md) |
+
 ```text
 apps/
   forge-admin/             ← Admin profile（API + 单一 web + profile.toml）

@@ -16,6 +16,9 @@
   "dependencies": {
     "@ant-design/icons": "^5.6.1",
     "@ant-design/pro-components": "^2.8.10",
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
     "@refinedev/antd": "^5.46.1",
     "@refinedev/core": "^4.57.7",
     "@refinedev/react-router": "^1.0.1",

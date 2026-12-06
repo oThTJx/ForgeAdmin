@@ -59,13 +59,13 @@ pub struct ReplyModel {
     pub text: String,
 }
 
-/// Purpose-routed model loop backed by the Plan 3A [`ModelGateway`].
+/// Purpose-routed model loop backed by a HotSwap [`ModelGateway`] (Admin policy reload).
 pub struct GatewayModelLoop {
-    gateway: std::sync::Arc<ModelGateway>,
+    gateway: std::sync::Arc<forge_kernel::HotSwap<ModelGateway>>,
 }
 
 impl GatewayModelLoop {
-    pub fn new(gateway: std::sync::Arc<ModelGateway>) -> Self {
+    pub fn new(gateway: std::sync::Arc<forge_kernel::HotSwap<ModelGateway>>) -> Self {
         Self { gateway }
     }
 }
@@ -84,8 +84,8 @@ impl ModelLoop for GatewayModelLoop {
                     }),
                 })
                 .collect();
-            let completion = self
-                .gateway
+            let gateway = self.gateway.get();
+            let completion = gateway
                 .complete(
                     Purpose::ToolUse,
                     CompletionRequest {

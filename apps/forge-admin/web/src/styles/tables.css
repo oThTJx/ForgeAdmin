@@ -1,0 +1,151 @@
+/* ---------- cards / tables ---------- */
+
+.fa-card,
+.ant-pro-page-container .ant-pro-card {
+  background: var(--fa-card-bg);
+}
+
+.fa-card {
+  border-radius: var(--fa-radius-md);
+  border: 1px solid var(--fa-border);
+  box-shadow: var(--fa-shadow-card);
+}
+
+.fa-card .ant-card-head {
+  min-height: 48px;
+  padding: 0 var(--fa-space-4);
+  border-bottom: 1px solid var(--fa-border);
+  font-size: var(--fa-font-md);
+  font-weight: 600;
+}
+
+.fa-card .ant-card-body {
+  padding: var(--fa-space-4);
+}
+
+.fa-protable .ant-pro-card {
+  border-radius: var(--fa-radius-md);
+  border: 1px solid var(--fa-border);
+  box-shadow: var(--fa-shadow-card);
+  background: var(--fa-card-bg) !important;
+}
+
+.fa-protable .ant-pro-card .ant-pro-card {
+  border: none;
+  box-shadow: none;
+}
+
+.fa-protable .ant-pro-table-search,
+.fa-protable .ant-pro-form-query-filter {
+  background: var(--fa-card-bg) !important;
+  margin-block-end: var(--fa-space-4);
+  padding: var(--fa-space-4) var(--fa-space-4) var(--fa-space-2);
+  border-radius: var(--fa-radius-md);
+  border: 1px solid var(--fa-border);
+  box-shadow: var(--fa-shadow-card);
+}
+
+.fa-protable .ant-table-thead > tr > th {
+  background: var(--fa-table-header-bg) !important;
+  font-size: var(--fa-font-sm);
+  font-weight: 600;
+  color: var(--fa-text-2);
+  height: var(--fa-table-header-h);
+}
+
+.fa-protable .ant-table-tbody > tr > td {
+  height: var(--fa-table-row-h);
+  font-size: var(--fa-font-sm);
+}
+
+.fa-table-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fa-table-title > span:first-child {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  font-size: var(--fa-font-lg);
+}
+
+.fa-table-subtitle {
+  font-weight: 400;
+  font-size: var(--fa-font-xs);
+  color: var(--fa-muted);
+}
+
+.fa-muted {
+  color: var(--fa-muted);
+}
+
+.fa-code {
+  background: var(--fa-code-bg);
+  padding: 1px 6px;
+  border-radius: var(--fa-radius-xs);
+  font-size: var(--fa-font-xs);
+  font-family: var(--fa-font-mono);
+}
+
+.fa-code-block {
+  background: var(--fa-code-bg);
+  padding: var(--fa-space-3);
+  border-radius: var(--fa-radius-sm);
+  font-size: var(--fa-font-xs);
+  font-family: var(--fa-font-mono);
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+}
+
+.fa-page-tabs > .ant-tabs-nav {
+  margin-bottom: 0;
+}
+
+.fa-filter-form {
+  row-gap: var(--fa-space-3);
+}
+
+/* Global empty states: center in the *visible* table viewport, not the
+   full scrollable row width (which otherwise pushes the tip right). */
+.ant-table-container,
+.ant-table-content,
+.ant-table-body {
+  container-type: inline-size;
+  container-name: fa-table-view;
+}
+
+.ant-table-tbody > tr.ant-table-placeholder > .ant-table-cell {
+  text-align: center !important;
+  border-bottom: 0 !important;
+  padding-block: var(--fa-space-4) !important;
+}
+
+.ant-table-placeholder .fa-inline-state,
+.ant-table-placeholder .ant-empty,
+.ant-pro-table .ant-table-placeholder .fa-inline-state {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: 100cqw;
+  max-width: 100cqw;
+  margin-inline: 0;
+}
+
+.ant-table-placeholder .fa-inline-state--empty {
+  min-height: 280px;
+}
+
+.ant-table-placeholder .fa-inline-state--empty .fa-inline-state-copy {
+  max-width: 42ch;
+}
+
+.ant-empty {
+  margin-block: var(--fa-space-5);
+}
+
+.ant-empty-description {
+  color: var(--fa-text-2);
+}
+

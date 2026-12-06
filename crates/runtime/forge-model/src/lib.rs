@@ -11,7 +11,11 @@ mod registry;
 mod router;
 mod usage;
 
-pub use config::{load_ai_config, AiConfig, AiLimits, ConfigError, ProviderConfig, Purpose};
+pub use config::{
+    ai_config_from_document, ai_config_to_document, load_ai_config, AiConfig, AiLimits,
+    AiPolicyDocument, ConfigError, LimitsDocument, ModelDocument, ProviderConfig, ProviderDocument,
+    Purpose,
+};
 pub use executor::{CircuitBreaker, FallbackReason, GatewayCompletion, GatewayError, ModelGateway};
 pub use openai_compat::{message, OpenAiCompatProvider};
 pub use provider::{

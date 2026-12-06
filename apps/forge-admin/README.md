@@ -5,6 +5,15 @@
 生态证明模块（mall/distribution/affiliate）默认 **不**进 Admin bundle。  
 前端是单一 Ant Design Pro SPA，内部分层为 `src/spec`（契约）→ `src/admin`（运行时）→ UI。详见 [docs/FRONTENDS.md](../../docs/FRONTENDS.md) 与 [ADR-021](../../docs/ADR/021-module-bundle-profile.md)。
 
+产品文档入口：
+
+- [快速开始](../../docs/GETTING-STARTED.md)
+- [配置参考](../../docs/CONFIGURATION.md)
+- [用户指南](../../docs/USER-GUIDE.md)
+- [AI 平台指南](../../docs/AI-PLATFORM.md)
+- [故障排查](../../docs/TROUBLESHOOTING.md)
+- [测试与证据](../../docs/TESTING.md)
+
 ## 5 分钟启动
 
 ```bash

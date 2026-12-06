@@ -4,7 +4,85 @@ import {
   createAdminResourceRuntime,
   createAuthProvider,
   createAccessProvider,
+  crudResources,
+  dictionaries,
+  filterableColumns,
+  tableColumns,
+  usersResource,
+  rolesResource,
+  ordersResource,
+  crmCustomersResource,
 } from "@/admin";
+
+function lookup(dict: unknown, key: string): unknown {
+  return key.split(".").reduce<unknown>((node, part) => {
+    if (node && typeof node === "object" && part in (node as Record<string, unknown>)) {
+      return (node as Record<string, unknown>)[part];
+    }
+    return undefined;
+  }, dict);
+}
+
+describe("admin resource presentation metadata", () => {
+  it("keeps explicit labels when a schema id has a menu alias", () => {
+    const userFields = new Map(
+      usersResource.columns.map((column) => [column.key, column.labelKey]),
+    );
+    const roleFields = new Map(
+      rolesResource.columns.map((column) => [column.key, column.labelKey]),
+    );
+    const customerFields = new Map(
+      crmCustomersResource.columns.map((column) => [column.key, column.labelKey]),
+    );
+
+    expect(userFields.get("dept_id")).toBe("users.dept");
+    expect(userFields.get("role_ids")).toBe("users.roles");
+    expect(roleFields.get("menu_ids")).toBe("roles.menus");
+    expect(customerFields.get("owner_id")).toBe("crm.owner");
+  });
+
+  it("keeps schema identity separate from menu aliases", () => {
+    expect(ordersResource.key).toBe("biz.orders");
+    expect(ordersResource.schemaId).toBe("orders");
+    expect(crudResources["biz.crm.customers"].schemaId).toBe("customers");
+  });
+
+  it("carries readable relation metadata into the CRUD surface", () => {
+    expect(crmCustomersResource.relations.map((relation) => relation.name)).toEqual([
+      "activities",
+      "contacts",
+      "opportunities",
+    ]);
+  });
+
+  it("does not expose internal storage fields as table or filter columns", () => {
+    for (const resource of [usersResource, rolesResource, ordersResource, crmCustomersResource]) {
+      const tableKeys = tableColumns(resource).map((column) => column.key);
+      const filterKeys = filterableColumns(resource).map((column) => column.key);
+      expect(tableKeys).not.toContain("id");
+      expect(tableKeys).not.toContain("version");
+      expect(tableKeys).not.toContain("deleted");
+      expect(filterKeys).not.toContain("id");
+      expect(filterKeys).not.toContain("version");
+      expect(filterKeys).not.toContain("deleted");
+    }
+  });
+
+  it("has translated labels for every visible table column after alias mapping", () => {
+    const missing: string[] = [];
+    for (const resource of Object.values(crudResources)) {
+      for (const column of tableColumns(resource)) {
+        if (!column.labelKey) continue;
+        for (const locale of ["zh-CN", "en-US"] as const) {
+          if (typeof lookup(dictionaries[locale], column.labelKey) !== "string") {
+            missing.push(`${resource.key}.${column.key}:${locale}:${column.labelKey}`);
+          }
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+});
 
 describe("resource runtime + cache invalidation", () => {
   it("omits inaccessible relation targets from metadata payloads", async () => {

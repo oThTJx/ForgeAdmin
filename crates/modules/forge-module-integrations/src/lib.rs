@@ -9,7 +9,9 @@ mod schema;
 mod vault;
 mod webhooks;
 
-pub use ai_vault::{empty_ai_vault, AiVaultSlot, AiVaultSnapshot, SharedAiVault};
+pub use ai_vault::{
+    empty_ai_vault, AiVaultSlot, AiVaultSnapshot, AiVaultState, SharedAiVault,
+};
 pub use catalog::{catalog, catalog_json, find as find_provider, ProviderDef};
 pub use payment_events::{
     MemoryPaymentEventStore, PaymentEventStore, PaymentEventStoreSlot, SharedPaymentEvents,
@@ -80,14 +82,14 @@ fn menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "system.infra".into(),
-            parent_id: Some("system".into()),
+            parent_id: Some("ops".into()),
             title: "基础设施".into(),
             title_i18n: i18n_map("基础设施", "Infrastructure"),
             path: None,
             component_key: None,
             permission: Some("integrations.access".into()),
             menu_type: "dir".into(),
-            sort: 80,
+            sort: 10,
             owner_id: MODULE_ID.into(),
         },
         MenuSeed {
@@ -153,13 +155,49 @@ fn menu_seeds() -> Vec<MenuSeed> {
         MenuSeed {
             id: "system.infra.ai".into(),
             parent_id: Some("system.infra".into()),
-            title: "AI 提供商".into(),
-            title_i18n: i18n_map("AI 提供商", "AI providers"),
-            path: Some("/system/infra/ai".into()),
-            component_key: Some("system.infra.ai".into()),
+            title: "大模型".into(),
+            title_i18n: i18n_map("大模型", "AI models"),
+            path: None,
+            component_key: None,
+            permission: Some("integrations.ai.access".into()),
+            menu_type: "dir".into(),
+            sort: 6,
+            owner_id: MODULE_ID.into(),
+        },
+        MenuSeed {
+            id: "system.infra.ai.providers".into(),
+            parent_id: Some("system.infra.ai".into()),
+            title: "供应商管理".into(),
+            title_i18n: i18n_map("供应商管理", "Providers"),
+            path: Some("/system/infra/ai/providers".into()),
+            component_key: Some("system.infra.ai.providers".into()),
             permission: Some("integrations.ai.access".into()),
             menu_type: "menu".into(),
-            sort: 6,
+            sort: 1,
+            owner_id: MODULE_ID.into(),
+        },
+        MenuSeed {
+            id: "system.infra.ai.models".into(),
+            parent_id: Some("system.infra.ai".into()),
+            title: "模型管理".into(),
+            title_i18n: i18n_map("模型管理", "Models"),
+            path: Some("/system/infra/ai/models".into()),
+            component_key: Some("system.infra.ai.models".into()),
+            permission: Some("integrations.ai.access".into()),
+            menu_type: "menu".into(),
+            sort: 2,
+            owner_id: MODULE_ID.into(),
+        },
+        MenuSeed {
+            id: "system.infra.ai.routing".into(),
+            parent_id: Some("system.infra.ai".into()),
+            title: "用途路由".into(),
+            title_i18n: i18n_map("用途路由", "Purpose routing"),
+            path: Some("/system/infra/ai/routing".into()),
+            component_key: Some("system.infra.ai.routing".into()),
+            permission: Some("integrations.ai.access".into()),
+            menu_type: "menu".into(),
+            sort: 3,
             owner_id: MODULE_ID.into(),
         },
     ]

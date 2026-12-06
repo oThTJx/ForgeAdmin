@@ -19,6 +19,10 @@ pub enum WebError {
     #[error("unauthorized: {0}")]
     Unauthorized(String),
 
+    /// Wrong username/password (or equivalent) — still HTTP 401, distinct machine code.
+    #[error("invalid credentials")]
+    InvalidCredentials,
+
     #[error("forbidden: {0}")]
     Forbidden(String),
 
@@ -53,7 +57,7 @@ impl WebError {
             Self::BadRequest(_) | Self::Validation(_) => StatusCode::BAD_REQUEST,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
-            Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
+            Self::Unauthorized(_) | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
@@ -73,6 +77,7 @@ impl WebError {
             Self::NotFound => "not_found",
             Self::MethodNotAllowed => "method_not_allowed",
             Self::Unauthorized(_) => "unauthorized",
+            Self::InvalidCredentials => "invalid_credentials",
             Self::Forbidden(_) => "forbidden",
             Self::Conflict(_) => "conflict",
             Self::TooManyRequests(_) => "too_many_requests",

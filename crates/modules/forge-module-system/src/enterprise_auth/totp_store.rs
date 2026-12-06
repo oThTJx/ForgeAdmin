@@ -1,6 +1,8 @@
 //! Persisted TOTP MFA accounts.
 
-use forge_auth::{TotpAccount, TotpSecret};
+use forge_auth::TotpAccount;
+#[cfg(feature = "postgres")]
+use forge_auth::TotpSecret;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;

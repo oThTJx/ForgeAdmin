@@ -1,5 +1,9 @@
 # Forge Admin
 
+## Register
+
+product
+
 ## Product
 
 Forge Admin is the reference administration product built on the Forge Rust
@@ -22,12 +26,27 @@ allowing engineering teams to compose the same backend into smaller Profiles.
 4. Understand login, service, and background-job health.
 5. Author Modules with the same conventions as the shipped system.
 
+## Brand Personality
+
+Precise, durable, calm. The shell should feel like a trustworthy operations
+console (FastAPI Admin / Ant Design Pro class), not a marketing site.
+
+## Anti-references
+
+- Purple-on-white SaaS gradients and glow halos
+- Ornamental glassmorphism and display fonts in data UI
+- Nested card grids and hero-metric template clutter
+- Extension / plugin marketplace chrome
+
 ## Product Commitments
 
 - Authorization is enforced by the backend and fails closed.
 - Destructive actions are explicit and auditable.
 - Tables prioritize scanability and predictable controls over decoration.
 - Light and dark themes preserve task clarity and accessibility.
+- Navigation is organised by operator domain, not by implementation package.
+- Internal field names, permission codes, and developer documentation never
+  substitute for operator-facing labels.
 - Composition vocabulary is Module, Bundle, Profile, Seam, and Contribution.
 
 ## Out of Scope
@@ -36,4 +55,3 @@ allowing engineering teams to compose the same backend into smaller Profiles.
 - A second Admin frontend shell.
 - Embedded Temporal History or Langfuse-equivalent trace storage.
 - Dynamic Extension or plugin ecosystems.
-

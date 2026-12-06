@@ -1,5 +1,5 @@
 import { EyeOutlined, SettingOutlined } from "@ant-design/icons";
-import { Button, Checkbox, Dropdown, Input, Modal, Popover, Space, message } from "antd";
+import { Button, Checkbox, Dropdown, Input, Modal, Popover, Space } from "antd";
 import type { MenuProps } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -117,9 +117,7 @@ export function ListViewBar({
         onCancel={() => setSaveOpen(false)}
         onOk={() => {
           if (!name.trim()) return;
-          api.saveView(name);
-          setSaveOpen(false);
-          message.success(t("listViews.saved"));
+          void Promise.resolve(api.saveView(name)).then(() => setSaveOpen(false));
         }}
       >
         <Input

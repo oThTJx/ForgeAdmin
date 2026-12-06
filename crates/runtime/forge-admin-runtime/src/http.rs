@@ -408,7 +408,11 @@ where
                 let limit = q.limit.unwrap_or(50).clamp(1, 500) as usize;
                 // Over-fetch then filter so clients can narrow without a dedicated index API.
                 let fetch =
-                    if q.resource_id.is_some() || q.action.is_some() || q.actor_user_id.is_some() {
+                    if q.resource_id.is_some()
+                        || q.record_id.is_some()
+                        || q.action.is_some()
+                        || q.actor_user_id.is_some()
+                    {
                         (limit.saturating_mul(4)).clamp(limit, 500)
                     } else {
                         limit
@@ -423,6 +427,10 @@ where
                             .as_ref()
                             .map(|r| e.resource_id == *r)
                             .unwrap_or(true)
+                            && q.record_id
+                                .as_ref()
+                                .map(|r| e.record_id.as_deref() == Some(r.as_str()))
+                                .unwrap_or(true)
                             && q.action.as_ref().map(|a| e.action == *a).unwrap_or(true)
                             && q.actor_user_id
                                 .as_ref()
@@ -451,6 +459,8 @@ struct AuditQuery {
     limit: Option<u64>,
     #[serde(default)]
     resource_id: Option<String>,
+    #[serde(default)]
+    record_id: Option<String>,
     #[serde(default)]
     action: Option<String>,
     #[serde(default)]

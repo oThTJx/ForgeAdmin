@@ -1,0 +1,66 @@
+/* ---------- notifications ---------- */
+
+.fa-notifications {
+  width: 360px;
+  max-width: 86vw;
+}
+
+.fa-notifications-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px 0;
+}
+
+.fa-notifications-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--fa-space-2);
+}
+
+.fa-notifications-list {
+  max-height: 420px;
+  overflow: auto;
+}
+
+.fa-notification {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 10px 8px;
+  border-radius: var(--fa-radius-sm);
+  cursor: pointer;
+  transition: background-color var(--fa-duration) var(--fa-ease);
+}
+
+.fa-notification:hover {
+  background: var(--fa-code-bg);
+}
+
+.fa-notification.is-read {
+  opacity: 0.6;
+}
+
+.fa-notification-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--fa-space-3);
+  font-size: var(--fa-font-sm);
+}
+
+.fa-notification-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.fa-notification-body {
+  margin-top: 4px;
+  font-size: var(--fa-font-xs);
+  color: var(--fa-muted);
+  white-space: pre-wrap;
+}
+

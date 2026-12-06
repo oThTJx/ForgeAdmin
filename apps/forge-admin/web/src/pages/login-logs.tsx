@@ -1,12 +1,16 @@
-import { formatDateTime, type LoginLogRow } from "@/admin";
-import { ProTable, type ProColumns } from "@ant-design/pro-components";
-import { App, Tag, Typography } from "antd";
+import { defaultProTableOptions, formatDateTime, type LoginLogRow } from "@/admin";
+import { ProTable, type ActionType, type ProColumns } from "@ant-design/pro-components";
+import { App, Button, Tag, Typography } from "antd";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AdminState } from "../components/AdminState";
 import { adminApi } from "../forge-client";
 
 export function LoginLogsPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
+  const actionRef = useRef<ActionType>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const columns: ProColumns<LoginLogRow>[] = [
     { title: t("common.search"), dataIndex: "q", hideInTable: true },
@@ -50,12 +54,18 @@ export function LoginLogsPage() {
 
   return (
     <ProTable<LoginLogRow>
-      headerTitle={t("loginLogs.title")}
+      className="fa-protable"
+      actionRef={actionRef}
+      headerTitle={
+        <div className="fa-table-title">
+          <span>{t("loginLogs.title")}</span>
+        </div>
+      }
       rowKey="id"
       columns={columns}
       search={{ labelWidth: "auto", defaultCollapsed: true }}
-      options={{ density: false, reload: true, setting: true }}
-      pagination={{ pageSize: 20, showSizeChanger: true }}
+      options={defaultProTableOptions({ setting: true })}
+      pagination={{ pageSize: 20, showSizeChanger: true, showTotal: (total) => t("common.total", { total }) }}
       request={async (params) => {
         const current = Number(params.current ?? 1);
         const limit = Number(params.pageSize ?? 20);
@@ -65,13 +75,40 @@ export function LoginLogsPage() {
             limit,
             q: params.q ? String(params.q) : undefined,
           });
+          setLoadError(null);
           return { data: body.data ?? [], total: body.total ?? 0, success: true };
         } catch (error) {
+          setLoadError((error as Error).message);
           message.error((error as Error).message);
           return { data: [], total: 0, success: false };
         }
       }}
       cardBordered
+      locale={{
+        emptyText: loadError ? (
+          <AdminState
+            tone="error"
+            title={t("common.loadFailed")}
+            description={loadError}
+            action={
+              <Button
+                type="primary"
+                onClick={() => {
+                  setLoadError(null);
+                  actionRef.current?.reload();
+                }}
+              >
+                {t("common.retry")}
+              </Button>
+            }
+          />
+        ) : (
+          <AdminState
+            title={t("states.noRecordsTitle")}
+            description={t("loginLogs.emptyBody")}
+          />
+        ),
+      }}
     />
   );
 }

@@ -1,15 +1,45 @@
-import { SearchOutlined, UserOutlined } from "@ant-design/icons";
+import {
+  BgColorsOutlined,
+  LockOutlined,
+  LogoutOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  UserOutlined,
+} from "@ant-design/icons";
 import type { MenuItem } from "@/admin";
+import { useLogout } from "@refinedev/core";
 import { Empty, Input, Modal, Tag, type InputRef } from "antd";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { useMenus } from "../menu-context";
+import { useTabs } from "../tab-context";
+import { useThemeSettings } from "../theme-context";
 
-export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
+type PaletteItem = {
+  key: string;
+  label: string;
+  hint: string;
+  icon?: ReactNode;
+  run: () => void;
+};
+
+export function CommandPalette({
+  open,
+  onClose,
+  onOpenSettings,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onOpenSettings?: () => void;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { flat } = useMenus();
+  const { refreshTab } = useTabs();
+  const { settings, update, lock } = useThemeSettings();
+  const { mutate: logout } = useLogout();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<InputRef>(null);
@@ -23,29 +53,104 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   }, [open]);
 
   const results = useMemo(() => {
-    const items: Array<{ path: string; label: string; hint: string }> = [
+    const actions: PaletteItem[] = [
+      {
+        key: "action:refresh",
+        label: t("command.refreshTab"),
+        hint: t("command.actions"),
+        icon: <ReloadOutlined />,
+        run: () => {
+          refreshTab();
+          onClose();
+        },
+      },
+      {
+        key: "action:theme",
+        label: t("command.toggleTheme"),
+        hint: t("command.actions"),
+        icon: <BgColorsOutlined />,
+        run: () => {
+          update({ mode: settings.mode === "dark" ? "light" : "dark" });
+          onClose();
+        },
+      },
+      {
+        key: "action:settings",
+        label: t("command.openSettings"),
+        hint: t("command.actions"),
+        icon: <SettingOutlined />,
+        run: () => {
+          onOpenSettings?.();
+          onClose();
+        },
+      },
+      {
+        key: "action:lock",
+        label: t("command.lock"),
+        hint: t("command.actions"),
+        icon: <LockOutlined />,
+        run: () => {
+          lock();
+          onClose();
+        },
+      },
+      {
+        key: "action:logout",
+        label: t("command.logout"),
+        hint: t("command.actions"),
+        icon: <LogoutOutlined />,
+        run: () => {
+          logout();
+          onClose();
+        },
+      },
+    ];
+
+    const menus: PaletteItem[] = [
       ...(flat ?? []).map((item: MenuItem) => ({
-        path: item.path,
+        key: `menu:${item.path}`,
         label: item.title,
         hint: item.componentKey,
+        run: () => {
+          navigate(item.path);
+          onClose();
+        },
       })),
-      { path: "/profile", label: t("layout.profile"), hint: "profile" },
+      {
+        key: "menu:/profile",
+        label: t("layout.profile"),
+        hint: "profile",
+        icon: <UserOutlined />,
+        run: () => {
+          navigate("/profile");
+          onClose();
+        },
+      },
     ];
+
+    const items = [...actions, ...menus];
     const needle = query.trim().toLowerCase();
     return needle
       ? items.filter(
           (item) =>
             item.label.toLowerCase().includes(needle) ||
-            item.path.toLowerCase().includes(needle) ||
-            item.hint.toLowerCase().includes(needle),
+            item.hint.toLowerCase().includes(needle) ||
+            item.key.toLowerCase().includes(needle),
         )
       : items;
-  }, [flat, query, t]);
-
-  const go = (path: string) => {
-    navigate(path);
-    onClose();
-  };
+  }, [
+    flat,
+    lock,
+    logout,
+    navigate,
+    onClose,
+    onOpenSettings,
+    query,
+    refreshTab,
+    settings.mode,
+    t,
+    update,
+  ]);
 
   return (
     <Modal
@@ -71,12 +176,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         onKeyDown={(event) => {
           if (event.key === "ArrowDown") {
             event.preventDefault();
-            setCursor((value) => Math.min(value + 1, results.length - 1));
+            setCursor((value) => Math.min(value + 1, Math.max(results.length - 1, 0)));
           } else if (event.key === "ArrowUp") {
             event.preventDefault();
             setCursor((value) => Math.max(value - 1, 0));
           } else if (event.key === "Enter" && results[cursor]) {
-            go(results[cursor].path);
+            results[cursor].run();
           }
         }}
       />
@@ -84,17 +189,17 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         {results.length ? (
           results.map((item, index) => (
             <button
-              key={item.path}
+              key={item.key}
               type="button"
               className={`fa-command-item${index === cursor ? " is-active" : ""}`}
               onMouseEnter={() => setCursor(index)}
-              onClick={() => go(item.path)}
+              onClick={() => item.run()}
             >
               <span>
-                {item.hint === "profile" ? <UserOutlined /> : <Tag bordered={false}>{item.hint}</Tag>}
+                {item.icon ?? <Tag bordered={false}>{item.hint}</Tag>}
                 {item.label}
               </span>
-              <code>{item.path}</code>
+              <code>{item.hint}</code>
             </button>
           ))
         ) : (

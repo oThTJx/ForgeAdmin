@@ -131,14 +131,14 @@ fn permission_codes() -> Vec<&'static str> {
 fn menu_seeds() -> Vec<MenuSeed> {
     vec![MenuSeed {
         id: "biz.orders".into(),
-        parent_id: None,
+        parent_id: Some("business".into()),
         title: "订单".into(),
         title_i18n: i18n_map("订单", "Orders"),
         path: Some("/biz/orders".into()),
         component_key: Some("biz.orders".into()),
         permission: Some("orders.access".into()),
         menu_type: "menu".into(),
-        sort: 40,
+        sort: 10,
         owner_id: MODULE_ID.into(),
     }]
 }

@@ -1,0 +1,165 @@
+---
+audience: operator
+title: Forge Admin user guide
+---
+
+# Forge Admin user guide
+
+Forge Admin is the product UI for operators. The exact menu depends on the
+enabled Modules and the signed-in user's permissions, but the main workflows are
+consistent across deployments.
+
+## Sign in and navigation
+
+Open the Admin UI and sign in with the username and password provisioned by the
+deployment. The default seed user is `admin`, created only when missing.
+
+After login:
+
+- the sidebar contains the Modules and resources permitted for the current user
+- the header provides global search, notifications, language, theme, and optional
+  assistant entry points
+- multi-tabs preserve recent work areas
+- the account menu opens profile, security, and sign-out actions
+
+Buttons and pages are permission-filtered. A hidden action is not a security
+boundary by itself; the server re-checks every request.
+
+## Dashboard and monitoring
+
+The dashboard summarizes permitted operational data such as counts, trends,
+jobs, and recent activity. Dashboard cards may differ between Profiles and
+Modules.
+
+Useful operational areas include:
+
+- **Audit**: administrative changes and security-sensitive actions
+- **Login logs**: authentication attempts and failures
+- **Sessions**: active sessions and administrative revocation
+- **Server monitor**: process/runtime visibility for permitted operators
+- **Jobs**: scheduled and queued work, registered handlers, failures, and dead
+  letters
+
+## Identity and access
+
+System administration typically includes:
+
+- users
+- roles and permissions
+- departments and department scope
+- sessions
+- login logs
+- password/security profile
+
+Recommended practice:
+
+1. Create roles around job responsibilities.
+2. Grant the smallest resource/action/scope combination.
+3. Use department or all-data scopes intentionally.
+4. Verify new users with a non-admin account.
+5. Revoke sessions after a high-impact permission change.
+
+Enterprise deployments can expose MFA, WebAuthn, API keys, and security status.
+See [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md).
+
+## Resource management
+
+Data resources are derived from the enable Admin schema. A resource page generally
+supports:
+
+- search and field-aware filters
+- saved views
+- create, edit, detail, and delete according to permissions
+- batch delete within server limits
+- Excel import/export where enabled
+- optimistic-lock conflict handling
+- recycle/restore/purge for soft-delete resources
+
+Import and export inherit the current filters and data scope. Import validates
+each row and reports failed rows; it does not convert row failures into a silent
+partial success.
+
+## Files
+
+The file area supports metadata listing, upload, and download. Depending on
+deployment and storage driver:
+
+- local storage serves private downloads through the application
+- S3 uses expiring, owner-bound direct-upload intents
+- file size and extension allowlists are enforced by the server
+
+If an upload is rejected, check the configured maximum and allowed extensions
+before retrying.
+
+## Messaging
+
+The messaging Module can expose:
+
+- an operator inbox
+- campaigns and audience targeting
+- delivery jobs
+- channel configuration and delivery status
+
+Campaign delivery is asynchronous. A successful submit means the work was
+accepted, not necessarily delivered to every recipient. Use delivery status and
+job history for the final result.
+
+## Integrations and AI configuration
+
+The integrations area stores connection metadata and secrets used by optional
+drivers, such as email, SMS, object storage, payment, or AI providers.
+
+For AI operations:
+
+- **Providers** defines OpenAI-compatible endpoints and references secret keys.
+- **Models** declares capabilities, context, and pricing.
+- **Purpose routing** binds chat/tool/embed/etc. use cases to primary and fallback
+  models.
+
+Use **resolve** or **test** before enabling an assistant in production. Keep
+provider secrets in the vault or a managed environment and never copy them into
+tickets.
+
+See [`AI-PLATFORM.md`](AI-PLATFORM.md) for the complete operating model.
+
+## Operator assistant
+
+When the assistant feature is enabled and the user has access, the assistant can:
+
+- answer from permitted product documentation
+- search permitted resources through projected tools
+- propose a mutating or destructive action for explicit confirmation
+- escalate or hand off when configured
+
+The assistant acts as the current user. It cannot grant itself permissions and
+it should not be treated as an unrestricted administrator.
+
+When a confirmation dialog appears, review the tool, target, and arguments. Do
+not approve an action you would not perform directly through the corresponding
+resource page.
+
+## Tasks and durable runs
+
+Jobs are best for isolated background work such as delivery, retention, or
+scheduled synchronization. Durable runs are for resumable multi-step work with
+checkpoints, human review, and artifacts.
+
+Operators should distinguish:
+
+- queued: accepted but not started
+- running: currently leased/executing
+- waiting/review: human action required
+- succeeded/failed/cancelled: terminal states
+- retry/dead-letter: failed execution requiring intervention
+
+Use run detail and review screens rather than replaying side-effecting steps
+manually.
+
+## Public help content
+
+Documentation intended for customer search must carry `audience: public` or
+`audience: customer` front matter. Operator procedures must use
+`audience: operator` so they can be filtered out of customer answers.
+
+Do not put secrets, customer data, or internal incident details in searchable
+help documents.

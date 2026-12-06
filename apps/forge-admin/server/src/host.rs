@@ -303,6 +303,11 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     };
     let captchas = Arc::new(CaptchaSettings::new(captcha_store, config.captcha_required));
     let saved_views: SharedSavedViews = Arc::new(PgSavedViewStore::new(db.clone()));
+    #[cfg(feature = "assistant")]
+    crate::wiring::assistant_contrib::append(
+        &mut modules.menus,
+        &mut modules.permission_codes,
+    );
     let menus = modules.menus.clone();
     let seed_inbox = messaging_enabled.then(|| inbox_store.clone());
 

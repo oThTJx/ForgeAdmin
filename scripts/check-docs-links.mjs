@@ -23,11 +23,46 @@ const FIXTURE_ROOT = join(__dirname, "check-docs-links.fixtures");
 /** Live docs that must stay honest. Archive / future plans are excluded. */
 const LIVE_ALLOWLIST = [
   "README.md",
+  "AGENTS.md",
+  "CONTRIBUTING.md",
+  "SECURITY.md",
   "docs/README.md",
+  "docs/GETTING-STARTED.md",
+  "docs/CONFIGURATION.md",
+  "docs/USER-GUIDE.md",
+  "docs/TROUBLESHOOTING.md",
+  "docs/TESTING.md",
+  "docs/AI-PLATFORM.md",
+  "docs/AI-COLLABORATION.md",
+  "docs/STANDARDS.md",
+  "docs/AUTHORING.md",
+  "docs/MODULE-AUTHORING.md",
+  "docs/ARCHITECTURE.md",
+  "docs/APPLICATION-LAYOUT.md",
+  "docs/PLATFORM-CONTRACTS.md",
+  "docs/CONTRACT-EVOLUTION.md",
+  "docs/STABILITY.md",
+  "docs/UPGRADING.md",
+  "docs/SUPPORTED-VERSIONS.md",
   "docs/ROADMAP.md",
   "docs/RELEASE.md",
   "docs/FRONTENDS.md",
+  "docs/security/THREAT-MODEL.md",
+  "docs/security/SECURITY-REVIEW.md",
+  "docs/ops/AUDIT-CONSISTENCY.md",
+  "docs/ops/BACKUP.md",
+  "docs/ops/ENTERPRISE-AUTH.md",
+  "docs/ops/INTEGRATIONS.md",
+  "docs/ops/MULTI-TENANCY.md",
+  "docs/ops/OPENAPI-CLIENTS.md",
+  "docs/ops/SEARCH.md",
+  "docs/ops/WORKFLOW-TEMPORAL.md",
+  "docs/kb/faq-public.md",
+  "docs/kb/sop-operator.md",
   "docs/superpowers/README.md",
+  "apps/forge-admin/README.md",
+  "deploy/README.md",
+  ".github/PULL_REQUEST_TEMPLATE.md",
 ];
 
 const args = process.argv.slice(2);
@@ -38,6 +73,13 @@ const fixtureName =
 const LINK_RE = /\[([^\]]*)\]\(([^)]+)\)/g;
 const BACKTICK_PATH_RE =
   /`((?:apps|bundles|crates|deploy|docs|examples|scripts|proto|\.cursor|AGENTS\.md|README\.md|CHANGELOG\.md|Cargo\.toml)[^`]*?)`/g;
+
+/** Normative docs intentionally name forbidden package trees to explain what must not exist. */
+const INTENTIONALLY_ABSENT_PATHS = new Set([
+  "crates/capabilities",
+  "crates/plugins",
+  "crates/extensions",
+]);
 
 const violations = [];
 
@@ -117,6 +159,9 @@ function checkMarkdownFile(absPath, displayPath, rootForResolve) {
     // Strip trailing punctuation sometimes left inside backticks.
     const cleaned = raw.replace(/[.,;:]+$/, "");
     const candidate = cleaned.replace(/\\/g, "/");
+    if (INTENTIONALLY_ABSENT_PATHS.has(candidate.replace(/\/+$/, ""))) {
+      continue;
+    }
     // Only enforce repo-root-relative paths (not `src/foo` relative to a package).
     if (
       !/^(apps|bundles|crates|deploy|docs|examples|scripts|proto|\.cursor)\//.test(

@@ -1,62 +1,357 @@
-import { HomeOutlined } from "@ant-design/icons";
-import { Dropdown, Tabs } from "antd";
+import {
+  DragOverlay,
+  DndContext,
+  KeyboardSensor,
+  MeasuringStrategy,
+  MouseSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+  sortableKeyboardCoordinates,
+  useSortable,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
+  CloseOutlined,
+  HomeOutlined,
+  MoreOutlined,
+  ReloadOutlined,
+} from "@ant-design/icons";
+import { Dropdown, Tabs, Tooltip } from "antd";
 import type { MenuProps } from "antd";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { resolveI18n } from "../i18n";
-import { useTabs } from "../tab-context";
+import { useTabs, type AppTab } from "../tab-context";
+
+function SortableTabLabel({
+  tab,
+  children,
+}: {
+  tab: AppTab;
+  children: ReactNode;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: tab.path,
+    disabled: !tab.closable,
+  });
+  const tabNode = useRef<HTMLElement | null>(null);
+  const bindTabNode = useCallback(
+    (node: HTMLSpanElement | null) => {
+      const parent = node?.closest<HTMLElement>(".ant-tabs-tab") ?? null;
+      tabNode.current = parent;
+      setActivatorNodeRef(node);
+      setNodeRef(parent);
+    },
+    [setActivatorNodeRef, setNodeRef],
+  );
+
+  useEffect(() => {
+    const node = tabNode.current;
+    if (!node) return;
+    node.style.transform =
+      (transform
+        ? CSS.Transform.toString({ ...transform, y: 0, scaleX: 1, scaleY: 1 })
+        : "") ?? "";
+    node.style.transition = transition ?? "";
+    node.style.zIndex = isDragging ? "4" : "";
+    node.style.willChange = isDragging ? "transform" : "";
+    node.classList.toggle("is-tab-dragging", isDragging);
+  }, [isDragging, transform, transition]);
+
+  return (
+    <span
+      ref={bindTabNode}
+      className="fa-tab-drag-handle"
+      data-draggable={tab.closable ? "true" : "false"}
+      {...attributes}
+      {...listeners}
+    >
+      {children}
+    </span>
+  );
+}
 
 export function MultiTabs() {
-  const { tabs, active, openTab, closeTab, closeOthers, closeAll } = useTabs();
+  const {
+    tabs,
+    active,
+    openTab,
+    closeTab,
+    closeOthers,
+    closeLeft,
+    closeRight,
+    closeAll,
+    reorderTabs,
+    refreshTab,
+  } = useTabs();
   const { t } = useTranslation();
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [dragTab, setDragTab] = useState<AppTab | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    tab: AppTab;
+    x: number;
+    y: number;
+  } | null>(null);
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  useEffect(() => {
+    const root = tabsRef.current;
+    if (!root) return;
+    const onContextMenu = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(".fa-tab-tools, .ant-tabs-nav-operations")) return;
+      const tabNode = target.closest<HTMLElement>(".ant-tabs-tab");
+      if (!tabNode || !root.contains(tabNode)) return;
+      const tab = tabs.find((item) => item.path === tabNode.dataset.nodeKey);
+      if (!tab) return;
+      event.preventDefault();
+      setContextMenu({ tab, x: event.clientX, y: event.clientY });
+    };
+    root.addEventListener("contextmenu", onContextMenu);
+    return () => root.removeEventListener("contextmenu", onContextMenu);
+  }, [tabs]);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const dismissOutside = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest(".ant-dropdown")) return;
+      setContextMenu(null);
+    };
+    const dismissOnKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setContextMenu(null);
+    };
+    const dismissOnScroll = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest(".ant-dropdown")) return;
+      setContextMenu(null);
+    };
+    const dismissOnResize = () => setContextMenu(null);
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("keydown", dismissOnKey, true);
+    document.addEventListener("scroll", dismissOnScroll, true);
+    window.addEventListener("resize", dismissOnResize);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      document.removeEventListener("keydown", dismissOnKey, true);
+      document.removeEventListener("scroll", dismissOnScroll, true);
+      window.removeEventListener("resize", dismissOnResize);
+    };
+  }, [contextMenu]);
+
+  useEffect(() => {
+    setContextMenu(null);
+  }, [active]);
 
   if (!tabs.length) return null;
 
+  const onDragEnd = (event: DragEndEvent) => {
+    const { active: dragActive, over } = event;
+    if (!over || dragActive.id === over.id) return;
+    reorderTabs(String(dragActive.id), String(over.id));
+  };
+
+  const menuFor = (tab: AppTab): MenuProps["items"] => {
+    const index = tabs.findIndex((item) => item.path === tab.path);
+    const hasOtherClosable = tabs.some((item) => item.closable && item.path !== tab.path);
+    return [
+      {
+        key: "refresh",
+        icon: <ReloadOutlined />,
+        label: t("tabs.refresh"),
+        onClick: () => refreshTab(tab.path),
+      },
+      { type: "divider" },
+      {
+        key: "close",
+        label: t("common.close"),
+        disabled: !tab.closable,
+        onClick: () => closeTab(tab.path),
+      },
+      {
+        key: "left",
+        label: t("tabs.closeLeft"),
+        disabled: index <= 0 || tabs.slice(0, index).every((item) => !item.closable),
+        onClick: () => closeLeft(tab.path),
+      },
+      {
+        key: "right",
+        label: t("tabs.closeRight"),
+        disabled: index < 0 || index >= tabs.length - 1,
+        onClick: () => closeRight(tab.path),
+      },
+      {
+        key: "others",
+        label: t("common.closeOthers"),
+        disabled: !hasOtherClosable,
+        onClick: () => closeOthers(tab.path),
+      },
+      {
+        key: "all",
+        label: t("common.closeAll"),
+        disabled: !tabs.some((item) => item.closable),
+        onClick: () => closeAll(),
+      },
+    ];
+  };
+
+  const activeTab = tabs.find((tab) => tab.path === active);
+  const dragIndex = dragTab ? tabs.findIndex((tab) => tab.path === dragTab.path) : -1;
+  const tabTools = (
+    <div className="fa-tab-tools" aria-label={t("tabs.actions")}>
+      <Tooltip title={t("tabs.refresh")}>
+        <button
+          type="button"
+          className="fa-tab-tool"
+          aria-label={t("tabs.refresh")}
+          onClick={() => refreshTab(active)}
+        >
+          <ReloadOutlined aria-hidden />
+        </button>
+      </Tooltip>
+      <Dropdown
+        trigger={["click"]}
+        placement="bottomRight"
+        disabled={!activeTab}
+        menu={{ items: activeTab ? menuFor(activeTab) : [] }}
+      >
+        <button
+          type="button"
+          className="fa-tab-tool"
+          aria-label={t("tabs.actions")}
+          aria-haspopup="menu"
+        >
+          <MoreOutlined aria-hidden />
+        </button>
+      </Dropdown>
+    </div>
+  );
+
   return (
-    <div className="fa-multi-tabs">
-      <Tabs
-        type="editable-card"
-        hideAdd
-        size="small"
-        activeKey={active}
-        onChange={(key) => openTab(key)}
-        onEdit={(key, action) => {
-          if (action === "remove" && typeof key === "string") closeTab(key);
+    <div className="fa-multi-tabs" ref={tabsRef}>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
+        onDragStart={(event) => {
+          setContextMenu(null);
+          setDragTab(tabs.find((tab) => tab.path === event.active.id) ?? null);
         }}
-        items={tabs.map((tab, index) => ({
-          key: tab.path,
-          label: (
+        onDragCancel={() => setDragTab(null)}
+        onDragEnd={(event) => {
+          onDragEnd(event);
+          setDragTab(null);
+        }}
+      >
+        <SortableContext items={tabs.map((tab) => tab.path)} strategy={horizontalListSortingStrategy}>
+          <Tabs
+            type="editable-card"
+            hideAdd
+            size="small"
+            tabBarGutter={2}
+            tabBarExtraContent={tabTools}
+            removeIcon={<CloseOutlined />}
+            activeKey={active}
+            onChange={(key) => {
+              setContextMenu(null);
+              openTab(key);
+            }}
+            onTabClick={(key, event) => {
+              setContextMenu(null);
+              if ("button" in event && event.button === 1) {
+                const tab = tabs.find((item) => item.path === key);
+                if (tab?.closable) {
+                  event.preventDefault();
+                  closeTab(key);
+                }
+              }
+            }}
+            onEdit={(key, action) => {
+              if (action === "remove" && typeof key === "string") closeTab(key);
+            }}
+              items={tabs.map((tab, index) => {
+              const label = resolveI18n(tab.title_i18n, tab.title);
+              return {
+                key: tab.path,
+                label: (
+                  <SortableTabLabel tab={tab}>
+                    <span className="fa-tab-label" title={label}>
+                      {index === 0 ? <HomeOutlined aria-hidden /> : null}
+                      <span>{label}</span>
+                    </span>
+                  </SortableTabLabel>
+                ),
+                closable: tab.closable,
+              };
+            })}
+          />
+        </SortableContext>
+        {createPortal(
+          <DragOverlay
+            dropAnimation={{
+              duration: 160,
+              easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+            }}
+          >
+            {dragTab ? (
+              <div className="fa-tab-drag-preview" aria-hidden>
+                {dragIndex === 0 ? <HomeOutlined /> : null}
+                <span>{resolveI18n(dragTab.title_i18n, dragTab.title)}</span>
+                {dragTab.closable ? <CloseOutlined /> : null}
+              </div>
+            ) : null}
+          </DragOverlay>,
+          document.body,
+        )}
+      </DndContext>
+      {contextMenu
+        ? createPortal(
             <Dropdown
-              trigger={["contextMenu"]}
+              open
+              trigger={[]}
+              placement="bottomLeft"
               menu={{
-                items: [
-                  {
-                    key: "close",
-                    label: t("common.close"),
-                    disabled: !tab.closable,
-                    onClick: () => closeTab(tab.path),
-                  },
-                  {
-                    key: "others",
-                    label: t("common.closeOthers"),
-                    onClick: () => closeOthers(tab.path),
-                  },
-                  {
-                    key: "all",
-                    label: t("common.closeAll"),
-                    onClick: () => closeAll(),
-                  },
-                ] satisfies MenuProps["items"],
+                items: menuFor(contextMenu.tab),
+                onClick: () => setContextMenu(null),
+              }}
+              onOpenChange={(open) => {
+                if (!open) setContextMenu(null);
               }}
             >
-              <span className="fa-tab-label">
-                {index === 0 ? <HomeOutlined /> : null}
-                {resolveI18n(tab.title_i18n, tab.title)}
-              </span>
-            </Dropdown>
-          ),
-          closable: tab.closable,
-        }))}
-      />
+              <span
+                className="fa-tab-context-anchor"
+                aria-hidden
+                style={{ left: contextMenu.x, top: contextMenu.y }}
+              />
+            </Dropdown>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

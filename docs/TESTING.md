@@ -1,0 +1,169 @@
+# Testing and evidence
+
+Forge uses layered verification because a change can affect contracts, runtime
+behavior, product wiring, frontend schema, or deployment. Run the smallest
+relevant suite first, then the gates required by the change scope.
+
+Normative implementation rules remain in [`STANDARDS.md`](STANDARDS.md). This
+document explains how to prove that a change satisfies them.
+
+## Test layers
+
+| Layer | Typical command | Purpose |
+|-------|-----------------|---------|
+| Format and lint | `cargo fmt --all --check`; `cargo clippy ...` | Mechanical correctness |
+| Unit / contract | `cargo test -p <crate>` | Typed behavior and edge cases |
+| Host integration | `cargo test -p forge-admin-server --tests` | Profile, DI, and request wiring |
+| PostgreSQL integration | ignored suites with `FORGE_DATABASE_URL` | Real migrations, locks, rows, jobs, runs |
+| Frontend | `pnpm lint typecheck test build` | Spec, UI, accessibility, and packaging |
+| Structural gates | standards, dependency, registry, strip matrix | Composition and ownership honesty |
+| AI deterministic evals | `node scripts/... --dry-run` | Stable tool routing and denial behavior |
+| End-to-end | Admin stack and Playwright/API smoke | Browser and multi-process behavior |
+
+## Fast baseline
+
+Run this before opening a pull request for ordinary product changes:
+
+```powershell
+cargo fmt --all --check
+cargo check -p forge-admin-server
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+node scripts/check-docs-links.mjs
+```
+
+For a larger Rust change, also run:
+
+```powershell
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+```
+
+## Change-focused suites
+
+Use the relevant rows rather than waiting for the full CI pipeline:
+
+| Change | Focused evidence |
+|--------|------------------|
+| Kernel lifecycle / DI | `cargo test -p forge-kernel` |
+| Contracts / query plans | `cargo test -p forge-contracts` |
+| Bundle / Profile / seams | `cargo test -p forge-compose`; `--check-profile` |
+| Auth / sessions / MFA | `cargo test -p forge-auth` and targeted auth tests |
+| Admin CRUD / scope / SQL | `cargo test -p forge-admin-runtime` |
+| Jobs | `cargo test -p forge-jobs` |
+| Events / outbox | `cargo test -p forge-events` and PostgreSQL outbox tests |
+| Agent runtime | `cargo test -p forge-agent` and adapter suites |
+| Assistant / KB | `cargo test -p forge-assistant --features postgres` |
+| Durable runs | `cargo test -p forge-run --features postgres` |
+| Admin host wiring | `cargo test -p forge-admin-server --tests` |
+| Frontend resource derivation | `pnpm test` in `apps/forge-admin/web` |
+| Admin schema drift | `export-admin-schema` plus `generate:admin-spec` |
+
+## Module and composition gates
+
+After adding or removing a Module:
+
+```powershell
+node scripts/check-modules.mjs
+powershell -File scripts/check-dep-edges.ps1
+powershell -File scripts/check-standards.ps1
+powershell -File scripts/check-registry-matrix.ps1
+powershell -File scripts/check-strip-matrix.ps1
+```
+
+If a twin Bash script is available, CI prefers the PowerShell implementation on
+Windows and runs the Bash implementation on Linux.
+
+When adding a Module shape, run the authoring fixtures:
+
+```powershell
+powershell -File scripts/ai-authoring/check-scenario.ps1 -Scenario AllFixtures
+```
+
+The `incomplete` fixture is intentionally negative. `AllFixtures` verifies that
+expected structural failures occur and valid shapes pass.
+
+## PostgreSQL integration
+
+Use a disposable database. Do not point integration tests at production.
+
+```powershell
+$env:FORGE_DATABASE_URL = "postgres://postgres:<password>@127.0.0.1:5432/forge_test"
+cargo test -p forge-data-postgres -- --ignored
+cargo test -p forge-admin-runtime --test pg_audit_log -- --ignored
+cargo test -p forge-jobs --test pg_job_queue -- --ignored
+```
+
+Some suites soft-skip when the connection string is absent, while CI's
+PostgreSQL job treats the connection as required. Read the summary; a skipped
+suite is not integration evidence.
+
+## Frontend and schema drift
+
+The committed Admin schema is derived from the active Modules. After changing an
+Admin resource or menu:
+
+```powershell
+cargo run -p forge-admin-server --bin export-admin-schema --features orders,crm -- apps/forge-admin/web/src/spec/admin-schema.json
+pnpm generate:admin-spec
+pnpm test
+node scripts/check-admin-frontends.mjs
+powershell -File scripts/check-frontend-isolation.ps1
+```
+
+The schema checksum in `apps/forge-admin/web/src/shell/manifest.ts` must match
+the exported schema.
+
+## AI evaluation
+
+Deterministic AI suites are part of normal CI. They do not require a live model:
+
+```powershell
+node scripts/model-eval/run.mjs --dry-run
+node scripts/ai-eval/run-assistant-eval.mjs --dry-run
+node scripts/agent-eval/run-agent-eval.mjs --dry-run
+node scripts/kb/index-docs.mjs
+```
+
+Live-model runs are optional evidence, never a substitute for denial,
+approval, idempotency, and side-effect assertions.
+
+For a model or purpose-routing change, record:
+
+- previous and new model ids
+- purpose(s) affected
+- fallback chain
+- eval fixture result
+- latency/cost sample when available
+- rollback action in the Admin AI policy page or `POST /admin/ai/reset`
+
+## Full CI
+
+`scripts/ci.sh` is the release-facing aggregate. It runs supported-version
+checks, architecture and dependency gates, Rust tests, schema drift, security
+audit, frontend build, module/registry checks, Compose validation, smoke tests,
+and shell syntax checks.
+
+Run the closest available local equivalent when preparing a release:
+
+```powershell
+powershell -File scripts/check-platform-baseline.ps1
+powershell -File scripts/check-supported-versions.ps1
+powershell -File scripts/security-audit.ps1
+node scripts/check-docs-links.mjs
+powershell -File scripts/check-standards.ps1
+```
+
+## Evidence quality
+
+A useful evidence record answers four questions:
+
+1. What exact command was run?
+2. What environment did it require?
+3. What result did it produce?
+4. What remains unverified?
+
+Do not report “tests pass” from a skipped suite, a dry-run that did not compile
+the changed path, or a subset that excluded the failing feature.

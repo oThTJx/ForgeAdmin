@@ -1,7 +1,9 @@
 //! [ai] profile config loader tests (Plan 3A Task 1).
 
 use forge_compose::ProfileManifest;
-use forge_model::{load_ai_config, ConfigError, Purpose};
+use forge_model::{
+    ai_config_from_document, ai_config_to_document, load_ai_config, ConfigError, Purpose,
+};
 
 fn profile_from(toml_src: &str) -> ProfileManifest {
     toml::from_str(toml_src).expect("profile toml")
@@ -121,4 +123,52 @@ bundles = ["base"]
     );
     let cfg = load_ai_config(&profile).expect("no ai is ok");
     assert!(!cfg.enabled());
+}
+
+#[test]
+fn policy_document_round_trip() {
+    let profile = profile_from(
+        r#"
+name = "admin"
+bundles = ["base"]
+
+[ai]
+default = "openai/gpt-4o-mini"
+gateway_url = "https://gw.example/v1"
+
+[ai.purposes]
+tool_use = "openai/gpt-4o-mini"
+chat = "openai/gpt-4o-mini"
+
+[ai.fallback]
+tool_use = ["openai/gpt-4o-mini"]
+
+[ai.providers.openai]
+base_url = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+
+[ai.limits]
+max_cost_per_run_micros = 1000
+max_tokens_per_call = 2048
+
+[[ai.models]]
+id = "openai/gpt-4o-mini"
+provider = "openai"
+tools = true
+json_schema = true
+vision = false
+streaming = true
+context_window = 128000
+cost_per_1k_input = 0.15
+cost_per_1k_output = 0.6
+"#,
+    );
+    let cfg = load_ai_config(&profile).expect("valid");
+    let doc = ai_config_to_document(&cfg);
+    let again = ai_config_from_document(doc).expect("round-trip");
+    assert_eq!(again.default.0, "openai/gpt-4o-mini");
+    assert_eq!(again.gateway_url.as_deref(), Some("https://gw.example/v1"));
+    assert_eq!(again.model_for(Purpose::ToolUse).0, "openai/gpt-4o-mini");
+    assert_eq!(again.limits.max_tokens_per_call, 2048);
+    assert!(again.registry.get("openai/gpt-4o-mini").unwrap().capabilities.tools);
 }

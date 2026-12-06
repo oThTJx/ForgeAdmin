@@ -1,0 +1,179 @@
+/**
+ * Forge Admin design tokens
+ * Inspired by FastAPI Admin's token pipeline (brand / space / type / control / layout).
+ * Single source of truth for CSS custom properties consumed by shell + Ant Design theme.
+ */
+
+:root {
+  /* Brand */
+  --fa-brand: #c45d2f;
+  --fa-brand-hover: #ad4d25;
+  --fa-brand-active: #923c1c;
+  --fa-brand-soft: color-mix(in srgb, var(--fa-brand) 12%, transparent);
+  --fa-brand-softer: color-mix(in srgb, var(--fa-brand) 8%, transparent);
+  --fa-primary: var(--fa-brand);
+  --fa-primary-soft: var(--fa-brand-soft);
+  --fa-control-bg: var(--fa-brand);
+  --fa-control-fg: #f8fafc;
+
+  /* Neutrals are warm paper and ink, never pure black or white. */
+  --fa-ink: oklch(25% 0.018 220);
+  --fa-text-1: oklch(25% 0.018 220);
+  --fa-text-2: oklch(45% 0.016 88);
+  --fa-text-3: oklch(59% 0.015 88);
+  --fa-canvas: oklch(94.5% 0.018 91);
+  --fa-surface: oklch(96.5% 0.014 91);
+  --fa-card-bg: oklch(98.3% 0.01 91);
+  --fa-border: oklch(88% 0.025 88);
+  --fa-border-strong: oklch(80% 0.027 86);
+  --fa-code-bg: color-mix(in srgb, var(--fa-ink) 4%, transparent);
+  --fa-danger: oklch(52% 0.18 25);
+  --fa-danger-soft: color-mix(in srgb, var(--fa-danger) 14%, transparent);
+  --fa-success: oklch(52% 0.14 145);
+  --fa-success-soft: color-mix(in srgb, var(--fa-success) 18%, transparent);
+  --fa-success-fg: oklch(38% 0.1 145);
+  --fa-on-primary: var(--fa-control-fg);
+  --fa-scrim: color-mix(in srgb, var(--fa-ink) 45%, transparent);
+  --fa-login-rail-bg: oklch(16% 0.02 250);
+  --fa-login-rail-text: oklch(92% 0.01 90);
+  --fa-login-rail-muted: oklch(72% 0.015 250);
+  --fa-login-rail-faint: oklch(58% 0.014 250);
+  --fa-skeleton-from: color-mix(in srgb, var(--fa-ink) 6%, var(--fa-surface));
+  --fa-skeleton-to: color-mix(in srgb, var(--fa-ink) 2%, var(--fa-card-bg));
+  --fa-captcha-stage: color-mix(in srgb, var(--fa-ink) 8%, var(--fa-surface));
+
+  /* Shell */
+  --fa-sider-bg: oklch(25% 0.02 218);
+  --fa-sider-text: oklch(75% 0.016 84);
+  --fa-sider-text-active: var(--fa-brand);
+  --fa-sider-item-hover: color-mix(in srgb, var(--fa-brand) 18%, transparent);
+  --fa-header-bg: color-mix(in srgb, var(--fa-canvas) 94%, transparent);
+  --fa-menu-text: var(--fa-sider-text);
+  --fa-menu-selected-bg: color-mix(in srgb, var(--fa-brand) 22%, transparent);
+  --fa-bg: var(--fa-canvas);
+  --fa-muted: var(--fa-text-2);
+
+  /* Default graphite navigation rail. */
+  --fa-sider-classic-bg: oklch(24% 0.02 218);
+  --fa-sider-classic-text: oklch(75% 0.016 84);
+  --fa-sider-classic-text-active: oklch(96% 0.012 90);
+  --fa-sider-classic-hover: color-mix(in srgb, white 6%, transparent);
+  --fa-sider-classic-selected: color-mix(in srgb, var(--fa-brand) 28%, transparent);
+  --fa-sider-classic-border: color-mix(in srgb, white 8%, transparent);
+  --fa-sider-border: var(--fa-sider-classic-border);
+
+  /* Radius */
+  --fa-radius-xs: 3px;
+  --fa-radius-sm: 5px;
+  --fa-radius-md: 8px;
+  --fa-radius-lg: 12px;
+  --fa-radius-pill: 999px;
+
+  /* Space scale */
+  --fa-space-1: 4px;
+  --fa-space-2: 8px;
+  --fa-space-3: 12px;
+  --fa-space-4: 16px;
+  --fa-space-5: 20px;
+  --fa-space-6: 24px;
+
+  /* Type */
+  --fa-font-xs: 0.75rem;
+  --fa-font-sm: 0.8125rem;
+  --fa-font-md: 0.875rem;
+  --fa-font-lg: 1rem;
+  --fa-font-xl: 1.25rem;
+  --fa-font-xxl: 1.5rem;
+  --fa-font-display: 2.75rem;
+  --fa-font-sans: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei",
+    system-ui, sans-serif;
+  --fa-font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --fa-font-mono: "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  /* Controls / layout */
+  --fa-control-h-sm: 24px;
+  --fa-control-h-md: 32px;
+  --fa-control-h-lg: 38px;
+  --fa-page-padding: 18px;
+  --fa-page-padding-lg: 28px;
+  --fa-header-h: 60px;
+  --fa-sider-w: 236px;
+  --fa-table-row-h: 40px;
+  --fa-table-header-h: 44px;
+  --fa-table-header-bg: oklch(96.5% 0.014 91);
+
+  /* Elevation */
+  --fa-shadow-card: 0 1px 0 rgb(42 33 23 / 3%);
+  --fa-shadow-pop: 0 12px 30px rgb(42 33 23 / 9%), 0 2px 6px rgb(42 33 23 / 5%);
+  --fa-shadow-modal: 0 24px 64px rgb(42 33 23 / 20%);
+  --fa-shadow: var(--fa-shadow-card);
+
+  /* Motion */
+  --fa-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --fa-duration: 180ms;
+}
+
+[data-theme="dark"] {
+  --fa-ink: oklch(92% 0.012 90);
+  --fa-text-1: oklch(92% 0.012 90);
+  --fa-text-2: oklch(73% 0.014 88);
+  --fa-text-3: oklch(61% 0.012 88);
+  --fa-canvas: oklch(18% 0.014 220);
+  --fa-surface: oklch(21% 0.015 220);
+  --fa-card-bg: oklch(24% 0.014 220);
+  --fa-border: oklch(31% 0.015 220);
+  --fa-border-strong: oklch(38% 0.016 220);
+  --fa-code-bg: color-mix(in srgb, white 6%, transparent);
+  --fa-danger: oklch(72% 0.15 25);
+  --fa-danger-soft: color-mix(in srgb, var(--fa-danger) 18%, transparent);
+  --fa-success: oklch(68% 0.12 145);
+  --fa-success-soft: color-mix(in srgb, var(--fa-success) 22%, transparent);
+  --fa-success-fg: oklch(78% 0.1 145);
+  --fa-scrim: color-mix(in srgb, black 55%, transparent);
+  --fa-login-rail-bg: oklch(14% 0.018 250);
+  --fa-login-rail-text: oklch(94% 0.01 90);
+  --fa-login-rail-muted: oklch(70% 0.014 250);
+  --fa-login-rail-faint: oklch(55% 0.012 250);
+  --fa-skeleton-from: color-mix(in srgb, white 6%, var(--fa-surface));
+  --fa-skeleton-to: color-mix(in srgb, white 10%, var(--fa-card-bg));
+  --fa-captcha-stage: color-mix(in srgb, white 8%, var(--fa-surface));
+  --fa-sider-bg: oklch(16.5% 0.014 220);
+  --fa-sider-text: oklch(71% 0.014 86);
+  --fa-sider-text-active: oklch(94% 0.01 90);
+  --fa-sider-item-hover: color-mix(in srgb, var(--fa-brand) 18%, transparent);
+  --fa-header-bg: color-mix(in srgb, var(--fa-canvas) 94%, transparent);
+  --fa-menu-text: var(--fa-sider-text);
+  --fa-menu-selected-bg: color-mix(in srgb, var(--fa-brand) 22%, transparent);
+  --fa-bg: var(--fa-canvas);
+  --fa-muted: var(--fa-text-2);
+  --fa-table-header-bg: oklch(22% 0.014 220);
+  --fa-shadow-card: 0 1px 2px rgb(0 0 0 / 35%);
+  --fa-shadow-pop: 0 4px 16px rgb(0 0 0 / 35%), 0 2px 8px rgb(0 0 0 / 25%);
+  --fa-shadow-modal: 0 24px 64px rgb(0 0 0 / 45%);
+  --fa-shadow: var(--fa-shadow-card);
+  --fa-brand-soft: color-mix(in srgb, var(--fa-brand) 22%, transparent);
+  --fa-brand-softer: color-mix(in srgb, var(--fa-brand) 14%, transparent);
+  --fa-primary-soft: var(--fa-brand-soft);
+}
+
+/* Classic sidebar overrides the light/dark sider surface when enabled */
+[data-sider="classic"] {
+  --fa-sider-bg: var(--fa-sider-classic-bg);
+  --fa-sider-text: var(--fa-sider-classic-text);
+  --fa-sider-text-active: var(--fa-sider-classic-text-active);
+  --fa-sider-item-hover: var(--fa-sider-classic-hover);
+  --fa-menu-text: var(--fa-sider-classic-text);
+  --fa-menu-selected-bg: var(--fa-sider-classic-selected);
+}
+
+/* Minimal sider follows the canvas instead of inheriting the dark default. */
+[data-sider="minimal"] {
+  --fa-sider-bg: oklch(95.8% 0.016 91);
+  --fa-sider-text: oklch(45% 0.016 88);
+  --fa-sider-text-active: var(--fa-primary);
+  --fa-sider-item-hover: color-mix(in srgb, oklch(25% 0.018 220) 5%, transparent);
+  --fa-menu-text: var(--fa-sider-text);
+  --fa-menu-selected-bg: color-mix(in srgb, var(--fa-brand) 12%, transparent);
+  --fa-sider-border: oklch(86% 0.022 88);
+  --fa-sider-logo-text: oklch(25% 0.018 220);
+}

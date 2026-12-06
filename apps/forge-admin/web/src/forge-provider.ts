@@ -6,6 +6,11 @@ import {
   type LoginVars,
   type RecordEnvelope,
 } from "@/admin";
+import {
+  clearSessionHint,
+  hasSessionHint,
+  markSessionHint,
+} from "./admin/auth/session-hint";
 import { client } from "./forge-client";
 import { applyLocale, isLocale } from "./i18n";
 import { authApi } from "./forge-client";
@@ -111,21 +116,29 @@ export function forgeAuthProvider() {
         err.factors = res.factors;
         throw err;
       }
+      markSessionHint();
       const me = await authApi.me().catch(() => null);
       if (me) await syncLocale(me);
       return { success: true, redirectTo: "/dashboard" };
     },
     logout: async () => {
       await authApi.logout();
+      clearSessionHint();
       return { success: true, redirectTo: "/login" };
     },
     check: async () => {
+      // Cold guest: skip /auth/me so the console stays clean on /login and deep links.
+      if (!hasSessionHint()) {
+        return { authenticated: false, redirectTo: "/login" };
+      }
       try {
         const me = await authApi.me();
         await syncLocale(me);
+        markSessionHint();
         return { authenticated: true };
       } catch {
         authApi.invalidateMe();
+        clearSessionHint();
         return { authenticated: false, redirectTo: "/login" };
       }
     },
@@ -139,6 +152,7 @@ export function forgeAuthProvider() {
     },
     onError: async (error: Error & { status?: number; statusCode?: number }) => {
       if (error.status === 401 || error.statusCode === 401) {
+        clearSessionHint();
         return { logout: true, redirectTo: "/login" };
       }
       return { error };

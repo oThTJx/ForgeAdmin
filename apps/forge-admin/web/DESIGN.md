@@ -6,56 +6,110 @@ Operate. The interface should disappear into administration work: clear
 hierarchy, dense but readable data, restrained color, and stable interaction
 patterns.
 
+## Scene
+
+Operators at bright office desks scanning tables and forms for hours; night
+on-call staff may switch to dark mode. Default is light canvas with a classic
+dark navy sidebar for focus.
+
 ## Visual Direction
 
-Forge Admin uses a neutral administrative canvas, deep navy summary surfaces,
-and a single accessible cobalt accent. The product should feel precise
-and durable rather than decorative. Avoid purple gradients, colored glow halos,
-glass effects, and ornamental motion.
+FastAPI Admin-class token discipline with a warm ember accent, warm paper
+neutrals, and a graphite navigation rail. Surfaces stay calm and operational;
+the accent is used for primary action, selection, and focus. Avoid gradient
+text, glow halos, decorative glass, developer-facing chrome, and ornamental
+motion.
+
+## Color strategy
+
+Restrained. Accent ≤10% of the surface (primary actions, selection, focus).
 
 ## Tokens
 
-- Primary action: `#0958d9`
-- Light background: `#f4f7fb`
-- Light card: `#ffffff`
-- Dark background: `#0a0f1a`
-- Dark card: `#111827`
-- Muted light text: `#526173`
-- Muted dark text: `#cbd5e1`
-- Card radius: 16px
-- Control radius: 8px
-- Motion: 150–220ms for state changes only
+Source of truth: `src/styles/tokens.css` (CSS custom properties).
+
+| Role | Light | Dark |
+|------|-------|------|
+| Brand / primary | `oklch(57% 0.14 43)` | same, contrast-adjusted at runtime |
+| Canvas | `oklch(94.5% 0.018 91)` | `oklch(18% 0.014 220)` |
+| Card / surface | `oklch(98.3% 0.01 91)` | `oklch(24% 0.014 220)` |
+| Border | `oklch(88% 0.025 88)` | `oklch(31% 0.015 220)` |
+| Text primary | `oklch(25% 0.018 220)` | `oklch(92% 0.012 90)` |
+| Text muted | `oklch(45% 0.016 88)` | `oklch(73% 0.014 88)` |
+| Navigation rail | `oklch(24% 0.02 218)` | `oklch(16.5% 0.014 220)` |
+| Table header | `oklch(96.5% 0.014 91)` | `oklch(22% 0.014 220)` |
+
+### Scales
+
+- Space: 4 / 8 / 12 / 16 / 20 / 24
+- Radius: 3 / 5 / 8 / 12 / pill
+- Type: 12 / 13 / 14 / 16 / 20 / 24
+- Control height: 24 / 32 / 40
+- Layout: page padding 18–28, header 60, sider 236, table row 40 / header 44
+- Shadow: card / pop / modal (light + dark variants)
+- Motion: 150–220ms, ease-out only, state changes only
 
 ## Typography
 
-Use the platform sans stack for all labels, data, buttons, and headings.
-Dashboard display headings use 24–30px; operational headings use 16–20px;
-table and metadata text uses 12–14px. No gradient text and no display face.
+Product sans stack: Segoe UI Variable → Segoe UI → PingFang SC →
+Microsoft YaHei → system-ui. Use the local platform stack for deterministic
+rendering and no render-blocking font request. One family for labels, data,
+buttons, and headings.
+
+## Information Architecture
+
+- Workbench
+- Business operations: orders, members, CRM, messaging
+- Identity & access: users, roles, menus, departments, dictionaries, parameters
+- Platform operations: jobs, files, integrations, AI configuration
+- Monitoring: sessions, login logs, audit, server health
+
+AI Assistant is a global utility reachable from the header and command palette,
+not a peer of business modules. Profile remains in the account menu.
 
 ## Layout
 
-- Side navigation for primary operational groups.
-- Breadcrumb and persistent multi-tabs for location.
-- Page body uses a 12/24px responsive inset.
-- Tables own the main task surface; cards group related data rather than every
-  individual metric.
-- Forms use a 560px drawer with a single column on narrow screens.
+- Side / top / mix navigation (ProLayout).
+- Sidebar schemes: classic dark (default) or minimal light.
+- Sticky breadcrumb header + multi-tabs.
+- Page body inset uses token page padding.
+- Tables own the main task surface; cards group related panels, not every metric.
+- Forms use a ~560px drawer with a single column on narrow screens.
+- At narrow widths tables become labelled record cards rather than leaving only
+  the operation column visible.
 
 ## Components
 
 - One primary action per toolbar.
 - Table row actions remain text-labeled.
-- Filters are explicit field controls, not hidden query syntax.
+- Record details and audit history open in a consistent detail drawer.
+- Filters are explicit field controls.
+- Permission pickers show human labels first and codes as secondary metadata.
+- Menu component keys are selected from the registered component manifest.
 - Destructive actions use danger styling and confirmation.
-- Loading, disabled, empty, error, conflict, and partial-success states are
-  required for every asynchronous surface.
+- Loading, disabled, empty, error, conflict, and partial-success states required.
 - Keyboard focus uses a visible 2px primary outline.
+
+## Directory (frontend UI)
+
+```text
+apps/forge-admin/web/src/
+  styles/tokens.css   # design tokens
+  styles.css          # ordered imports + base primitives
+  styles/*.css        # shell, tables, dashboard, forms, auth, responsive
+  layout/             # Admin shell (layout, header, tabs, settings)
+  pages/              # route pages
+  admin/              # runtime (http, auth, resources, i18n)
+  spec/               # admin-schema contract
+  components/         # shared widgets (captcha, …)
+```
+
+Keep product layers `spec → admin → UI`. Do not revive root `packages/` or
+extra `web-*` shells.
 
 ## Accessibility
 
-- Normal text contrast is at least 4.5:1.
-- Large text and control boundaries are at least 3:1.
-- Target interactive controls at 24px minimum, preferring 32–44px.
-- The login and navigation flows must work keyboard-only.
+- Normal text contrast ≥ 4.5:1; large text / control boundaries ≥ 3:1.
+- Interactive targets prefer 32–44px (min 24px).
+- Login and navigation work keyboard-only.
 - Motion must not gate focus, reading, or task completion.
-

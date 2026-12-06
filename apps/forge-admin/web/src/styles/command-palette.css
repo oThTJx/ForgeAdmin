@@ -1,0 +1,55 @@
+/* ---------- command palette ---------- */
+
+.fa-command-modal .ant-modal-content {
+  padding: 10px 12px 8px;
+  border-radius: var(--fa-radius-md);
+  box-shadow: var(--fa-shadow-modal);
+}
+
+.fa-command-list {
+  max-height: 360px;
+  overflow: auto;
+  margin-top: 6px;
+}
+
+.fa-command-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fa-space-3);
+  padding: 10px 12px;
+  border-radius: var(--fa-radius-sm);
+  text-align: left;
+  transition: background-color var(--fa-duration) var(--fa-ease);
+}
+
+.fa-command-item > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fa-space-2);
+}
+
+.fa-command-item code {
+  font-size: var(--fa-font-xs);
+  color: var(--fa-muted);
+  font-family: var(--fa-font-mono);
+}
+
+.fa-command-item.is-active {
+  background: var(--fa-primary-soft);
+}
+
+.fa-command-footer {
+  display: flex;
+  gap: var(--fa-space-3);
+  justify-content: flex-end;
+  padding-top: var(--fa-space-2);
+  border-top: 1px solid var(--fa-border);
+  font-size: 11px;
+  color: var(--fa-muted);
+}
+

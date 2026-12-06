@@ -277,12 +277,13 @@ impl CatalogStore for MemoryCatalog {
 
     fn upsert_menu_seed(&self, menu: MenuRecord) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
-            self.inner
-                .lock()
-                .expect("poison")
-                .menus
-                .entry(menu.id.clone())
-                .or_insert(menu);
+            let mut g = self.inner.lock().expect("poison");
+            match g.menus.get(&menu.id) {
+                Some(existing) if existing.owner_id != menu.owner_id => {}
+                _ => {
+                    g.menus.insert(menu.id.clone(), menu);
+                }
+            }
             Ok(())
         })
     }

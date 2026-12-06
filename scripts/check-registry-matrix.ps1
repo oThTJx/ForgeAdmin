@@ -38,6 +38,8 @@ $a
 }
 
 $core = @(
+    "forge.module.integrations",
+    "forge.module.messaging",
     "forge.module.storage",
     "forge.module.system",
     "forge.module.task"
@@ -63,6 +65,10 @@ Assert-Same "crm" `
     (Get-ModuleList @("--no-default-features", "--features", "crm")) `
     ($core + @("forge.module.crm"))
 
+Assert-Same "member" `
+    (Get-ModuleList @("--no-default-features", "--features", "member")) `
+    ($core + @("forge.module.member"))
+
 Assert-Same "module-distribution" `
     (Get-ModuleList @("--no-default-features", "--features", "module-distribution")) `
     ($core + @("forge.module.distribution"))
@@ -87,6 +93,7 @@ $all = $core + @(
     "forge.module.distribution",
     "forge.module.health",
     "forge.module.mall",
+    "forge.module.member",
     "forge.module.orders",
     "forge.module.worker"
 )

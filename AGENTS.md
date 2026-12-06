@@ -32,6 +32,13 @@ Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or mod
 | Doc | Use |
 |-----|-----|
 | `docs/STANDARDS.md` | Norms (authoritative “how”) |
+| `docs/GETTING-STARTED.md` | First boot, local stack, initial verification |
+| `docs/CONFIGURATION.md` | Env vars, Profile/Bundle precedence, feature matrix |
+| `docs/AI-COLLABORATION.md` | AI session protocol, evidence, docs impact, handoff |
+| `docs/AI-PLATFORM.md` | Assistant, model gateway, KB, MCP, durable runs |
+| `docs/TESTING.md` | Focused tests, integration suites, release evidence |
+| `docs/TROUBLESHOOTING.md` | Boot, DB, frontend, AI, HTTP, realtime failures |
+| `docs/USER-GUIDE.md` | Operator-facing product workflows |
 | `docs/ADR/021-module-bundle-profile.md` | Composition decision (five top-level nouns) |
 | `docs/ADR/022-contribution-contract-metadata.md` | Capability = Contribution-carried subordinate metadata |
 | `docs/PLATFORM-CONTRACTS.md` | Contract ownership + dependency-layer authority |
@@ -41,4 +48,5 @@ Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or mod
 | `docs/STABILITY.md` | API grades |
 | `docs/UPGRADING.md` | Format / ledger upgrades |
 | `docs/ops/*` | Multi-tenancy, enterprise auth, audit, Temporal, search, OpenAPI clients |
+| `CONTRIBUTING.md` / `SECURITY.md` | Contribution workflow / private vulnerability reporting |
 | `docs/archive/` | Historical research only |

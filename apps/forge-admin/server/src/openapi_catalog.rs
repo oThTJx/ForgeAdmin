@@ -800,6 +800,17 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::POST,
+            "/auth/reauth",
+            protected(
+                "authReauth",
+                "Re-verify password without rotating the session (lock screen)",
+                "auth",
+                "session",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
             "/auth/locale",
             protected("authSetLocale", "Set UI locale", "auth", "session")
                 .json_response("200", "OkEnvelope"),
@@ -1362,6 +1373,88 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
 }
 
+/// Admin AI policy (providers / models / purpose routing).
+pub fn document_ai_policy_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
+    builder
+        .operation(
+            Method::GET,
+            "/admin/ai/policy",
+            protected(
+                "getAiPolicy",
+                "Get effective AI policy",
+                "ai",
+                "integrations.ai.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/ai/providers",
+            protected(
+                "putAiProviders",
+                "Replace AI providers",
+                "ai",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/ai/models",
+            protected(
+                "putAiModels",
+                "Replace AI model catalog",
+                "ai",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/ai/routing",
+            protected(
+                "putAiRouting",
+                "Update AI purpose routing",
+                "ai",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/ai/resolve",
+            protected(
+                "resolveAiPurpose",
+                "Preview purpose → model resolution",
+                "ai",
+                "integrations.ai.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/ai/reset",
+            protected(
+                "resetAiPolicy",
+                "Clear AI overlay and restore profile",
+                "ai",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/ai/providers/{id}/test",
+            protected(
+                "testAiProvider",
+                "Probe AI provider credentials",
+                "ai",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+}
+
 /// Integrations vault Admin routes.
 pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
     builder
@@ -1856,6 +1949,17 @@ mod tests {
             .post("/member/payments/intent", HandlerFn::new(ok))
     }
 
+    fn ai_policy_route_stubs() -> Router {
+        Router::new()
+            .get("/admin/ai/policy", HandlerFn::new(ok))
+            .put("/admin/ai/providers", HandlerFn::new(ok))
+            .put("/admin/ai/models", HandlerFn::new(ok))
+            .put("/admin/ai/routing", HandlerFn::new(ok))
+            .post("/admin/ai/resolve", HandlerFn::new(ok))
+            .post("/admin/ai/reset", HandlerFn::new(ok))
+            .post("/admin/ai/providers/{id}/test", HandlerFn::new(ok))
+    }
+
     #[cfg(feature = "member")]
     fn member_route_stubs() -> (Router, Router) {
         let public = Router::new()
@@ -1878,7 +1982,8 @@ mod tests {
             .get("/metrics", HandlerFn::new(ok))
             .get("/realtime/ws", HandlerFn::new(ok))
             .nest("", messaging_route_stubs())
-            .nest("", integrations_route_stubs());
+            .nest("", integrations_route_stubs())
+            .nest("", ai_policy_route_stubs());
         #[cfg(feature = "member")]
         {
             let (member_public, member_protected) = member_route_stubs();
@@ -1956,6 +2061,7 @@ mod tests {
         docs = document_system_routes(docs);
         docs = document_messaging_routes(docs);
         docs = document_integrations_routes(docs);
+        docs = document_ai_policy_routes(docs);
         #[cfg(feature = "member")]
         {
             docs = document_member_routes(docs);

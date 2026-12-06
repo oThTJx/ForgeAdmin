@@ -377,12 +377,25 @@ impl CatalogStore for PgCatalog {
 
     fn upsert_menu_seed(&self, menu: MenuRecord) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
+            // Module-owned seeds win on re-seed (version bump). Admin edits to other
+            // rows are unrelated; title_i18n still only backfills when empty elsewhere.
             sqlx::query(
                 "INSERT INTO forge_menus
                     (id, parent_id, title, title_i18n, path, component_key, permission, menu_type,
                      sort, visible, owner_id)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-                 ON CONFLICT (id) DO NOTHING",
+                 ON CONFLICT (id) DO UPDATE SET
+                    parent_id = EXCLUDED.parent_id,
+                    title = EXCLUDED.title,
+                    title_i18n = EXCLUDED.title_i18n,
+                    path = EXCLUDED.path,
+                    component_key = EXCLUDED.component_key,
+                    permission = EXCLUDED.permission,
+                    menu_type = EXCLUDED.menu_type,
+                    sort = EXCLUDED.sort,
+                    visible = EXCLUDED.visible,
+                    owner_id = EXCLUDED.owner_id
+                 WHERE forge_menus.owner_id = EXCLUDED.owner_id",
             )
             .bind(&menu.id)
             .bind(&menu.parent_id)

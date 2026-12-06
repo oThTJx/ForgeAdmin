@@ -6,7 +6,8 @@ use forge_contracts::storage::{
 };
 use forge_kernel::HotSwap;
 use forge_module_integrations::{
-    AiVaultSnapshot, ConnectionStore, IntegrationApply, SharedAiVault, empty_ai_vault,
+    AiVaultSnapshot, ConnectionStore, IntegrationApply, SharedAiVault,
+    empty_ai_vault,
 };
 use forge_module_messaging::{LogEmailTransport, LogSmsTransport};
 use forge_module_messaging_api::{
@@ -73,6 +74,13 @@ impl IntegrationsRuntime {
         ] {
             let _ = self.apply_provider(key).await;
         }
+        if let Ok(rows) = self.store.list().await {
+            for row in rows {
+                if row.provider_key.starts_with("ai.") {
+                    let _ = self.apply_provider(&row.provider_key).await;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -85,7 +93,9 @@ impl IntegrationsRuntime {
                 "smtp" => self.email.replace(Arc::new(LogEmailTransport)),
                 "aliyun_sms" | "tencent_sms" => self.sms.replace(Arc::new(LogSmsTransport)),
                 "openai_compat" => {
-                    self.ai_vault.replace(Arc::new(None));
+                    let mut state = (*self.ai_vault.get()).clone();
+                    state.remove("openai");
+                    self.ai_vault.replace(Arc::new(state));
                 }
                 _ => {}
             }
@@ -122,7 +132,20 @@ impl IntegrationsRuntime {
             }
             "openai_compat" => {
                 let snap = ai_vault_snapshot(&self.store, &row.config_json).await?;
-                self.ai_vault.replace(Arc::new(Some(snap)));
+                let mut state = (*self.ai_vault.get()).clone();
+                // Legacy single vault card maps onto the default `openai` provider name.
+                state.insert("openai", snap);
+                self.ai_vault.replace(Arc::new(state));
+            }
+            key if key.starts_with("ai.") => {
+                let name = key.trim_start_matches("ai.");
+                if name.is_empty() {
+                    return Ok(());
+                }
+                let snap = ai_vault_snapshot_for(&self.store, key, &row.config_json).await?;
+                let mut state = (*self.ai_vault.get()).clone();
+                state.insert(name, snap);
+                self.ai_vault.replace(Arc::new(state));
             }
             _ => {}
         }
@@ -162,30 +185,8 @@ impl IntegrationApply for IntegrationsRuntime {
                     Err(e) => Err(e.to_string()),
                 }
             }
-            "openai_compat" => {
-                let key = self
-                    .store
-                    .secret("openai_compat", "api_key")
-                    .await?
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| "openai_compat.api_key unset".to_string())?;
-                let _ = key;
-                let base = self
-                    .store
-                    .get("openai_compat")
-                    .await?
-                    .and_then(|r| {
-                        r.config_json
-                            .get("base_url")
-                            .and_then(|v| v.as_str())
-                            .map(|s| s.to_string())
-                    })
-                    .filter(|s| !s.is_empty());
-                if base.is_none() {
-                    return Err("openai_compat.base_url required".into());
-                }
-                Ok(())
-            }
+            "openai_compat" => probe_ai_vault(&self.store, "openai_compat").await,
+            key if key.starts_with("ai.") => probe_ai_vault(&self.store, key).await,
             "wechat_pay" => {
                 let row = self
                     .store
@@ -236,25 +237,55 @@ impl IntegrationApply for IntegrationsRuntime {
     }
 }
 
+async fn probe_ai_vault(store: &Arc<dyn ConnectionStore>, provider_key: &str) -> Result<(), String> {
+    let _ = store
+        .secret(provider_key, "api_key")
+        .await?
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("{provider_key}.api_key unset"))?;
+    let base = store
+        .get(provider_key)
+        .await?
+        .and_then(|r| {
+            r.config_json
+                .get("base_url")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
+        .filter(|s| !s.is_empty());
+    if base.is_none() {
+        return Err(format!("{provider_key}.base_url required"));
+    }
+    Ok(())
+}
+
 async fn ai_vault_snapshot(
     store: &Arc<dyn ConnectionStore>,
     config: &Value,
 ) -> Result<AiVaultSnapshot, String> {
+    ai_vault_snapshot_for(store, "openai_compat", config).await
+}
+
+async fn ai_vault_snapshot_for(
+    store: &Arc<dyn ConnectionStore>,
+    provider_key: &str,
+    config: &Value,
+) -> Result<AiVaultSnapshot, String> {
     let api_key = store
-        .secret("openai_compat", "api_key")
+        .secret(provider_key, "api_key")
         .await?
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "openai_compat.api_key required".to_string())?;
+        .ok_or_else(|| format!("{provider_key}.api_key required"))?;
     let base_url = config
         .get("base_url")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "openai_compat.base_url required".to_string())?
+        .ok_or_else(|| format!("{provider_key}.base_url required"))?
         .to_string();
     let default_model = config
         .get("default_model")
         .and_then(|v| v.as_str())
-        .unwrap_or("gpt-4o-mini")
+        .unwrap_or("")
         .to_string();
     Ok(AiVaultSnapshot {
         api_key,

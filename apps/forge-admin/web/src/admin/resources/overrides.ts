@@ -41,7 +41,7 @@ export const I18N_NAMESPACE_ALIAS: Record<string, string> = {
   "system.sessions": "sessions",
   "system.login_logs": "loginLogs",
   "system.audit": "audit",
-  "system.monitor": "monitor",
+  "system.monitor": "server",
   "messaging.inbox": "messaging",
   "messaging.campaigns": "messaging",
   "messaging.deliveries": "messaging",
@@ -113,6 +113,12 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
           multiple: true,
         },
       },
+      permissions: {
+        labelKey: "users.permissions",
+        hideInTable: true,
+        hideInForm: true,
+        filterable: false,
+      },
       allowed_entries: {
         labelKey: "users.entries",
         hideInTable: true,
@@ -159,8 +165,14 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       id: { hideInForm: true },
       title: { labelKey: "menus.titleLabel" },
       path: { labelKey: "menus.path" },
-      component_key: { labelKey: "menus.componentKey" },
-      permission: { labelKey: "menus.permission" },
+      component_key: {
+        labelKey: "menus.componentKey",
+        editor: { type: "componentKey" },
+      },
+      permission: {
+        labelKey: "menus.permission",
+        editor: { type: "permissionCode" },
+      },
       sort: { labelKey: "menus.sort" },
       visible: { labelKey: "menus.visible" },
       parent_id: {
@@ -356,7 +368,17 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       industry: { labelKey: "crm.industry" },
       owner_id: { labelKey: "crm.owner" },
       dept_id: { labelKey: "crm.dept" },
-      status: { labelKey: "common.status", format: "status" },
+      status: {
+        labelKey: "common.status",
+        format: "status",
+        editor: {
+          type: "select",
+          options: [
+            { labelKey: "common.enabled", value: "active" },
+            { labelKey: "common.disabled", value: "disabled" },
+          ],
+        },
+      },
     },
   },
   contacts: {
@@ -393,7 +415,20 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
           valueField: "id",
         },
       },
-      stage: { labelKey: "crm.stage", format: "status" },
+      stage: {
+        labelKey: "crm.stage",
+        format: "status",
+        editor: {
+          type: "select",
+          options: [
+            { labelKey: "crm.stageValues.lead", value: "lead" },
+            { labelKey: "crm.stageValues.qualified", value: "qualified" },
+            { labelKey: "crm.stageValues.proposal", value: "proposal" },
+            { labelKey: "crm.stageValues.won", value: "won" },
+            { labelKey: "crm.stageValues.lost", value: "lost" },
+          ],
+        },
+      },
       amount: { labelKey: "crm.amount", format: "number" },
     },
   },
@@ -403,7 +438,19 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
     fields: {
       id: { hideInForm: true },
       subject: { labelKey: "crm.subject" },
-      kind: { labelKey: "crm.kind" },
+      kind: {
+        labelKey: "crm.kind",
+        format: "status",
+        editor: {
+          type: "select",
+          options: [
+            { labelKey: "crm.kindValues.meeting", value: "meeting" },
+            { labelKey: "crm.kindValues.call", value: "call" },
+            { labelKey: "crm.kindValues.email", value: "email" },
+            { labelKey: "crm.kindValues.task", value: "task" },
+          ],
+        },
+      },
       customer_id: { labelKey: "crm.customerId" },
       opportunity_id: { labelKey: "crm.opportunityId" },
       due_at: { labelKey: "crm.dueAt" },

@@ -1,4 +1,3 @@
-import { PageContainer } from "@ant-design/pro-components";
 import {
   App,
   Button,
@@ -13,7 +12,8 @@ import {
 } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { adminApi } from "@/admin/shell/admin-api";
+import { AdminPage } from "@/components/AdminPage";
+import { adminApi } from "@/forge-client";
 
 type ProviderCard = {
   provider_key: string;
@@ -32,6 +32,12 @@ type ProviderCard = {
 };
 
 type KindFilter = string | "*";
+
+function humanizeField(field: string): string {
+  return field
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
 
 export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
   const { t, i18n } = useTranslation();
@@ -65,11 +71,11 @@ export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
   );
 
   return (
-    <PageContainer title={t("integrations.title")} loading={loading}>
-      <Typography.Paragraph type="secondary">
-        {t("integrations.hint")}
-      </Typography.Paragraph>
+    <AdminPage title={t("integrations.title")} subtitle={t("integrations.hint")}>
       <Space direction="vertical" size="large" style={{ width: "100%" }}>
+        {loading && !providers.length ? (
+          <Typography.Text type="secondary">{t("common.loading")}</Typography.Text>
+        ) : null}
         {providers.map((p) => (
           <ProviderFormCard
             key={p.provider_key}
@@ -79,7 +85,7 @@ export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
           />
         ))}
       </Space>
-    </PageContainer>
+    </AdminPage>
   );
 }
 
@@ -194,7 +200,11 @@ function ProviderFormCard({
           <Switch />
         </Form.Item>
         {provider.config_fields.map((field) => (
-          <Form.Item key={field} name={field} label={field}>
+          <Form.Item
+            key={field}
+            name={field}
+            label={t(`integrations.fields.${field}`, { defaultValue: humanizeField(field) })}
+          >
             {field === "port" ? <InputNumber style={{ width: "100%" }} /> : <Input />}
           </Form.Item>
         ))}
@@ -202,7 +212,9 @@ function ProviderFormCard({
           <Form.Item
             key={field}
             name={field}
-            label={`${field}${configuredSecrets.has(field) ? ` (${t("integrations.configured")})` : ""}`}
+            label={`${t(`integrations.fields.${field}`, { defaultValue: humanizeField(field) })}${
+              configuredSecrets.has(field) ? ` (${t("integrations.configured")})` : ""
+            }`}
             extra={t("integrations.secretHint")}
           >
             <Input.Password placeholder={configuredSecrets.has(field) ? "••••••••" : undefined} />
@@ -231,6 +243,10 @@ export function ChannelsConfigPage() {
 export function PaymentConfigPage() {
   return <IntegrationsKindPage kind="payment" />;
 }
+/** Legacy route: redirect to the providers console. */
 export function AiConfigPage() {
-  return <IntegrationsKindPage kind="ai" />;
+  if (typeof window !== "undefined") {
+    window.location.replace("/system/infra/ai/providers");
+  }
+  return null;
 }

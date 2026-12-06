@@ -29,6 +29,11 @@
 
 ### Changed
 
+- Documentation now has a complete live-doc entry path: quick start, configuration
+  reference, user guide, AI platform operations, AI collaboration protocol,
+  testing, troubleshooting, contribution, security, and PR guidance. The
+  live-doc link gate now covers 41 operational/authority documents and still
+  rejects dead links and missing commands.
 - Docs / AGENTS / STANDARDS / ARCHITECTURE / bundles README clarify the module
   inventory (`modules.toml`), mark mall/distribution/affiliate as optional
   ecosystem proofs, and spell out that profile `[ai]`/`[assistant]`/`[agent.runs]`

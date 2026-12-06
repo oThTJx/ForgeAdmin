@@ -5,7 +5,7 @@
 | `compose.yml` | Full stack (Postgres, Redis, API, web) |
 | `Dockerfile.api` | Release image for `forge-admin-server` |
 | `Dockerfile.web` | SPA image (pnpm → Vite → nginx) |
-| `nginx-spa.conf` | SPA nginx template (`/api/` → `api:3020`, CSP, fallback) |
+| `nginx-spa.conf` | SPA nginx template (`/api/` → `api:3020`, `/realtime/` WS upgrade, CSP, fallback) |
 | `Jenkinsfile` | Jenkins gate → `scripts/ci.sh` |
 
 From repo root (recommended):
@@ -21,6 +21,15 @@ Root `docker-compose.yml` includes `deploy/compose.yml`. Build context is always
 |---------|------|-------|
 | `web` | 5180 | Ant Design Pro (product UI) |
 | `api` | 3020 | forge-admin-server |
+
+Optional AI assistant (menu **AI 助手** + `POST /admin/assistant/chat`):
+
+```bash
+# .env
+FORGE_CARGO_FEATURES=assistant
+# OPENAI_API_KEY=sk-...   # or configure 基础设施 → AI 提供商 after login
+docker compose up -d --build api web
+```
 
 ## Realtime proxy (SSE / WSS)
 
@@ -46,7 +55,7 @@ location /realtime/ws {
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
-    proxy_set_header Host $host;
+    proxy_set_header Host $http_host;
     proxy_read_timeout 3600s;
     proxy_send_timeout 3600s;
 }

@@ -13,8 +13,10 @@ import {
   SliderCaptcha,
   type SliderCaptchaChallenge,
 } from "../components/SliderCaptcha";
+import { hasSessionHint } from "../admin/auth/session-hint";
 import { authApi, client } from "../forge-client";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
+// hasSessionHint: bounce already-signed browsers to the app without probing /auth/me here.
 
 type LoginVars = {
   username: string;
@@ -43,6 +45,7 @@ export function LoginPage() {
   const [mfaOpen, setMfaOpen] = useState(false);
   const [mfaPending, setMfaPending] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState("");
+  const [mfaMode, setMfaMode] = useState<"totp" | "recovery">("totp");
   const [mfaBusy, setMfaBusy] = useState(false);
   const [form] = Form.useForm<FormValues>();
   const pendingRef = useRef<FormValues | null>(null);
@@ -64,6 +67,10 @@ export function LoginPage() {
   }, []);
 
   useEffect(() => {
+    document.title = t("auth.documentTitle");
+  }, [t]);
+
+  useEffect(() => {
     let cancelled = false;
     void client
       .get<{ captcha_required: boolean }>("/auth/login-config")
@@ -78,8 +85,23 @@ export function LoginPage() {
     };
   }, []);
 
+  // Previously signed-in on this browser → enter the app. Cookie is verified by
+  // Authenticated check there (not on this page), so cold guests never hit /auth/me.
+  useEffect(() => {
+    if (!hasSessionHint()) return;
+    const params = new URLSearchParams(window.location.search);
+    const to = params.get("to");
+    const target =
+      to && to.startsWith("/") && !to.startsWith("//") ? to : "/dashboard";
+    window.location.replace(target);
+  }, []);
+
   const finishAfterSession = useCallback(async () => {
-    window.location.assign("/dashboard");
+    const params = new URLSearchParams(window.location.search);
+    const to = params.get("to");
+    const target =
+      to && to.startsWith("/") && !to.startsWith("//") ? to : "/dashboard";
+    window.location.assign(target);
   }, []);
 
   const submitLogin = useCallback(
@@ -103,6 +125,7 @@ export function LoginPage() {
         if (failure.code === "mfa_required" && failure.pending_token) {
           setMfaPending(failure.pending_token);
           setMfaCode("");
+          setMfaMode("totp");
           setMfaOpen(true);
           return;
         }
@@ -126,7 +149,9 @@ export function LoginPage() {
     try {
       await authApi.mfaChallenge({
         pending_token: mfaPending,
-        code: mfaCode.trim(),
+        ...(mfaMode === "recovery"
+          ? { recovery_code: mfaCode.trim() }
+          : { code: mfaCode.trim() }),
       });
       setMfaOpen(false);
       await finishAfterSession();
@@ -135,7 +160,7 @@ export function LoginPage() {
     } finally {
       setMfaBusy(false);
     }
-  }, [finishAfterSession, mfaCode, mfaPending, t]);
+  }, [finishAfterSession, mfaCode, mfaMode, mfaPending, t]);
 
   const openCaptchaModal = useCallback(
     (values: FormValues) => {
@@ -165,13 +190,13 @@ export function LoginPage() {
           </Typography.Paragraph>
           <ul className="fa-login-features">
             <li>
-              <ThunderboltOutlined /> Rust 服务端 · 组合式模块
+              <ThunderboltOutlined /> {t("auth.featureServer")}
             </li>
             <li>
-              <SafetyOutlined /> RBAC · field & record scope · audit
+              <SafetyOutlined /> {t("auth.featureAuth")}
             </li>
             <li>
-              <SafetyCertificateOutlined /> HttpOnly session · captcha · lockout
+              <SafetyCertificateOutlined /> {t("auth.featureSession")}
             </li>
           </ul>
         </div>
@@ -183,6 +208,10 @@ export function LoginPage() {
           <LanguageSwitcher />
         </div>
         <div className="fa-login-card">
+          <div className="fa-login-mobile-brand">
+            <strong>Forge Admin</strong>
+            <p>{t("auth.brandTagline")}</p>
+          </div>
           <Typography.Title level={2} style={{ marginBottom: 4 }}>
             {t("auth.signInTitle")}
           </Typography.Title>
@@ -231,14 +260,13 @@ export function LoginPage() {
                 autoComplete="current-password"
               />
             </Form.Item>
-            <Button
-              type="link"
-              size="small"
-              style={{ paddingLeft: 0, marginBottom: 8 }}
+            <button
+              type="button"
+              className="fa-login-advanced"
               onClick={() => setAdvanced((value) => !value)}
             >
-              {t("auth.entry")}
-            </Button>
+              {advanced ? t("auth.entryHide") : t("auth.entryShow")}
+            </button>
             {advanced ? (
               <Form.Item name="entry" label={t("auth.entry")} extra={t("auth.entryHint")}>
                 <Input size="large" placeholder="admin" />
@@ -303,15 +331,27 @@ export function LoginPage() {
         }}
         destroyOnHidden
       >
-        <Typography.Paragraph type="secondary">{t("auth.mfaHint")}</Typography.Paragraph>
+        <Typography.Paragraph type="secondary">
+          {mfaMode === "recovery" ? t("auth.mfaRecoveryHint") : t("auth.mfaHint")}
+        </Typography.Paragraph>
         <Input
           size="large"
           value={mfaCode}
           onChange={(e) => setMfaCode(e.target.value)}
-          placeholder={t("auth.mfaCode")}
+          placeholder={mfaMode === "recovery" ? t("auth.mfaRecoveryCode") : t("auth.mfaCode")}
           autoComplete="one-time-code"
           onPressEnter={() => void submitMfa()}
         />
+        <Button
+          type="link"
+          style={{ paddingLeft: 0, marginTop: 8 }}
+          onClick={() => {
+            setMfaMode((mode) => (mode === "totp" ? "recovery" : "totp"));
+            setMfaCode("");
+          }}
+        >
+          {mfaMode === "totp" ? t("auth.mfaUseRecovery") : t("auth.mfaUseTotp")}
+        </Button>
       </Modal>
     </div>
   );

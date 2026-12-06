@@ -7,12 +7,14 @@ export type LocaleBundles = {
 
 const enUS: I18nBundle = {
   "errors.unauthorized": "Unauthorized",
+  "errors.invalid_credentials": "Incorrect username or password",
   "errors.forbidden": "Forbidden",
   "admin.savedViews.invalidColumn": "Column is not available for this view",
 };
 
 const zhCN: I18nBundle = {
   "errors.unauthorized": "未登录或会话已失效",
+  "errors.invalid_credentials": "用户名或密码错误",
   "errors.forbidden": "无权限",
   "admin.savedViews.invalidColumn": "当前视图不可使用该列",
 };

@@ -1,7 +1,6 @@
 import {
-  addSavedView,
   applySavedView,
-  deleteSavedView,
+  createSavedViewProvider,
   loadListViews,
   saveListViews,
   toggleColumn,
@@ -9,40 +8,88 @@ import {
   type ListViewFilters,
   type ListViewsState,
   type SavedListView,
+  type SavedView,
 } from "@/admin";
+import { App } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { client } from "./forge-client";
 
 export type { ListViewColumn, ListViewFilters, SavedListView };
 
+function toLocalView(view: SavedView, defaults: string[]): SavedListView {
+  const visible = view.columns.filter((key) => defaults.includes(key));
+  const filters =
+    view.filters && typeof view.filters === "object" && !Array.isArray(view.filters)
+      ? (view.filters as ListViewFilters)
+      : {};
+  return {
+    id: view.id,
+    name: view.name,
+    visible: visible.length ? visible : defaults,
+    filters,
+  };
+}
+
 /**
- * Per-browser column visibility + named saved views for a list page.
- * Persistence and validation live in `@/admin`.
+ * Column visibility (local) + named saved views (server-first with local fallback).
  */
-export function useListViews(key: string, columns: ListViewColumn[]) {
+export function useListViews(resourceId: string, columns: ListViewColumn[]) {
+  const { t } = useTranslation();
+  const { message } = App.useApp();
   const defaults = useMemo(() => columns.map((column) => column.key), [columns]);
   const signature = defaults.join("|");
-  const [state, setState] = useState<ListViewsState>(() => loadListViews(key, defaults));
+  const localKey = `resource:${resourceId}`;
+  const [state, setState] = useState<ListViewsState>(() => loadListViews(localKey, defaults));
+  const [syncing, setSyncing] = useState(false);
+  const provider = useMemo(() => createSavedViewProvider(client), []);
 
   useEffect(() => {
-    setState(loadListViews(key, defaults));
-    // signature covers column set changes; key covers user/resource switches.
+    setState(loadListViews(localKey, defaults));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, signature]);
+  }, [localKey, signature]);
 
-  const persist = useCallback(
+  useEffect(() => {
+    let cancelled = false;
+    setSyncing(true);
+    void provider
+      .list(resourceId)
+      .then((remote) => {
+        if (cancelled) return;
+        setState((prev) => {
+          const next: ListViewsState = {
+            ...prev,
+            views: remote.map((view) => toLocalView(view, defaults)),
+          };
+          saveListViews(localKey, next);
+          return next;
+        });
+      })
+      .catch(() => {
+        if (!cancelled) message.warning(t("listViews.syncFailed"));
+      })
+      .finally(() => {
+        if (!cancelled) setSyncing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [defaults, localKey, message, provider, resourceId, t]);
+
+  const persistLocal = useCallback(
     (next: ListViewsState) => {
       setState(next);
-      saveListViews(key, next);
+      saveListViews(localKey, next);
     },
-    [key],
+    [localKey],
   );
 
   const setVisible = useCallback(
     (next: string[]) => {
       if (!next.length) return;
-      persist({ ...state, visible: next });
+      persistLocal({ ...state, visible: next });
     },
-    [persist, state],
+    [persistLocal, state],
   );
 
   const setFilters = useCallback(
@@ -50,37 +97,67 @@ export function useListViews(key: string, columns: ListViewColumn[]) {
       const current = state.filters;
       const keys = new Set([...Object.keys(current), ...Object.keys(next)]);
       if ([...keys].every((key) => current[key] === next[key])) return;
-      persist({ ...state, filters: next });
+      persistLocal({ ...state, filters: next });
     },
-    [persist, state],
+    [persistLocal, state],
   );
 
   const saveView = useCallback(
-    (name: string) => persist(addSavedView(state, name)),
-    [persist, state],
+    async (name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      try {
+        const created = await provider.create({
+          resource_id: resourceId,
+          name: trimmed,
+          visibility: "private",
+          columns: state.visible,
+          filters: state.filters,
+        });
+        const local = toLocalView(created, defaults);
+        persistLocal({
+          ...state,
+          views: [...state.views.filter((view) => view.name !== trimmed && view.id !== local.id), local],
+        });
+        message.success(t("listViews.saved"));
+      } catch (error) {
+        message.error((error as Error).message || t("listViews.saveFailed"));
+      }
+    },
+    [defaults, message, persistLocal, provider, resourceId, state, t],
   );
 
   const applyView = useCallback(
-    (view: SavedListView) => persist(applySavedView(state, view, defaults)),
-    [defaults, persist, state],
+    (view: SavedListView) => persistLocal(applySavedView(state, view, defaults)),
+    [defaults, persistLocal, state],
   );
 
   const deleteView = useCallback(
-    (id: string) => persist(deleteSavedView(state, id)),
-    [persist, state],
+    async (id: string) => {
+      try {
+        await provider.remove(id);
+      } catch {
+        /* still drop local copy */
+      }
+      persistLocal({
+        ...state,
+        views: state.views.filter((view) => view.id !== id),
+      });
+    },
+    [persistLocal, provider, state],
   );
 
   const reset = useCallback(
-    () => persist({ ...state, visible: defaults, filters: {} }),
-    [defaults, persist, state],
+    () => persistLocal({ ...state, visible: defaults, filters: {} }),
+    [defaults, persistLocal, state],
   );
 
   const toggle = useCallback(
     (columnKey: string) => {
       const next = toggleColumn(state.visible, columnKey, defaults);
-      if (next.length) persist({ ...state, visible: next });
+      if (next.length) persistLocal({ ...state, visible: next });
     },
-    [defaults, persist, state],
+    [defaults, persistLocal, state],
   );
 
   return {
@@ -88,6 +165,7 @@ export function useListViews(key: string, columns: ListViewColumn[]) {
     visible: state.visible,
     filters: state.filters,
     views: state.views,
+    syncing,
     setVisible,
     setFilters,
     toggle,

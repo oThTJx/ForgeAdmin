@@ -6,7 +6,8 @@ import {
   RocketOutlined,
 } from "@ant-design/icons";
 import type { JobSchedule, JobsSnapshot, JobEnvelope } from "@/admin";
-import { PageContainer } from "@ant-design/pro-components";
+import { AdminPage } from "../components/AdminPage";
+import { AdminState } from "../components/AdminState";
 import {
   App,
   Button,
@@ -145,7 +146,14 @@ export function JobsPage() {
             loading={loading}
             dataSource={snapshot.schedules}
             pagination={false}
-            locale={{ emptyText: t("jobs.scheduleEmpty") }}
+            locale={{
+              emptyText: (
+                <AdminState
+                  title={t("jobs.scheduleEmpty")}
+                  description={t("jobs.scheduleEmptyBody")}
+                />
+              ),
+            }}
             columns={[
               { title: t("jobs.job"), dataIndex: "job" },
               { title: t("jobs.cron"), dataIndex: "cron", render: (value: string) => <Tag>{value}</Tag> },
@@ -250,7 +258,14 @@ export function JobsPage() {
             rowKey={(row) => String(row.envelope?.id ?? JSON.stringify(row))}
             dataSource={snapshot.dead_letters}
             pagination={false}
-            locale={{ emptyText: t("jobs.deadEmpty") }}
+            locale={{
+              emptyText: (
+                <AdminState
+                  title={t("jobs.deadEmpty")}
+                  description={t("jobs.deadEmptyBody")}
+                />
+              ),
+            }}
             columns={[
               { title: "ID", render: (_, row) => row.envelope?.id ?? "-" },
               { title: t("jobs.job"), render: (_, row) => row.envelope?.name ?? "-" },
@@ -313,18 +328,18 @@ export function JobsPage() {
   ];
 
   return (
-    <PageContainer
-      header={{
-        title: t("jobs.title"),
-        extra: [
-          <Button key="refresh" icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+    <AdminPage
+      title={t("jobs.title")}
+      extra={
+        <Space wrap>
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
             {t("common.refresh")}
-          </Button>,
-          <Button key="enqueue" type="primary" icon={<RocketOutlined />} onClick={() => setEnqueueOpen(true)}>
+          </Button>
+          <Button type="primary" icon={<RocketOutlined />} onClick={() => setEnqueueOpen(true)}>
             {t("jobs.enqueue")}
-          </Button>,
-        ],
-      }}
+          </Button>
+        </Space>
+      }
     >
       <Tabs items={tabs} />
 
@@ -366,6 +381,6 @@ export function JobsPage() {
           </Form.Item>
         </Form>
       </Modal>
-    </PageContainer>
+    </AdminPage>
   );
 }

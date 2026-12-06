@@ -1,9 +1,8 @@
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { PageContainer } from "@ant-design/pro-components";
+import { newIdempotencyKey } from "@/admin";
 import {
   App,
   Button,
-  Card,
   Form,
   Input,
   Modal,
@@ -14,6 +13,8 @@ import {
 } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AdminPage } from "../../../components/AdminPage";
+import { AdminState } from "../../../components/AdminState";
 import { adminApi } from "../../../forge-client";
 
 type CampaignRow = {
@@ -39,17 +40,23 @@ type CampaignForm = {
 
 export function MessagingCampaignsPage() {
   const { t } = useTranslation();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [rows, setRows] = useState<CampaignRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [form] = Form.useForm<CampaignForm>();
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const body = await adminApi.messagingCampaigns({ start: 0, limit: 100 });
+      const body = await adminApi.messagingCampaigns({
+        start: (page - 1) * pageSize,
+        limit: pageSize,
+      });
       setRows(body.data ?? []);
       setTotal(body.total ?? 0);
     } catch (error) {
@@ -57,96 +64,150 @@ export function MessagingCampaignsPage() {
     } finally {
       setLoading(false);
     }
-  }, [message]);
+  }, [message, page, pageSize]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  const openComposer = () => {
+    form.setFieldsValue({
+      level: "info",
+      audienceKind: "all",
+      channels: ["in_app"],
+    });
+    setOpen(true);
+  };
+
   const send = async () => {
     const values = await form.validateFields();
+    const ids = (values.userIds ?? "")
+      .split(/[\s,]+/)
+      .map((value) => value.trim())
+      .filter(Boolean);
     const audience =
       values.audienceKind === "users"
-        ? {
-            kind: "users" as const,
-            ids: (values.userIds ?? "")
-              .split(/[\s,]+/)
-              .map((s) => s.trim())
-              .filter(Boolean),
-          }
+        ? { kind: "users" as const, ids }
         : { kind: "all" as const };
-    try {
-      await adminApi.sendMessagingCampaign({
-        title: values.title,
-        body: values.body,
-        level: values.level || "info",
-        link: values.link || undefined,
-        audience,
-        channels: values.channels?.length ? values.channels : ["in_app"],
-      });
-      message.success(t("messaging.sent"));
-      setOpen(false);
-      form.resetFields();
-      void load();
-    } catch (error) {
-      message.error((error as Error).message);
-    }
+    const audienceLabel =
+      audience.kind === "all"
+        ? t("messaging.audienceAll")
+        : t("messaging.audienceUsersCount", { count: ids.length });
+
+    modal.confirm({
+      title: t("messaging.confirmTitle"),
+      content: (
+        <div className="fa-campaign-confirm">
+          <p>{t("messaging.confirmBody", { audience: audienceLabel })}</p>
+          <strong>{values.title}</strong>
+          <p className="fa-muted">{values.body}</p>
+        </div>
+      ),
+      okText: t("messaging.confirmSend"),
+      cancelText: t("common.cancel"),
+      okButtonProps: { danger: audience.kind === "all" },
+      onOk: async () => {
+        setSubmitting(true);
+        try {
+          await adminApi.sendMessagingCampaign(
+            {
+              title: values.title,
+              body: values.body,
+              level: values.level || "info",
+              link: values.link || undefined,
+              audience,
+              channels: values.channels?.length ? values.channels : ["in_app"],
+            },
+            newIdempotencyKey(),
+          );
+          message.success(t("messaging.sent"));
+          setOpen(false);
+          form.resetFields();
+          await load();
+        } catch (error) {
+          message.error((error as Error).message);
+          throw error;
+        } finally {
+          setSubmitting(false);
+        }
+      },
+    });
   };
 
   return (
-    <PageContainer
-      header={{
-        title: t("messaging.campaignsTitle"),
-        subTitle: t("messaging.campaignsSub", { total }),
-        extra: [
+    <AdminPage
+      title={t("messaging.campaignsTitle")}
+      subtitle={t("messaging.campaignsSub", { total })}
+      extra={
+        <Space wrap>
           <Button
-            key="new"
             type="primary"
             icon={<PlusOutlined />}
-            onClick={() => {
-              form.setFieldsValue({
-                level: "info",
-                audienceKind: "all",
-                channels: ["in_app"],
-              });
-              setOpen(true);
-            }}
+            onClick={openComposer}
           >
             {t("messaging.compose")}
-          </Button>,
-          <Button key="refresh" icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+          </Button>
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
             {t("common.refresh")}
-          </Button>,
-        ],
-      }}
+          </Button>
+        </Space>
+      }
     >
-      <Card variant="borderless" className="fa-card">
+      <div className="fa-card fa-table-card">
         <Table<CampaignRow>
+          className="fa-protable"
           rowKey="id"
           loading={loading}
           dataSource={rows}
-          pagination={false}
+          pagination={{
+            current: page,
+            pageSize,
+            total,
+            showSizeChanger: true,
+            onChange: (nextPage, nextPageSize) => {
+              setPage(nextPageSize !== pageSize ? 1 : nextPage);
+              setPageSize(nextPageSize);
+            },
+            showTotal: (count) => t("common.total", { total: count }),
+          }}
+          locale={{
+            emptyText: (
+              <AdminState
+                title={t("messaging.campaignsEmptyTitle")}
+                description={t("messaging.campaignsEmptyBody")}
+              />
+            ),
+          }}
           columns={[
             { title: t("messaging.title"), dataIndex: "title" },
             {
               title: t("messaging.status"),
               dataIndex: "status",
               width: 120,
-              render: (status: string) => <Tag>{status}</Tag>,
+              render: (status: string) => (
+                <Tag>{t(`messaging.statusValues.${status}`, { defaultValue: status })}</Tag>
+              ),
             },
             {
               title: t("messaging.audience"),
               dataIndex: "audience_kind",
               width: 120,
+              render: (audience: string) =>
+                audience === "all"
+                  ? t("messaging.audienceAll")
+                  : t("messaging.audienceUsers"),
             },
             {
               title: t("messaging.level"),
               dataIndex: "level",
               width: 100,
+              render: (level: string) => (
+                <Tag>{t(`messaging.levelValues.${level}`, { defaultValue: level })}</Tag>
+              ),
             },
           ]}
         />
-      </Card>
+      </div>
 
       <Modal
         title={t("messaging.compose")}
@@ -154,6 +215,7 @@ export function MessagingCampaignsPage() {
         onCancel={() => setOpen(false)}
         onOk={() => void send()}
         okText={t("messaging.send")}
+        confirmLoading={submitting}
         destroyOnHidden
       >
         <Form<CampaignForm> form={form} layout="vertical">
@@ -174,9 +236,9 @@ export function MessagingCampaignsPage() {
           <Form.Item name="level" label={t("messaging.level")}>
             <Select
               options={[
-                { value: "info", label: "info" },
-                { value: "success", label: "success" },
-                { value: "warning", label: "warning" },
+                { value: "info", label: t("messaging.levelValues.info") },
+                { value: "success", label: t("messaging.levelValues.success") },
+                { value: "warning", label: t("messaging.levelValues.warning") },
               ]}
             />
           </Form.Item>
@@ -212,15 +274,15 @@ export function MessagingCampaignsPage() {
             <Select
               mode="multiple"
               options={[
-                { value: "in_app", label: "in_app" },
-                { value: "email", label: "email (log)" },
-                { value: "sms", label: "sms (log)" },
+                { value: "in_app", label: t("messaging.channelValues.in_app") },
+                { value: "email", label: t("messaging.channelValues.email") },
+                { value: "sms", label: t("messaging.channelValues.sms") },
               ]}
             />
           </Form.Item>
           <Space />
         </Form>
       </Modal>
-    </PageContainer>
+    </AdminPage>
   );
 }

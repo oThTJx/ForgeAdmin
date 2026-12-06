@@ -119,7 +119,9 @@ export function NotificationBell() {
                 <span className="fa-notification-title">
                   {row.level ? (
                     <Tag bordered={false} color={LEVEL_COLOR[row.level] ?? "blue"}>
-                      {row.level}
+                      {t(`messaging.levelValues.${row.level}`, {
+                        defaultValue: row.level,
+                      })}
                     </Tag>
                   ) : null}
                   {row.title}

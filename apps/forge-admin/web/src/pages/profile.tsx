@@ -1,6 +1,5 @@
 import { LockOutlined, SafetyCertificateOutlined, UserOutlined } from "@ant-design/icons";
 import type { Identity } from "@/admin";
-import { PageContainer } from "@ant-design/pro-components";
 import { useLogout } from "@refinedev/core";
 import {
   App,
@@ -20,6 +19,7 @@ import {
 } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AdminPage } from "../components/AdminPage";
 import { authApi, client } from "../forge-client";
 
 type PasswordForm = { old_password: string; new_password: string; confirm: string };
@@ -47,19 +47,6 @@ type ApiKeyRow = {
   expires_at?: number | null;
   last_used_at?: number | null;
 };
-
-function gradeColor(grade?: string): string {
-  switch (grade) {
-    case "stable":
-      return "green";
-    case "beta":
-      return "gold";
-    case "experimental":
-      return "orange";
-    default:
-      return "default";
-  }
-}
 
 export function ProfilePage() {
   const { t } = useTranslation();
@@ -197,7 +184,7 @@ export function ProfilePage() {
   const keysWired = security?.api_keys?.admin_ux === "wired";
 
   return (
-    <PageContainer header={{ title: t("profile.title") }}>
+    <AdminPage title={t("profile.title")}>
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={10}>
           <Card variant="borderless" className="fa-card fa-profile-card">
@@ -351,50 +338,6 @@ export function ProfilePage() {
               </div>
             ) : null}
 
-            {security ? (
-              <div style={{ marginTop: 28 }}>
-                <Typography.Title level={5} style={{ marginTop: 0 }}>
-                  {t("profile.enterpriseAuth")}
-                </Typography.Title>
-                <Typography.Paragraph type="secondary">
-                  {t("profile.enterpriseAuthHint")}
-                </Typography.Paragraph>
-                <Space direction="vertical" size={10} style={{ width: "100%" }}>
-                  {(
-                    [
-                      ["totp_mfa", t("profile.totp")],
-                      ["webauthn", t("profile.webauthn")],
-                      ["api_keys", t("profile.apiKeys")],
-                      ["oidc", "OIDC"],
-                      ["saml", "SAML"],
-                    ] as const
-                  ).map(([key, label]) => {
-                    const surface = security[key];
-                    if (!surface) return null;
-                    return (
-                      <Space key={key} wrap size={[8, 8]}>
-                        <Typography.Text>{label}</Typography.Text>
-                        <Tag color={gradeColor(surface.grade)}>
-                          {surface.grade ?? "—"}
-                        </Tag>
-                        <Tag>
-                          {surface.admin_ux === "wired"
-                            ? t("profile.uxWired")
-                            : surface.admin_ux === "status_only"
-                              ? t("profile.uxStatusOnly")
-                              : (surface.admin_ux ?? "—")}
-                        </Tag>
-                        {surface.notes ? (
-                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                            {surface.notes}
-                          </Typography.Text>
-                        ) : null}
-                      </Space>
-                    );
-                  })}
-                </Space>
-              </div>
-            ) : null}
           </Card>
         </Col>
       </Row>
@@ -426,6 +369,6 @@ export function ProfilePage() {
           autoComplete="one-time-code"
         />
       </Modal>
-    </PageContainer>
+    </AdminPage>
   );
 }

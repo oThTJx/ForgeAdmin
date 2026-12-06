@@ -1,9 +1,10 @@
 import { LogoutOutlined, ReloadOutlined } from "@ant-design/icons";
 import { formatDateTime, type SessionRow } from "@/admin";
-import { PageContainer } from "@ant-design/pro-components";
-import { App, Button, Card, Popconfirm, Table, Tag, Tooltip, Typography } from "antd";
+import { App, Button, Popconfirm, Table, Tag, Tooltip, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AdminPage } from "../components/AdminPage";
+import { AdminState } from "../components/AdminState";
 import { adminApi } from "../forge-client";
 
 export function SessionsPage() {
@@ -11,13 +12,16 @@ export function SessionsPage() {
   const { message } = App.useApp();
   const [rows, setRows] = useState<SessionRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const body = await adminApi.sessions();
       setRows(body.data ?? []);
+      setLoadError(null);
     } catch (error) {
+      setLoadError((error as Error).message);
       message.error((error as Error).message);
     } finally {
       setLoading(false);
@@ -39,24 +43,23 @@ export function SessionsPage() {
   };
 
   return (
-    <PageContainer
-      header={{
-        title: t("sessions.title"),
-        subTitle: t("sessions.created") + " / " + t("sessions.expires"),
-        extra: [
-          <Button key="refresh" icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
-            {t("common.refresh")}
-          </Button>,
-        ],
-      }}
+    <AdminPage
+      title={t("sessions.title")}
+      subtitle={`${t("sessions.created")} / ${t("sessions.expires")}`}
+      extra={
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+          {t("common.refresh")}
+        </Button>
+      }
     >
-      <Card variant="borderless" className="fa-card">
+      <div className="fa-card fa-table-card">
         <Table<SessionRow>
+          className="fa-protable"
           rowKey="id"
           loading={loading}
           dataSource={rows}
           pagination={false}
-          scroll={{ x: 820 }}
+          scroll={rows.length ? { x: 820 } : undefined}
           columns={[
             {
               title: t("sessions.session"),
@@ -73,7 +76,7 @@ export function SessionsPage() {
               dataIndex: "entry_id",
               render: (value?: string) => (value ? <Tag>{value}</Tag> : "-"),
             },
-            { title: "perm_version", dataIndex: "perm_version", width: 120 },
+            { title: t("sessions.permVersion"), dataIndex: "perm_version", width: 140 },
             {
               title: t("sessions.created"),
               dataIndex: "created_at_unix",
@@ -99,9 +102,25 @@ export function SessionsPage() {
               ),
             },
           ]}
-          locale={{ emptyText: t("common.noData") }}
+          locale={{
+            emptyText: (
+              loadError ? (
+                <AdminState
+                  tone="error"
+                  title={t("common.loadFailed")}
+                  description={loadError}
+                  action={<Button onClick={() => void load()}>{t("common.retry")}</Button>}
+                />
+              ) : (
+                <AdminState
+                  title={t("states.noRecordsTitle")}
+                  description={t("sessions.emptyBody")}
+                />
+              )
+            ),
+          }}
         />
-      </Card>
-    </PageContainer>
+      </div>
+    </AdminPage>
   );
 }

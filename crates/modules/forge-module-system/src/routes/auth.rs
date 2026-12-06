@@ -282,7 +282,7 @@ pub(super) async fn change_password(
         .verify(&input.old_password, &account.password)
         .map_err(WebError::from)?;
     if !ok {
-        return Err(WebError::Unauthorized("bad password".into()));
+        return Err(WebError::InvalidCredentials);
     }
     forge_auth::validate_password(&input.new_password).map_err(WebError::BadRequest)?;
     account.password = hasher.hash(&input.new_password).map_err(WebError::from)?;
@@ -291,6 +291,42 @@ pub(super) async fn change_password(
     let _ = sessions
         .revoke_user_except(&user.user.id, Some(&user.session_id))
         .await;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub(super) struct ReauthIn {
+    password: String,
+}
+
+/// Shared password check for lock-screen reauth (and tests).
+fn verify_account_password(
+    stored_hash: &str,
+    hasher: &dyn forge_auth::PasswordHasher,
+    password: &str,
+) -> Result<(), WebError> {
+    let ok = hasher.verify(password, stored_hash).map_err(WebError::from)?;
+    if !ok {
+        return Err(WebError::InvalidCredentials);
+    }
+    Ok(())
+}
+
+/// Verify the current user's password without rotating the session cookie.
+/// Used by the admin lock screen.
+pub(super) async fn reauth(
+    user: CurrentUser,
+    Inject(users): Inject<SharedUsers>,
+    Inject(hasher): Inject<SharedHasher>,
+    Json(input): Json<ReauthIn>,
+) -> Result<Json<Value>, WebError> {
+    let account = users
+        .find_by_id(&user.user.id)
+        .await
+        .map_err(WebError::from)?
+        .ok_or(WebError::NotFound)?;
+    // Inject<SharedHasher> → Arc<Arc<dyn PasswordHasher>>; double-deref to the trait object.
+    verify_account_password(&account.password, &**hasher, &input.password)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -316,4 +352,26 @@ pub(super) async fn set_locale(
     account.locale = locale;
     users.save(account).await.map_err(WebError::from)?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[cfg(test)]
+mod reauth_tests {
+    use super::verify_account_password;
+    use forge_auth::plaintext_hasher;
+    use forge_web::WebError;
+
+    #[test]
+    fn reauth_accepts_matching_password() {
+        let hasher = plaintext_hasher();
+        let hashed = hasher.hash("secret").expect("hash");
+        verify_account_password(&hashed, hasher.as_ref(), "secret").expect("ok");
+    }
+
+    #[test]
+    fn reauth_rejects_wrong_password() {
+        let hasher = plaintext_hasher();
+        let hashed = hasher.hash("secret").expect("hash");
+        let err = verify_account_password(&hashed, hasher.as_ref(), "nope").expect_err("must fail");
+        assert!(matches!(err, WebError::InvalidCredentials));
+    }
 }

@@ -56,14 +56,14 @@ fn permission_codes() -> Vec<&'static str> {
 fn menu_seeds() -> Vec<MenuSeed> {
     vec![MenuSeed {
         id: "ops.files".into(),
-        parent_id: None,
+        parent_id: Some("ops".into()),
         title: "文件存储".into(),
         title_i18n: i18n_map("文件存储", "Files"),
         path: Some("/ops/files".into()),
         component_key: Some("ops.files".into()),
         permission: Some("storage.access".into()),
         menu_type: "menu".into(),
-        sort: 31,
+        sort: 2,
         owner_id: MODULE_ID.into(),
     }]
 }

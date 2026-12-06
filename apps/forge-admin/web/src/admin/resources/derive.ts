@@ -27,7 +27,9 @@ export type EditorType =
   | "datetime"
   | "asyncSelect"
   | "permissionCodes"
+  | "permissionCode"
   | "menuTree"
+  | "componentKey"
   | "tags";
 
 export type SelectOption = {
@@ -136,6 +138,17 @@ export type SchemaResource = {
     update?: string | null;
     delete?: string | null;
   };
+  relations?: SchemaRelation[];
+};
+
+export type SchemaRelation = {
+  name: string;
+  kind: "belongs_to" | "has_many" | "has_one" | string;
+  local_key: string;
+  remote_key: string;
+  target_resource: string;
+  label_field?: string | null;
+  readable?: boolean;
 };
 
 export type AdminSchemaArtifact = {
@@ -158,6 +171,7 @@ export type ResourceMeta = {
   softDelete: boolean;
   untranslated: string[];
   cells: Record<string, CellRenderer>;
+  relations: SchemaRelation[];
 };
 
 const EDITOR_TYPES = new Set<EditorType>([
@@ -170,8 +184,18 @@ const EDITOR_TYPES = new Set<EditorType>([
   "datetime",
   "asyncSelect",
   "permissionCodes",
+  "permissionCode",
   "menuTree",
+  "componentKey",
   "tags",
+]);
+
+const INTERNAL_STORAGE_FIELDS = new Set([
+  "id",
+  "version",
+  "deleted",
+  "attrs",
+  "perm_version",
 ]);
 
 export function isEditorType(value: string): value is EditorType {
@@ -255,15 +279,16 @@ function deriveColumn(
     parseExplicitEditor(field.editor) ?? editorFromKind(field);
   const overrideEditor = fieldOverride?.editor;
   const editor = overrideEditor ?? derivedEditor;
+  const internal = INTERNAL_STORAGE_FIELDS.has(field.key);
 
   const column: DerivedColumn = {
     key: field.key,
     labelKey: fieldOverride?.labelKey ?? `${resourceId}.${field.key}`,
     required: fieldOverride?.required ?? field.nullable === false,
     editable: field.form !== "read_only" && field.form !== "hidden",
-    hideInTable: fieldOverride?.hideInTable ?? field.list === "hidden",
-    hideInForm: fieldOverride?.hideInForm ?? field.form === "hidden",
-    filterable: fieldOverride?.filterable ?? field.filterable,
+    hideInTable: fieldOverride?.hideInTable ?? (internal || field.list === "hidden"),
+    hideInForm: fieldOverride?.hideInForm ?? (internal || field.form === "hidden"),
+    filterable: fieldOverride?.filterable ?? (internal ? false : field.filterable),
     editor: field.form === "hidden" ? undefined : editor,
     format: fieldOverride?.format ?? formatFromKind(String(field.kind)),
   };
@@ -327,6 +352,7 @@ export function deriveResources(
       softDelete: resource.fields.some((f) => f.key === "deleted" || f.key === "version"),
       untranslated: ov.untranslated ?? [],
       cells: ov.cells ?? {},
+      relations: resource.relations ?? [],
     };
   });
 }

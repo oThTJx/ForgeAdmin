@@ -74,6 +74,11 @@ impl OpenAiCompatProvider {
         &self.base_url
     }
 
+    /// Raw key (may be empty when vault HotSwap is expected to supply credentials).
+    pub fn api_key(&self) -> &str {
+        &self.api_key
+    }
+
     fn endpoint(&self) -> String {
         format!("{}/chat/completions", self.base_url)
     }

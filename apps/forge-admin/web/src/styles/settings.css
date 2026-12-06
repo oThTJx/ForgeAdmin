@@ -1,0 +1,91 @@
+/* ---------- settings ---------- */
+
+.fa-setting-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fa-space-3);
+}
+
+.fa-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fa-space-3);
+}
+
+.fa-swatches {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fa-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--fa-radius-sm);
+  border: 2px solid transparent;
+  cursor: pointer;
+  color: var(--fa-on-primary);
+  display: grid;
+  place-items: center;
+  font-size: var(--fa-font-xs);
+  transition: box-shadow var(--fa-duration) var(--fa-ease);
+}
+
+.fa-swatch.is-active {
+  box-shadow: 0 0 0 2px var(--fa-canvas), 0 0 0 4px var(--fa-primary);
+}
+
+.fa-scheme-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--fa-space-3);
+}
+
+.fa-scheme-card {
+  border: 1px solid var(--fa-border);
+  border-radius: var(--fa-radius-sm);
+  padding: var(--fa-space-3);
+  background: var(--fa-card-bg);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color var(--fa-duration) var(--fa-ease),
+    box-shadow var(--fa-duration) var(--fa-ease);
+}
+
+.fa-scheme-card.is-active {
+  border-color: var(--fa-primary);
+  box-shadow: 0 0 0 1px var(--fa-primary);
+}
+
+.fa-scheme-preview {
+  height: 36px;
+  border-radius: var(--fa-radius-xs);
+  margin-bottom: var(--fa-space-2);
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--fa-border);
+}
+
+.fa-scheme-preview-sider {
+  width: 28%;
+}
+
+.fa-scheme-preview-main {
+  flex: 1;
+  background: var(--fa-canvas);
+}
+
+.fa-scheme-card strong {
+  display: block;
+  font-size: var(--fa-font-sm);
+  color: var(--fa-text-1);
+}
+
+.fa-scheme-card span {
+  font-size: var(--fa-font-xs);
+  color: var(--fa-text-2);
+}
+

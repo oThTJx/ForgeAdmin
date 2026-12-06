@@ -1,0 +1,93 @@
+/* ---------- dict master-detail ---------- */
+
+.fa-dict-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: var(--fa-space-4);
+  align-items: start;
+}
+
+.fa-dict-sider {
+  padding: 0;
+  overflow: hidden;
+}
+
+.fa-dict-sider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--fa-space-3) var(--fa-space-4);
+  border-bottom: 1px solid var(--fa-border);
+}
+
+.fa-dict-type-item {
+  cursor: pointer;
+  padding-inline: var(--fa-space-4) !important;
+  transition: background-color var(--fa-duration) var(--fa-ease);
+}
+
+.fa-dict-type-item:hover {
+  background: var(--fa-code-bg);
+}
+
+.fa-dict-type-item.is-active {
+  background: var(--fa-brand-soft);
+}
+
+.fa-dict-type-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fa-dict-type-name {
+  font-weight: 600;
+  font-size: var(--fa-font-sm);
+  color: var(--fa-text-1);
+}
+
+.fa-dict-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+  padding: var(--fa-space-6);
+}
+
+.fa-dict-main {
+  min-width: 0;
+}
+
+.fa-perm-tree-box {
+  max-height: 280px;
+}
+
+.fa-perm-tree-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fa-space-2);
+  margin-top: 8px;
+  font-size: var(--fa-font-xs);
+  color: var(--fa-text-3);
+}
+
+.fa-perm-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--fa-space-2);
+}
+
+.fa-perm-label code {
+  color: var(--fa-text-3);
+  font-family: var(--fa-font-mono);
+  font-size: 11px;
+}
+
+@media (max-width: 900px) {
+  .fa-dict-layout {
+    grid-template-columns: 1fr;
+  }
+}
+

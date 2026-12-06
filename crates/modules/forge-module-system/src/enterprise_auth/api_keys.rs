@@ -1,8 +1,8 @@
 //! Durable API key store (issue / list / revoke / authenticate).
 
-use forge_auth::{
-    unix_now, ApiKeyAuthenticator, ApiKeyError, ApiKeyMetadata, AuthResult, IssuedApiKey,
-};
+use forge_auth::{ApiKeyAuthenticator, ApiKeyError, ApiKeyMetadata, IssuedApiKey};
+#[cfg(feature = "postgres")]
+use forge_auth::{unix_now, AuthResult};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;

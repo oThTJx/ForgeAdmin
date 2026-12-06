@@ -1,8 +1,10 @@
 //! Host wiring slices — `host::build` only orchestrates.
 
 pub mod admin;
-#[cfg(any(feature = "assistant", feature = "agent-run"))]
+/// AI policy HotSwap is always on (Admin `/admin/ai/*`); assistant/agent-run stay feature-gated inside.
 pub mod ai;
+#[cfg(feature = "assistant")]
+pub mod assistant_contrib;
 pub mod audience;
 pub mod auth;
 pub mod capability_preflight;

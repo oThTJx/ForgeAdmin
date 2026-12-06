@@ -2,6 +2,7 @@ import {
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
+  EyeOutlined,
   KeyOutlined,
   PlusOutlined,
   RestOutlined,
@@ -15,6 +16,8 @@ import {
 import {
   buildListQueryString,
   columnLabel,
+  crudResources,
+  defaultProTableOptions,
   downloadBlob,
   editorLabel,
   fileToBase64,
@@ -24,20 +27,25 @@ import {
   formatNumber,
   formColumns,
   hasPermission,
+  permissionParts,
   listFilterValues,
   listRequestFilters,
+  mapCrudWriteError,
   newIdempotencyKey,
   resourcePermissionPrefix,
   tableColumns,
   type ColumnDef,
+  type AuditRow,
   type CrudResource,
   type FieldEditor,
   type SelectOption,
 } from "@/admin";
+import { shellManifest } from "../shell/manifest";
 import { useGetIdentity } from "@refinedev/core";
 import {
   App,
   Button,
+  Descriptions,
   Drawer,
   Form,
   Input,
@@ -48,6 +56,8 @@ import {
   Switch,
   Table,
   Tag,
+  Timeline,
+  Typography,
   Tree,
   Upload,
   type TreeDataNode,
@@ -59,17 +69,49 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type TdHTMLAttributes,
 } from "react";
 import type { ProFormInstance } from "@ant-design/pro-components";
 import { useTranslation } from "react-i18next";
-import { client } from "../forge-client";
+import { adminApi, client } from "../forge-client";
 import { useListViews } from "../list-views";
 import { ListViewBar } from "../list-views-bar";
+import { AdminPage } from "../components/AdminPage";
+import { AdminState } from "../components/AdminState";
 
 type Row = Record<string, unknown>;
 type Mode = "create" | "edit";
+type DetailState = {
+  open: boolean;
+  loading: boolean;
+  row: Row | null;
+  audit: AuditRow[];
+  related: Array<{
+    name: string;
+    label: string;
+    rows: Row[];
+    total: number;
+    columns: ColumnDef[];
+    idField: string;
+  }>;
+};
 
 const optionCache = new Map<string, Promise<SelectOption[]>>();
+
+const RELATION_COLUMN_PRIORITY = ["name", "title", "subject", "sku", "id"];
+
+function relationColumns(resource: CrudResource): ColumnDef[] {
+  return tableColumns(resource)
+    .slice()
+    .sort((left, right) => {
+      const leftIndex = RELATION_COLUMN_PRIORITY.indexOf(left.key);
+      const rightIndex = RELATION_COLUMN_PRIORITY.indexOf(right.key);
+      const leftRank = leftIndex < 0 ? RELATION_COLUMN_PRIORITY.length : leftIndex;
+      const rightRank = rightIndex < 0 ? RELATION_COLUMN_PRIORITY.length : rightIndex;
+      return leftRank - rightRank;
+    })
+    .slice(0, 3);
+}
 
 function clearRelationCache() {
   optionCache.clear();
@@ -139,7 +181,7 @@ function useRelationLabels(resource: CrudResource) {
   return labels;
 }
 
-function useContextMenu() {
+function useAppFeedback() {
   const { message, modal } = App.useApp();
   return { message, modal };
 }
@@ -156,17 +198,25 @@ function renderCell(
   switch (column.format) {
     case "status": {
       const option = editorOptions(column.editor).find((item) => String(item.value) === String(value));
-      const label = option ? editorLabel(option, t) : String(value);
+      const label = option
+        ? editorLabel(option, t)
+        : value === "active"
+          ? t("common.enabled")
+          : value === "disabled" || value === "inactive"
+            ? t("common.disabled")
+            : String(value);
       const color =
-        value === "active" || value === "menu" || value === "dir"
-          ? value === "dir"
-            ? "geekblue"
-            : value === "menu"
-              ? "blue"
-              : "green"
-          : value === "button"
-            ? "purple"
-            : "red";
+        value === "dir"
+          ? "geekblue"
+          : value === "menu"
+            ? "blue"
+            : value === "active"
+              ? "green"
+              : value === "button"
+                ? "purple"
+                : value === "disabled" || value === "inactive" || value === "lost"
+                  ? "red"
+                  : "default";
       return <Tag color={color}>{label}</Tag>;
     }
     case "boolean":
@@ -276,8 +326,157 @@ function AsyncSelectField({
   );
 }
 
+function buildPermissionTree(
+  codes: string[],
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): TreeDataNode[] {
+  const groups = new Map<
+    string,
+    { title: string; children: Array<{ code: string; title: ReactNode }> }
+  >();
+  for (const code of codes) {
+    const parts = permissionParts(code, t);
+    const group = groups.get(parts.prefix) ?? { title: parts.group, children: [] };
+    group.children.push({
+      code,
+      title: (
+        <span className="fa-perm-label">
+          <span>{parts.label}</span>
+          <code>{code}</code>
+        </span>
+      ),
+    });
+    groups.set(parts.prefix, group);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([prefix, group]) => ({
+      key: `g:${prefix}`,
+      title: group.title,
+      children: group.children
+        .slice()
+        .sort((a, b) => a.code.localeCompare(b.code))
+        .map((leaf) => ({
+          key: leaf.code,
+          title: leaf.title,
+        })),
+    }));
+}
+
 function PermissionCodesField(props: { value?: string[]; onChange?: (value: string[]) => void }) {
   const { t } = useTranslation();
+  const tr = t as unknown as (key: string, vars?: Record<string, string | number>) => string;
+  const [codes, setCodes] = useState<string[]>([]);
+  const [keyword, setKeyword] = useState("");
+
+  useEffect(() => {
+    void client
+      .get<{ data: string[] }>("/admin/permission-codes")
+      .then((body) => setCodes(body.data ?? []))
+      .catch(() => setCodes([]));
+  }, []);
+
+  const filtered = useMemo(() => {
+    const needle = keyword.trim().toLowerCase();
+    if (!needle) return codes;
+    return codes.filter((code) => {
+      const parts = permissionParts(code, tr);
+      return (
+        code.toLowerCase().includes(needle) ||
+        parts.group.toLowerCase().includes(needle) ||
+        parts.label.toLowerCase().includes(needle)
+      );
+    });
+  }, [codes, keyword, tr]);
+
+  const treeData = useMemo(() => buildPermissionTree(filtered, tr), [filtered, tr]);
+  const leafSet = useMemo(() => new Set(codes), [codes]);
+  const filteredLeafSet = useMemo(() => new Set(filtered), [filtered]);
+  const checked = (props.value ?? []).filter((code) => leafSet.has(code));
+  const selectedKinds = checked.map((code) => permissionParts(code, tr).kind);
+  const visibleCheckedCount = checked.filter((code) => filteredLeafSet.has(code)).length;
+
+  const selectVisible = () => {
+    const next = new Set(checked);
+    for (const code of filtered) next.add(code);
+    props.onChange?.([...next]);
+  };
+
+  const clearVisible = () => {
+    props.onChange?.(checked.filter((code) => !filteredLeafSet.has(code)));
+  };
+
+  return (
+    <div className="fa-perm-tree">
+      <div className="fa-perm-tree-toolbar">
+        <Input.Search
+          allowClear
+          value={keyword}
+          onChange={(event) => setKeyword(event.target.value)}
+          placeholder={t("roles.permissionHint")}
+        />
+        <Space size={4} wrap>
+          <Button size="small" type="link" onClick={selectVisible} disabled={!filtered.length}>
+            {t("roles.permissionSelectVisible")}
+          </Button>
+          <Button
+            size="small"
+            type="link"
+            onClick={clearVisible}
+            disabled={!visibleCheckedCount}
+          >
+            {t("roles.permissionClearVisible")}
+          </Button>
+          <Button
+            size="small"
+            type="link"
+            danger
+            onClick={() => props.onChange?.([])}
+            disabled={!checked.length}
+          >
+            {t("roles.permissionClearAll")}
+          </Button>
+        </Space>
+      </div>
+      <div className="fa-tree-box fa-perm-tree-box">
+        <Tree
+          checkable
+          selectable={false}
+          defaultExpandAll
+          treeData={treeData}
+          checkedKeys={checked}
+          onCheck={(keys) => {
+            const next = (Array.isArray(keys) ? keys : keys.checked)
+              .map(String)
+              .filter((key) => leafSet.has(key));
+            props.onChange?.(next);
+          }}
+        />
+      </div>
+      <div className="fa-perm-tree-meta">
+        <span>{t("roles.permissionSelected", { count: checked.length })}</span>
+        {selectedKinds.includes("scope") ? (
+          <Tag bordered={false}>
+            {t("permissions.scopeCount", {
+              count: selectedKinds.filter((kind) => kind === "scope").length,
+            })}
+          </Tag>
+        ) : null}
+        {selectedKinds.includes("field") ? (
+          <Tag bordered={false}>
+            {t("permissions.fieldCount", {
+              count: selectedKinds.filter((kind) => kind === "field").length,
+            })}
+          </Tag>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function PermissionCodeField(props: { value?: string; onChange?: (value?: string) => void }) {
+  const { t } = useTranslation();
+  const tr = t as unknown as (key: string, vars?: Record<string, string | number>) => string;
   const [codes, setCodes] = useState<string[]>([]);
 
   useEffect(() => {
@@ -287,17 +486,27 @@ function PermissionCodesField(props: { value?: string[]; onChange?: (value: stri
       .catch(() => setCodes([]));
   }, []);
 
+  const options = useMemo(
+    () =>
+      codes.map((code) => {
+        const parts = permissionParts(code, tr);
+        return {
+          value: code,
+          label: `${parts.group} · ${parts.label}`,
+        };
+      }),
+    [codes, tr],
+  );
+
   return (
     <Select
-      mode="multiple"
       allowClear
       showSearch
       optionFilterProp="label"
-      placeholder={t("roles.permissionHint")}
-      value={props.value ?? []}
-      onChange={props.onChange}
-      options={codes.map((code) => ({ label: code, value: code }))}
-      maxTagCount="responsive"
+      value={props.value}
+      onChange={(next) => props.onChange?.(next)}
+      options={options}
+      placeholder={t("common.select")}
     />
   );
 }
@@ -429,11 +638,33 @@ function EditorField({ column, value, checked, onChange }: { column: ColumnDef }
           onChange={(next) => onChange?.(next)}
         />
       );
+    case "permissionCode":
+      return (
+        <PermissionCodeField
+          value={value as string | undefined}
+          onChange={(next) => onChange?.(next)}
+        />
+      );
     case "menuTree":
       return (
         <MenuTreeField
           value={value as string[] | undefined}
           onChange={(next) => onChange?.(next)}
+        />
+      );
+    case "componentKey":
+      return (
+        <Select
+          showSearch
+          allowClear
+          value={value as string | undefined}
+          onChange={onChange}
+          optionFilterProp="label"
+          placeholder={t("menus.componentKeyHint")}
+          options={[...shellManifest.componentKeys].sort().map((key) => ({
+            value: key,
+            label: key,
+          }))}
         />
       );
     default:
@@ -454,6 +685,12 @@ export type CrudPageProps = {
   description?: string;
   extraActions?: (row: Row, helpers: { openEdit: (row: Row) => void; reload: () => void }) => ReactNode;
   hideSearch?: boolean;
+  /** Always merged into list query filters (e.g. dict type_code). */
+  fixedFilters?: Record<string, string | number | boolean>;
+  /** Prefill create drawer values (merged after resource.initialValues). */
+  createDefaults?: Row;
+  /** Hide the ProTable header title (useful inside master-detail shells). */
+  hideTitle?: boolean;
 };
 
 export function CrudPage({
@@ -463,13 +700,16 @@ export function CrudPage({
   description,
   extraActions,
   hideSearch = false,
+  fixedFilters,
+  createDefaults,
+  hideTitle = false,
 }: CrudPageProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const tr = useMemo(
     () => t as unknown as (key: string, vars?: Record<string, string | number>) => string,
     [t],
   );
-  const { message, modal } = useContextMenu();
+  const { message, modal } = useAppFeedback();
   const { data: identity } = useGetIdentity<{ id?: string; permissions?: string[] }>();
   const actionRef = useRef<ActionType>();
   const searchFormRef = useRef<ProFormInstance>();
@@ -488,6 +728,14 @@ export function CrudPage({
   });
   const [passwordRow, setPasswordRow] = useState<Row | null>(null);
   const [passwordForm] = Form.useForm();
+  const [listError, setListError] = useState<string | null>(null);
+  const [details, setDetails] = useState<DetailState>({
+    open: false,
+    loading: false,
+    row: null,
+    audit: [],
+    related: [],
+  });
   const lastQuery = useRef<{
     q?: string;
     filters?: Record<string, string | number | boolean>;
@@ -505,6 +753,7 @@ export function CrudPage({
   const allowCreate = hasPermissionCode("create");
   const allowEdit = hasPermissionCode("update");
   const allowDelete = hasPermissionCode("delete");
+  const canReadAudit = permissions.includes("*") || permissions.includes("audit.read");
 
   const columns = useMemo(() => tableColumns(resource), [resource]);
   const searchColumns = useMemo(() => filterableColumns(resource), [resource]);
@@ -512,10 +761,7 @@ export function CrudPage({
     () => columns.map((column) => ({ key: column.key, label: columnLabel(column, tr) })),
     [columns, tr],
   );
-  const listViews = useListViews(
-    identity?.id ? `${identity.id}:${resource.listPath}` : resource.listPath,
-    viewColumns,
-  );
+  const listViews = useListViews(resource.schemaId, viewColumns);
   const visibleColumns = useMemo(() => {
     const visible = new Set(listViews.visible);
     return columns.filter((column) => visible.has(column.key));
@@ -524,11 +770,70 @@ export function CrudPage({
 
   const reload = useCallback(() => actionRef.current?.reload(), []);
 
+  const openDetails = useCallback(
+    async (row: Row) => {
+      const id = String(row[resource.idField]);
+      setDetails({ open: true, loading: true, row, audit: [], related: [] });
+      try {
+        const [audit, related] = await Promise.all([
+          canReadAudit
+            ? adminApi.audit({
+                resource_id: resource.schemaId,
+                record_id: id,
+                limit: 20,
+              })
+            : Promise.resolve({ data: [] as AuditRow[] }),
+          Promise.all(
+            resource.relations
+              .filter((relation) => relation.readable !== false)
+              .map(async (relation) => {
+                const target = crudResources[relation.target_resource];
+                if (!target) return null;
+                try {
+                  const body = await adminApi.listResource(target, {
+                    limit: 5,
+                    filters: { [relation.remote_key]: id },
+                  });
+                  return {
+                    name: relation.name,
+                    label: t(`relationLabels.${relation.name}`, {
+                      defaultValue: relation.name.replaceAll("_", " "),
+                    }),
+                    rows: (body.data ?? []) as Row[],
+                    total: body.total ?? 0,
+                    columns: relationColumns(target),
+                    idField: target.idField,
+                  };
+                } catch {
+                  return null;
+                }
+              }),
+          ),
+        ]);
+        setDetails({
+          open: true,
+          loading: false,
+          row,
+          audit: audit.data ?? [],
+          related: related.filter((group): group is NonNullable<typeof group> => Boolean(group)),
+        });
+      } catch (error) {
+        message.error((error as Error).message);
+        setDetails((previous) => ({ ...previous, loading: false }));
+      }
+    },
+    [canReadAudit, message, resource.idField, resource.relations, resource.schemaId, t],
+  );
+
   const openCreate = useCallback(
     (extra?: Row) => {
-      setDrawer({ open: true, mode: "create", extra });
+      setDrawer({
+        open: true,
+        mode: "create",
+        extra: { ...(createDefaults ?? {}), ...(extra ?? {}) },
+      });
     },
-    [],
+    [createDefaults],
   );
 
   const openEdit = useCallback((row: Row) => {
@@ -546,6 +851,29 @@ export function CrudPage({
     }
   }, [drawer, form, resource]);
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      const typing =
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        target?.isContentEditable;
+      if (event.key === "Escape" && drawer.open) {
+        setDrawer((prev) => ({ ...prev, open: false }));
+        return;
+      }
+      if (typing) return;
+      if (event.key.toLowerCase() === "n" && allowCreate && !drawer.open) {
+        event.preventDefault();
+        openCreate();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [allowCreate, drawer.open, openCreate]);
+
   const tableColumnsDef: ProColumns<Row>[] = useMemo(() => {
     const defs: ProColumns<Row>[] = [];
     if (!hideSearch) {
@@ -557,6 +885,8 @@ export function CrudPage({
       defs.push({
         title: columnLabel(column, tr),
         dataIndex: column.key,
+        onCell: () =>
+          ({ "data-label": columnLabel(column, tr) }) as TdHTMLAttributes<HTMLTableCellElement>,
         width: column.width,
         ellipsis: true,
         hideInSearch: !searchable,
@@ -584,11 +914,21 @@ export function CrudPage({
     defs.push({
       title: t("common.operations"),
       valueType: "option",
+      onCell: () =>
+        ({ "data-label": t("common.operations") }) as TdHTMLAttributes<HTMLTableCellElement>,
       width: tree ? 250 : 290,
       hideInSetting: true,
       hideInSearch: true,
       render: (_: unknown, row: Row) => (
         <Space size={4} wrap>
+          <Button
+            type="link"
+            size="small"
+            icon={<EyeOutlined />}
+            onClick={() => void openDetails(row)}
+          >
+            {t("common.details")}
+          </Button>
           {tree ? (
             <Button
               type="link"
@@ -660,6 +1000,7 @@ export function CrudPage({
     allowDelete,
     extraActions,
     openCreate,
+    openDetails,
     openEdit,
     reload,
     resource,
@@ -691,13 +1032,9 @@ export function CrudPage({
       setDrawer((prev) => ({ ...prev, open: false }));
       reload();
     } catch (error) {
-      const code = (error as { code?: string }).code;
-      if (code === "conflict" && resource.key === "system.users") {
-        message.error(t("users.usernameExists"));
-      } else {
-        message.error((error as Error).message);
-      }
-      if (code === "conflict") reload();
+      const mapped = mapCrudWriteError(error, { resourceKey: resource.key, t });
+      message.error(mapped.message);
+      if (mapped.isOptimisticLock) reload();
     } finally {
       setSaving(false);
     }
@@ -803,16 +1140,10 @@ export function CrudPage({
   );
 
 
-  return (
-    <>
+  const table = (
       <ProTable<Row>
-        className="fa-protable"
-        headerTitle={
-          <div className="fa-table-title">
-            <span>{t(resource.titleKey)}</span>
-            {description ? <span className="fa-table-subtitle">{description}</span> : null}
-          </div>
-        }
+        className="fa-protable fa-responsive-table"
+        headerTitle={hideTitle && description ? <span className="fa-table-subtitle">{description}</span> : undefined}
         rowKey={(row) => String(row[resource.idField])}
         actionRef={actionRef}
         formRef={searchFormRef}
@@ -829,7 +1160,32 @@ export function CrudPage({
             : undefined
         }
         search={hideSearch ? false : { labelWidth: "auto", defaultCollapsed: true }}
-        options={{ density: false, reload: true, setting: false, fullScreen: false }}
+        options={defaultProTableOptions()}
+        locale={{
+          emptyText: listError ? (
+            <AdminState
+              tone="error"
+              title={t("common.loadFailed")}
+              description={listError}
+              action={
+                <Button
+                  type="primary"
+                  onClick={() => {
+                    setListError(null);
+                    reload();
+                  }}
+                >
+                  {t("common.retry")}
+                </Button>
+              }
+            />
+          ) : (
+            <AdminState
+              title={t("states.noRecordsTitle")}
+              description={t("states.noRecordsBody")}
+            />
+          ),
+        }}
         toolBarRender={() => [
           <ListViewBar
             key="views"
@@ -873,8 +1229,14 @@ export function CrudPage({
         ]}
         request={async (params, sort) => {
           const q = params.q ? String(params.q) : undefined;
-          const filters = listFilterValues(searchColumns, params);
-          const queryFilters = listRequestFilters(searchColumns, filters);
+          const filters = {
+            ...listFilterValues(searchColumns, params),
+            ...(fixedFilters ?? {}),
+          };
+          const queryFilters = {
+            ...listRequestFilters(searchColumns, filters),
+            ...(fixedFilters ?? {}),
+          };
           lastQuery.current = { q, filters: queryFilters };
           listViews.setFilters(filters);
           if (tree) {
@@ -892,9 +1254,12 @@ export function CrudPage({
                 rows = buildTree(rows, resource.idField, parentField);
               }
               rows = filterTreeRows(rows, filters);
+              setListError(null);
               return { data: rows, total: rows.length, success: true };
             } catch (error) {
-              message.error((error as Error).message);
+              const text = (error as Error).message || t("errors.generic");
+              setListError(text);
+              message.error(text);
               return { data: [], total: 0, success: false };
             }
           }
@@ -912,15 +1277,28 @@ export function CrudPage({
                 order: sorter?.[1] === "descend" ? "desc" : "asc",
               })}`,
             );
+            setListError(null);
             return { data: body.data ?? [], total: body.total ?? 0, success: true };
           } catch (error) {
-            message.error((error as Error).message);
+            const text = (error as Error).message || t("errors.generic");
+            setListError(text);
+            message.error(text);
             return { data: [], total: 0, success: false };
           }
         }}
         cardBordered
       />
+  );
 
+  return (
+    <>
+      {hideTitle ? (
+        table
+      ) : (
+        <AdminPage title={t(resource.titleKey)} subtitle={description}>
+          {table}
+        </AdminPage>
+      )}
       <Drawer
         title={`${drawer.mode === "edit" ? t("common.edit") : t("common.create")} · ${t(resource.titleKey)}`}
         width={560}
@@ -943,6 +1321,17 @@ export function CrudPage({
                 key={column.key}
                 name={column.key}
                 label={columnLabel(column, tr)}
+                extra={
+                  column.key === "allowed_entries"
+                    ? t("users.entriesHelp")
+                    : column.key === "password"
+                      ? t("users.passwordRule")
+                      : column.key === "component_key"
+                        ? t("menus.componentKeyHint")
+                        : column.key === "permissions" && resource.key === "system.roles"
+                          ? t("roles.permissionHint")
+                          : undefined
+                }
                 rules={column.required ? [{ required: true }] : undefined}
                 valuePropName={column.editor?.type === "switch" ? "checked" : "value"}
                 className={column.editor?.type === "menuTree" || column.editor?.type === "textarea" ? "fa-form-span" : undefined}
@@ -966,7 +1355,14 @@ export function CrudPage({
           loading={recycle.loading}
           dataSource={recycle.rows}
           pagination={false}
-          locale={{ emptyText: t("common.recycleEmpty") }}
+          locale={{
+            emptyText: (
+              <AdminState
+                title={t("common.recycleEmpty")}
+                description={t("common.recycleEmptyBody")}
+              />
+            ),
+          }}
         >
           {columns.slice(0, 4).map((column) => (
             <Table.Column
@@ -1020,6 +1416,99 @@ export function CrudPage({
             )}
           />
         </Table>
+      </Drawer>
+
+      <Drawer
+        title={`${t("common.details")} · ${t(resource.titleKey)}`}
+        width={680}
+        open={details.open}
+        loading={details.loading}
+        onClose={() => setDetails((previous) => ({ ...previous, open: false }))}
+        extra={
+          allowEdit && details.row ? (
+            <Button
+              type="primary"
+              icon={<EditOutlined />}
+              onClick={() => {
+                setDetails((previous) => ({ ...previous, open: false }));
+                openEdit(details.row!);
+              }}
+            >
+              {t("common.edit")}
+            </Button>
+          ) : null
+        }
+      >
+        {details.row ? (
+          <Space direction="vertical" size={24} style={{ width: "100%" }}>
+            <Descriptions bordered column={1} size="small">
+              {columns
+                .filter((column) => column.format !== "password")
+                .map((column) => (
+                  <Descriptions.Item key={column.key} label={columnLabel(column, tr)}>
+                    {renderCell(column, details.row!, tr, relations[column.key])}
+                  </Descriptions.Item>
+                ))}
+            </Descriptions>
+            {details.related.map((group) => (
+              <section key={group.name}>
+                <Typography.Title level={5}>
+                  {group.label} · {group.total}
+                </Typography.Title>
+                <Table<Row>
+                  size="small"
+                  rowKey={(relatedRow) => String(relatedRow[group.idField])}
+                  dataSource={group.rows}
+                  pagination={false}
+                  columns={group.columns.map((column) => ({
+                    title: columnLabel(column, tr),
+                    dataIndex: column.key,
+                    render: (_value: unknown, relatedRow: Row) =>
+                      renderCell(column, relatedRow, tr, undefined),
+                  }))}
+                  locale={{
+                    emptyText: (
+                      <AdminState
+                        title={t("common.noData")}
+                        description={t("common.noDataBody")}
+                      />
+                    ),
+                  }}
+                />
+              </section>
+            ))}
+            {canReadAudit ? (
+              <section>
+                <Typography.Title level={5}>{t("audit.recordHistory")}</Typography.Title>
+                {details.audit.length ? (
+                  <Timeline
+                    items={details.audit.map((entry) => ({
+                      children: (
+                        <Space direction="vertical" size={2}>
+                          <span>
+                            <Tag color="processing">{entry.action}</Tag>
+                            {formatDateTime(
+                              entry.at,
+                              i18n.language as "zh-CN" | "en-US",
+                            )}
+                          </span>
+                          <Typography.Text type="secondary">
+                            {entry.actor_user_id ?? "-"}
+                          </Typography.Text>
+                        </Space>
+                      ),
+                    }))}
+                  />
+                ) : (
+                  <AdminState
+                    title={t("audit.recordHistoryEmpty")}
+                    description={t("audit.recordHistoryEmptyBody")}
+                  />
+                )}
+              </section>
+            ) : null}
+          </Space>
+        ) : null}
       </Drawer>
 
       <Modal

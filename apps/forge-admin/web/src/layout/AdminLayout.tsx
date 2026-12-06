@@ -1,23 +1,30 @@
 import {
   ApartmentOutlined,
+  ApiOutlined,
   AppstoreOutlined,
   AuditOutlined,
   BookOutlined,
   CloudServerOutlined,
+  ClusterOutlined,
   ContactsOutlined,
+  ControlOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   FileOutlined,
   FolderOutlined,
   FundOutlined,
+  MailOutlined,
   MenuOutlined,
+  MessageOutlined,
+  RobotOutlined,
   SettingOutlined,
   TeamOutlined,
+  ToolOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import { menuTrail, type Locale, type NavNode } from "@/admin";
 import { ProLayout } from "@ant-design/pro-components";
-import { Breadcrumb, theme } from "antd";
+import { Breadcrumb, Grid, theme } from "antd";
 import {
   cloneElement,
   isValidElement,
@@ -34,9 +41,11 @@ import { useTabs } from "../tab-context";
 import { useThemeSettings } from "../theme-context";
 import { CommandPalette } from "./CommandPalette";
 import { HeaderActions } from "./HeaderActions";
+import { LockScreen } from "./LockScreen";
 import { MultiTabs } from "./MultiTabs";
 import { SettingsDrawer } from "./SettingsDrawer";
 import { TabKeepAlive } from "./TabKeepAlive";
+import { Watermark } from "./Watermark";
 
 const COLLAPSE_KEY = "forge_sider_collapsed";
 
@@ -44,6 +53,8 @@ function navIcon(key: string): ReactNode {
   switch (key) {
     case "dashboard":
       return <DashboardOutlined />;
+    case "system":
+      return <ControlOutlined />;
     case "users":
       return <UserOutlined />;
     case "roles":
@@ -64,14 +75,30 @@ function navIcon(key: string): ReactNode {
       return <AuditOutlined />;
     case "monitor":
       return <FundOutlined />;
+    case "ops":
+      return <ToolOutlined />;
     case "jobs":
       return <DatabaseOutlined />;
     case "files":
       return <FileOutlined />;
+    case "messaging":
+      return <MessageOutlined />;
+    case "infra":
+      return <ClusterOutlined />;
+    case "ai":
+      return <RobotOutlined />;
+    case "mail":
+      return <MailOutlined />;
     case "orders":
       return <AppstoreOutlined />;
     case "crm":
       return <ContactsOutlined />;
+    case "members":
+      return <TeamOutlined />;
+    case "assistant":
+      return <ApiOutlined />;
+    case "business":
+      return <AppstoreOutlined />;
     case "profile":
       return <UserOutlined />;
     default:
@@ -111,11 +138,14 @@ export function AdminLayout() {
   const { tabs } = useTabs();
   const { settings, effectiveDark } = useThemeSettings();
   const { token } = theme.useToken();
+  const screens = Grid.useBreakpoint();
   const { t, i18n } = useTranslation();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const isSide = settings.nav === "side";
+  const classicSider = settings.sidebarScheme === "classic" && settings.nav !== "top";
+  const minimalSider = settings.sidebarScheme === "minimal" && settings.nav !== "top";
   const locale = i18n.language as Locale;
 
   const route = useMemo(() => ({ path: "/", routes: toProRoutes(nav) }), [nav]);
@@ -128,6 +158,7 @@ export function AdminLayout() {
     if (location.pathname === "/profile") return [t("layout.profile")];
     return [];
   }, [tree, location.pathname, locale, t]);
+  const compactBreadcrumb = screens.md === false;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -152,14 +183,16 @@ export function AdminLayout() {
   return (
     <div className="fa-shell">
       <ProLayout
-        title="Forge Admin"
+        title="Forge"
         logo={
           <span className="fa-logo" aria-hidden>
             F
           </span>
         }
         layout={settings.nav}
-        navTheme={effectiveDark ? "realDark" : "light"}
+        // Sider schemes are independent from content theme. Minimal stays light
+        // even when the content uses dark mode.
+        navTheme={effectiveDark && !minimalSider ? "realDark" : "light"}
         fixSiderbar
         fixedHeader
         siderWidth={236}
@@ -178,17 +211,25 @@ export function AdminLayout() {
           sider: {
             colorMenuBackground: "var(--fa-sider-bg)",
             colorTextMenu: "var(--fa-menu-text)",
-            colorTextMenuSelected: settings.primary,
+            colorTextMenuSelected: classicSider
+              ? "var(--fa-sider-classic-text-active)"
+              : settings.primary,
             colorBgMenuItemSelected: "var(--fa-menu-selected-bg)",
             colorTextMenuTitle: "var(--fa-menu-text)",
-            colorTextMenuItemHover: settings.primary,
-            colorMenuItemDivider: "var(--fa-border)",
+            colorTextMenuItemHover: classicSider
+              ? "var(--fa-sider-classic-text-active)"
+              : settings.primary,
+            colorMenuItemDivider: classicSider
+              ? "var(--fa-sider-classic-border)"
+              : "var(--fa-border)",
+            colorBgMenuItemHover: "var(--fa-sider-item-hover)",
           },
           header: {
             colorBgHeader: "var(--fa-header-bg)",
             colorHeaderTitle: token.colorText,
             colorTextMenu: token.colorTextSecondary,
             colorTextMenuSelected: settings.primary,
+            heightLayoutHeader: 60,
           },
           pageContainer: {
             colorBgPageContainer: "transparent",
@@ -198,6 +239,9 @@ export function AdminLayout() {
         }}
         menuItemRender={(item, dom) => (
           <a
+            href={
+              item.path && !item.path.startsWith("dir:") ? item.path : undefined
+            }
             onClick={(event) => {
               event.preventDefault();
               if (item.path && !item.path.startsWith("dir:")) navigate(item.path);
@@ -214,14 +258,20 @@ export function AdminLayout() {
                   key="actions"
                   onOpenCommand={() => setCommandOpen(true)}
                   onOpenSettings={() => setSettingsOpen(true)}
+                  assistantPath={
+                    flat?.find((item) => item.componentKey === "ops.assistant")?.path
+                  }
                 />,
               ]
         }
         menuFooterRender={(props) =>
           props?.collapsed ? null : (
             <div className="fa-sider-footer">
-              <span>Forge Admin</span>
-              <span>v0.1</span>
+              <span className="fa-sider-footer-label">
+                <i aria-hidden />
+                {t("layout.siderFooter")}
+              </span>
+              <span className="fa-sider-footer-version">{t("layout.version")}</span>
             </div>
           )
         }
@@ -233,43 +283,67 @@ export function AdminLayout() {
             <div className="fa-topbar">
               <Breadcrumb
                 className="fa-topbar-breadcrumb"
-                items={[
-                  {
-                    title: (
-                      <a
-                        onClick={(event) => {
-                          event.preventDefault();
-                          navigate(home);
-                        }}
-                      >
-                        {t("layout.home")}
-                      </a>
-                    ),
-                  },
-                  ...trail.map((title, index) => ({
-                    title:
-                      index === trail.length - 1 ? (
-                        <span className="fa-crumb-current">{title}</span>
-                      ) : (
-                        title
-                      ),
-                  })),
-                ]}
+                items={
+                  compactBreadcrumb
+                    ? [
+                        {
+                          title: (
+                            <span className="fa-crumb-current">
+                              {trail.at(-1) ?? t("layout.home")}
+                            </span>
+                          ),
+                        },
+                      ]
+                    : [
+                        {
+                          title: (
+                            <a
+                              href={home}
+                              onClick={(event) => {
+                                event.preventDefault();
+                                navigate(home);
+                              }}
+                            >
+                              {t("layout.home")}
+                            </a>
+                          ),
+                        },
+                        ...trail.map((title, index) => ({
+                          title:
+                            index === trail.length - 1 ? (
+                              <span className="fa-crumb-current">{title}</span>
+                            ) : (
+                              title
+                            ),
+                        })),
+                      ]
+                }
               />
               <HeaderActions
                 onOpenCommand={() => setCommandOpen(true)}
                 onOpenSettings={() => setSettingsOpen(true)}
+                assistantPath={
+                  flat?.find((item) => item.componentKey === "ops.assistant")?.path
+                }
               />
             </div>
           ) : null}
-          {tabs.length ? <MultiTabs /> : null}
-          <div className="fa-page-body">
+          {settings.showTabs && tabs.length ? <MultiTabs /> : null}
+          <div
+            className={`fa-page-body${settings.contentWidth === "fixed" ? " is-fixed" : ""}`}
+          >
+            <Watermark />
             <TabKeepAlive />
           </div>
         </div>
       </ProLayout>
       <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} />
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+      <LockScreen />
     </div>
   );
 }

@@ -146,38 +146,39 @@ pub enum ConfigError {
     Invalid(String),
 }
 
-#[derive(Debug, Deserialize)]
-struct AiToml {
+/// Admin / JSON form of `[ai]` policy (never stores API keys).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AiPolicyDocument {
     #[serde(default)]
-    default: Option<String>,
+    pub default: Option<String>,
     #[serde(default)]
-    gateway_url: Option<String>,
+    pub gateway_url: Option<String>,
     #[serde(default)]
-    purposes: HashMap<String, String>,
+    pub purposes: HashMap<String, String>,
     #[serde(default)]
-    providers: HashMap<String, ProviderToml>,
+    pub providers: HashMap<String, ProviderDocument>,
     #[serde(default)]
-    fallback: HashMap<String, Vec<String>>,
+    pub fallback: HashMap<String, Vec<String>>,
     #[serde(default)]
-    limits: Option<LimitsToml>,
+    pub limits: Option<LimitsDocument>,
     #[serde(default)]
-    models: Vec<ModelToml>,
+    pub models: Vec<ModelDocument>,
 }
 
-#[derive(Debug, Deserialize)]
-struct ProviderToml {
-    base_url: String,
-    api_key_env: String,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderDocument {
+    pub base_url: String,
+    pub api_key_env: String,
     #[serde(default)]
-    gateway_url: Option<String>,
+    pub gateway_url: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct LimitsToml {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitsDocument {
     #[serde(default = "default_cost")]
-    max_cost_per_run_micros: u64,
+    pub max_cost_per_run_micros: u64,
     #[serde(default = "default_tokens")]
-    max_tokens_per_call: u32,
+    pub max_tokens_per_call: u32,
 }
 
 fn default_cost() -> u64 {
@@ -187,23 +188,23 @@ fn default_tokens() -> u32 {
     8_192
 }
 
-#[derive(Debug, Deserialize)]
-struct ModelToml {
-    id: String,
-    provider: String,
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelDocument {
+    pub id: String,
+    pub provider: String,
     #[serde(default)]
-    tools: bool,
+    pub tools: bool,
     #[serde(default)]
-    json_schema: bool,
+    pub json_schema: bool,
     #[serde(default)]
-    vision: bool,
+    pub vision: bool,
     #[serde(default)]
-    streaming: bool,
-    context_window: u32,
+    pub streaming: bool,
+    pub context_window: u32,
     #[serde(default)]
-    cost_per_1k_input: f64,
+    pub cost_per_1k_input: f64,
     #[serde(default)]
-    cost_per_1k_output: f64,
+    pub cost_per_1k_output: f64,
 }
 
 /// Load and validate `[ai]` from a profile. Absent section → disabled config.
@@ -211,14 +212,84 @@ pub fn load_ai_config(profile: &ProfileManifest) -> Result<AiConfig, ConfigError
     let Some(ai_value) = profile.ai.as_ref() else {
         return Ok(AiConfig::disabled());
     };
-    let raw: AiToml = ai_value
+    let raw: AiPolicyDocument = ai_value
         .clone()
         .try_into()
         .map_err(|e| ConfigError::Invalid(format!("parse [ai]: {e}")))?;
+    ai_config_from_document(raw)
+}
+
+/// Validate an Admin/JSON policy document into a live [`AiConfig`].
+pub fn ai_config_from_document(raw: AiPolicyDocument) -> Result<AiConfig, ConfigError> {
     build_ai_config(raw)
 }
 
-fn build_ai_config(raw: AiToml) -> Result<AiConfig, ConfigError> {
+/// Serialize a live config back to an Admin document (no secrets).
+pub fn ai_config_to_document(cfg: &AiConfig) -> AiPolicyDocument {
+    if !cfg.enabled() {
+        return AiPolicyDocument {
+            default: None,
+            gateway_url: None,
+            purposes: HashMap::new(),
+            providers: HashMap::new(),
+            fallback: HashMap::new(),
+            limits: None,
+            models: Vec::new(),
+        };
+    }
+    let mut purposes = HashMap::new();
+    for (purpose, model) in &cfg.purposes {
+        purposes.insert(purpose.as_str().to_string(), model.0.clone());
+    }
+    let mut fallback = HashMap::new();
+    for (purpose, models) in &cfg.fallback {
+        fallback.insert(
+            purpose.as_str().to_string(),
+            models.iter().map(|m| m.0.clone()).collect(),
+        );
+    }
+    let mut providers = HashMap::new();
+    for (name, p) in &cfg.providers {
+        providers.insert(
+            name.clone(),
+            ProviderDocument {
+                base_url: p.base_url.clone(),
+                api_key_env: p.api_key_env.clone(),
+                gateway_url: p.gateway_url.clone(),
+            },
+        );
+    }
+    let mut models: Vec<ModelDocument> = cfg
+        .registry
+        .iter()
+        .map(|m| ModelDocument {
+            id: m.id.clone(),
+            provider: m.provider.clone(),
+            tools: m.capabilities.tools,
+            json_schema: m.capabilities.json_schema,
+            vision: m.capabilities.vision,
+            streaming: m.capabilities.streaming,
+            context_window: m.context_window,
+            cost_per_1k_input: m.cost_per_1k_input,
+            cost_per_1k_output: m.cost_per_1k_output,
+        })
+        .collect();
+    models.sort_by(|a, b| a.id.cmp(&b.id));
+    AiPolicyDocument {
+        default: Some(cfg.default.0.clone()),
+        gateway_url: cfg.gateway_url.clone(),
+        purposes,
+        providers,
+        fallback,
+        limits: Some(LimitsDocument {
+            max_cost_per_run_micros: cfg.limits.max_cost_per_run_micros,
+            max_tokens_per_call: cfg.limits.max_tokens_per_call,
+        }),
+        models,
+    }
+}
+
+fn build_ai_config(raw: AiPolicyDocument) -> Result<AiConfig, ConfigError> {
     if raw.models.is_empty() {
         return Err(ConfigError::Invalid(
             "[ai].models must list at least one model".into(),

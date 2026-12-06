@@ -49,13 +49,17 @@ describe("header icon-only controls", () => {
     stubMatchMedia();
   });
 
-  it("exposes a11y labels for settings, notifications, language, and search", () => {
+  it("exposes a11y labels for settings, notifications, language, search, fullscreen, and lock", () => {
     render(
       <MemoryRouter>
         <I18nextProvider i18n={i18n}>
           <ConfigProvider>
             <App>
-              <HeaderActions onOpenCommand={() => undefined} onOpenSettings={() => undefined} />
+              <HeaderActions
+                assistantPath="/ops/assistant"
+                onOpenCommand={() => undefined}
+                onOpenSettings={() => undefined}
+              />
             </App>
           </ConfigProvider>
         </I18nextProvider>
@@ -66,5 +70,9 @@ describe("header icon-only controls", () => {
     expect(screen.getByRole("button", { name: i18n.t("a11y.notifications") })).toBeTruthy();
     expect(screen.getByRole("button", { name: i18n.t("a11y.language") })).toBeTruthy();
     expect(screen.getByRole("button", { name: i18n.t("a11y.search") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: i18n.t("layout.fullscreen") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: i18n.t("lock.action") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: i18n.t("assistant.title") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: i18n.t("layout.profile") })).toBeTruthy();
   });
 });

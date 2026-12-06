@@ -20,25 +20,50 @@ export type NavNode = {
 
 /** Semantic icon keys; each shell maps them to its own icon set. */
 export function iconKeyFor(
-  node: Pick<MenuNode, "component_key" | "path" | "title" | "permission">,
+  node: Pick<MenuNode, "id" | "component_key" | "path" | "title" | "permission">,
 ): string {
-  const k = `${node.component_key ?? ""} ${node.path ?? ""} ${node.permission ?? ""} ${node.title ?? ""}`.toLowerCase();
-  if (k.includes("dashboard")) return "dashboard";
-  if (k.includes("crm")) return "crm";
-  if (k.includes("order")) return "orders";
-  if (k.includes("role")) return "roles";
-  if (k.includes("menu")) return "menus";
-  if (k.includes("dept")) return "depts";
-  if (k.includes("dict")) return "dicts";
-  if (k.includes("param")) return "params";
-  if (k.includes("session")) return "sessions";
-  if (k.includes("login")) return "login-logs";
-  if (k.includes("audit")) return "audit";
-  if (k.includes("server") || k.includes("monitor")) return "monitor";
-  if (k.includes("job")) return "jobs";
-  if (k.includes("file") || k.includes("storage")) return "files";
-  if (k.includes("user")) return "users";
-  if (k.includes("profile")) return "profile";
+  const id = (node.id ?? "").toLowerCase();
+  const key = (node.component_key ?? "").toLowerCase();
+  const path = (node.path ?? "").toLowerCase();
+  const perm = (node.permission ?? "").toLowerCase();
+  const title = (node.title ?? "").toLowerCase();
+  const blob = `${id} ${key} ${path} ${perm} ${title}`;
+
+  if (id === "ops" || key.startsWith("ops.") || path.startsWith("/ops")) {
+    if (blob.includes("messaging") || blob.includes("inbox") || blob.includes("campaign")) {
+      return "messaging";
+    }
+    if (blob.includes("job") || blob.includes("task")) return "jobs";
+    if (blob.includes("file") || blob.includes("storage")) return "files";
+    return "ops";
+  }
+  if (blob.includes("dashboard")) return "dashboard";
+  if (blob.includes("business") || blob.includes("业务运营")) return "business";
+  if (blob.includes("crm") || blob.includes("customer") || blob.includes("contact")) return "crm";
+  if (blob.includes("order") || blob.includes("mall")) return "orders";
+  if (blob.includes("member")) return "members";
+  if (blob.includes("assistant") || blob.includes("ai.") || blob.includes("/ai/")) return "ai";
+  if (blob.includes("provider") || blob.includes("routing") || blob.includes("model")) return "ai";
+  if (blob.includes("mail") || blob.includes("sms") || blob.includes("payment") || blob.includes("channel") || blob.includes("infra")) {
+    return "infra";
+  }
+  if (blob.includes("role")) return "roles";
+  if (blob.includes("menu")) return "menus";
+  if (blob.includes("dept")) return "depts";
+  if (blob.includes("dict")) return "dicts";
+  if (blob.includes("param")) return "params";
+  if (blob.includes("session")) return "sessions";
+  if (blob.includes("login")) return "login-logs";
+  if (blob.includes("audit")) return "audit";
+  if (blob.includes("server") || blob.includes("monitor")) return "monitor";
+  if (blob.includes("job") || blob.includes("task")) return "jobs";
+  if (blob.includes("file") || blob.includes("storage")) return "files";
+  if (blob.includes("messaging") || blob.includes("inbox") || blob.includes("campaign")) {
+    return "messaging";
+  }
+  if (blob.includes("user")) return "users";
+  if (blob.includes("profile")) return "profile";
+  if (blob.includes("system")) return "system";
   return "folder";
 }
 
@@ -88,6 +113,9 @@ export function flattenMenusRaw(
   return flattenMenusBase(nodes, options);
 }
 
+/** Pages reachable by route or global actions but omitted from the sider. */
+const SIDEBAR_HIDDEN_KEYS = new Set(["profile", "ops.assistant"]);
+
 /** Navigation tree for shells (drops buttons and hidden nodes, keeps dirs). */
 export function toNavTree(
   nodes: MenuNode[],
@@ -100,6 +128,7 @@ export function toNavTree(
     const children = node.children?.length ? toNavTree(node.children, locale, isKnown) : [];
     if (node.menu_type === "menu") {
       if (!node.path || !node.component_key) continue;
+      if (SIDEBAR_HIDDEN_KEYS.has(node.component_key)) continue;
       if (isKnown && !isKnown(node.component_key)) continue;
       out.push({
         key: node.path,
@@ -111,10 +140,11 @@ export function toNavTree(
       continue;
     }
     if (!children.length) continue;
+    const dirIcon = iconKeyFor(node);
     out.push({
       key: `dir:${node.id}`,
       title: resolveI18n(node.title_i18n, node.title, locale),
-      iconKey: children[0]?.iconKey ?? "folder",
+      iconKey: dirIcon !== "folder" ? dirIcon : (children[0]?.iconKey ?? "folder"),
       children,
       permission: node.permission,
     });

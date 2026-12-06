@@ -1,10 +1,11 @@
 import { ReloadOutlined } from "@ant-design/icons";
 import { timeAgo, type NotificationRow } from "@/admin";
-import { PageContainer } from "@ant-design/pro-components";
-import { App, Button, Card, Empty, Space, Table, Tag, Typography } from "antd";
+import { App, Button, Space, Table, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
+import { AdminPage } from "../../../components/AdminPage";
+import { AdminState } from "../../../components/AdminState";
 import { adminApi } from "../../../forge-client";
 
 const LEVEL_COLOR: Record<string, string> = {
@@ -22,13 +23,15 @@ export function MessagingInboxPage() {
   const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(false);
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const body = await adminApi.messagingInbox({
-        start: 0,
-        limit: 100,
+        start: (page - 1) * pageSize,
+        limit: pageSize,
         unreadOnly,
       });
       setRows(body.data ?? []);
@@ -39,7 +42,7 @@ export function MessagingInboxPage() {
     } finally {
       setLoading(false);
     }
-  }, [message, unreadOnly]);
+  }, [message, page, pageSize, unreadOnly]);
 
   useEffect(() => {
     void load();
@@ -58,20 +61,18 @@ export function MessagingInboxPage() {
   };
 
   return (
-    <PageContainer
-      header={{
-        title: t("messaging.inboxTitle"),
-        subTitle: t("messaging.inboxSub", { total, unread }),
-        extra: [
+    <AdminPage
+      title={t("messaging.inboxTitle")}
+      subtitle={t("messaging.inboxSub", { total, unread })}
+      extra={
+        <Space wrap>
           <Button
-            key="filter"
             type={unreadOnly ? "primary" : "default"}
             onClick={() => setUnreadOnly((v) => !v)}
           >
             {t("notifications.unread")}
-          </Button>,
+          </Button>
           <Button
-            key="readAll"
             disabled={!unread}
             onClick={() => {
               void adminApi.markAllMessagingInboxRead().then(() => {
@@ -81,26 +82,49 @@ export function MessagingInboxPage() {
             }}
           >
             {t("notifications.markAllRead")}
-          </Button>,
-          <Button key="refresh" icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+          </Button>
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
             {t("common.refresh")}
-          </Button>,
-        ],
-      }}
+          </Button>
+        </Space>
+      }
     >
-      <Card variant="borderless" className="fa-card">
+      <div className="fa-card fa-table-card">
         <Table<NotificationRow>
+          className="fa-protable"
           rowKey="id"
           loading={loading}
           dataSource={rows}
           locale={{
             emptyText: (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("notifications.empty")} />
+              <AdminState
+                title={t("notifications.empty")}
+                description={t("messaging.inboxEmptyBody")}
+              />
             ),
           }}
-          pagination={false}
+          pagination={{
+            current: page,
+            pageSize,
+            total,
+            showSizeChanger: true,
+            onChange: (nextPage, nextPageSize) => {
+              setPage(nextPageSize !== pageSize ? 1 : nextPage);
+              setPageSize(nextPageSize);
+            },
+            showTotal: (count) => t("common.total", { total: count }),
+          }}
           onRow={(row) => ({
             onClick: () => void openRow(row),
+            onKeyDown: (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                void openRow(row);
+              }
+            },
+            tabIndex: 0,
+            role: "button",
+            "aria-label": row.title,
             style: { cursor: "pointer" },
           })}
           columns={[
@@ -110,7 +134,9 @@ export function MessagingInboxPage() {
               width: 100,
               render: (level: string) => (
                 <Tag color={LEVEL_COLOR[level] ?? "blue"} bordered={false}>
-                  {level || "info"}
+                  {t(`messaging.levelValues.${level || "info"}`, {
+                    defaultValue: level || "info",
+                  })}
                 </Tag>
               ),
             },
@@ -140,7 +166,7 @@ export function MessagingInboxPage() {
             },
           ]}
         />
-      </Card>
-    </PageContainer>
+      </div>
+    </AdminPage>
   );
 }

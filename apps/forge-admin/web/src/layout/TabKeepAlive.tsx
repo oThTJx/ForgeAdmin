@@ -1,4 +1,4 @@
-import { Spin } from "antd";
+import { Button, Spin } from "antd";
 import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { useMenus } from "../menu-context";
@@ -7,25 +7,42 @@ import { useTabs } from "../tab-context";
 
 /** Keep opened tab pages mounted; hide inactive ones (admin multi-tab cache). */
 export function TabKeepAlive() {
-  const { flat } = useMenus();
-  const { tabs, active } = useTabs();
+  const { flat, error, loading, reload } = useMenus();
+  const { tabs, active, remountKeys } = useTabs();
   const { t } = useTranslation();
 
-  if (flat === null) {
+  if (error) {
     return (
-      <div style={{ padding: 48, textAlign: "center" }}>
-        <Spin size="large" />
-        <div style={{ marginTop: 12, color: "rgba(0,0,0,0.45)" }}>{t("common.loadMenu")}</div>
+      <div className="fa-state-page">
+        <div className="fa-state-panel" role="alert">
+          <h1>{t("states.menuErrorTitle")}</h1>
+          <p>{t("states.menuErrorBody")}</p>
+          <Button type="primary" onClick={() => void reload()}>
+            {t("states.retry")}
+          </Button>
+        </div>
       </div>
     );
   }
 
-  // The tab provider adds the current location after menus resolve; redirecting
-  // here would race direct URL loads back to the home tab.
+  if (flat === null || loading) {
+    return (
+      <div className="fa-state-page" aria-busy="true">
+        <div className="fa-state-panel">
+          <Spin size="large" />
+          <div style={{ marginTop: 12, color: "var(--fa-text-2)" }}>{t("common.loadMenu")}</div>
+        </div>
+      </div>
+    );
+  }
+
   if (!tabs.length) {
     return (
-      <div style={{ padding: 48, textAlign: "center" }}>
-        <Spin size="large" />
+      <div className="fa-state-page">
+        <div className="fa-state-panel" role="status">
+          <h1>{t("states.noMenuTitle")}</h1>
+          <p>{t("states.noMenuBody")}</p>
+        </div>
       </div>
     );
   }
@@ -34,11 +51,28 @@ export function TabKeepAlive() {
     <div className="fa-tab-panes">
       {tabs.map((tab) => {
         const Comp = componentRegistry[tab.component_key];
+        const remount = remountKeys[tab.path] ?? 0;
+        const isActive = tab.path === active;
+        const bindPane = (node: HTMLDivElement | null) => {
+          if (!node) return;
+          if (isActive) {
+            node.removeAttribute("inert");
+            node.removeAttribute("aria-hidden");
+            node.removeAttribute("hidden");
+          } else {
+            node.setAttribute("inert", "");
+            node.setAttribute("aria-hidden", "true");
+            node.setAttribute("hidden", "");
+          }
+        };
+
         if (!Comp) {
           return (
             <div
-              key={tab.path}
-              style={{ display: tab.path === active ? "block" : "none" }}
+              key={`${tab.path}:${remount}`}
+              ref={bindPane}
+              className="fa-tab-pane"
+              style={{ display: isActive ? "block" : "none" }}
             >
               {t("common.unknownPage")}
               {tab.component_key}
@@ -48,19 +82,19 @@ export function TabKeepAlive() {
         return (
           <div
             key={tab.path}
+            ref={bindPane}
             className="fa-tab-pane"
-            style={{ display: tab.path === active ? "block" : "none" }}
+            style={{ display: isActive ? "block" : "none" }}
           >
-            {/* Per-pane Suspense so a pending lazy page never unmounts other tabs. */}
             <Suspense
               fallback={
                 <div style={{ padding: 48, textAlign: "center" }}>
                   <Spin size="large" />
-                  <div style={{ marginTop: 12, color: "rgba(0,0,0,0.45)" }}>{t("common.loadPage")}</div>
+                  <div style={{ marginTop: 12, color: "var(--fa-text-2)" }}>{t("common.loadPage")}</div>
                 </div>
               }
             >
-              <Comp />
+              <Comp key={`${tab.path}:${remount}`} />
             </Suspense>
           </div>
         );

@@ -1,0 +1,148 @@
+---
+audience: operator
+title: Forge troubleshooting guide
+---
+
+# Troubleshooting
+
+Start with the process output and the resolved Profile. Most boot failures are
+intentional fail-closed checks, not transient errors.
+
+```powershell
+cargo run -p forge-admin-server --bin forge-admin -- --check-profile
+cargo run -p forge-admin-server --bin forge-admin -- --list-modules
+Invoke-RestMethod http://127.0.0.1:3020/health
+Invoke-RestMethod http://127.0.0.1:3020/ready
+```
+
+## Boot and configuration
+
+| Symptom | Likely cause | Action |
+|---------|--------------|--------|
+| `FORGE_DATABASE_URL is required` | Local Cargo process did not load `.env` | Export the variable or use Docker Compose |
+| `FORGE_ADMIN_PASSWORD is required` | Missing seed password | Set the variable before first boot |
+| Password rejected as weak | Known weak value or policy failure | Use at least eight characters with letters and digits |
+| `FORGE_METRICS_TOKEN is required` | Non-loopback bind without metrics auth | Set a token or bind to loopback for local work |
+| `feature ... is missing` / profile feature error | Profile enables uncompiled Module | Add the matching Cargo feature or remove the Module row |
+| `MissingSeam` / seam preflight failure | `requires` has no provider | Enable/fix the provider Module or the descriptor |
+| `[ai]` validation error | Unknown model/provider/purpose or invalid model metadata | Fix the Profile or use the Admin AI policy page |
+| `feature assistant ...` / missing credentials | Assistant compiled but key unavailable | Set provider env key or configure the AI vault |
+| `STORAGE_DRIVER=s3 requires ...` | S3 selected without feature or bucket | Rebuild with `storage-s3` and set `FORGE_S3_BUCKET` |
+| Redis cache driver error | `FORGE_CACHE_DRIVER=redis` without URL | Set `FORGE_REDIS_URL` or choose `none`/`memory` |
+
+## Database and migrations
+
+### Connection fails
+
+Verify the database URL from the same shell that launches the API. Docker
+Compose uses the service name `postgres` inside the network; a host process uses
+`127.0.0.1` or the published port.
+
+### Migration checksum mismatch
+
+An applied migration changed. Do not edit published SQL to make the checksum
+pass. Restore the migration text or write a new forward migration. See
+[`UPGRADING.md`](UPGRADING.md).
+
+### Seeding did not update data
+
+Seeders are checksum-aware. `FORGE_RUN_SEEDS=0` disables product seeding, and
+`FORGE_SEED_FORCE=1` forces re-execution when intentionally changing a seed.
+
+## Login and sessions
+
+- Captcha is on by default. Set `FORGE_CAPTCHA=off` only in a controlled test
+  environment; machine smoke tests cannot solve the image challenge.
+- Behind HTTPS, verify `FORGE_PUBLIC_URL` and the Secure-cookie posture.
+- A 401 after a password or permission change can be expected: session
+  invalidation checks `perm_version` and user status.
+- If proxying, ensure `X-Forwarded-*` are overwritten by the edge before setting
+  `FORGE_TRUST_FORWARDED=1`.
+
+## Frontend
+
+### The UI loads but API calls fail
+
+- Confirm the API is on `3020` or update the Vite proxy.
+- Keep browser requests same-origin through the web server/proxy.
+- Confirm the browser is sending the HttpOnly session cookie.
+- Check browser origin against WebSocket and C-end CORS allowlists.
+
+### Menu or page is missing
+
+1. Confirm the Module is enabled in the resolved Profile.
+2. Confirm the feature was compiled into the binary.
+3. Export the Admin schema.
+4. Regenerate the web spec.
+5. Check that `component_key` exists in `apps/forge-admin/web/src/registry.tsx`.
+
+### Schema drift failure
+
+Regenerate the committed schema and generated client/types instead of editing
+the checksum by hand.
+
+## AI surfaces
+
+### AI pages exist but chat route is missing
+
+The AI policy pages are host surfaces; assistant chat requires
+`--features assistant`. Rebuild the API with the feature.
+
+### `missing credentials for ...`
+
+Either set the provider environment variable named by
+`[ai.providers.<name>].api_key_env`, or configure the matching provider secret
+through the Admin integrations AI provider page. The vault value caches into the
+process and takes precedence over the environment.
+
+### `unknown model for purpose`
+
+The purpose points to a model absent from `[[ai.models]]`. Add the model first,
+then update purpose routing. Valid purposes include `chat`, `tool_use`,
+`summarize`, `embed`, `rerank`, `extract`, and `judge`.
+
+### KB search returns no documents
+
+Only Markdown files with recognized front matter are indexed:
+
+```markdown
+---
+audience: public
+title: Example
+---
+```
+
+Allowed audiences are `public`, `customer`, and `operator`. Run
+`node scripts/kb/index-docs.mjs`, confirm it indexes at least one document, and
+restart or reload the host as appropriate.
+
+### Assistant proposes a mutating tool
+
+Confirm through the user interface. A pending confirmation token is intentional;
+do not bypass it or invoke the underlying Capability directly.
+
+## HTTP, files, and realtime
+
+| Symptom | Check |
+|---------|-------|
+| `413` on upload | `FORGE_MAX_UPLOAD_BYTES` and reverse-proxy body limit |
+| Upload extension rejected | `FORGE_UPLOAD_EXTS` |
+| Direct S3 upload fails CORS | Bucket CORS must allow the Admin origin and required methods |
+| WebSocket upgrade rejected | Origin allowlist, proxy Upgrade/Connection headers, and same-origin host |
+| SSE buffers/stalls | Disable proxy buffering and preserve `text/event-stream` |
+| `/docs` missing | Loopback-only default; set `FORGE_EXPOSE_DOCS=1` only when intended |
+| `/metrics` unauthorized | Pass the configured metrics token |
+
+## Gather a useful failure report
+
+Collect:
+
+- the exact failing command
+- `--check-profile` output with secrets removed
+- API startup log lines around the first error
+- OS, Rust, Node/pnpm, PostgreSQL, and Redis versions
+- whether Docker Compose or a local process is used
+- expected behavior and smallest reproduction
+
+Never paste session cookies, API keys, provider keys, database passwords, MFA
+peppers, vault contents, or unredacted customer data into an issue.

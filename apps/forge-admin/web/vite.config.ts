@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
+const apiTarget = process.env.VITE_PROXY_TARGET ?? "http://127.0.0.1:3020";
 
 function packageName(id: string) {
   const normalized = id.replaceAll("\\", "/");
@@ -30,6 +31,10 @@ export default defineConfig({
           if (!id.includes("node_modules")) return;
           const name = packageName(id);
           if (name.startsWith("@refinedev/")) return "refine";
+          if (name === "recharts" || name.startsWith("recharts/")) return "charts";
+          if (name === "i18next" || name.startsWith("react-i18next")) return "i18n";
+          if (name.startsWith("@dnd-kit/")) return "dnd";
+          if (name === "dayjs" || name.startsWith("dayjs/")) return "dates";
           if (name.startsWith("@ant-design/pro-")) return "pro";
           if (
             name === "antd" ||
@@ -58,9 +63,15 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:3020",
+        target: apiTarget,
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ""),
+      },
+      "/realtime": {
+        target: apiTarget,
+        // Preserve the browser Host so the same-origin WebSocket policy passes.
+        changeOrigin: false,
+        ws: true,
       },
     },
   },

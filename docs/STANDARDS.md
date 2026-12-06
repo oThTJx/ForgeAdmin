@@ -202,4 +202,6 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 
 - 公开面分级见 [`STABILITY.md`](STABILITY.md)。改 stable-intent API 必须写 CHANGELOG。
 - 格式升级见 [`UPGRADING.md`](UPGRADING.md)。
+- 启动、配置、AI、测试、排障与用户操作分别以 [`GETTING-STARTED.md`](GETTING-STARTED.md)、[`CONFIGURATION.md`](CONFIGURATION.md)、[`AI-PLATFORM.md`](AI-PLATFORM.md)、[`TESTING.md`](TESTING.md)、[`TROUBLESHOOTING.md`](TROUBLESHOOTING.md)、[`USER-GUIDE.md`](USER-GUIDE.md) 为可发现入口。
+- AI/人类协作的会话协议、证据格式和文档更新矩阵见 [`AI-COLLABORATION.md`](AI-COLLABORATION.md)；规范冲突仍以本文件为最高优先级。
 - `docs/superpowers/`、`docs/archive/` 不作现行规范；与本文件冲突时以本文件为准。
