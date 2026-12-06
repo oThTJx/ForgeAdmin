@@ -534,7 +534,7 @@ yet asserted (menu/page coverage only).
 
 ### Still open
 
-4. **Commit train** — split dirty WIP into logical commits (Safety → Messaging → Ecosystem → Frontend/Ops → Docs); no single mega-commit.
+4. **Commit train** — done (9 topical commits on `master` from remediation through ops/docs). Tree clean except ignored local `.cursor/settings.json`.
 5. **Release gates** — `ci.sh`, `REQUIRE_BACKUP=1`, optional `GOLDEN=1`, `security-audit`, then version bump + `v0.2.0`.
 6. **Task 35 gap** — optional: page→endpoint OpenAPI matrix.
 7. **Human review / Final Checkpoint** — after gates green.
