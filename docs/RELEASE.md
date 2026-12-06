@@ -3,8 +3,10 @@
 Deterministic gates before tagging a Forge platform release. Pair with
 [`SUPPORTED-VERSIONS.md`](SUPPORTED-VERSIONS.md) and [`UPGRADING.md`](UPGRADING.md).
 
-`v0.1.0` is created only at Plan 0 Final Checkpoint after Tasks 1–11 pass —
-not after intermediate docs or gate commits.
+Target tag for the platform-completeness master plan: **`v0.2.0`**. Do not tag
+until the Preflight and Contract sections below are green on a release commit.
+Workspace / frontend package versions remain `0.1.0` until that tag commit bumps
+them together.
 
 ## Preflight
 
@@ -33,13 +35,16 @@ not after intermediate docs or gate commits.
 
 ## Docs
 
-13. [ ] Changelog entry for user-visible changes under a single pre-tag `Unreleased` section (or the new version section created at tag time).
-14. [ ] `docs/UPGRADING.md` updated for any format / MSRV / dependency floor bump.
-15. [ ] `docs/SUPPORTED-VERSIONS.md` still matches pins in repo.
-16. [ ] `node scripts/check-docs-links.mjs` PASS on the live-doc allowlist.
+13. [x] Changelog entry for user-visible changes under a single pre-tag `Unreleased` section (or the new version section created at tag time).
+14. [x] `docs/UPGRADING.md` updated for readiness checks / worker probe / metrics (Task 34).
+15. [x] `docs/SUPPORTED-VERSIONS.md` still matches pins in repo (Rust 1.85, Node 20/22, pnpm 11.22, PG 15/16).
+16. [x] Live-doc allowlist includes ops runbooks/dashboards; `node scripts/check-docs-links.mjs` expected PASS before tag.
+17. [x] Operator surfaces documented: [ops/RUNBOOKS.md](ops/RUNBOOKS.md),
+    [ops/DASHBOARDS.md](ops/DASHBOARDS.md), [ops/BACKUP.md](ops/BACKUP.md);
+    `/ready` checks + `FORGE_WORKER_PROBE_PATH` called out in STANDARDS / CONFIGURATION / GETTING-STARTED / TROUBLESHOOTING.
 
 ## Tag
 
-17. [ ] Version bump in `workspace.package.version` / frontend `package.json` as needed.
-18. [ ] Annotated git tag `vX.Y.Z` on the release commit.
-19. [ ] Publish notes linking threat-model and upgrade sections for the release.
+18. [ ] Version bump in `workspace.package.version` / frontend `package.json` to `0.2.0`.
+19. [ ] Annotated git tag `v0.2.0` on the release commit (only after Preflight + Contract green).
+20. [ ] Publish notes linking threat-model and upgrade sections for the release.

@@ -12,8 +12,9 @@ use forge_kernel::di::Container;
 use forge_kernel::module::ModuleApp;
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_messaging::{
-    AudienceResolverSlot, CampaignStoreSlot, EmailTransportSlot, InboxStoreSlot, LogEmailTransport,
-    LogSmsTransport, PgCampaignStore, PgInboxStore, RealtimeHub, RealtimeHubSlot, SmsTransportSlot,
+    AudienceResolverSlot, CampaignStoreSlot, DisabledSmsTransport, EmailTransportSlot,
+    InboxStoreSlot, LogEmailTransport, PgCampaignStore, PgInboxStore, PgSuppressionStore,
+    RealtimeHub, RealtimeHubSlot, RecipientDirectorySlot, SmsTransportSlot, SuppressionStoreSlot,
 };
 use forge_module_messaging_api::{EmailTransport, SmsTransport};
 use forge_module_system::{
@@ -47,6 +48,9 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         config,
         database: db,
     } = input;
+    let loopback = forge_kernel::is_loopback_host(&config.listen.host);
+    forge_kernel::install_bind_context(loopback);
+    forge_kernel::assert_safe_for_bind(loopback)?;
     let role_plan = RuntimeRolePlan::for_role(config.process_role);
 
     let users = Arc::new(PgUserDirectory::new(db.clone()));
@@ -122,7 +126,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             .map_err(|e| format!("smtp transport: {e}"))?,
         None => Arc::new(LogEmailTransport),
     };
-    let sms0: Arc<dyn SmsTransport> = Arc::new(LogSmsTransport);
+    let sms0: Arc<dyn SmsTransport> = Arc::new(DisabledSmsTransport::default());
     let objects0 = crate::config::build_object_store(&config).await?;
 
     let ai_vault = forge_module_integrations::empty_ai_vault();
@@ -130,7 +134,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         if integrations_enabled {
             let pepper = resolve_integrations_pepper(
                 config.integrations_pepper.as_deref(),
-                is_loopback_host(&config.listen.host),
+                loopback,
             )?;
             let store: Arc<dyn forge_module_integrations::ConnectionStore> = Arc::new(
                 forge_module_integrations::PgConnectionStore::with_pepper(db.clone(), &pepper)
@@ -143,10 +147,14 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 objects0,
                 ai_vault.clone(),
             );
-            runtime
-                .boot_apply_all()
-                .await
-                .map_err(|e| format!("integrations boot apply: {e}"))?;
+            if let Err(e) = runtime.boot_apply_all().await {
+                // Do not abort boot — operators fix vault via Admin; failures are logged
+                // and each connection is marked `apply_error` for health/status surfaces.
+                tracing::warn!(
+                    error = %e,
+                    "integrations boot apply incomplete; see connection status"
+                );
+            }
             let apply: Arc<dyn forge_module_integrations::IntegrationApply> = runtime.clone();
             let payment_events: Arc<dyn forge_module_integrations::PaymentEventStore> =
                 Arc::new(forge_module_integrations::PgPaymentEventStore::new(db.clone()));
@@ -167,18 +175,30 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         };
 
     let sms_for_member = sms_driver.clone();
+    // Build the PG job queue before Module assemble so messaging can satisfy
+    // `requires("jobs.queue")` with the same instance workers later claim from.
+    let shared_job_queue: Arc<dyn forge_jobs::JobQueue> =
+        Arc::new(forge_jobs::PgJobQueue::new(db.clone()));
     let messaging_slots = if messaging_enabled {
         let audience = Arc::new(wiring::audience::CatalogAudienceResolver::new(
             users.clone(),
             catalog.clone(),
         ));
+        let recipients = Arc::new(wiring::recipients::AttrRecipientDirectory::new(
+            users.clone(),
+        ));
+        let suppressions: Arc<dyn forge_module_messaging::SuppressionStore> =
+            Arc::new(PgSuppressionStore::new(db.clone()));
         Some(wiring::modules::MessagingAssembleSlots {
             audience: AudienceResolverSlot(audience),
             inbox: InboxStoreSlot(inbox_store.clone()),
             campaigns: CampaignStoreSlot(campaign_store.clone()),
+            recipients: RecipientDirectorySlot(recipients),
+            suppressions: SuppressionStoreSlot(suppressions),
             hub: RealtimeHubSlot(realtime_hub.clone()),
             email: EmailTransportSlot(email_driver),
             sms: SmsTransportSlot(sms_driver),
+            job_queue: forge_module_messaging::JobQueueSlot(Some(shared_job_queue.clone())),
         })
     } else {
         None
@@ -196,11 +216,14 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             Arc::new(HostPaymentMemberAuth {
                 store: store.clone(),
             });
+        let sms_codes: forge_module_member::SharedSmsCodes =
+            Arc::new(forge_module_member::PgSmsCodeStore::new(db.clone()));
         (
             Some(wiring::modules::MemberAssembleSlots {
                 members: forge_module_member::MemberStoreSlot(store),
                 wechat: forge_module_member::WeChatLoginSlot(wechat),
                 sms: forge_module_member::MemberSmsSlot(sms_for_member),
+                sms_codes: forge_module_member::SmsCodesSlot(sms_codes),
             }),
             Some(auth),
         )
@@ -223,6 +246,9 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot(
                     payment_member_auth,
                 ),
+                payment_job_queue: forge_module_integrations::PaymentJobQueueSlot(Some(
+                    shared_job_queue.clone(),
+                )),
                 ai_vault: forge_module_integrations::AiVaultSlot(ai_vault),
             })
         }
@@ -267,6 +293,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         modules.job_handlers,
         users_dyn.clone(),
         &config,
+        shared_job_queue.clone(),
     )
     .await?;
     // Listener bind (outbox dispatcher) stays after migrate + module start.
@@ -281,14 +308,37 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
     let audit: Arc<dyn AuditSink> = pg_audit;
     let uow: Arc<dyn AdminUnitOfWork> = Arc::new(db.clone());
-    let admin_rt = wiring::admin::build_runtime(
+    let mut admin_rt = wiring::admin::build_runtime(
         audit.clone(),
         uow,
         outbox.appender.clone(),
         std::mem::take(&mut modules.resources),
         std::mem::take(&mut modules.providers),
         tenant_mode,
+        &config.tenant_unscoped_allow,
     )?;
+    #[cfg(feature = "orders")]
+    {
+        let orders_on = resolved
+            .modules
+            .iter()
+            .any(|row| row.enable && row.module == forge_module_orders::MODULE_ID);
+        if orders_on {
+            let exec: Arc<dyn forge_data::Executor> = Arc::new(db.clone());
+            forge_module_orders::register_lifecycle_actions(&mut admin_rt, exec);
+        }
+    }
+    #[cfg(feature = "module-mall")]
+    {
+        let mall_on = resolved
+            .modules
+            .iter()
+            .any(|row| row.enable && row.module == forge_module_mall::MODULE_ID);
+        if mall_on {
+            let exec: Arc<dyn forge_data::Executor> = Arc::new(db.clone());
+            forge_module_mall::register_actions(&mut admin_rt, exec);
+        }
+    }
     let admin: AppAdmin = Arc::new(admin_rt);
 
     let sessions_dyn: SharedSessions = sessions;
@@ -308,6 +358,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         &mut modules.menus,
         &mut modules.permission_codes,
     );
+    #[cfg(feature = "assistant")]
+    crate::wiring::kb_contrib::append(&mut modules.menus, &mut modules.permission_codes);
+    #[cfg(feature = "mcp-http")]
+    crate::wiring::mcp_contrib::append(&mut modules.menus, &mut modules.permission_codes);
+    #[cfg(feature = "agent-run")]
+    crate::wiring::runs_contrib::append(&mut modules.menus, &mut modules.permission_codes);
     let menus = modules.menus.clone();
     let seed_inbox = messaging_enabled.then(|| inbox_store.clone());
 
@@ -318,10 +374,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         modules.protected_routes,
         realtime_hub.clone(),
         messaging_enabled,
+        &modules.resources,
     )?;
 
     let run_seeds = config.run_seeds;
     let seed_force = config.seed_force;
+    let seed_samples = config.seed_samples;
     let admin_password = config.admin_password.clone();
 
     wiring::di::bind_all(
@@ -342,6 +400,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             permission_codes: Arc::new(modules.permission_codes),
             job_admin: jobs.job_admin,
             storage,
+            job_queue: shared_job_queue.clone(),
             openapi_value: http.openapi_value,
             http_metrics: http.http_metrics,
             urls: http.urls,
@@ -372,6 +431,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             db: &db,
             admin_password,
             seed_force,
+            seed_samples,
             catalog,
             users: users_dyn,
             hasher: hasher_bind,
@@ -389,11 +449,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         runtime_roles: jobs.role_runtime,
         module_app,
     })
-}
-
-fn is_loopback_host(host: &str) -> bool {
-    let h = host.trim().trim_matches(|c| c == '[' || c == ']');
-    matches!(h, "127.0.0.1" | "::1" | "localhost")
 }
 
 fn resolve_integrations_pepper(configured: Option<&str>, loopback: bool) -> Result<Vec<u8>, String> {

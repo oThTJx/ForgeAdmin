@@ -65,13 +65,15 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | 项 | 状态 | 证据 |
 |----|------|------|
 | 多租户产品路径 | 文档落地；host `FORGE_TENANT_MODE` 样板待做 | [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md) |
-| MFA / WebAuthn / API Key 可发现 | status API + Profile 卡片；enroll UX 待做 | `GET /admin/security/status` · [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md) |
+| MFA / WebAuthn / API Key 可发现 | status API + Profile TOTP/WebAuthn/API Key；WebAuthn 为 Beta（loopback soft enroll；login assertion 待做） | `GET /admin/security/status` · [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md) |
 | 审计与写路径一致 | 策略文档；host 已同库 UoW+audit | [`ops/AUDIT-CONSISTENCY.md`](ops/AUDIT-CONSISTENCY.md) |
 | Temporal 运维样板 | 文档（FailClosed + 无 History 内嵌） | [`ops/WORKFLOW-TEMPORAL.md`](ops/WORKFLOW-TEMPORAL.md) |
 | 搜索分级 | L0/L1/L2 文档 | [`ops/SEARCH.md`](ops/SEARCH.md) |
-| 浏览器 e2e 门禁 | 可选 `REQUIRE_E2E=1` → `e2e-admin` | [`FRONTENDS.md`](FRONTENDS.md) |
+| 浏览器 e2e 门禁 | 可选 `REQUIRE_E2E=1` / `GOLDEN=1` → `e2e-admin` + `ui-golden-path.mjs` | [`FRONTENDS.md`](FRONTENDS.md) |
+| Day-2 可观测 / runbook | `/ready` 依赖检查、`forge_domain_failures_total`、worker probe | [`ops/RUNBOOKS.md`](ops/RUNBOOKS.md) · [`ops/DASHBOARDS.md`](ops/DASHBOARDS.md) |
 | OpenAPI 客户端 | 导出与生成指南 | [`ops/OPENAPI-CLIENTS.md`](ops/OPENAPI-CLIENTS.md) |
 | AI authoring 夹具 | AllFixtures + event-consumer patterns + evidence | `scripts/ai-authoring/` |
+| `v0.2.0` 发版证据 | 文档就绪；全量 `ci.sh` / workspace tests / tag **待跑** | [`RELEASE.md`](RELEASE.md) · [completeness plan](superpowers/plans/2026-12-06-platform-completeness-master.md) |
 
 ## 刻意不做（持续）
 

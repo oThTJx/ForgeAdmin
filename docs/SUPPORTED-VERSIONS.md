@@ -6,7 +6,7 @@ Canonical matrix for Forge platform releases. CI and
 
 | Component | Minimum | Current / CI default | Notes |
 |-----------|---------|----------------------|-------|
-| Rust | **1.85** (`rust-version`) | stable (CI) | Edition 2021; MSRV job exercises 1.85 |
+| Rust | **1.85** (`rust-version`) | stable (CI) | Edition 2021; MSRV job exercises 1.85. Feature `storage-s3` / `--all-features` needs stable (aws-sdk-s3 floor ≈ **1.94.1**); not part of the default-product MSRV. |
 | PostgreSQL | **15** | **16** (`postgres:16`) | Product host requires Postgres |
 | Redis | **7** | **7-alpine** | Session / rate-limit auxiliary |
 | Node.js | **20** | **22** (CI) | Frontend shells + Admin SDK; `package.json` engines `>=20` (local 24+ may warn upstream only; support/CI stay on 20/22) |

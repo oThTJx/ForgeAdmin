@@ -6,6 +6,13 @@
 
 ### Fixed
 
+- `FORGE_TENANT_MODE=required` preflight now uses an explicit
+  `FORGE_TENANT_UNSCOPED_ALLOW` (plus builtin core prefixes) instead of a
+  hard-coded silent prefix skip; AI provider `base_url` is validated on write
+  and probes use a no-redirect client.
+- OpenAPI catalog covers storage `GET /admin/files/capabilities`,
+  `POST /admin/files/reaper`, and task schedule preview/pause/resume/run-now /
+  dead-letter purge routes so `build_checked` matches the assembled Router.
 - `scripts/check-registry-matrix` expected module lists now match `modules.toml`
   (distribution / mall / affiliate / case-analysis under the matching features
   and `--all-features`), so the CI registry gate no longer fails closed on a
@@ -23,6 +30,14 @@
 
 ### Added
 
+- Ops runbooks (`docs/ops/RUNBOOKS.md`) and dashboard/alert notes
+  (`docs/ops/DASHBOARDS.md`); `/ready` now reports `checks.db` /
+  `object_store` / `job_queue`, and workers refresh
+  `FORGE_WORKER_PROBE_PATH`.
+- Prometheus `forge_domain_failures_total{kind}` for login / delivery / job /
+  webhook failures.
+- Admin frontend coverage gate: affiliate resource map, optional-module menu
+  seeds, orphan registry keys and orphan `src/pages` detection.
 - `forge_run::RunKindContribution` so Modules can advertise durable run kinds.
 - Module-level tests for `forge-module-orders` (resource shape, soft-delete
   filter typing, Contribution registration).

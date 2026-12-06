@@ -141,6 +141,10 @@ pub async fn put_providers(
         return Err(WebError::BadRequest("providers required".into()));
     }
     doc.providers = body.providers;
+    for provider in doc.providers.values() {
+        crate::http::egress::validate_provider_base_url(provider.base_url.trim())
+            .map_err(WebError::BadRequest)?;
+    }
     let next = ai_config_from_document(doc.clone()).map_err(map_cfg)?;
     policy_store
         .save_overlay(&doc)
@@ -377,9 +381,10 @@ pub async fn test_provider(
     if base.trim().is_empty() {
         return Err(WebError::BadRequest("base_url required".into()));
     }
-    // Lightweight reachability: HEAD/GET models list when OpenAI-compat.
+    crate::http::egress::validate_provider_base_url(base.trim()).map_err(WebError::BadRequest)?;
+    // Lightweight reachability: GET models list when OpenAI-compat (no redirects).
     let url = format!("{}/models", base.trim_end_matches('/'));
-    let client = reqwest::Client::new();
+    let client = crate::http::egress::guarded_client().map_err(WebError::Internal)?;
     let res = client
         .get(&url)
         .bearer_auth(&key)

@@ -83,10 +83,14 @@ pub struct AppConfig {
     pub event_relay_batch: usize,
     /// Job worker idle sleep when the queue is empty (`FORGE_JOB_IDLE_MS`, default 1000).
     pub job_idle: Duration,
+    /// Worker liveness probe file (`FORGE_WORKER_PROBE_PATH`, default `.dev/worker.probe`).
+    pub worker_probe_path: std::path::PathBuf,
     /// Browser WebSocket Origin policy (`FORGE_WS_ALLOWED_ORIGINS`; default same-origin).
     pub ws_origins: OriginPolicy,
     /// Run named seeders after migrations (`FORGE_RUN_SEEDS`, product default `1`).
     pub run_seeds: bool,
+    /// Include orders/CRM demo sample rows (`FORGE_SEED_SAMPLES`, default `0`).
+    pub seed_samples: bool,
     /// Force re-run when checksum changes (`FORGE_SEED_FORCE`, default `0`).
     pub seed_force: bool,
     /// Optional `--profile <path>` override (wins over `FORGE_PROFILE_DIR`).
@@ -109,6 +113,10 @@ pub struct AppConfig {
     pub webauthn_origin: Option<String>,
     /// Tenant row filter mode (`FORGE_TENANT_MODE`).
     pub tenant_mode: TenantMode,
+    /// Resource ids / id-prefixes allowed without `tenant_id` when mode is `required`
+    /// (`FORGE_TENANT_UNSCOPED_ALLOW`, comma-separated). Merged with
+    /// [`default_tenant_unscoped_allow`].
+    pub tenant_unscoped_allow: Vec<String>,
 }
 
 impl AppConfig {
@@ -277,6 +285,12 @@ impl AppConfig {
         let event_relay_batch =
             parse_event_relay_batch(std::env::var("FORGE_EVENT_RELAY_BATCH").ok().as_deref())?;
         let job_idle = parse_job_idle_ms(std::env::var("FORGE_JOB_IDLE_MS").ok().as_deref())?;
+        let worker_probe_path = std::env::var("FORGE_WORKER_PROBE_PATH")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(".dev/worker.probe"));
 
         let ws_origins =
             parse_ws_allowed_origins(std::env::var("FORGE_WS_ALLOWED_ORIGINS").ok().as_deref())?;
@@ -285,6 +299,11 @@ impl AppConfig {
             std::env::var("FORGE_RUN_SEEDS").ok().as_deref(),
             matches!(mode, EnvMode::Admin),
             "FORGE_RUN_SEEDS",
+        )?;
+        let seed_samples = parse_env_bool(
+            std::env::var("FORGE_SEED_SAMPLES").ok().as_deref(),
+            false,
+            "FORGE_SEED_SAMPLES",
         )?;
         let seed_force = parse_env_bool(
             std::env::var("FORGE_SEED_FORCE").ok().as_deref(),
@@ -299,6 +318,9 @@ impl AppConfig {
         let webauthn_rp_id = optional_env_secret("FORGE_WEBAUTHN_RP_ID");
         let webauthn_origin = optional_env_secret("FORGE_WEBAUTHN_ORIGIN");
         let tenant_mode = parse_tenant_mode(std::env::var("FORGE_TENANT_MODE").ok().as_deref())?;
+        let tenant_unscoped_allow = parse_tenant_unscoped_allow(
+            std::env::var("FORGE_TENANT_UNSCOPED_ALLOW").ok().as_deref(),
+        );
         let member_cors_origins = std::env::var("FORGE_MEMBER_CORS_ORIGINS")
             .ok()
             .map(|s| {
@@ -328,8 +350,10 @@ impl AppConfig {
             cache_namespace,
             event_relay_batch,
             job_idle,
+            worker_probe_path,
             ws_origins,
             run_seeds,
+            seed_samples,
             seed_force,
             profile_path: None,
             bundles_dir: None,
@@ -341,6 +365,7 @@ impl AppConfig {
             webauthn_rp_id,
             webauthn_origin,
             tenant_mode,
+            tenant_unscoped_allow,
         })
     }
 
@@ -359,6 +384,7 @@ impl AppConfig {
                 allowed_exts: vec!["txt".into()],
                 upload_intent_ttl_secs: 900,
                 direct_upload: false,
+                quota_bytes_per_owner: 0,
             },
             storage_driver: StorageDriver::Local,
             trust_forwarded: false,
@@ -374,8 +400,10 @@ impl AppConfig {
             cache_namespace: "forge".into(),
             event_relay_batch: 100,
             job_idle: Duration::from_millis(1000),
+            worker_probe_path: std::path::PathBuf::from(".dev/worker.probe"),
             ws_origins: OriginPolicy::same_origin(),
             run_seeds: true,
+            seed_samples: false,
             seed_force: false,
             profile_path: None,
             bundles_dir: None,
@@ -387,6 +415,7 @@ impl AppConfig {
             webauthn_rp_id: None,
             webauthn_origin: None,
             tenant_mode: TenantMode::Off,
+            tenant_unscoped_allow: default_tenant_unscoped_allow(),
         }
     }
 
@@ -523,8 +552,7 @@ pub fn parse_job_idle_ms(raw: Option<&str>) -> Result<Duration, String> {
 }
 
 fn is_loopback_host(host: &str) -> bool {
-    let h = host.trim().trim_matches(|c| c == '[' || c == ']');
-    matches!(h, "127.0.0.1" | "::1" | "localhost")
+    forge_kernel::is_loopback_host(host)
 }
 
 fn optional_env_secret(name: &str) -> Option<String> {
@@ -547,6 +575,44 @@ pub fn parse_tenant_mode(raw: Option<&str>) -> Result<TenantMode, String> {
             "FORGE_TENANT_MODE must be off|required, got {other}"
         )),
     }
+}
+
+/// Built-in unscoped prefixes for core/meta resources (single-tenant surfaces).
+pub fn default_tenant_unscoped_allow() -> Vec<String> {
+    vec![
+        "system.".into(),
+        "monitor.".into(),
+        "storage.".into(),
+        "messaging.".into(),
+        "task.".into(),
+        "integrations.".into(),
+    ]
+}
+
+/// Merge builtins with comma-separated `FORGE_TENANT_UNSCOPED_ALLOW` entries
+/// (exact resource ids or trailing-dot prefixes).
+pub fn parse_tenant_unscoped_allow(raw: Option<&str>) -> Vec<String> {
+    let mut out = default_tenant_unscoped_allow();
+    if let Some(raw) = raw {
+        for part in raw.split(',') {
+            let t = part.trim();
+            if !t.is_empty() && !out.iter().any(|e| e == t) {
+                out.push(t.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// True when `resource_id` matches an allowlist entry (exact or prefix).
+pub fn tenant_resource_unscoped_allowed(resource_id: &str, allow: &[String]) -> bool {
+    allow.iter().any(|entry| {
+        if entry.ends_with('.') {
+            resource_id.starts_with(entry.as_str())
+        } else {
+            resource_id == entry.as_str()
+        }
+    })
 }
 
 /// Parse `FORGE_CACHE_DRIVER` / `FORGE_CACHE_NAMESPACE`.
@@ -616,6 +682,7 @@ mod tests {
                 allowed_exts: vec![],
                 upload_intent_ttl_secs: 900,
                 direct_upload: false,
+                quota_bytes_per_owner: 0,
             },
             storage_driver: StorageDriver::Local,
             trust_forwarded: false,
@@ -631,8 +698,10 @@ mod tests {
             cache_namespace: "forge".into(),
             event_relay_batch: 100,
             job_idle: Duration::from_millis(1000),
+            worker_probe_path: std::path::PathBuf::from(".dev/worker.probe"),
             ws_origins: OriginPolicy::same_origin(),
             run_seeds: true,
+            seed_samples: false,
             seed_force: false,
             profile_path: None,
             bundles_dir: None,
@@ -644,6 +713,7 @@ mod tests {
             webauthn_rp_id: None,
             webauthn_origin: None,
             tenant_mode: TenantMode::Off,
+            tenant_unscoped_allow: default_tenant_unscoped_allow(),
         };
         assert_eq!(cfg.max_body_bytes(), 100 * 2 + 256 * 1024);
     }
@@ -815,8 +885,10 @@ mod tests {
     fn seed_flags_default_run_enabled_force_off() {
         assert!(parse_env_bool(None, true, "FORGE_RUN_SEEDS").unwrap());
         assert!(!parse_env_bool(None, false, "FORGE_SEED_FORCE").unwrap());
+        assert!(!parse_env_bool(None, false, "FORGE_SEED_SAMPLES").unwrap());
         let cfg = AppConfig::for_test("postgres://x");
         assert!(cfg.run_seeds);
+        assert!(!cfg.seed_samples);
         assert!(!cfg.seed_force);
     }
 

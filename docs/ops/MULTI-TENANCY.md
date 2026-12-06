@@ -31,10 +31,15 @@ Threat model: [`docs/security/THREAT-MODEL.md`](../security/THREAT-MODEL.md) § 
 ## Author checklist (tenant-mode Profile)
 
 1. Set `FORGE_TENANT_MODE=required` (host interpret; fail closed).
-2. Login / session must bind `tenant` into identity attrs (seed admin uses
-   `default`; CompositeAuth fills `default` only when mode is required and missing).
-3. Every `AdminResourceSpec` that holds customer data declares a `tenant_id` field
-   (read-only on forms) and provider columns include it.
+2. Login / session must bind `tenant` into identity attrs. Missing attr fails
+   closed (`RecordScope::None`) — the host **does not** invent `"default"`.
+3. Every business `AdminResourceSpec` declares a `tenant_id` field (read-only on
+   forms) and provider columns include it. Host boot preflight fails when
+   `FORGE_TENANT_MODE=required` and a business resource omits the field **and**
+   is not listed in `FORGE_TENANT_UNSCOPED_ALLOW` (exact id or trailing-dot
+   prefix). Allowlisted resources boot with a warning (single-tenant risk).
+   Core prefixes (`system.` / `monitor.` / `storage.` / `messaging.` / `task.` /
+   `integrations.`) are built-in allowlist entries.
 4. Jobs / outbox payloads carry `tenant_id`; workers rebuild `ModuleContext` before
    handlers.
 5. Tests: cross-tenant list/get/update return empty / 404 / forbidden — never data.

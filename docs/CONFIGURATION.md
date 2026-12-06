@@ -63,6 +63,7 @@ interpolate the Compose services. The Rust process consumes the resulting
 | `FORGE_PUBLIC_URL` | Production | none | Absolute public origin used for links, cookies, and WebAuthn fallback |
 | `FORGE_PROFILE_DIR` | No | embedded | File profile location when `--profile` is absent |
 | `FORGE_RUN_SEEDS` | No | `1` for Admin | Run named product seeders after migrations |
+| `FORGE_SEED_SAMPLES` | No | `0` | Include orders/CRM demo sample rows (opt-in) |
 | `FORGE_SEED_FORCE` | No | `0` | Re-run a seeder when its checksum changed |
 
 `FORGE_ADMIN_PASSWORD` must be at least eight characters and include letters and
@@ -101,6 +102,7 @@ entries unreadable.
 | `FORGE_CACHE_NAMESPACE` | `forge` | Cache key namespace |
 | `FORGE_EVENT_RELAY_BATCH` | `100` | Outbox relay batch size; must be positive |
 | `FORGE_JOB_IDLE_MS` | `1000` | Worker idle delay; must be positive |
+| `FORGE_WORKER_PROBE_PATH` | `.dev/worker.probe` | Worker liveness probe file (mtime / JSON `ok`) |
 
 PostgreSQL remains the authority for users, permissions, sessions, jobs, runs,
 audit, and product data. A cache can accelerate reads but must not become the
@@ -156,6 +158,7 @@ credentials are configured.
 | `FORGE_TRUST_FORWARDED` | `0` | Set to `1` only behind a trusted proxy that overwrites forwarded headers |
 | `FORGE_WS_ALLOWED_ORIGINS` | same-origin | Comma-separated absolute origins for cross-site WebSocket upgrades |
 | `FORGE_TENANT_MODE` | `off` | `off` or `required`; required adds tenant row constraints from identity attrs |
+| `FORGE_TENANT_UNSCOPED_ALLOW` | builtins (`system.` / `monitor.` / `storage.` / `messaging.` / `task.` / `integrations.`) | Comma-separated resource ids or trailing-dot prefixes allowed without `tenant_id` when mode is `required` (boot warns) |
 | `FORGE_EXPOSE_DOCS` | loopback only | Serve `/docs` and `/openapi.json` |
 | `FORGE_METRICS_TOKEN` | required off loopback | Token checked by `GET /metrics` |
 
@@ -218,12 +221,12 @@ cost_per_1k_output = 0.6
 | Orders | `orders` (default) | `admin` Bundle |
 | CRM | `crm` (default) | `admin` Bundle |
 | Member identity | `member` (default) | `admin` Bundle |
-| Ecosystem distribution | `module-distribution` | Enable `forge.module.distribution` in a Bundle |
-| Ecosystem mall | `module-mall` | Enable distribution and mall in a Bundle |
-| Ecosystem affiliate | `module-affiliate` | Enable distribution and affiliate in a Bundle |
+| Product distribution | `module-distribution` | Enable `forge.module.distribution` in a Bundle |
+| Product mall | `module-mall` | Enable distribution and mall in a Bundle |
+| Product affiliate | `module-affiliate` | Enable distribution and affiliate in a Bundle |
 | Operator/customer assistant | `assistant` | `[ai]` and `[assistant.*]` |
 | Durable agent runs | `agent-run` | `[agent.runs]` |
-| Case-analysis run tracer | `module-case-analysis` | Case-analysis Module plus `[agent.runs]` |
+| Case-analysis **Proof** tracer (optional) | `module-case-analysis` | Not a product module; Bundle `case-analysis` + `[agent.runs]`; menu reuses Runs |
 | Read-only HTTP MCP | `mcp-http` | No extra profile section |
 | S3 object storage | `storage-s3` | `FORGE_STORAGE_DRIVER=s3` |
 | OTLP export | `otel` | `FORGE_OTLP_ENDPOINT` |
