@@ -1,12 +1,23 @@
-//! `POST /admin/runs` — durable agent run trigger (feature `agent-run`).
+//! Durable agent runs operator API (feature `agent-run`).
+//!
+//! - `POST /admin/runs` — async start (`runs.create`)
+//! - `GET /admin/runs` / `{id}` / `{id}/steps` / `{id}/artifacts`
+//! - `GET /admin/runs/kinds` — contributed executable kinds (empty when no tracer Module)
+//! - `POST /admin/runs/{id}/review` — approve/reject (`runs.review`, no self-approval)
+//! - `POST /admin/runs/{id}/restart` — recover pending/waiting execution
 
 use forge_auth::CurrentUser;
-use forge_run::{RunId, RunTrigger, TriggerError, TriggerRequest};
-use forge_web::{Inject, Json, WebError};
+use forge_kernel::core::permissions_grant;
+use forge_run::{
+    AgentRun, RunId, RunLifecycleStore, RunStatus, RunTrigger, TriggerError, TriggerRequest,
+};
+use forge_web::{Inject, Json, Path, Query, WebError};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 pub type RunFuture<'a> = Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
 
@@ -18,12 +29,15 @@ pub trait RunExecutor: Send + Sync {
 
 #[derive(Clone)]
 pub struct RunsGateway {
-    pub trigger: std::sync::Arc<RunTrigger>,
-    /// Permission required to start runs (deny by default when empty check fails).
-    pub required_permission: String,
+    pub trigger: Arc<RunTrigger>,
+    pub store: Arc<dyn RunLifecycleStore>,
+    /// Permission to start / list / restart (default `runs.create`).
+    pub create_permission: String,
+    /// Permission to approve/reject (default `runs.review`).
+    pub review_permission: String,
     /// Kinds with an executor wired by the host. Empty fails closed.
     pub supported_kinds: Vec<String>,
-    pub executor: Option<std::sync::Arc<dyn RunExecutor>>,
+    pub executor: Option<Arc<dyn RunExecutor>>,
 }
 
 impl RunsGateway {
@@ -34,13 +48,63 @@ impl RunsGateway {
             .ok_or_else(|| format!("run kind `{kind}` has no configured executor"))?;
         executor.execute(id, kind).await
     }
+
+    fn spawn_execute(&self, id: RunId, kind: String) {
+        let gateway = self.clone();
+        tokio::spawn(async move {
+            if let Err(e) = gateway.execute_triggered(&id, &kind).await {
+                tracing::warn!(run_id = %id.0, kind = %kind, error = %e, "async run execute failed");
+            }
+        });
+    }
+}
+
+fn user_grants(user: &CurrentUser, required: &str) -> bool {
+    if required.is_empty() {
+        return true;
+    }
+    permissions_grant(user.user.permissions.iter().map(String::as_str), required)
+}
+
+fn require_create(user: &CurrentUser, gateway: &RunsGateway) -> Result<(), WebError> {
+    if user_grants(user, &gateway.create_permission) {
+        Ok(())
+    } else {
+        Err(WebError::Forbidden("runs.create required".into()))
+    }
+}
+
+fn require_review(user: &CurrentUser, gateway: &RunsGateway) -> Result<(), WebError> {
+    if user_grants(user, &gateway.review_permission) {
+        Ok(())
+    } else {
+        Err(WebError::Forbidden("runs.review required".into()))
+    }
+}
+
+fn status_value(status: RunStatus) -> Value {
+    serde_json::to_value(status).unwrap_or_else(|_| json!("unknown"))
+}
+
+fn run_json(run: &AgentRun) -> Value {
+    json!({
+        "id": run.id.0,
+        "kind": run.kind,
+        "status": status_value(run.status),
+        "input": run.input,
+        "current_step": run.current_step,
+        "artifacts": run.artifacts,
+        "created_by": run.created_by.user_id,
+        "tenant": run.tenant.as_ref().map(|t| t.as_str()),
+        "last_checkpoint": run.last_checkpoint,
+    })
 }
 
 #[derive(Debug, Deserialize)]
 pub struct StartRunBody {
     pub kind: String,
     #[serde(default)]
-    pub input: serde_json::Value,
+    pub input: Value,
     #[serde(default)]
     pub dedupe_key: Option<String>,
 }
@@ -55,16 +119,8 @@ pub async fn start_run(
     user: CurrentUser,
     Inject(gateway): Inject<RunsGateway>,
     Json(body): Json<StartRunBody>,
-) -> Result<Json<serde_json::Value>, WebError> {
-    if !gateway.required_permission.is_empty()
-        && !user
-            .user
-            .permissions
-            .iter()
-            .any(|p| p == &gateway.required_permission)
-    {
-        return Err(WebError::Forbidden("runs.create required".into()));
-    }
+) -> Result<Json<Value>, WebError> {
+    require_create(&user, &gateway)?;
     if !gateway
         .supported_kinds
         .iter()
@@ -91,11 +147,9 @@ pub async fn start_run(
             TriggerError::Invalid(m) => WebError::BadRequest(m),
             TriggerError::Store(s) => WebError::Internal(s.to_string()),
         })?;
+    // Async start: never block the HTTP request on long-running execution.
     if result.created {
-        gateway
-            .execute_triggered(&result.run_id, &kind)
-            .await
-            .map_err(WebError::Internal)?;
+        gateway.spawn_execute(result.run_id.clone(), kind);
     }
     Ok(Json(json!(StartRunResponse {
         run_id: result.run_id.0,
@@ -112,24 +166,31 @@ pub struct ReviewRunBody {
 
 pub async fn review_run(
     user: CurrentUser,
-    forge_web::Path(id): forge_web::Path<String>,
+    Path(id): Path<String>,
     Inject(gateway): Inject<RunsGateway>,
     Json(body): Json<ReviewRunBody>,
-) -> Result<Json<serde_json::Value>, WebError> {
-    if !gateway.required_permission.is_empty()
-        && !user
-            .user
-            .permissions
-            .iter()
-            .any(|permission| permission == &gateway.required_permission)
-    {
-        return Err(WebError::Forbidden("runs.create required".into()));
-    }
+) -> Result<Json<Value>, WebError> {
+    require_review(&user, &gateway)?;
     let executor = gateway
         .executor
         .as_ref()
         .ok_or_else(|| WebError::Unavailable("no run executor configured".into()))?;
     let run_id = RunId(id);
+    let run = gateway
+        .store
+        .load(&run_id)
+        .map_err(|e| match e {
+            forge_run::RunError::NotFound => WebError::NotFound,
+            other => WebError::Internal(other.to_string()),
+        })?;
+    if run
+        .created_by
+        .user_id
+        .as_deref()
+        .is_some_and(|uid| uid == user.user.id)
+    {
+        return Err(WebError::Forbidden("self_approval_forbidden".into()));
+    }
     match body.decision.as_str() {
         "approve" => executor
             .approve(&run_id)
@@ -149,6 +210,131 @@ pub async fn review_run(
         }
     }
     Ok(Json(json!({"ok": true, "run_id": run_id.0})))
+}
+
+pub async fn list_runs(
+    user: CurrentUser,
+    Inject(gateway): Inject<RunsGateway>,
+    Query(params): Query<BTreeMap<String, String>>,
+) -> Result<Json<Value>, WebError> {
+    require_create(&user, &gateway)?;
+    let limit = params
+        .get("limit")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(50)
+        .min(200);
+    let status_filter = params.get("status").cloned();
+    let mut items = Vec::new();
+    for id in gateway.store.list_ids() {
+        let Ok(run) = gateway.store.load(&id) else {
+            continue;
+        };
+        if let Some(want) = &status_filter {
+            let have = status_value(run.status);
+            if have.as_str() != Some(want.as_str()) {
+                continue;
+            }
+        }
+        items.push(run_json(&run));
+        if items.len() >= limit {
+            break;
+        }
+    }
+    let total = items.len();
+    Ok(Json(json!({ "data": items, "total": total })))
+}
+
+/// Executable run kinds contributed by enabled Modules (fail-closed when empty).
+pub async fn list_run_kinds(
+    user: CurrentUser,
+    Inject(gateway): Inject<RunsGateway>,
+) -> Result<Json<Value>, WebError> {
+    require_create(&user, &gateway)?;
+    Ok(Json(json!({
+        "data": gateway.supported_kinds,
+        "total": gateway.supported_kinds.len(),
+    })))
+}
+
+pub async fn get_run(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    Inject(gateway): Inject<RunsGateway>,
+) -> Result<Json<Value>, WebError> {
+    require_create(&user, &gateway)?;
+    let run = gateway
+        .store
+        .load(&RunId(id))
+        .map_err(|e| match e {
+            forge_run::RunError::NotFound => WebError::NotFound,
+            other => WebError::Internal(other.to_string()),
+        })?;
+    Ok(Json(json!({ "data": run_json(&run) })))
+}
+
+pub async fn get_run_steps(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    Inject(gateway): Inject<RunsGateway>,
+) -> Result<Json<Value>, WebError> {
+    require_create(&user, &gateway)?;
+    let run = gateway
+        .store
+        .load(&RunId(id))
+        .map_err(|e| match e {
+            forge_run::RunError::NotFound => WebError::NotFound,
+            other => WebError::Internal(other.to_string()),
+        })?;
+    Ok(Json(json!({
+        "data": [{
+            "index": run.current_step,
+            "checkpoint": run.last_checkpoint,
+            "status": status_value(run.status),
+        }]
+    })))
+}
+
+pub async fn get_run_artifacts(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    Inject(gateway): Inject<RunsGateway>,
+) -> Result<Json<Value>, WebError> {
+    require_create(&user, &gateway)?;
+    let run = gateway
+        .store
+        .load(&RunId(id))
+        .map_err(|e| match e {
+            forge_run::RunError::NotFound => WebError::NotFound,
+            other => WebError::Internal(other.to_string()),
+        })?;
+    Ok(Json(json!({ "data": run.artifacts })))
+}
+
+pub async fn restart_run(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    Inject(gateway): Inject<RunsGateway>,
+) -> Result<Json<Value>, WebError> {
+    require_create(&user, &gateway)?;
+    let run_id = RunId(id);
+    let run = gateway
+        .store
+        .load(&run_id)
+        .map_err(|e| match e {
+            forge_run::RunError::NotFound => WebError::NotFound,
+            other => WebError::Internal(other.to_string()),
+        })?;
+    match run.status {
+        RunStatus::Pending | RunStatus::Running | RunStatus::WaitingReview | RunStatus::Failed => {}
+        RunStatus::Succeeded | RunStatus::Cancelled => {
+            return Err(WebError::Conflict(format!(
+                "cannot restart terminal status {:?}",
+                run.status
+            )));
+        }
+    }
+    gateway.spawn_execute(run_id.clone(), run.kind.clone());
+    Ok(Json(json!({ "ok": true, "run_id": run_id.0 })))
 }
 
 #[cfg(feature = "module-case-analysis")]

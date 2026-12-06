@@ -4,6 +4,7 @@ use forge_assistant::{
     chat, AssistantRuntime, AssistantSession, ChatInput, ChatReply, SessionId, ToolCall,
 };
 use forge_auth::CurrentUser;
+use forge_kernel::core::permissions_grant;
 use forge_web::{Inject, Json, WebError};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -30,7 +31,10 @@ pub struct ChatRequestBody {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChatResponseBody {
     Message { text: String },
-    PendingConfirmation { token: String, tool: String },
+    PendingConfirmation {
+        token: String,
+        pending_tool: ToolCall,
+    },
 }
 
 /// Session-authenticated assistant chat. Feature-gated; requires `[ai]` + `assistant`.
@@ -39,6 +43,12 @@ pub async fn assistant_chat(
     Inject(gateway): Inject<AssistantGateway>,
     Json(body): Json<ChatRequestBody>,
 ) -> Result<Json<serde_json::Value>, WebError> {
+    if !permissions_grant(
+        user.user.permissions.iter().map(String::as_str),
+        crate::wiring::assistant_contrib::PERMISSION_CHAT,
+    ) {
+        return Err(WebError::Forbidden("assistant.chat required".into()));
+    }
     let session_id = scoped_session_id(user.user.id.as_str(), body.session_id, &user.session_id)
         .map_err(WebError::BadRequest)?;
     let session = AssistantSession {
@@ -65,9 +75,13 @@ pub async fn assistant_chat(
 
     let body = match reply {
         ChatReply::Message(text) => ChatResponseBody::Message { text },
-        ChatReply::PendingConfirmation { token, tool } => {
-            ChatResponseBody::PendingConfirmation { token, tool }
-        }
+        ChatReply::PendingConfirmation {
+            token,
+            pending_tool,
+        } => ChatResponseBody::PendingConfirmation {
+            token,
+            pending_tool,
+        },
     };
     Ok(Json(json!(body)))
 }

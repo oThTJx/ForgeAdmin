@@ -18,6 +18,10 @@ struct RefundSource {
 }
 
 impl ToolSource for RefundSource {
+    fn source_key(&self) -> &'static str {
+        "capabilities"
+    }
+
     fn tools(&self, _profile: &forge_assistant::AssistantProfile) -> Vec<ToolDefinition> {
         vec![ToolDefinition::new("payment.refund", "payment.refund")]
     }
@@ -96,18 +100,20 @@ async fn refund_requires_confirmation_then_runs_once() {
     .expect("chat");
 
     match reply {
-        ChatReply::PendingConfirmation { token, tool } => {
-            assert_eq!(tool, "payment.refund");
+        ChatReply::PendingConfirmation {
+            token,
+            pending_tool,
+        } => {
+            assert_eq!(pending_tool.name, "payment.refund");
             assert_eq!(source.hits.load(Ordering::SeqCst), 0);
 
-            let call = tool_call("payment.refund", json!({"order":"A"}));
             let once = chat(
                 &runtime,
                 &session,
                 ChatInput {
                     message: String::new(),
                     confirmation_token: Some(token.clone()),
-                    pending_tool: Some(call.clone()),
+                    pending_tool: Some(pending_tool.clone()),
                 },
             )
             .await
@@ -122,7 +128,7 @@ async fn refund_requires_confirmation_then_runs_once() {
                 ChatInput {
                     message: String::new(),
                     confirmation_token: Some(token),
-                    pending_tool: Some(call),
+                    pending_tool: Some(pending_tool),
                 },
             )
             .await;
@@ -135,6 +141,40 @@ async fn refund_requires_confirmation_then_runs_once() {
     let audit = runtime.audit_rows();
     assert!(audit.iter().any(|a| a.decision == "pending_confirmation"));
     assert!(audit.iter().any(|a| a.decision == "confirmed"));
+}
+
+#[tokio::test]
+async fn empty_tools_allowlist_means_no_tools() {
+    let source = Arc::new(RefundSource {
+        hits: AtomicUsize::new(0),
+        allow: true,
+    });
+    let model = Arc::new(ScriptedModel::new(vec![ModelStep::ToolCalls(vec![
+        tool_call("payment.refund", json!({"order":"A"})),
+    ])]));
+    let store = Arc::new(MemoryConversationStore::new());
+    let runtime = AssistantRuntime::new(model, vec![source.clone()], store);
+    let mut profile = operator_profile();
+    profile.tools.clear();
+    let session = AssistantSession {
+        id: SessionId("empty-tools".into()),
+        principal: Identity::default(),
+        permissions: vec!["payment.refund".into()],
+        profile,
+    };
+    let err = chat(
+        &runtime,
+        &session,
+        ChatInput {
+            message: "refund".into(),
+            confirmation_token: None,
+            pending_tool: None,
+        },
+    )
+    .await
+    .expect_err("empty allowlist must deny tools");
+    assert!(matches!(err, forge_assistant::AssistantError::Forbidden));
+    assert_eq!(source.hits.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

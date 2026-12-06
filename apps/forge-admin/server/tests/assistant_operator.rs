@@ -1,4 +1,4 @@
-//! Operator assistant HTTP surface (Plan 3B Task 9) — feature `assistant`.
+//! Operator assistant HTTP surface (Plan 3B Task 9 / Task 27A) — feature `assistant`.
 
 #![cfg(feature = "assistant")]
 
@@ -27,6 +27,10 @@ struct RefundSource {
 }
 
 impl ToolSource for RefundSource {
+    fn source_key(&self) -> &'static str {
+        "capabilities"
+    }
+
     fn tools(&self, _profile: &forge_assistant::AssistantProfile) -> Vec<ToolDefinition> {
         vec![ToolDefinition::new("payment.refund", "payment.refund")]
     }
@@ -60,10 +64,12 @@ async fn free_addr() -> SocketAddr {
 
 async fn boot(
     permissions: Vec<String>,
+    tools: &[&str],
 ) -> (
     SocketAddr,
     String,
     Arc<RefundSource>,
+    Arc<AssistantRuntime>,
     tokio::task::JoinHandle<()>,
 ) {
     let users = Arc::new(MemoryUserDirectory::new());
@@ -96,24 +102,32 @@ async fn boot(
     ])]));
     let store = Arc::new(MemoryConversationStore::new());
     let runtime = Arc::new(AssistantRuntime::new(model, vec![source.clone()], store));
-    let profile = load_profiles_from_toml(
+    let tools_toml = tools
+        .iter()
+        .map(|t| format!("\"{t}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let profile = load_profiles_from_toml(&format!(
         r#"
 name = "admin"
 bundles = ["base"]
 [assistant.operator]
 instructions = "ops"
 sources = ["capabilities"]
-tools = ["payment.refund"]
+tools = [{tools_toml}]
 [assistant.operator.escalation]
 max_turns = 20
 handoff_queue = "ops"
-"#,
-    )
+"#
+    ))
     .unwrap()
     .into_iter()
     .next()
     .unwrap();
-    let gateway = AssistantGateway { runtime, profile };
+    let gateway = AssistantGateway {
+        runtime: runtime.clone(),
+        profile,
+    };
 
     let mut b = ContainerBuilder::new();
     b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
@@ -139,7 +153,7 @@ handoff_queue = "ops"
         .ok();
     });
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    (addr, session.session_id, source, handle)
+    (addr, session.session_id, source, runtime, handle)
 }
 
 async fn post_chat(addr: SocketAddr, cookie: Option<&str>, body: Value) -> (StatusCode, Value) {
@@ -159,7 +173,8 @@ async fn post_chat(addr: SocketAddr, cookie: Option<&str>, body: Value) -> (Stat
 
 #[tokio::test]
 async fn unauthenticated_chat_is_401() {
-    let (addr, _sid, _src, handle) = boot(vec!["payment.refund".into()]).await;
+    let (addr, _sid, _src, _rt, handle) =
+        boot(vec!["assistant.chat".into(), "payment.refund".into()], &["payment.refund"]).await;
     let (status, _) = post_chat(addr, None, json!({"message": "帮我退款订单 A"})).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     handle.abort();
@@ -167,7 +182,8 @@ async fn unauthenticated_chat_is_401() {
 
 #[tokio::test]
 async fn refund_returns_pending_confirmation_without_side_effect() {
-    let (addr, sid, source, handle) = boot(vec!["payment.refund".into()]).await;
+    let (addr, sid, source, runtime, handle) =
+        boot(vec!["assistant.chat".into(), "payment.refund".into()], &["payment.refund"]).await;
     let (status, body) = post_chat(
         addr,
         Some(&sid),
@@ -176,10 +192,11 @@ async fn refund_returns_pending_confirmation_without_side_effect() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["kind"], "pending_confirmation");
-    assert_eq!(body["tool"], "payment.refund");
+    assert_eq!(body["pending_tool"]["name"], "payment.refund");
     assert_eq!(source.hits.load(Ordering::SeqCst), 0);
 
     let token = body["token"].as_str().expect("token");
+    let pending_tool = body["pending_tool"].clone();
     let (status2, body2) = post_chat(
         addr,
         Some(&sid),
@@ -187,12 +204,15 @@ async fn refund_returns_pending_confirmation_without_side_effect() {
             "message": "confirm",
             "session_id": "s1",
             "confirmation_token": token,
-            "pending_tool": {"name":"payment.refund","arguments":{"order":"A"}}
+            "pending_tool": pending_tool
         }),
     )
     .await;
     assert_eq!(status2, StatusCode::OK, "{body2}");
     assert_eq!(body2["kind"], "message");
     assert_eq!(source.hits.load(Ordering::SeqCst), 1);
+    let audit = runtime.audit_rows();
+    assert!(audit.iter().any(|a| a.decision == "pending_confirmation"));
+    assert!(audit.iter().any(|a| a.decision == "confirmed"));
     handle.abort();
 }

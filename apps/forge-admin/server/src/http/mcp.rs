@@ -1,13 +1,18 @@
 //! `POST /mcp` — streamable HTTP MCP transport (Plan 3B Task 8, feature `mcp-http`).
+//! Admin surfaces: `GET /admin/mcp/tools`, `GET /admin/mcp/audit` (Task 28).
 
 use forge_admin_runtime::AdminPrincipal;
 use forge_auth::CurrentUser;
+use forge_kernel::core::permissions_grant;
 use forge_mcp::{handle_rpc_as, FixtureServer};
-use forge_web::{Headers, Inject, Json, OriginPolicy, PeerAddr, WebError};
-use serde_json::Value;
+use forge_web::{Headers, Inject, Json, OriginPolicy, PeerAddr, Query, WebError};
+use serde::Deserialize;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+pub const PERMISSION_MCP_VIEW: &str = "mcp.view";
 
 /// Process-local MCP gateway bound into DI when `mcp-http` is enabled.
 #[derive(Clone)]
@@ -106,4 +111,59 @@ pub async fn mcp_http(
             "MCP notification has no HTTP body".into(),
         )),
     }
+}
+
+fn require_mcp_view(user: &CurrentUser) -> Result<(), WebError> {
+    if permissions_grant(
+        user.user.permissions.iter().map(String::as_str),
+        PERMISSION_MCP_VIEW,
+    ) {
+        Ok(())
+    } else {
+        Err(WebError::Forbidden("mcp.view required".into()))
+    }
+}
+
+/// `GET /admin/mcp/tools` — allowlisted tool list for operators.
+pub async fn mcp_tools(
+    user: CurrentUser,
+    Inject(gateway): Inject<McpHttpGateway>,
+) -> Result<Json<Value>, WebError> {
+    require_mcp_view(&user)?;
+    let listed = gateway.server.tools_list();
+    Ok(Json(json!({
+        "allowlist": gateway.server.allowlist(),
+        "tools": listed.get("tools").cloned().unwrap_or(json!([])),
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct McpAuditQuery {
+    pub limit: Option<usize>,
+}
+
+/// `GET /admin/mcp/audit` — recent MCP tool calls (newest first).
+pub async fn mcp_audit(
+    user: CurrentUser,
+    Inject(gateway): Inject<McpHttpGateway>,
+    Query(query): Query<McpAuditQuery>,
+) -> Result<Json<Value>, WebError> {
+    require_mcp_view(&user)?;
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let calls: Vec<Value> = gateway
+        .server
+        .recent_calls(limit)
+        .into_iter()
+        .map(|c| {
+            json!({
+                "at": c.at_unix,
+                "actor_user_id": c.actor_user_id,
+                "tool": c.tool,
+                "resource": c.resource,
+                "decision": c.decision,
+                "client_ip": c.client_ip,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "data": calls, "total": calls.len() })))
 }

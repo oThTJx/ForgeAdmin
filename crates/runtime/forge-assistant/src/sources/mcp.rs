@@ -51,6 +51,10 @@ impl McpToolSource {
 }
 
 impl ToolSource for McpToolSource {
+    fn source_key(&self) -> &'static str {
+        "mcp"
+    }
+
     fn tools(&self, _profile: &AssistantProfile) -> Vec<ToolDefinition> {
         self.tools
             .iter()

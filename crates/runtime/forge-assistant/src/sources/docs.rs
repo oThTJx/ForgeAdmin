@@ -197,9 +197,64 @@ impl DocsToolSource {
         self.kb.upsert(doc.clone());
         doc
     }
+
+    /// Load documents from an indexer `index.json` (honors configured path).
+    pub fn load_index_file(&self, index_path: &std::path::Path) -> Result<usize, String> {
+        let docs = parse_index_file(index_path)?;
+        for (path, body, audience) in docs {
+            self.index(path, body, audience);
+        }
+        Ok(self.kb.len())
+    }
+
+    pub fn clear(&self) {
+        self.kb.docs.lock().expect("poison").clear();
+    }
+}
+
+/// One document row from `scripts/kb/out/index.json`.
+#[derive(Debug, Clone, Deserialize)]
+struct IndexFileDoc {
+    path: String,
+    body: String,
+    #[serde(default)]
+    audience: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct IndexFile {
+    #[serde(default)]
+    documents: Vec<IndexFileDoc>,
+}
+
+/// Parse an indexer JSON file into `(path, body, audience)` triples.
+pub fn parse_index_file(
+    index_path: &std::path::Path,
+) -> Result<Vec<(String, String, DocAudience)>, String> {
+    let raw = std::fs::read_to_string(index_path)
+        .map_err(|e| format!("kb index {}: {e}", index_path.display()))?;
+    let file: IndexFile =
+        serde_json::from_str(&raw).map_err(|e| format!("kb index json: {e}"))?;
+    let mut out = Vec::with_capacity(file.documents.len());
+    for entry in file.documents {
+        if entry.path.is_empty() || entry.body.is_empty() {
+            continue;
+        }
+        let audience = entry
+            .audience
+            .as_deref()
+            .and_then(DocAudience::parse)
+            .unwrap_or(DocAudience::Public);
+        out.push((entry.path, entry.body, audience));
+    }
+    Ok(out)
 }
 
 impl ToolSource for DocsToolSource {
+    fn source_key(&self) -> &'static str {
+        "docs"
+    }
+
     fn tools(&self, _profile: &AssistantProfile) -> Vec<ToolDefinition> {
         vec![ToolDefinition::new("docs.search", "docs.search")]
     }
@@ -327,6 +382,45 @@ impl PgDocsToolSource {
         })
     }
 
+    pub async fn clear(&self) -> Result<(), ToolSourceError> {
+        self.db
+            .execute(Statement::new("DELETE FROM forge_kb_docs", Vec::new()))
+            .await
+            .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
+        Ok(())
+    }
+
+    pub async fn doc_count(&self) -> Result<usize, ToolSourceError> {
+        let rows = self
+            .db
+            .fetch_all(Statement::new(
+                "SELECT COUNT(*)::bigint AS n FROM forge_kb_docs",
+                Vec::new(),
+            ))
+            .await
+            .map_err(|e| ToolSourceError::Unavailable(e.to_string()))?;
+        let n = rows
+            .first()
+            .and_then(|row| row.get("n"))
+            .and_then(|v| match v {
+                DataValue::I64(n) => Some(*n as usize),
+                _ => None,
+            })
+            .unwrap_or(0);
+        Ok(n)
+    }
+
+    /// Re-index from a configured `index.json` path.
+    pub async fn load_index_file(&self, index_path: &std::path::Path) -> Result<usize, String> {
+        let docs = parse_index_file(index_path)?;
+        for (path, body, audience) in docs {
+            self.index(path, body, audience)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        self.doc_count().await.map_err(|e| e.to_string())
+    }
+
     pub async fn search(
         &self,
         query: &str,
@@ -394,6 +488,10 @@ impl PgDocsToolSource {
 
 #[cfg(feature = "postgres")]
 impl ToolSource for PgDocsToolSource {
+    fn source_key(&self) -> &'static str {
+        "docs"
+    }
+
     fn tools(&self, _profile: &AssistantProfile) -> Vec<ToolDefinition> {
         vec![ToolDefinition::new("docs.search", "docs.search")]
     }

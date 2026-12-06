@@ -28,10 +28,13 @@ pub struct ChatInput {
     pub pending_tool: Option<ToolCall>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ChatReply {
     Message(String),
-    PendingConfirmation { token: String, tool: String },
+    PendingConfirmation {
+        token: String,
+        pending_tool: ToolCall,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -82,11 +85,23 @@ impl AssistantRuntime {
         self.audit.lock().expect("poison").clone()
     }
 
+    fn source_allowed(profile: &AssistantProfile, key: &str) -> bool {
+        // Empty sources list means no tool sources (least privilege).
+        !key.is_empty() && profile.sources.iter().any(|s| s == key)
+    }
+
     fn allowed_tools(&self, profile: &AssistantProfile) -> Vec<String> {
+        // Empty tools allowlist means **no tools** (explicit opt-in).
+        if profile.tools.is_empty() {
+            return Vec::new();
+        }
         let mut names = Vec::new();
         for src in &self.sources {
+            if !Self::source_allowed(profile, src.source_key()) {
+                continue;
+            }
             for t in src.tools(profile) {
-                if profile.tools.is_empty() || profile.tools.iter().any(|a| a == &t.name) {
+                if profile.tools.iter().any(|a| a == &t.name) {
                     names.push(t.name);
                 }
             }
@@ -101,12 +116,13 @@ impl AssistantRuntime {
         profile: &AssistantProfile,
         tool: &str,
     ) -> Option<&'a Arc<dyn ToolSource>> {
-        if !profile.tools.is_empty() && !profile.tools.iter().any(|t| t == tool) {
+        if profile.tools.is_empty() || !profile.tools.iter().any(|t| t == tool) {
             return None;
         }
-        self.sources
-            .iter()
-            .find(|s| s.tools(profile).iter().any(|t| t.name == tool))
+        self.sources.iter().find(|s| {
+            Self::source_allowed(profile, s.source_key())
+                && s.tools(profile).iter().any(|t| t.name == tool)
+        })
     }
 }
 
@@ -201,7 +217,7 @@ pub async fn chat(
                 });
                 return Ok(ChatReply::PendingConfirmation {
                     token: pending.token,
-                    tool: call.name,
+                    pending_tool: call,
                 });
             }
             execute_tool(runtime, session, call, false).await

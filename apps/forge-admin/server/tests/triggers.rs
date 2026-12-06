@@ -84,10 +84,12 @@ async fn boot(
 
     let store = Arc::new(MemoryRunStore::new());
     let dedupe = Arc::new(MemoryDedupe::new());
-    let trigger = Arc::new(RunTrigger::new(store, dedupe, true));
+    let trigger = Arc::new(RunTrigger::new(store.clone(), dedupe, true));
     let gateway = RunsGateway {
         trigger,
-        required_permission: "runs.create".into(),
+        store: store as Arc<dyn forge_run::RunLifecycleStore>,
+        create_permission: "runs.create".into(),
+        review_permission: "runs.review".into(),
         supported_kinds,
         executor: Some(Arc::new(NoopRunExecutor)),
     };
@@ -131,11 +133,13 @@ async fn configured_case_analysis_kind_executes_after_trigger() {
     ));
     let gateway = RunsGateway {
         trigger: Arc::new(RunTrigger::new(
-            store_dyn,
+            store_dyn.clone(),
             Arc::new(MemoryDedupe::new()),
             true,
         )),
-        required_permission: "runs.create".into(),
+        store: store.clone() as Arc<dyn forge_run::RunLifecycleStore>,
+        create_permission: "runs.create".into(),
+        review_permission: "runs.review".into(),
         supported_kinds: vec![RUN_KIND.into()],
         executor: Some(tracer),
     };

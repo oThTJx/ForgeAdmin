@@ -30,6 +30,10 @@ impl CapabilityToolSource {
 }
 
 impl ToolSource for CapabilityToolSource {
+    fn source_key(&self) -> &'static str {
+        "capabilities"
+    }
+
     fn tools(&self, _profile: &AssistantProfile) -> Vec<forge_agent::ToolDefinition> {
         self.tools
             .iter()

@@ -10,7 +10,22 @@ use forge_admin_runtime::{
     MemoryJsonStore, MemoryNotesStore, PermissionPolicy, RecordId, UserQuery, MCP_ADMIN_TOOL_NAMES,
 };
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Recent MCP tool invocation for the operator admin surface.
+#[derive(Debug, Clone)]
+pub struct McpCallRecord {
+    pub at_unix: u64,
+    pub actor_user_id: Option<String>,
+    pub tool: String,
+    pub resource: Option<String>,
+    pub decision: String,
+    pub client_ip: Option<String>,
+}
+
+const MCP_RECENT_CAP: usize = 200;
 
 #[derive(Clone)]
 pub struct HttpMcpProxy {
@@ -64,6 +79,7 @@ pub struct FixtureServer {
     pub audit: Arc<MemoryAuditLog>,
     sink: Arc<dyn AuditSink>,
     pub actor: AdminPrincipal,
+    recent: Mutex<VecDeque<McpCallRecord>>,
 }
 
 impl FixtureServer {
@@ -90,6 +106,7 @@ impl FixtureServer {
             audit: audit.clone(),
             sink: audit,
             actor,
+            recent: Mutex::new(VecDeque::new()),
         }
     }
 
@@ -109,7 +126,19 @@ impl FixtureServer {
             audit: Arc::new(MemoryAuditLog::default()),
             sink: audit,
             actor: AdminPrincipal::new("mcp-unbound", std::iter::empty::<&str>()),
+            recent: Mutex::new(VecDeque::new()),
         }
+    }
+
+    /// Newest-first recent MCP tool calls (allowlist decisions included).
+    pub fn recent_calls(&self, limit: usize) -> Vec<McpCallRecord> {
+        let guard = self.recent.lock().expect("mcp recent");
+        guard.iter().take(limit).cloned().collect()
+    }
+
+    /// Frozen allowlist of read-only Admin MCP tools.
+    pub fn allowlist(&self) -> &'static [&'static str] {
+        &MCP_ADMIN_TOOL_NAMES
     }
 
     pub fn tools_list(&self) -> Value {
@@ -304,6 +333,24 @@ impl FixtureServer {
         client_ip: Option<&str>,
         user_agent: Option<&str>,
     ) {
+        let at_unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        {
+            let mut guard = self.recent.lock().expect("mcp recent");
+            guard.push_front(McpCallRecord {
+                at_unix,
+                actor_user_id: actor.identity.user_id.clone(),
+                tool: tool.to_string(),
+                resource: resource.map(str::to_string),
+                decision: decision.to_string(),
+                client_ip: client_ip.map(str::to_string),
+            });
+            while guard.len() > MCP_RECENT_CAP {
+                guard.pop_back();
+            }
+        }
         let entry = AuditEntry::new(
             actor.identity.user_id.clone(),
             resource.unwrap_or("mcp"),

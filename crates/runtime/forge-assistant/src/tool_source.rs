@@ -9,7 +9,7 @@ use std::pin::Pin;
 
 use crate::profile::AssistantProfile;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
     pub name: String,
     pub arguments: Value,
@@ -33,6 +33,11 @@ pub enum ToolSourceError {
 }
 
 pub trait ToolSource: Send + Sync {
+    /// Profile `[assistant.*.sources]` key (e.g. `capabilities`, `docs`, `mcp`).
+    fn source_key(&self) -> &'static str {
+        ""
+    }
+
     fn tools(&self, profile: &AssistantProfile) -> Vec<ToolDefinition>;
     fn is_mutating(&self, tool_name: &str) -> bool;
     fn invoke<'a>(

@@ -15,7 +15,7 @@ type ChatBubble = {
 
 type PendingConfirm = {
   token: string;
-  tool: string;
+  pending_tool: { name: string; arguments?: unknown };
 };
 
 function newId() {
@@ -50,16 +50,17 @@ export function AssistantPage() {
     async (body: {
       message: string;
       confirmation_token?: string;
+      pending_tool?: { name: string; arguments?: unknown };
       session_id: string;
     }) => {
       setBusy(true);
       try {
         const res = await adminApi.assistantChat(body);
         if (res.kind === "pending_confirmation") {
-          setPending({ token: res.token, tool: res.tool });
+          setPending({ token: res.token, pending_tool: res.pending_tool });
           push(
             "assistant",
-            t("assistant.needsConfirm", { tool: res.tool }),
+            t("assistant.needsConfirm", { tool: res.pending_tool.name }),
           );
           return;
         }
@@ -85,16 +86,17 @@ export function AssistantPage() {
   const confirmPending = () => {
     if (!pending) return;
     const token = pending.token;
-    const tool = pending.tool;
+    const pendingTool = pending.pending_tool;
     modal.confirm({
       title: t("assistant.confirmTitle"),
-      content: t("assistant.confirmBody", { tool }),
+      content: t("assistant.confirmBody", { tool: pendingTool.name }),
       okText: t("assistant.confirmOk"),
       cancelText: t("assistant.confirmCancel"),
       onOk: async () => {
         await send({
           message: "",
           confirmation_token: token,
+          pending_tool: pendingTool,
           session_id: sessionId,
         });
       },
@@ -147,7 +149,7 @@ export function AssistantPage() {
         {pending ? (
           <Space style={{ marginBottom: 12 }}>
             <Typography.Text type="warning">
-              {t("assistant.pendingHint", { tool: pending.tool })}
+              {t("assistant.pendingHint", { tool: pending.pending_tool.name })}
             </Typography.Text>
             <Button type="primary" onClick={confirmPending} disabled={busy}>
               {t("assistant.confirmOk")}

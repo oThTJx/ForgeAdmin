@@ -10,7 +10,7 @@ use forge_data_postgres::PgDatabase;
 use forge_kernel::di::ContainerBuilder;
 use forge_kernel::HotSwap;
 use forge_model::{load_ai_config, AiConfig, ModelGateway, OpenAiCompatProvider};
-#[cfg(feature = "agent-run")]
+#[cfg(any(feature = "agent-run", feature = "assistant"))]
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -154,7 +154,10 @@ pub async fn bind_assistant(
     )];
     #[cfg(feature = "assistant-kb")]
     {
-        sources.push(load_docs_source(db).await?);
+        let (docs, kb_gateway) = load_docs_source(db).await?;
+        sources.push(docs);
+        b.singleton::<crate::http::KbGateway>(move || Ok(kb_gateway.clone()))
+            .map_err(|e| e.to_string())?;
     }
 
     // Base tool defs from profile allowlists + skills so apply_skills can filter.
@@ -271,47 +274,88 @@ impl forge_model::Provider for VaultPreferProvider {
     }
 }
 
+#[cfg(feature = "assistant")]
+#[derive(Debug, Deserialize)]
+struct ProfileKnowledgeFile {
+    #[serde(default)]
+    assistant: Option<AssistantKnowledgeTable>,
+}
+
+#[cfg(feature = "assistant")]
+#[derive(Debug, Deserialize)]
+struct AssistantKnowledgeTable {
+    #[serde(default)]
+    knowledge: Option<KnowledgeTable>,
+}
+
+#[cfg(feature = "assistant")]
+#[derive(Debug, Clone, Deserialize)]
+struct KnowledgeTable {
+    #[serde(default)]
+    enabled: Option<bool>,
+    #[serde(default)]
+    tool: Option<String>,
+    #[serde(default)]
+    index: Option<String>,
+}
+
+#[cfg(feature = "assistant")]
+fn knowledge_section() -> KnowledgeTable {
+    toml::from_str::<ProfileKnowledgeFile>(PROFILE_TOML)
+        .ok()
+        .and_then(|p| p.assistant)
+        .and_then(|a| a.knowledge)
+        .unwrap_or(KnowledgeTable {
+            enabled: Some(false),
+            tool: Some("docs.search".into()),
+            index: Some("scripts/kb/out/index.json".into()),
+        })
+}
+
+#[cfg(feature = "assistant")]
+fn resolve_kb_index_path(configured: &str) -> std::path::PathBuf {
+    let p = std::path::PathBuf::from(configured);
+    if p.is_absolute() {
+        return p;
+    }
+    // Prefer repo-relative from the workspace root (manifest/../../..).
+    let from_manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .join(configured);
+    if from_manifest.exists() {
+        return from_manifest;
+    }
+    // Fall back to CWD-relative (docker / packaged layouts).
+    p
+}
+
 #[cfg(feature = "assistant-kb")]
-async fn load_docs_source(db: &PgDatabase) -> Result<Arc<dyn forge_assistant::ToolSource>, String> {
-    use forge_assistant::{DocAudience, PgDocsToolSource};
-    use serde_json::Value;
+async fn load_docs_source(
+    db: &PgDatabase,
+) -> Result<(Arc<dyn forge_assistant::ToolSource>, crate::http::KbGateway), String> {
+    use forge_assistant::PgDocsToolSource;
+
+    let cfg = knowledge_section();
+    let enabled = cfg.enabled.unwrap_or(true);
+    let tool = cfg
+        .tool
+        .unwrap_or_else(|| "docs.search".into());
+    let index_rel = cfg
+        .index
+        .unwrap_or_else(|| "scripts/kb/out/index.json".into());
+    let index = resolve_kb_index_path(&index_rel);
 
     let src = PgDocsToolSource::new(db);
     src.ensure_schema()
         .await
         .map_err(|e| format!("kb schema: {e}"))?;
-    let index = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../scripts/kb/out/index.json");
-    if !index.exists() {
-        return Ok(Arc::new(src));
-    }
-    let raw = std::fs::read_to_string(&index).map_err(|e| format!("kb index: {e}"))?;
-    let doc: Value = serde_json::from_str(&raw).map_err(|e| format!("kb index json: {e}"))?;
-    let Some(arr) = doc.get("documents").and_then(|v| v.as_array()) else {
-        return Ok(Arc::new(src));
-    };
-    for entry in arr {
-        let path = entry
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
-        let body = entry
-            .get("body")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
-        let audience = entry
-            .get("audience")
-            .and_then(|v| v.as_str())
-            .and_then(DocAudience::parse)
-            .unwrap_or(DocAudience::Public);
-        if path.is_empty() || body.is_empty() {
-            continue;
-        }
-        src.index(path, body, audience)
+    if enabled && index.exists() {
+        src.load_index_file(&index)
             .await
-            .map_err(|e| format!("kb index {path}: {e}"))?;
+            .map_err(|e| format!("kb index: {e}"))?;
     }
-    Ok(Arc::new(src))
+    let gateway = crate::http::KbGateway::pg(enabled, tool, index, src.clone());
+    Ok((Arc::new(src), gateway))
 }
 
 #[cfg(feature = "agent-run")]
@@ -321,7 +365,7 @@ pub async fn bind_agent_runs(
     object_store: Arc<dyn forge_contracts::storage::ObjectStore>,
     run_kinds: Vec<String>,
 ) -> Result<(), String> {
-    use forge_run::{PgDedupe, PgRunStore, RunLifecycleStore, RunStore, RunTrigger};
+    use forge_run::{PgDedupe, PgRunStore, RunLifecycleStore, RunTrigger};
 
     let store = PgRunStore::shared(db);
     store
@@ -337,6 +381,7 @@ pub async fn bind_agent_runs(
     let supported_kinds = run_kinds;
     #[cfg(feature = "module-case-analysis")]
     let executor: Option<Arc<dyn crate::http::RunExecutor>> = {
+        use forge_contracts::run::RunStore;
         use forge_module_case_analysis::{CaseAnalysisTracer, RUN_KIND};
         if supported_kinds.iter().any(|kind| kind == RUN_KIND) {
             Some(Arc::new(CaseAnalysisTracer::with_components(
@@ -356,7 +401,9 @@ pub async fn bind_agent_runs(
     };
     let gateway = crate::http::RunsGateway {
         trigger,
-        required_permission: permission,
+        store: store.clone() as Arc<dyn RunLifecycleStore>,
+        create_permission: permission,
+        review_permission: "runs.review".into(),
         supported_kinds,
         executor,
     };

@@ -216,8 +216,11 @@ pub async fn customer_assistant_chat(
     })?;
     let body = match reply {
         ChatReply::Message(text) => json!({"kind":"message","text": text}),
-        ChatReply::PendingConfirmation { token, tool } => {
-            json!({"kind":"pending_confirmation","token": token, "tool": tool})
+        ChatReply::PendingConfirmation {
+            token,
+            pending_tool,
+        } => {
+            json!({"kind":"pending_confirmation","token": token, "pending_tool": pending_tool})
         }
     };
     Ok(Json(body))
