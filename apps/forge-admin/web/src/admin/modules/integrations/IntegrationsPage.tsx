@@ -7,6 +7,7 @@ import {
   InputNumber,
   Space,
   Switch,
+  Table,
   Tag,
   Typography,
 } from "antd";
@@ -28,6 +29,7 @@ type ProviderCard = {
     source: string;
     secrets_configured: string[];
     last_probe_error?: string | null;
+    last_secret_rotated_at?: string | null;
   } | null;
 };
 
@@ -84,8 +86,100 @@ export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
             onSaved={load}
           />
         ))}
+        {kind === "payment" ? <PaymentEventsPanel /> : null}
       </Space>
     </AdminPage>
+  );
+}
+
+type PaymentEventRow = {
+  provider: string;
+  event_id: string;
+  status: string;
+  out_trade_no?: string | null;
+  amount_cents?: number | null;
+  trade_state?: string | null;
+  enqueue_error?: string | null;
+  created_at_unix: number;
+};
+
+function PaymentEventsPanel() {
+  const { t } = useTranslation();
+  const { message } = App.useApp();
+  const [rows, setRows] = useState<PaymentEventRow[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const body = await adminApi.integrations.paymentEvents({ start: 0, limit: 50 });
+      setRows(body.data ?? []);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [message]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const redrive = async (row: PaymentEventRow) => {
+    try {
+      await adminApi.integrations.redrivePaymentEvent(row.provider, row.event_id);
+      message.success(t("integrations.redriveOk"));
+      await load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <Card title={t("integrations.paymentEventsTitle")} extra={
+      <Button onClick={() => void load()} loading={loading}>{t("common.refresh")}</Button>
+    }>
+      <Table<PaymentEventRow>
+        rowKey={(r) => `${r.provider}:${r.event_id}`}
+        size="small"
+        loading={loading}
+        dataSource={rows}
+        pagination={false}
+        columns={[
+          { title: t("integrations.provider"), dataIndex: "provider", width: 120 },
+          { title: "event_id", dataIndex: "event_id", ellipsis: true },
+          { title: t("messaging.status"), dataIndex: "status", width: 130 },
+          {
+            title: "out_trade_no",
+            dataIndex: "out_trade_no",
+            render: (v?: string | null) => v || "—",
+          },
+          {
+            title: t("integrations.amountCents"),
+            dataIndex: "amount_cents",
+            width: 110,
+            render: (v?: number | null) => (v == null ? "—" : String(v)),
+          },
+          {
+            title: t("integrations.enqueueError"),
+            dataIndex: "enqueue_error",
+            ellipsis: true,
+            render: (v?: string | null) => v || "—",
+          },
+          {
+            title: t("common.operations"),
+            key: "ops",
+            width: 100,
+            render: (_: unknown, row) =>
+              ["claimed", "enqueue_failed"].includes(row.status) ? (
+                <Button type="link" onClick={() => void redrive(row)}>
+                  {t("integrations.redrive")}
+                </Button>
+              ) : null,
+          },
+        ]}
+      />
+    </Card>
   );
 }
 
@@ -101,8 +195,10 @@ function ProviderFormCard({
   const { t } = useTranslation();
   const { message } = App.useApp();
   const [form] = Form.useForm();
+  const [testTarget, setTestTarget] = useState("");
   const conn = provider.connection;
   const configuredSecrets = new Set(conn?.secrets_configured ?? []);
+  const needsTestTarget = provider.kind === "email" || provider.kind === "sms";
 
   useEffect(() => {
     form.setFieldsValue({
@@ -146,8 +242,14 @@ function ProviderFormCard({
   };
 
   const test = async () => {
+    if (needsTestTarget && !testTarget.trim()) {
+      message.warning(t("integrations.testTargetRequired"));
+      return;
+    }
     try {
-      const res = await adminApi.integrations.test(provider.provider_key, {});
+      const res = await adminApi.integrations.test(provider.provider_key, {
+        target: needsTestTarget ? testTarget.trim() : undefined,
+      });
       if (res.ok) message.success(t("integrations.testOk"));
       else message.warning(res.error || t("integrations.testFail"));
       await onSaved();
@@ -220,7 +322,25 @@ function ProviderFormCard({
             <Input.Password placeholder={configuredSecrets.has(field) ? "••••••••" : undefined} />
           </Form.Item>
         ))}
+        {needsTestTarget ? (
+          <Form.Item label={t("integrations.testTarget")} required>
+            <Input
+              value={testTarget}
+              onChange={(e) => setTestTarget(e.target.value)}
+              placeholder={
+                provider.kind === "email"
+                  ? t("integrations.testTargetEmailHint")
+                  : t("integrations.testTargetSmsHint")
+              }
+            />
+          </Form.Item>
+        ) : null}
       </Form>
+      {conn?.last_secret_rotated_at ? (
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+          {t("integrations.lastSecretRotated")}: {conn.last_secret_rotated_at}
+        </Typography.Paragraph>
+      ) : null}
       {conn?.last_probe_error ? (
         <Typography.Text type="danger">{conn.last_probe_error}</Typography.Text>
       ) : null}

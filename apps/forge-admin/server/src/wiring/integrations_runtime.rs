@@ -9,7 +9,7 @@ use forge_module_integrations::{
     AiVaultSnapshot, ConnectionStore, IntegrationApply, SharedAiVault,
     empty_ai_vault,
 };
-use forge_module_messaging::{LogEmailTransport, LogSmsTransport};
+use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
 use forge_module_messaging_api::{
     ApiError, EmailTransport, MsgFuture, SmsMessage, SmsTransport,
 };
@@ -65,23 +65,66 @@ impl IntegrationsRuntime {
     }
 
     pub async fn boot_apply_all(&self) -> Result<(), String> {
-        for key in [
-            "smtp",
-            "aliyun_sms",
-            "tencent_sms",
-            "s3",
-            "openai_compat",
-        ] {
-            let _ = self.apply_provider(key).await;
-        }
+        let mut keys = vec![
+            "smtp".to_string(),
+            "aliyun_sms".to_string(),
+            "tencent_sms".to_string(),
+            "s3".to_string(),
+            "openai_compat".to_string(),
+        ];
         if let Ok(rows) = self.store.list().await {
             for row in rows {
-                if row.provider_key.starts_with("ai.") {
-                    let _ = self.apply_provider(&row.provider_key).await;
+                if row.provider_key.starts_with("ai.")
+                    && !keys.iter().any(|k| k == &row.provider_key)
+                {
+                    keys.push(row.provider_key);
                 }
             }
         }
-        Ok(())
+        let mut failures = Vec::new();
+        for key in keys {
+            let exists = self
+                .store
+                .get(&key)
+                .await
+                .ok()
+                .flatten()
+                .is_some();
+            match self.apply_provider(&key).await {
+                Ok(()) => {
+                    if exists {
+                        let _ = self.store.record_apply(&key, true, None).await;
+                    }
+                }
+                Err(e) => {
+                    tracing::error!(
+                        provider = %key,
+                        error = %e,
+                        "integrations boot apply failed"
+                    );
+                    if exists {
+                        let _ = self
+                            .store
+                            .record_apply(&key, false, Some(e.clone()))
+                            .await;
+                    }
+                    failures.push(format!("{key}: {e}"));
+                }
+            }
+        }
+        if !failures.is_empty() {
+            tracing::warn!(
+                count = failures.len(),
+                failures = ?failures,
+                "integrations boot apply had failures (connections marked apply_error)"
+            );
+            Err(format!(
+                "integrations boot apply failures: {}",
+                failures.join("; ")
+            ))
+        } else {
+            Ok(())
+        }
     }
 
     async fn apply_provider(&self, provider_key: &str) -> Result<(), String> {
@@ -91,7 +134,9 @@ impl IntegrationsRuntime {
         if !row.enabled {
             match provider_key {
                 "smtp" => self.email.replace(Arc::new(LogEmailTransport)),
-                "aliyun_sms" | "tencent_sms" => self.sms.replace(Arc::new(LogSmsTransport)),
+                "aliyun_sms" | "tencent_sms" => self
+                    .sms
+                    .replace(Arc::new(DisabledSmsTransport::default())),
                 "openai_compat" => {
                     let mut state = (*self.ai_vault.get()).clone();
                     state.remove("openai");
@@ -162,16 +207,22 @@ impl IntegrationApply for IntegrationsRuntime {
     async fn probe(&self, provider_key: &str, target: Option<&str>) -> Result<(), String> {
         match provider_key {
             "smtp" => {
+                let to = target
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "target email required for SMTP probe".to_string())?;
                 let email = self.email.get();
-                let to = target.unwrap_or("probe@localhost");
                 email
                     .send(to, "Forge SMTP probe", "ok")
                     .await
                     .map_err(|e| e.to_string())
             }
             "aliyun_sms" | "tencent_sms" => {
+                let to = target
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "target phone required for SMS probe".to_string())?;
                 let sms = self.sms.get();
-                let to = target.unwrap_or("10000000000");
                 sms.send_message(&SmsMessage::plain(to, "forge-probe"))
                     .await
                     .map_err(|e| e.to_string())
@@ -418,6 +469,19 @@ impl SmsTransport for HotSwapSms {
     fn send<'a>(&'a self, to: &'a str, body: &'a str) -> MsgFuture<'a, ()> {
         let driver = self.0.get();
         Box::pin(async move { driver.send(to, body).await })
+    }
+
+    fn enabled(&self) -> bool {
+        self.0.get().enabled()
+    }
+
+    fn disabled_reason(&self) -> Option<&str> {
+        // Hot-swap indirection: surface a stable reason when the current driver is off.
+        if self.0.get().enabled() {
+            None
+        } else {
+            Some("SMS channel disabled")
+        }
     }
 
     fn send_message<'a>(&'a self, msg: &'a SmsMessage) -> MsgFuture<'a, ()> {

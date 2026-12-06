@@ -1,7 +1,8 @@
 //! Public `/member/auth/*` routes (C-end).
 
 use crate::store::{
-    oauth_dry_run, sms_dry_run, Member, SharedMembers, SharedSmsCodes, SharedWeChatLogin,
+    oauth_dry_run, sms_dry_run, Member, SharedMembers, SharedSmsCodes, SharedSmsLimiter,
+    SharedWeChatLogin,
 };
 use crate::SharedMemberSms;
 use forge_module_messaging_api::SmsMessage;
@@ -22,7 +23,41 @@ fn member_json(m: &Member) -> Value {
         "nickname": m.nickname,
         "avatar": m.avatar,
         "status": m.status,
+        "last_login_at": m.last_login_at,
     })
+}
+
+/// Shared gate for C-end login / session use.
+pub fn assert_member_active(m: &Member) -> Result<(), WebError> {
+    if m.status != "active" {
+        Err(WebError::Forbidden("member disabled".into()))
+    } else {
+        Ok(())
+    }
+}
+
+async fn finish_login(store: &SharedMembers, member: &Member) -> Result<(String, Member), WebError> {
+    assert_member_active(member)?;
+    store
+        .touch_last_login(&member.id)
+        .await
+        .map_err(WebError::Internal)?;
+    let token = store
+        .issue_session(&member.id, SESSION_TTL)
+        .await
+        .map_err(|e| {
+            if e.contains("disabled") {
+                WebError::Forbidden(e)
+            } else {
+                WebError::Internal(e)
+            }
+        })?;
+    let refreshed = store
+        .get(&member.id)
+        .await
+        .map_err(WebError::Internal)?
+        .unwrap_or_else(|| member.clone());
+    Ok((token, refreshed))
 }
 
 async fn extract_bearer(headers: &http::HeaderMap) -> Result<Option<String>, WebError> {
@@ -34,6 +69,25 @@ async fn extract_bearer(headers: &http::HeaderMap) -> Result<Option<String>, Web
         return Ok(None);
     };
     Ok(Some(token.trim().to_string()))
+}
+
+fn client_ip(headers: &http::HeaderMap) -> String {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            headers
+                .get("x-real-ip")
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "unknown".into())
 }
 
 async fn me(
@@ -48,9 +102,7 @@ async fn me(
         .await
         .map_err(WebError::Internal)?
         .ok_or_else(|| WebError::Unauthorized("invalid session".into()))?;
-    if member.status != "active" {
-        return Err(WebError::Forbidden("member disabled".into()));
-    }
+    assert_member_active(&member)?;
     Ok(Json(json!({ "member": member_json(&member) })))
 }
 
@@ -60,20 +112,27 @@ struct SmsSendIn {
 }
 
 async fn sms_send(
+    Headers(headers): Headers,
     Inject(sms): Inject<SharedMemberSms>,
     Inject(codes): Inject<SharedSmsCodes>,
+    Inject(limiter): Inject<SharedSmsLimiter>,
     Json(body): Json<SmsSendIn>,
 ) -> Result<Json<Value>, WebError> {
     let mobile = body.mobile.trim().to_string();
     if mobile.len() < 6 {
         return Err(WebError::BadRequest("invalid mobile".into()));
     }
-    let code = if sms_dry_run() {
-        "000000".to_string()
-    } else {
-        format!("{:06}", Uuid::new_v4().as_u128() % 1_000_000)
-    };
-    codes.put(&mobile, &code, 300).await;
+    let ip = client_ip(&headers);
+    limiter
+        .check_send(&mobile, &ip)
+        .await
+        .map_err(WebError::BadRequest)?;
+    // Codes are never echoed in the HTTP response (even in dry-run).
+    let code = format!("{:06}", Uuid::new_v4().as_u128() % 1_000_000);
+    codes
+        .put(&mobile, &code, 300)
+        .await
+        .map_err(WebError::Internal)?;
     sms.send_message(&SmsMessage::plain(
         &mobile,
         format!("Forge login code: {code}"),
@@ -83,11 +142,6 @@ async fn sms_send(
     Ok(Json(json!({
         "ok": true,
         "dry_run": sms_dry_run(),
-        "dev_hint": if sms_dry_run() {
-            Some("dry-run code is 000000")
-        } else {
-            None
-        },
     })))
 }
 
@@ -98,12 +152,22 @@ struct SmsLoginIn {
 }
 
 async fn sms_login(
+    Headers(headers): Headers,
     Inject(store): Inject<SharedMembers>,
     Inject(codes): Inject<SharedSmsCodes>,
+    Inject(limiter): Inject<SharedSmsLimiter>,
     Json(body): Json<SmsLoginIn>,
 ) -> Result<Json<Value>, WebError> {
     let mobile = body.mobile.trim().to_string();
-    let ok = codes.verify_and_consume(&mobile, body.code.trim()).await;
+    let ip = client_ip(&headers);
+    limiter
+        .check_verify(&mobile, &ip)
+        .await
+        .map_err(WebError::BadRequest)?;
+    let ok = codes
+        .verify_and_consume(&mobile, body.code.trim())
+        .await
+        .map_err(WebError::Internal)?;
     if !ok {
         return Err(WebError::Unauthorized("invalid sms code".into()));
     }
@@ -118,13 +182,7 @@ async fn sms_login(
             .await
             .map_err(WebError::Internal)?,
     };
-    if member.status != "active" {
-        return Err(WebError::Forbidden("member disabled".into()));
-    }
-    let token = store
-        .issue_session(&member.id, SESSION_TTL)
-        .await
-        .map_err(WebError::Internal)?;
+    let (token, member) = finish_login(&store, &member).await?;
     Ok(Json(json!({
         "token": token,
         "token_type": "Bearer",
@@ -200,10 +258,7 @@ async fn wechat_mnp_login(
             }
         }
     };
-    let token = store
-        .issue_session(&member.id, SESSION_TTL)
-        .await
-        .map_err(WebError::Internal)?;
+    let (token, member) = finish_login(&store, &member).await?;
     Ok(Json(json!({
         "token": token,
         "token_type": "Bearer",
@@ -270,10 +325,7 @@ async fn wechat_oa_login(
             }
         }
     };
-    let token = store
-        .issue_session(&member.id, SESSION_TTL)
-        .await
-        .map_err(WebError::Internal)?;
+    let (token, member) = finish_login(&store, &member).await?;
     Ok(Json(json!({
         "token": token,
         "token_type": "Bearer",
@@ -302,7 +354,11 @@ async fn bind_mobile(
         .map_err(WebError::Internal)?
         .ok_or_else(|| WebError::Unauthorized("invalid session".into()))?;
     let mobile = body.mobile.trim().to_string();
-    if !codes.verify_and_consume(&mobile, body.code.trim()).await {
+    if !codes
+        .verify_and_consume(&mobile, body.code.trim())
+        .await
+        .map_err(WebError::Internal)?
+    {
         return Err(WebError::Unauthorized("invalid sms code".into()));
     }
     let updated = store
@@ -392,10 +448,7 @@ async fn oauth_callback(
             m
         }
     };
-    let token = store
-        .issue_session(&member.id, SESSION_TTL)
-        .await
-        .map_err(WebError::Internal)?;
+    let (token, member) = finish_login(&store, &member).await?;
     Ok(Json(json!({
         "token": token,
         "token_type": "Bearer",
@@ -405,9 +458,64 @@ async fn oauth_callback(
     })))
 }
 
+async fn logout(
+    Headers(headers): Headers,
+    Inject(store): Inject<SharedMembers>,
+) -> Result<Json<Value>, WebError> {
+    let token = extract_bearer(&headers)
+        .await?
+        .ok_or_else(|| WebError::Unauthorized("missing bearer".into()))?;
+    let revoked = store
+        .revoke_session_token(&token)
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "ok": true, "revoked": revoked })))
+}
+
+#[derive(Deserialize)]
+struct ProfileIn {
+    nickname: Option<String>,
+    avatar: Option<String>,
+}
+
+async fn update_profile(
+    Headers(headers): Headers,
+    Inject(store): Inject<SharedMembers>,
+    Json(body): Json<ProfileIn>,
+) -> Result<Json<Value>, WebError> {
+    let token = extract_bearer(&headers)
+        .await?
+        .ok_or_else(|| WebError::Unauthorized("missing bearer".into()))?;
+    let member = store
+        .resolve_session(&token)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or_else(|| WebError::Unauthorized("invalid session".into()))?;
+    assert_member_active(&member)?;
+    if body.nickname.is_none() && body.avatar.is_none() {
+        return Err(WebError::BadRequest("nickname or avatar required".into()));
+    }
+    let updated = store
+        .update_profile(&member.id, body.nickname, body.avatar)
+        .await
+        .map_err(|e| {
+            if e.contains("invalid") {
+                WebError::BadRequest(e)
+            } else {
+                WebError::Internal(e)
+            }
+        })?;
+    Ok(Json(json!({ "member": member_json(&updated) })))
+}
+
 pub(crate) fn public_routes() -> Router {
     Router::new()
         .get("/member/auth/me", HandlerFn::new(me))
+        .post("/member/auth/logout", HandlerFn::new(logout))
+        .post(
+            "/member/auth/profile",
+            HandlerFnBody::new(update_profile),
+        )
         .post(
             "/member/auth/sms/send",
             HandlerFnBody::new(sms_send),
@@ -438,23 +546,30 @@ pub(crate) fn public_routes() -> Router {
         )
 }
 
-/// Admin list of members (protected).
+/// Admin list / detail / enable / disable / revoke (protected).
 pub(crate) fn protected_routes() -> Router {
+    use forge_admin_runtime::{append_audit, SharedAudit};
     use forge_auth::CurrentUser;
     use forge_kernel::core::permissions_grant;
-    use forge_web::Query;
+    use forge_web::{Path, Query};
     use std::collections::BTreeMap;
+
+    fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
+        if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
+            || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
+        {
+            Ok(())
+        } else {
+            Err(WebError::Forbidden("missing permission".into()))
+        }
+    }
 
     async fn list_members(
         user: CurrentUser,
         Inject(store): Inject<SharedMembers>,
         Query(params): Query<BTreeMap<String, String>>,
     ) -> Result<Json<Value>, WebError> {
-        if !(permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "member.read")
-            || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*"))
-        {
-            return Err(WebError::Forbidden("missing permission".into()));
-        }
+        require_perm(&user, "member.read")?;
         let start = params
             .get("_start")
             .or_else(|| params.get("start"))
@@ -474,6 +589,128 @@ pub(crate) fn protected_routes() -> Router {
         Ok(Json(json!({ "data": data, "total": total })))
     }
 
-    Router::new().get("/admin/members", HandlerFn::new(list_members))
+    async fn get_member(
+        user: CurrentUser,
+        Path(id): Path<String>,
+        Inject(store): Inject<SharedMembers>,
+    ) -> Result<Json<Value>, WebError> {
+        require_perm(&user, "member.read")?;
+        let member = store
+            .get(&id)
+            .await
+            .map_err(WebError::Internal)?
+            .ok_or(WebError::NotFound)?;
+        Ok(Json(json!({ "data": member_json(&member) })))
+    }
+
+    async fn disable_member(
+        user: CurrentUser,
+        Path(id): Path<String>,
+        Inject(store): Inject<SharedMembers>,
+        Inject(audit): Inject<SharedAudit>,
+    ) -> Result<Json<Value>, WebError> {
+        require_perm(&user, "member.update")?;
+        let before = store
+            .get(&id)
+            .await
+            .map_err(WebError::Internal)?
+            .ok_or(WebError::NotFound)?;
+        let member = store
+            .set_status(&id, "disabled")
+            .await
+            .map_err(WebError::Internal)?;
+        let revoked = store
+            .revoke_sessions(&id)
+            .await
+            .map_err(WebError::Internal)?;
+        append_audit(
+            &**audit,
+            Some(&user.user.id),
+            "member",
+            Some(&id),
+            "disable",
+            Some(member_json(&before)),
+            Some(json!({ "status": "disabled", "sessions_revoked": revoked })),
+        )
+        .await?;
+        Ok(Json(json!({
+            "data": member_json(&member),
+            "sessions_revoked": revoked,
+        })))
+    }
+
+    async fn enable_member(
+        user: CurrentUser,
+        Path(id): Path<String>,
+        Inject(store): Inject<SharedMembers>,
+        Inject(audit): Inject<SharedAudit>,
+    ) -> Result<Json<Value>, WebError> {
+        require_perm(&user, "member.update")?;
+        let before = store
+            .get(&id)
+            .await
+            .map_err(WebError::Internal)?
+            .ok_or(WebError::NotFound)?;
+        let member = store
+            .set_status(&id, "active")
+            .await
+            .map_err(WebError::Internal)?;
+        append_audit(
+            &**audit,
+            Some(&user.user.id),
+            "member",
+            Some(&id),
+            "enable",
+            Some(member_json(&before)),
+            Some(json!({ "status": "active" })),
+        )
+        .await?;
+        Ok(Json(json!({ "data": member_json(&member) })))
+    }
+
+    async fn revoke_member_sessions(
+        user: CurrentUser,
+        Path(id): Path<String>,
+        Inject(store): Inject<SharedMembers>,
+        Inject(audit): Inject<SharedAudit>,
+    ) -> Result<Json<Value>, WebError> {
+        require_perm(&user, "member.update")?;
+        let before = store
+            .get(&id)
+            .await
+            .map_err(WebError::Internal)?
+            .ok_or(WebError::NotFound)?;
+        let revoked = store
+            .revoke_sessions(&id)
+            .await
+            .map_err(WebError::Internal)?;
+        append_audit(
+            &**audit,
+            Some(&user.user.id),
+            "member",
+            Some(&id),
+            "revoke_sessions",
+            Some(member_json(&before)),
+            Some(json!({ "sessions_revoked": revoked })),
+        )
+        .await?;
+        Ok(Json(json!({ "ok": true, "sessions_revoked": revoked })))
+    }
+
+    Router::new()
+        .get("/admin/members", HandlerFn::new(list_members))
+        .get("/admin/members/{id}", HandlerFn::new(get_member))
+        .post(
+            "/admin/members/{id}/disable",
+            HandlerFn::new(disable_member),
+        )
+        .post(
+            "/admin/members/{id}/enable",
+            HandlerFn::new(enable_member),
+        )
+        .post(
+            "/admin/members/{id}/revoke-sessions",
+            HandlerFn::new(revoke_member_sessions),
+        )
 }
 

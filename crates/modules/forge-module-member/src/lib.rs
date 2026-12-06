@@ -7,14 +7,16 @@ mod store;
 #[cfg(feature = "postgres")]
 mod pg_store;
 
-pub use schema::SCHEMA_SQL;
+pub use auth::assert_member_active;
+pub use schema::{MEMBERS_V2_SQL, MEMBERS_V3_SQL, SCHEMA_SQL};
 pub use store::{
-    Member, MemberStore, MemoryMemberStore, SharedMembers, SharedSmsCodes, SmsCodeStore,
-    WeChatLogin, WeChatLoginSlot,
+    Member, MemberStore, MemoryMemberStore, SharedMembers, SharedSmsCodes, SharedSmsLimiter,
+    SmsCodeRepository, SmsCodeStore, SmsCodesSlot, SmsSendLimiter, WeChatLogin, WeChatLoginSlot,
+    oauth_dry_run, sms_dry_run,
 };
 
 #[cfg(feature = "postgres")]
-pub use pg_store::PgMemberStore;
+pub use pg_store::{PgMemberStore, PgSmsCodeStore};
 
 use forge_admin_runtime::{
     i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
@@ -40,7 +42,11 @@ pub struct MemberSmsSlot(pub Arc<dyn SmsTransport>);
 pub type SharedMemberSms = Arc<dyn SmsTransport>;
 
 fn migration_fragments() -> Vec<MigrationFragment> {
-    vec![MigrationFragment::new(1, "member-identity", SCHEMA_SQL)]
+    vec![
+        MigrationFragment::new(1, "member-identity", SCHEMA_SQL),
+        MigrationFragment::new(2, "member-last-login", MEMBERS_V2_SQL),
+        MigrationFragment::new(3, "member-sms-codes", MEMBERS_V3_SQL),
+    ]
 }
 
 fn permission_codes() -> Vec<&'static str> {
@@ -117,7 +123,10 @@ forge_kernel::forge_module_registration!(MODULE_ID, MemberModule::catalog_descri
         .require::<MemberSmsSlot>()
         .map(|s| s.0.clone())
         .unwrap_or_else(|_| Arc::new(store::LogMemberSms) as Arc<dyn SmsTransport>);
-    let sms_codes = Arc::new(SmsCodeStore::new());
+    let sms_codes = ctx
+        .require::<SmsCodesSlot>()
+        .map(|s| s.0.clone())
+        .unwrap_or_else(|_| Arc::new(SmsCodeStore::new()) as SharedSmsCodes);
     Ok(Arc::new(MemberModule::new(
         slot.0.clone(),
         wechat,
@@ -151,6 +160,10 @@ impl Module for MemberModule {
         registrar
             .services()
             .singleton::<SharedSmsCodes>(move || Ok(sms_codes.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        registrar
+            .services()
+            .singleton::<SharedSmsLimiter>(|| Ok(Arc::new(SmsSendLimiter::default())))
             .map_err(|e| ModuleError::Message(e.to_string()))?;
 
         registrar.contribute_merge(

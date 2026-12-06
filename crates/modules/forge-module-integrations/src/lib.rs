@@ -14,15 +14,26 @@ pub use ai_vault::{
 };
 pub use catalog::{catalog, catalog_json, find as find_provider, ProviderDef};
 pub use payment_events::{
-    MemoryPaymentEventStore, PaymentEventStore, PaymentEventStoreSlot, SharedPaymentEvents,
+    MemoryPaymentEventStore, PaymentEvent, PaymentEventStatus, PaymentEventStore,
+    PaymentEventStoreSlot, SharedPaymentEvents,
+};
+pub use payment_verify::{
+    assert_amount_match, decrypt_wechat_resource, parse_alipay_settlement, parse_wechat_settlement,
+    SettlementNotice,
 };
 #[cfg(feature = "postgres")]
 pub use payment_events::PgPaymentEventStore;
 pub use routes::SharedConnections;
-pub use schema::{PAYMENT_EVENTS_SQL, SCHEMA_SQL};
+pub use routes::{
+    kind_access_perm, probe_kind_requires_target, require_kind_write,
+};
+pub use schema::{
+    CONNECTIONS_V4_SQL, PAYMENT_EVENTS_SQL, PAYMENT_EVENTS_V3_SQL, SCHEMA_SQL,
+};
 pub use vault::{ConnectionRow, ConnectionStore, MemoryConnectionStore};
 pub use webhooks::{
-    PaymentMemberAuth, PaymentMemberAuthSlot, SharedPaymentMemberAuth,
+    PaymentJobQueueSlot, PaymentMemberAuth, PaymentMemberAuthSlot, SharedPaymentJobQueue,
+    SharedPaymentMemberAuth,
 };
 
 /// Host-implemented hook: apply vault changes to live drivers / run probes.
@@ -62,6 +73,8 @@ fn migration_fragments() -> Vec<MigrationFragment> {
     vec![
         MigrationFragment::new(1, "integrations-vault", SCHEMA_SQL),
         MigrationFragment::new(2, "integrations-payment-events", PAYMENT_EVENTS_SQL),
+        MigrationFragment::new(3, "integrations-payment-settlement", PAYMENT_EVENTS_V3_SQL),
+        MigrationFragment::new(4, "integrations-secret-rotation", CONNECTIONS_V4_SQL),
     ]
 }
 
@@ -223,6 +236,7 @@ pub struct IntegrationsModule {
     apply: Arc<dyn IntegrationApply>,
     payment_events: Arc<dyn PaymentEventStore>,
     payment_member_auth: SharedPaymentMemberAuth,
+    payment_job_queue: SharedPaymentJobQueue,
     ai_vault: SharedAiVault,
 }
 
@@ -240,6 +254,7 @@ impl IntegrationsModule {
         apply: Arc<dyn IntegrationApply>,
         payment_events: Arc<dyn PaymentEventStore>,
         payment_member_auth: SharedPaymentMemberAuth,
+        payment_job_queue: SharedPaymentJobQueue,
         ai_vault: SharedAiVault,
     ) -> Self {
         Self {
@@ -247,6 +262,7 @@ impl IntegrationsModule {
             apply,
             payment_events,
             payment_member_auth,
+            payment_job_queue,
             ai_vault,
         }
     }
@@ -272,6 +288,10 @@ forge_kernel::forge_module_registration!(
             .require::<PaymentMemberAuthSlot>()
             .map(|s| s.0.clone())
             .unwrap_or(None);
+        let payment_job_queue = ctx
+            .require::<PaymentJobQueueSlot>()
+            .map(|s| s.0.clone())
+            .unwrap_or(None);
         let ai_vault = ctx
             .require::<AiVaultSlot>()
             .map(|s| s.0.clone())
@@ -281,6 +301,7 @@ forge_kernel::forge_module_registration!(
             apply,
             payment_events,
             payment_member_auth,
+            payment_job_queue,
             ai_vault,
         )) as Arc<dyn Module>)
     }
@@ -311,6 +332,11 @@ impl Module for IntegrationsModule {
         registrar
             .services()
             .singleton::<SharedPaymentMemberAuth>(move || Ok(payment_member_auth.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let payment_job_queue = self.payment_job_queue.clone();
+        registrar
+            .services()
+            .singleton::<SharedPaymentJobQueue>(move || Ok(payment_job_queue.clone()))
             .map_err(|e| ModuleError::Message(e.to_string()))?;
         let ai_vault = self.ai_vault.clone();
         registrar

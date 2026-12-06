@@ -13,6 +13,7 @@ pub struct Member {
     pub nickname: String,
     pub avatar: String,
     pub status: String,
+    pub last_login_at: Option<String>,
 }
 
 #[async_trait::async_trait]
@@ -35,8 +36,20 @@ pub trait MemberStore: Send + Sync {
     ) -> Result<(), String>;
     async fn bind_mobile(&self, member_id: &str, mobile: &str) -> Result<Member, String>;
     async fn list_page(&self, start: u64, limit: u64) -> Result<(Vec<Member>, u64), String>;
+    async fn set_status(&self, member_id: &str, status: &str) -> Result<Member, String>;
+    async fn touch_last_login(&self, member_id: &str) -> Result<(), String>;
     async fn issue_session(&self, member_id: &str, ttl: Duration) -> Result<String, String>;
     async fn resolve_session(&self, token: &str) -> Result<Option<Member>, String>;
+    /// Drop every session for the member (admin revoke / disable).
+    async fn revoke_sessions(&self, member_id: &str) -> Result<u64, String>;
+    /// Drop one session by bearer token (C-end logout).
+    async fn revoke_session_token(&self, token: &str) -> Result<bool, String>;
+    async fn update_profile(
+        &self,
+        member_id: &str,
+        nickname: Option<String>,
+        avatar: Option<String>,
+    ) -> Result<Member, String>;
 }
 
 fn token_hash(token: &str) -> String {
@@ -123,6 +136,7 @@ impl MemberStore for MemoryMemberStore {
             nickname: nickname.to_string(),
             avatar: String::new(),
             status: "active".into(),
+            last_login_at: None,
         };
         self.members.lock().await.insert(id.clone(), member.clone());
         if let Some(m) = mobile {
@@ -188,7 +202,36 @@ impl MemberStore for MemoryMemberStore {
         Ok((rows, total))
     }
 
+    async fn set_status(&self, member_id: &str, status: &str) -> Result<Member, String> {
+        let status = status.trim();
+        if !matches!(status, "active" | "disabled") {
+            return Err(format!("invalid status `{status}`"));
+        }
+        let mut g = self.members.lock().await;
+        let Some(member) = g.get_mut(member_id) else {
+            return Err("member not found".into());
+        };
+        member.status = status.to_string();
+        Ok(member.clone())
+    }
+
+    async fn touch_last_login(&self, member_id: &str) -> Result<(), String> {
+        let mut g = self.members.lock().await;
+        let Some(member) = g.get_mut(member_id) else {
+            return Err("member not found".into());
+        };
+        member.last_login_at = Some(unix_now().to_string());
+        Ok(())
+    }
+
     async fn issue_session(&self, member_id: &str, ttl: Duration) -> Result<String, String> {
+        let member = self
+            .get(member_id)
+            .await?
+            .ok_or_else(|| "member not found".to_string())?;
+        if member.status != "active" {
+            return Err("member disabled".into());
+        }
         let token = format!("mbr_{}", Uuid::new_v4());
         let exp = unix_now() + ttl.as_secs();
         self.sessions
@@ -215,6 +258,46 @@ impl MemberStore for MemoryMemberStore {
             return Ok(None);
         }
         self.get(&member_id).await
+    }
+
+    async fn revoke_sessions(&self, member_id: &str) -> Result<u64, String> {
+        let mut g = self.sessions.lock().await;
+        let before = g.len();
+        g.retain(|_, (mid, _)| mid != member_id);
+        Ok((before - g.len()) as u64)
+    }
+
+    async fn revoke_session_token(&self, token: &str) -> Result<bool, String> {
+        if !token.starts_with("mbr_") {
+            return Ok(false);
+        }
+        Ok(self.sessions.lock().await.remove(&token_hash(token)).is_some())
+    }
+
+    async fn update_profile(
+        &self,
+        member_id: &str,
+        nickname: Option<String>,
+        avatar: Option<String>,
+    ) -> Result<Member, String> {
+        let mut g = self.members.lock().await;
+        let Some(member) = g.get_mut(member_id) else {
+            return Err("member not found".into());
+        };
+        if let Some(n) = nickname {
+            let n = n.trim().to_string();
+            if n.is_empty() || n.len() > 64 {
+                return Err("invalid nickname".into());
+            }
+            member.nickname = n;
+        }
+        if let Some(a) = avatar {
+            if a.len() > 512 {
+                return Err("invalid avatar".into());
+            }
+            member.avatar = a;
+        }
+        Ok(member.clone())
     }
 }
 
@@ -261,7 +344,14 @@ impl forge_module_messaging_api::SmsTransport for LogMemberSms {
     }
 }
 
-/// Short-lived SMS login codes (hashed at rest in-process).
+/// Short-lived SMS login codes (hashed; memory or durable).
+#[async_trait::async_trait]
+pub trait SmsCodeRepository: Send + Sync {
+    async fn put(&self, mobile: &str, code: &str, ttl_secs: u64) -> Result<(), String>;
+    async fn verify_and_consume(&self, mobile: &str, code: &str) -> Result<bool, String>;
+}
+
+/// In-process SMS OTP store (tests / non-postgres hosts).
 pub struct SmsCodeStore {
     codes: tokio::sync::Mutex<BTreeMap<String, (String, u64)>>,
 }
@@ -272,24 +362,28 @@ impl SmsCodeStore {
             codes: tokio::sync::Mutex::new(BTreeMap::new()),
         }
     }
+}
 
-    pub async fn put(&self, mobile: &str, code: &str, ttl_secs: u64) {
+#[async_trait::async_trait]
+impl SmsCodeRepository for SmsCodeStore {
+    async fn put(&self, mobile: &str, code: &str, ttl_secs: u64) -> Result<(), String> {
         let exp = unix_now() + ttl_secs;
         self.codes
             .lock()
             .await
             .insert(mobile.to_string(), (token_hash(code), exp));
+        Ok(())
     }
 
-    pub async fn verify_and_consume(&self, mobile: &str, code: &str) -> bool {
+    async fn verify_and_consume(&self, mobile: &str, code: &str) -> Result<bool, String> {
         let mut g = self.codes.lock().await;
         let Some((hash, exp)) = g.remove(mobile) else {
-            return false;
+            return Ok(false);
         };
         if exp < unix_now() {
-            return false;
+            return Ok(false);
         }
-        hash == token_hash(code)
+        Ok(hash == token_hash(code))
     }
 }
 
@@ -299,16 +393,109 @@ impl Default for SmsCodeStore {
     }
 }
 
-pub type SharedSmsCodes = Arc<SmsCodeStore>;
+pub type SharedSmsCodes = Arc<dyn SmsCodeRepository>;
 
-pub fn sms_dry_run() -> bool {
-    std::env::var("FORGE_SMS_DRY_RUN")
-        .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
-        .unwrap_or(true)
+pub struct SmsCodesSlot(pub SharedSmsCodes);
+
+pub use forge_kernel::{oauth_dry_run, sms_dry_run};
+
+/// Per-mobile and per-IP throttle for SMS send + verify.
+pub struct SmsSendLimiter {
+    send: tokio::sync::Mutex<BTreeMap<String, Vec<u64>>>,
+    verify: tokio::sync::Mutex<BTreeMap<String, Vec<u64>>>,
+    send_mobile_max: usize,
+    send_ip_max: usize,
+    verify_mobile_max: usize,
+    verify_ip_max: usize,
+    window_secs: u64,
 }
 
-pub fn oauth_dry_run() -> bool {
-    std::env::var("FORGE_OAUTH_DRY_RUN")
-        .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
-        .unwrap_or(true)
+impl SmsSendLimiter {
+    pub fn new(
+        send_mobile_max: usize,
+        send_ip_max: usize,
+        verify_mobile_max: usize,
+        verify_ip_max: usize,
+        window_secs: u64,
+    ) -> Self {
+        Self {
+            send: tokio::sync::Mutex::new(BTreeMap::new()),
+            verify: tokio::sync::Mutex::new(BTreeMap::new()),
+            send_mobile_max,
+            send_ip_max,
+            verify_mobile_max,
+            verify_ip_max,
+            window_secs,
+        }
+    }
+
+    async fn hit(
+        map: &tokio::sync::Mutex<BTreeMap<String, Vec<u64>>>,
+        key: &str,
+        max: usize,
+        window_secs: u64,
+        label: &str,
+    ) -> Result<(), String> {
+        let now = unix_now();
+        let mut g = map.lock().await;
+        let entry = g.entry(key.to_string()).or_default();
+        entry.retain(|t| now.saturating_sub(*t) < window_secs);
+        if entry.len() >= max {
+            return Err(format!("{label} rate limited: max {max} per {window_secs}s"));
+        }
+        entry.push(now);
+        Ok(())
+    }
+
+    /// Backward-compatible mobile-only send check (tests).
+    pub async fn check_and_record(&self, mobile: &str) -> Result<(), String> {
+        self.check_send(mobile, "unknown").await
+    }
+
+    pub async fn check_send(&self, mobile: &str, ip: &str) -> Result<(), String> {
+        Self::hit(
+            &self.send,
+            &format!("m:{mobile}"),
+            self.send_mobile_max,
+            self.window_secs,
+            "sms send (mobile)",
+        )
+        .await?;
+        Self::hit(
+            &self.send,
+            &format!("ip:{ip}"),
+            self.send_ip_max,
+            self.window_secs,
+            "sms send (ip)",
+        )
+        .await
+    }
+
+    pub async fn check_verify(&self, mobile: &str, ip: &str) -> Result<(), String> {
+        Self::hit(
+            &self.verify,
+            &format!("m:{mobile}"),
+            self.verify_mobile_max,
+            self.window_secs,
+            "sms verify (mobile)",
+        )
+        .await?;
+        Self::hit(
+            &self.verify,
+            &format!("ip:{ip}"),
+            self.verify_ip_max,
+            self.window_secs,
+            "sms verify (ip)",
+        )
+        .await
+    }
 }
+
+impl Default for SmsSendLimiter {
+    fn default() -> Self {
+        // send: 5/mobile, 20/IP per 10m; verify: 10/mobile, 40/IP per 10m.
+        Self::new(5, 20, 10, 40, 600)
+    }
+}
+
+pub type SharedSmsLimiter = Arc<SmsSendLimiter>;

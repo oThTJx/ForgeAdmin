@@ -1,11 +1,16 @@
 //! Public payment webhooks + C-end payment intent.
 
-use crate::payment_events::SharedPaymentEvents;
-use crate::payment_verify::{verify_alipay_rsa2, verify_wechat_pay_v3};
+use crate::payment_events::{PaymentEventStatus, SharedPaymentEvents};
+use crate::payment_verify::{
+    assert_amount_match, decrypt_wechat_resource, parse_alipay_settlement, parse_wechat_settlement,
+    verify_alipay_rsa2, verify_wechat_pay_v3, SettlementNotice,
+};
 use crate::routes::SharedConnections;
+use forge_jobs::{JobEnvelope, JobQueue};
+use forge_kernel::payment_dry_run;
 use forge_web::{
-    FromRequest, HandlerFn, HandlerFnBody, Headers, Inject, Json, Path, Router, WebError, WebResult,
-    WebResponse,
+    record_domain_failure, FromRequest, HandlerFn, HandlerFnBody, Headers, Inject, Json, Path,
+    Router, WebError, WebResult, WebResponse, DOMAIN_WEBHOOK,
 };
 use http::{header, HeaderValue, StatusCode};
 use serde::Deserialize;
@@ -27,10 +32,96 @@ pub struct PaymentMemberAuthSlot(pub Option<Arc<dyn PaymentMemberAuth>>);
 
 pub type SharedPaymentMemberAuth = Option<Arc<dyn PaymentMemberAuth>>;
 
-fn payment_dry_run() -> bool {
-    std::env::var("FORGE_PAYMENT_DRY_RUN")
-        .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
-        .unwrap_or(true)
+/// Optional host job queue so payment webhooks can enqueue `payment.settled`.
+pub struct PaymentJobQueueSlot(pub Option<Arc<dyn JobQueue>>);
+
+pub type SharedPaymentJobQueue = Option<Arc<dyn JobQueue>>;
+
+fn webhook_reject(err: WebError) -> WebError {
+    record_domain_failure(DOMAIN_WEBHOOK);
+    err
+}
+
+async fn enqueue_payment_settled(
+    events: &SharedPaymentEvents,
+    queue: &SharedPaymentJobQueue,
+    provider: &str,
+    event_id: &str,
+    notice: &SettlementNotice,
+) -> Result<(), WebError> {
+    let Some(queue) = queue.as_ref() else {
+        events
+            .mark_enqueue_failed(provider, event_id, "payment job queue not bound")
+            .await
+            .map_err(WebError::Internal)?;
+        return Err(WebError::Unavailable(
+            "payment job queue not bound".into(),
+        ));
+    };
+    let payload = json!({
+        "provider": provider,
+        "event_id": event_id,
+        "out_trade_no": notice.out_trade_no,
+        "amount_cents": notice.amount_cents,
+        "trade_state": notice.trade_state,
+    });
+    match queue
+        .enqueue(JobEnvelope::new("payment.settled", payload))
+        .await
+    {
+        Ok(_) => {
+            events
+                .mark_enqueued(provider, event_id)
+                .await
+                .map_err(WebError::Internal)?;
+            Ok(())
+        }
+        Err(e) => {
+            tracing::warn!(
+                target: "forge.payment",
+                provider,
+                event_id,
+                error = %e,
+                "failed to enqueue payment.settled"
+            );
+            events
+                .mark_enqueue_failed(provider, event_id, &e.to_string())
+                .await
+                .map_err(WebError::Internal)?;
+            Err(WebError::Unavailable(format!(
+                "payment.settled enqueue failed: {e}"
+            )))
+        }
+    }
+}
+
+fn unavailable_missing_key(field: &str) -> WebError {
+    WebError::Unavailable(format!(
+        "{field} required for live payment verify (or set FORGE_PAYMENT_DRY_RUN=1 on loopback)"
+    ))
+}
+
+/// Reject WeChat Pay timestamps older/newer than this window (seconds).
+const PAYMENT_TIMESTAMP_SKEW_SECS: i64 = 300;
+
+fn unix_now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn ensure_timestamp_fresh(raw: &str) -> Result<(), String> {
+    let ts: i64 = raw
+        .parse()
+        .map_err(|_| "invalid payment timestamp".to_string())?;
+    let now = unix_now_secs();
+    if (now - ts).abs() > PAYMENT_TIMESTAMP_SKEW_SECS {
+        return Err(format!(
+            "payment timestamp outside ±{PAYMENT_TIMESTAMP_SKEW_SECS}s window"
+        ));
+    }
+    Ok(())
 }
 
 /// Raw request body (JSON or form).
@@ -92,6 +183,7 @@ fn extract_bearer(headers: &http::HeaderMap) -> Result<String, WebError> {
 async fn wechat_pay_notify(
     Inject(store): Inject<SharedConnections>,
     Inject(events): Inject<SharedPaymentEvents>,
+    Inject(queue): Inject<SharedPaymentJobQueue>,
     Headers(headers): Headers,
     RawBody(body): RawBody,
 ) -> Result<Json<Value>, WebError> {
@@ -110,46 +202,119 @@ async fn wechat_pay_notify(
     let serial = header_str(&headers, "wechatpay-serial");
 
     if payment_dry_run() {
-        // Accept for local/dev; still record idempotency.
+        // Loopback-only override: accept without signature; still record idempotency.
     } else {
-        let timestamp = timestamp.ok_or_else(|| {
-            WebError::Unauthorized("missing wechatpay-timestamp".into())
-        })?;
-        let nonce =
-            nonce.ok_or_else(|| WebError::Unauthorized("missing wechatpay-nonce".into()))?;
+        let timestamp = timestamp
+            .ok_or_else(|| webhook_reject(WebError::Unauthorized("missing wechatpay-timestamp".into())))?;
+        ensure_timestamp_fresh(&timestamp).map_err(|e| webhook_reject(WebError::Unauthorized(e)))?;
+        let nonce = nonce
+            .ok_or_else(|| webhook_reject(WebError::Unauthorized("missing wechatpay-nonce".into())))?;
         let signature = signature.ok_or_else(|| {
-            WebError::Unauthorized("missing wechatpay-signature".into())
+            webhook_reject(WebError::Unauthorized("missing wechatpay-signature".into()))
         })?;
-        let _serial =
-            serial.ok_or_else(|| WebError::Unauthorized("missing wechatpay-serial".into()))?;
+        let _serial = serial.ok_or_else(|| {
+            webhook_reject(WebError::Unauthorized("missing wechatpay-serial".into()))
+        })?;
         let platform_key = store
             .secret("wechat_pay", "platform_public_key")
             .await
             .map_err(WebError::Internal)?
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                WebError::Unauthorized("wechat_pay.platform_public_key unset".into())
-            })?;
+            .ok_or_else(|| unavailable_missing_key("wechat_pay.platform_public_key"))?;
         verify_wechat_pay_v3(&platform_key, &timestamp, &nonce, &body, &signature)
-            .map_err(WebError::Unauthorized)?;
+            .map_err(|e| webhook_reject(WebError::Unauthorized(e)))?;
     }
 
     let payload: Value = serde_json::from_slice(&body).unwrap_or_else(|_| {
         json!({ "raw_sha256": sha256_hex(&body) })
     });
+
+    let notice = if payment_dry_run() {
+        // Dry-run accepts plaintext resource or top-level settlement fields.
+        if let Some(resource) = payload.get("resource").filter(|r| r.get("ciphertext").is_none()) {
+            parse_wechat_settlement(resource).map_err(WebError::BadRequest)?
+        } else if payload.get("out_trade_no").is_some() {
+            parse_wechat_settlement(&payload).map_err(WebError::BadRequest)?
+        } else if let Some(resource) = payload.get("resource") {
+            // Encrypted resource even in dry-run when ciphertext present.
+            let api_key = store
+                .secret("wechat_pay", "api_v3_key")
+                .await
+                .map_err(WebError::Internal)?
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| unavailable_missing_key("wechat_pay.api_v3_key"))?;
+            let associated = resource
+                .get("associated_data")
+                .and_then(|v| v.as_str())
+                .unwrap_or("transaction");
+            let nonce = resource
+                .get("nonce")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| WebError::BadRequest("resource.nonce required".into()))?;
+            let ciphertext = resource
+                .get("ciphertext")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| WebError::BadRequest("resource.ciphertext required".into()))?;
+            let plain = decrypt_wechat_resource(&api_key, associated, nonce, ciphertext)
+                .map_err(WebError::BadRequest)?;
+            let decrypted: Value =
+                serde_json::from_slice(&plain).map_err(|e| WebError::BadRequest(e.to_string()))?;
+            parse_wechat_settlement(&decrypted).map_err(WebError::BadRequest)?
+        } else {
+            return Err(WebError::BadRequest(
+                "wechat notify missing settlement resource".into(),
+            ));
+        }
+    } else {
+        let api_key = store
+            .secret("wechat_pay", "api_v3_key")
+            .await
+            .map_err(WebError::Internal)?
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| unavailable_missing_key("wechat_pay.api_v3_key"))?;
+        let resource = payload
+            .get("resource")
+            .ok_or_else(|| WebError::BadRequest("wechat notify missing resource".into()))?;
+        let associated = resource
+            .get("associated_data")
+            .and_then(|v| v.as_str())
+            .unwrap_or("transaction");
+        let nonce = resource
+            .get("nonce")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| WebError::BadRequest("resource.nonce required".into()))?;
+        let ciphertext = resource
+            .get("ciphertext")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| WebError::BadRequest("resource.ciphertext required".into()))?;
+        let plain = decrypt_wechat_resource(&api_key, associated, nonce, ciphertext)
+            .map_err(WebError::BadRequest)?;
+        let decrypted: Value =
+            serde_json::from_slice(&plain).map_err(|e| WebError::BadRequest(e.to_string()))?;
+        parse_wechat_settlement(&decrypted).map_err(WebError::BadRequest)?
+    };
+
+    let expected = payload
+        .get("expected_amount_cents")
+        .and_then(|v| v.as_u64());
+    assert_amount_match(&notice, expected).map_err(WebError::BadRequest)?;
+
     let event_id = payload
         .get("id")
         .and_then(|v| v.as_str())
-        .or_else(|| {
-            payload
-                .pointer("/resource/out_trade_no")
-                .and_then(|v| v.as_str())
-        })
         .map(|s| s.to_string())
-        .unwrap_or_else(|| sha256_hex(&body));
+        .unwrap_or_else(|| notice.out_trade_no.clone());
 
     let fresh = events
-        .claim("wechat_pay", &event_id, &payload.to_string())
+        .claim_settlement(
+            "wechat_pay",
+            &event_id,
+            &payload.to_string(),
+            Some(&notice.out_trade_no),
+            Some(notice.amount_cents),
+            Some(&notice.trade_state),
+            PaymentEventStatus::Claimed,
+        )
         .await
         .map_err(WebError::Internal)?;
     tracing::info!(
@@ -160,6 +325,9 @@ async fn wechat_pay_notify(
         dry_run = payment_dry_run(),
         "payment webhook"
     );
+    if fresh {
+        enqueue_payment_settled(&events, &queue, "wechat_pay", &event_id, &notice).await?;
+    }
 
     Ok(Json(json!({
         "code": "SUCCESS",
@@ -170,6 +338,7 @@ async fn wechat_pay_notify(
 async fn alipay_notify(
     Inject(store): Inject<SharedConnections>,
     Inject(events): Inject<SharedPaymentEvents>,
+    Inject(queue): Inject<SharedPaymentJobQueue>,
     RawBody(body): RawBody,
 ) -> Result<WebResponse, WebError> {
     let row = store
@@ -211,18 +380,32 @@ async fn alipay_notify(
             .await
             .map_err(WebError::Internal)?
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| WebError::Unauthorized("alipay_public_key unset".into()))?;
-        verify_alipay_rsa2(&pub_key, &params).map_err(WebError::Unauthorized)?;
+            .ok_or_else(|| unavailable_missing_key("alipay.alipay_public_key"))?;
+        verify_alipay_rsa2(&pub_key, &params)
+            .map_err(|e| webhook_reject(WebError::Unauthorized(e)))?;
     }
+
+    let notice = parse_alipay_settlement(&params).map_err(WebError::BadRequest)?;
+    let expected = params
+        .get("expected_amount_cents")
+        .and_then(|s| s.parse::<u64>().ok());
+    assert_amount_match(&notice, expected).map_err(WebError::BadRequest)?;
 
     let event_id = params
         .get("trade_no")
-        .or_else(|| params.get("out_trade_no"))
         .cloned()
-        .unwrap_or_else(|| sha256_hex(&body));
+        .unwrap_or_else(|| notice.out_trade_no.clone());
     let summary = serde_json::to_string(&params).unwrap_or_default();
     let fresh = events
-        .claim("alipay", &event_id, &summary)
+        .claim_settlement(
+            "alipay",
+            &event_id,
+            &summary,
+            Some(&notice.out_trade_no),
+            Some(notice.amount_cents),
+            Some(&notice.trade_state),
+            PaymentEventStatus::Claimed,
+        )
         .await
         .map_err(WebError::Internal)?;
     tracing::info!(
@@ -233,6 +416,9 @@ async fn alipay_notify(
         dry_run = payment_dry_run(),
         "payment webhook"
     );
+    if fresh {
+        enqueue_payment_settled(&events, &queue, "alipay", &event_id, &notice).await?;
+    }
 
     Ok(plain_text("success"))
 }
@@ -294,7 +480,7 @@ async fn payment_intent(
         "description": body.description,
         "prepay_id": prepay_id,
         "member_id": member_id,
-        "dry_run": true,
+        "dry_run": payment_dry_run(),
         "notify_path": format!("/webhooks/payment/{provider}"),
     })))
 }
@@ -326,10 +512,12 @@ async fn webhook_info(Path(provider): Path<String>) -> Result<Json<Value>, WebEr
     Ok(Json(json!({
         "provider": provider,
         "method": "POST",
-        "dry_run_default": true,
-        "env": "FORGE_PAYMENT_DRY_RUN",
+        "dry_run": payment_dry_run(),
+        "dry_run_default": false,
+        "dry_run_env": "FORGE_PAYMENT_DRY_RUN",
+        "dry_run_requires": "loopback bind + explicit env=1",
         "verify": match provider.as_str() {
-            "wechat_pay" => "RSA-SHA256 over timestamp\\nnonce\\nbody\\n with platform_public_key",
+            "wechat_pay" => "RSA-SHA256 over timestamp\\nnonce\\nbody\\n with platform_public_key; ±300s skew",
             "alipay" => "RSA2 over sorted params with alipay_public_key",
             _ => "",
         },

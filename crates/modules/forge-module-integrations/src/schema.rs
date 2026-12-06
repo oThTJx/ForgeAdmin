@@ -51,3 +51,25 @@ CREATE TABLE IF NOT EXISTS forge_payment_webhook_events (
     PRIMARY KEY (provider, event_id)
 );
 "#;
+
+/// Ledger fragment v3 — settlement fields + enqueue redrive status.
+pub const PAYMENT_EVENTS_V3_SQL: &str = r#"
+ALTER TABLE forge_payment_webhook_events
+    ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'claimed';
+ALTER TABLE forge_payment_webhook_events
+    ADD COLUMN IF NOT EXISTS out_trade_no TEXT;
+ALTER TABLE forge_payment_webhook_events
+    ADD COLUMN IF NOT EXISTS amount_cents BIGINT;
+ALTER TABLE forge_payment_webhook_events
+    ADD COLUMN IF NOT EXISTS trade_state TEXT;
+ALTER TABLE forge_payment_webhook_events
+    ADD COLUMN IF NOT EXISTS enqueue_error TEXT;
+CREATE INDEX IF NOT EXISTS forge_payment_webhook_events_status_idx
+    ON forge_payment_webhook_events(status, created_at DESC);
+"#;
+
+/// Ledger fragment v4 — secret rotation + apply visibility.
+pub const CONNECTIONS_V4_SQL: &str = r#"
+ALTER TABLE forge_integration_connections
+    ADD COLUMN IF NOT EXISTS last_secret_rotated_at TIMESTAMPTZ;
+"#;

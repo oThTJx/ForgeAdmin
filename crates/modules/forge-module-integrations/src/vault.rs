@@ -17,6 +17,8 @@ pub struct ConnectionRow {
     pub source: String,
     pub last_probe_at: Option<String>,
     pub last_probe_error: Option<String>,
+    /// When any secret field was last set successfully (never plaintext).
+    pub last_secret_rotated_at: Option<String>,
     /// Field keys that have a stored secret (never plaintext).
     pub secret_fields: Vec<String>,
 }
@@ -35,6 +37,13 @@ pub trait ConnectionStore: Send + Sync {
     ) -> Result<ConnectionRow, String>;
     async fn set_enabled(&self, provider_key: &str, enabled: bool) -> Result<(), String>;
     async fn record_probe(
+        &self,
+        provider_key: &str,
+        ok: bool,
+        error: Option<String>,
+    ) -> Result<(), String>;
+    /// Persist HotSwap apply outcome (ok / apply_error) without inventing a probe.
+    async fn record_apply(
         &self,
         provider_key: &str,
         ok: bool,
@@ -59,6 +68,7 @@ struct MemoryRow {
     source: String,
     last_probe_at: Option<String>,
     last_probe_error: Option<String>,
+    last_secret_rotated_at: Option<String>,
     secrets: BTreeMap<String, Vec<u8>>,
 }
 
@@ -97,8 +107,13 @@ fn to_row(provider_key: &str, r: &MemoryRow) -> ConnectionRow {
         source: r.source.clone(),
         last_probe_at: r.last_probe_at.clone(),
         last_probe_error: r.last_probe_error.clone(),
+        last_secret_rotated_at: r.last_secret_rotated_at.clone(),
         secret_fields: r.secrets.keys().cloned().collect(),
     }
+}
+
+fn secrets_touched(secrets: &BTreeMap<String, Option<String>>) -> bool {
+    secrets.values().any(|v| matches!(v, Some(s) if !s.is_empty()))
 }
 
 #[async_trait::async_trait]
@@ -122,6 +137,7 @@ impl ConnectionStore for MemoryConnectionStore {
         secrets: BTreeMap<String, Option<String>>,
     ) -> Result<ConnectionRow, String> {
         let mut g = self.rows.lock().await;
+        let rotated = secrets_touched(&secrets);
         let row = g.entry(provider_key.to_string()).or_insert_with(|| MemoryRow {
             id: Uuid::new_v4().to_string(),
             kind: kind.to_string(),
@@ -131,6 +147,7 @@ impl ConnectionStore for MemoryConnectionStore {
             source: "db".into(),
             last_probe_at: None,
             last_probe_error: None,
+            last_secret_rotated_at: None,
             secrets: BTreeMap::new(),
         });
         row.kind = kind.to_string();
@@ -148,6 +165,9 @@ impl ConnectionStore for MemoryConnectionStore {
                     row.secrets.insert(k, ct);
                 }
             }
+        }
+        if rotated {
+            row.last_secret_rotated_at = Some(chrono_like_now());
         }
         Ok(to_row(provider_key, row))
     }
@@ -173,6 +193,21 @@ impl ConnectionStore for MemoryConnectionStore {
             .ok_or_else(|| format!("unknown provider `{provider_key}`"))?;
         row.status = if ok { "ok" } else { "error" }.into();
         row.last_probe_at = Some(chrono_like_now());
+        row.last_probe_error = error;
+        Ok(())
+    }
+
+    async fn record_apply(
+        &self,
+        provider_key: &str,
+        ok: bool,
+        error: Option<String>,
+    ) -> Result<(), String> {
+        let mut g = self.rows.lock().await;
+        let row = g
+            .get_mut(provider_key)
+            .ok_or_else(|| format!("unknown provider `{provider_key}`"))?;
+        row.status = if ok { "applied" } else { "apply_error" }.into();
         row.last_probe_error = error;
         Ok(())
     }
@@ -245,7 +280,8 @@ mod pg {
         async fn list(&self) -> Result<Vec<ConnectionRow>, String> {
             let rows = sqlx::query(
                 r#"SELECT id, provider_key, kind, enabled, config_json, status, source,
-                          last_probe_at::text AS last_probe_at, last_probe_error
+                          last_probe_at::text AS last_probe_at, last_probe_error,
+                          last_secret_rotated_at::text AS last_secret_rotated_at
                    FROM forge_integration_connections
                    ORDER BY kind, provider_key"#,
             )
@@ -266,6 +302,7 @@ mod pg {
                     source: r.get("source"),
                     last_probe_at: r.get("last_probe_at"),
                     last_probe_error: r.get("last_probe_error"),
+                    last_secret_rotated_at: r.get("last_secret_rotated_at"),
                     secret_fields: secrets,
                 });
             }
@@ -275,7 +312,8 @@ mod pg {
         async fn get(&self, provider_key: &str) -> Result<Option<ConnectionRow>, String> {
             let row = sqlx::query(
                 r#"SELECT id, provider_key, kind, enabled, config_json, status, source,
-                          last_probe_at::text AS last_probe_at, last_probe_error
+                          last_probe_at::text AS last_probe_at, last_probe_error,
+                          last_secret_rotated_at::text AS last_secret_rotated_at
                    FROM forge_integration_connections WHERE provider_key = $1"#,
             )
             .bind(provider_key)
@@ -297,6 +335,7 @@ mod pg {
                 source: r.get("source"),
                 last_probe_at: r.get("last_probe_at"),
                 last_probe_error: r.get("last_probe_error"),
+                last_secret_rotated_at: r.get("last_secret_rotated_at"),
                 secret_fields: secrets,
             }))
         }
@@ -309,27 +348,53 @@ mod pg {
             config_json: Value,
             secrets: BTreeMap<String, Option<String>>,
         ) -> Result<ConnectionRow, String> {
+            let rotated = secrets_touched(&secrets);
             let id = Uuid::new_v4().to_string();
-            let row = sqlx::query(
-                r#"INSERT INTO forge_integration_connections
-                     (id, provider_key, kind, enabled, config_json, source, updated_at)
-                   VALUES ($1, $2, $3, $4, $5, 'db', NOW())
-                   ON CONFLICT (provider_key) DO UPDATE SET
-                     kind = EXCLUDED.kind,
-                     enabled = EXCLUDED.enabled,
-                     config_json = EXCLUDED.config_json,
-                     source = 'db',
-                     updated_at = NOW()
-                   RETURNING id"#,
-            )
-            .bind(&id)
-            .bind(provider_key)
-            .bind(kind)
-            .bind(enabled)
-            .bind(&config_json)
-            .fetch_one(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
+            let row = if rotated {
+                sqlx::query(
+                    r#"INSERT INTO forge_integration_connections
+                         (id, provider_key, kind, enabled, config_json, source,
+                          last_secret_rotated_at, updated_at)
+                       VALUES ($1, $2, $3, $4, $5, 'db', NOW(), NOW())
+                       ON CONFLICT (provider_key) DO UPDATE SET
+                         kind = EXCLUDED.kind,
+                         enabled = EXCLUDED.enabled,
+                         config_json = EXCLUDED.config_json,
+                         source = 'db',
+                         last_secret_rotated_at = NOW(),
+                         updated_at = NOW()
+                       RETURNING id"#,
+                )
+                .bind(&id)
+                .bind(provider_key)
+                .bind(kind)
+                .bind(enabled)
+                .bind(&config_json)
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?
+            } else {
+                sqlx::query(
+                    r#"INSERT INTO forge_integration_connections
+                         (id, provider_key, kind, enabled, config_json, source, updated_at)
+                       VALUES ($1, $2, $3, $4, $5, 'db', NOW())
+                       ON CONFLICT (provider_key) DO UPDATE SET
+                         kind = EXCLUDED.kind,
+                         enabled = EXCLUDED.enabled,
+                         config_json = EXCLUDED.config_json,
+                         source = 'db',
+                         updated_at = NOW()
+                       RETURNING id"#,
+                )
+                .bind(&id)
+                .bind(provider_key)
+                .bind(kind)
+                .bind(enabled)
+                .bind(&config_json)
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?
+            };
             let connection_id: String = row.get("id");
 
             for (field, value) in secrets {
@@ -395,6 +460,27 @@ mod pg {
             sqlx::query(
                 r#"UPDATE forge_integration_connections
                    SET status = $2, last_probe_at = NOW(), last_probe_error = $3, updated_at = NOW()
+                   WHERE provider_key = $1"#,
+            )
+            .bind(provider_key)
+            .bind(status)
+            .bind(error)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(())
+        }
+
+        async fn record_apply(
+            &self,
+            provider_key: &str,
+            ok: bool,
+            error: Option<String>,
+        ) -> Result<(), String> {
+            let status = if ok { "applied" } else { "apply_error" };
+            sqlx::query(
+                r#"UPDATE forge_integration_connections
+                   SET status = $2, last_probe_error = $3, updated_at = NOW()
                    WHERE provider_key = $1"#,
             )
             .bind(provider_key)

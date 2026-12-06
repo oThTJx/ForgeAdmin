@@ -11,7 +11,9 @@ import {
   Form,
   Input,
   Modal,
+  Radio,
   Row,
+  Select,
   Space,
   Table,
   Tag,
@@ -58,8 +60,15 @@ export function ProfilePage() {
   const [security, setSecurity] = useState<SecurityStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [totpOn, setTotpOn] = useState(false);
+  const [webauthnCreds, setWebauthnCreds] = useState<
+    Array<{ id: string; sign_count?: number; origin?: string }>
+  >([]);
   const [apiKeys, setApiKeys] = useState<ApiKeyRow[]>([]);
   const [enrollOpen, setEnrollOpen] = useState(false);
+  const [keyOpen, setKeyOpen] = useState(false);
+  const [keyMode, setKeyMode] = useState<"scoped" | "inherit">("scoped");
+  const [keyScopes, setKeyScopes] = useState("");
+  const [keyTtlDays, setKeyTtlDays] = useState<number | "never">(30);
   const [otpauth, setOtpauth] = useState<string | null>(null);
   const [recovery, setRecovery] = useState<string[]>([]);
   const [confirmCode, setConfirmCode] = useState("");
@@ -69,6 +78,7 @@ export function ProfilePage() {
     try {
       const status = await authApi.mfaStatus();
       setTotpOn(Boolean(status.totp));
+      setWebauthnCreds(status.webauthn ?? []);
     } catch {
       /* optional until DI binds */
     }
@@ -103,7 +113,13 @@ export function ProfilePage() {
       setDepts(Object.fromEntries(deptRows.map((row) => [row.id, row.name])));
       setRoles(Object.fromEntries(roleRows.map((row) => [row.id, row.name])));
       setSecurity(securityBody);
-      if (securityBody?.totp_mfa?.admin_ux === "wired") void refreshMfa();
+      if (
+        securityBody?.totp_mfa?.admin_ux === "wired" ||
+        securityBody?.webauthn?.admin_ux === "wired" ||
+        securityBody?.webauthn?.admin_ux === "partial"
+      ) {
+        void refreshMfa();
+      }
       if (securityBody?.api_keys?.admin_ux === "wired") void refreshKeys();
     });
   }, [refreshKeys, refreshMfa]);
@@ -164,11 +180,36 @@ export function ProfilePage() {
 
   const issueKey = async () => {
     try {
-      const issued = await authApi.issueApiKey([]);
+      const scopes =
+        keyMode === "scoped"
+          ? keyScopes
+              .split(/[,\s]+/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [];
+      if (keyMode === "scoped" && scopes.length === 0) {
+        message.error(t("profile.apiKeyScopesRequired"));
+        return;
+      }
+      const expires_at =
+        keyTtlDays === "never"
+          ? undefined
+          : Math.floor(Date.now() / 1000) + keyTtlDays * 86400;
+      const issued = await authApi.issueApiKey({
+        scopes,
+        expires_at,
+        inherit_permissions: keyMode === "inherit",
+      });
+      setKeyOpen(false);
       modal.success({
         title: t("profile.apiKeyIssued"),
         content: (
-          <Typography.Paragraph copyable>{issued.plaintext}</Typography.Paragraph>
+          <>
+            {issued.warning ? (
+              <Typography.Paragraph type="warning">{issued.warning}</Typography.Paragraph>
+            ) : null}
+            <Typography.Paragraph copyable>{issued.plaintext}</Typography.Paragraph>
+          </>
         ),
       });
       void refreshKeys();
@@ -181,7 +222,19 @@ export function ProfilePage() {
   const roleIds = Array.isArray(me?.role_ids) ? me!.role_ids : [];
   const deptId = me?.dept_id ? String(me.dept_id) : "";
   const totpWired = security?.totp_mfa?.admin_ux === "wired";
+  const webauthnWired =
+    security?.webauthn?.admin_ux === "wired" || security?.webauthn?.admin_ux === "partial";
   const keysWired = security?.api_keys?.admin_ux === "wired";
+
+  const enrollWebauthnSoft = async () => {
+    try {
+      const body = await authApi.webauthnRegisterSoft();
+      message.success(t("profile.webauthnEnrolled", { id: body.id }));
+      void refreshMfa();
+    } catch (error) {
+      message.error((error as Error).message);
+    }
+  };
 
   return (
     <AdminPage title={t("profile.title")}>
@@ -291,14 +344,78 @@ export function ProfilePage() {
               </div>
             ) : null}
 
+            {webauthnWired ? (
+              <div style={{ marginTop: 28 }}>
+                <Space style={{ width: "100%", justifyContent: "space-between" }}>
+                  <Typography.Title level={5} style={{ margin: 0 }}>
+                    {t("profile.webauthn")}
+                  </Typography.Title>
+                  <Button onClick={() => void enrollWebauthnSoft()}>
+                    {t("profile.webauthnEnrollSoft")}
+                  </Button>
+                </Space>
+                <Typography.Paragraph type="secondary" style={{ marginTop: 8 }}>
+                  {t("profile.webauthnHint")}
+                </Typography.Paragraph>
+                <Table
+                  size="small"
+                  rowKey="id"
+                  pagination={false}
+                  dataSource={webauthnCreds}
+                  locale={{ emptyText: t("profile.webauthnEmpty") }}
+                  columns={[
+                    { title: "ID", dataIndex: "id", ellipsis: true },
+                    {
+                      title: t("profile.webauthnOrigin"),
+                      dataIndex: "origin",
+                      ellipsis: true,
+                    },
+                    {
+                      title: t("common.operations"),
+                      key: "actions",
+                      render: (_, row) => (
+                        <Button
+                          type="link"
+                          danger
+                          onClick={() => {
+                            void authApi
+                              .webauthnRevoke(row.id)
+                              .then(() => {
+                                message.success(t("profile.webauthnRevoked"));
+                                void refreshMfa();
+                              })
+                              .catch((error: Error) => message.error(error.message));
+                          }}
+                        >
+                          {t("profile.webauthnRevoke")}
+                        </Button>
+                      ),
+                    },
+                  ]}
+                />
+              </div>
+            ) : null}
+
             {keysWired ? (
               <div style={{ marginTop: 28 }}>
                 <Space style={{ width: "100%", justifyContent: "space-between" }}>
                   <Typography.Title level={5} style={{ margin: 0 }}>
                     {t("profile.apiKeys")}
                   </Typography.Title>
-                  <Button onClick={() => void issueKey()}>{t("profile.apiKeyIssue")}</Button>
+                  <Button
+                    onClick={() => {
+                      setKeyMode("scoped");
+                      setKeyScopes("");
+                      setKeyTtlDays(30);
+                      setKeyOpen(true);
+                    }}
+                  >
+                    {t("profile.apiKeyIssue")}
+                  </Button>
                 </Space>
+                <Typography.Paragraph type="secondary" style={{ marginTop: 8 }}>
+                  {t("profile.apiKeyHint")}
+                </Typography.Paragraph>
                 <Table
                   style={{ marginTop: 12 }}
                   size="small"
@@ -310,7 +427,14 @@ export function ProfilePage() {
                     {
                       title: t("profile.apiKeyScopes"),
                       dataIndex: "scopes",
-                      render: (scopes: string[]) => scopes?.join(", ") || "*",
+                      render: (scopes: string[]) =>
+                        scopes?.length ? scopes.join(", ") : t("profile.apiKeyInherit"),
+                    },
+                    {
+                      title: t("profile.expires"),
+                      dataIndex: "expires_at",
+                      render: (v: number | null | undefined) =>
+                        v ? new Date(v * 1000).toLocaleString() : t("profile.apiKeyNoExpiry"),
                     },
                     {
                       title: t("common.operations"),
@@ -341,6 +465,47 @@ export function ProfilePage() {
           </Card>
         </Col>
       </Row>
+
+      <Modal
+        open={keyOpen}
+        title={t("profile.apiKeyIssue")}
+        okText={t("profile.apiKeyIssue")}
+        onOk={() => void issueKey()}
+        onCancel={() => setKeyOpen(false)}
+        destroyOnHidden
+      >
+        <Typography.Paragraph type="secondary">{t("profile.apiKeyHint")}</Typography.Paragraph>
+        <Radio.Group
+          value={keyMode}
+          onChange={(e) => setKeyMode(e.target.value)}
+          style={{ marginBottom: 12 }}
+        >
+          <Radio.Button value="scoped">{t("profile.apiKeyScoped")}</Radio.Button>
+          <Radio.Button value="inherit">{t("profile.apiKeyInherit")}</Radio.Button>
+        </Radio.Group>
+        {keyMode === "scoped" ? (
+          <Input.TextArea
+            value={keyScopes}
+            onChange={(e) => setKeyScopes(e.target.value)}
+            placeholder={t("profile.apiKeyScopesPlaceholder")}
+            rows={3}
+            style={{ marginBottom: 12 }}
+          />
+        ) : (
+          <Typography.Paragraph type="warning">{t("profile.apiKeyInheritWarn")}</Typography.Paragraph>
+        )}
+        <Select
+          value={keyTtlDays}
+          onChange={setKeyTtlDays}
+          style={{ width: "100%" }}
+          options={[
+            { value: 7, label: t("profile.apiKeyTtlDays", { days: 7 }) },
+            { value: 30, label: t("profile.apiKeyTtlDays", { days: 30 }) },
+            { value: 90, label: t("profile.apiKeyTtlDays", { days: 90 }) },
+            { value: "never", label: t("profile.apiKeyNoExpiry") },
+          ]}
+        />
+      </Modal>
 
       <Modal
         open={enrollOpen}

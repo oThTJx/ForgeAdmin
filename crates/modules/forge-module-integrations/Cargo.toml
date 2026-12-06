@@ -17,6 +17,7 @@ forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-auth = { workspace = true, features = ["web"] }
 forge-web = { workspace = true }
 forge-data = { workspace = true }
+forge-jobs = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -28,6 +29,7 @@ bytes = { workspace = true }
 async-trait = "0.1"
 sha2 = "0.10"
 base64 = "0.22"
+aes-gcm = "0.10"
 rsa = { version = "0.9", default-features = false, features = ["std", "pem", "sha2"] }
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
