@@ -10,14 +10,14 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-06-platform-completeness-design.md`
 
-**Status:** Implementation claimed / release evidence deferred (2026-12-06 review).
-Phases 0–4 capability slices are largely present in the working tree (code +
-named test files + ops docs). They are **not** release-proven: the tree is
-dirty (hundreds of modified/untracked paths), most task Step checkboxes below
-were never flipped during execution, per-task commits were not made, human
-review gates were skipped, and full `scripts/ci.sh` / workspace tests / tag are
-explicitly deferred. Treat conversation todos as implementation claims only.
-Do **not** mark Final Checkpoint or tag `v0.2.0` until Preflight evidence is green.
+**Status:** Implementation committed / release evidence deferred (终审 2026-12-06).
+Phases 0–4 capability slices are on `master` (10 topical commits after
+`d0f68b0`; ~272 files). Light honesty gates pass (docs-link, docs-claims,
+admin-frontends, dep-edges). They are **not** release-proven: most task Step
+checkboxes below were never flipped during execution, human review gates and
+full `scripts/ci.sh` / workspace / backup / e2e / security-audit / tag remain
+open. Do **not** mark Final Checkpoint or tag `v0.2.0` until Preflight evidence
+is green.
 
 ## Global Constraints
 
@@ -534,7 +534,7 @@ yet asserted (menu/page coverage only).
 
 ### Still open
 
-4. **Commit train** — done (9 topical commits on `master` from remediation through ops/docs). Tree clean except ignored local `.cursor/settings.json`.
+4. **Commit train** — done (10 topical commits on `master`). Tree clean except local `?? .cursor/settings.json`.
 5. **Release gates** — `ci.sh`, `REQUIRE_BACKUP=1`, optional `GOLDEN=1`, `security-audit`, then version bump + `v0.2.0`.
 6. **Task 35 gap** — optional: page→endpoint OpenAPI matrix.
 7. **Human review / Final Checkpoint** — after gates green.
