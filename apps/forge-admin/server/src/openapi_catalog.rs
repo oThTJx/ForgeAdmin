@@ -1831,6 +1831,35 @@ pub fn document_member_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             protected("listMembers", "List members", "member", "member.read")
                 .json_response("200", "ListEnvelope"),
         )
+        .operation(
+            Method::GET,
+            "/admin/members/{id}",
+            protected("getMember", "Get member", "member", "member.read")
+                .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/members/{id}/disable",
+            protected("disableMember", "Disable member", "member", "member.update")
+                .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/members/{id}/enable",
+            protected("enableMember", "Enable member", "member", "member.update")
+                .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/members/{id}/revoke-sessions",
+            protected(
+                "revokeMemberSessions",
+                "Revoke member sessions",
+                "member",
+                "member.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
 }
 
 /// Messaging inbox / campaign / delivery routes (core module).
@@ -2251,7 +2280,12 @@ mod tests {
             .post("/member/auth/bind/mobile", HandlerFn::new(ok))
             .get("/member/auth/oauth/{provider}/start", HandlerFn::new(ok))
             .post("/member/auth/oauth/{provider}/callback", HandlerFn::new(ok));
-        let protected = Router::new().get("/admin/members", HandlerFn::new(ok));
+        let protected = Router::new()
+            .get("/admin/members", HandlerFn::new(ok))
+            .get("/admin/members/{id}", HandlerFn::new(ok))
+            .post("/admin/members/{id}/disable", HandlerFn::new(ok))
+            .post("/admin/members/{id}/enable", HandlerFn::new(ok))
+            .post("/admin/members/{id}/revoke-sessions", HandlerFn::new(ok));
         (public, protected)
     }
 
