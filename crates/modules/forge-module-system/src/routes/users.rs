@@ -5,6 +5,7 @@ use super::{
     LIST_PAGE,
 };
 use crate::catalog::UserProfileExtra;
+use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::{CurrentUser, UserAccount, UserStatus};
 use forge_kernel::core::{IdempotencyKey, ModuleContext, ModuleId};
 use forge_module_messaging_api::{MessageCategory, MessagePublisher, NotifyRequest};
@@ -62,6 +63,7 @@ pub(super) async fn create_user(
     Inject(hasher): Inject<SharedHasher>,
     Inject(catalog): Inject<SharedCatalog>,
     Inject(publisher): Inject<SharedPublisher>,
+    Inject(audit): Inject<SharedAudit>,
     Json(input): Json<UserWrite>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.create")?;
@@ -90,13 +92,25 @@ pub(super) async fn create_user(
         .permissions_for_roles(role_ids.clone())
         .await
         .map_err(WebError::Internal)?;
+    let changing_tenant = input
+        .attrs
+        .as_ref()
+        .map(|m| m.contains_key("tenant"))
+        .unwrap_or(false);
+    crate::validate_user_mutation(crate::UserMutationCheck {
+        actor_id: &user.user.id,
+        actor_permissions: &user.user.permissions,
+        target_id: "", // create: never self
+        changing_roles: !role_ids.is_empty(),
+        changing_status: input.status.is_some(),
+        changing_tenant,
+        resulting_permissions: &permissions,
+    })
+    .map_err(WebError::Forbidden)?;
     let mut attrs = forge_kernel::core::AttrMap::new();
     if let Some(map) = input.attrs {
+        crate::reject_protected_attrs(map.keys().map(|s| s.as_str())).map_err(WebError::Forbidden)?;
         for (k, v) in map {
-            // Denormalized scope attrs are server-owned.
-            if k == crate::dept_scope::DEPT_ATTR || k == crate::dept_scope::DEPT_SCOPE_ATTR {
-                continue;
-            }
             attrs.insert(k, v);
         }
     }
@@ -134,7 +148,18 @@ pub(super) async fn create_user(
     let _ = publisher
         .notify_user(&system_ctx(), &key, welcome)
         .await;
-    Ok(Json(json!({ "data": public_user(&account, &extra) })))
+    let data = public_user(&account, &extra);
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.users",
+        Some(&id),
+        "create",
+        None,
+        Some(data.clone()),
+    )
+    .await?;
+    Ok(Json(json!({ "data": data })))
 }
 
 pub(super) async fn update_user(
@@ -144,6 +169,7 @@ pub(super) async fn update_user(
     Inject(hasher): Inject<SharedHasher>,
     Inject(catalog): Inject<SharedCatalog>,
     Inject(inv): Inject<SharedInvalidation>,
+    Inject(audit): Inject<SharedAudit>,
     Json(input): Json<UserWrite>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.update")?;
@@ -152,6 +178,11 @@ pub(super) async fn update_user(
         .await
         .map_err(WebError::from)?
         .ok_or(WebError::NotFound)?;
+    let before_extra = catalog
+        .get_user_extra(id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    let before = public_user(&account, &before_extra);
     if input.username != account.username {
         if let Some(existing) = users
             .find_by_username(&input.username)
@@ -167,6 +198,36 @@ pub(super) async fn update_user(
     let mut revoke_sessions = false;
     let previous_status = account.status;
     let previous_entries = account.allowed_entries.clone();
+    let changing_roles = input.role_ids.is_some();
+    let changing_status = input.status.is_some();
+    let changing_tenant = input
+        .attrs
+        .as_ref()
+        .map(|m| m.contains_key("tenant"))
+        .unwrap_or(false);
+
+    let mut pending_permissions = account.permissions.clone();
+    let mut extra = catalog
+        .get_user_extra(id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    if let Some(role_ids) = &input.role_ids {
+        pending_permissions = catalog
+            .permissions_for_roles(role_ids.clone())
+            .await
+            .map_err(WebError::Internal)?;
+    }
+    crate::validate_user_mutation(crate::UserMutationCheck {
+        actor_id: &user.user.id,
+        actor_permissions: &user.user.permissions,
+        target_id: &id,
+        changing_roles,
+        changing_status,
+        changing_tenant,
+        resulting_permissions: &pending_permissions,
+    })
+    .map_err(WebError::Forbidden)?;
+
     if let Some(pw) = input.password {
         if !pw.is_empty() {
             forge_auth::validate_password(&pw).map_err(WebError::BadRequest)?;
@@ -184,15 +245,8 @@ pub(super) async fn update_user(
             revoke_sessions = true;
         }
     }
-    let mut extra = catalog
-        .get_user_extra(id.clone())
-        .await
-        .map_err(WebError::Internal)?;
     if let Some(role_ids) = input.role_ids {
-        let new_permissions = catalog
-            .permissions_for_roles(role_ids.clone())
-            .await
-            .map_err(WebError::Internal)?;
+        let new_permissions = pending_permissions.clone();
         // Only invalidate sessions when roles or resulting permissions actually change.
         let changed = extra.role_ids != role_ids || account.permissions != new_permissions;
         extra.role_ids = role_ids;
@@ -217,11 +271,9 @@ pub(super) async fn update_user(
         }
     }
     if let Some(map) = input.attrs {
+        crate::reject_protected_attrs(map.keys().map(|s| s.as_str())).map_err(WebError::Forbidden)?;
         let mut attrs = forge_kernel::core::AttrMap::new();
         for (k, v) in map {
-            if k == crate::dept_scope::DEPT_ATTR || k == crate::dept_scope::DEPT_SCOPE_ATTR {
-                continue;
-            }
             attrs.insert(k, v);
         }
         account.attrs = attrs;
@@ -236,7 +288,18 @@ pub(super) async fn update_user(
     if revoke_sessions {
         let _ = inv.revoke_user_sessions(&id).await;
     }
-    Ok(Json(json!({ "data": public_user(&account, &extra) })))
+    let after = public_user(&account, &extra);
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.users",
+        Some(&id),
+        "update",
+        Some(before),
+        Some(after.clone()),
+    )
+    .await?;
+    Ok(Json(json!({ "data": after })))
 }
 
 pub(super) async fn delete_user(
@@ -244,6 +307,7 @@ pub(super) async fn delete_user(
     Path(id): Path<String>,
     Inject(users): Inject<SharedUsers>,
     Inject(inv): Inject<SharedInvalidation>,
+    Inject(audit): Inject<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.delete")?;
     let mut account = users
@@ -255,6 +319,16 @@ pub(super) async fn delete_user(
     account.status = UserStatus::Disabled;
     users.save(account).await.map_err(WebError::from)?;
     let _ = inv.revoke_user_sessions(&id).await;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.users",
+        Some(&id),
+        "delete",
+        None,
+        None,
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -284,6 +358,7 @@ pub(super) async fn reset_password(
     Inject(hasher): Inject<SharedHasher>,
     Inject(inv): Inject<SharedInvalidation>,
     Inject(publisher): Inject<SharedPublisher>,
+    Inject(audit): Inject<SharedAudit>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.update")?;
@@ -322,6 +397,16 @@ pub(super) async fn reset_password(
     let key = IdempotencyKey::new(format!("pwreset:{id}:{}", Uuid::new_v4()))
         .map_err(|e| WebError::BadRequest(e.to_string()))?;
     let _ = publisher.notify_user(&system_ctx(), &key, note).await;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.users",
+        Some(&id),
+        "reset_password",
+        None,
+        None,
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 

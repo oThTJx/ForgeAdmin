@@ -128,6 +128,7 @@ pub(super) async fn login(
             _ => false,
         };
         if !valid {
+            forge_web::record_domain_failure(forge_web::DOMAIN_LOGIN);
             let _ = catalog
                 .append_login_log(LoginLogRecord {
                     id: Uuid::new_v4().to_string(),
@@ -220,6 +221,7 @@ pub(super) async fn login(
             Ok(resp)
         }
         Err(e) => {
+            forge_web::record_domain_failure(forge_web::DOMAIN_LOGIN);
             let _ = catalog
                 .append_login_log(LoginLogRecord {
                     id: Uuid::new_v4().to_string(),

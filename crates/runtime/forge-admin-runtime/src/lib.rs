@@ -106,8 +106,9 @@ pub use sql::{ColumnType, TableResourceProvider};
 pub use tools::{mcp_admin_tools, McpToolSpec, MCP_ADMIN_TOOL_NAMES};
 pub use uow::{memory_unit_of_work, AdminUnitFuture, AdminUnitOfWork, MemoryAdminUnitOfWork};
 pub use validation::{
-    export_fields, import_fields, project_for_view, validate_create, validate_filter,
-    validate_search_field, validate_sort_field, validate_update,
+    export_fields, import_fields, project_for_view, validate_create, validate_create_record,
+    validate_filter, validate_search_field, validate_sort_field, validate_update,
+    validate_update_record,
 };
 
 #[cfg(feature = "auth-web")]

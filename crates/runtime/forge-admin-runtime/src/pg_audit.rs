@@ -95,8 +95,13 @@ impl AuditSink for PgAuditLog {
     }
 
     fn list_recent(&self, limit: usize) -> AuditFuture<'_, Vec<AuditEntry>> {
+        Box::pin(async move { self.list_page(0, limit.min(10_000)).await })
+    }
+
+    fn list_page(&self, offset: usize, limit: usize) -> AuditFuture<'_, Vec<AuditEntry>> {
         Box::pin(async move {
-            let limit = limit.min(500) as i64;
+            let limit = limit.min(10_000) as i64;
+            let offset = offset as i64;
             let rows = sqlx::query_as::<
                 _,
                 (
@@ -113,9 +118,10 @@ impl AuditSink for PgAuditLog {
                 "SELECT id, at_unix, actor_user_id, resource_id, record_id, action, before, after
                  FROM forge_audit
                  ORDER BY created_at DESC
-                 LIMIT $1",
+                 LIMIT $1 OFFSET $2",
             )
             .bind(limit)
+            .bind(offset)
             .fetch_all(self.db.pool())
             .await;
 
@@ -147,10 +153,20 @@ impl AuditSink for PgAuditLog {
                     )
                     .collect(),
                 Err(e) => {
-                    tracing::error!(error = %e, "forge_audit list_recent failed");
+                    tracing::error!(error = %e, "forge_audit list_page failed");
                     Vec::new()
                 }
             }
+        })
+    }
+
+    fn count_all(&self) -> AuditFuture<'_, AuditResult<u64>> {
+        Box::pin(async move {
+            let row = sqlx::query_as::<_, (i64,)>("SELECT COUNT(*)::bigint FROM forge_audit")
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(row.0 as u64)
         })
     }
 }

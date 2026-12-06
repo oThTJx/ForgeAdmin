@@ -66,6 +66,21 @@ pub trait AuditSink: Send + Sync {
     fn append(&self, entry: AuditEntry) -> AuditFuture<'_, AuditResult<()>>;
     fn list_recent(&self, limit: usize) -> AuditFuture<'_, Vec<AuditEntry>>;
 
+    /// Newest-first page. Default skips via `list_recent(offset + limit)`.
+    fn list_page(&self, offset: usize, limit: usize) -> AuditFuture<'_, Vec<AuditEntry>> {
+        Box::pin(async move {
+            let all = self.list_recent(offset.saturating_add(limit)).await;
+            all.into_iter().skip(offset).take(limit).collect()
+        })
+    }
+
+    /// Total rows available to the sink (unscoped). Default: `list_recent` length.
+    fn count_all(&self) -> AuditFuture<'_, AuditResult<u64>> {
+        Box::pin(async move {
+            Ok(self.list_recent(10_000).await.len() as u64)
+        })
+    }
+
     /// Append on the same transaction as the business write.
     fn append_in<'a>(
         &'a self,
@@ -112,6 +127,20 @@ impl AuditSink for MemoryAuditLog {
             let len = guard.len();
             let start = len.saturating_sub(limit);
             guard[start..].iter().rev().cloned().collect()
+        })
+    }
+
+    fn list_page(&self, offset: usize, limit: usize) -> AuditFuture<'_, Vec<AuditEntry>> {
+        Box::pin(async move {
+            let guard = self.entries.lock().expect("poison");
+            let newest: Vec<_> = guard.iter().rev().cloned().collect();
+            newest.into_iter().skip(offset).take(limit).collect()
+        })
+    }
+
+    fn count_all(&self) -> AuditFuture<'_, AuditResult<u64>> {
+        Box::pin(async move {
+            Ok(self.entries.lock().expect("poison").len() as u64)
         })
     }
 

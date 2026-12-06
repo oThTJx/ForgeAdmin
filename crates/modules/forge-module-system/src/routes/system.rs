@@ -4,6 +4,7 @@ use super::{page_records, require_perm, SharedCatalog, SharedInvalidation, Share
 use crate::catalog::{
     DeptRecord, DictItemRecord, DictTypeRecord, MenuRecord, ParamRecord, RoleRecord,
 };
+use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
 use forge_web::{Inject, Json, Path, Query, WebError};
@@ -29,9 +30,17 @@ pub(super) async fn save_role(
     Inject(catalog): Inject<SharedCatalog>,
     Inject(users): Inject<SharedUsers>,
     Inject(inv): Inject<SharedInvalidation>,
+    Inject(published): Inject<Arc<Vec<String>>>,
+    Inject(audit): Inject<SharedAudit>,
     Json(mut role): Json<RoleRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.update")?;
+    crate::validate_role_permissions(
+        &user.user.permissions,
+        published.as_slice(),
+        &role.permissions,
+    )
+    .map_err(WebError::Forbidden)?;
     if role.id.is_empty() {
         role.id = Uuid::new_v4().to_string();
     }
@@ -45,6 +54,7 @@ pub(super) async fn save_role(
         .map_err(WebError::Internal)?;
     // Re-sync users that hold this role; bump perm_version.
     if old
+        .as_ref()
         .map(|o| o.permissions != role.permissions)
         .unwrap_or(true)
     {
@@ -68,6 +78,16 @@ pub(super) async fn save_role(
             }
         }
     }
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.roles",
+        Some(&role.id),
+        if old.is_some() { "update" } else { "create" },
+        old.and_then(|o| serde_json::to_value(o).ok()),
+        serde_json::to_value(&role).ok(),
+    )
+    .await?;
     Ok(Json(json!({ "data": role })))
 }
 
@@ -75,9 +95,53 @@ pub(super) async fn delete_role(
     user: CurrentUser,
     Path(id): Path<String>,
     Inject(catalog): Inject<SharedCatalog>,
+    Inject(users): Inject<SharedUsers>,
+    Inject(inv): Inject<SharedInvalidation>,
+    Inject(audit): Inject<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.delete")?;
-    catalog.delete_role(id).await.map_err(WebError::Internal)?;
+    let before = catalog
+        .get_role(id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    // Strip role from holders and revoke sessions before deleting the row.
+    for u in users.list().await.map_err(WebError::from)? {
+        let mut extra = catalog
+            .get_user_extra(u.id.clone())
+            .await
+            .map_err(WebError::Internal)?;
+        if !extra.role_ids.iter().any(|r| r == &id) {
+            continue;
+        }
+        extra.role_ids.retain(|r| r != &id);
+        let mut account = u;
+        account.permissions = catalog
+            .permissions_for_roles(extra.role_ids.clone())
+            .await
+            .map_err(WebError::Internal)?;
+        account.perm_version = account.perm_version.saturating_add(1);
+        users.save(account.clone()).await.map_err(WebError::from)?;
+        catalog
+            .set_user_extra(account.id.clone(), extra)
+            .await
+            .map_err(WebError::Internal)?;
+        let _ = inv.bump_perm_version(&account.id).await;
+        let _ = inv.revoke_user_sessions(&account.id).await;
+    }
+    catalog
+        .delete_role(id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.roles",
+        Some(&id),
+        "delete",
+        before.and_then(|o| serde_json::to_value(o).ok()),
+        None,
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -151,16 +215,31 @@ fn build_tree(menus: &[MenuRecord]) -> Vec<Value> {
 pub(super) async fn save_menu(
     user: CurrentUser,
     Inject(catalog): Inject<SharedCatalog>,
+    Inject(audit): Inject<SharedAudit>,
     Json(mut menu): Json<MenuRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.menu.update")?;
     if menu.id.is_empty() {
         menu.id = Uuid::new_v4().to_string();
     }
+    let before = catalog
+        .get_menu(menu.id.clone())
+        .await
+        .map_err(WebError::Internal)?;
     catalog
         .save_menu(menu.clone())
         .await
         .map_err(WebError::Internal)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.menus",
+        Some(&menu.id),
+        if before.is_some() { "update" } else { "create" },
+        before.and_then(|o| serde_json::to_value(o).ok()),
+        serde_json::to_value(&menu).ok(),
+    )
+    .await?;
     Ok(Json(json!({ "data": menu })))
 }
 
@@ -168,9 +247,27 @@ pub(super) async fn delete_menu(
     user: CurrentUser,
     Path(id): Path<String>,
     Inject(catalog): Inject<SharedCatalog>,
+    Inject(audit): Inject<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.menu.delete")?;
-    catalog.delete_menu(id).await.map_err(WebError::Internal)?;
+    let before = catalog
+        .get_menu(id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    catalog
+        .delete_menu(id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.menus",
+        Some(&id),
+        "delete",
+        before.and_then(|o| serde_json::to_value(o).ok()),
+        None,
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -190,17 +287,32 @@ pub(super) async fn save_dept(
     user: CurrentUser,
     Inject(catalog): Inject<SharedCatalog>,
     Inject(users): Inject<SharedUsers>,
+    Inject(audit): Inject<SharedAudit>,
     Json(mut dept): Json<DeptRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dept.update")?;
     if dept.id.is_empty() {
         dept.id = Uuid::new_v4().to_string();
     }
+    let before = catalog
+        .get_dept(dept.id.clone())
+        .await
+        .map_err(WebError::Internal)?;
     catalog
         .save_dept(dept.clone())
         .await
         .map_err(WebError::Internal)?;
     refresh_dept_scopes(&**catalog, &**users).await?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.depts",
+        Some(&dept.id),
+        if before.is_some() { "update" } else { "create" },
+        before.and_then(|o| serde_json::to_value(o).ok()),
+        serde_json::to_value(&dept).ok(),
+    )
+    .await?;
     Ok(Json(json!({ "data": dept })))
 }
 
@@ -209,10 +321,28 @@ pub(super) async fn delete_dept(
     Path(id): Path<String>,
     Inject(catalog): Inject<SharedCatalog>,
     Inject(users): Inject<SharedUsers>,
+    Inject(audit): Inject<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dept.delete")?;
-    catalog.delete_dept(id).await.map_err(WebError::Internal)?;
+    let before = catalog
+        .get_dept(id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    catalog
+        .delete_dept(id.clone())
+        .await
+        .map_err(WebError::Internal)?;
     refresh_dept_scopes(&**catalog, &**users).await?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.depts",
+        Some(&id),
+        "delete",
+        before.and_then(|o| serde_json::to_value(o).ok()),
+        None,
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -261,15 +391,23 @@ pub(super) async fn list_dict_types(
         .await
         .map_err(WebError::Internal)?;
     let (data, total) = page_records(types, &params);
-    Ok(Json(json!({ "data": data, "total": total })))
+    Ok(Json(json!({
+        "data": data,
+        "total": total,
+        "config_revision": catalog.config_revision(),
+    })))
 }
 
 pub(super) async fn save_dict_type(
     user: CurrentUser,
     Inject(catalog): Inject<SharedCatalog>,
+    Inject(audit): Inject<SharedAudit>,
     Json(mut row): Json<DictTypeRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dict.update")?;
+    row.code = row.code.trim().to_string();
+    row.name = row.name.trim().to_string();
+    crate::validate_dict_type(&row).map_err(WebError::BadRequest)?;
     if row.id.is_empty() {
         row.id = Uuid::new_v4().to_string();
     }
@@ -277,6 +415,16 @@ pub(super) async fn save_dict_type(
         .save_dict_type(row.clone())
         .await
         .map_err(WebError::Internal)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.dict_types",
+        Some(&row.id),
+        "save",
+        None,
+        serde_json::to_value(&row).ok(),
+    )
+    .await?;
     Ok(Json(json!({ "data": row })))
 }
 
@@ -284,12 +432,23 @@ pub(super) async fn delete_dict_type(
     user: CurrentUser,
     Path(id): Path<String>,
     Inject(catalog): Inject<SharedCatalog>,
+    Inject(audit): Inject<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dict.delete")?;
     catalog
-        .delete_dict_type(id)
+        .delete_dict_type(id.clone())
         .await
         .map_err(WebError::Internal)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.dict_types",
+        Some(&id),
+        "delete",
+        None,
+        None,
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -304,15 +463,24 @@ pub(super) async fn list_dict_items(
         .await
         .map_err(WebError::Internal)?;
     let (data, total) = page_records(items, &params);
-    Ok(Json(json!({ "data": data, "total": total })))
+    Ok(Json(json!({
+        "data": data,
+        "total": total,
+        "config_revision": catalog.config_revision(),
+    })))
 }
 
 pub(super) async fn save_dict_item(
     user: CurrentUser,
     Inject(catalog): Inject<SharedCatalog>,
+    Inject(audit): Inject<SharedAudit>,
     Json(mut row): Json<DictItemRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dict.update")?;
+    row.type_code = row.type_code.trim().to_string();
+    row.label = row.label.trim().to_string();
+    row.value = row.value.trim().to_string();
+    crate::validate_dict_item(&row).map_err(WebError::BadRequest)?;
     if row.id.is_empty() {
         row.id = Uuid::new_v4().to_string();
     }
@@ -320,6 +488,16 @@ pub(super) async fn save_dict_item(
         .save_dict_item(row.clone())
         .await
         .map_err(WebError::Internal)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.dict_items",
+        Some(&row.id),
+        "save",
+        None,
+        serde_json::to_value(&row).ok(),
+    )
+    .await?;
     Ok(Json(json!({ "data": row })))
 }
 
@@ -327,12 +505,23 @@ pub(super) async fn delete_dict_item(
     user: CurrentUser,
     Path(id): Path<String>,
     Inject(catalog): Inject<SharedCatalog>,
+    Inject(audit): Inject<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dict.delete")?;
     catalog
-        .delete_dict_item(id)
+        .delete_dict_item(id.clone())
         .await
         .map_err(WebError::Internal)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.dict_items",
+        Some(&id),
+        "delete",
+        None,
+        None,
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -345,15 +534,22 @@ pub(super) async fn list_params(
     require_perm(&user, "system.param.access")?;
     let params_rows = catalog.list_params().await.map_err(WebError::Internal)?;
     let (data, total) = page_records(params_rows, &params);
-    Ok(Json(json!({ "data": data, "total": total })))
+    Ok(Json(json!({
+        "data": data,
+        "total": total,
+        "config_revision": catalog.config_revision(),
+    })))
 }
 
 pub(super) async fn save_param(
     user: CurrentUser,
     Inject(catalog): Inject<SharedCatalog>,
+    Inject(audit): Inject<SharedAudit>,
     Json(mut row): Json<ParamRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.param.update")?;
+    row.key = row.key.trim().to_string();
+    crate::validate_param(&row).map_err(WebError::BadRequest)?;
     if row.id.is_empty() {
         row.id = Uuid::new_v4().to_string();
     }
@@ -361,6 +557,16 @@ pub(super) async fn save_param(
         .save_param(row.clone())
         .await
         .map_err(WebError::Internal)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.params",
+        Some(&row.id),
+        "save",
+        None,
+        serde_json::to_value(&row).ok(),
+    )
+    .await?;
     Ok(Json(json!({ "data": row })))
 }
 
@@ -368,9 +574,23 @@ pub(super) async fn delete_param(
     user: CurrentUser,
     Path(id): Path<String>,
     Inject(catalog): Inject<SharedCatalog>,
+    Inject(audit): Inject<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.param.delete")?;
-    catalog.delete_param(id).await.map_err(WebError::Internal)?;
+    catalog
+        .delete_param(id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "system.params",
+        Some(&id),
+        "delete",
+        None,
+        None,
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -381,20 +601,23 @@ pub(super) async fn save_role_put(
     catalog: Inject<SharedCatalog>,
     users: Inject<SharedUsers>,
     inv: Inject<SharedInvalidation>,
+    published: Inject<Arc<Vec<String>>>,
+    audit: Inject<SharedAudit>,
     Json(mut role): Json<RoleRecord>,
 ) -> Result<Json<Value>, WebError> {
     role.id = id;
-    save_role(user, catalog, users, inv, Json(role)).await
+    save_role(user, catalog, users, inv, published, audit, Json(role)).await
 }
 
 pub(super) async fn save_menu_put(
     user: CurrentUser,
     Path(id): Path<String>,
     catalog: Inject<SharedCatalog>,
+    audit: Inject<SharedAudit>,
     Json(mut menu): Json<MenuRecord>,
 ) -> Result<Json<Value>, WebError> {
     menu.id = id;
-    save_menu(user, catalog, Json(menu)).await
+    save_menu(user, catalog, audit, Json(menu)).await
 }
 
 pub(super) async fn save_dept_put(
@@ -402,38 +625,42 @@ pub(super) async fn save_dept_put(
     Path(id): Path<String>,
     catalog: Inject<SharedCatalog>,
     users: Inject<SharedUsers>,
+    audit: Inject<SharedAudit>,
     Json(mut dept): Json<DeptRecord>,
 ) -> Result<Json<Value>, WebError> {
     dept.id = id;
-    save_dept(user, catalog, users, Json(dept)).await
+    save_dept(user, catalog, users, audit, Json(dept)).await
 }
 
 pub(super) async fn save_dict_type_put(
     user: CurrentUser,
     Path(id): Path<String>,
     catalog: Inject<SharedCatalog>,
+    audit: Inject<SharedAudit>,
     Json(mut row): Json<DictTypeRecord>,
 ) -> Result<Json<Value>, WebError> {
     row.id = id;
-    save_dict_type(user, catalog, Json(row)).await
+    save_dict_type(user, catalog, audit, Json(row)).await
 }
 
 pub(super) async fn save_dict_item_put(
     user: CurrentUser,
     Path(id): Path<String>,
     catalog: Inject<SharedCatalog>,
+    audit: Inject<SharedAudit>,
     Json(mut row): Json<DictItemRecord>,
 ) -> Result<Json<Value>, WebError> {
     row.id = id;
-    save_dict_item(user, catalog, Json(row)).await
+    save_dict_item(user, catalog, audit, Json(row)).await
 }
 
 pub(super) async fn save_param_put(
     user: CurrentUser,
     Path(id): Path<String>,
     catalog: Inject<SharedCatalog>,
+    audit: Inject<SharedAudit>,
     Json(mut row): Json<ParamRecord>,
 ) -> Result<Json<Value>, WebError> {
     row.id = id;
-    save_param(user, catalog, Json(row)).await
+    save_param(user, catalog, audit, Json(row)).await
 }

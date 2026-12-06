@@ -118,6 +118,10 @@ pub(super) fn protected_routes() -> Router {
             "/auth/mfa/webauthn/register/finish",
             HandlerFnBody::new(mfa::webauthn_register_finish),
         )
+        .post(
+            "/auth/mfa/webauthn/register/soft",
+            HandlerFn::new(mfa::webauthn_register_soft),
+        )
         .delete(
             "/auth/mfa/webauthn/{id}",
             HandlerFn::new(mfa::webauthn_revoke),

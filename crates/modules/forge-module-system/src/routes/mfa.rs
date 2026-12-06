@@ -6,8 +6,9 @@ use crate::enterprise_auth::{
 };
 use forge_auth::{
     expiry_from_ttl, new_session_id, set_session_cookie, unix_now, CurrentUser, RegistrationFinish,
-    SessionRecord, TotpVerifier, WebAuthnRegistration, WebAuthnService,
+    SessionRecord, TotpVerifier, WebAuthnRegistration, WebAuthnService, WebAuthnTestAuthenticator,
 };
+use forge_kernel::is_loopback_bind;
 use forge_web::{Inject, Json, Path, PeerAddr, WebError, WebResponse};
 use http::StatusCode;
 use serde::Deserialize;
@@ -326,4 +327,33 @@ pub(super) async fn webauthn_revoke(
         .await
         .map_err(WebError::BadRequest)?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Loopback-only soft enroll (Forge uses a compact WebAuthn profile; browser
+/// attestation mapping is not the product ceremony yet).
+pub(super) async fn webauthn_register_soft(
+    user: CurrentUser,
+    Inject(wa): Inject<SharedWebAuthn>,
+    Inject(store): Inject<SharedWebAuthnCreds>,
+) -> Result<Json<Value>, WebError> {
+    if !is_loopback_bind() {
+        return Err(WebError::Forbidden(
+            "soft WebAuthn enroll is loopback-only; use register/begin+finish for live ceremonies"
+                .into(),
+        ));
+    }
+    let registration = wa
+        .begin_registration(&user.user.id)
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+    let mut authenticator = WebAuthnTestAuthenticator::new();
+    let cred = authenticator
+        .finish_registration(&wa, &registration, wa.origin())
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+    store.save(cred.clone()).await.map_err(WebError::Internal)?;
+    Ok(Json(json!({
+        "ok": true,
+        "id": cred.id,
+        "soft": true,
+        "origin": cred.origin,
+    })))
 }

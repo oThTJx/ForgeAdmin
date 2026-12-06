@@ -391,7 +391,61 @@ where
     )
 }
 
-/// `GET /admin/audit?limit=50` — recent write audit entries (newest first).
+fn audit_matches(q: &AuditQuery, e: &crate::audit::AuditEntry) -> bool {
+    q.resource_id
+        .as_ref()
+        .map(|r| e.resource_id == *r)
+        .unwrap_or(true)
+        && q.record_id
+            .as_ref()
+            .map(|r| e.record_id.as_deref() == Some(r.as_str()))
+            .unwrap_or(true)
+        && q.action.as_ref().map(|a| e.action == *a).unwrap_or(true)
+        && q.actor_user_id
+            .as_ref()
+            .map(|a| e.actor_user_id.as_deref() == Some(a.as_str()))
+            .unwrap_or(true)
+}
+
+fn audit_rows_to_csv(rows: &[Value]) -> String {
+    let mut out = String::from("id,at,actor_user_id,resource_id,record_id,action\n");
+    for row in rows {
+        let id = row.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let at = row
+            .get("at")
+            .and_then(|v| v.as_u64())
+            .map(|n| n.to_string())
+            .unwrap_or_default();
+        let actor = row
+            .get("actor_user_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let resource = row.get("resource_id").and_then(|v| v.as_str()).unwrap_or("");
+        let record = row.get("record_id").and_then(|v| v.as_str()).unwrap_or("");
+        let action = row.get("action").and_then(|v| v.as_str()).unwrap_or("");
+        out.push_str(&format!(
+            "{},{},{},{},{},{}\n",
+            csv_escape(id),
+            csv_escape(&at),
+            csv_escape(actor),
+            csv_escape(resource),
+            csv_escape(record),
+            csv_escape(action),
+        ));
+    }
+    out
+}
+
+fn csv_escape(raw: &str) -> String {
+    if raw.contains([',', '"', '\n']) {
+        format!("\"{}\"", raw.replace('"', "\"\""))
+    } else {
+        raw.to_string()
+    }
+}
+
+/// `GET /admin/audit?limit=&offset=` — paginated write audit (newest first).
+/// `GET /admin/audit/export?format=csv|json` — filtered export (up to 10k rows).
 ///
 /// Requires `audit.read`. Results are filtered by resource access + record scope
 /// and field-projected before return.
@@ -399,51 +453,106 @@ pub fn mount_audit_log<P>() -> Router
 where
     P: AdminPolicy + 'static,
 {
-    Router::new().get(
-        "/admin/audit",
-        HandlerFn::new(
-            move |user: CurrentUser,
-                  Inject(admin): Inject<SharedAdmin<P>>,
-                  Query(q): Query<AuditQuery>| async move {
-                let limit = q.limit.unwrap_or(50).clamp(1, 500) as usize;
-                // Over-fetch then filter so clients can narrow without a dedicated index API.
-                let fetch =
-                    if q.resource_id.is_some()
-                        || q.record_id.is_some()
-                        || q.action.is_some()
-                        || q.actor_user_id.is_some()
+    Router::new()
+        .get(
+            "/admin/audit",
+            HandlerFn::new(
+                move |user: CurrentUser,
+                      Inject(admin): Inject<SharedAdmin<P>>,
+                      Query(q): Query<AuditQuery>| async move {
+                    let limit = q.limit.unwrap_or(50).clamp(1, 500) as usize;
+                    let offset = q.offset.unwrap_or(0).min(10_000) as usize;
+                    let (rows, total) = admin
+                        .list_audit_authorized_page(&principal(&user), 0, 10_000, 10_000)
+                        .await
+                        .map_err(WebError::from)?;
+                    let filtered: Vec<_> = rows.into_iter().filter(|e| audit_matches(&q, e)).collect();
+                    let total = if q.resource_id.is_none()
+                        && q.record_id.is_none()
+                        && q.action.is_none()
+                        && q.actor_user_id.is_none()
                     {
-                        (limit.saturating_mul(4)).clamp(limit, 500)
+                        total
                     } else {
-                        limit
+                        filtered.len() as u64
                     };
-                let data: Vec<_> = admin
-                    .list_audit_authorized(&principal(&user), fetch)
-                    .await
-                    .map_err(WebError::from)?
-                    .into_iter()
-                    .filter(|e| {
-                        q.resource_id
-                            .as_ref()
-                            .map(|r| e.resource_id == *r)
-                            .unwrap_or(true)
-                            && q.record_id
-                                .as_ref()
-                                .map(|r| e.record_id.as_deref() == Some(r.as_str()))
-                                .unwrap_or(true)
-                            && q.action.as_ref().map(|a| e.action == *a).unwrap_or(true)
-                            && q.actor_user_id
-                                .as_ref()
-                                .map(|a| e.actor_user_id.as_deref() == Some(a.as_str()))
-                                .unwrap_or(true)
+                    let data: Vec<_> = filtered
+                        .into_iter()
+                        .skip(offset)
+                        .take(limit)
+                        .map(|e| e.to_json())
+                        .collect();
+                    Ok::<_, WebError>(Json(json!({
+                        "data": data,
+                        "total": total,
+                        "offset": offset,
+                        "limit": limit,
+                    })))
+                },
+            ),
+        )
+        .get(
+            "/admin/audit/export",
+            HandlerFn::new(
+                move |user: CurrentUser,
+                      Inject(admin): Inject<SharedAdmin<P>>,
+                      Query(q): Query<AuditExportQuery>| async move {
+                    let (rows, _) = admin
+                        .list_audit_authorized_page(&principal(&user), 0, 10_000, 10_000)
+                        .await
+                        .map_err(WebError::from)?;
+                    let filter = AuditQuery {
+                        limit: None,
+                        offset: None,
+                        resource_id: q.resource_id.clone(),
+                        record_id: q.record_id.clone(),
+                        action: q.action.clone(),
+                        actor_user_id: q.actor_user_id.clone(),
+                    };
+                    let data: Vec<_> = rows
+                        .into_iter()
+                        .filter(|e| audit_matches(&filter, e))
+                        .map(|e| e.to_json())
+                        .collect();
+                    let format = q.format.as_deref().unwrap_or("csv").to_ascii_lowercase();
+                    if format == "json" {
+                        let body = serde_json::to_vec_pretty(&data)
+                            .map_err(|e| WebError::Internal(e.to_string()))?;
+                        let mut headers = http::HeaderMap::new();
+                        headers.insert(
+                            http::header::CONTENT_TYPE,
+                            http::HeaderValue::from_static("application/json; charset=utf-8"),
+                        );
+                        headers.insert(
+                            http::header::CONTENT_DISPOSITION,
+                            http::HeaderValue::from_static(
+                                "attachment; filename=\"audit.json\"",
+                            ),
+                        );
+                        return Ok::<_, WebError>(WebResponse {
+                            status: http::StatusCode::OK,
+                            headers,
+                            body: ResponseBody::Bytes(bytes::Bytes::from(body)),
+                        });
+                    }
+                    let csv = audit_rows_to_csv(&data);
+                    let mut headers = http::HeaderMap::new();
+                    headers.insert(
+                        http::header::CONTENT_TYPE,
+                        http::HeaderValue::from_static("text/csv; charset=utf-8"),
+                    );
+                    headers.insert(
+                        http::header::CONTENT_DISPOSITION,
+                        http::HeaderValue::from_static("attachment; filename=\"audit.csv\""),
+                    );
+                    Ok(WebResponse {
+                        status: http::StatusCode::OK,
+                        headers,
+                        body: ResponseBody::Bytes(bytes::Bytes::from(csv)),
                     })
-                    .take(limit)
-                    .map(|e| e.to_json())
-                    .collect();
-                Ok::<_, WebError>(Json(json!({ "data": data, "total": data.len() })))
-            },
-        ),
-    )
+                },
+            ),
+        )
 }
 
 #[derive(Debug, Deserialize)]
@@ -457,6 +566,22 @@ struct AuditQuery {
     /// Query values arrive as strings; accept string or number via custom parse below.
     #[serde(default, deserialize_with = "deserialize_opt_u64")]
     limit: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64")]
+    offset: Option<u64>,
+    #[serde(default)]
+    resource_id: Option<String>,
+    #[serde(default)]
+    record_id: Option<String>,
+    #[serde(default)]
+    action: Option<String>,
+    #[serde(default)]
+    actor_user_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AuditExportQuery {
+    #[serde(default)]
+    format: Option<String>,
     #[serde(default)]
     resource_id: Option<String>,
     #[serde(default)]

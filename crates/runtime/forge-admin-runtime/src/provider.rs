@@ -10,7 +10,7 @@ use crate::resource::{
 };
 use crate::uow::{missing_uow, outbox_requires_uow, AdminUnitOfWork, MemoryAdminUnitOfWork};
 use crate::validation::{validate_create_record, validate_update_record};
-use forge_contracts::admin::{AdminResourceSpec, FieldKind};
+use forge_contracts::admin::{AdminResourceSpec, FieldKind, FieldVisibility};
 use forge_data::{
     Executor, MemoryDatabase, OutboxAppender, PendingEvent, Statement, Transaction,
     Value as DataValue,
@@ -526,11 +526,28 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         // Soft-delete + version are server-owned on create; strip before validation.
         strip_soft_field(resource, &mut record.data);
         strip_named_field(&mut record.data, resource.version_field.as_deref());
+        // Tenant is never client-writable; stamp only when policy enforces it.
+        if let Some(field) = self.policy.tenant_write_field() {
+            strip_named_field(&mut record.data, Some(field));
+        } else if resource.fields.iter().any(|f| f.key == "tenant_id") {
+            strip_named_field(&mut record.data, Some("tenant_id"));
+        }
         let create_spec = self.specs.get(resource_id).cloned();
         if let Some(spec) = &create_spec {
             let empty = BTreeMap::new();
             let validators = self.field_validators.get(resource_id).unwrap_or(&empty);
             record.data = validate_create_record(spec, validators, principal, &record.data)?;
+            // Server-owned fields (hidden/read-only on create) keep declared defaults.
+            if let Some(obj) = record.data.as_object_mut() {
+                for field in &spec.fields {
+                    if field.form == FieldVisibility::ReadWrite || obj.contains_key(&field.key) {
+                        continue;
+                    }
+                    if let Some(default) = &field.default {
+                        obj.insert(field.key.clone(), default.clone());
+                    }
+                }
+            }
         }
         if let (Some(field), Some(obj)) = (
             resource.soft_delete_field.as_deref(),
@@ -544,6 +561,18 @@ impl<P: AdminPolicy> AdminRuntime<P> {
             record.data.as_object_mut(),
         ) {
             obj.insert(field.to_string(), serde_json::json!(1));
+        }
+        if let Some(field) = self.policy.tenant_write_field() {
+            if resource.fields.iter().any(|f| f.key == field) {
+                let tid = principal
+                    .identity
+                    .attrs
+                    .get("tenant")
+                    .ok_or_else(|| AdminError::Forbidden("tenant_required"))?;
+                if let Some(obj) = record.data.as_object_mut() {
+                    obj.insert(field.to_string(), serde_json::json!(tid));
+                }
+            }
         }
         let decision = authorize_action(&self.policy, principal, resource, "create", None)?;
         self.enforce_write_obligations(&decision)?;
@@ -1179,19 +1208,54 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         }
     }
 
+    pub async fn list_audit_page(&self, offset: usize, limit: usize) -> Vec<crate::audit::AuditEntry> {
+        match &self.audit {
+            Some(s) => s.list_page(offset, limit).await,
+            None => Vec::new(),
+        }
+    }
+
+    pub async fn audit_count(&self) -> u64 {
+        match &self.audit {
+            Some(s) => s.count_all().await.unwrap_or(0),
+            None => 0,
+        }
+    }
+
     /// Audit read with `audit.read` permission, resource access, record scope, and field projection.
+    ///
+    /// Returns `(page, total)`. `total` is the sink row count when filters are empty;
+    /// with filters it is the authorized match count within the scanned window.
     pub async fn list_audit_authorized(
         &self,
         principal: &AdminPrincipal,
         limit: usize,
     ) -> AdminResult<Vec<crate::audit::AuditEntry>> {
+        Ok(self
+            .list_audit_authorized_page(principal, 0, limit, 500)
+            .await?
+            .0)
+    }
+
+    /// Paginated / exportable audit read. `max_limit` caps a single response (list=500, export=10000).
+    pub async fn list_audit_authorized_page(
+        &self,
+        principal: &AdminPrincipal,
+        offset: usize,
+        limit: usize,
+        max_limit: usize,
+    ) -> AdminResult<(Vec<crate::audit::AuditEntry>, u64)> {
         if !principal.has_permission("audit.read") {
             return Err(AdminError::Forbidden("audit_read_denied"));
         }
-        let limit = limit.clamp(1, 500);
-        let fetch = (limit.saturating_mul(8)).clamp(limit, 2000);
+        let max_limit = max_limit.clamp(1, 10_000);
+        let limit = limit.clamp(1, max_limit);
+        let offset = offset.min(10_000);
+        // Over-fetch then filter so authz / client filters still fill a page.
+        let fetch = (offset.saturating_add(limit).saturating_mul(8)).clamp(limit, 10_000);
         let raw = self.list_audit(fetch).await;
-        let mut out = Vec::with_capacity(limit.min(raw.len()));
+        let sink_total = self.audit_count().await;
+        let mut matched = Vec::new();
         for mut entry in raw {
             let Ok(resource) = self.resource(&entry.resource_id) else {
                 continue;
@@ -1235,12 +1299,17 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                 );
                 entry.after = Some(projected.data);
             }
-            out.push(entry);
-            if out.len() >= limit {
-                break;
-            }
+            matched.push(entry);
         }
-        Ok(out)
+        let total = if matched.len() < fetch {
+            // Scanned the available window; authorized total is exact within sink.
+            matched.len() as u64
+        } else {
+            // Window saturated — fall back to sink count as upper bound signal.
+            sink_total.max(matched.len() as u64)
+        };
+        let page = matched.into_iter().skip(offset).take(limit).collect();
+        Ok((page, total))
     }
 
     pub fn policy(&self) -> &P {

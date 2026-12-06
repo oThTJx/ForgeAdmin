@@ -181,13 +181,19 @@ pub async fn import_rows<P: AdminPolicy>(
         .next()
         .ok_or_else(|| AdminError::Message("missing header row".into()))?;
     let headers: Vec<String> = header_row.iter().map(cell_to_string).collect();
+    let declared: HashSet<String> = spec.fields.iter().map(|f| f.key.clone()).collect();
     for h in &headers {
         if h.is_empty() || h == "id" {
             continue;
         }
-        if !allowed.contains(h) {
-            return Err(AdminError::Message(format!("unknown column: {h}")));
+        if allowed.contains(h) {
+            continue;
         }
+        // Server-owned / read-only columns may appear on export; skip on re-import.
+        if declared.contains(h) {
+            continue;
+        }
+        return Err(AdminError::Message(format!("unknown column: {h}")));
     }
 
     let mut created = 0usize;
@@ -195,7 +201,7 @@ pub async fn import_rows<P: AdminPolicy>(
     for (idx, row) in rows.enumerate().take(MAX_IMPORT_ROWS) {
         let mut map = Map::new();
         for (h, cell) in headers.iter().zip(row.iter()) {
-            if h.is_empty() {
+            if h.is_empty() || (h != "id" && !allowed.contains(h)) {
                 continue;
             }
             let raw = cell_to_json(cell);

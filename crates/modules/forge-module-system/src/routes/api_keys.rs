@@ -12,6 +12,9 @@ use serde_json::{json, Value};
 pub(super) struct IssueIn {
     scopes: Vec<String>,
     expires_at: Option<u64>,
+    /// Required when `scopes` is empty: inherit the actor's full permission set.
+    #[serde(default)]
+    inherit_permissions: bool,
     /// Optional actor override (requires system.apikey.manage).
     actor: Option<String>,
 }
@@ -61,7 +64,19 @@ pub(super) async fn issue_key(
         .map_err(WebError::from)?
         .ok_or(WebError::NotFound)?;
     let has_star = permissions_grant(account.permissions.iter().map(|s| s.as_str()), "*");
-    for scope in &input.scopes {
+    let scopes = input.scopes;
+    let inherit = input.inherit_permissions;
+    if scopes.is_empty() && !inherit {
+        return Err(WebError::BadRequest(
+            "scopes required (or set inherit_permissions=true for full actor permissions)".into(),
+        ));
+    }
+    if !scopes.is_empty() && inherit {
+        return Err(WebError::BadRequest(
+            "inherit_permissions cannot be combined with explicit scopes".into(),
+        ));
+    }
+    for scope in &scopes {
         if scope.is_empty() {
             return Err(WebError::BadRequest("empty scope".into()));
         }
@@ -72,16 +87,25 @@ pub(super) async fn issue_key(
         }
     }
     let issued = keys
-        .issue(&actor, input.scopes, input.expires_at)
+        .issue(&actor, scopes, input.expires_at)
         .await
         .map_err(WebError::Internal)?;
+    let warning = if inherit {
+        Some("empty scopes inherit the actor's full permissions until revoke")
+    } else if input.expires_at.is_none() {
+        Some("no expires_at set; key does not expire until revoked")
+    } else {
+        None
+    };
     Ok(Json(json!({
         "plaintext": issued.plaintext,
+        "warning": warning,
         "data": {
             "id": issued.metadata.id,
             "actor": issued.metadata.actor,
             "scopes": issued.metadata.scopes,
             "expires_at": issued.metadata.expires_at,
+            "inherit_permissions": inherit,
         }
     })))
 }

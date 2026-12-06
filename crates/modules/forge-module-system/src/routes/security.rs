@@ -20,13 +20,13 @@ pub(super) async fn security_status() -> Result<Json<Value>, WebError> {
                 "grade": "beta",
                 "admin_ux": "wired",
                 "crate": "forge-auth::webauthn",
-                "notes": "Profile enroll/revoke wired; login assertion ceremony follows"
+                "notes": "Profile list/revoke + loopback soft enroll; begin/finish API for live ceremonies; login assertion follows"
             },
             "api_keys": {
                 "grade": "beta",
                 "admin_ux": "wired",
                 "crate": "forge-auth::api_key",
-                "notes": "Issue/list/revoke + forge_ Bearer CompositeAuth → UserAccount"
+                "notes": "Issue requires scopes or inherit_permissions ack + optional TTL; forge_ Bearer maps scopes (empty = actor perms)"
             },
             "oidc": { "grade": "stable", "admin_ux": "adapter", "crate": "forge-auth-oidc" },
             "saml": { "grade": "experimental", "admin_ux": "adapter", "crate": "forge-auth-saml" },

@@ -8,6 +8,8 @@ use crate::catalog::{
 use forge_data_postgres::PgDatabase;
 use serde_json::{json, Value as JsonValue};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_roles (
@@ -93,11 +95,15 @@ CREATE INDEX IF NOT EXISTS forge_saved_views_resource_idx
 #[derive(Clone)]
 pub struct PgCatalog {
     db: PgDatabase,
+    config_revision: Arc<AtomicU64>,
 }
 
 impl PgCatalog {
     pub fn new(db: PgDatabase) -> Self {
-        Self { db }
+        Self {
+            db,
+            config_revision: Arc::new(AtomicU64::new(0)),
+        }
     }
 
     pub async fn ensure_schema(&self) -> CatalogResult<()> {
@@ -516,6 +522,7 @@ impl CatalogStore for PgCatalog {
             .execute(self.db.pool())
             .await
             .map_err(map)?;
+            self.invalidate_config_cache();
             Ok(())
         })
     }
@@ -527,6 +534,7 @@ impl CatalogStore for PgCatalog {
                 .execute(self.db.pool())
                 .await
                 .map_err(map)?;
+            self.invalidate_config_cache();
             Ok(())
         })
     }
@@ -588,6 +596,7 @@ impl CatalogStore for PgCatalog {
             .execute(self.db.pool())
             .await
             .map_err(map)?;
+            self.invalidate_config_cache();
             Ok(())
         })
     }
@@ -599,6 +608,7 @@ impl CatalogStore for PgCatalog {
                 .execute(self.db.pool())
                 .await
                 .map_err(map)?;
+            self.invalidate_config_cache();
             Ok(())
         })
     }
@@ -640,6 +650,7 @@ impl CatalogStore for PgCatalog {
             .execute(self.db.pool())
             .await
             .map_err(map)?;
+            self.invalidate_config_cache();
             Ok(())
         })
     }
@@ -651,8 +662,17 @@ impl CatalogStore for PgCatalog {
                 .execute(self.db.pool())
                 .await
                 .map_err(map)?;
+            self.invalidate_config_cache();
             Ok(())
         })
+    }
+
+    fn config_revision(&self) -> u64 {
+        self.config_revision.load(Ordering::Relaxed)
+    }
+
+    fn invalidate_config_cache(&self) {
+        self.config_revision.fetch_add(1, Ordering::Relaxed);
     }
 
     fn append_login_log(&self, log: LoginLogRecord) -> CatalogFuture<'_, ()> {

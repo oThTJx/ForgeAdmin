@@ -1,7 +1,9 @@
 //! System Module: auth + org + menus + dicts + params + sessions + audit.
 
+mod authz_guard;
 mod captcha;
 mod catalog;
+mod config_validate;
 pub mod dept_scope;
 pub mod enterprise_auth;
 mod notifications;
@@ -9,6 +11,12 @@ mod paging;
 mod routes;
 mod saved_views;
 mod sys_monitor;
+
+pub use authz_guard::{
+    actor_covers, reject_protected_attrs, validate_role_permissions, validate_user_mutation,
+    UserMutationCheck, PROTECTED_ATTR_KEYS,
+};
+pub use config_validate::{validate_dict_item, validate_dict_type, validate_param};
 
 #[cfg(feature = "postgres")]
 mod pg_catalog;
@@ -678,6 +686,11 @@ fn permission_codes() -> Vec<&'static str> {
 }
 
 fn menu_seeds() -> Vec<MenuSeed> {
+    default_menu_seeds()
+}
+
+/// System module menu seeds (coverage / CI companions).
+pub fn system_menu_seeds() -> Vec<MenuSeed> {
     default_menu_seeds()
 }
 

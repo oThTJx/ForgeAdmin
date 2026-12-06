@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -182,6 +183,14 @@ pub trait CatalogStore: Send + Sync {
 
     fn permissions_for_roles(&self, role_ids: Vec<String>) -> CatalogFuture<'_, Vec<String>>;
     fn dashboard_stats(&self, user_count: usize, session_count: usize) -> CatalogFuture<'_, Value>;
+
+    /// Monotonic revision for dict/param cache consumers (process-local).
+    fn config_revision(&self) -> u64 {
+        0
+    }
+
+    /// Bump [`Self::config_revision`] after a dict/param mutation (default no-op).
+    fn invalidate_config_cache(&self) {}
 }
 
 #[derive(Default)]
@@ -200,6 +209,7 @@ struct Inner {
 #[derive(Clone, Default)]
 pub struct MemoryCatalog {
     inner: Arc<Mutex<Inner>>,
+    config_revision: Arc<AtomicU64>,
 }
 
 impl MemoryCatalog {
@@ -351,6 +361,7 @@ impl CatalogStore for MemoryCatalog {
                 .expect("poison")
                 .dict_types
                 .insert(row.id.clone(), row);
+            self.invalidate_config_cache();
             Ok(())
         })
     }
@@ -358,6 +369,7 @@ impl CatalogStore for MemoryCatalog {
     fn delete_dict_type(&self, id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
             self.inner.lock().expect("poison").dict_types.remove(&id);
+            self.invalidate_config_cache();
             Ok(())
         })
     }
@@ -388,6 +400,7 @@ impl CatalogStore for MemoryCatalog {
                 .expect("poison")
                 .dict_items
                 .insert(row.id.clone(), row);
+            self.invalidate_config_cache();
             Ok(())
         })
     }
@@ -395,6 +408,7 @@ impl CatalogStore for MemoryCatalog {
     fn delete_dict_item(&self, id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
             self.inner.lock().expect("poison").dict_items.remove(&id);
+            self.invalidate_config_cache();
             Ok(())
         })
     }
@@ -415,6 +429,7 @@ impl CatalogStore for MemoryCatalog {
                 .expect("poison")
                 .params
                 .insert(row.id.clone(), row);
+            self.invalidate_config_cache();
             Ok(())
         })
     }
@@ -422,8 +437,17 @@ impl CatalogStore for MemoryCatalog {
     fn delete_param(&self, id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
             self.inner.lock().expect("poison").params.remove(&id);
+            self.invalidate_config_cache();
             Ok(())
         })
+    }
+
+    fn config_revision(&self) -> u64 {
+        self.config_revision.load(Ordering::Relaxed)
+    }
+
+    fn invalidate_config_cache(&self) {
+        self.config_revision.fetch_add(1, Ordering::Relaxed);
     }
 
     fn append_login_log(&self, log: LoginLogRecord) -> CatalogFuture<'_, ()> {

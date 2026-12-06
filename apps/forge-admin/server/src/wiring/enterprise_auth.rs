@@ -34,7 +34,7 @@ pub fn build(
     session_auth: SharedAuth,
     users: SharedUsers,
 ) -> Result<EnterpriseAuthBundle, String> {
-    let loopback = is_loopback_host(&config.listen.host);
+    let loopback = forge_kernel::is_loopback_host(&config.listen.host);
     let mfa_pepper = resolve_pepper(config.mfa_pepper.as_deref(), loopback, "FORGE_MFA_PEPPER")?;
     let api_pepper =
         resolve_pepper(config.api_key_pepper.as_deref(), loopback, "FORGE_API_KEY_PEPPER")?;
@@ -119,14 +119,14 @@ fn sha256_key(pepper: &[u8]) -> [u8; 32] {
     key
 }
 
-fn is_loopback_host(host: &str) -> bool {
-    let h = host.trim().trim_matches(|c| c == '[' || c == ']');
-    matches!(h, "127.0.0.1" | "::1" | "localhost")
-}
-
+/// When tenant mode is required, missing `tenant` attr must not be invented.
+/// Callers rely on `PermissionPolicy::apply_tenant` returning `RecordScope::None`.
 fn ensure_tenant_attr(user: &mut UserAccount, mode: TenantMode) {
     if mode == TenantMode::Required && user.attrs.get("tenant").is_none() {
-        user.attrs.insert("tenant", "default");
+        tracing::warn!(
+            user_id = %user.id,
+            "FORGE_TENANT_MODE=required but user has no tenant attr; requests will see empty scope"
+        );
     }
 }
 

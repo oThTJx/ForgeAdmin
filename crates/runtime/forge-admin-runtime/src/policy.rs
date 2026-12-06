@@ -103,6 +103,12 @@ pub trait AdminPolicy: Send + Sync {
         "owner_id"
     }
 
+    /// When `Some`, create stamps this column from identity attr `tenant`
+    /// (tenant mode required). When `None`, creates must not invent a tenant.
+    fn tenant_write_field(&self) -> Option<&str> {
+        None
+    }
+
     /// Strip fields the principal may not see (ADR-013).
     ///
     /// An empty field list is fail-closed: an undeclared resource exposes no
@@ -246,8 +252,10 @@ impl PermissionPolicy {
         let Some(field) = &self.tenant_field else {
             return base;
         };
+        // Fail closed: tenant mode requires the resource to declare the tenant field.
+        // Missing field must not silently widen to unscoped data.
         if !resource.fields.iter().any(|f| f == field) {
-            return base;
+            return RecordScope::None;
         }
         let Some(tid) = principal.identity.attrs.get("tenant") else {
             return RecordScope::None;
@@ -403,6 +411,10 @@ impl AdminPolicy for PermissionPolicy {
 
     fn owner_field(&self) -> &str {
         &self.owner_field
+    }
+
+    fn tenant_write_field(&self) -> Option<&str> {
+        self.tenant_field.as_deref()
     }
 }
 
