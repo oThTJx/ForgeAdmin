@@ -1,15 +1,20 @@
-//! Mall consumer module (Plan 2 Task 5 / Task 9 strip surface).
+//! Mall consumer module (Plan 2 Task 5 / Task 29B product surface).
 //!
 //! Depends on `forge-module-distribution-api` only — never reads distribution tables.
 
+mod actions;
+mod pg;
 mod service;
 
+pub use actions::{register_actions, CancelOrderAction};
+pub use pg::{MALL_ORDER_COLUMNS, MALL_ORDER_SCHEMA_SQL};
 pub use service::{MallOrder, MallOrderService, MemoryRetryQueue};
 
 use forge_admin_runtime::{
-    i18n_map, mount_resource_crud, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec,
-    MenuContribution, MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
-    PermissionPolicy, ResourceDataProvider, ResourceProviderContribution, TableResourceProvider,
+    i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
+    AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
+    MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
+    ResourceProviderContribution, TableResourceProvider,
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
@@ -41,18 +46,6 @@ pub const TABLE_NAME: &str = "mall_order";
 pub const METRIC_ORDERS_COUNT: &str = "mall.orders.count";
 pub const METRIC_GMV: &str = "mall.gmv";
 
-const MALL_ORDER_COLUMNS: &[&str] = &["id", "buyer_id", "total_cents", "accrual_id", "created_at"];
-
-pub const MALL_ORDER_SCHEMA_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS mall_order (
-    id TEXT PRIMARY KEY,
-    buyer_id TEXT NOT NULL,
-    total_cents BIGINT NOT NULL,
-    accrual_id TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-"#;
-
 pub struct MallModule {
     db: Option<Arc<dyn Executor>>,
     orders: Arc<MallOrderService>,
@@ -69,7 +62,8 @@ impl MallModule {
 
     /// Attach host Executor for Admin CRUD provider + `/admin/mall` routes.
     pub fn with_db(mut self, db: Arc<dyn Executor>) -> Self {
-        self.db = Some(db);
+        self.db = Some(db.clone());
+        self.orders.set_db(db);
         self
     }
 
@@ -115,10 +109,23 @@ impl MallModule {
         let mut spec = AdminResourceSpec::new(RESOURCE_ID, "mall.order.access")
             .owner(MODULE_ID)
             .entries(["admin"])
+            .soft_delete("deleted")
+            .optimistic_lock("version")
+            .action(AdminActionSpec::record("create").permission("mall.order.create"))
+            .action(AdminActionSpec::record("delete").permission("mall.order.delete"))
+            .action(
+                AdminActionSpec::record("cancel")
+                    .permission("mall.order.cancel")
+                    .require_audit(),
+            )
             .field(AdminFieldSpec::text("id").required().read_only())
             .field(AdminFieldSpec::text("buyer_id").required())
-            .field(AdminFieldSpec::int("total_cents"))
-            .field(AdminFieldSpec::text("accrual_id").read_only());
+            .field(AdminFieldSpec::int("total_cents").required())
+            .field(AdminFieldSpec::text("accrual_id").read_only())
+            .field(AdminFieldSpec::text("status").read_only())
+            .field(AdminFieldSpec::bool("deleted").read_only())
+            .field(AdminFieldSpec::text("created_at").read_only());
+        // `optimistic_lock("version")` already injects the version Int field.
         spec.views = ResourceViews {
             list: ViewSpec {
                 kind: ViewKind::List,
@@ -129,6 +136,8 @@ impl MallModule {
                     "buyer_id".into(),
                     "total_cents".into(),
                     "accrual_id".into(),
+                    "status".into(),
+                    "created_at".into(),
                 ],
                 labels: None,
             },
@@ -150,12 +159,7 @@ impl MallModule {
                 kind: ViewKind::Detail,
                 enabled: true,
                 component_key: None,
-                fields: vec![
-                    "id".into(),
-                    "buyer_id".into(),
-                    "total_cents".into(),
-                    "accrual_id".into(),
-                ],
+                fields: MALL_ORDER_COLUMNS.iter().map(|s| (*s).to_string()).collect(),
                 labels: None,
             },
         };
@@ -182,12 +186,19 @@ impl MallModule {
     }
 
     pub fn build_provider(db: Arc<dyn Executor>) -> Arc<dyn ResourceDataProvider> {
-        Arc::new(TableResourceProvider::new(
-            db,
-            TABLE_NAME,
-            "id",
-            MALL_ORDER_COLUMNS.iter().copied(),
-        ))
+        Arc::new(
+            TableResourceProvider::new(
+                db,
+                TABLE_NAME,
+                "id",
+                MALL_ORDER_COLUMNS.iter().copied(),
+            )
+            .with_column_types([
+                ("total_cents", ColumnType::Int),
+                ("deleted", ColumnType::Bool),
+                ("version", ColumnType::Int),
+            ]),
+        )
     }
 
     /// Strip-matrix helpers (table / route / resource / component).
@@ -284,12 +295,14 @@ impl CapabilityInvoker for CreateOrderInvoker {
                 .map(|s| s.to_string());
             match self
                 .orders
-                .create_order(&mctx, buyer, total, order_id.as_deref())
+                .create_order_async(&mctx, buyer, total, order_id.as_deref())
+                .await
             {
                 Ok(order) => Ok(json!({
                     "order_id": order.id,
                     "accrual_id": order.accrual_id,
                     "total_cents": order.total_cents,
+                    "status": order.status,
                 })),
                 Err(e) => Err(forge_contracts::capability::CapabilityError::new(
                     forge_contracts::capability::CapabilityErrorCode::Unknown,
@@ -344,7 +357,12 @@ impl Module for MallModule {
             |dst, src| dst.merge(src),
         )?;
         registrar.contribute_merge(
-            PermissionContribution::from_codes(["mall.order.access", "mall.order.create"]),
+            PermissionContribution::from_codes([
+                "mall.order.access",
+                "mall.order.create",
+                "mall.order.delete",
+                "mall.order.cancel",
+            ]),
             |dst, src| dst.merge(src),
         )?;
         registrar.contribute_merge(

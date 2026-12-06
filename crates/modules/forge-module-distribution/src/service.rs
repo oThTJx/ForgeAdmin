@@ -18,7 +18,10 @@ struct AccrualRow {
     commission_bps: u32,
 }
 
-/// Memory-backed provider used by tests and as the default store until PG wiring.
+/// In-memory / demo store for unit tests and capability paths without a DB.
+///
+/// Product Admin hosts persist accruals in `distribution_accrual` via
+/// [`crate::pg`] + `TableResourceProvider`. Prefer the PG path for product loops.
 pub struct MemoryDistributionService {
     hooks: Mutex<DistributionHooks>,
     by_key: Mutex<HashMap<String, AccrualRow>>,

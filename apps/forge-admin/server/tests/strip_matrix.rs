@@ -48,6 +48,55 @@ mod with_mall {
     }
 }
 
+#[cfg(feature = "module-affiliate")]
+mod with_affiliate {
+    use forge_kernel::module::compiled;
+    use forge_module_affiliate::{
+        AffiliateModule, ADMIN_ROUTE_PREFIX, COMPONENT_KEY, MODULE_ID, RESOURCE_ID, TABLE_NAME,
+    };
+
+    #[test]
+    fn affiliate_compiled_and_strip_markers_present() {
+        assert!(
+            compiled(MODULE_ID).is_some(),
+            "affiliate module must be linked when module-affiliate is on"
+        );
+        let m = AffiliateModule::strip_markers();
+        assert_eq!(m.resource_id, RESOURCE_ID);
+        assert_eq!(m.table, TABLE_NAME);
+        assert_eq!(m.route_prefix, ADMIN_ROUTE_PREFIX);
+        assert_eq!(m.component_key, COMPONENT_KEY);
+        assert!(
+            m.migration_sql.contains("affiliate_settlement"),
+            "migration must create affiliate_settlement"
+        );
+        for col in ["order_id", "total_cents", "commission_bps", "rule_code", "created_at"] {
+            assert!(
+                m.migration_sql.contains(col),
+                "affiliate_settlement migration missing column {col}"
+            );
+        }
+
+        let spec = AffiliateModule::resource_definition();
+        assert_eq!(spec.id, "affiliate.settlement");
+        assert_eq!(
+            spec.views.list.component_key.as_deref(),
+            Some("biz.affiliate")
+        );
+
+        let router = AffiliateModule::routes();
+        let paths: Vec<_> = router
+            .routes()
+            .iter()
+            .map(|r| r.pattern.to_string())
+            .collect();
+        assert!(
+            paths.iter().any(|p| p.starts_with("/admin/affiliate")),
+            "expected /admin/affiliate/* routes, got {paths:?}"
+        );
+    }
+}
+
 #[cfg(not(feature = "module-mall"))]
 mod without_mall {
     use forge_kernel::module::compiled;

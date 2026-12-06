@@ -1,5 +1,6 @@
 //! Mall order flow: own-table insert then distribution.accrue (idempotent).
 
+use forge_data::Executor;
 use forge_kernel::core::{IdempotencyKey, ModuleContext};
 use forge_module_distribution_api::{ApiError, DistributionService};
 use std::collections::HashMap;
@@ -12,6 +13,7 @@ pub struct MallOrder {
     pub buyer_id: String,
     pub total_cents: i64,
     pub accrual_id: Option<String>,
+    pub status: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +51,7 @@ pub struct MallOrderService {
     distribution: Arc<dyn DistributionService>,
     orders: Mutex<HashMap<String, MallOrder>>,
     retry: MemoryRetryQueue,
+    db: Mutex<Option<Arc<dyn Executor>>>,
 }
 
 impl MallOrderService {
@@ -57,7 +60,12 @@ impl MallOrderService {
             distribution,
             orders: Mutex::new(HashMap::new()),
             retry: MemoryRetryQueue::default(),
+            db: Mutex::new(None),
         }
+    }
+
+    pub fn set_db(&self, db: Arc<dyn Executor>) {
+        *self.db.lock().expect("db") = Some(db);
     }
 
     pub fn order_count(&self) -> usize {
@@ -72,14 +80,47 @@ impl MallOrderService {
         &self.retry
     }
 
-    /// Insert mall_order (own tx) then call distribution.accrue with `order:{id}`.
-    /// Retries with the same order_id reuse the existing row and accrue key.
+    /// Sync memory path used by unit tests without an Executor.
     pub fn create_order(
         &self,
         ctx: &ModuleContext,
         buyer_id: &str,
         total_cents: i64,
         order_id: Option<&str>,
+    ) -> Result<MallOrder, String> {
+        self.create_order_inner(ctx, buyer_id, total_cents, order_id, false)
+    }
+
+    /// Product path: memory + optional PG dual-write for `mall_order`.
+    pub async fn create_order_async(
+        &self,
+        ctx: &ModuleContext,
+        buyer_id: &str,
+        total_cents: i64,
+        order_id: Option<&str>,
+    ) -> Result<MallOrder, String> {
+        let order = self.create_order_inner(ctx, buyer_id, total_cents, order_id, true)?;
+        let db = self.db.lock().expect("db").clone();
+        if let Some(db) = db {
+            crate::pg::upsert_order(
+                &db,
+                &order.id,
+                &order.buyer_id,
+                order.total_cents,
+                order.accrual_id.as_deref(),
+            )
+            .await?;
+        }
+        Ok(order)
+    }
+
+    fn create_order_inner(
+        &self,
+        ctx: &ModuleContext,
+        buyer_id: &str,
+        total_cents: i64,
+        order_id: Option<&str>,
+        _persist_hint: bool,
     ) -> Result<MallOrder, String> {
         if buyer_id.trim().is_empty() {
             return Err("buyer_id required".into());
@@ -95,7 +136,6 @@ impl MallOrderService {
         {
             let mut store = self.orders.lock().expect("orders");
             if let Some(existing) = store.get(&id) {
-                // Idempotent re-entry: still call accrue with the same key (no double write).
                 let key = IdempotencyKey::new(format!("order:{id}")).map_err(|e| e.to_string())?;
                 match self
                     .distribution
@@ -124,6 +164,7 @@ impl MallOrderService {
                     buyer_id: buyer_id.to_string(),
                     total_cents,
                     accrual_id: None,
+                    status: "open".into(),
                 },
             );
         }

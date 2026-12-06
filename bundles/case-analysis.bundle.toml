@@ -1,7 +1,8 @@
 name = "case-analysis"
 
-# Optional sample profile modules for durable case-analysis runs (Plan 5).
-# Host feature: `module-case-analysis` (off by default).
+# Optional Proof tracer for durable case-analysis runs (Plan 5 / Task 29D).
+# Not a product Admin module — no CCC CRUD surface. Menu is Proof-labeled and
+# reuses the host Runs page. Host feature: `module-case-analysis` (off by default).
 
 [[modules]]
 id = "case-analysis"

@@ -1,18 +1,36 @@
-//! Affiliate extender module (Plan 2 Task 6).
+//! Affiliate product module (Plan 2 Task 6 / Task 29C).
 //!
 //! Depends on `forge-module-distribution-api` only — never imports the provider crate.
+//! Contributes a pure CPS `DistributionHook` plus an Admin settlement surface.
 
+mod pg;
+
+pub use pg::{AFFILIATE_SETTLEMENT_COLUMNS, AFFILIATE_SETTLEMENT_SCHEMA_SQL};
+
+use forge_admin_runtime::{
+    i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
+    AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
+    MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
+    ResourceProviderContribution, TableResourceProvider,
+};
+use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
+use forge_data::Executor;
 use forge_kernel::core::ModuleId;
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
     ModuleShutdownContext,
 };
 use forge_module_distribution_api::{DistributionHook, MODULE_ID as DISTRIBUTION_MODULE_ID};
+use forge_web::{Router, RouterContribution};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
 pub const MODULE_ID: &str = "forge.module.affiliate";
+pub const RESOURCE_ID: &str = "affiliate.settlement";
+pub const COMPONENT_KEY: &str = "biz.affiliate";
+pub const ADMIN_ROUTE_PREFIX: &str = "/admin/affiliate";
+pub const TABLE_NAME: &str = "affiliate_settlement";
 
 /// Pure CPS commission policy (`code = "cps"`).
 #[derive(Debug, Clone, Copy)]
@@ -36,19 +54,27 @@ impl DistributionHook for CpsRule {
 
 pub struct AffiliateModule {
     rule: CpsRule,
+    db: Option<Arc<dyn Executor>>,
 }
 
 impl AffiliateModule {
     pub fn new() -> Self {
         Self {
             rule: CpsRule { bps: 1200 },
+            db: None,
         }
     }
 
     pub fn with_bps(bps: u32) -> Self {
         Self {
             rule: CpsRule { bps },
+            db: None,
         }
+    }
+
+    pub fn with_db(mut self, db: Arc<dyn Executor>) -> Self {
+        self.db = Some(db);
+        self
     }
 
     pub fn catalog_descriptor() -> ModuleDescriptor {
@@ -59,6 +85,125 @@ impl AffiliateModule {
             .depends_on_contract(DISTRIBUTION_MODULE_ID, "^0.2")
             .requires("distribution")
     }
+
+    pub fn resource_definition() -> AdminResourceSpec {
+        let mut spec = AdminResourceSpec::new(RESOURCE_ID, "affiliate.settlement.access")
+            .owner(MODULE_ID)
+            .entries(["admin"])
+            .action(
+                AdminActionSpec::record("create").permission("affiliate.settlement.create"),
+            )
+            .action(
+                AdminActionSpec::record("delete").permission("affiliate.settlement.delete"),
+            )
+            .field(AdminFieldSpec::text("id").required().read_only())
+            .field(AdminFieldSpec::text("order_id").required())
+            .field(AdminFieldSpec::int("total_cents").required())
+            .field(AdminFieldSpec::int("commission_bps").required())
+            .field(AdminFieldSpec::text("rule_code").required())
+            .field(AdminFieldSpec::text("created_at").read_only());
+        spec.views = ResourceViews {
+            list: ViewSpec {
+                kind: ViewKind::List,
+                enabled: true,
+                component_key: Some(COMPONENT_KEY.into()),
+                fields: vec![
+                    "id".into(),
+                    "order_id".into(),
+                    "total_cents".into(),
+                    "commission_bps".into(),
+                    "rule_code".into(),
+                    "created_at".into(),
+                ],
+                labels: None,
+            },
+            create: ViewSpec {
+                kind: ViewKind::Create,
+                enabled: true,
+                component_key: None,
+                fields: vec![
+                    "order_id".into(),
+                    "total_cents".into(),
+                    "commission_bps".into(),
+                    "rule_code".into(),
+                ],
+                labels: None,
+            },
+            edit: ViewSpec {
+                kind: ViewKind::Edit,
+                enabled: false,
+                component_key: None,
+                fields: vec![],
+                labels: None,
+            },
+            detail: ViewSpec {
+                kind: ViewKind::Detail,
+                enabled: true,
+                component_key: None,
+                fields: AFFILIATE_SETTLEMENT_COLUMNS
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect(),
+                labels: None,
+            },
+        };
+        spec
+    }
+
+    fn menu_seeds() -> Vec<MenuSeed> {
+        vec![MenuSeed {
+            id: "biz.affiliate".into(),
+            parent_id: None,
+            title: "分销联盟".into(),
+            title_i18n: i18n_map("分销联盟", "Affiliate"),
+            path: Some("/biz/affiliate".into()),
+            component_key: Some(COMPONENT_KEY.into()),
+            permission: Some("affiliate.settlement.access".into()),
+            menu_type: "menu".into(),
+            sort: 47,
+            owner_id: MODULE_ID.into(),
+        }]
+    }
+
+    pub fn routes() -> Router {
+        mount_resource_crud::<PermissionPolicy>(ADMIN_ROUTE_PREFIX, RESOURCE_ID)
+    }
+
+    pub fn build_provider(db: Arc<dyn Executor>) -> Arc<dyn ResourceDataProvider> {
+        Arc::new(
+            TableResourceProvider::new(
+                db,
+                TABLE_NAME,
+                "id",
+                AFFILIATE_SETTLEMENT_COLUMNS.iter().copied(),
+            )
+            .with_column_types([
+                ("total_cents", ColumnType::Int),
+                ("commission_bps", ColumnType::Int),
+            ]),
+        )
+    }
+
+    /// Compile/strip markers for `check-strip-matrix` (resource / table / route / UI key).
+    pub fn strip_markers() -> AffiliateStripMarkers {
+        AffiliateStripMarkers {
+            resource_id: RESOURCE_ID,
+            table: TABLE_NAME,
+            route_prefix: ADMIN_ROUTE_PREFIX,
+            component_key: COMPONENT_KEY,
+            migration_sql: AFFILIATE_SETTLEMENT_SCHEMA_SQL,
+        }
+    }
+}
+
+/// Markers asserted by host strip-matrix tests when `module-affiliate` is on.
+#[derive(Debug, Clone, Copy)]
+pub struct AffiliateStripMarkers {
+    pub resource_id: &'static str,
+    pub table: &'static str,
+    pub route_prefix: &'static str,
+    pub component_key: &'static str,
+    pub migration_sql: &'static str,
 }
 
 impl Default for AffiliateModule {
@@ -70,7 +215,10 @@ impl Default for AffiliateModule {
 forge_kernel::forge_module_registration!(
     MODULE_ID,
     AffiliateModule::catalog_descriptor,
-    |_ctx| Ok(Arc::new(AffiliateModule::new()) as Arc<dyn Module>)
+    |ctx| {
+        let exec = ctx.require::<forge_data::SharedExecutor>()?;
+        Ok(Arc::new(AffiliateModule::new().with_db(Arc::clone(&exec.0))) as Arc<dyn Module>)
+    }
 );
 
 impl Module for AffiliateModule {
@@ -80,6 +228,52 @@ impl Module for AffiliateModule {
 
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
         registrar.add_hook::<Arc<dyn DistributionHook>>(Arc::new(self.rule))?;
+
+        registrar.contribute_merge(
+            MigrationContribution::from_fragments(
+                MODULE_ID,
+                vec![MigrationFragment::new(
+                    220,
+                    "forge.module.affiliate:settlement-init",
+                    AFFILIATE_SETTLEMENT_SCHEMA_SQL,
+                )],
+            ),
+            |dst, src| dst.merge(src),
+        )?;
+        registrar.contribute_merge(
+            MenuContribution::from_seeds(Self::menu_seeds()),
+            |dst, src| dst.merge(src),
+        )?;
+        registrar.contribute_merge(
+            PermissionContribution::from_codes([
+                "affiliate.settlement.access",
+                "affiliate.settlement.create",
+                "affiliate.settlement.delete",
+            ]),
+            |dst, src| dst.merge(src),
+        )?;
+        registrar.contribute_merge(
+            AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
+            |dst, src| dst.merge(src),
+        )?;
+        registrar.contribute_merge(
+            RouterContribution::from_router(Self::routes()),
+            |dst, src| dst.merge(src),
+        )?;
+        if let Some(db) = self.db.clone() {
+            let provider = Self::build_provider(db);
+            let provider_di = provider.clone();
+            registrar
+                .services()
+                .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || {
+                    Ok(provider_di.clone())
+                })
+                .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
+            registrar.contribute_merge(
+                ResourceProviderContribution::single(RESOURCE_ID, provider),
+                |dst, src| dst.merge(src),
+            )?;
+        }
         Ok(())
     }
 
