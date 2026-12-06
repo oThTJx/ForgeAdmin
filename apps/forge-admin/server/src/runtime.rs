@@ -6,7 +6,7 @@ use forge_kernel::core::Cancellation;
 use forge_kernel::module::ModuleApp;
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_system::SharedUsers;
-use forge_module_task::{PgScheduleStore, ScheduleStore};
+use forge_module_task::{PgScheduleStore, ScheduleStore, SharedJobAdmin};
 use forge_web_axum::{serve_with_shutdown, ForgeAxumState};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -121,6 +121,7 @@ pub fn start_scheduler(
     plan: &RuntimeRolePlan,
     schedule_store: Arc<PgScheduleStore>,
     job_queue: Arc<dyn JobQueue>,
+    job_admin: SharedJobAdmin,
     roles: &mut RoleRuntime,
 ) {
     if !plan.scheduler {
@@ -144,26 +145,42 @@ pub fn start_scheduler(
                     if !spec.enabled {
                         continue;
                     }
-                    if let Ok(cron) = forge_jobs::CronSchedule::parse(&spec.cron) {
-                        if cron.matches_unix(now) {
-                            match schedule_store.try_claim_fire(&spec.id, minute).await {
-                                Ok(true) => {
-                                    let _ = job_queue
-                                        .enqueue(JobEnvelope::new(
-                                            spec.job.clone(),
-                                            spec.payload.clone(),
-                                        ))
-                                        .await;
-                                }
-                                Ok(false) => {}
-                                Err(e) => {
-                                    tracing::warn!(
-                                        schedule = %spec.id,
-                                        error = %e,
-                                        "cron fire claim failed"
-                                    );
-                                }
+                    let fires = match spec.matches_at(now) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            tracing::warn!(schedule = %spec.id, error = %e, "cron match failed");
+                            job_admin.push_scheduler_failure(spec.id.clone(), e);
+                            continue;
+                        }
+                    };
+                    if !fires {
+                        continue;
+                    }
+                    match schedule_store.try_claim_fire(&spec.id, minute).await {
+                        Ok(true) => {
+                            if let Err(e) = job_queue
+                                .enqueue(JobEnvelope::new(
+                                    spec.job.clone(),
+                                    spec.payload.clone(),
+                                ))
+                                .await
+                            {
+                                let msg = format!("enqueue failed: {e}");
+                                tracing::warn!(schedule = %spec.id, error = %e, "cron enqueue failed");
+                                job_admin.push_scheduler_failure(spec.id.clone(), msg);
                             }
+                        }
+                        Ok(false) => {}
+                        Err(e) => {
+                            tracing::warn!(
+                                schedule = %spec.id,
+                                error = %e,
+                                "cron fire claim failed"
+                            );
+                            job_admin.push_scheduler_failure(
+                                spec.id.clone(),
+                                format!("claim failed: {e}"),
+                            );
                         }
                     }
                 }

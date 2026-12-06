@@ -230,6 +230,7 @@ mod http {
         ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
         SignDownloadRequest, SignUploadRequest, SignedDownload, SignedUpload,
     };
+    use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
     use forge_kernel::core::AttrMap;
     use forge_kernel::di::ContainerBuilder;
     use forge_module_storage::{
@@ -392,14 +393,17 @@ mod http {
                 allowed_exts: vec!["png".into()],
                 upload_intent_ttl_secs: 900,
                 direct_upload,
+                quota_bytes_per_owner: 0,
             },
             metadata.clone(),
             objects.clone(),
         ));
+        let audit: SharedAudit = MemoryAuditLog::shared();
         let mut b = ContainerBuilder::new();
         b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
         b.singleton::<SharedStorage>(move || Ok(storage.clone()))
             .unwrap();
+        b.singleton::<SharedAudit>(move || Ok(audit.clone())).unwrap();
         let container = b.build().unwrap();
         let router = Router::new()
             .layer(Arc::new(AuthSessionMiddleware::required()))

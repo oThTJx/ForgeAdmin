@@ -88,7 +88,19 @@ pub trait InboxStore: Send + Sync {
         ids: &'a [String],
         now: u64,
     ) -> InboxFuture<'a, u64>;
+    fn mark_unread<'a>(
+        &'a self,
+        user_id: &'a str,
+        ids: &'a [String],
+    ) -> InboxFuture<'a, u64>;
     fn mark_all_read<'a>(&'a self, user_id: &'a str, now: u64) -> InboxFuture<'a, u64>;
+    /// Transfer selected inbox rows to another user (ops assign).
+    fn assign<'a>(
+        &'a self,
+        from_user_id: &'a str,
+        ids: &'a [String],
+        to_user_id: &'a str,
+    ) -> InboxFuture<'a, u64>;
 }
 
 #[derive(Default)]
@@ -161,12 +173,48 @@ impl InboxStore for MemoryInboxStore {
         Box::pin(async move { Ok(updated) })
     }
 
+    fn mark_unread<'a>(
+        &'a self,
+        user_id: &'a str,
+        ids: &'a [String],
+    ) -> InboxFuture<'a, u64> {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut updated = 0;
+        for n in guard.iter_mut() {
+            if n.user_id == user_id && n.read_at_unix.is_some() && ids.contains(&n.id) {
+                n.read_at_unix = None;
+                updated += 1;
+            }
+        }
+        Box::pin(async move { Ok(updated) })
+    }
+
     fn mark_all_read<'a>(&'a self, user_id: &'a str, now: u64) -> InboxFuture<'a, u64> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut updated = 0;
         for n in guard.iter_mut() {
             if n.user_id == user_id && n.read_at_unix.is_none() {
                 n.read_at_unix = Some(now);
+                updated += 1;
+            }
+        }
+        Box::pin(async move { Ok(updated) })
+    }
+
+    fn assign<'a>(
+        &'a self,
+        from_user_id: &'a str,
+        ids: &'a [String],
+        to_user_id: &'a str,
+    ) -> InboxFuture<'a, u64> {
+        if from_user_id == to_user_id || to_user_id.is_empty() || ids.is_empty() {
+            return Box::pin(async { Ok(0) });
+        }
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut updated = 0;
+        for n in guard.iter_mut() {
+            if n.user_id == from_user_id && ids.contains(&n.id) {
+                n.user_id = to_user_id.to_string();
                 updated += 1;
             }
         }
@@ -330,6 +378,28 @@ mod pg {
             })
         }
 
+        fn mark_unread<'a>(
+            &'a self,
+            user_id: &'a str,
+            ids: &'a [String],
+        ) -> InboxFuture<'a, u64> {
+            Box::pin(async move {
+                if ids.is_empty() {
+                    return Ok(0);
+                }
+                let result = sqlx::query(
+                    "UPDATE forge_notifications SET read_at = NULL
+                     WHERE user_id = $1 AND read_at IS NOT NULL AND id = ANY($2)",
+                )
+                .bind(user_id)
+                .bind(ids)
+                .execute(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+                Ok(result.rows_affected())
+            })
+        }
+
         fn mark_all_read<'a>(&'a self, user_id: &'a str, now: u64) -> InboxFuture<'a, u64> {
             Box::pin(async move {
                 let result = sqlx::query(
@@ -338,6 +408,30 @@ mod pg {
                 )
                 .bind(user_id)
                 .bind(now as i64)
+                .execute(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+                Ok(result.rows_affected())
+            })
+        }
+
+        fn assign<'a>(
+            &'a self,
+            from_user_id: &'a str,
+            ids: &'a [String],
+            to_user_id: &'a str,
+        ) -> InboxFuture<'a, u64> {
+            Box::pin(async move {
+                if from_user_id == to_user_id || to_user_id.is_empty() || ids.is_empty() {
+                    return Ok(0);
+                }
+                let result = sqlx::query(
+                    "UPDATE forge_notifications SET user_id = $2
+                     WHERE user_id = $1 AND id = ANY($3)",
+                )
+                .bind(from_user_id)
+                .bind(to_user_id)
+                .bind(ids)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;

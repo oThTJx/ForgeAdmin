@@ -23,6 +23,9 @@ pub struct CampaignRecord {
     pub created_by: Option<String>,
     pub created_at_unix: u64,
     pub sent_at_unix: Option<u64>,
+    /// Client Idempotency-Key bound to this campaign (send path).
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -42,12 +45,17 @@ pub struct DeliveryRecord {
 pub trait CampaignStore: Send + Sync {
     fn save_campaign<'a>(&'a self, row: CampaignRecord) -> CampaignFuture<'a, ()>;
     fn get_campaign<'a>(&'a self, id: &'a str) -> CampaignFuture<'a, Option<CampaignRecord>>;
+    fn get_by_idempotency_key<'a>(
+        &'a self,
+        key: &'a str,
+    ) -> CampaignFuture<'a, Option<CampaignRecord>>;
     fn list_campaigns<'a>(
         &'a self,
         offset: u64,
         limit: u64,
     ) -> CampaignFuture<'a, (Vec<CampaignRecord>, u64)>;
     fn save_delivery<'a>(&'a self, row: DeliveryRecord) -> CampaignFuture<'a, ()>;
+    fn get_delivery<'a>(&'a self, id: &'a str) -> CampaignFuture<'a, Option<DeliveryRecord>>;
     fn update_delivery_status<'a>(
         &'a self,
         id: &'a str,
@@ -98,6 +106,20 @@ impl CampaignStore for MemoryCampaignStore {
         Box::pin(async move { Ok(found) })
     }
 
+    fn get_by_idempotency_key<'a>(
+        &'a self,
+        key: &'a str,
+    ) -> CampaignFuture<'a, Option<CampaignRecord>> {
+        let found = self
+            .campaigns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|c| c.idempotency_key.as_deref() == Some(key))
+            .cloned();
+        Box::pin(async move { Ok(found) })
+    }
+
     fn list_campaigns<'a>(
         &'a self,
         offset: u64,
@@ -119,11 +141,24 @@ impl CampaignStore for MemoryCampaignStore {
     }
 
     fn save_delivery<'a>(&'a self, row: DeliveryRecord) -> CampaignFuture<'a, ()> {
-        self.deliveries
+        let mut g = self.deliveries.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = g.iter_mut().find(|d| d.id == row.id) {
+            *existing = row;
+        } else {
+            g.push(row);
+        }
+        Box::pin(async { Ok(()) })
+    }
+
+    fn get_delivery<'a>(&'a self, id: &'a str) -> CampaignFuture<'a, Option<DeliveryRecord>> {
+        let found = self
+            .deliveries
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .push(row);
-        Box::pin(async { Ok(()) })
+            .iter()
+            .find(|d| d.id == id)
+            .cloned();
+        Box::pin(async move { Ok(found) })
     }
 
     fn update_delivery_status<'a>(
@@ -191,10 +226,14 @@ CREATE TABLE IF NOT EXISTS messaging_campaigns (
     status TEXT NOT NULL DEFAULT 'draft',
     created_by TEXT,
     created_at BIGINT NOT NULL,
-    sent_at BIGINT
+    sent_at BIGINT,
+    idempotency_key TEXT
 );
 CREATE INDEX IF NOT EXISTS messaging_campaigns_created_idx
     ON messaging_campaigns(created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS messaging_campaigns_idem_idx
+    ON messaging_campaigns(idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS messaging_deliveries (
     id TEXT PRIMARY KEY,
@@ -212,6 +251,15 @@ CREATE INDEX IF NOT EXISTS messaging_deliveries_campaign_idx
     ON messaging_deliveries(campaign_id);
 CREATE INDEX IF NOT EXISTS messaging_deliveries_status_idx
     ON messaging_deliveries(status, updated_at);
+"#;
+
+/// Ledger fragment v2 — durable client idempotency keys on campaigns.
+pub const SCHEMA_SQL_V2: &str = r#"
+ALTER TABLE messaging_campaigns
+    ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS messaging_campaigns_idem_idx
+    ON messaging_campaigns(idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
 "#;
 
 #[cfg(feature = "postgres")]
@@ -237,14 +285,52 @@ mod pg {
         format!("db: {e}")
     }
 
+    type CampRow = (
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        String,
+        Value,
+        Value,
+        String,
+        Option<String>,
+        i64,
+        Option<i64>,
+        Option<String>,
+    );
+
+    fn map_camp_row(r: CampRow) -> CampaignRecord {
+        CampaignRecord {
+            id: r.0,
+            title: r.1,
+            body: r.2,
+            level: r.3,
+            link: r.4,
+            audience_kind: r.5,
+            audience_json: r.6,
+            channels_json: r.7,
+            status: r.8,
+            created_by: r.9,
+            created_at_unix: r.10.max(0) as u64,
+            sent_at_unix: r.11.map(|v| v.max(0) as u64),
+            idempotency_key: r.12,
+        }
+    }
+
+    const CAMP_SELECT: &str = "SELECT id, title, body, level, link, audience_kind, audience_json,
+                            channels_json, status, created_by, created_at, sent_at, idempotency_key
+                     FROM messaging_campaigns";
+
     impl CampaignStore for PgCampaignStore {
         fn save_campaign<'a>(&'a self, row: CampaignRecord) -> CampaignFuture<'a, ()> {
             Box::pin(async move {
                 sqlx::query(
                     "INSERT INTO messaging_campaigns
                        (id, title, body, level, link, audience_kind, audience_json,
-                        channels_json, status, created_by, created_at, sent_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+                        channels_json, status, created_by, created_at, sent_at, idempotency_key)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
                      ON CONFLICT (id) DO UPDATE SET
                        title = EXCLUDED.title,
                        body = EXCLUDED.body,
@@ -254,7 +340,8 @@ mod pg {
                        audience_json = EXCLUDED.audience_json,
                        channels_json = EXCLUDED.channels_json,
                        status = EXCLUDED.status,
-                       sent_at = EXCLUDED.sent_at",
+                       sent_at = EXCLUDED.sent_at,
+                       idempotency_key = COALESCE(EXCLUDED.idempotency_key, messaging_campaigns.idempotency_key)",
                 )
                 .bind(&row.id)
                 .bind(&row.title)
@@ -268,6 +355,7 @@ mod pg {
                 .bind(&row.created_by)
                 .bind(row.created_at_unix as i64)
                 .bind(row.sent_at_unix.map(|v| v as i64))
+                .bind(&row.idempotency_key)
                 .execute(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
@@ -277,32 +365,28 @@ mod pg {
 
         fn get_campaign<'a>(&'a self, id: &'a str) -> CampaignFuture<'a, Option<CampaignRecord>> {
             Box::pin(async move {
-                let row = sqlx::query_as::<_, (
-                    String, String, String, String, Option<String>, String, Value, Value, String,
-                    Option<String>, i64, Option<i64>,
-                )>(
-                    "SELECT id, title, body, level, link, audience_kind, audience_json,
-                            channels_json, status, created_by, created_at, sent_at
-                     FROM messaging_campaigns WHERE id = $1",
-                )
-                .bind(id)
-                .fetch_optional(self.db.pool())
-                .await
-                .map_err(map_sqlx)?;
-                Ok(row.map(|r| CampaignRecord {
-                    id: r.0,
-                    title: r.1,
-                    body: r.2,
-                    level: r.3,
-                    link: r.4,
-                    audience_kind: r.5,
-                    audience_json: r.6,
-                    channels_json: r.7,
-                    status: r.8,
-                    created_by: r.9,
-                    created_at_unix: r.10.max(0) as u64,
-                    sent_at_unix: r.11.map(|v| v.max(0) as u64),
-                }))
+                let sql = format!("{CAMP_SELECT} WHERE id = $1");
+                let row = sqlx::query_as::<_, CampRow>(&sql)
+                    .bind(id)
+                    .fetch_optional(self.db.pool())
+                    .await
+                    .map_err(map_sqlx)?;
+                Ok(row.map(map_camp_row))
+            })
+        }
+
+        fn get_by_idempotency_key<'a>(
+            &'a self,
+            key: &'a str,
+        ) -> CampaignFuture<'a, Option<CampaignRecord>> {
+            Box::pin(async move {
+                let sql = format!("{CAMP_SELECT} WHERE idempotency_key = $1");
+                let row = sqlx::query_as::<_, CampRow>(&sql)
+                    .bind(key)
+                    .fetch_optional(self.db.pool())
+                    .await
+                    .map_err(map_sqlx)?;
+                Ok(row.map(map_camp_row))
             })
         }
 
@@ -316,38 +400,19 @@ mod pg {
                     .fetch_one(self.db.pool())
                     .await
                     .map_err(map_sqlx)?;
-                let rows = sqlx::query_as::<_, (
-                    String, String, String, String, Option<String>, String, Value, Value, String,
-                    Option<String>, i64, Option<i64>,
-                )>(
-                    "SELECT id, title, body, level, link, audience_kind, audience_json,
-                            channels_json, status, created_by, created_at, sent_at
-                     FROM messaging_campaigns
+                let sql = format!(
+                    "{CAMP_SELECT}
                      ORDER BY created_at DESC
-                     LIMIT $1 OFFSET $2",
-                )
-                .bind(limit as i64)
-                .bind(offset as i64)
-                .fetch_all(self.db.pool())
-                .await
-                .map_err(map_sqlx)?;
+                     LIMIT $1 OFFSET $2"
+                );
+                let rows = sqlx::query_as::<_, CampRow>(&sql)
+                    .bind(limit as i64)
+                    .bind(offset as i64)
+                    .fetch_all(self.db.pool())
+                    .await
+                    .map_err(map_sqlx)?;
                 Ok((
-                    rows.into_iter()
-                        .map(|r| CampaignRecord {
-                            id: r.0,
-                            title: r.1,
-                            body: r.2,
-                            level: r.3,
-                            link: r.4,
-                            audience_kind: r.5,
-                            audience_json: r.6,
-                            channels_json: r.7,
-                            status: r.8,
-                            created_by: r.9,
-                            created_at_unix: r.10.max(0) as u64,
-                            sent_at_unix: r.11.map(|v| v.max(0) as u64),
-                        })
-                        .collect(),
+                    rows.into_iter().map(map_camp_row).collect(),
                     total.max(0) as u64,
                 ))
             })
@@ -359,7 +424,17 @@ mod pg {
                     "INSERT INTO messaging_deliveries
                        (id, campaign_id, notification_id, user_id, channel, address,
                         status, error, attempts, updated_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                     ON CONFLICT (id) DO UPDATE SET
+                       campaign_id = EXCLUDED.campaign_id,
+                       notification_id = EXCLUDED.notification_id,
+                       user_id = EXCLUDED.user_id,
+                       channel = EXCLUDED.channel,
+                       address = EXCLUDED.address,
+                       status = EXCLUDED.status,
+                       error = EXCLUDED.error,
+                       attempts = EXCLUDED.attempts,
+                       updated_at = EXCLUDED.updated_at",
                 )
                 .bind(&row.id)
                 .bind(&row.campaign_id)
@@ -375,6 +450,35 @@ mod pg {
                 .await
                 .map_err(map_sqlx)?;
                 Ok(())
+            })
+        }
+
+        fn get_delivery<'a>(&'a self, id: &'a str) -> CampaignFuture<'a, Option<DeliveryRecord>> {
+            Box::pin(async move {
+                let row = sqlx::query_as::<_, (
+                    String, Option<String>, Option<String>, String, String, Option<String>, String,
+                    Option<String>, i32, i64,
+                )>(
+                    "SELECT id, campaign_id, notification_id, user_id, channel, address,
+                            status, error, attempts, updated_at
+                     FROM messaging_deliveries WHERE id = $1",
+                )
+                .bind(id)
+                .fetch_optional(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+                Ok(row.map(|r| DeliveryRecord {
+                    id: r.0,
+                    campaign_id: r.1,
+                    notification_id: r.2,
+                    user_id: r.3,
+                    channel: r.4,
+                    address: r.5,
+                    status: r.6,
+                    error: r.7,
+                    attempts: r.8.max(0) as u32,
+                    updated_at_unix: r.9.max(0) as u64,
+                }))
             })
         }
 

@@ -10,6 +10,8 @@ pub enum JobError {
     UnknownJob(String),
     #[error("job permission denied: {0}")]
     Denied(&'static str),
+    #[error("duplicate job handler registration: {0}")]
+    DuplicateJob(String),
     #[error("job failed: {0}")]
     Failed(String),
     #[error("{0}")]

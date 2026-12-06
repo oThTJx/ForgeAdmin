@@ -265,6 +265,16 @@ pub trait JobQueue: Send + Sync {
     fn requeue_dead_letter<'a>(&'a self, _id: &'a str) -> JobQueueFuture<'a, JobEnvelope> {
         Box::pin(async { Err(JobError::Denied("dead_letter_requeue_unsupported")) })
     }
+
+    /// Backlog counts for admin observability. Default: empty.
+    fn stats(&self) -> JobQueueFuture<'_, JobQueueStats> {
+        Box::pin(async { Ok(JobQueueStats::default()) })
+    }
+
+    /// Drop dead-letter rows older than `older_than_secs` (retention). Default: unsupported.
+    fn purge_dead_letters(&self, _older_than_secs: u64) -> JobQueueFuture<'_, u64> {
+        Box::pin(async { Err(JobError::Denied("dead_letter_purge_unsupported")) })
+    }
 }
 
 /// Durable record of a job that exhausted retries (or failed terminally).
@@ -272,6 +282,15 @@ pub trait JobQueue: Send + Sync {
 pub struct DeadLetter {
     pub envelope: JobEnvelope,
     pub error: String,
+}
+
+/// Queue backlog observability (pending / leased / delayed / dead-letter).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct JobQueueStats {
+    pub pending: u64,
+    pub running: u64,
+    pub retrying: u64,
+    pub failed: u64,
 }
 
 /// In-memory FIFO queue with lease + backoff.
@@ -424,6 +443,42 @@ impl JobQueue for MemoryJobQueue {
                 .into_iter()
                 .map(|(envelope, error)| DeadLetter { envelope, error })
                 .collect())
+        })
+    }
+
+    fn stats(&self) -> JobQueueFuture<'_, JobQueueStats> {
+        Box::pin(async move {
+            let now = now_ms();
+            let queue = self.inner.lock().expect("queue");
+            let mut pending = 0u64;
+            let mut running = 0u64;
+            let mut retrying = 0u64;
+            for job in queue.iter() {
+                if job_is_running(job, now) {
+                    running += 1;
+                } else if job.available_at_ms > now {
+                    retrying += 1;
+                } else {
+                    pending += 1;
+                }
+            }
+            let failed = self.dead.lock().expect("dead").len() as u64;
+            Ok(JobQueueStats {
+                pending,
+                running,
+                retrying,
+                failed,
+            })
+        })
+    }
+
+    fn purge_dead_letters(&self, _older_than_secs: u64) -> JobQueueFuture<'_, u64> {
+        // Memory dead letters lack timestamps; purge clears all when retention is requested.
+        Box::pin(async move {
+            let mut dead = self.dead.lock().expect("dead");
+            let n = dead.len() as u64;
+            dead.clear();
+            Ok(n)
         })
     }
 

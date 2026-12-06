@@ -12,8 +12,10 @@ CREATE TABLE IF NOT EXISTS forge_job_schedules (
     job TEXT NOT NULL,
     cron TEXT NOT NULL,
     payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-    enabled BOOLEAN NOT NULL DEFAULT TRUE
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    timezone TEXT NOT NULL DEFAULT 'UTC'
 );
+ALTER TABLE forge_job_schedules ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'UTC';
 "#;
 
 /// Durable fire ledger so multi-instance hosts enqueue each schedule tick once.
@@ -26,16 +28,17 @@ CREATE TABLE IF NOT EXISTS forge_job_schedule_fires (
 );
 "#;
 
-type Row = (String, String, String, Value, bool);
+type Row = (String, String, String, Value, bool, String);
 
 fn row_to_spec(r: Row) -> ScheduleSpec {
-    let (id, job, cron, payload, enabled) = r;
+    let (id, job, cron, payload, enabled, timezone) = r;
     ScheduleSpec {
         id,
         job,
         cron,
         payload,
         enabled,
+        timezone,
     }
 }
 
@@ -86,7 +89,7 @@ impl ScheduleStore for PgScheduleStore {
     fn list(&self) -> ScheduleFuture<'_, Vec<ScheduleSpec>> {
         Box::pin(async move {
             let rows = sqlx::query_as::<_, Row>(
-                "SELECT id, job, cron, payload, enabled FROM forge_job_schedules ORDER BY id",
+                "SELECT id, job, cron, payload, enabled, timezone FROM forge_job_schedules ORDER BY id",
             )
             .fetch_all(self.db.pool())
             .await
@@ -98,7 +101,7 @@ impl ScheduleStore for PgScheduleStore {
     fn get(&self, id: String) -> ScheduleFuture<'_, Option<ScheduleSpec>> {
         Box::pin(async move {
             let row = sqlx::query_as::<_, Row>(
-                "SELECT id, job, cron, payload, enabled FROM forge_job_schedules WHERE id = $1",
+                "SELECT id, job, cron, payload, enabled, timezone FROM forge_job_schedules WHERE id = $1",
             )
             .bind(&id)
             .fetch_optional(self.db.pool())
@@ -111,19 +114,21 @@ impl ScheduleStore for PgScheduleStore {
     fn save(&self, spec: ScheduleSpec) -> ScheduleFuture<'_, ()> {
         Box::pin(async move {
             sqlx::query(
-                "INSERT INTO forge_job_schedules (id, job, cron, payload, enabled)
-                 VALUES ($1,$2,$3,$4,$5)
+                "INSERT INTO forge_job_schedules (id, job, cron, payload, enabled, timezone)
+                 VALUES ($1,$2,$3,$4,$5,$6)
                  ON CONFLICT (id) DO UPDATE SET
                     job = EXCLUDED.job,
                     cron = EXCLUDED.cron,
                     payload = EXCLUDED.payload,
-                    enabled = EXCLUDED.enabled",
+                    enabled = EXCLUDED.enabled,
+                    timezone = EXCLUDED.timezone",
             )
             .bind(&spec.id)
             .bind(&spec.job)
             .bind(&spec.cron)
             .bind(&spec.payload)
             .bind(spec.enabled)
+            .bind(&spec.timezone)
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;

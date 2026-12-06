@@ -42,10 +42,7 @@ impl DeliverJob {
 }
 
 impl JobHandler for DeliverJob {
-    fn invoke<'a>(
-        &'a self,
-        ctx: JobInvokeContext<'a>,
-    ) -> forge_jobs::JobFuture<'a> {
+    fn invoke<'a>(&'a self, ctx: JobInvokeContext<'a>) -> forge_jobs::JobFuture<'a> {
         Box::pin(async move {
             let delivery_id = ctx
                 .payload
@@ -62,37 +59,52 @@ impl JobHandler for DeliverJob {
                 .get("body")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            // Look up delivery by listing — MVP; production would get_by_id.
-            let (rows, _) = self
+            let row = self
                 .campaigns
-                .list_deliveries(None, 0, 500)
+                .get_delivery(delivery_id)
                 .await
-                .map_err(|e| forge_jobs::JobError::Message(e))?;
-            let row = rows
-                .into_iter()
-                .find(|d| d.id == delivery_id)
+                .map_err(forge_jobs::JobError::Message)?
                 .ok_or_else(|| forge_jobs::JobError::Message("delivery not found".into()))?;
             let attempts = row.attempts.saturating_add(1);
+            let now = unix_now();
+
+            if row.channel == "sms" && !self.sms.enabled() {
+                let reason = self
+                    .sms
+                    .disabled_reason()
+                    .unwrap_or("SMS channel disabled")
+                    .to_string();
+                self.campaigns
+                    .update_delivery_status(delivery_id, "failed", Some(reason.clone()), attempts, now)
+                    .await
+                    .map_err(forge_jobs::JobError::Message)?;
+                forge_web::record_domain_failure(forge_web::DOMAIN_DELIVERY);
+                return Err(forge_jobs::JobError::Message(reason));
+            }
+
+            let Some(address) = row.address.as_deref().filter(|s| !s.trim().is_empty()) else {
+                let err = format!("missing address for {} delivery", row.channel);
+                self.campaigns
+                    .update_delivery_status(delivery_id, "failed", Some(err.clone()), attempts, now)
+                    .await
+                    .map_err(forge_jobs::JobError::Message)?;
+                forge_web::record_domain_failure(forge_web::DOMAIN_DELIVERY);
+                return Err(forge_jobs::JobError::Message(err));
+            };
+
             let result = match row.channel.as_str() {
-                "email" => {
-                    let to = row.address.clone().unwrap_or_else(|| row.user_id.clone());
-                    self.email.send(&to, title, body).await
-                }
-                "sms" => {
-                    let to = row.address.clone().unwrap_or_else(|| row.user_id.clone());
-                    self.sms.send(&to, body).await
-                }
+                "email" => self.email.send(address, title, body).await,
+                "sms" => self.sms.send(address, body).await,
                 other => Err(forge_module_messaging_api::ApiError::Invalid(format!(
                     "unsupported channel {other}"
                 ))),
             };
-            let now = unix_now();
             match result {
                 Ok(()) => {
                     self.campaigns
                         .update_delivery_status(delivery_id, "sent", None, attempts, now)
                         .await
-                        .map_err(|e| forge_jobs::JobError::Message(e))?;
+                        .map_err(forge_jobs::JobError::Message)?;
                     Ok(json!({ "status": "sent", "delivery_id": delivery_id }))
                 }
                 Err(e) => {
@@ -105,7 +117,8 @@ impl JobHandler for DeliverJob {
                             now,
                         )
                         .await
-                        .map_err(|e| forge_jobs::JobError::Message(e))?;
+                        .map_err(forge_jobs::JobError::Message)?;
+                    forge_web::record_domain_failure(forge_web::DOMAIN_DELIVERY);
                     Err(forge_jobs::JobError::Message(e.to_string()))
                 }
             }
@@ -113,7 +126,6 @@ impl JobHandler for DeliverJob {
     }
 }
 
-/// Keep Value import used for Ok payload typing clarity.
 #[allow(dead_code)]
 fn _touch_value() -> Value {
     json!({})

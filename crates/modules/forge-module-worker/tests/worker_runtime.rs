@@ -89,7 +89,9 @@ async fn cancellation_joins_without_handler_side_effects() {
 
     let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
     let mut registry = JobRegistry::new();
-    registry.register(JobDefinition::new("boom"), Arc::new(Boom));
+    registry
+        .register(JobDefinition::new("boom"), Arc::new(Boom))
+        .expect("register boom");
     let worker = JobWorker::new(registry, queue);
     let cancel = worker.cancellation().clone();
     let handle = tokio::spawn(async move {
@@ -120,10 +122,12 @@ async fn contributed_handler_runs_exactly_once() {
     let hits = Arc::new(AtomicUsize::new(0));
     let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
     let mut registry = JobRegistry::new();
-    registry.register(
-        JobDefinition::new("count"),
-        Arc::new(Count(Arc::clone(&hits))),
-    );
+    registry
+        .register(
+            JobDefinition::new("count"),
+            Arc::new(Count(Arc::clone(&hits))),
+        )
+        .expect("register count");
     queue
         .enqueue(forge_jobs::JobEnvelope::new("count", json!({})))
         .await

@@ -1,0 +1,256 @@
+//! Campaign state machine: preview, idempotency, scope, chunked fan-out, cancel.
+
+use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
+use forge_module_messaging::{
+    require_audience_scope, CampaignStore, EmptyRecipientDirectory, InboxStore, LogEmailTransport,
+    LogSmsTransport, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
+    MessagingService, RealtimeHub, StaticAudienceResolver, FANOUT_CHUNK_SIZE,
+};
+use forge_module_messaging_api::{Audience, CampaignRequest, Channel, MessagePublisher};
+use std::sync::Arc;
+
+fn ctx(user: &str) -> ModuleContext {
+    ModuleContext {
+        identity: Identity {
+            user_id: Some(user.into()),
+            entry: None,
+            attrs: Default::default(),
+            perm_version: 1,
+        },
+        tenant: None,
+        trace_id: "test".into(),
+        actor: ActorKind::User,
+    }
+}
+
+fn service(user_ids: Vec<String>) -> (
+    Arc<MessagingService>,
+    Arc<MemoryCampaignStore>,
+    Arc<MemoryInboxStore>,
+) {
+    let inbox = Arc::new(MemoryInboxStore::new());
+    let campaigns = Arc::new(MemoryCampaignStore::new());
+    let audience = Arc::new(StaticAudienceResolver {
+        all_user_ids: user_ids,
+    });
+    let hub = Arc::new(RealtimeHub::new());
+    let svc = Arc::new(MessagingService::new(
+        inbox.clone(),
+        campaigns.clone(),
+        audience,
+        Arc::new(EmptyRecipientDirectory),
+        Arc::new(MemorySuppressionStore::new()),
+        hub,
+        None,
+        Arc::new(LogEmailTransport),
+        Arc::new(LogSmsTransport),
+    ));
+    (svc, campaigns, inbox)
+}
+
+fn req(audience: Audience) -> CampaignRequest {
+    CampaignRequest {
+        title: "Hello".into(),
+        body: "World".into(),
+        level: "info".into(),
+        link: None,
+        audience,
+        channels: vec![Channel::InApp],
+        draft_id: None,
+    }
+}
+
+#[tokio::test]
+async fn preview_returns_count_and_sample() {
+    let users: Vec<_> = (0..25).map(|i| format!("u{i}")).collect();
+    let (svc, _, _) = service(users.clone());
+    let preview = svc
+        .preview_campaign(&ctx("admin"), &req(Audience::All))
+        .await
+        .unwrap();
+    assert_eq!(preview.count, 25);
+    assert_eq!(preview.sample.len(), 10);
+    assert_eq!(preview.sample[0], "u0");
+}
+
+#[tokio::test]
+async fn double_send_same_key_returns_same_campaign() {
+    let (svc, campaigns, inbox) = service(vec!["a".into(), "b".into()]);
+    let key = IdempotencyKey::new("campaign-key-aaaa-bbbb-cccc").unwrap();
+    let id1 = svc
+        .publish_campaign(&ctx("admin"), &key, req(Audience::All))
+        .await
+        .unwrap();
+    let id2 = svc
+        .publish_campaign(&ctx("admin"), &key, req(Audience::All))
+        .await
+        .unwrap();
+    assert_eq!(id1, id2);
+    let (_, total) = campaigns.list_campaigns(0, 10).await.unwrap();
+    assert_eq!(total, 1);
+    // Fan-out must not run twice.
+    let (page, _, _) = inbox.page("a", 0, 20, false).await.unwrap();
+    assert_eq!(page.len(), 1);
+}
+
+#[tokio::test]
+async fn double_send_same_key_different_payload_conflicts() {
+    let (svc, _, _) = service(vec!["a".into()]);
+    let key = IdempotencyKey::new("campaign-key-diff-payload").unwrap();
+    svc.publish_campaign(&ctx("admin"), &key, req(Audience::All))
+        .await
+        .unwrap();
+    let mut other = req(Audience::All);
+    other.title = "Other".into();
+    let err = svc
+        .publish_campaign(&ctx("admin"), &key, other)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("Idempotency-Key") || err.to_string().contains("conflict"));
+}
+
+#[tokio::test]
+async fn draft_preview_send_cancel_flow() {
+    let (svc, campaigns, _) = service(vec!["a".into(), "b".into()]);
+    let draft_id = svc
+        .save_draft(&ctx("admin"), req(Audience::All))
+        .await
+        .unwrap();
+    let draft = campaigns.get_campaign(&draft_id).await.unwrap().unwrap();
+    assert_eq!(draft.status, "draft");
+
+    let preview = svc
+        .preview_campaign(&ctx("admin"), &req(Audience::All))
+        .await
+        .unwrap();
+    assert_eq!(preview.count, 2);
+
+    // Cancel while draft.
+    svc.cancel_campaign(&ctx("admin"), &draft_id)
+        .await
+        .unwrap();
+    let cancelled = campaigns.get_campaign(&draft_id).await.unwrap().unwrap();
+    assert_eq!(cancelled.status, "cancelled");
+
+    let err = svc
+        .cancel_campaign(&ctx("admin"), &draft_id)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("cannot cancel") || err.to_string().contains("conflict"));
+}
+
+#[tokio::test]
+async fn send_draft_transitions_to_sent() {
+    let (svc, campaigns, inbox) = service(vec!["a".into()]);
+    let draft_id = svc
+        .save_draft(&ctx("admin"), req(Audience::All))
+        .await
+        .unwrap();
+    let mut send = req(Audience::All);
+    send.draft_id = Some(draft_id.clone());
+    let key = IdempotencyKey::new("send-draft-key-00000001").unwrap();
+    let id = svc
+        .publish_campaign(&ctx("admin"), &key, send)
+        .await
+        .unwrap();
+    assert_eq!(id, draft_id);
+    let camp = campaigns.get_campaign(&id).await.unwrap().unwrap();
+    assert_eq!(camp.status, "sent");
+    assert!(camp.idempotency_key.is_some());
+    let (page, _, _) = inbox.page("a", 0, 10, false).await.unwrap();
+    assert_eq!(page.len(), 1);
+}
+
+#[tokio::test]
+async fn chunked_fan_out_covers_large_audience() {
+    assert!(FANOUT_CHUNK_SIZE >= 1);
+    let n = FANOUT_CHUNK_SIZE * 2 + 3;
+    let users: Vec<_> = (0..n).map(|i| format!("u{i}")).collect();
+    let (svc, campaigns, inbox) = service(users);
+    let key = IdempotencyKey::new("chunked-fanout-key-000001").unwrap();
+    let id = svc
+        .publish_campaign(&ctx("admin"), &key, req(Audience::All))
+        .await
+        .unwrap();
+    let camp = campaigns.get_campaign(&id).await.unwrap().unwrap();
+    assert_eq!(camp.status, "sent");
+    let (page, total, _) = inbox.page("u0", 0, 5, false).await.unwrap();
+    assert_eq!(page.len(), 1);
+    // Spot-check last user also received.
+    let (last, _, _) = inbox
+        .page(&format!("u{}", n - 1), 0, 5, false)
+        .await
+        .unwrap();
+    assert_eq!(last.len(), 1);
+    let _ = total;
+}
+
+#[test]
+fn scope_all_and_dept_enforced() {
+    use forge_auth::{CurrentUser, UserAccount, UserStatus};
+    use forge_kernel::core::AttrMap;
+    use forge_web::WebError;
+
+    fn user_with(perms: &[&str]) -> CurrentUser {
+        CurrentUser {
+            session_id: "s1".into(),
+            user: UserAccount {
+                id: "u1".into(),
+                username: "u1".into(),
+                password: "x".into(),
+                status: UserStatus::Active,
+                permissions: perms.iter().map(|s| (*s).to_string()).collect(),
+                perm_version: 1,
+                deleted: false,
+                attrs: AttrMap::new(),
+                allowed_entries: vec![],
+                locale: "en-US".into(),
+            },
+            identity: Identity {
+                user_id: Some("u1".into()),
+                entry: None,
+                attrs: AttrMap::new(),
+                perm_version: 1,
+            },
+        }
+    }
+
+    // Without scope.all, Audience::All is denied.
+    let denied = require_audience_scope(&user_with(&["messaging.campaign.send"]), &Audience::All);
+    assert!(matches!(denied, Err(WebError::Forbidden(_))));
+
+    assert!(require_audience_scope(
+        &user_with(&[
+            "messaging.campaign.send",
+            "messaging.campaign.scope.all"
+        ]),
+        &Audience::All
+    )
+    .is_ok());
+
+    // Depts need dept or all.
+    let depts = Audience::Depts {
+        ids: vec!["d1".into()],
+    };
+    assert!(matches!(
+        require_audience_scope(&user_with(&["messaging.campaign.send"]), &depts),
+        Err(WebError::Forbidden(_))
+    ));
+    assert!(require_audience_scope(
+        &user_with(&[
+            "messaging.campaign.send",
+            "messaging.campaign.scope.dept"
+        ]),
+        &depts
+    )
+    .is_ok());
+
+    // Users audience needs no extra scope.
+    assert!(require_audience_scope(
+        &user_with(&["messaging.campaign.send"]),
+        &Audience::Users {
+            ids: vec!["a".into()]
+        }
+    )
+    .is_ok());
+}

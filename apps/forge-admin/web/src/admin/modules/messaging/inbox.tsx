@@ -1,6 +1,6 @@
 import { ReloadOutlined } from "@ant-design/icons";
 import { timeAgo, type NotificationRow } from "@/admin";
-import { App, Button, Space, Table, Tag, Typography } from "antd";
+import { App, Button, Input, Space, Table, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -16,13 +16,15 @@ const LEVEL_COLOR: Record<string, string> = {
 
 export function MessagingInboxPage() {
   const { t, i18n } = useTranslation();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const navigate = useNavigate();
   const [rows, setRows] = useState<NotificationRow[]>([]);
   const [total, setTotal] = useState(0);
   const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
@@ -37,7 +39,10 @@ export function MessagingInboxPage() {
       setRows(body.data ?? []);
       setTotal(body.total ?? 0);
       setUnread(body.unread ?? 0);
+      setSelected([]);
+      setLoadError(null);
     } catch (error) {
+      setLoadError((error as Error).message);
       message.error((error as Error).message);
     } finally {
       setLoading(false);
@@ -60,6 +65,60 @@ export function MessagingInboxPage() {
     if (row.link) navigate(row.link);
   };
 
+  const markSelectedRead = async () => {
+    if (!selected.length) return;
+    try {
+      await adminApi.markMessagingInboxRead(selected);
+      message.success(t("messaging.markedRead"));
+      await load();
+    } catch (error) {
+      message.error((error as Error).message);
+    }
+  };
+
+  const markSelectedUnread = async () => {
+    if (!selected.length) return;
+    try {
+      await adminApi.markMessagingInboxUnread(selected);
+      message.success(t("messaging.markedUnread"));
+      await load();
+    } catch (error) {
+      message.error((error as Error).message);
+    }
+  };
+
+  const assignSelected = () => {
+    if (!selected.length) return;
+    let target = "";
+    modal.confirm({
+      title: t("messaging.assignTitle"),
+      content: (
+        <Input
+          placeholder={t("messaging.assignUserId")}
+          onChange={(e) => {
+            target = e.target.value;
+          }}
+        />
+      ),
+      okText: t("messaging.assign"),
+      cancelText: t("common.cancel"),
+      onOk: async () => {
+        if (!target.trim()) {
+          message.error(t("messaging.assignUserId"));
+          throw new Error("user_id required");
+        }
+        try {
+          await adminApi.assignMessagingInbox(selected, target.trim());
+          message.success(t("messaging.assigned"));
+          await load();
+        } catch (error) {
+          message.error((error as Error).message);
+          throw error;
+        }
+      },
+    });
+  };
+
   return (
     <AdminPage
       title={t("messaging.inboxTitle")}
@@ -71,6 +130,15 @@ export function MessagingInboxPage() {
             onClick={() => setUnreadOnly((v) => !v)}
           >
             {t("notifications.unread")}
+          </Button>
+          <Button disabled={!selected.length} onClick={() => void markSelectedRead()}>
+            {t("messaging.markRead")}
+          </Button>
+          <Button disabled={!selected.length} onClick={() => void markSelectedUnread()}>
+            {t("messaging.markUnread")}
+          </Button>
+          <Button disabled={!selected.length} onClick={assignSelected}>
+            {t("messaging.assign")}
           </Button>
           <Button
             disabled={!unread}
@@ -95,8 +163,19 @@ export function MessagingInboxPage() {
           rowKey="id"
           loading={loading}
           dataSource={rows}
+          rowSelection={{
+            selectedRowKeys: selected,
+            onChange: (keys) => setSelected(keys as string[]),
+          }}
           locale={{
-            emptyText: (
+            emptyText: loadError ? (
+              <AdminState
+                tone="error"
+                title={t("common.loadFailed")}
+                description={loadError}
+                action={<Button onClick={() => void load()}>{t("common.retry")}</Button>}
+              />
+            ) : (
               <AdminState
                 title={t("notifications.empty")}
                 description={t("messaging.inboxEmptyBody")}

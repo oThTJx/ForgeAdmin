@@ -11,7 +11,7 @@ import {
   Table,
   Tag,
 } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
@@ -38,17 +38,44 @@ type CampaignForm = {
   channels: string[];
 };
 
+type SuppressionRow = {
+  id: string;
+  channel: string;
+  address: string;
+  reason?: string | null;
+};
+
+function buildAudience(values: CampaignForm) {
+  const ids = (values.userIds ?? "")
+    .split(/[\s,]+/)
+    .map((value) => value.trim())
+    .filter(Boolean);
+  return values.audienceKind === "users"
+    ? { kind: "users" as const, ids }
+    : { kind: "all" as const };
+}
+
 export function MessagingCampaignsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const [rows, setRows] = useState<CampaignRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [previewText, setPreviewText] = useState<string | null>(null);
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [smsEnabled, setSmsEnabled] = useState(true);
+  const [smsDisabledReason, setSmsDisabledReason] = useState<string | null>(null);
+  const [suppressions, setSuppressions] = useState<SuppressionRow[]>([]);
+  const [suppressOpen, setSuppressOpen] = useState(false);
+  const [suppressSaving, setSuppressSaving] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [form] = Form.useForm<CampaignForm>();
+  const [suppressForm] = Form.useForm<{ channel: string; address: string; reason?: string }>();
+  const idempotencyKeyRef = useRef(newIdempotencyKey());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -59,7 +86,9 @@ export function MessagingCampaignsPage() {
       });
       setRows(body.data ?? []);
       setTotal(body.total ?? 0);
+      setLoadError(null);
     } catch (error) {
+      setLoadError((error as Error).message);
       message.error((error as Error).message);
     } finally {
       setLoading(false);
@@ -70,25 +99,122 @@ export function MessagingCampaignsPage() {
     void load();
   }, [load]);
 
+  const loadSuppressions = useCallback(async () => {
+    try {
+      const body = await adminApi.messagingSuppressions({ start: 0, limit: 50 });
+      setSuppressions(body.data ?? []);
+    } catch {
+      /* optional permission */
+    }
+  }, []);
+
+  useEffect(() => {
+    void adminApi
+      .messagingChannels()
+      .then((body) => {
+        setSmsEnabled(body.data?.sms !== false);
+        setSmsDisabledReason(body.data?.sms_disabled_reason ?? null);
+      })
+      .catch(() => {
+        /* keep defaults */
+      });
+    void loadSuppressions();
+  }, [loadSuppressions]);
+
+  const addSuppression = async () => {
+    const values = await suppressForm.validateFields();
+    setSuppressSaving(true);
+    try {
+      await adminApi.addMessagingSuppression({
+        channel: values.channel,
+        address: values.address,
+        reason: values.reason || undefined,
+      });
+      message.success(t("messaging.suppressionAdded"));
+      setSuppressOpen(false);
+      suppressForm.resetFields();
+      await loadSuppressions();
+    } catch (error) {
+      message.error((error as Error).message);
+    } finally {
+      setSuppressSaving(false);
+    }
+  };
+
+  const removeSuppression = async (id: string) => {
+    try {
+      await adminApi.removeMessagingSuppression(id);
+      message.success(t("messaging.suppressionRemoved"));
+      await loadSuppressions();
+    } catch (error) {
+      message.error((error as Error).message);
+    }
+  };
+
   const openComposer = () => {
     form.setFieldsValue({
       level: "info",
       audienceKind: "all",
       channels: ["in_app"],
     });
+    idempotencyKeyRef.current = newIdempotencyKey();
+    setDraftId(null);
+    setPreviewText(null);
     setOpen(true);
+  };
+
+  const preview = async () => {
+    const values = await form.validateFields();
+    const audience = buildAudience(values);
+    try {
+      const res = await adminApi.previewMessagingCampaign({
+        title: values.title,
+        body: values.body,
+        level: values.level || "info",
+        link: values.link || undefined,
+        audience,
+        channels: values.channels?.length ? values.channels : ["in_app"],
+        draft_id: draftId ?? undefined,
+      });
+      const sample = (res.data?.sample ?? []).join(", ") || "—";
+      setPreviewText(
+        t("messaging.previewResult", {
+          count: res.data?.count ?? 0,
+          sample,
+        }),
+      );
+    } catch (error) {
+      message.error((error as Error).message);
+    }
+  };
+
+  const saveDraft = async () => {
+    const values = await form.validateFields();
+    const audience = buildAudience(values);
+    setSubmitting(true);
+    try {
+      const res = await adminApi.saveMessagingCampaignDraft({
+        title: values.title,
+        body: values.body,
+        level: values.level || "info",
+        link: values.link || undefined,
+        audience,
+        channels: values.channels?.length ? values.channels : ["in_app"],
+      });
+      setDraftId(res.data?.id ?? null);
+      message.success(t("messaging.draftSaved"));
+      await load();
+    } catch (error) {
+      message.error((error as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const send = async () => {
     const values = await form.validateFields();
-    const ids = (values.userIds ?? "")
-      .split(/[\s,]+/)
-      .map((value) => value.trim())
-      .filter(Boolean);
-    const audience =
-      values.audienceKind === "users"
-        ? { kind: "users" as const, ids }
-        : { kind: "all" as const };
+    const audience = buildAudience(values);
+    const ids = audience.kind === "users" ? (audience.ids ?? []) : [];
     const audienceLabel =
       audience.kind === "all"
         ? t("messaging.audienceAll")
@@ -99,6 +225,7 @@ export function MessagingCampaignsPage() {
       content: (
         <div className="fa-campaign-confirm">
           <p>{t("messaging.confirmBody", { audience: audienceLabel })}</p>
+          {previewText ? <p className="fa-muted">{previewText}</p> : null}
           <strong>{values.title}</strong>
           <p className="fa-muted">{values.body}</p>
         </div>
@@ -117,18 +244,40 @@ export function MessagingCampaignsPage() {
               link: values.link || undefined,
               audience,
               channels: values.channels?.length ? values.channels : ["in_app"],
+              draft_id: draftId ?? undefined,
             },
-            newIdempotencyKey(),
+            idempotencyKeyRef.current,
           );
           message.success(t("messaging.sent"));
           setOpen(false);
           form.resetFields();
+          setDraftId(null);
+          setPreviewText(null);
           await load();
         } catch (error) {
           message.error((error as Error).message);
           throw error;
         } finally {
           setSubmitting(false);
+        }
+      },
+    });
+  };
+
+  const cancelCampaign = (row: CampaignRow) => {
+    modal.confirm({
+      title: t("messaging.cancelCampaign"),
+      content: row.title,
+      okText: t("messaging.cancelCampaign"),
+      cancelText: t("common.cancel"),
+      onOk: async () => {
+        try {
+          await adminApi.cancelMessagingCampaign(row.id);
+          message.success(t("messaging.cancelled"));
+          await load();
+        } catch (error) {
+          message.error((error as Error).message);
+          throw error;
         }
       },
     });
@@ -171,7 +320,14 @@ export function MessagingCampaignsPage() {
             showTotal: (count) => t("common.total", { total: count }),
           }}
           locale={{
-            emptyText: (
+            emptyText: loadError ? (
+              <AdminState
+                tone="error"
+                title={t("common.loadFailed")}
+                description={loadError}
+                action={<Button onClick={() => void load()}>{t("common.retry")}</Button>}
+              />
+            ) : (
               <AdminState
                 title={t("messaging.campaignsEmptyTitle")}
                 description={t("messaging.campaignsEmptyBody")}
@@ -205,17 +361,107 @@ export function MessagingCampaignsPage() {
                 <Tag>{t(`messaging.levelValues.${level}`, { defaultValue: level })}</Tag>
               ),
             },
+            {
+              title: t("common.operations"),
+              key: "actions",
+              width: 100,
+              render: (_: unknown, row: CampaignRow) =>
+                ["draft", "queued", "sending"].includes(row.status) ? (
+                  <Button type="link" danger onClick={() => cancelCampaign(row)}>
+                    {t("messaging.cancelCampaign")}
+                  </Button>
+                ) : null,
+            },
+          ]}
+        />
+      </div>
+
+      <div className="fa-card fa-table-card" style={{ marginTop: 16 }}>
+        <Space style={{ marginBottom: 12 }} wrap>
+          <strong>{t("messaging.suppressionsTitle")}</strong>
+          <Button size="small" onClick={() => setSuppressOpen(true)}>
+            {t("messaging.addSuppression")}
+          </Button>
+        </Space>
+        <Table<SuppressionRow>
+          className="fa-protable"
+          rowKey="id"
+          size="small"
+          pagination={false}
+          dataSource={suppressions}
+          locale={{
+            emptyText: t("messaging.suppressionsEmpty"),
+          }}
+          columns={[
+            {
+              title: t("messaging.channel"),
+              dataIndex: "channel",
+              width: 100,
+              render: (ch: string) =>
+                t(`messaging.channelValues.${ch}`, { defaultValue: ch }),
+            },
+            { title: t("messaging.address"), dataIndex: "address" },
+            {
+              title: t("messaging.reason"),
+              dataIndex: "reason",
+              render: (v?: string | null) => v || "—",
+            },
+            {
+              title: t("common.operations"),
+              key: "ops",
+              width: 100,
+              render: (_: unknown, row) => (
+                <Button type="link" danger onClick={() => void removeSuppression(row.id)}>
+                  {t("common.delete")}
+                </Button>
+              ),
+            },
           ]}
         />
       </div>
 
       <Modal
+        title={t("messaging.addSuppression")}
+        open={suppressOpen}
+        onCancel={() => setSuppressOpen(false)}
+        onOk={() => void addSuppression()}
+        confirmLoading={suppressSaving}
+        destroyOnHidden
+      >
+        <Form form={suppressForm} layout="vertical" initialValues={{ channel: "email" }}>
+          <Form.Item name="channel" label={t("messaging.channel")} rules={[{ required: true }]}>
+            <Select
+              options={[
+                { value: "email", label: t("messaging.channelValues.email") },
+                { value: "sms", label: t("messaging.channelValues.sms") },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="address" label={t("messaging.address")} rules={[{ required: true }]}>
+            <Input placeholder="user@example.com / +1555…" />
+          </Form.Item>
+          <Form.Item name="reason" label={t("messaging.reason")}>
+            <Input />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
         title={t("messaging.compose")}
         open={open}
         onCancel={() => setOpen(false)}
-        onOk={() => void send()}
-        okText={t("messaging.send")}
-        confirmLoading={submitting}
+        footer={
+          <Space wrap>
+            <Button onClick={() => setOpen(false)}>{t("common.cancel")}</Button>
+            <Button onClick={() => void preview()}>{t("messaging.preview")}</Button>
+            <Button loading={submitting} onClick={() => void saveDraft()}>
+              {t("messaging.saveDraft")}
+            </Button>
+            <Button type="primary" loading={submitting} onClick={() => void send()}>
+              {t("messaging.send")}
+            </Button>
+          </Space>
+        }
         destroyOnHidden
       >
         <Form<CampaignForm> form={form} layout="vertical">
@@ -276,11 +522,16 @@ export function MessagingCampaignsPage() {
               options={[
                 { value: "in_app", label: t("messaging.channelValues.in_app") },
                 { value: "email", label: t("messaging.channelValues.email") },
-                { value: "sms", label: t("messaging.channelValues.sms") },
+                ...(smsEnabled
+                  ? [{ value: "sms", label: t("messaging.channelValues.sms") }]
+                  : []),
               ]}
             />
           </Form.Item>
-          <Space />
+          {!smsEnabled && smsDisabledReason ? (
+            <p className="fa-muted">{t("messaging.smsDisabled", { reason: smsDisabledReason })}</p>
+          ) : null}
+          {previewText ? <p className="fa-muted">{previewText}</p> : null}
         </Form>
       </Modal>
     </AdminPage>

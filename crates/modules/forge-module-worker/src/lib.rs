@@ -46,7 +46,7 @@ impl Module for WorkerModule {
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
         registrar.contribute_merge(
             JobHandlerContribution::single(
-                JobDefinition::new("demo.echo").permission("task.run"),
+                JobDefinition::new("demo.echo.worker").permission("task.run"),
                 Arc::new(EchoJob),
             ),
             |dst, src| dst.merge(src),

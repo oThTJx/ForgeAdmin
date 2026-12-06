@@ -6,16 +6,22 @@ use crate::campaign::{
 use crate::hub::RealtimeHub;
 use crate::inbox::{InboxRecord, InboxStore};
 use crate::link::validate_in_app_link;
+use crate::suppress::SuppressionStore;
 use forge_jobs::{JobEnvelope, JobQueue};
 use forge_kernel::core::{IdempotencyKey, ModuleContext};
 use forge_module_messaging_api::{
-    ApiError, Audience, AudienceResolver, CampaignRequest, Channel, EmailTransport,
-    MessageCategory, MessagePublisher, MsgFuture, NotifyRequest, SmsTransport,
+    ApiError, Audience, AudienceResolver, CampaignPreview, CampaignRequest, Channel,
+    ChannelCapabilities, EmailTransport, MessageCategory, MessagePublisher, MsgFuture,
+    NotifyRequest, RecipientDirectory, SmsTransport,
 };
 use serde_json::json;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Recipients processed per yield so large audiences never block a request forever.
+pub const FANOUT_CHUNK_SIZE: usize = 50;
+const PREVIEW_SAMPLE: usize = 10;
 
 fn unix_now() -> u64 {
     SystemTime::now()
@@ -28,11 +34,13 @@ pub struct MessagingService {
     inbox: Arc<dyn InboxStore>,
     campaigns: Arc<dyn CampaignStore>,
     audience: Arc<dyn AudienceResolver>,
+    recipients: Arc<dyn RecipientDirectory>,
+    suppressions: Arc<dyn SuppressionStore>,
     hub: Arc<RealtimeHub>,
     queue: Option<Arc<dyn JobQueue>>,
     email: Arc<dyn EmailTransport>,
     sms: Arc<dyn SmsTransport>,
-    /// Simple in-memory idempotency for notify keys (process-local).
+    /// Process-local notify-key claims (campaigns use durable store keys).
     seen_keys: Mutex<HashSet<String>>,
 }
 
@@ -41,6 +49,8 @@ impl MessagingService {
         inbox: Arc<dyn InboxStore>,
         campaigns: Arc<dyn CampaignStore>,
         audience: Arc<dyn AudienceResolver>,
+        recipients: Arc<dyn RecipientDirectory>,
+        suppressions: Arc<dyn SuppressionStore>,
         hub: Arc<RealtimeHub>,
         queue: Option<Arc<dyn JobQueue>>,
         email: Arc<dyn EmailTransport>,
@@ -50,6 +60,8 @@ impl MessagingService {
             inbox,
             campaigns,
             audience,
+            recipients,
+            suppressions,
             hub,
             queue,
             email,
@@ -58,23 +70,301 @@ impl MessagingService {
         }
     }
 
-    async fn deliver_inline(
+    async fn resolve_address(
+        &self,
+        ch: Channel,
+        user_id: &str,
+    ) -> Result<Option<String>, ApiError> {
+        let contact = self.recipients.lookup(user_id).await?.unwrap_or_default();
+        Ok(match ch {
+            Channel::Email => contact.email.filter(|s| !s.trim().is_empty()),
+            Channel::Sms => contact.phone.filter(|s| !s.trim().is_empty()),
+            Channel::InApp => None,
+        })
+    }
+
+    /// Deliver one channel attempt. Missing address / disabled SMS → `failed`, never `sent`.
+    async fn deliver_channel(
         &self,
         ch: Channel,
         user_id: &str,
         title: &str,
         body: &str,
+        campaign_id: Option<String>,
+        notification_id: Option<String>,
+        now: u64,
     ) -> Result<(), ApiError> {
-        match ch {
-            Channel::Email => self.email.send(user_id, title, body).await,
-            Channel::Sms => self.sms.send(user_id, body).await,
+        let delivery_id = new_delivery_id();
+        if ch == Channel::Sms && !self.sms.enabled() {
+            let reason = self
+                .sms
+                .disabled_reason()
+                .unwrap_or("SMS channel disabled")
+                .to_string();
+            self.campaigns
+                .save_delivery(DeliveryRecord {
+                    id: delivery_id,
+                    campaign_id,
+                    notification_id,
+                    user_id: user_id.into(),
+                    channel: channel_name(ch).into(),
+                    address: None,
+                    status: "failed".into(),
+                    error: Some(reason),
+                    attempts: 1,
+                    updated_at_unix: now,
+                })
+                .await
+                .map_err(ApiError::Internal)?;
+            return Ok(());
+        }
+
+        let address = self.resolve_address(ch, user_id).await?;
+        let Some(address) = address else {
+            self.campaigns
+                .save_delivery(DeliveryRecord {
+                    id: delivery_id,
+                    campaign_id,
+                    notification_id,
+                    user_id: user_id.into(),
+                    channel: channel_name(ch).into(),
+                    address: None,
+                    status: "failed".into(),
+                    error: Some(format!(
+                        "missing {} for user {user_id}",
+                        match ch {
+                            Channel::Email => "email",
+                            Channel::Sms => "phone",
+                            Channel::InApp => "address",
+                        }
+                    )),
+                    attempts: 1,
+                    updated_at_unix: now,
+                })
+                .await
+                .map_err(ApiError::Internal)?;
+            return Ok(());
+        };
+
+        if self
+            .suppressions
+            .is_suppressed(channel_name(ch), &address)
+            .await
+            .map_err(ApiError::Internal)?
+        {
+            self.campaigns
+                .save_delivery(DeliveryRecord {
+                    id: delivery_id,
+                    campaign_id,
+                    notification_id,
+                    user_id: user_id.into(),
+                    channel: channel_name(ch).into(),
+                    address: Some(address),
+                    status: "skipped".into(),
+                    error: Some("suppressed".into()),
+                    attempts: 0,
+                    updated_at_unix: now,
+                })
+                .await
+                .map_err(ApiError::Internal)?;
+            return Ok(());
+        }
+
+        self.campaigns
+            .save_delivery(DeliveryRecord {
+                id: delivery_id.clone(),
+                campaign_id,
+                notification_id,
+                user_id: user_id.into(),
+                channel: channel_name(ch).into(),
+                address: Some(address.clone()),
+                status: "pending".into(),
+                error: None,
+                attempts: 0,
+                updated_at_unix: now,
+            })
+            .await
+            .map_err(ApiError::Internal)?;
+
+        if let Some(queue) = &self.queue {
+            let envelope = JobEnvelope::new(
+                "messaging.deliver",
+                json!({
+                    "delivery_id": delivery_id,
+                    "title": title,
+                    "body": body,
+                }),
+            );
+            queue
+                .enqueue(envelope)
+                .await
+                .map_err(|e| ApiError::Internal(e.to_string()))?;
+            return Ok(());
+        }
+
+        let result = match ch {
+            Channel::Email => self.email.send(&address, title, body).await,
+            Channel::Sms => self.sms.send(&address, body).await,
             Channel::InApp => Ok(()),
+        };
+        match result {
+            Ok(()) => {
+                self.campaigns
+                    .update_delivery_status(&delivery_id, "sent", None, 1, unix_now())
+                    .await
+                    .map_err(ApiError::Internal)?;
+            }
+            Err(e) => {
+                self.campaigns
+                    .update_delivery_status(
+                        &delivery_id,
+                        "failed",
+                        Some(e.to_string()),
+                        1,
+                        unix_now(),
+                    )
+                    .await
+                    .map_err(ApiError::Internal)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn claim_notify_key(&self, key: &IdempotencyKey) -> bool {
+        let mut g = self.seen_keys.lock().unwrap_or_else(|e| e.into_inner());
+        g.insert(key.as_str().to_string())
+    }
+
+    fn audience_parts(audience: &Audience) -> (String, serde_json::Value) {
+        match audience {
+            Audience::All => ("all".into(), json!({})),
+            Audience::Users { ids } => ("users".into(), json!({ "ids": ids })),
+            Audience::Roles { ids } => ("roles".into(), json!({ "ids": ids })),
+            Audience::Depts { ids } => ("depts".into(), json!({ "ids": ids })),
         }
     }
 
-    fn claim_key(&self, key: &IdempotencyKey) -> bool {
-        let mut g = self.seen_keys.lock().unwrap_or_else(|e| e.into_inner());
-        g.insert(key.as_str().to_string())
+    fn payload_matches(existing: &CampaignRecord, req: &CampaignRequest) -> bool {
+        let (kind, aj) = Self::audience_parts(&req.audience);
+        let channels = if req.channels.is_empty() {
+            vec![Channel::InApp]
+        } else {
+            req.channels.clone()
+        };
+        let channels_json = json!(channels
+            .iter()
+            .map(|c| channel_name(*c))
+            .collect::<Vec<_>>());
+        existing.title == req.title
+            && existing.body == req.body
+            && existing.level == req.level
+            && existing.link == req.link
+            && existing.audience_kind == kind
+            && existing.audience_json == aj
+            && existing.channels_json == channels_json
+            && match req.draft_id.as_deref() {
+                Some(id) => existing.id == id,
+                None => true,
+            }
+    }
+
+    fn build_record(
+        id: String,
+        req: &CampaignRequest,
+        status: &str,
+        created_by: Option<String>,
+        now: u64,
+        idempotency_key: Option<String>,
+    ) -> CampaignRecord {
+        let (audience_kind, audience_json) = Self::audience_parts(&req.audience);
+        let channels = if req.channels.is_empty() {
+            vec![Channel::InApp]
+        } else {
+            req.channels.clone()
+        };
+        CampaignRecord {
+            id,
+            title: req.title.clone(),
+            body: req.body.clone(),
+            level: req.level.clone(),
+            link: req.link.clone(),
+            audience_kind,
+            audience_json,
+            channels_json: json!(channels
+                .iter()
+                .map(|c| channel_name(*c))
+                .collect::<Vec<_>>()),
+            status: status.into(),
+            created_by,
+            created_at_unix: now,
+            sent_at_unix: None,
+            idempotency_key,
+        }
+    }
+
+    async fn fan_out(
+        &self,
+        campaign_id: &str,
+        req: &CampaignRequest,
+        channels: &[Channel],
+        user_ids: &[String],
+        now: u64,
+    ) -> Result<(), ApiError> {
+        for chunk in user_ids.chunks(FANOUT_CHUNK_SIZE) {
+            let current = self
+                .campaigns
+                .get_campaign(campaign_id)
+                .await
+                .map_err(ApiError::Internal)?;
+            if current
+                .as_ref()
+                .map(|c| c.status == "cancelled")
+                .unwrap_or(true)
+            {
+                return Ok(());
+            }
+
+            for user_id in chunk {
+                let mut note_id = None;
+                if channels.contains(&Channel::InApp) {
+                    let mut row = InboxRecord::new(user_id, &req.title, &req.body, now);
+                    row.level = req.level.clone();
+                    row.link = req.link.clone();
+                    row.category = MessageCategory::Announce.as_str().into();
+                    row.campaign_id = Some(campaign_id.to_string());
+                    row.source_module = Some(crate::MODULE_ID.into());
+                    note_id = Some(row.id.clone());
+                    self.inbox
+                        .create(row.clone())
+                        .await
+                        .map_err(ApiError::Internal)?;
+                    self.hub.publish_notification(
+                        user_id,
+                        json!({
+                            "id": row.id,
+                            "title": row.title,
+                            "level": row.level,
+                            "campaign_id": campaign_id,
+                            "unread_hint": true,
+                        }),
+                    );
+                }
+                for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
+                    self.deliver_channel(
+                        ch,
+                        user_id,
+                        &req.title,
+                        &req.body,
+                        Some(campaign_id.to_string()),
+                        note_id.clone(),
+                        now,
+                    )
+                    .await?;
+                }
+            }
+            tokio::task::yield_now().await;
+        }
+        Ok(())
     }
 }
 
@@ -86,19 +376,6 @@ fn channel_name(ch: Channel) -> &'static str {
     }
 }
 
-fn parse_channels(v: &serde_json::Value) -> Vec<Channel> {
-    v.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|x| match x.as_str() {
-            Some("email") => Some(Channel::Email),
-            Some("sms") => Some(Channel::Sms),
-            Some("in_app") => Some(Channel::InApp),
-            _ => None,
-        })
-        .collect()
-}
-
 impl MessagePublisher for MessagingService {
     fn notify_user<'a>(
         &'a self,
@@ -107,7 +384,7 @@ impl MessagePublisher for MessagingService {
         req: NotifyRequest,
     ) -> MsgFuture<'a, String> {
         Box::pin(async move {
-            if !self.claim_key(key) {
+            if !self.claim_notify_key(key) {
                 return Ok(format!("idempotent:{key}"));
             }
             if let Some(link) = req.link.as_deref() {
@@ -146,43 +423,20 @@ impl MessagePublisher for MessagingService {
                 );
             }
             for ch in channels.into_iter().filter(|c| *c != Channel::InApp) {
-                let delivery_id = new_delivery_id();
-                self.campaigns
-                    .save_delivery(DeliveryRecord {
-                        id: delivery_id.clone(),
-                        campaign_id: None,
-                        notification_id: if notification_id.is_empty() {
-                            None
-                        } else {
-                            Some(notification_id.clone())
-                        },
-                        user_id: req.user_id.clone(),
-                        channel: channel_name(ch).into(),
-                        address: None,
-                        status: "pending".into(),
-                        error: None,
-                        attempts: 0,
-                        updated_at_unix: now,
-                    })
-                    .await
-                    .map_err(ApiError::Internal)?;
-                if let Some(queue) = &self.queue {
-                    let envelope = JobEnvelope::new(
-                        "messaging.deliver",
-                        json!({ "delivery_id": delivery_id, "title": req.title, "body": req.body }),
-                    );
-                    queue
-                        .enqueue(envelope)
-                        .await
-                        .map_err(|e| ApiError::Internal(e.to_string()))?;
-                } else {
-                    self.deliver_inline(ch, &req.user_id, &req.title, &req.body)
-                        .await?;
-                    self.campaigns
-                        .update_delivery_status(&delivery_id, "sent", None, 1, unix_now())
-                        .await
-                        .map_err(ApiError::Internal)?;
-                }
+                self.deliver_channel(
+                    ch,
+                    &req.user_id,
+                    &req.title,
+                    &req.body,
+                    None,
+                    if notification_id.is_empty() {
+                        None
+                    } else {
+                        Some(notification_id.clone())
+                    },
+                    now,
+                )
+                .await?;
             }
             Ok(if notification_id.is_empty() {
                 key.as_str().to_string()
@@ -199,121 +453,87 @@ impl MessagePublisher for MessagingService {
         req: CampaignRequest,
     ) -> MsgFuture<'a, String> {
         Box::pin(async move {
-            if !self.claim_key(key) {
-                return Ok(format!("idempotent:{key}"));
-            }
             if let Some(link) = req.link.as_deref() {
                 validate_in_app_link(link).map_err(ApiError::Invalid)?;
             }
+
+            if let Some(existing) = self
+                .campaigns
+                .get_by_idempotency_key(key.as_str())
+                .await
+                .map_err(ApiError::Internal)?
+            {
+                if Self::payload_matches(&existing, &req) {
+                    return Ok(existing.id);
+                }
+                return Err(ApiError::Conflict(
+                    "Idempotency-Key already used with a different payload".into(),
+                ));
+            }
+
             let channels = if req.channels.is_empty() {
                 vec![Channel::InApp]
             } else {
                 req.channels.clone()
             };
-            let user_ids = self
-                .audience
-                .resolve_user_ids(&req.audience)
-                .await
-                .map_err(|e| e)?;
+            let user_ids = self.audience.resolve_user_ids(&req.audience).await?;
             if user_ids.is_empty() {
                 return Err(ApiError::Invalid("audience resolved to zero users".into()));
             }
-            let now = unix_now();
-            let campaign_id = new_campaign_id();
-            let (audience_kind, audience_json) = match &req.audience {
-                Audience::All => ("all".into(), json!({})),
-                Audience::Users { ids } => ("users".into(), json!({ "ids": ids })),
-                Audience::Roles { ids } => ("roles".into(), json!({ "ids": ids })),
-                Audience::Depts { ids } => ("depts".into(), json!({ "ids": ids })),
-            };
-            let created_by = ctx.identity.user_id.clone();
-            self.campaigns
-                .save_campaign(CampaignRecord {
-                    id: campaign_id.clone(),
-                    title: req.title.clone(),
-                    body: req.body.clone(),
-                    level: req.level.clone(),
-                    link: req.link.clone(),
-                    audience_kind,
-                    audience_json,
-                    channels_json: json!(channels
-                        .iter()
-                        .map(|c| channel_name(*c))
-                        .collect::<Vec<_>>()),
-                    status: "queued".into(),
-                    created_by,
-                    created_at_unix: now,
-                    sent_at_unix: None,
-                })
-                .await
-                .map_err(ApiError::Internal)?;
 
-            for user_id in user_ids {
-                let mut note_id = None;
-                if channels.contains(&Channel::InApp) {
-                    let mut row =
-                        InboxRecord::new(&user_id, &req.title, &req.body, now);
-                    row.level = req.level.clone();
-                    row.link = req.link.clone();
-                    row.category = MessageCategory::Announce.as_str().into();
-                    row.campaign_id = Some(campaign_id.clone());
-                    row.source_module = Some(crate::MODULE_ID.into());
-                    note_id = Some(row.id.clone());
-                    self.inbox
-                        .create(row.clone())
-                        .await
-                        .map_err(ApiError::Internal)?;
-                    self.hub.publish_notification(
-                        &user_id,
-                        json!({
-                            "id": row.id,
-                            "title": row.title,
-                            "level": row.level,
-                            "campaign_id": campaign_id,
-                            "unread_hint": true,
-                        }),
-                    );
+            let now = unix_now();
+            let created_by = ctx.identity.user_id.clone();
+            let campaign_id = if let Some(draft_id) = req.draft_id.as_deref() {
+                let mut draft = self
+                    .campaigns
+                    .get_campaign(draft_id)
+                    .await
+                    .map_err(ApiError::Internal)?
+                    .ok_or(ApiError::NotFound)?;
+                if draft.status != "draft" {
+                    return Err(ApiError::Conflict(format!(
+                        "campaign {} is {} (expected draft)",
+                        draft_id, draft.status
+                    )));
                 }
-                for ch in channels.iter().copied().filter(|c| *c != Channel::InApp) {
-                    let delivery_id = new_delivery_id();
-                    self.campaigns
-                        .save_delivery(DeliveryRecord {
-                            id: delivery_id.clone(),
-                            campaign_id: Some(campaign_id.clone()),
-                            notification_id: note_id.clone(),
-                            user_id: user_id.clone(),
-                            channel: channel_name(ch).into(),
-                            address: None,
-                            status: "pending".into(),
-                            error: None,
-                            attempts: 0,
-                            updated_at_unix: now,
-                        })
-                        .await
-                        .map_err(ApiError::Internal)?;
-                    if let Some(queue) = &self.queue {
-                        let envelope = JobEnvelope::new(
-                            "messaging.deliver",
-                            json!({
-                                "delivery_id": delivery_id,
-                                "title": req.title,
-                                "body": req.body,
-                            }),
-                        );
-                        queue
-                            .enqueue(envelope)
-                            .await
-                            .map_err(|e| ApiError::Internal(e.to_string()))?;
-                    } else {
-                        self.deliver_inline(ch, &user_id, &req.title, &req.body)
-                            .await?;
-                        self.campaigns
-                            .update_delivery_status(&delivery_id, "sent", None, 1, unix_now())
-                            .await
-                            .map_err(ApiError::Internal)?;
-                    }
-                }
-            }
+                draft.title = req.title.clone();
+                draft.body = req.body.clone();
+                draft.level = req.level.clone();
+                draft.link = req.link.clone();
+                let (kind, aj) = Self::audience_parts(&req.audience);
+                draft.audience_kind = kind;
+                draft.audience_json = aj;
+                draft.channels_json = json!(channels
+                    .iter()
+                    .map(|c| channel_name(*c))
+                    .collect::<Vec<_>>());
+                draft.status = "sending".into();
+                draft.idempotency_key = Some(key.as_str().to_string());
+                let id = draft.id.clone();
+                self.campaigns
+                    .save_campaign(draft)
+                    .await
+                    .map_err(ApiError::Internal)?;
+                id
+            } else {
+                let id = new_campaign_id();
+                let row = Self::build_record(
+                    id.clone(),
+                    &req,
+                    "sending",
+                    created_by,
+                    now,
+                    Some(key.as_str().to_string()),
+                );
+                self.campaigns
+                    .save_campaign(row)
+                    .await
+                    .map_err(ApiError::Internal)?;
+                id
+            };
+
+            self.fan_out(&campaign_id, &req, &channels, &user_ids, now)
+                .await?;
 
             let mut camp = self
                 .campaigns
@@ -321,14 +541,98 @@ impl MessagePublisher for MessagingService {
                 .await
                 .map_err(ApiError::Internal)?
                 .ok_or_else(|| ApiError::Internal("campaign missing after save".into()))?;
-            camp.status = "sent".into();
-            camp.sent_at_unix = Some(unix_now());
+            if camp.status != "cancelled" {
+                camp.status = "sent".into();
+                camp.sent_at_unix = Some(unix_now());
+                self.campaigns
+                    .save_campaign(camp)
+                    .await
+                    .map_err(ApiError::Internal)?;
+            }
+            Ok(campaign_id)
+        })
+    }
+
+    fn preview_campaign<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        req: &'a CampaignRequest,
+    ) -> MsgFuture<'a, CampaignPreview> {
+        Box::pin(async move {
+            if let Some(link) = req.link.as_deref() {
+                validate_in_app_link(link).map_err(ApiError::Invalid)?;
+            }
+            let user_ids = self.audience.resolve_user_ids(&req.audience).await?;
+            let sample = user_ids.iter().take(PREVIEW_SAMPLE).cloned().collect();
+            Ok(CampaignPreview {
+                count: user_ids.len() as u64,
+                sample,
+            })
+        })
+    }
+
+    fn save_draft<'a>(
+        &'a self,
+        ctx: &'a ModuleContext,
+        req: CampaignRequest,
+    ) -> MsgFuture<'a, String> {
+        Box::pin(async move {
+            if let Some(link) = req.link.as_deref() {
+                validate_in_app_link(link).map_err(ApiError::Invalid)?;
+            }
+            let now = unix_now();
+            let id = new_campaign_id();
+            let row = Self::build_record(
+                id.clone(),
+                &req,
+                "draft",
+                ctx.identity.user_id.clone(),
+                now,
+                None,
+            );
+            self.campaigns
+                .save_campaign(row)
+                .await
+                .map_err(ApiError::Internal)?;
+            Ok(id)
+        })
+    }
+
+    fn cancel_campaign<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        id: &'a str,
+    ) -> MsgFuture<'a, ()> {
+        Box::pin(async move {
+            let mut camp = self
+                .campaigns
+                .get_campaign(id)
+                .await
+                .map_err(ApiError::Internal)?
+                .ok_or(ApiError::NotFound)?;
+            match camp.status.as_str() {
+                "draft" | "queued" | "sending" => {}
+                other => {
+                    return Err(ApiError::Conflict(format!(
+                        "cannot cancel campaign in status {other}"
+                    )));
+                }
+            }
+            camp.status = "cancelled".into();
             self.campaigns
                 .save_campaign(camp)
                 .await
                 .map_err(ApiError::Internal)?;
-            let _ = parse_channels; // keep helper available for future reload paths
-            Ok(campaign_id)
+            Ok(())
         })
+    }
+
+    fn channel_capabilities(&self) -> ChannelCapabilities {
+        ChannelCapabilities {
+            in_app: true,
+            email: true,
+            sms: self.sms.enabled(),
+            sms_disabled_reason: self.sms.disabled_reason().map(str::to_string),
+        }
     }
 }

@@ -25,6 +25,8 @@ serde_json = { workspace = true }
 uuid = { workspace = true }
 tracing = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
+bytes = { workspace = true }
+http = { workspace = true }
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
     "postgres",

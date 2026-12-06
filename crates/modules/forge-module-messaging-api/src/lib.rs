@@ -142,6 +142,36 @@ pub struct CampaignRequest {
     pub audience: Audience,
     #[serde(default)]
     pub channels: Vec<Channel>,
+    /// When set, send transitions this draft instead of creating a new campaign.
+    #[serde(default)]
+    pub draft_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CampaignPreview {
+    pub count: u64,
+    pub sample: Vec<String>,
+}
+
+/// Which outbound channels the host currently exposes to operators.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelCapabilities {
+    pub in_app: bool,
+    pub email: bool,
+    pub sms: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sms_disabled_reason: Option<String>,
+}
+
+impl Default for ChannelCapabilities {
+    fn default() -> Self {
+        Self {
+            in_app: true,
+            email: true,
+            sms: true,
+            sms_disabled_reason: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +209,53 @@ pub trait MessagePublisher: Send + Sync {
         key: &'a IdempotencyKey,
         req: CampaignRequest,
     ) -> MsgFuture<'a, String>;
+
+    /// Resolve audience size + sample without sending.
+    fn preview_campaign<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        req: &'a CampaignRequest,
+    ) -> MsgFuture<'a, CampaignPreview> {
+        let _ = req;
+        Box::pin(async { Err(ApiError::Invalid("preview not supported".into())) })
+    }
+
+    /// Persist a draft campaign (no fan-out).
+    fn save_draft<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        req: CampaignRequest,
+    ) -> MsgFuture<'a, String> {
+        let _ = req;
+        Box::pin(async { Err(ApiError::Invalid("draft not supported".into())) })
+    }
+
+    /// Cancel a draft / queued / sending campaign.
+    fn cancel_campaign<'a>(
+        &'a self,
+        _ctx: &'a ModuleContext,
+        id: &'a str,
+    ) -> MsgFuture<'a, ()> {
+        let _ = id;
+        Box::pin(async { Err(ApiError::Invalid("cancel not supported".into())) })
+    }
+
+    /// Operator-facing channel availability (hide disabled SMS in UI).
+    fn channel_capabilities(&self) -> ChannelCapabilities {
+        ChannelCapabilities::default()
+    }
+}
+
+/// Resolved outbound addresses for a user (profile / contact source).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RecipientContact {
+    pub email: Option<String>,
+    pub phone: Option<String>,
+}
+
+/// Look up email/phone before channel delivery (never invent addresses).
+pub trait RecipientDirectory: Send + Sync {
+    fn lookup<'a>(&'a self, user_id: &'a str) -> MsgFuture<'a, Option<RecipientContact>>;
 }
 
 /// Channel drivers (Log / SMTP / etc.). Host or module binds implementations.
@@ -216,6 +293,16 @@ impl SmsMessage {
 
 pub trait SmsTransport: Send + Sync {
     fn send<'a>(&'a self, to: &'a str, body: &'a str) -> MsgFuture<'a, ()>;
+
+    /// When false, operators must hide/disable the SMS channel in UI.
+    fn enabled(&self) -> bool {
+        true
+    }
+
+    /// Human-readable reason when [`SmsTransport::enabled`] is false.
+    fn disabled_reason(&self) -> Option<&str> {
+        None
+    }
 
     /// Template-aware send; default falls back to [`SmsTransport::send`] using `body`
     /// or a JSON rendering of template fields.

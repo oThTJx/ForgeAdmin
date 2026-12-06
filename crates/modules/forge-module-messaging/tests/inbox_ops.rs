@@ -1,0 +1,118 @@
+//! Inbox read/unread/assign and delivery CSV export (Task 16).
+
+use forge_module_messaging::{
+    DeliveryRecord, InboxRecord, InboxStore, MemoryCampaignStore, MemoryInboxStore, CampaignStore,
+};
+
+#[tokio::test]
+async fn read_unread_all_read_and_assign() {
+    let store = MemoryInboxStore::new();
+    let a = InboxRecord::new("alice", "one", "body", 10);
+    let b = InboxRecord::new("alice", "two", "body", 20);
+    let id_a = a.id.clone();
+    let id_b = b.id.clone();
+    store.create(a).await.unwrap();
+    store.create(b).await.unwrap();
+
+    let (_, _, unread) = store.page("alice", 0, 10, false).await.unwrap();
+    assert_eq!(unread, 2);
+
+    assert_eq!(store.mark_read("alice", &[id_a.clone()], 30).await.unwrap(), 1);
+    let (_, _, unread) = store.page("alice", 0, 10, false).await.unwrap();
+    assert_eq!(unread, 1);
+
+    assert_eq!(store.mark_unread("alice", &[id_a.clone()]).await.unwrap(), 1);
+    let (_, _, unread) = store.page("alice", 0, 10, false).await.unwrap();
+    assert_eq!(unread, 2);
+
+    assert_eq!(store.mark_all_read("alice", 40).await.unwrap(), 2);
+    let (_, _, unread) = store.page("alice", 0, 10, false).await.unwrap();
+    assert_eq!(unread, 0);
+
+    let moved = store
+        .assign("alice", &[id_a.clone(), id_b.clone()], "bob")
+        .await
+        .unwrap();
+    assert_eq!(moved, 2);
+    let (alice_rows, alice_total, _) = store.page("alice", 0, 10, false).await.unwrap();
+    assert_eq!(alice_total, 0);
+    assert!(alice_rows.is_empty());
+    let (bob_rows, bob_total, _) = store.page("bob", 0, 10, false).await.unwrap();
+    assert_eq!(bob_total, 2);
+    assert_eq!(bob_rows.len(), 2);
+}
+
+#[tokio::test]
+async fn delivery_list_and_csv_shape() {
+    let campaigns = MemoryCampaignStore::new();
+    campaigns
+        .save_delivery(DeliveryRecord {
+            id: "d1".into(),
+            campaign_id: Some("c1".into()),
+            notification_id: None,
+            user_id: "u1".into(),
+            channel: "email".into(),
+            address: Some("a@b.c".into()),
+            status: "failed".into(),
+            error: Some("smtp timeout".into()),
+            attempts: 2,
+            updated_at_unix: 100,
+        })
+        .await
+        .unwrap();
+    campaigns
+        .save_delivery(DeliveryRecord {
+            id: "d2".into(),
+            campaign_id: Some("c1".into()),
+            notification_id: None,
+            user_id: "u2".into(),
+            channel: "sms".into(),
+            address: None,
+            status: "pending".into(),
+            error: None,
+            attempts: 0,
+            updated_at_unix: 101,
+        })
+        .await
+        .unwrap();
+
+    let (rows, total) = campaigns.list_deliveries(Some("c1"), 0, 50).await.unwrap();
+    assert_eq!(total, 2);
+    assert!(rows.iter().any(|r| r.user_id == "u1" && r.channel == "email"));
+    assert!(rows.iter().any(|r| r.status == "pending" && r.attempts == 0));
+
+    let csv = deliveries_csv(&rows);
+    assert!(csv.starts_with("id,campaign_id,user_id,channel,"));
+    assert!(csv.contains("d1,c1,u1,email,a@b.c,failed,smtp timeout,2,100"));
+    assert!(csv.contains("d2,c1,u2,sms,,pending,,0,101"));
+    assert!(csv.contains("user_id"));
+    assert!(csv.contains("attempts"));
+}
+
+fn deliveries_csv(rows: &[DeliveryRecord]) -> String {
+    fn esc(raw: &str) -> String {
+        if raw.contains([',', '"', '\n', '\r']) {
+            format!("\"{}\"", raw.replace('"', "\"\""))
+        } else {
+            raw.to_string()
+        }
+    }
+    let mut out = String::from(
+        "id,campaign_id,user_id,channel,address,status,error,attempts,updated_at_unix\n",
+    );
+    for row in rows {
+        out.push_str(&format!(
+            "{},{},{},{},{},{},{},{},{}\n",
+            esc(&row.id),
+            esc(row.campaign_id.as_deref().unwrap_or("")),
+            esc(&row.user_id),
+            esc(&row.channel),
+            esc(row.address.as_deref().unwrap_or("")),
+            esc(&row.status),
+            esc(row.error.as_deref().unwrap_or("")),
+            row.attempts,
+            row.updated_at_unix,
+        ));
+    }
+    out
+}

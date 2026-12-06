@@ -52,7 +52,9 @@ async fn run_forever_processes_then_cancels() {
     let queue: Arc<dyn JobQueue> = Arc::new(MemoryJobQueue::new());
     let hits = Arc::new(AtomicUsize::new(0));
     let mut registry = JobRegistry::new();
-    registry.register(JobDefinition::new("count"), Arc::new(Count(hits.clone())));
+    registry
+        .register(JobDefinition::new("count"), Arc::new(Count(hits.clone())))
+        .expect("register count");
 
     let worker = JobWorker::new(registry, queue.clone());
     let cancel = worker.cancellation().clone();
@@ -81,8 +83,19 @@ async fn run_forever_processes_then_cancels() {
 #[test]
 fn registry_definitions_sorted() {
     let mut registry = JobRegistry::new();
-    registry.register(JobDefinition::new("b.job"), Arc::new(Noop));
-    registry.register(JobDefinition::new("a.job"), Arc::new(Noop));
+    registry
+        .register(JobDefinition::new("b.job"), Arc::new(Noop))
+        .expect("register b");
+    registry
+        .register(JobDefinition::new("a.job"), Arc::new(Noop))
+        .expect("register a");
+    let err = registry
+        .register(JobDefinition::new("a.job"), Arc::new(Noop))
+        .expect_err("duplicate");
+    assert!(matches!(
+        err,
+        forge_jobs::JobError::DuplicateJob(name) if name == "a.job"
+    ));
     let names: Vec<_> = registry.definitions().into_iter().map(|d| d.name).collect();
     assert_eq!(names, vec!["a.job", "b.job"]);
 }

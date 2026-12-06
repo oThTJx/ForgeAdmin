@@ -48,6 +48,24 @@ pub trait FileStore: Send + Sync {
     fn create_upload_intent(&self, intent: FileUploadIntent) -> FileFuture<'_, ()>;
     fn get_upload_intent(&self, id: String) -> FileFuture<'_, Option<FileUploadIntent>>;
     fn complete_upload_intent(&self, id: String, record: FileRecord) -> FileFuture<'_, ()>;
+
+    /// Sum of stored file sizes for an owner (quota accounting).
+    fn owner_usage_bytes(&self, owner_id: String) -> FileFuture<'_, u64> {
+        Box::pin(async move {
+            let rows = self.list().await?;
+            Ok(rows
+                .into_iter()
+                .filter(|r| r.uploaded_by.as_deref() == Some(owner_id.as_str()))
+                .map(|r| r.size)
+                .sum())
+        })
+    }
+
+    /// Drop expired, incomplete upload intents. Returns how many were removed.
+    fn purge_expired_intents(&self, now_unix: u64) -> FileFuture<'_, u64> {
+        let _ = now_unix;
+        Box::pin(async { Ok(0) })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -59,6 +77,8 @@ pub struct StorageConfig {
     pub upload_intent_ttl_secs: u64,
     /// When false, `POST /admin/files/upload-url` is rejected (local driver default).
     pub direct_upload: bool,
+    /// Per-owner byte quota (`FORGE_STORAGE_QUOTA_BYTES`). `0` = unlimited.
+    pub quota_bytes_per_owner: u64,
 }
 
 impl StorageConfig {
@@ -91,12 +111,17 @@ impl StorageConfig {
                 .as_str(),
             "s3"
         );
+        let quota_bytes_per_owner = std::env::var("FORGE_STORAGE_QUOTA_BYTES")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
         Self {
             root,
             max_bytes,
             allowed_exts,
             upload_intent_ttl_secs,
             direct_upload,
+            quota_bytes_per_owner,
         }
     }
 }
@@ -305,6 +330,17 @@ impl FileStore for MemoryFileStore {
             guard.intents[idx].completed_at_unix = Some(now_unix());
             guard.files.push(record);
             Ok(())
+        })
+    }
+
+    fn purge_expired_intents(&self, now_unix: u64) -> FileFuture<'_, u64> {
+        Box::pin(async move {
+            let mut guard = self.inner.lock().expect("poison");
+            let before = guard.intents.len();
+            guard.intents.retain(|i| {
+                i.completed_at_unix.is_some() || i.expires_at_unix >= now_unix
+            });
+            Ok((before - guard.intents.len()) as u64)
         })
     }
 }

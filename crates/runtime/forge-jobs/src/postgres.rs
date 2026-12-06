@@ -3,7 +3,9 @@
 
 use crate::actor::JobActor;
 use crate::error::{JobError, JobResult};
-use crate::queue::{retry_backoff_secs, DeadLetter, JobEnvelope, JobQueue, JobQueueFuture};
+use crate::queue::{
+    retry_backoff_secs, DeadLetter, JobEnvelope, JobQueue, JobQueueFuture, JobQueueStats,
+};
 use forge_contracts::jobs::{EnqueueOptions, EnqueueResult};
 use forge_data_postgres::PgDatabase;
 use serde_json::Value as JsonValue;
@@ -489,6 +491,60 @@ impl JobQueue for PgJobQueue {
                 return Err(JobError::Message(format!("dead letter not found: {id}")));
             }
             Ok(())
+        })
+    }
+
+    fn stats(&self) -> JobQueueFuture<'_, JobQueueStats> {
+        Box::pin(async move {
+            let (pending,): (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM forge_jobs
+                 WHERE status = 'pending'
+                   AND locked_until IS NULL
+                   AND available_at <= NOW()",
+            )
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            let (running,): (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM forge_jobs
+                 WHERE status = 'pending' AND locked_until IS NOT NULL AND locked_until > NOW()",
+            )
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            let (retrying,): (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM forge_jobs
+                 WHERE status = 'pending'
+                   AND locked_until IS NULL
+                   AND available_at > NOW()",
+            )
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            let (failed,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM forge_jobs_dead")
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(map_sqlx)?;
+            Ok(JobQueueStats {
+                pending: pending as u64,
+                running: running as u64,
+                retrying: retrying as u64,
+                failed: failed as u64,
+            })
+        })
+    }
+
+    fn purge_dead_letters(&self, older_than_secs: u64) -> JobQueueFuture<'_, u64> {
+        Box::pin(async move {
+            let res = sqlx::query(
+                "DELETE FROM forge_jobs_dead
+                 WHERE failed_at < NOW() - ($1::text || ' seconds')::interval",
+            )
+            .bind(older_than_secs.to_string())
+            .execute(self.db.pool())
+            .await
+            .map_err(map_sqlx)?;
+            Ok(res.rows_affected())
         })
     }
 

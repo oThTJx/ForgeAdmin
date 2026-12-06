@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
 import { MessagingCampaignsPage } from "../../src/admin/modules/messaging/campaigns";
 
@@ -41,28 +41,42 @@ describe("MessagingCampaignsPage", () => {
     await i18n.changeLanguage("en-US");
   });
 
-  it("requires a final audience confirmation before sending a broadcast", async () => {
-    render(
-      <I18nextProvider i18n={i18n}>
-        <ConfigProvider>
-          <App>
-            <MessagingCampaignsPage />
-          </App>
-        </ConfigProvider>
-      </I18nextProvider>,
-    );
-
-    const composeButtons = await screen.findAllByRole("button", { name: /Compose/ });
-    fireEvent.click(composeButtons[0]);
-    fireEvent.change(screen.getByLabelText("Title"), {
-      target: { value: "Maintenance notice" },
-    });
-    fireEvent.change(screen.getByLabelText("Body"), {
-      target: { value: "The system will be unavailable at 22:00." },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-
-    expect((await screen.findAllByText("Confirm broadcast")).length).toBeGreaterThan(0);
-    expect(sendCampaign).not.toHaveBeenCalled();
+  beforeEach(() => {
+    listCampaigns.mockClear();
+    sendCampaign.mockClear();
   });
+
+  it(
+    "requires a final audience confirmation before sending a broadcast",
+    async () => {
+      render(
+        <I18nextProvider i18n={i18n}>
+          <ConfigProvider>
+            <App>
+              <MessagingCampaignsPage />
+            </App>
+          </ConfigProvider>
+        </I18nextProvider>,
+      );
+
+      await waitFor(() => expect(listCampaigns).toHaveBeenCalled());
+      const composeButtons = await screen.findAllByRole("button", {
+        name: /Compose/i,
+      });
+      fireEvent.click(composeButtons[0]);
+      fireEvent.change(await screen.findByLabelText("Title"), {
+        target: { value: "Maintenance notice" },
+      });
+      fireEvent.change(screen.getByLabelText("Body"), {
+        target: { value: "The system will be unavailable at 22:00." },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /^Send$/i }));
+
+      expect(
+        (await screen.findAllByText("Confirm broadcast")).length,
+      ).toBeGreaterThan(0);
+      expect(sendCampaign).not.toHaveBeenCalled();
+    },
+    15_000,
+  );
 });

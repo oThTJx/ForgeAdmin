@@ -79,6 +79,7 @@ mod tests {
             cron: "* * * * *".into(),
             payload: json!({}),
             enabled: true,
+            timezone: "UTC".into(),
         }
     }
 

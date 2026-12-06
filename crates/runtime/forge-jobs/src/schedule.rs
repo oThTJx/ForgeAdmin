@@ -1,9 +1,12 @@
-//! Minimal 5-field cron scheduling (minute hour dom month dow), UTC.
+//! Minimal 5-field cron scheduling (minute hour dom month dow) with IANA timezones.
 //!
 //! Supports `*`, numbers, ranges `a-b`, lists `a,b`, and steps `*/n` / `a-b/n`.
 //! Day-of-week uses 0/7 = Sunday. Standard "restricted dom OR dow" rule applies.
+//! Schedule fields are evaluated in [`ScheduleSpec::timezone`] (default `UTC`).
 
 use crate::error::{JobError, JobResult};
+use chrono::{Datelike, TimeZone, Timelike};
+use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -17,10 +20,17 @@ pub struct ScheduleSpec {
     pub payload: Value,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// IANA timezone name (e.g. `Asia/Shanghai`). Defaults to `UTC`.
+    #[serde(default = "default_timezone")]
+    pub timezone: String,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_timezone() -> String {
+    "UTC".into()
 }
 
 impl ScheduleSpec {
@@ -28,6 +38,34 @@ impl ScheduleSpec {
         CronSchedule::parse(&self.cron)
             .map_err(|e| JobError::Message(format!("schedule {}: {e}", self.id)))
     }
+
+    pub fn parse_timezone(&self) -> Result<Tz, String> {
+        parse_timezone(&self.timezone)
+    }
+
+    /// Whether this schedule fires at `unix` (UTC seconds) in its timezone.
+    pub fn matches_at(&self, unix: u64) -> Result<bool, String> {
+        let cron = CronSchedule::parse(&self.cron)?;
+        let tz = parse_timezone(&self.timezone)?;
+        Ok(cron.matches_unix_tz(unix, tz))
+    }
+
+    /// Next fire at or after `unix` (UTC seconds), searching up to `max_minutes`.
+    pub fn next_after(&self, unix: u64, max_minutes: u64) -> Result<Option<u64>, String> {
+        let cron = CronSchedule::parse(&self.cron)?;
+        let tz = parse_timezone(&self.timezone)?;
+        Ok(cron.next_unix_tz(unix, tz, max_minutes))
+    }
+}
+
+pub fn parse_timezone(name: &str) -> Result<Tz, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Ok(Tz::UTC);
+    }
+    trimmed
+        .parse::<Tz>()
+        .map_err(|_| format!("unknown IANA timezone '{trimmed}'"))
 }
 
 #[derive(Debug, Clone)]
@@ -58,14 +96,20 @@ impl CronSchedule {
         })
     }
 
-    /// Whether this schedule fires at the given Unix second (UTC, minute granularity).
+    /// Whether this schedule fires at the given Unix second (UTC civil time).
     pub fn matches_unix(&self, unix: u64) -> bool {
-        let days = (unix / 86_400) as i64;
-        let sod = unix % 86_400;
-        let hour = (sod / 3_600) as u32;
-        let minute = ((sod % 3_600) / 60) as u32;
-        let (_year, month, day) = civil_from_days(days);
-        let dow = (((days + 4) % 7 + 7) % 7) as u32; // 1970-01-01 = Thursday(4)
+        self.matches_unix_tz(unix, Tz::UTC)
+    }
+
+    pub fn matches_unix_tz(&self, unix: u64, tz: Tz) -> bool {
+        let Some(dt) = tz.timestamp_opt(unix as i64, 0).single() else {
+            return false;
+        };
+        let minute = dt.minute();
+        let hour = dt.hour();
+        let day = dt.day();
+        let month = dt.month();
+        let dow = dt.weekday().num_days_from_sunday(); // 0=Sun
 
         if !has(self.months, month) || !has(self.minutes, minute) || !has(self.hours, hour) {
             return false;
@@ -77,6 +121,22 @@ impl CronSchedule {
         } else {
             dom_ok && dow_ok
         }
+    }
+
+    /// Next matching minute at or after `unix`, searching at most `max_minutes` ahead.
+    pub fn next_unix(&self, unix: u64, max_minutes: u64) -> Option<u64> {
+        self.next_unix_tz(unix, Tz::UTC, max_minutes)
+    }
+
+    pub fn next_unix_tz(&self, unix: u64, tz: Tz, max_minutes: u64) -> Option<u64> {
+        let start = unix - (unix % 60);
+        for i in 0..=max_minutes {
+            let candidate = start.saturating_add(i.saturating_mul(60));
+            if self.matches_unix_tz(candidate, tz) {
+                return Some(candidate);
+            }
+        }
+        None
     }
 }
 
@@ -135,23 +195,10 @@ fn parse_field(spec: &str, min: u32, max: u32, wrap: Option<u32>) -> Result<u64,
     Ok(bits)
 }
 
-/// Howard Hinnant's civil-from-days (proleptic Gregorian, UTC).
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     // 2024-01-01T00:00:00Z (Monday) and +9h.
     const MON_0000: u64 = 1_704_067_200;
@@ -202,5 +249,41 @@ mod tests {
         assert!(CronSchedule::parse("* * * *").is_err());
         assert!(CronSchedule::parse("60 * * * *").is_err());
         assert!(CronSchedule::parse("*/0 * * * *").is_err());
+    }
+
+    #[test]
+    fn timezone_shifts_local_hour() {
+        // 2024-01-01 00:00 UTC = 08:00 Asia/Shanghai
+        let c = CronSchedule::parse("0 8 * * *").unwrap();
+        assert!(c.matches_unix_tz(MON_0000, "Asia/Shanghai".parse().unwrap()));
+        assert!(!c.matches_unix(MON_0000));
+    }
+
+    #[test]
+    fn next_after_finds_next_hour() {
+        let c = CronSchedule::parse("0 * * * *").unwrap();
+        let next = c.next_unix(MON_0000 + 60, 120).unwrap();
+        assert_eq!(next, MON_0000 + 3600);
+    }
+
+    #[test]
+    fn unknown_timezone_rejected() {
+        assert!(parse_timezone("Not/AZone").is_err());
+        assert_eq!(parse_timezone("UTC").unwrap(), Tz::UTC);
+    }
+
+    #[test]
+    fn schedule_spec_next_after_with_tz() {
+        let spec = ScheduleSpec {
+            id: "s1".into(),
+            job: "demo.echo".into(),
+            cron: "0 9 * * *".into(),
+            payload: json!({}),
+            enabled: true,
+            timezone: "Asia/Shanghai".into(),
+        };
+        // 00:00 UTC → next local 09:00 Shanghai = 01:00 UTC same day
+        let next = spec.next_after(MON_0000, 24 * 60).unwrap().unwrap();
+        assert_eq!(next, MON_0000 + 3600);
     }
 }

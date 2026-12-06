@@ -4,16 +4,19 @@
 use crate::store::{
     guess_content_type, sha256_hex, validate_upload, FileRecord, FileUploadIntent, StorageState,
 };
+use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_contracts::storage::{
     ObjectKey, ObjectStoreError, PutObject, SignDownloadRequest, SignUploadRequest,
 };
 use forge_kernel::core::permissions_grant;
 use forge_web::{
-    HandlerFn, HandlerFnBody, Inject, Json, Path, ResponseBody, Router, WebError, WebResponse,
+    HandlerFn, HandlerFnBody, Inject, Json, Path, Query, ResponseBody, Router, WebError,
+    WebResponse,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
@@ -52,16 +55,95 @@ fn map_object_err(err: ObjectStoreError) -> WebError {
     }
 }
 
+async fn enforce_quota(
+    state: &StorageState,
+    owner_id: &str,
+    additional_bytes: u64,
+) -> Result<(), WebError> {
+    let quota = state.config().quota_bytes_per_owner;
+    if quota == 0 {
+        return Ok(());
+    }
+    let used = state
+        .store()
+        .owner_usage_bytes(owner_id.to_string())
+        .await
+        .map_err(WebError::Internal)?;
+    if used.saturating_add(additional_bytes) > quota {
+        return Err(WebError::BadRequest(format!(
+            "storage quota exceeded ({used}+{additional_bytes} > {quota} bytes)"
+        )));
+    }
+    Ok(())
+}
+
 async fn list_files(
     user: CurrentUser,
     Inject(state): Inject<SharedStorage>,
+    Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.access")?;
     let mut rows = state.store().list().await.map_err(WebError::Internal)?;
     rows.retain(|r| can_access(&user, r));
-    let total = rows.len();
-    let data: Vec<Value> = rows.into_iter().map(|r| json!(r)).collect();
-    Ok(Json(json!({ "data": data, "total": total })))
+    if let Some(q) = params.get("q").map(|s| s.trim().to_ascii_lowercase()) {
+        if !q.is_empty() {
+            rows.retain(|r| {
+                r.name.to_ascii_lowercase().contains(&q)
+                    || r.stored_name.to_ascii_lowercase().contains(&q)
+                    || r.content_type
+                        .as_deref()
+                        .map(|ct| ct.to_ascii_lowercase().contains(&q))
+                        .unwrap_or(false)
+            });
+        }
+    }
+    rows.sort_by(|a, b| b.created_at_unix.cmp(&a.created_at_unix).then(a.id.cmp(&b.id)));
+    let total = rows.len() as u64;
+    let page = params
+        .get("page")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(1)
+        .max(1);
+    let page_size = params
+        .get("page_size")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(20)
+        .clamp(1, 200);
+    let start = ((page - 1) * page_size) as usize;
+    let data: Vec<Value> = rows
+        .into_iter()
+        .skip(start)
+        .take(page_size as usize)
+        .map(|r| json!(r))
+        .collect();
+    let usage = state
+        .store()
+        .owner_usage_bytes(user.user.id.clone())
+        .await
+        .unwrap_or(0);
+    Ok(Json(json!({
+        "data": data,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "usage_bytes": usage,
+        "quota_bytes": state.config().quota_bytes_per_owner,
+        "direct_upload": state.config().direct_upload,
+    })))
+}
+
+async fn storage_capabilities(
+    user: CurrentUser,
+    Inject(state): Inject<SharedStorage>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "storage.access")?;
+    Ok(Json(json!({
+        "direct_upload": state.config().direct_upload,
+        "max_bytes": state.config().max_bytes,
+        "quota_bytes_per_owner": state.config().quota_bytes_per_owner,
+        "allowed_exts": state.config().allowed_exts,
+        "upload_intent_ttl_secs": state.config().upload_intent_ttl_secs,
+    })))
 }
 
 #[derive(Deserialize)]
@@ -74,6 +156,7 @@ struct UploadIn {
 async fn upload_file(
     user: CurrentUser,
     Inject(state): Inject<SharedStorage>,
+    Inject(audit): Inject<SharedAudit>,
     Json(input): Json<UploadIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
@@ -90,6 +173,7 @@ async fn upload_file(
         config.max_bytes,
     )
     .map_err(WebError::BadRequest)?;
+    enforce_quota(&state, &user.user.id, bytes.len() as u64).await?;
 
     let stored_name = format!("{}.{}", Uuid::new_v4(), ext);
     let key = ObjectKey::new(stored_name.clone()).map_err(map_object_err)?;
@@ -118,6 +202,16 @@ async fn upload_file(
         let _ = state.object_store().delete(&key).await;
         return Err(WebError::Internal(err));
     }
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "storage.files",
+        Some(&record.id),
+        "upload",
+        None,
+        serde_json::to_value(&record).ok(),
+    )
+    .await?;
     Ok(Json(json!({ "data": record })))
 }
 
@@ -166,6 +260,7 @@ async fn delete_file(
     user: CurrentUser,
     Path(id): Path<String>,
     Inject(state): Inject<SharedStorage>,
+    Inject(audit): Inject<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.delete")?;
     let record = state
@@ -178,12 +273,23 @@ async fn delete_file(
         return Err(WebError::Forbidden("file_not_in_scope".into()));
     }
     let key = ObjectKey::new(record.stored_name.clone()).map_err(map_object_err)?;
-    state
-        .object_store()
-        .delete(&key)
-        .await
-        .map_err(map_object_err)?;
-    state.store().delete(id).await.map_err(WebError::Internal)?;
+    // Missing object must not block metadata removal (orphan cleanup).
+    match state.object_store().delete(&key).await {
+        Ok(()) => {}
+        Err(ObjectStoreError::NotFound(_)) => {}
+        Err(err) => return Err(map_object_err(err)),
+    }
+    state.store().delete(id.clone()).await.map_err(WebError::Internal)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "storage.files",
+        Some(&id),
+        "delete",
+        serde_json::to_value(&record).ok(),
+        None,
+    )
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -204,6 +310,8 @@ struct UploadUrlIn {
     filename: String,
     content_type: String,
     expected_size: u64,
+    /// Optional expected content sha256 (hex). Checked on complete when set.
+    expected_sha256: Option<String>,
 }
 
 async fn create_upload_url(
@@ -231,6 +339,7 @@ async fn create_upload_url(
     if input.content_type.trim().is_empty() {
         return Err(WebError::BadRequest("content_type required".into()));
     }
+    enforce_quota(&state, &user.user.id, input.expected_size).await?;
 
     let object_key = format!("uploads/{}.{}", Uuid::new_v4(), ext);
     let key = ObjectKey::new(object_key.clone()).map_err(map_object_err)?;
@@ -269,6 +378,7 @@ async fn create_upload_url(
         "key": object_key,
         "expires_at": expires_at,
         "headers": signed.headers,
+        "expected_sha256": input.expected_sha256,
     })))
 }
 
@@ -276,6 +386,8 @@ async fn complete_upload(
     user: CurrentUser,
     Path(intent_id): Path<String>,
     Inject(state): Inject<SharedStorage>,
+    Inject(audit): Inject<SharedAudit>,
+    Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
     let intent = state
@@ -307,6 +419,10 @@ async fn complete_upload(
         let _ = state.object_store().delete(&key).await;
         return Err(WebError::BadRequest("uploaded object too large".into()));
     }
+    if head.size != intent.expected_size {
+        let _ = state.object_store().delete(&key).await;
+        return Err(WebError::BadRequest("uploaded object size mismatch".into()));
+    }
     if !head.content_type.eq_ignore_ascii_case(&intent.content_type) {
         let _ = state.object_store().delete(&key).await;
         return Err(WebError::BadRequest("content type mismatch".into()));
@@ -323,6 +439,19 @@ async fn complete_upload(
         let _ = state.object_store().delete(&key).await;
         return Err(WebError::BadRequest("uploaded object size mismatch".into()));
     }
+    let digest = sha256_hex(&bytes);
+    if !head.sha256.is_empty() && !head.sha256.eq_ignore_ascii_case(&digest) {
+        let _ = state.object_store().delete(&key).await;
+        return Err(WebError::BadRequest("hash mismatch".into()));
+    }
+    if let Some(expected) = params.get("expected_sha256").map(|s| s.trim()).filter(|s| !s.is_empty())
+    {
+        if !expected.eq_ignore_ascii_case(&digest) {
+            let _ = state.object_store().delete(&key).await;
+            return Err(WebError::BadRequest("hash mismatch".into()));
+        }
+    }
+    enforce_quota(&state, &user.user.id, bytes.len() as u64).await?;
 
     let record = FileRecord {
         id: Uuid::new_v4().to_string(),
@@ -330,18 +459,33 @@ async fn complete_upload(
         stored_name: intent.object_key.clone(),
         size: bytes.len() as u64,
         content_type: Some(intent.content_type.clone()),
-        sha256: sha256_hex(&bytes),
+        sha256: digest,
         uploaded_by: Some(user.user.id.clone()),
         created_at_unix: forge_auth::unix_now(),
     };
     if let Err(err) = state
         .store()
-        .complete_upload_intent(intent_id, record.clone())
+        .complete_upload_intent(intent_id.clone(), record.clone())
         .await
     {
         let _ = state.object_store().delete(&key).await;
+        let lower = err.to_lowercase();
+        if lower.contains("already") || lower.contains("completed") {
+            return Err(WebError::BadRequest(err));
+        }
         return Err(WebError::Internal(err));
     }
+
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "storage.files",
+        Some(&record.id),
+        "upload",
+        None,
+        serde_json::to_value(&record).ok(),
+    )
+    .await?;
 
     let download = state
         .object_store()
@@ -363,13 +507,46 @@ async fn complete_upload(
     })))
 }
 
+async fn reaper_expired_intents(
+    user: CurrentUser,
+    Inject(state): Inject<SharedStorage>,
+    Inject(audit): Inject<SharedAudit>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "storage.delete")?;
+    let now = forge_auth::unix_now();
+    let purged = state
+        .store()
+        .purge_expired_intents(now)
+        .await
+        .map_err(WebError::Internal)?;
+    append_audit(
+        &**audit,
+        Some(&user.user.id),
+        "storage.files",
+        None,
+        "reaper",
+        None,
+        Some(json!({ "purged_intents": purged })),
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true, "purged": purged })))
+}
+
 pub(super) fn routes() -> Router {
     Router::new()
         .get("/admin/files", HandlerFn::new(list_files))
+        .get(
+            "/admin/files/capabilities",
+            HandlerFn::new(storage_capabilities),
+        )
         .post("/admin/files", HandlerFnBody::new(upload_file))
         .post(
             "/admin/files/upload-url",
             HandlerFnBody::new(create_upload_url),
+        )
+        .post(
+            "/admin/files/reaper",
+            HandlerFn::new(reaper_expired_intents),
         )
         .post(
             "/admin/files/{intent_id}/complete",

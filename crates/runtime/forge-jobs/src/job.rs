@@ -103,9 +103,17 @@ impl JobRegistry {
         Self::default()
     }
 
-    pub fn register(&mut self, def: JobDefinition, handler: Arc<dyn JobHandler>) {
+    pub fn register(
+        &mut self,
+        def: JobDefinition,
+        handler: Arc<dyn JobHandler>,
+    ) -> crate::error::JobResult<()> {
+        if self.jobs.contains_key(&def.name) {
+            return Err(crate::error::JobError::DuplicateJob(def.name));
+        }
         self.jobs
             .insert(def.name.clone(), RegisteredJob { def, handler });
+        Ok(())
     }
 
     pub fn get(&self, name: &str) -> Option<&RegisteredJob> {

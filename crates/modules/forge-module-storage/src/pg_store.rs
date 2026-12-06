@@ -291,4 +291,31 @@ impl FileStore for PgFileStore {
             Ok(())
         })
     }
+
+    fn owner_usage_bytes(&self, owner_id: String) -> FileFuture<'_, u64> {
+        Box::pin(async move {
+            let (sum,): (Option<i64>,) = sqlx::query_as(
+                "SELECT COALESCE(SUM(size), 0) FROM forge_files WHERE uploaded_by = $1",
+            )
+            .bind(&owner_id)
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(sum.unwrap_or(0) as u64)
+        })
+    }
+
+    fn purge_expired_intents(&self, now_unix: u64) -> FileFuture<'_, u64> {
+        Box::pin(async move {
+            let res = sqlx::query(
+                "DELETE FROM forge_file_upload_intents
+                 WHERE completed_at_unix IS NULL AND expires_at_unix < $1",
+            )
+            .bind(now_unix as i64)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(res.rows_affected())
+        })
+    }
 }
