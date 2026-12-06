@@ -11,7 +11,7 @@ use forge_admin_runtime::{
     MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution, PermissionPolicy,
     ResourceDataProvider, ResourceProviderContribution, TableResourceProvider,
 };
-use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
+use forge_contracts::admin::{FieldKind, FieldValidation, ResourceViews, ViewKind, ViewSpec};
 use forge_data::{Executor, Statement};
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleRegistrar, ModuleResult,
@@ -136,6 +136,8 @@ fn crm_base(id: &str) -> AdminResourceSpec {
         .action(AdminActionSpec::record("create").permission(format!("{id}.create")))
         .action(AdminActionSpec::record("update").permission(format!("{id}.update")))
         .action(AdminActionSpec::record("delete").permission(format!("{id}.delete")))
+        .scope("dept", format!("{id}.scope.dept"))
+        .scope("all", format!("{id}.scope.all"))
         .field(AdminFieldSpec::text("id").required().read_only())
         .field(AdminFieldSpec::bool("deleted").read_only())
     // `optimistic_lock("version")` already inserts the int version field.
@@ -406,7 +408,12 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
         .field(AdminFieldSpec::text("industry"))
         .field(AdminFieldSpec::text("owner_id"))
         .field(AdminFieldSpec::text("dept_id"))
-        .field(AdminFieldSpec::text("status"))
+        .field(
+            AdminFieldSpec::new("status", FieldKind::Enum).with_validation(FieldValidation {
+                enum_values: vec!["active".into(), "inactive".into()],
+                ..Default::default()
+            }),
+        )
         .relation(has_many_writable(
             "contacts",
             "id",
@@ -465,7 +472,18 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
         .field(AdminFieldSpec::text("customer_id").required())
         .field(AdminFieldSpec::text("title").required())
         .field(AdminFieldSpec::int("amount"))
-        .field(AdminFieldSpec::text("stage"))
+        .field(
+            AdminFieldSpec::new("stage", FieldKind::Enum).with_validation(FieldValidation {
+                enum_values: vec![
+                    "qualify".into(),
+                    "propose".into(),
+                    "negotiate".into(),
+                    "won".into(),
+                    "lost".into(),
+                ],
+                ..Default::default()
+            }),
+        )
         .field(AdminFieldSpec::text("owner_id"))
         .field(AdminFieldSpec::text("dept_id"))
         .relation(belongs_to_labeled("customer_id", "customers", "id", "name"))

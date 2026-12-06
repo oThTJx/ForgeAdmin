@@ -232,8 +232,8 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
     untranslated: TECH_FIELDS,
     fields: {
       id: { hideInForm: true },
-      name: { labelKey: "dicts.name" },
-      code: { labelKey: "dicts.code" },
+      name: { labelKey: "dicts.name", required: true },
+      code: { labelKey: "dicts.code", required: true },
       type_code: { labelKey: "dicts.typeCode" },
     },
   },
@@ -243,10 +243,10 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
     fields: {
       id: { hideInForm: true },
       dict_type: { labelKey: "dicts.typeCode", required: true },
-      type_code: { labelKey: "dicts.typeCode" },
-      label: { labelKey: "dicts.label" },
+      type_code: { labelKey: "dicts.typeCode", required: true },
+      label: { labelKey: "dicts.label", required: true },
       label_i18n: { labelKey: "dicts.labelEn" },
-      value: { labelKey: "dicts.value" },
+      value: { labelKey: "dicts.value", required: true },
       sort: { labelKey: "dicts.sort" },
     },
   },
@@ -255,7 +255,7 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
     untranslated: TECH_FIELDS,
     fields: {
       id: { hideInForm: true },
-      key: { labelKey: "params.key" },
+      key: { labelKey: "params.key", required: true },
       value: { labelKey: "params.value" },
       remark: { labelKey: "params.remark" },
     },
@@ -311,8 +311,17 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
     untranslated: [...TECH_FIELDS, "audience", "channels", "status", "title", "body"],
   },
   "messaging.deliveries": {
-    titleKey: "messaging.campaignsTitle",
-    untranslated: [...TECH_FIELDS, "campaign_id", "channel", "status", "user_id"],
+    titleKey: "messaging.deliveriesTitle",
+    untranslated: [
+      ...TECH_FIELDS,
+      "campaign_id",
+      "channel",
+      "status",
+      "user_id",
+      "address",
+      "error",
+      "attempts",
+    ],
   },
   "system.monitor": {
     titleKey: "server.title",
@@ -357,16 +366,36 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       owner_id: { labelKey: "orders.owner" },
       site: { labelKey: "orders.site" },
       dept_id: { labelKey: "orders.dept" },
+      status: {
+        labelKey: "common.status",
+        format: "status",
+        editor: {
+          type: "select",
+          options: [
+            { labelKey: "orders.statusDraft", value: "draft" },
+            { labelKey: "orders.statusPaid", value: "paid" },
+            { labelKey: "orders.statusCancelled", value: "cancelled" },
+          ],
+        },
+      },
     },
   },
   customers: {
     titleKey: "crm.customers",
-    untranslated: TECH_FIELDS,
+    untranslated: TECH_FIELDS.filter((f) => f !== "owner_id"),
     fields: {
       id: { hideInForm: true },
       name: { labelKey: "crm.name" },
       industry: { labelKey: "crm.industry" },
-      owner_id: { labelKey: "crm.owner" },
+      owner_id: {
+        labelKey: "crm.owner",
+        editor: {
+          type: "asyncSelect",
+          endpoint: "/admin/users",
+          labelField: "username",
+          valueField: "id",
+        },
+      },
       dept_id: { labelKey: "crm.dept" },
       status: {
         labelKey: "common.status",
@@ -375,7 +404,7 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
           type: "select",
           options: [
             { labelKey: "common.enabled", value: "active" },
-            { labelKey: "common.disabled", value: "disabled" },
+            { labelKey: "common.disabled", value: "inactive" },
           ],
         },
       },
@@ -383,7 +412,7 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
   },
   contacts: {
     titleKey: "crm.contacts",
-    untranslated: TECH_FIELDS,
+    untranslated: TECH_FIELDS.filter((f) => f !== "owner_id"),
     fields: {
       id: { hideInForm: true },
       name: { labelKey: "crm.name" },
@@ -398,14 +427,23 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       },
       phone: { labelKey: "crm.phone" },
       email: { labelKey: "crm.email" },
+      owner_id: {
+        labelKey: "crm.owner",
+        editor: {
+          type: "asyncSelect",
+          endpoint: "/admin/users",
+          labelField: "username",
+          valueField: "id",
+        },
+      },
     },
   },
   opportunities: {
     titleKey: "crm.opportunities",
-    untranslated: TECH_FIELDS,
+    untranslated: TECH_FIELDS.filter((f) => f !== "owner_id"),
     fields: {
       id: { hideInForm: true },
-      name: { labelKey: "crm.name" },
+      title: { labelKey: "crm.title" },
       customer_id: {
         labelKey: "crm.customerId",
         editor: {
@@ -421,20 +459,29 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
         editor: {
           type: "select",
           options: [
-            { labelKey: "crm.stageValues.lead", value: "lead" },
-            { labelKey: "crm.stageValues.qualified", value: "qualified" },
-            { labelKey: "crm.stageValues.proposal", value: "proposal" },
+            { labelKey: "crm.stageValues.qualify", value: "qualify" },
+            { labelKey: "crm.stageValues.propose", value: "propose" },
+            { labelKey: "crm.stageValues.negotiate", value: "negotiate" },
             { labelKey: "crm.stageValues.won", value: "won" },
             { labelKey: "crm.stageValues.lost", value: "lost" },
           ],
         },
       },
       amount: { labelKey: "crm.amount", format: "number" },
+      owner_id: {
+        labelKey: "crm.owner",
+        editor: {
+          type: "asyncSelect",
+          endpoint: "/admin/users",
+          labelField: "username",
+          valueField: "id",
+        },
+      },
     },
   },
   activities: {
     titleKey: "crm.activities",
-    untranslated: TECH_FIELDS,
+    untranslated: TECH_FIELDS.filter((f) => f !== "owner_id"),
     fields: {
       id: { hideInForm: true },
       subject: { labelKey: "crm.subject" },
@@ -451,9 +498,34 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
           ],
         },
       },
-      customer_id: { labelKey: "crm.customerId" },
-      opportunity_id: { labelKey: "crm.opportunityId" },
+      customer_id: {
+        labelKey: "crm.customerId",
+        editor: {
+          type: "asyncSelect",
+          endpoint: "/admin/customers",
+          labelField: "name",
+          valueField: "id",
+        },
+      },
+      opportunity_id: {
+        labelKey: "crm.opportunityId",
+        editor: {
+          type: "asyncSelect",
+          endpoint: "/admin/opportunities",
+          labelField: "title",
+          valueField: "id",
+        },
+      },
       due_at: { labelKey: "crm.dueAt" },
+      owner_id: {
+        labelKey: "crm.owner",
+        editor: {
+          type: "asyncSelect",
+          endpoint: "/admin/users",
+          labelField: "username",
+          valueField: "id",
+        },
+      },
     },
   },
   products: {
@@ -601,11 +673,12 @@ export const RESOURCE_BEHAVIORS: Record<string, ResourceBehavior> = {
   opportunities: {
     softDelete: true,
     versionField: "version",
+    initialValues: { stage: "qualify", amount: 0 },
     toBody: (values) => ({
       id: values.id || undefined,
       customer_id: values.customer_id,
-      name: values.name,
-      stage: values.stage,
+      title: values.title,
+      stage: values.stage || "qualify",
       amount: Number(values.amount ?? 0),
       owner_id: orNull(values.owner_id),
       dept_id: orNull(values.dept_id),

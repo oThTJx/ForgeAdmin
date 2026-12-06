@@ -2,14 +2,23 @@
 //!
 //! Host feature: `orders` (default on).
 
+mod lifecycle;
+mod payment_job;
+
+pub use lifecycle::{
+    register_lifecycle_actions, transition as order_status_transition, CancelAction, MarkPaidAction,
+};
+pub use payment_job::{MarkOrderPaidJob, JOB_PAYMENT_SETTLED};
+
 use forge_admin_runtime::{
     i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
     AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
     MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
     ResourceProviderContribution, TableResourceProvider,
 };
-use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
+use forge_contracts::admin::{FieldKind, FieldValidation, ResourceViews, ViewKind, ViewSpec};
 use forge_data::{Executor, Statement};
+use forge_jobs::{JobDefinition, JobHandlerContribution};
 use forge_kernel::module::ModuleError;
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
@@ -32,12 +41,30 @@ pub const ORDERS_COLUMNS: &[&str] = &[
     "site",
     "dept_id",
     "tenant_id",
+    "status",
     "deleted",
     "version",
 ];
 
 const TENANT_ID_SQL: &str = "ALTER TABLE orders ADD COLUMN IF NOT EXISTS tenant_id TEXT;
 UPDATE orders SET tenant_id = 'default' WHERE tenant_id IS NULL;";
+
+const STATUS_SQL: &str = "ALTER TABLE orders ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'draft';
+UPDATE orders SET status = 'draft' WHERE status IS NULL OR status = '';
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
+ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('draft', 'paid', 'cancelled'));";
+
+fn status_field() -> AdminFieldSpec {
+    let mut field = AdminFieldSpec::new("status", FieldKind::Enum)
+        .required()
+        .read_only()
+        .with_validation(FieldValidation {
+            enum_values: vec!["draft".into(), "paid".into(), "cancelled".into()],
+            ..Default::default()
+        });
+    field.default = Some(serde_json::json!("draft"));
+    field
+}
 
 pub fn resource_definition() -> AdminResourceSpec {
     let mut spec = AdminResourceSpec::new(RESOURCE_ID, "orders.access")
@@ -48,13 +75,31 @@ pub fn resource_definition() -> AdminResourceSpec {
         .action(AdminActionSpec::record("create").permission("orders.create"))
         .action(AdminActionSpec::record("update").permission("orders.update"))
         .action(AdminActionSpec::record("delete").permission("orders.delete"))
+        .action(
+            AdminActionSpec::record("mark_paid")
+                .permission("orders.mark_paid")
+                .require_audit(),
+        )
+        .action(
+            AdminActionSpec::record("cancel")
+                .permission("orders.cancel")
+                .require_audit(),
+        )
         .field(AdminFieldSpec::text("id").required().read_only())
         .field(AdminFieldSpec::text("title").required())
-        .field(AdminFieldSpec::int("qty"))
+        .field(
+            AdminFieldSpec::int("qty").with_validation(FieldValidation {
+                min: Some(1.0),
+                max: Some(1_000_000.0),
+                ..Default::default()
+            }),
+        )
         .field(AdminFieldSpec::text("owner_id"))
         .field(AdminFieldSpec::text("site"))
         .field(AdminFieldSpec::text("dept_id"))
+        // Nullable when tenant mode is off; stamped from principal when required.
         .field(AdminFieldSpec::text("tenant_id").read_only())
+        .field(status_field())
         .field(AdminFieldSpec::bool("deleted").read_only())
         .scope("dept", "orders.scope.dept")
         .scope("all", "orders.scope.all");
@@ -67,6 +112,7 @@ pub fn resource_definition() -> AdminResourceSpec {
                 "id".into(),
                 "title".into(),
                 "qty".into(),
+                "status".into(),
                 "site".into(),
                 "owner_id".into(),
                 "dept_id".into(),
@@ -98,6 +144,7 @@ pub fn resource_definition() -> AdminResourceSpec {
                 "site".into(),
                 "owner_id".into(),
                 "dept_id".into(),
+                "status".into(),
                 "version".into(),
             ],
             labels: None,
@@ -114,7 +161,11 @@ pub fn resource_definition() -> AdminResourceSpec {
 }
 
 pub fn migration_fragments() -> Vec<MigrationFragment> {
-    vec![MigrationFragment::new(1, "orders-tenant-id", TENANT_ID_SQL)]
+    vec![
+        MigrationFragment::new(1, "orders-tenant-id", TENANT_ID_SQL),
+        MigrationFragment::new(2, "orders-status", STATUS_SQL),
+        MigrationFragment::new(3, "orders-status-history", lifecycle::STATUS_HISTORY_SQL),
+    ]
 }
 
 fn permission_codes() -> Vec<&'static str> {
@@ -125,6 +176,8 @@ fn permission_codes() -> Vec<&'static str> {
         "orders.delete",
         "orders.scope.all",
         "orders.scope.dept",
+        "orders.mark_paid",
+        "orders.cancel",
     ]
 }
 
@@ -172,8 +225,8 @@ impl OrdersModule {
 /// Idempotent demo row for local / CI (schema comes from host frozen migrations).
 pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
     db.execute(Statement::new(
-        "INSERT INTO orders (id, title, qty, owner_id, site, dept_id, tenant_id)
-         VALUES ('o1', 'Sample order', 1, 'admin', 'hq', 'root', 'default')
+        "INSERT INTO orders (id, title, qty, owner_id, site, dept_id, tenant_id, status)
+         VALUES ('o1', 'Sample order', 1, 'admin', 'hq', 'root', NULL, 'draft')
          ON CONFLICT (id) DO NOTHING",
         vec![],
     ))
@@ -189,7 +242,9 @@ impl OrdersModule {
             .try_version(env!("CARGO_PKG_VERSION"))
             .expect("CARGO_PKG_VERSION must be valid semver")
             .provides("biz.orders")
+            .provides("jobs.orders")
             .requires("admin.system")
+            .requires("jobs.queue")
     }
 }
 
@@ -234,6 +289,16 @@ impl Module for OrdersModule {
         registrar.contribute_merge(RouterContribution::from_router(routes()), |dst, src| {
             dst.merge(src)
         })?;
+        registrar.contribute_merge(
+            JobHandlerContribution::single(
+                JobDefinition::new(JOB_PAYMENT_SETTLED)
+                    .permission("orders.mark_paid")
+                    .max_attempts(5)
+                    .retryable(true),
+                Arc::new(MarkOrderPaidJob::new(self.db.clone())),
+            ),
+            |dst, src| dst.merge(src),
+        )?;
         Ok(())
     }
 
@@ -323,7 +388,9 @@ mod tests {
 
     impl Module for TestSystemModule {
         fn descriptor(&self) -> ModuleDescriptor {
-            ModuleDescriptor::new("forge.module.test-system").provides("admin.system")
+            ModuleDescriptor::new("forge.module.test-system")
+                .provides("admin.system")
+                .provides("jobs.queue")
         }
 
         fn register(&self, _registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
