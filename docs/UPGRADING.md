@@ -3,6 +3,32 @@
 This guide covers durable format and contract changes. Prefer explicit rejection
 over silent dual-read when a major format is unknown.
 
+## Rehearsal (Task 33)
+
+Before promoting a build that touches migrations or durable formats, run:
+
+```powershell
+powershell -File scripts/backup-restore.ps1
+# or: bash scripts/backup-restore.sh
+```
+
+That proves dump → scratch restore → `/ready`, plus
+`cargo test -p forge-contracts --test upgrade_formats` (unknown format versions
+must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
+
+## Readiness, metrics, and worker probe (Task 34)
+
+- `GET /ready` JSON now includes `checks: { db, object_store, job_queue }`.
+  Load balancers that only inspected `ready: true` keep working; operators
+  should alert on individual `checks.*` flipping false (see
+  [ops/DASHBOARDS.md](ops/DASHBOARDS.md)).
+- Scrape `forge_domain_failures_total{kind}` for `login` / `delivery` / `job` /
+  `webhook` (in addition to existing HTTP/capability series).
+- Worker-only processes (`--role worker` / worker profile) write
+  `FORGE_WORKER_PROBE_PATH` (default `.dev/worker.probe`) while alive. Point
+  host-agent alerts at mtime age ≈ `2 × FORGE_JOB_IDLE_MS` + 30s. Runbooks:
+  [ops/RUNBOOKS.md](ops/RUNBOOKS.md).
+
 ## Agent run format
 
 - Current: `AGENT_RUN_FORMAT = 1` (`forge_contracts::agent`).

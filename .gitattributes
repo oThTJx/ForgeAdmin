@@ -1,4 +1,6 @@
 # Generated contracts are content-addressed. Keep their bytes stable across hosts.
 apps/forge-admin/web/src/spec/admin-schema.json text eol=lf
 apps/forge-admin/web/src/spec/generated.ts text eol=lf
+# Match rustfmt.toml newline_style = "Unix" so Linux CI fmt --check stays green.
+*.rs text eol=lf
 

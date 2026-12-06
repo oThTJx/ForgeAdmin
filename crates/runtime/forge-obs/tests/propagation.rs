@@ -60,10 +60,12 @@ async fn http_to_job_to_worker_preserves_trace_id() {
     }
 
     let mut registry = JobRegistry::new();
-    registry.register(
-        JobDefinition::new("demo").permission("jobs.demo"),
-        Arc::new(CaptureTrace { seen: seen.clone() }),
-    );
+    registry
+        .register(
+            JobDefinition::new("demo").permission("jobs.demo"),
+            Arc::new(CaptureTrace { seen: seen.clone() }),
+        )
+        .expect("register demo");
     let queue = Arc::new(MemoryJobQueue::new());
     let worker = JobWorker::new(registry, queue);
     let principal = JobPrincipal::new("alice", ["jobs.demo"]);

@@ -24,7 +24,7 @@ Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or mod
 - UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) — see `docs/FRONTENDS.md`
 - Core modules always linked: `system` / `task` / `storage` / `messaging` (inbox + campaigns + channel delivery) / `integrations` (vault + HotSwap + payment webhooks)
 - Sample business modules: `forge-module-orders` + `forge-module-crm` (default Cargo features on); C-end `forge-module-member` via feature `member`
-- Ecosystem proofs (off by default): `forge-module-distribution` / `mall` / `affiliate`; optional `forge-module-case-analysis` — see `modules.toml`
+- Optional product modules (off by default): `forge-module-distribution` / `mall` / `affiliate`; optional **Proof** tracer `forge-module-case-analysis` — see `modules.toml`
 - AI surfaces (`assistant`, `agent-run`, `mcp-http`) are **opt-in Cargo features**; profile `[ai]`/`[assistant]`/`[agent.runs]` alone does not compile them in
 
 ## Docs map
@@ -47,6 +47,6 @@ Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or mod
 | `docs/ROADMAP.md` | Priorities |
 | `docs/STABILITY.md` | API grades |
 | `docs/UPGRADING.md` | Format / ledger upgrades |
-| `docs/ops/*` | Multi-tenancy, enterprise auth, audit, Temporal, search, OpenAPI clients |
+| `docs/ops/*` | Runbooks, dashboards, backup, multi-tenancy, enterprise auth, audit, Temporal, search, OpenAPI clients |
 | `CONTRIBUTING.md` / `SECURITY.md` | Contribution workflow / private vulnerability reporting |
 | `docs/archive/` | Historical research only |

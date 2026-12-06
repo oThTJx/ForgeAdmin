@@ -54,7 +54,8 @@ instructions = "You are the Forge operator assistant. Use the docs.search tool f
 locale = "zh-CN"
 timezone = "Asia/Shanghai"
 sources = ["capabilities", "docs"]
-tools = []
+# Explicit allowlist — empty means no tools (least privilege).
+tools = ["docs.search"]
 [assistant.operator.escalation]
 max_turns = 20
 handoff_queue = "ops"

@@ -28,6 +28,13 @@ pub enum ModuleError {
     #[error("contribution type already registered: {0}")]
     DuplicateContribution(&'static str),
 
+    /// Slot never contributed (`take` returned `None`). Distinct from an empty batch.
+    #[error("missing required contribution `{slot}` ({type_name})")]
+    MissingContribution {
+        slot: &'static str,
+        type_name: &'static str,
+    },
+
     #[error("module `{module}` register failed: {message}")]
     Register { module: ModuleId, message: String },
 

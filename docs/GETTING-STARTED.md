@@ -49,11 +49,12 @@ docker compose up -d --build
 | Admin UI | `http://127.0.0.1:5180` |
 | API | `http://127.0.0.1:3020` |
 | Health | `http://127.0.0.1:3020/health` |
-| Readiness | `http://127.0.0.1:3020/ready` |
+| Readiness | `http://127.0.0.1:3020/ready` (`checks.db` / `object_store` / `job_queue`) |
 
 Sign in with username `admin` and the password from
 `FORGE_ADMIN_PASSWORD`. The seed password is only used when the `admin` user does
-not yet exist.
+not yet exist. Orders/CRM demo sample rows are opt-in via `FORGE_SEED_SAMPLES=1`
+(default off).
 
 Verify the API:
 
@@ -61,6 +62,9 @@ Verify the API:
 Invoke-RestMethod http://127.0.0.1:3020/health
 Invoke-RestMethod http://127.0.0.1:3020/ready
 ```
+
+Day-2 ops: [ops/RUNBOOKS.md](ops/RUNBOOKS.md) · [ops/DASHBOARDS.md](ops/DASHBOARDS.md) ·
+[ops/BACKUP.md](ops/BACKUP.md).
 
 ## Path B: Local API and web
 
@@ -141,7 +145,7 @@ cargo run -p forge-admin-server --features mcp-http
 # Durable agent runs
 cargo run -p forge-admin-server --features agent-run
 
-# Durable runs plus the case-analysis example
+# Durable runs plus the optional case-analysis Proof tracer
 cargo run -p forge-admin-server --features agent-run,module-case-analysis
 ```
 

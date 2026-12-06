@@ -59,7 +59,9 @@ Tool is a ProjectionKind. No `crates/capabilities/`. Layer authority:
 ## Process roles
 
 - **API** — HTTP Admin + system routes; may embed a worker for demos.
-- **Worker** — claims jobs (`forge-jobs`); `apps/worker` starts no HTTP.
+  Probes: `/health`, `/ready` (`checks.db|object_store|job_queue`), `/metrics`.
+- **Worker** — claims jobs (`forge-jobs`); `apps/worker` starts no HTTP; liveness
+  via `FORGE_WORKER_PROBE_PATH` (see [ops/RUNBOOKS.md](ops/RUNBOOKS.md)).
 - **Scheduler** — UTC cron → enqueue; never bypasses unique job keys.
 - **api-minimal** — health Contribution smoke; proves base is not Admin-bound.
 

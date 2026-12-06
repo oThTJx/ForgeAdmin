@@ -55,13 +55,16 @@ Public (no admin auth):
 | `POST /webhooks/payment/alipay` | Alipay notify (plain-text `success` body) |
 | `GET /webhooks/payment/{provider}` | Ops info |
 
-### Verification (when `FORGE_PAYMENT_DRY_RUN=0`)
+### Verification (default: live / fail-closed)
 
-- **WeChat Pay v3**: RSA-SHA256 over `timestamp\nnonce\nbody\n` using vault secret `platform_public_key`.
+Dangerous dry-run overrides (`FORGE_PAYMENT_DRY_RUN`, `FORGE_SMS_DRY_RUN`, `FORGE_OAUTH_DRY_RUN`) default **off**. They only activate when the env is explicitly `1`/`true` **and** the process binds a loopback host; non-loopback + override env → **boot failure**.
+
+- **WeChat Pay v3**: RSA-SHA256 over `timestamp\nnonce\nbody\n` using vault secret `platform_public_key`, plus ±300s timestamp skew.
 - **Alipay RSA2**: sorted `k=v` content (excluding `sign`/`sign_type`) using vault secret `alipay_public_key`.
 - Missing keys or bad signatures → **401** (fail closed).
 - Idempotency: `forge_payment_webhook_events` via `PgPaymentEventStore` (module migration **v2**).
 - Live prepay (non–dry-run intent) returns **503** until a provider prepay adapter is bound — no fake success.
+- SMS login codes are **never** echoed in HTTP responses (even in dry-run).
 
 ## HotSwap apply
 
@@ -79,9 +82,9 @@ Set `FORGE_MEMBER_CORS_ORIGINS` for browser H5 clients. Mini-programs typically 
 
 | Env | Default | Meaning |
 |-----|---------|---------|
-| `FORGE_SMS_DRY_RUN` | `1` | Login codes use `000000` after send; still goes through SmsTransport (log/live) |
+| `FORGE_SMS_DRY_RUN` | off | Loopback-only: synthetic SMS path without echoing codes |
 | `FORGE_WECHAT_DRY_RUN` | `1` | Synthetic openid until channel secrets + live HTTP |
-| `FORGE_OAUTH_DRY_RUN` | `1` | Synthetic OAuth login; `0` → 503 until IdP adapter |
-| `FORGE_PAYMENT_DRY_RUN` | `1` | Skip RSA verify / allow dry prepay ids |
+| `FORGE_OAUTH_DRY_RUN` | off | Loopback-only: synthetic OAuth login; otherwise 503 until IdP adapter |
+| `FORGE_PAYMENT_DRY_RUN` | off | Loopback-only: skip RSA verify / allow dry prepay ids |
 
 Also: `FORGE_SMTP_*`, `FORGE_STORAGE_DRIVER`, `FORGE_S3_*`, `FORGE_INTEGRATIONS_PEPPER`.

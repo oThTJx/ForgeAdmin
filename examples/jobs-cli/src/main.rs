@@ -85,7 +85,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .max_attempts(2)
             .retryable(false),
         Arc::new(PrintJob),
-    );
+    )?;
 
     let queue = open_queue().await?;
     let live_version = Arc::new(AtomicU64::new(1));

@@ -15,6 +15,11 @@ Invoke-RestMethod http://127.0.0.1:3020/health
 Invoke-RestMethod http://127.0.0.1:3020/ready
 ```
 
+`/ready` returns `{ ready, checks: { db, object_store, job_queue } }` — a single
+`false` check yields HTTP 503. Symptom runbooks:
+[ops/RUNBOOKS.md](ops/RUNBOOKS.md). Alert thresholds:
+[ops/DASHBOARDS.md](ops/DASHBOARDS.md).
+
 ## Boot and configuration
 
 | Symptom | Likely cause | Action |
@@ -132,6 +137,8 @@ do not bypass it or invoke the underlying Capability directly.
 | SSE buffers/stalls | Disable proxy buffering and preserve `text/event-stream` |
 | `/docs` missing | Loopback-only default; set `FORGE_EXPOSE_DOCS=1` only when intended |
 | `/metrics` unauthorized | Pass the configured metrics token |
+| `/ready` 503 | Inspect `checks.db` / `object_store` / `job_queue`; fix the false dependency |
+| Worker silent / no HTTP | Check `FORGE_WORKER_PROBE_PATH` mtime; restart `--role worker` |
 
 ## Gather a useful failure report
 

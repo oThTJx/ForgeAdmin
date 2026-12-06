@@ -66,17 +66,20 @@ pnpm build
 node scripts/check-admin-frontends.mjs
 powershell -File scripts/check-frontend-isolation.ps1   # or bash scripts/check-frontend-isolation.sh
 
-# 需要 dev-admin-stack.sh 已运行；UI_EDGE 指向 Chrome/Edge
+# 需要 dev-admin-stack.sh 已运行；UI_EDGE / UI_CHROME 指向 Chrome/Edge/Chromium
 bash scripts/e2e-admin.sh
 # 或 Windows：
 powershell -File scripts/e2e-admin.ps1
-CRUD=1 bash scripts/e2e-admin.sh
+CRUD=1 bash scripts/e2e-admin.sh          # CRUD smoke + Task 32 golden path
+GOLDEN=1 bash scripts/e2e-admin.sh         # golden only after smoke
+# Golden path: login → dashboard → CRUD → upload → jobs → campaign → audit
+# (apps/forge-admin/web/scripts/ui-golden-path.mjs + playwright.config.mjs)
 
 # 把门禁挂进 standards（stack 必须已起）：
 REQUIRE_E2E=1 powershell -File scripts/check-standards.ps1
 ```
 
-E2E 截图输出到 `.dev/shots-*`（gitignored）。
+E2E 截图输出到 `.dev/shots`（gitignored）。
 
 ## 部署
 

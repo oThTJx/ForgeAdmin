@@ -66,9 +66,51 @@ impl ContributionRegistry {
             .and_then(|b| b.downcast::<T>().ok().map(|b| *b))
     }
 
+    /// Fail closed when the contribution type was never inserted.
+    ///
+    /// An inserted-but-empty value (e.g. empty menu seeds) is success — that is
+    /// distinct from [`ModuleError::MissingContribution`].
+    pub fn take_required<T: Send + Sync + 'static>(
+        &mut self,
+        slot: &'static str,
+    ) -> ModuleResult<T> {
+        self.take::<T>().ok_or(ModuleError::MissingContribution {
+            slot,
+            type_name: std::any::type_name::<T>(),
+        })
+    }
+
     pub fn get<T: Send + Sync + 'static>(&self) -> Option<&T> {
         self.items
             .get(&TypeId::of::<T>())
             .and_then(|b| b.downcast_ref::<T>())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, Default)]
+    struct EmptyBatch {
+        items: Vec<u8>,
+    }
+
+    #[test]
+    fn take_required_distinguishes_missing_from_empty() {
+        let mut bag = ContributionRegistry::new();
+        let err = bag
+            .take_required::<EmptyBatch>("demo.batch")
+            .expect_err("missing");
+        assert!(matches!(
+            err,
+            ModuleError::MissingContribution { slot: "demo.batch", .. }
+        ));
+
+        bag.insert(EmptyBatch::default()).expect("insert empty");
+        let got = bag
+            .take_required::<EmptyBatch>("demo.batch")
+            .expect("empty is present");
+        assert!(got.items.is_empty());
     }
 }

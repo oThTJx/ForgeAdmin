@@ -50,6 +50,8 @@ and [`SECURITY.md`](../SECURITY.md) for private vulnerability reporting.
 | [ops/WORKFLOW-TEMPORAL.md](ops/WORKFLOW-TEMPORAL.md) | Temporal adapter operations |
 | [ops/OPENAPI-CLIENTS.md](ops/OPENAPI-CLIENTS.md) | OpenAPI export and client generation |
 | [ops/BACKUP.md](ops/BACKUP.md) | Database backup, run retention, artifacts |
+| [ops/RUNBOOKS.md](ops/RUNBOOKS.md) | Symptom → diagnose → remediate → verify |
+| [ops/DASHBOARDS.md](ops/DASHBOARDS.md) | Metrics series, panels, alert thresholds |
 | [security/THREAT-MODEL.md](security/THREAT-MODEL.md) | Assets, threats, and mitigations |
 | [security/SECURITY-REVIEW.md](security/SECURITY-REVIEW.md) | Security release checklist |
 | [kb/faq-public.md](kb/faq-public.md) | Public-help indexing example |

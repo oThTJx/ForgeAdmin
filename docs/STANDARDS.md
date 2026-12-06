@@ -37,7 +37,7 @@
 | 放这里 | 放什么 |
 |--------|--------|
 | `crates/` | 框架：kernel / contracts / runtime / adapters / compose / umbrella / tools |
-| `crates/modules/forge-module-*` | 全部一等 Module；权威清单见根 `modules.toml`（核心 system/task/storage/messaging/integrations；样板 orders/crm/member；生态 distribution/mall/affiliate；profile health/worker；可选 case-analysis） |
+| `crates/modules/forge-module-*` | 全部一等 Module；权威清单见根 `modules.toml`（核心 system/task/storage/messaging/integrations；样板 orders/crm/member；产品 distribution/mall/affiliate；profile health/worker；可选 Proof tracer case-analysis） |
 | `crates/compose/forge-compose` | Bundle / Profile resolve + seam preflight |
 | `bundles/` | 仅 TOML（无平行业务代码） |
 | `crates/runtime/*` + `crates/adapters/*` | 能力行为与驱动；**不**放产品 Profile 组装 |
@@ -116,7 +116,7 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 | `CapabilityContribution`（Plan 1+） | 原子 `CapabilityBinding`（descriptor + invoker）；见 [ADR-022](ADR/022-contribution-contract-metadata.md) |
 
 样板 CRUD：[`forge-module-orders`](../crates/modules/forge-module-orders)、[`forge-module-crm`](../crates/modules/forge-module-crm)。  
-生态证明（默认 Admin bundle **不**启用；内存/Capability 切片，非默认产品 CRUD）：[`forge-module-distribution`](../crates/modules/forge-module-distribution)、[`forge-module-mall`](../crates/modules/forge-module-mall)、[`forge-module-affiliate`](../crates/modules/forge-module-affiliate)。启用需 host feature + Bundle/Profile；UI 仅在 schema 含对应 `component_key` 时进入 `registry.tsx`（`check-strip-matrix`：base / mall / full）。
+产品模块（默认 Admin bundle **不**启用；启用后具备 provider/路由/真实页面/持久化/权限审计）：[`forge-module-distribution`](../crates/modules/forge-module-distribution)、[`forge-module-mall`](../crates/modules/forge-module-mall)、[`forge-module-affiliate`](../crates/modules/forge-module-affiliate)。启用需 host feature + Bundle/Profile；UI 仅在 schema 含对应 `component_key` 时进入 `registry.tsx`（`check-strip-matrix`：base / mall / full）。
 
 ### 2.6 权限 / 菜单
 
@@ -176,6 +176,10 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 - 登录限流；body 上限；Security headers；同源 SPA：HttpOnly `forge_session` + SameSite=Lax。
 - 管理写操作必须进审计（`AuditSink`）。
 - `/health` `/ready` `/metrics`（metrics 需 token）。
+- `/ready` 必须反映关键依赖：`checks.db` / `object_store` / `job_queue`；失败返回 503。
+- 领域失败计数 `forge_domain_failures_total{kind}`：`login` / `delivery` / `job` / `webhook`。
+- `--role worker` 无 HTTP：刷新 `FORGE_WORKER_PROBE_PATH`（默认 `.dev/worker.probe`）。
+- 运维手册：[ops/RUNBOOKS.md](ops/RUNBOOKS.md)、告警面板：[ops/DASHBOARDS.md](ops/DASHBOARDS.md)。
 - 具名路由 `resource.action`；反查 URL 走 `UrlGenerator`。
 
 ---
