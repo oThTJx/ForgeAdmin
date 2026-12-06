@@ -293,6 +293,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
     let audit: Arc<dyn AuditSink> = pg_audit;
     let uow: Arc<dyn AdminUnitOfWork> = Arc::new(db.clone());
+    // Keep a copy for OpenAPI CRUD docs — `build_runtime` consumes the vec.
+    let openapi_resources = modules.resources.clone();
     let mut admin_rt = wiring::admin::build_runtime(
         audit.clone(),
         uow,
@@ -356,7 +358,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         modules.protected_routes,
         realtime_hub.clone(),
         messaging_enabled,
-        &modules.resources,
+        &openapi_resources,
     )?;
 
     let run_seeds = config.run_seeds;
