@@ -113,7 +113,9 @@ fn to_row(provider_key: &str, r: &MemoryRow) -> ConnectionRow {
 }
 
 fn secrets_touched(secrets: &BTreeMap<String, Option<String>>) -> bool {
-    secrets.values().any(|v| matches!(v, Some(s) if !s.is_empty()))
+    secrets
+        .values()
+        .any(|v| matches!(v, Some(s) if !s.is_empty()))
 }
 
 #[async_trait::async_trait]
@@ -138,18 +140,20 @@ impl ConnectionStore for MemoryConnectionStore {
     ) -> Result<ConnectionRow, String> {
         let mut g = self.rows.lock().await;
         let rotated = secrets_touched(&secrets);
-        let row = g.entry(provider_key.to_string()).or_insert_with(|| MemoryRow {
-            id: Uuid::new_v4().to_string(),
-            kind: kind.to_string(),
-            enabled: false,
-            config_json: json!({}),
-            status: "unknown".into(),
-            source: "db".into(),
-            last_probe_at: None,
-            last_probe_error: None,
-            last_secret_rotated_at: None,
-            secrets: BTreeMap::new(),
-        });
+        let row = g
+            .entry(provider_key.to_string())
+            .or_insert_with(|| MemoryRow {
+                id: Uuid::new_v4().to_string(),
+                kind: kind.to_string(),
+                enabled: false,
+                config_json: json!({}),
+                status: "unknown".into(),
+                source: "db".into(),
+                last_probe_at: None,
+                last_probe_error: None,
+                last_secret_rotated_at: None,
+                secrets: BTreeMap::new(),
+            });
         row.kind = kind.to_string();
         row.enabled = enabled;
         row.config_json = config_json;
@@ -161,7 +165,10 @@ impl ConnectionStore for MemoryConnectionStore {
                     row.secrets.remove(&k);
                 }
                 Some(s) => {
-                    let ct = self.cipher.encrypt(s.as_bytes()).map_err(|e| e.to_string())?;
+                    let ct = self
+                        .cipher
+                        .encrypt(s.as_bytes())
+                        .map_err(|e| e.to_string())?;
                     row.secrets.insert(k, ct);
                 }
             }
@@ -258,10 +265,7 @@ mod pg {
         }
     }
 
-    async fn load_secret_keys(
-        db: &PgDatabase,
-        connection_id: &str,
-    ) -> Result<Vec<String>, String> {
+    async fn load_secret_keys(db: &PgDatabase, connection_id: &str) -> Result<Vec<String>, String> {
         let rows = sqlx::query(
             "SELECT field_key FROM forge_integration_secrets WHERE connection_id = $1 ORDER BY field_key",
         )
@@ -411,7 +415,10 @@ mod pg {
                         .map_err(|e| e.to_string())?;
                     }
                     Some(s) => {
-                        let ct = self.cipher.encrypt(s.as_bytes()).map_err(|e| e.to_string())?;
+                        let ct = self
+                            .cipher
+                            .encrypt(s.as_bytes())
+                            .map_err(|e| e.to_string())?;
                         sqlx::query(
                             r#"INSERT INTO forge_integration_secrets (connection_id, field_key, ciphertext, updated_at)
                                VALUES ($1, $2, $3, NOW())

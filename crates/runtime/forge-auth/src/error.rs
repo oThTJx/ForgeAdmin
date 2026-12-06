@@ -28,9 +28,7 @@ impl From<AuthError> for forge_web::WebError {
             AuthError::InvalidCredentials | AuthError::UserNotFound => {
                 forge_web::WebError::InvalidCredentials
             }
-            AuthError::Unauthorized(msg) => {
-                forge_web::WebError::Unauthorized(msg.to_string())
-            }
+            AuthError::Unauthorized(msg) => forge_web::WebError::Unauthorized(msg.to_string()),
             AuthError::Forbidden(code) => forge_web::WebError::Forbidden(code.to_string()),
             AuthError::Locked { retry_after_secs } => {
                 forge_web::WebError::TooManyRequests(format!("retry after {retry_after_secs}s"))

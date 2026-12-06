@@ -10,9 +10,9 @@ mod pg_store;
 pub use auth::assert_member_active;
 pub use schema::{MEMBERS_V2_SQL, MEMBERS_V3_SQL, SCHEMA_SQL};
 pub use store::{
-    Member, MemberStore, MemoryMemberStore, SharedMembers, SharedSmsCodes, SharedSmsLimiter,
-    SmsCodeRepository, SmsCodeStore, SmsCodesSlot, SmsSendLimiter, WeChatLogin, WeChatLoginSlot,
-    oauth_dry_run, sms_dry_run,
+    oauth_dry_run, sms_dry_run, Member, MemberStore, MemoryMemberStore, SharedMembers,
+    SharedSmsCodes, SharedSmsLimiter, SmsCodeRepository, SmsCodeStore, SmsCodesSlot,
+    SmsSendLimiter, WeChatLogin, WeChatLoginSlot,
 };
 
 #[cfg(feature = "postgres")]
@@ -127,12 +127,7 @@ forge_kernel::forge_module_registration!(MODULE_ID, MemberModule::catalog_descri
         .require::<SmsCodesSlot>()
         .map(|s| s.0.clone())
         .unwrap_or_else(|_| Arc::new(SmsCodeStore::new()) as SharedSmsCodes);
-    Ok(Arc::new(MemberModule::new(
-        slot.0.clone(),
-        wechat,
-        sms,
-        sms_codes,
-    )) as Arc<dyn Module>)
+    Ok(Arc::new(MemberModule::new(slot.0.clone(), wechat, sms, sms_codes)) as Arc<dyn Module>)
 });
 
 impl Module for MemberModule {

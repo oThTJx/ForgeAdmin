@@ -57,9 +57,7 @@ fn qty_out_of_bounds_rejected() {
 async fn unscoped_create_leaves_no_invented_tenant() {
     let provider = Arc::new(MemoryKvProvider::new(MemoryDatabase::new()));
     let mut runtime = AdminRuntime::new(PermissionPolicy::new());
-    runtime
-        .register(resource_definition(), provider)
-        .unwrap();
+    runtime.register(resource_definition(), provider).unwrap();
 
     let principal = principal_with_tenant(
         &["orders.access", "orders.create", "orders.scope.all"],
@@ -81,8 +79,7 @@ async fn unscoped_create_leaves_no_invented_tenant() {
         .await
         .unwrap();
     assert!(
-        created.data.get("tenant_id").is_none()
-            || created.data.get("tenant_id").unwrap().is_null(),
+        created.data.get("tenant_id").is_none() || created.data.get("tenant_id").unwrap().is_null(),
         "unscoped create must not invent tenant_id, got {:?}",
         created.data.get("tenant_id")
     );
@@ -93,9 +90,7 @@ async fn required_tenant_stamps_and_isolates() {
     let provider = Arc::new(MemoryKvProvider::new(MemoryDatabase::new()));
     let policy = PermissionPolicy::new().enforce_tenant("tenant_id");
     let mut runtime = AdminRuntime::new(policy);
-    runtime
-        .register(resource_definition(), provider)
-        .unwrap();
+    runtime.register(resource_definition(), provider).unwrap();
 
     let a = principal_with_tenant(
         &["orders.access", "orders.create", "orders.scope.all"],
@@ -145,9 +140,7 @@ async fn required_tenant_missing_attr_fails_closed() {
     let provider = Arc::new(MemoryKvProvider::new(MemoryDatabase::new()));
     let policy = PermissionPolicy::new().enforce_tenant("tenant_id");
     let mut runtime = AdminRuntime::new(policy);
-    runtime
-        .register(resource_definition(), provider)
-        .unwrap();
+    runtime.register(resource_definition(), provider).unwrap();
 
     let principal = principal_with_tenant(
         &["orders.access", "orders.create", "orders.scope.all"],

@@ -96,7 +96,10 @@ async fn list_catalog(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.access")?;
     let rows = store.list().await.map_err(WebError::Internal)?;
-    let by_key: BTreeMap<_, _> = rows.into_iter().map(|r| (r.provider_key.clone(), r)).collect();
+    let by_key: BTreeMap<_, _> = rows
+        .into_iter()
+        .map(|r| (r.provider_key.clone(), r))
+        .collect();
     let providers: Vec<Value> = catalog::catalog()
         .iter()
         .map(|def| {
@@ -168,7 +171,9 @@ async fn put_one(
     let secrets = body.secrets.unwrap_or_default();
     for key in secrets.keys() {
         if !def.secret_fields.iter().any(|f| f == key) {
-            return Err(WebError::BadRequest(format!("unknown secret field `{key}`")));
+            return Err(WebError::BadRequest(format!(
+                "unknown secret field `{key}`"
+            )));
         }
     }
     // Audit never records plaintext secrets — only which fields were touched.
@@ -211,9 +216,7 @@ async fn put_one(
                 })),
             )
             .await?;
-            return Err(WebError::BadRequest(format!(
-                "saved but apply failed: {e}"
-            )));
+            return Err(WebError::BadRequest(format!("saved but apply failed: {e}")));
         }
     }
     let after = store
@@ -446,10 +449,7 @@ async fn redrive_payment_event(
 
 pub(crate) fn protected_routes() -> Router {
     Router::new()
-        .get(
-            "/admin/integrations",
-            HandlerFn::new(list_catalog),
-        )
+        .get("/admin/integrations", HandlerFn::new(list_catalog))
         .get(
             "/admin/integrations/{provider_key}",
             HandlerFn::new(get_one),
@@ -466,10 +466,7 @@ pub(crate) fn protected_routes() -> Router {
             "/admin/integrations/{provider_key}/test",
             HandlerFnBody::new(test_one),
         )
-        .get(
-            "/admin/payment-events",
-            HandlerFn::new(list_payment_events),
-        )
+        .get("/admin/payment-events", HandlerFn::new(list_payment_events))
         .get(
             "/admin/payment-events/{provider}/{event_id}",
             HandlerFn::new(get_payment_event),

@@ -38,9 +38,7 @@ where
     F: Fn(&Audience) -> Result<Vec<String>, String> + Send + Sync + 'static,
 {
     fn resolve_user_ids<'a>(&'a self, audience: &'a Audience) -> MsgFuture<'a, Vec<String>> {
-        Box::pin(async move {
-            (self.resolve)(audience).map_err(ApiError::Internal)
-        })
+        Box::pin(async move { (self.resolve)(audience).map_err(ApiError::Internal) })
     }
 }
 

@@ -97,7 +97,8 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 # Keep aligned with docs/SUPPORTED-VERSIONS.md (MSRV).
-rust-version = "1.85"
+# 1.88 required by transitive `home 0.5.12` (and unlocks official `rmcp` path later).
+rust-version = "1.88"
 authors = ["base-admin"]
 
 [workspace.dependencies]

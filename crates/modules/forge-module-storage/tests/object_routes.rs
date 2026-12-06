@@ -2,6 +2,7 @@
 
 mod support;
 
+use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
 use forge_auth::{
     shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
     MemoryUserDirectory, UserAccount, UserStatus, SESSION_COOKIE_NAME,
@@ -11,7 +12,6 @@ use forge_contracts::storage::{
     SignDownloadRequest, SignUploadRequest, SignedDownload, SignedUpload,
 };
 use forge_kernel::core::AttrMap;
-use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
 use forge_kernel::di::ContainerBuilder;
 use forge_module_storage::{
     FileRecord, FileStore, MemoryFileStore, SharedStorage, StorageConfig, StorageState,
@@ -219,7 +219,8 @@ async fn fixture() -> Fixture {
     b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
     b.singleton::<SharedStorage>(move || Ok(storage.clone()))
         .unwrap();
-    b.singleton::<SharedAudit>(move || Ok(audit.clone())).unwrap();
+    b.singleton::<SharedAudit>(move || Ok(audit.clone()))
+        .unwrap();
     let container = b.build().unwrap();
     let router = Router::new()
         .layer(Arc::new(AuthSessionMiddleware::required()))

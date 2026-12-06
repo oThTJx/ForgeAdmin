@@ -13,12 +13,12 @@ pub mod lifecycle;
 pub mod module;
 pub mod runtime;
 
-pub use hot_swap::HotSwap;
 pub use dev_mode::{
     assert_safe_for_bind, dangerous_override, install_bind_context, is_loopback_bind,
     is_loopback_host, oauth_dry_run, payment_dry_run, sms_dry_run, ENV_OAUTH_DRY_RUN,
     ENV_PAYMENT_DRY_RUN, ENV_SMS_DRY_RUN,
 };
+pub use hot_swap::HotSwap;
 
 /// Re-export so Module crates can submit via [`forge_module_registration!`] without
 /// a direct `inventory` dependency.

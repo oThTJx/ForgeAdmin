@@ -10,10 +10,7 @@ use std::sync::Arc;
 struct NoopJob;
 
 impl JobHandler for NoopJob {
-    fn invoke<'a>(
-        &'a self,
-        _ctx: JobInvokeContext<'a>,
-    ) -> forge_jobs::JobFuture<'a> {
+    fn invoke<'a>(&'a self, _ctx: JobInvokeContext<'a>) -> forge_jobs::JobFuture<'a> {
         Box::pin(async { Ok(Value::Null) })
     }
 }
@@ -64,6 +61,21 @@ fn host_admin_resources_match_orders_contribution() {
             orders.fields.len(),
             direct.fields.len(),
             "contribution path must equal resource_definition field set"
+        );
+    }
+}
+
+#[test]
+fn host_admin_resources_include_messaging_via_contribution() {
+    let collected = forge_admin_server::collect_host_admin_resources();
+    for id in [
+        "messaging.inbox",
+        "messaging.campaigns",
+        "messaging.deliveries",
+    ] {
+        assert!(
+            collected.iter().any(|s| s.id == id),
+            "expected {id} from MessagingModule AdminResourceContribution (no free-fn harvest)"
         );
     }
 }

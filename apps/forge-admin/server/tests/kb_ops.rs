@@ -54,7 +54,10 @@ fn write_temp_index() -> PathBuf {
     path
 }
 
-async fn boot(permissions: Vec<String>, index: PathBuf) -> (SocketAddr, String, tokio::task::JoinHandle<()>) {
+async fn boot(
+    permissions: Vec<String>,
+    index: PathBuf,
+) -> (SocketAddr, String, tokio::task::JoinHandle<()>) {
     let users = Arc::new(MemoryUserDirectory::new());
     let sessions = Arc::new(MemorySessionStore::new());
     let svc = AuthService::new(users.clone(), sessions);

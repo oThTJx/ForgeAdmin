@@ -54,8 +54,6 @@ pub use catalog::{
     LoginLogRecord, MemoryCatalog, MenuRecord, ParamRecord, RoleRecord, UserProfileExtra,
 };
 
-#[cfg(feature = "postgres")]
-pub use pg_catalog::{PgCatalog, SCHEMA_SQL as PG_CATALOG_SCHEMA_SQL};
 pub use enterprise_auth::{
     migration_fragments as enterprise_auth_migration_fragments, ApiKeyStore, MemoryApiKeyStore,
     MemoryMfaPendingStore, MemoryTotpStore, MemoryWebAuthnCredStore, MfaPendingStore,
@@ -63,9 +61,9 @@ pub use enterprise_auth::{
     TotpStore, WebAuthnCredStore, SCHEMA_SQL as PG_ENTERPRISE_AUTH_SCHEMA_SQL,
 };
 #[cfg(feature = "postgres")]
-pub use enterprise_auth::{
-    PgApiKeyStore, PgMfaPendingStore, PgTotpStore, PgWebAuthnCredStore,
-};
+pub use enterprise_auth::{PgApiKeyStore, PgMfaPendingStore, PgTotpStore, PgWebAuthnCredStore};
+#[cfg(feature = "postgres")]
+pub use pg_catalog::{PgCatalog, SCHEMA_SQL as PG_CATALOG_SCHEMA_SQL};
 
 pub use routes::{
     LoginMfaDeps, SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedLoginMfa,
@@ -650,16 +648,7 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     monitor.views.edit.enabled = false;
 
     vec![
-        users,
-        roles,
-        menus,
-        depts,
-        dict_types,
-        dict_items,
-        params,
-        sessions,
-        login_logs,
-        audit,
+        users, roles, menus, depts, dict_types, dict_items, params, sessions, login_logs, audit,
         monitor,
     ]
 }
@@ -708,7 +697,10 @@ impl Module for SystemModule {
         use routes::{protected_routes, public_routes};
 
         registrar.contribute_merge(
-            MigrationContribution::from_fragments(MODULE_ID, enterprise_auth::migration_fragments()),
+            MigrationContribution::from_fragments(
+                MODULE_ID,
+                enterprise_auth::migration_fragments(),
+            ),
             |dst, src| dst.merge(src),
         )?;
         registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
@@ -763,7 +755,14 @@ mod navigation_tests {
 
         assert_eq!(
             top_level,
-            vec!["dashboard", "system", "business", "monitor", "ops", "profile"]
+            vec![
+                "dashboard",
+                "system",
+                "business",
+                "monitor",
+                "ops",
+                "profile"
+            ]
         );
         let system = seeds.iter().find(|menu| menu.id == "system").unwrap();
         let business = seeds.iter().find(|menu| menu.id == "business").unwrap();

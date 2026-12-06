@@ -10,7 +10,7 @@ use forge_jobs::{JobEnvelope, JobQueue};
 use forge_kernel::payment_dry_run;
 use forge_web::{
     record_domain_failure, FromRequest, HandlerFn, HandlerFnBody, Headers, Inject, Json, Path,
-    Router, WebError, WebResult, WebResponse, DOMAIN_WEBHOOK,
+    Router, WebError, WebResponse, WebResult, DOMAIN_WEBHOOK,
 };
 use http::{header, HeaderValue, StatusCode};
 use serde::Deserialize;
@@ -54,9 +54,7 @@ async fn enqueue_payment_settled(
             .mark_enqueue_failed(provider, event_id, "payment job queue not bound")
             .await
             .map_err(WebError::Internal)?;
-        return Err(WebError::Unavailable(
-            "payment job queue not bound".into(),
-        ));
+        return Err(WebError::Unavailable("payment job queue not bound".into()));
     };
     let payload = json!({
         "provider": provider,
@@ -204,11 +202,14 @@ async fn wechat_pay_notify(
     if payment_dry_run() {
         // Loopback-only override: accept without signature; still record idempotency.
     } else {
-        let timestamp = timestamp
-            .ok_or_else(|| webhook_reject(WebError::Unauthorized("missing wechatpay-timestamp".into())))?;
-        ensure_timestamp_fresh(&timestamp).map_err(|e| webhook_reject(WebError::Unauthorized(e)))?;
-        let nonce = nonce
-            .ok_or_else(|| webhook_reject(WebError::Unauthorized("missing wechatpay-nonce".into())))?;
+        let timestamp = timestamp.ok_or_else(|| {
+            webhook_reject(WebError::Unauthorized("missing wechatpay-timestamp".into()))
+        })?;
+        ensure_timestamp_fresh(&timestamp)
+            .map_err(|e| webhook_reject(WebError::Unauthorized(e)))?;
+        let nonce = nonce.ok_or_else(|| {
+            webhook_reject(WebError::Unauthorized("missing wechatpay-nonce".into()))
+        })?;
         let signature = signature.ok_or_else(|| {
             webhook_reject(WebError::Unauthorized("missing wechatpay-signature".into()))
         })?;
@@ -225,13 +226,15 @@ async fn wechat_pay_notify(
             .map_err(|e| webhook_reject(WebError::Unauthorized(e)))?;
     }
 
-    let payload: Value = serde_json::from_slice(&body).unwrap_or_else(|_| {
-        json!({ "raw_sha256": sha256_hex(&body) })
-    });
+    let payload: Value = serde_json::from_slice(&body)
+        .unwrap_or_else(|_| json!({ "raw_sha256": sha256_hex(&body) }));
 
     let notice = if payment_dry_run() {
         // Dry-run accepts plaintext resource or top-level settlement fields.
-        if let Some(resource) = payload.get("resource").filter(|r| r.get("ciphertext").is_none()) {
+        if let Some(resource) = payload
+            .get("resource")
+            .filter(|r| r.get("ciphertext").is_none())
+        {
             parse_wechat_settlement(resource).map_err(WebError::BadRequest)?
         } else if payload.get("out_trade_no").is_some() {
             parse_wechat_settlement(&payload).map_err(WebError::BadRequest)?
@@ -305,16 +308,17 @@ async fn wechat_pay_notify(
         .map(|s| s.to_string())
         .unwrap_or_else(|| notice.out_trade_no.clone());
 
+    let summary = payload.to_string();
     let fresh = events
-        .claim_settlement(
-            "wechat_pay",
-            &event_id,
-            &payload.to_string(),
-            Some(&notice.out_trade_no),
-            Some(notice.amount_cents),
-            Some(&notice.trade_state),
-            PaymentEventStatus::Claimed,
-        )
+        .claim_settlement(crate::SettlementClaim {
+            provider: "wechat_pay",
+            event_id: &event_id,
+            summary: &summary,
+            out_trade_no: Some(&notice.out_trade_no),
+            amount_cents: Some(notice.amount_cents),
+            trade_state: Some(&notice.trade_state),
+            status: PaymentEventStatus::Claimed,
+        })
         .await
         .map_err(WebError::Internal)?;
     tracing::info!(
@@ -397,15 +401,15 @@ async fn alipay_notify(
         .unwrap_or_else(|| notice.out_trade_no.clone());
     let summary = serde_json::to_string(&params).unwrap_or_default();
     let fresh = events
-        .claim_settlement(
-            "alipay",
-            &event_id,
-            &summary,
-            Some(&notice.out_trade_no),
-            Some(notice.amount_cents),
-            Some(&notice.trade_state),
-            PaymentEventStatus::Claimed,
-        )
+        .claim_settlement(crate::SettlementClaim {
+            provider: "alipay",
+            event_id: &event_id,
+            summary: &summary,
+            out_trade_no: Some(&notice.out_trade_no),
+            amount_cents: Some(notice.amount_cents),
+            trade_state: Some(&notice.trade_state),
+            status: PaymentEventStatus::Claimed,
+        })
         .await
         .map_err(WebError::Internal)?;
     tracing::info!(
@@ -499,10 +503,7 @@ pub(crate) fn public_routes() -> Router {
             "/member/payments/intent",
             HandlerFnBody::new(payment_intent),
         )
-        .get(
-            "/webhooks/payment/{provider}",
-            HandlerFn::new(webhook_info),
-        )
+        .get("/webhooks/payment/{provider}", HandlerFn::new(webhook_info))
 }
 
 async fn webhook_info(Path(provider): Path<String>) -> Result<Json<Value>, WebError> {

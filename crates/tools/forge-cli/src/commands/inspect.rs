@@ -185,10 +185,15 @@ pub fn workspace_catalog_json() -> CliResult<String> {
         analytics.bindings(),
     )
     .map_err(|e| CliError::Validation(e.to_string()))?;
-    observations.extend(analytics_caps.entries().iter().map(|e| CapabilityObservation {
-        module_id: e.module_id.clone(),
-        binding: e.binding.clone(),
-    }));
+    observations.extend(
+        analytics_caps
+            .entries()
+            .iter()
+            .map(|e| CapabilityObservation {
+                module_id: e.module_id.clone(),
+                binding: e.binding.clone(),
+            }),
+    );
 
     let module_ids = [
         ModuleId::new("forge.module.system"),

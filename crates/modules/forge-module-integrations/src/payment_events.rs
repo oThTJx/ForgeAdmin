@@ -55,21 +55,24 @@ pub struct PaymentEvent {
     pub created_at_unix: u64,
 }
 
+/// Inputs for an idempotent payment webhook claim.
+#[derive(Debug, Clone)]
+pub struct SettlementClaim<'a> {
+    pub provider: &'a str,
+    pub event_id: &'a str,
+    pub summary: &'a str,
+    pub out_trade_no: Option<&'a str>,
+    pub amount_cents: Option<u64>,
+    pub trade_state: Option<&'a str>,
+    pub status: PaymentEventStatus,
+}
+
 #[async_trait::async_trait]
 pub trait PaymentEventStore: Send + Sync {
     /// Returns true if this event id was newly recorded.
     async fn claim(&self, provider: &str, event_id: &str, summary: &str) -> Result<bool, String>;
 
-    async fn claim_settlement(
-        &self,
-        provider: &str,
-        event_id: &str,
-        summary: &str,
-        out_trade_no: Option<&str>,
-        amount_cents: Option<u64>,
-        trade_state: Option<&str>,
-        status: PaymentEventStatus,
-    ) -> Result<bool, String>;
+    async fn claim_settlement(&self, claim: SettlementClaim<'_>) -> Result<bool, String>;
 
     async fn mark_enqueued(&self, provider: &str, event_id: &str) -> Result<(), String>;
 
@@ -82,11 +85,7 @@ pub trait PaymentEventStore: Send + Sync {
 
     async fn get(&self, provider: &str, event_id: &str) -> Result<Option<PaymentEvent>, String>;
 
-    async fn list(
-        &self,
-        offset: u64,
-        limit: u64,
-    ) -> Result<(Vec<PaymentEvent>, u64), String>;
+    async fn list(&self, offset: u64, limit: u64) -> Result<(Vec<PaymentEvent>, u64), String>;
 
     /// Events that need a payment.settled job retry.
     async fn list_redriveable(&self, limit: u64) -> Result<Vec<PaymentEvent>, String>;
@@ -113,43 +112,34 @@ impl Default for MemoryPaymentEventStore {
 #[async_trait::async_trait]
 impl PaymentEventStore for MemoryPaymentEventStore {
     async fn claim(&self, provider: &str, event_id: &str, summary: &str) -> Result<bool, String> {
-        self.claim_settlement(
+        self.claim_settlement(SettlementClaim {
             provider,
             event_id,
             summary,
-            None,
-            None,
-            None,
-            PaymentEventStatus::Claimed,
-        )
+            out_trade_no: None,
+            amount_cents: None,
+            trade_state: None,
+            status: PaymentEventStatus::Claimed,
+        })
         .await
     }
 
-    async fn claim_settlement(
-        &self,
-        provider: &str,
-        event_id: &str,
-        summary: &str,
-        out_trade_no: Option<&str>,
-        amount_cents: Option<u64>,
-        trade_state: Option<&str>,
-        status: PaymentEventStatus,
-    ) -> Result<bool, String> {
+    async fn claim_settlement(&self, claim: SettlementClaim<'_>) -> Result<bool, String> {
         let mut g = self.seen.lock().await;
-        let key = (provider.to_string(), event_id.to_string());
+        let key = (claim.provider.to_string(), claim.event_id.to_string());
         if g.contains_key(&key) {
             return Ok(false);
         }
         g.insert(
             key,
             PaymentEvent {
-                provider: provider.into(),
-                event_id: event_id.into(),
-                summary: summary.into(),
-                status,
-                out_trade_no: out_trade_no.map(str::to_string),
-                amount_cents,
-                trade_state: trade_state.map(str::to_string),
+                provider: claim.provider.into(),
+                event_id: claim.event_id.into(),
+                summary: claim.summary.into(),
+                status: claim.status,
+                out_trade_no: claim.out_trade_no.map(str::to_string),
+                amount_cents: claim.amount_cents,
+                trade_state: claim.trade_state.map(str::to_string),
                 enqueue_error: None,
                 created_at_unix: unix_now(),
             },
@@ -189,13 +179,9 @@ impl PaymentEventStore for MemoryPaymentEventStore {
             .cloned())
     }
 
-    async fn list(
-        &self,
-        offset: u64,
-        limit: u64,
-    ) -> Result<(Vec<PaymentEvent>, u64), String> {
+    async fn list(&self, offset: u64, limit: u64) -> Result<(Vec<PaymentEvent>, u64), String> {
         let mut rows: Vec<_> = self.seen.lock().await.values().cloned().collect();
-        rows.sort_by(|a, b| b.created_at_unix.cmp(&a.created_at_unix));
+        rows.sort_by_key(|a| std::cmp::Reverse(a.created_at_unix));
         let total = rows.len() as u64;
         let items = rows
             .into_iter()
@@ -219,7 +205,7 @@ impl PaymentEventStore for MemoryPaymentEventStore {
             })
             .cloned()
             .collect();
-        rows.sort_by(|a, b| b.created_at_unix.cmp(&a.created_at_unix));
+        rows.sort_by_key(|a| std::cmp::Reverse(a.created_at_unix));
         rows.truncate(limit as usize);
         Ok(rows)
     }
@@ -237,7 +223,7 @@ fn _touch_value(v: Value) -> Value {
 
 #[cfg(feature = "postgres")]
 mod pg {
-    use super::{PaymentEvent, PaymentEventStatus, PaymentEventStore};
+    use super::{PaymentEvent, PaymentEventStatus, PaymentEventStore, SettlementClaim};
     use forge_data_postgres::PgDatabase;
 
     pub struct PgPaymentEventStore {
@@ -258,41 +244,32 @@ mod pg {
             event_id: &str,
             summary: &str,
         ) -> Result<bool, String> {
-            self.claim_settlement(
+            self.claim_settlement(SettlementClaim {
                 provider,
                 event_id,
                 summary,
-                None,
-                None,
-                None,
-                PaymentEventStatus::Claimed,
-            )
+                out_trade_no: None,
+                amount_cents: None,
+                trade_state: None,
+                status: PaymentEventStatus::Claimed,
+            })
             .await
         }
 
-        async fn claim_settlement(
-            &self,
-            provider: &str,
-            event_id: &str,
-            summary: &str,
-            out_trade_no: Option<&str>,
-            amount_cents: Option<u64>,
-            trade_state: Option<&str>,
-            status: PaymentEventStatus,
-        ) -> Result<bool, String> {
+        async fn claim_settlement(&self, claim: SettlementClaim<'_>) -> Result<bool, String> {
             let result = sqlx::query(
                 r#"INSERT INTO forge_payment_webhook_events
                      (provider, event_id, summary, status, out_trade_no, amount_cents, trade_state)
                    VALUES ($1, $2, $3, $4, $5, $6, $7)
                    ON CONFLICT (provider, event_id) DO NOTHING"#,
             )
-            .bind(provider)
-            .bind(event_id)
-            .bind(summary)
-            .bind(status.as_str())
-            .bind(out_trade_no)
-            .bind(amount_cents.map(|v| v as i64))
-            .bind(trade_state)
+            .bind(claim.provider)
+            .bind(claim.event_id)
+            .bind(claim.summary)
+            .bind(claim.status.as_str())
+            .bind(claim.out_trade_no)
+            .bind(claim.amount_cents.map(|v| v as i64))
+            .bind(claim.trade_state)
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -338,17 +315,20 @@ mod pg {
             provider: &str,
             event_id: &str,
         ) -> Result<Option<PaymentEvent>, String> {
-            let row = sqlx::query_as::<_, (
-                String,
-                String,
-                String,
-                String,
-                Option<String>,
-                Option<i64>,
-                Option<String>,
-                Option<String>,
-                i64,
-            )>(
+            let row = sqlx::query_as::<
+                _,
+                (
+                    String,
+                    String,
+                    String,
+                    String,
+                    Option<String>,
+                    Option<i64>,
+                    Option<String>,
+                    Option<String>,
+                    i64,
+                ),
+            >(
                 r#"SELECT provider, event_id, summary, status, out_trade_no, amount_cents,
                           trade_state, enqueue_error,
                           EXTRACT(EPOCH FROM created_at)::bigint
@@ -373,27 +353,26 @@ mod pg {
             }))
         }
 
-        async fn list(
-            &self,
-            offset: u64,
-            limit: u64,
-        ) -> Result<(Vec<PaymentEvent>, u64), String> {
+        async fn list(&self, offset: u64, limit: u64) -> Result<(Vec<PaymentEvent>, u64), String> {
             let (total,): (i64,) =
                 sqlx::query_as("SELECT COUNT(*) FROM forge_payment_webhook_events")
                     .fetch_one(self.db.pool())
                     .await
                     .map_err(|e| e.to_string())?;
-            let rows = sqlx::query_as::<_, (
-                String,
-                String,
-                String,
-                String,
-                Option<String>,
-                Option<i64>,
-                Option<String>,
-                Option<String>,
-                i64,
-            )>(
+            let rows = sqlx::query_as::<
+                _,
+                (
+                    String,
+                    String,
+                    String,
+                    String,
+                    Option<String>,
+                    Option<i64>,
+                    Option<String>,
+                    Option<String>,
+                    i64,
+                ),
+            >(
                 r#"SELECT provider, event_id, summary, COALESCE(status, 'claimed'), out_trade_no,
                           amount_cents, trade_state, enqueue_error,
                           EXTRACT(EPOCH FROM created_at)::bigint
@@ -425,17 +404,20 @@ mod pg {
         }
 
         async fn list_redriveable(&self, limit: u64) -> Result<Vec<PaymentEvent>, String> {
-            let rows = sqlx::query_as::<_, (
-                String,
-                String,
-                String,
-                String,
-                Option<String>,
-                Option<i64>,
-                Option<String>,
-                Option<String>,
-                i64,
-            )>(
+            let rows = sqlx::query_as::<
+                _,
+                (
+                    String,
+                    String,
+                    String,
+                    String,
+                    Option<String>,
+                    Option<i64>,
+                    Option<String>,
+                    Option<String>,
+                    i64,
+                ),
+            >(
                 r#"SELECT provider, event_id, summary, COALESCE(status, 'claimed'), out_trade_no,
                           amount_cents, trade_state, enqueue_error,
                           EXTRACT(EPOCH FROM created_at)::bigint

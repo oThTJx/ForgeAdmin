@@ -5,15 +5,12 @@ use forge_contracts::storage::{
     SignDownloadRequest, SignUploadRequest, SignedDownload, SignedUpload,
 };
 use forge_kernel::HotSwap;
+use forge_messaging_smtp::{SmtpConfig, SmtpEmailTransport, SmtpTls};
 use forge_module_integrations::{
-    AiVaultSnapshot, ConnectionStore, IntegrationApply, SharedAiVault,
-    empty_ai_vault,
+    empty_ai_vault, AiVaultSnapshot, ConnectionStore, IntegrationApply, SharedAiVault,
 };
 use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
-use forge_module_messaging_api::{
-    ApiError, EmailTransport, MsgFuture, SmsMessage, SmsTransport,
-};
-use forge_messaging_smtp::{SmtpConfig, SmtpEmailTransport, SmtpTls};
+use forge_module_messaging_api::{ApiError, EmailTransport, MsgFuture, SmsMessage, SmsTransport};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -83,13 +80,7 @@ impl IntegrationsRuntime {
         }
         let mut failures = Vec::new();
         for key in keys {
-            let exists = self
-                .store
-                .get(&key)
-                .await
-                .ok()
-                .flatten()
-                .is_some();
+            let exists = self.store.get(&key).await.ok().flatten().is_some();
             match self.apply_provider(&key).await {
                 Ok(()) => {
                     if exists {
@@ -103,10 +94,7 @@ impl IntegrationsRuntime {
                         "integrations boot apply failed"
                     );
                     if exists {
-                        let _ = self
-                            .store
-                            .record_apply(&key, false, Some(e.clone()))
-                            .await;
+                        let _ = self.store.record_apply(&key, false, Some(e.clone())).await;
                     }
                     failures.push(format!("{key}: {e}"));
                 }
@@ -134,9 +122,9 @@ impl IntegrationsRuntime {
         if !row.enabled {
             match provider_key {
                 "smtp" => self.email.replace(Arc::new(LogEmailTransport)),
-                "aliyun_sms" | "tencent_sms" => self
-                    .sms
-                    .replace(Arc::new(DisabledSmsTransport::default())),
+                "aliyun_sms" | "tencent_sms" => {
+                    self.sms.replace(Arc::new(DisabledSmsTransport::default()))
+                }
                 "openai_compat" => {
                     let mut state = (*self.ai_vault.get()).clone();
                     state.remove("openai");
@@ -149,8 +137,8 @@ impl IntegrationsRuntime {
         match provider_key {
             "smtp" => {
                 let cfg = smtp_from_row(&row.config_json, &self.store, provider_key).await?;
-                let transport = SmtpEmailTransport::shared(&cfg)
-                    .map_err(|e| format!("smtp apply: {e}"))?;
+                let transport =
+                    SmtpEmailTransport::shared(&cfg).map_err(|e| format!("smtp apply: {e}"))?;
                 self.email.replace(transport);
             }
             "aliyun_sms" => {
@@ -172,7 +160,8 @@ impl IntegrationsRuntime {
                 self.sms.replace(Arc::new(driver));
             }
             "s3" => {
-                let store = build_s3_from_vault(&self.store, provider_key, &row.config_json).await?;
+                let store =
+                    build_s3_from_vault(&self.store, provider_key, &row.config_json).await?;
                 self.objects.replace(store);
             }
             "openai_compat" => {
@@ -288,7 +277,10 @@ impl IntegrationApply for IntegrationsRuntime {
     }
 }
 
-async fn probe_ai_vault(store: &Arc<dyn ConnectionStore>, provider_key: &str) -> Result<(), String> {
+async fn probe_ai_vault(
+    store: &Arc<dyn ConnectionStore>,
+    provider_key: &str,
+) -> Result<(), String> {
     let _ = store
         .secret(provider_key, "api_key")
         .await?
@@ -360,13 +352,12 @@ async fn smtp_from_row(
         .and_then(|v| v.as_str())
         .ok_or("smtp.from required")?
         .to_string();
-    let port = config
-        .get("port")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(587) as u16;
-    let tls = match config.get("tls").and_then(|v| v.as_str()).unwrap_or("starttls") {
-        raw => SmtpTls::parse(raw)?,
-    };
+    let port = config.get("port").and_then(|v| v.as_u64()).unwrap_or(587) as u16;
+    let raw = config
+        .get("tls")
+        .and_then(|v| v.as_str())
+        .unwrap_or("starttls");
+    let tls = SmtpTls::parse(raw)?;
     let username = config
         .get("username")
         .and_then(|v| v.as_str())
@@ -438,7 +429,7 @@ async fn build_s3_from_vault(
         let live = forge_storage_s3::S3ObjectStore::connect_static(s3, ak, sk)
             .await
             .map_err(|e| e.to_string())?;
-        return Ok(Arc::new(live));
+        Ok(Arc::new(live))
     }
     #[cfg(not(feature = "storage-s3"))]
     {
@@ -452,12 +443,7 @@ async fn build_s3_from_vault(
 struct HotSwapEmail(Arc<HotSwap<dyn EmailTransport>>);
 
 impl EmailTransport for HotSwapEmail {
-    fn send<'a>(
-        &'a self,
-        to: &'a str,
-        subject: &'a str,
-        body: &'a str,
-    ) -> MsgFuture<'a, ()> {
+    fn send<'a>(&'a self, to: &'a str, subject: &'a str, body: &'a str) -> MsgFuture<'a, ()> {
         let driver = self.0.get();
         Box::pin(async move { driver.send(to, subject, body).await })
     }

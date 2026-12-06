@@ -10,15 +10,13 @@ use forge_admin_runtime::{
     PermissionPolicy, Record, RecordId, UserQuery,
 };
 use forge_contracts::capability::{CapabilityContribution, CapabilityInvokeContext};
-use forge_data::{
-    DataResult, ExecutionResult, Executor, MemoryDatabase, Row, Statement, Value,
-};
+use forge_data::{DataResult, ExecutionResult, Executor, MemoryDatabase, Row, Statement, Value};
 use forge_kernel::core::{IdempotencyKey, Identity};
 use forge_kernel::module::ModuleAppBuilder;
 use forge_module_distribution::api::{DistributionService, MODULE_ID};
 use forge_module_distribution::{
-    test_user_ctx, DistributionModule, MemoryDistributionService, ADMIN_ROUTE_PREFIX, COMPONENT_KEY,
-    RESOURCE_ID, TABLE_NAME,
+    test_user_ctx, DistributionModule, MemoryDistributionService, ADMIN_ROUTE_PREFIX,
+    COMPONENT_KEY, RESOURCE_ID, TABLE_NAME,
 };
 use serde_json::json;
 
@@ -106,7 +104,9 @@ fn resource_menu_and_route_markers() {
     );
     assert_eq!(ADMIN_ROUTE_PREFIX, "/admin/distribution");
     assert_eq!(TABLE_NAME, "distribution_accrual");
-    assert!(forge_module_distribution::DISTRIBUTION_ACCRUAL_SCHEMA_SQL.contains("distribution_accrual"));
+    assert!(
+        forge_module_distribution::DISTRIBUTION_ACCRUAL_SCHEMA_SQL.contains("distribution_accrual")
+    );
 }
 
 #[test]
@@ -250,8 +250,10 @@ async fn accrue_dual_writes_distribution_accrual() {
         .find(|e| e.binding.descriptor().id.as_str() == "distribution.accrue")
         .expect("accrue binding");
 
-    let mut identity = Identity::default();
-    identity.user_id = Some("u1".into());
+    let identity = Identity {
+        user_id: Some("u1".into()),
+        ..Default::default()
+    };
     let ctx = CapabilityInvokeContext {
         identity,
         trace_id: Some("t".into()),

@@ -6,12 +6,13 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
-pub type WebAuthnCredFuture<'a, T> =
-    Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
+pub type WebAuthnCredFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
 
 pub trait WebAuthnCredStore: Send + Sync {
-    fn list_for_user<'a>(&'a self, user_id: &'a str)
-        -> WebAuthnCredFuture<'a, Vec<WebAuthnCredential>>;
+    fn list_for_user<'a>(
+        &'a self,
+        user_id: &'a str,
+    ) -> WebAuthnCredFuture<'a, Vec<WebAuthnCredential>>;
     fn get<'a>(&'a self, id: &'a str) -> WebAuthnCredFuture<'a, Option<WebAuthnCredential>>;
     fn save<'a>(&'a self, cred: WebAuthnCredential) -> WebAuthnCredFuture<'a, ()>;
     fn update_sign_count<'a>(&'a self, id: &'a str, count: u32) -> WebAuthnCredFuture<'a, ()>;
@@ -143,14 +144,16 @@ mod pg {
                 .fetch_optional(self.db.pool())
                 .await
                 .map_err(|e| e.to_string())?;
-                Ok(row.map(|(id, uid, pk, sc, origin, revoked)| WebAuthnCredential {
-                    id,
-                    user_id: uid,
-                    public_key: pk,
-                    sign_count: sc as u32,
-                    origin,
-                    revoked,
-                }))
+                Ok(
+                    row.map(|(id, uid, pk, sc, origin, revoked)| WebAuthnCredential {
+                        id,
+                        user_id: uid,
+                        public_key: pk,
+                        sign_count: sc as u32,
+                        origin,
+                        revoked,
+                    }),
+                )
             })
         }
 
@@ -183,14 +186,12 @@ mod pg {
 
         fn update_sign_count<'a>(&'a self, id: &'a str, count: u32) -> WebAuthnCredFuture<'a, ()> {
             Box::pin(async move {
-                sqlx::query(
-                    "UPDATE forge_webauthn_credentials SET sign_count = $2 WHERE id = $1",
-                )
-                .bind(id)
-                .bind(count as i64)
-                .execute(self.db.pool())
-                .await
-                .map_err(|e| e.to_string())?;
+                sqlx::query("UPDATE forge_webauthn_credentials SET sign_count = $2 WHERE id = $1")
+                    .bind(id)
+                    .bind(count as i64)
+                    .execute(self.db.pool())
+                    .await
+                    .map_err(|e| e.to_string())?;
                 Ok(())
             })
         }

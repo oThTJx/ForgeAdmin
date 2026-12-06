@@ -8,9 +8,10 @@ use forge_auth::{
 };
 use forge_kernel::core::AttrMap;
 use forge_kernel::di::ContainerBuilder;
+use forge_module_messaging::{RealtimeHub, SharedRealtimeHub};
 use forge_web::{HandlerFn, Method, OriginPolicy, Router};
 use forge_web_axum::{forge_axum_handler, serve_with_shutdown, ForgeAxumState};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
 use http::{HeaderValue, Request, StatusCode};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -63,6 +64,9 @@ async fn authed_container() -> (forge_kernel::di::Container, String) {
     let mut b = ContainerBuilder::new();
     b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
     b.singleton::<Arc<OriginPolicy>>(|| Ok(Arc::new(OriginPolicy::same_origin())))
+        .unwrap();
+    // Handler injects SharedRealtimeHub; product host binds it in wiring/di.
+    b.singleton::<SharedRealtimeHub>(|| Ok(Arc::new(RealtimeHub::new())))
         .unwrap();
     (b.build().unwrap(), session.session_id)
 }
@@ -156,9 +160,15 @@ async fn valid_session_cookie_upgrades() {
     let (mut ws, _) = tokio_tungstenite::connect_async(req)
         .await
         .expect("authed same-origin upgrade");
-    ws.send(Message::Text("ping".into())).await.unwrap();
-    let reply = ws.next().await.unwrap().unwrap();
-    assert_eq!(reply, Message::Text("ping".into()));
+    // Product hub greets with realtime.hello (text ping is not echoed).
+    let hello = ws.next().await.unwrap().unwrap();
+    let Message::Text(body) = hello else {
+        panic!("expected text hello, got {hello:?}");
+    };
+    assert!(
+        body.contains("realtime.hello") && body.contains("u1"),
+        "unexpected hello: {body}"
+    );
     let _ = ws.close(None).await;
     let _ = shutdown_tx.send(());
     let _ = serve.await;

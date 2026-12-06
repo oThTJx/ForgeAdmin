@@ -79,7 +79,11 @@ impl JobAdminState {
         self.scheduler_failures.clone()
     }
 
-    pub fn push_scheduler_failure(&self, schedule_id: impl Into<String>, message: impl Into<String>) {
+    pub fn push_scheduler_failure(
+        &self,
+        schedule_id: impl Into<String>,
+        message: impl Into<String>,
+    ) {
         let mut g = self.scheduler_failures.lock().expect("poison");
         g.insert(
             0,

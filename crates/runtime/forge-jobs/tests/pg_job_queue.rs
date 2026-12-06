@@ -77,7 +77,8 @@ async fn pg_job_queue_enqueue_drain() {
 
     let job_name = format!("pg_smoke_{}", uuid::Uuid::new_v4());
     let mut reg = JobRegistry::new();
-    reg.register(JobDefinition::new(job_name.clone()), Arc::new(OkJob));
+    reg.register(JobDefinition::new(job_name.clone()), Arc::new(OkJob))
+        .expect("register");
     let worker = JobWorker::new(reg, queue.clone());
     let principal = JobPrincipal::anonymous();
     worker
@@ -105,7 +106,8 @@ async fn pg_terminal_failure_moves_to_dead_letter() {
     reg.register(
         JobDefinition::new(job_name.clone()).retryable(false),
         Arc::new(FailJob),
-    );
+    )
+    .expect("register");
     let worker = JobWorker::new(reg, queue.clone());
     let principal = JobPrincipal::anonymous();
     let env = worker
@@ -138,7 +140,8 @@ async fn pg_retry_requeues_with_backoff_then_dead_letters() {
             .retryable(true)
             .max_attempts(2),
         Arc::new(FailJob),
-    );
+    )
+    .expect("register");
     let worker = JobWorker::new(reg, queue.clone());
     let principal = JobPrincipal::anonymous();
     let env = worker
@@ -177,7 +180,8 @@ async fn pg_renew_extends_lease_and_stale_worker_cannot_complete() {
 
     let job_name = format!("pg_renew_{}", uuid::Uuid::new_v4());
     let mut reg = JobRegistry::new();
-    reg.register(JobDefinition::new(job_name.clone()), Arc::new(OkJob));
+    reg.register(JobDefinition::new(job_name.clone()), Arc::new(OkJob))
+        .expect("register");
     let worker = JobWorker::new(reg, queue.clone());
     let principal = JobPrincipal::anonymous();
     worker
@@ -212,7 +216,8 @@ async fn pg_lease_prevents_double_claim() {
 
     let job_name = format!("pg_lease_{}", uuid::Uuid::new_v4());
     let mut reg = JobRegistry::new();
-    reg.register(JobDefinition::new(job_name.clone()), Arc::new(OkJob));
+    reg.register(JobDefinition::new(job_name.clone()), Arc::new(OkJob))
+        .expect("register");
     let worker = JobWorker::new(reg, queue.clone());
     let principal = JobPrincipal::anonymous();
     worker

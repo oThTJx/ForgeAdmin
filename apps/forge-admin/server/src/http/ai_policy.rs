@@ -50,10 +50,7 @@ async fn configured_providers(
     let mut out = Vec::new();
     for (name, p) in providers {
         let vault_key = vault_key_for_provider(name);
-        let row = store
-            .get(&vault_key)
-            .await
-            .map_err(WebError::Internal)?;
+        let row = store.get(&vault_key).await.map_err(WebError::Internal)?;
         let legacy = if name == "openai" {
             store
                 .get("openai_compat")
@@ -98,7 +95,11 @@ pub async fn get_policy(
         .load_overlay()
         .await
         .map_err(WebError::Internal)?;
-    let source = if overlay.is_some() { "overlay" } else { "profile" };
+    let source = if overlay.is_some() {
+        "overlay"
+    } else {
+        "profile"
+    };
     let doc = document_from_live(live.as_ref());
     let providers = configured_providers(store.as_ref(), &doc.providers).await?;
     Ok(Json(json!({
@@ -181,10 +182,10 @@ pub async fn put_providers(
                         default_model: String::new(),
                     },
                 );
-            } else if secret.is_none() || secret.as_ref().is_some_and(|s| s.is_empty()) {
-                if body.secrets.contains_key(name) {
-                    state.remove(name);
-                }
+            } else if (secret.is_none() || secret.as_ref().is_some_and(|s| s.is_empty()))
+                && body.secrets.contains_key(name)
+            {
+                state.remove(name);
             }
         } else if let Some(snap) = state.by_provider.get_mut(name) {
             snap.base_url = provider.base_url.clone();
@@ -334,10 +335,7 @@ pub async fn test_provider(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
     let live = ai.get();
-    let provider = live
-        .providers
-        .get(&name)
-        .ok_or(WebError::NotFound)?;
+    let provider = live.providers.get(&name).ok_or(WebError::NotFound)?;
     let vault_key = vault_key_for_provider(&name);
     let key = if let Some(snap) = vault.get().get(&name) {
         snap.api_key.clone()

@@ -26,11 +26,7 @@ pub trait SuppressionStore: Send + Sync {
     ) -> SuppressFuture<'a, (Vec<SuppressionRecord>, u64)>;
     fn add<'a>(&'a self, row: SuppressionRecord) -> SuppressFuture<'a, ()>;
     fn remove<'a>(&'a self, id: &'a str) -> SuppressFuture<'a, bool>;
-    fn is_suppressed<'a>(
-        &'a self,
-        channel: &'a str,
-        address: &'a str,
-    ) -> SuppressFuture<'a, bool>;
+    fn is_suppressed<'a>(&'a self, channel: &'a str, address: &'a str) -> SuppressFuture<'a, bool>;
 }
 
 #[derive(Default)]
@@ -51,7 +47,7 @@ impl SuppressionStore for MemorySuppressionStore {
         limit: u64,
     ) -> SuppressFuture<'a, (Vec<SuppressionRecord>, u64)> {
         let mut rows = self.inner.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        rows.sort_by(|a, b| b.created_at_unix.cmp(&a.created_at_unix));
+        rows.sort_by_key(|a| std::cmp::Reverse(a.created_at_unix));
         let total = rows.len() as u64;
         let items = rows
             .into_iter()
@@ -82,11 +78,7 @@ impl SuppressionStore for MemorySuppressionStore {
         Box::pin(async move { Ok(removed) })
     }
 
-    fn is_suppressed<'a>(
-        &'a self,
-        channel: &'a str,
-        address: &'a str,
-    ) -> SuppressFuture<'a, bool> {
+    fn is_suppressed<'a>(&'a self, channel: &'a str, address: &'a str) -> SuppressFuture<'a, bool> {
         let found = self
             .inner
             .lock()
@@ -148,14 +140,10 @@ mod pg {
                         .fetch_one(self.db.pool())
                         .await
                         .map_err(map_sqlx)?;
-                let rows = sqlx::query_as::<_, (
-                    String,
-                    String,
-                    String,
-                    Option<String>,
-                    Option<String>,
-                    i64,
-                )>(
+                let rows = sqlx::query_as::<
+                    _,
+                    (String, String, String, Option<String>, Option<String>, i64),
+                >(
                     "SELECT id, channel, address, reason, created_by, created_at
                      FROM messaging_suppressions
                      ORDER BY created_at DESC

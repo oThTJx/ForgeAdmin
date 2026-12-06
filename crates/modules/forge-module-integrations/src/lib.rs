@@ -9,27 +9,21 @@ mod schema;
 mod vault;
 mod webhooks;
 
-pub use ai_vault::{
-    empty_ai_vault, AiVaultSlot, AiVaultSnapshot, AiVaultState, SharedAiVault,
-};
+pub use ai_vault::{empty_ai_vault, AiVaultSlot, AiVaultSnapshot, AiVaultState, SharedAiVault};
 pub use catalog::{catalog, catalog_json, find as find_provider, ProviderDef};
+#[cfg(feature = "postgres")]
+pub use payment_events::PgPaymentEventStore;
 pub use payment_events::{
     MemoryPaymentEventStore, PaymentEvent, PaymentEventStatus, PaymentEventStore,
-    PaymentEventStoreSlot, SharedPaymentEvents,
+    PaymentEventStoreSlot, SettlementClaim, SharedPaymentEvents,
 };
 pub use payment_verify::{
     assert_amount_match, decrypt_wechat_resource, parse_alipay_settlement, parse_wechat_settlement,
     SettlementNotice,
 };
-#[cfg(feature = "postgres")]
-pub use payment_events::PgPaymentEventStore;
 pub use routes::SharedConnections;
-pub use routes::{
-    kind_access_perm, probe_kind_requires_target, require_kind_write,
-};
-pub use schema::{
-    CONNECTIONS_V4_SQL, PAYMENT_EVENTS_SQL, PAYMENT_EVENTS_V3_SQL, SCHEMA_SQL,
-};
+pub use routes::{kind_access_perm, probe_kind_requires_target, require_kind_write};
+pub use schema::{CONNECTIONS_V4_SQL, PAYMENT_EVENTS_SQL, PAYMENT_EVENTS_V3_SQL, SCHEMA_SQL};
 pub use vault::{ConnectionRow, ConnectionStore, MemoryConnectionStore};
 pub use webhooks::{
     PaymentJobQueueSlot, PaymentMemberAuth, PaymentMemberAuthSlot, SharedPaymentJobQueue,

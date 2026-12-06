@@ -61,7 +61,11 @@ async fn profile_update() {
     let store = MemoryMemberStore::new();
     let member = store.create(None, "old").await.unwrap();
     let updated = store
-        .update_profile(&member.id, Some("新昵称".into()), Some("https://a/b.png".into()))
+        .update_profile(
+            &member.id,
+            Some("新昵称".into()),
+            Some("https://a/b.png".into()),
+        )
         .await
         .unwrap();
     assert_eq!(updated.nickname, "新昵称");

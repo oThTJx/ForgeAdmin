@@ -14,8 +14,7 @@ use forge_auth::{
 use forge_kernel::core::{AttrMap, Identity};
 use forge_kernel::di::ContainerBuilder;
 use forge_run::{
-    MemoryDedupe, MemoryRunStore, NewRun, RunId, RunLifecycleStore, RunStatus, RunStore,
-    RunTrigger,
+    MemoryDedupe, MemoryRunStore, NewRun, RunId, RunLifecycleStore, RunStatus, RunStore, RunTrigger,
 };
 use forge_web::{HandlerFn, HandlerFnBody, Method, Router};
 use forge_web_axum::{serve_with_shutdown, ForgeAxumState};
@@ -45,7 +44,9 @@ impl RunExecutor for TrackingExecutor {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
         Box::pin(async move {
             self.executes.lock().unwrap().push(id.0.clone());
-            let _ = self.store.transition(id, RunStatus::Pending, RunStatus::Running);
+            let _ = self
+                .store
+                .transition(id, RunStatus::Pending, RunStatus::Running);
             let _ = self
                 .store
                 .transition(id, RunStatus::Running, RunStatus::WaitingReview);
@@ -95,18 +96,12 @@ async fn boot() -> Fixture {
         (
             "alice",
             "alice",
-            vec![
-                "runs.create".into(),
-                "runs.review".into(),
-            ],
+            vec!["runs.create".into(), "runs.review".into()],
         ),
         (
             "bob",
             "bob",
-            vec![
-                "runs.create".into(),
-                "runs.review".into(),
-            ],
+            vec!["runs.create".into(), "runs.review".into()],
         ),
         ("star", "star", vec!["*".into()]),
     ] {
@@ -330,10 +325,7 @@ async fn approve_reject_and_self_approval_forbidden() {
         .await
         .unwrap();
     assert_eq!(approve.status(), StatusCode::OK);
-    assert_eq!(
-        fx.store.load(&id).unwrap().status,
-        RunStatus::Succeeded
-    );
+    assert_eq!(fx.store.load(&id).unwrap().status, RunStatus::Succeeded);
 }
 
 #[tokio::test]
@@ -406,7 +398,11 @@ async fn star_only_user_can_start_and_review() {
         .send()
         .await
         .unwrap();
-    assert_eq!(r.status(), StatusCode::OK, "wildcard * must grant runs.create");
+    assert_eq!(
+        r.status(),
+        StatusCode::OK,
+        "wildcard * must grant runs.create"
+    );
 }
 
 #[tokio::test]
@@ -460,5 +456,5 @@ async fn retention_invocation_purges_old_completed() {
     store.set_completed_at(&id, 1); // ancient
     let report = invoke_retention(store.as_ref());
     assert!(report.purged.iter().any(|p| p.0 == id.0), "{report:?}");
-    assert!(matches!(store.load(&id), Err(_)));
+    assert!(store.load(&id).is_err());
 }

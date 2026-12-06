@@ -45,10 +45,7 @@ fn umbrella_only_write_forbidden() {
 
 #[test]
 fn kind_write_allowed() {
-    let user = user_with(&[
-        "integrations.update",
-        "integrations.mail.access",
-    ]);
+    let user = user_with(&["integrations.update", "integrations.mail.access"]);
     assert!(require_kind_write(&user, "email").is_ok());
 
     let star = user_with(&["*"]);
@@ -124,7 +121,13 @@ async fn secret_rotation_records_timestamp() {
 
     // Config-only upsert keeps prior stamp.
     let row2 = store
-        .upsert("smtp", "email", true, json!({ "host": "x" }), BTreeMap::new())
+        .upsert(
+            "smtp",
+            "email",
+            true,
+            json!({ "host": "x" }),
+            BTreeMap::new(),
+        )
         .await
         .unwrap();
     assert_eq!(row2.last_secret_rotated_at.as_deref(), Some(first.as_str()));

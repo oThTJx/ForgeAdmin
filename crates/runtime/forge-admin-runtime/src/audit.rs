@@ -76,9 +76,7 @@ pub trait AuditSink: Send + Sync {
 
     /// Total rows available to the sink (unscoped). Default: `list_recent` length.
     fn count_all(&self) -> AuditFuture<'_, AuditResult<u64>> {
-        Box::pin(async move {
-            Ok(self.list_recent(10_000).await.len() as u64)
-        })
+        Box::pin(async move { Ok(self.list_recent(10_000).await.len() as u64) })
     }
 
     /// Append on the same transaction as the business write.
@@ -139,9 +137,7 @@ impl AuditSink for MemoryAuditLog {
     }
 
     fn count_all(&self) -> AuditFuture<'_, AuditResult<u64>> {
-        Box::pin(async move {
-            Ok(self.entries.lock().expect("poison").len() as u64)
-        })
+        Box::pin(async move { Ok(self.entries.lock().expect("poison").len() as u64) })
     }
 
     fn append_in<'a>(

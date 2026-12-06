@@ -130,7 +130,7 @@ impl CampaignStore for MemoryCampaignStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        rows.sort_by(|a, b| b.created_at_unix.cmp(&a.created_at_unix));
+        rows.sort_by_key(|a| std::cmp::Reverse(a.created_at_unix));
         let total = rows.len() as u64;
         let items = rows
             .into_iter()
@@ -190,10 +190,14 @@ impl CampaignStore for MemoryCampaignStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
-            .filter(|d| campaign_id.map(|cid| d.campaign_id.as_deref() == Some(cid)).unwrap_or(true))
+            .filter(|d| {
+                campaign_id
+                    .map(|cid| d.campaign_id.as_deref() == Some(cid))
+                    .unwrap_or(true)
+            })
             .cloned()
             .collect();
-        rows.sort_by(|a, b| b.updated_at_unix.cmp(&a.updated_at_unix));
+        rows.sort_by_key(|a| std::cmp::Reverse(a.updated_at_unix));
         let total = rows.len() as u64;
         let items = rows
             .into_iter()
@@ -455,10 +459,21 @@ mod pg {
 
         fn get_delivery<'a>(&'a self, id: &'a str) -> CampaignFuture<'a, Option<DeliveryRecord>> {
             Box::pin(async move {
-                let row = sqlx::query_as::<_, (
-                    String, Option<String>, Option<String>, String, String, Option<String>, String,
-                    Option<String>, i32, i64,
-                )>(
+                let row = sqlx::query_as::<
+                    _,
+                    (
+                        String,
+                        Option<String>,
+                        Option<String>,
+                        String,
+                        String,
+                        Option<String>,
+                        String,
+                        Option<String>,
+                        i32,
+                        i64,
+                    ),
+                >(
                     "SELECT id, campaign_id, notification_id, user_id, channel, address,
                             status, error, attempts, updated_at
                      FROM messaging_deliveries WHERE id = $1",
@@ -529,10 +544,21 @@ mod pg {
                         .await
                         .map_err(map_sqlx)?
                 };
-                let rows = sqlx::query_as::<_, (
-                    String, Option<String>, Option<String>, String, String, Option<String>, String,
-                    Option<String>, i32, i64,
-                )>(
+                let rows = sqlx::query_as::<
+                    _,
+                    (
+                        String,
+                        Option<String>,
+                        Option<String>,
+                        String,
+                        String,
+                        Option<String>,
+                        String,
+                        Option<String>,
+                        i32,
+                        i64,
+                    ),
+                >(
                     "SELECT id, campaign_id, notification_id, user_id, channel, address,
                             status, error, attempts, updated_at
                      FROM messaging_deliveries

@@ -140,8 +140,7 @@ mod pg {
                         return Ok(None);
                     }
                 }
-                let factors: Vec<String> =
-                    serde_json::from_value(factors).unwrap_or_default();
+                let factors: Vec<String> = serde_json::from_value(factors).unwrap_or_default();
                 Ok(Some(MfaPendingTicket {
                     token: tok,
                     user_id,

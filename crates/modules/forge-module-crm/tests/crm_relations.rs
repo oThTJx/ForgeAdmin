@@ -67,7 +67,11 @@ fn opportunity_form_uses_title_not_name() {
 #[test]
 fn stage_enum_matches_server_contract() {
     let spec = opportunity_spec();
-    let stage = spec.fields.iter().find(|f| f.key == "stage").expect("stage");
+    let stage = spec
+        .fields
+        .iter()
+        .find(|f| f.key == "stage")
+        .expect("stage");
     assert_eq!(
         stage.validation.enum_values,
         vec![
@@ -111,7 +115,11 @@ fn stage_enum_mismatch_rejected() {
 #[test]
 fn customer_declares_has_many_relations() {
     let customers = customer_spec();
-    let names: Vec<_> = customers.relations.iter().map(|r| r.name.as_str()).collect();
+    let names: Vec<_> = customers
+        .relations
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect();
     for expected in ["contacts", "opportunities", "activities"] {
         assert!(
             names.contains(&expected),

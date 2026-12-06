@@ -13,6 +13,10 @@ const sendCampaign = vi.fn(
 vi.mock("@/forge-client", () => ({
   adminApi: {
     messagingCampaigns: () => listCampaigns(),
+    messagingChannels: async () => ({
+      data: { in_app: true, email: true, sms: true, log: true },
+    }),
+    messagingSuppressions: async () => ({ data: [], total: 0 }),
     sendMessagingCampaign: (body: unknown, idempotencyKey?: string) =>
       sendCampaign(body, idempotencyKey),
   },

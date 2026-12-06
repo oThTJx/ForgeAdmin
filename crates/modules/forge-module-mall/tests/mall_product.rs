@@ -10,12 +10,12 @@ use forge_admin_runtime::{
     PermissionPolicy, Record, RecordId, UserQuery,
 };
 use forge_contracts::capability::{CapabilityContribution, CapabilityInvokeContext};
-use forge_data::{
-    DataResult, ExecutionResult, Executor, MemoryDatabase, Row, Statement, Value,
-};
+use forge_data::{DataResult, ExecutionResult, Executor, MemoryDatabase, Row, Statement, Value};
 use forge_kernel::core::Identity;
 use forge_kernel::module::ModuleAppBuilder;
-use forge_module_distribution::{DefaultCommissionHook, DistributionModule, MemoryDistributionService};
+use forge_module_distribution::{
+    DefaultCommissionHook, DistributionModule, MemoryDistributionService,
+};
 use forge_module_distribution_api::{DistributionHooks, DistributionService};
 use forge_module_mall::{
     test_user_ctx, MallModule, COMPONENT_KEY, MODULE_ID, RESOURCE_ID, TABLE_NAME,
@@ -103,8 +103,7 @@ fn module_contributes_provider_menu_permissions() {
     let dist_mod = DistributionModule::memory();
     let dist = dist_mod.service();
     let db: Arc<dyn Executor> = Arc::new(RecordingExec::new());
-    let module =
-        MallModule::new(Arc::clone(&dist) as Arc<dyn DistributionService>).with_db(db);
+    let module = MallModule::new(Arc::clone(&dist) as Arc<dyn DistributionService>).with_db(db);
     let app = ModuleAppBuilder::new()
         .module(dist_mod)
         .module(module)
@@ -214,8 +213,10 @@ async fn capability_create_persists_mall_order() {
         .find(|e| e.binding.descriptor().id.as_str() == "mall.order.create")
         .expect("mall.order.create");
 
-    let mut identity = Identity::default();
-    identity.user_id = Some("mall-user".into());
+    let identity = Identity {
+        user_id: Some("mall-user".into()),
+        ..Default::default()
+    };
     let out = create
         .binding
         .invoker()

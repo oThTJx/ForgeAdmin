@@ -4,20 +4,21 @@
 
 **Goal:** Make every enabled Forge system and module functionally complete, logically explicit, closed-loop, operable, maintainable, and controllable — proven by tests and CI, not by "it starts".
 
-**Architecture:** A six-phase program. Phase 0 makes safety defaults, tenant mode, payment/notification integrity, and CI evidence truthful. Phase 1 closes system/task/storage. Phase 2 closes messaging/integrations/member, including recipient resolution, live channels, and payment settlement. Phase 3 closes orders/CRM as reference modules, AI, and distribution/mall/affiliate as product modules. Phase 4 closes frontend coverage and day-2 operability. Phase 5 ships release evidence. Each task is a vertical slice following the Capability Closure Contract (spec §2): contract → persistence → authz → audit → UI → recovery → observability → evidence, and leaves the suite green.
+**Architecture:** A six-phase program. Phase 0 makes safety defaults, tenant mode, payment/notification integrity, and CI evidence truthful. Phase 1 closes system/task/storage. Phase 2 closes messaging/integrations/member, including recipient resolution, live channels, and payment settlement. Phase 3 closes orders/CRM as reference modules, AI, and distribution/mall/affiliate as product modules. Phase 4 closes frontend coverage and day-2 operability. Phase 5 ships release evidence. **Capability** tasks (modules/runtime/UI) follow the Capability Closure Contract (spec §2). **Platform** tasks (CI, docs-claims, backup, release) are gates — they prove CCC Evidence, they are not CCC slices themselves.
 
 **Tech Stack:** Rust 2021, Tokio, Axum adapter, Postgres/sqlx, inventory, serde_json; React 18, TypeScript, Ant Design Pro, Vitest, Playwright; PowerShell/bash CI twins; Postgres 15/16, Node 20/22, pnpm 11.22.
 
 **Spec:** `docs/superpowers/specs/2026-12-06-platform-completeness-design.md`
 
-**Status:** Implementation committed / release evidence deferred (终审 2026-12-06).
-Phases 0–4 capability slices are on `master` (10 topical commits after
-`d0f68b0`; ~272 files). Light honesty gates pass (docs-link, docs-claims,
-admin-frontends, dep-edges). They are **not** release-proven: most task Step
-checkboxes below were never flipped during execution, human review gates and
-full `scripts/ci.sh` / workspace / backup / e2e / security-audit / tag remain
-open. Do **not** mark Final Checkpoint or tag `v0.2.0` until Preflight evidence
-is green.
+**Status:** Plan amended (计划审查 2026-12-06) + implementation on `master` /
+release evidence still deferred. Phases 0–4 capability slices landed in 10
+topical commits after `d0f68b0`. Follow-up gate remediation (clippy `-D warnings`,
+fmt LF, MSRV **1.88**, frontend typecheck/test, realtime DI, dict `type_code`,
+mall single-write, WebAuthn Beta copy, CI strip/PG/`pwsh`, **Task 35
+page→OpenAPI matrix**) is in the working tree. **Not** release-proven: full
+`ci.sh` / backup / e2e / security-audit / human sign-off remain open. Do **not**
+mark Final Checkpoint or tag `v0.2.0` until Preflight evidence is green. See
+**Plan defects P1–P8** under Decisions.
 
 ## Global Constraints
 
@@ -26,8 +27,8 @@ is green.
 - `AdminResourceSpec` is Stable v1: additive only; breaking changes need `ADMIN_SPEC_VERSION` bump + ADR + CHANGELOG.
 - Migrations 1..N are frozen; new behavior uses new versions; checksums never edited.
 - Profile enable without Cargo feature fails at boot; no silent module skip.
-- Every behavior change starts with a failing test (RED before GREEN); every task commits separately.
-- Every task leaves `scripts/ci.sh` runnable. Do not add a gate the plan does not also make runnable on Linux and Windows.
+- Every behavior change starts with a failing test (RED before GREEN). Prefer one atomic commit per task; when WIP already spans domains, split into topical commits that each leave focused tests green (do not require a full `ci.sh` pass between every task).
+- Phase / Final checkpoints leave `scripts/ci.sh` runnable. Do not add a gate the plan does not also make runnable on Linux and Windows.
 - No dry-run bypass off loopback; tenant mode is fail-closed; peppers/secrets have no usable defaults.
 - Docs may not claim a gate, test, or capability that the plan does not execute or implement.
 - New module tests go under `<crate>/tests/`; inline tests are not a substitute for behavior suites.
@@ -73,8 +74,21 @@ Every task, including the compact Phase 1–5 cards, runs the same loop:
 | Q3 | **distribution/mall/affiliate become product modules**: provider/router/real page/persistence/authz/audit; default off is allowed, enablement path must be complete. | Phase 3 Tasks 29A–29C |
 | Q4 | **WebAuthn downgraded to Beta**: keep enroll/revoke/status; remove MFA promise; login remains TOTP/recovery. Rationale: assertion ceremony + browser e2e cost exceeds value now; presenting it as MFA is misleading. | Phase 1 Task 10 |
 | Q5 | **Demo data behind `FORGE_SEED_SAMPLES=1`**; admin/menu seeds remain default. | Phase 0 Task 8 |
-| Q6 | **MSRV stays 1.85** (matches `Cargo.toml` + CI). Raising the default graph to 1.88 is **deferred**; `storage-s3`/all-features still needs stable/`aws-sdk-s3` (document feature floor ~1.94.1 when enabled). | Phase 0 Task 6 |
-| Q7 | **Implement live payment**: WeChat v3 `resource` decryption + `out_trade_no`/amount checks; Alipay `trade_status` + amount; live off by default, 503 when keys are missing; atomic claim+enqueue; admin-visible events. Rationale: shipping “accept but lose” is worse than disabling. | Phase 2 Task 19 |
+| Q6 | **MSRV raised to 1.88** (matches `home 0.5.12` floor + `Cargo.toml` + CI). `storage-s3`/all-features still needs stable/`aws-sdk-s3` (document feature floor ~1.94.1 when enabled). | Phase 0 Task 6 |
+| Q7 | **Implement payment settlement (verify path)**: WeChat v3 `resource` decryption + `out_trade_no`/amount; Alipay `trade_status` + amount; **`FORGE_PAYMENT_DRY_RUN` default off** (loopback+explicit only); when dry-run is off and platform keys are missing → **503** (do not accept unsigned/unverified); claim+enqueue atomic; admin-visible events. Rationale: “accept but lose” is worse than refusing. | Phase 2 Task 19 (crypto/settle); Task 4 owns default-verify + idempotency only |
+
+### Plan defects (review 2026-12-06) — amend before further execution
+
+| # | Defect | Fix in this revision |
+|---|---|---|
+| P1 | Task 2 invented `validate_role_write` / `CatalogFuture` while Task 0 already named the real APIs | Task 2 interfaces → `validate_role_permissions` / `validate_user_mutation` |
+| P2 | Task 4 WIP and Task 19 both claimed WeChat decrypt / Alipay `trade_status` / atomic enqueue | Task 4 = verify-by-default + skew + duplicate id; Task 19 = decrypt, amount, claim+enqueue, admin events |
+| P3 | Task 7 said remove host `resource_definition` bypass but only named orders; OpenAPI still harvested messaging via free fn | Task 7 requires Contribution-only harvest for **all** modules incl. messaging; code must match |
+| P4 | Phase 1–5 cards skip the Task Execution Template (no named RED tests / steps) | Compact cards are **acceptance**; expand to named tests before executing a card; do not treat prose as done |
+| P5 | Task 35 left page→OpenAPI matrix “optional”, contradicting spec C12 / CCC UI | Matrix is **required** before Final Checkpoint (not optional residual) |
+| P6 | Spec Decision Q6 mapped to C12 (frontend) | Spec amended → §5 compat; plan already pointed at Task 6 |
+| P7 | Plan journal (Task 0 + WIP callouts) mixed bootstrap with product work | Task 0 remains one-shot bootstrap only; new work starts at Task 1+ without re-opening WIP archaeology |
+| P8 | Docs claimed dry-run “default on” while kernel defaults off | UPGRADING aligned with CONFIGURATION / INTEGRATIONS |
 
 ---
 
@@ -127,10 +141,10 @@ Every task, including the compact Phase 1–5 cards, runs the same loop:
 - Modify: `crates/modules/forge-module-system/src/catalog.rs` (permission catalog read)
 - Test: `crates/modules/forge-module-system/tests/role_guard.rs`, `tests/user_guard.rs`
 
-**Interfaces:**
-- `fn all_permission_codes(&self) -> CatalogFuture<'_, Vec<String>>` on `Catalog`; excludes `"*"` from grantable writes. (Do not overload the module-local `permission_codes()` seed helper.)
-- `fn validate_role_write(actor: &CurrentUser, codes: &[String], catalog: &dyn Catalog) -> Result<(), WebError>` rejects `"*"`, unknown codes, and codes the actor lacks (unless actor holds `"*"`).
-- `fn validate_user_write(actor: &CurrentUser, target_id: &str, input: &UserWrite, target_permissions: &[String], target_attrs: &AttrMap) -> Result<(), WebError>` rejects self role/status change, target permissions ⊄ actor, and `tenant`/`dept_scope` writes.
+**Interfaces:** (keep names from Task 0 / `authz_guard.rs` — do not invent a second API)
+- `validate_role_permissions(actor, published_codes, requested)` rejects `"*"` (unless actor holds `"*"`), unknown codes, and codes the actor lacks.
+- `validate_user_mutation(UserMutationCheck { … })` rejects self role/status escalation, target permissions ⊄ actor, and protected attr writes (`tenant` / `dept_scope` / `perm_version`).
+- Grantable catalog for writes comes from the published permission list (exclude inventing codes); do not overload the module-local `permission_codes()` seed helper.
 
 - [ ] **Step 1: Write failing tests** for wildcard, unknown code, subset violation, self role change, tenant attr write.
 - [ ] **Step 2: Run** `cargo test -p forge-module-system --test role_guard --test user_guard` → FAIL.
@@ -169,16 +183,16 @@ Every task, including the compact Phase 1–5 cards, runs the same loop:
 
 ### Task 4: Payment webhooks verify by default
 
-> WIP: default-off via `dev_mode`, ±300s timestamp, and enqueue call exist. Enqueue is still warn-only/non-atomic, WeChat `resource` is not decrypted, and Alipay does not check `trade_status`; finish these here.
+> **Scope boundary (P2):** this task = dry-run default off, signature/timestamp verify, duplicate event id short-circuit. **Do not** implement WeChat `resource` decrypt, Alipay `trade_status`/amount, or atomic claim+enqueue here — that is Task 19 (Q7).
 
 **Files:**
 - Modify: `crates/modules/forge-module-integrations/src/webhooks.rs`
 - Modify: `crates/modules/forge-module-integrations/src/lib.rs`
-- Test: `crates/modules/forge-module-integrations/tests/webhook_verify.rs`
+- Test: `tests/payment_settlement.rs` (canonical suite; do not require a separate `webhook_verify.rs` filename)
 
 **Interfaces:**
-- `forge_kernel::payment_dry_run` defaults `false` (shared dev-mode helper; update it once, not per module).
-- Webhook call sites use the existing `verify_wechat_pay_v3(...)` / `verify_alipay_rsa2(...)` unconditionally; `PAYMENT_TIMESTAMP_SKEW_SECS` remains the single time-window source.
+- `forge_kernel::payment_dry_run` defaults `false` (shared `dev_mode`; loopback + explicit env only).
+- Webhook call sites use `verify_wechat_pay_v3(...)` / `verify_alipay_rsa2(...)` when not dry-run; `PAYMENT_TIMESTAMP_SKEW_SECS` is the single time-window source.
 - Duplicate event id → success without side effects.
 
 - [ ] **Step 1: Write failing tests** for unsigned, stale timestamp, duplicate id.
@@ -217,24 +231,24 @@ Every task, including the compact Phase 1–5 cards, runs the same loop:
 ### Task 6: CI is truthful and runnable
 
 > Claimed: `rustfmt.toml` Unix, `ci.sh` runs `pnpm test`, clippy fixes landed in WIP.
-> Q6 amended: keep MSRV **1.85**; do not raise to 1.88 in this plan revision.
+> Q6 restored: raise MSRV to **1.88** (original upgrade decision; `home 0.5.12` requires it).
 
 **Files:**
 - Modify: `rustfmt.toml` (`newline_style = "Unix"`)
 - Modify: `crates/runtime/forge-web/src/middleware.rs` (clippy `question_mark`)
-- Modify: `docs/SUPPORTED-VERSIONS.md`, `.github/workflows/ci.yml` (stay on 1.85)
+- Modify: `docs/SUPPORTED-VERSIONS.md`, `.github/workflows/ci.yml` (MSRV **1.88**)
 - Modify: `scripts/ci.sh`, `scripts/check-standards.ps1`, `scripts/ci-pg.sh`
 - Modify: `apps/forge-admin/web/package.json` only if scripts are missing
 
 **Interfaces:**
-- Matrix: Rust `1.85` + `stable`, Postgres 15/16, Node 20/22.
-- `workspace.package.rust-version = "1.85"`; MSRV job = default features. `--all-features` on stable when `storage-s3` pulls `aws-sdk-s3` (feature floor ~1.94.1).
+- Matrix: Rust `1.88` + `stable`, Postgres 15/16, Node 20/22.
+- `workspace.package.rust-version = "1.88"`; MSRV job = default features. `--all-features` on stable when `storage-s3` pulls `aws-sdk-s3` (feature floor ~1.94.1).
 - `ci.sh` runs `cargo fmt --all --check`, clippy `-D warnings`, `pnpm --filter forge-admin-web test`, `check-strip-matrix`, and `ci-pg.sh` fails when `CI=true` and `FORGE_DATABASE_URL` is unset.
 - No script invokes `powershell` when only `pwsh` exists.
 
 - [ ] **Step 1: Reproduce** fmt and clippy failures; record output.
 - [ ] **Step 2: Change** newline style; run `cargo fmt --all`; fix clippy.
-- [ ] **Step 3: Keep MSRV 1.85** (Q6 amended); document `storage-s3` feature floor on stable.
+- [ ] **Step 3: Raise MSRV to 1.88** (Q6); document `storage-s3` feature floor on stable.
 - [ ] **Step 4: Fix Linux path** and add frontend/strip/PG enforcement.
 - [ ] **Step 5: Verify** fmt, clippy, `pnpm test`, bounded `ci.sh` → PASS.
 - [ ] **Step 6: Commit** `ci: make the release gate truthful on Linux and Windows`.
@@ -253,7 +267,7 @@ Every task, including the compact Phase 1–5 cards, runs the same loop:
 **Interfaces:**
 - `fn take_required<T: Send + Sync + 'static>(&mut self, slot: &str) -> Result<T, AssemblyError>` for Router / AdminResource / Migration / JobHandler; Menu/Permission optional.
 - `JobRegistry::register(...) -> Result<(), JobError>` returns `DuplicateJob(name)`.
-- Host reads only `AdminResourceContribution`; remove `orders::resource_definition()` calls.
+- Host / OpenAPI / schema export read **only** `AdminResourceContribution` (incl. messaging). No `resource_definitions()` / `resource_definition()` harvest bypass in `openapi_catalog` or host wiring. Module-internal helpers may still build the same specs for `Module::register`.
 
 - [ ] **Step 1: Write failing tests** for missing Router/Resource, duplicate job, host spec equality.
 - [ ] **Step 2: Run** → FAIL.
@@ -287,6 +301,8 @@ Every task, including the compact Phase 1–5 cards, runs the same loop:
 ---
 
 ## Phase 1 — System, Task, Storage Closure
+
+> **Execution note (P4):** Tasks 9–35 are acceptance cards. Before implementing a card, expand it to the Task Execution Template (named failing tests → RED → minimal fix → focused gate → docs line → commit). Do not mark a card Complete from prose alone.
 
 ### Task 9: User lifecycle is operable end to end
 
@@ -358,7 +374,7 @@ Every task, including the compact Phase 1–5 cards, runs the same loop:
 ### Task 19: Payment settlement is closed and atomic
 
 **Files:** `integrations/src/webhooks.rs`, `integrations/src/payment_verify.rs`, `integrations/src/payment_events.rs`, `orders/src/payment_job.rs`, `apps/forge-admin/server/src/wiring/*`, new admin event route/page, `tests/payment_settlement.rs`.
-**Acceptance (Q7: live implemented, off by default):** WeChat v3 `resource` decrypted and `out_trade_no`/amount verified; Alipay `trade_status` (success only) and amount checked; claim + enqueue atomic; enqueue failure visible and re-drivable; payment events have an admin list/detail; forged/closed/refunded notifications never mark paid; live disabled by default and missing keys return 503. **Tests:** valid paid, invalid ciphertext, closed Alipay, missing key 503, enqueue failure, duplicate replay, mismatched amount.
+**Acceptance (Q7; builds on Task 4):** WeChat v3 `resource` decrypted and `out_trade_no`/amount verified; Alipay `trade_status` (success only) and amount checked; claim + enqueue atomic; enqueue failure visible and re-drivable; payment events have an admin list/detail; forged/closed/refunded notifications never mark paid; when not dry-run, missing platform keys return **503** (refuse), never mark paid. **Tests:** valid paid, invalid ciphertext, closed Alipay, missing key 503, enqueue failure, duplicate replay, mismatched amount.
 
 ### Task 20: Integration writes, rotation, and apply atomicity
 
@@ -480,18 +496,20 @@ Every task, including the compact Phase 1–5 cards, runs the same loop:
 
 ### Task 35: Menu/page/API coverage gate
 
-**Files:** `scripts/check-admin-frontends.mjs`, `web` tests.
+**Files:** `scripts/check-admin-frontends.mjs`, OpenAPI catalog / export, `web` tests.
 **Acceptance:** menu `component_key` → registry page; schema resource → component map
 (incl. affiliate); feature-gated keys allowed absent when resource not in schema;
 orphan registry keys and orphan `src/pages` fail; runs in CI via
-`check-admin-frontends`. **Open gap:** full page→OpenAPI endpoint matrix is not
-yet asserted (menu/page coverage only).
+`check-admin-frontends`. **Required for Final Checkpoint (P5 / spec C12):** assert
+page → OpenAPI path coverage for enabled menus (no “backend-only” operator
+surface without a linked operation, and no dead page with zero documented routes).
 
 ### Checkpoint: after Tasks 30–35
 
-- [ ] e2e green against disposable Postgres (`GOLDEN=1` / `e2e-admin` — **not proven**).
-- [ ] Backup/restore and upgrade rehearsal green (`REQUIRE_BACKUP=1` — **not proven**).
-- [x] Coverage gate + schema-drift machinery present (`check-admin-frontends`, drift banner).
+- [ ] e2e green against disposable Postgres (`GOLDEN=1` / `e2e-admin`).
+- [ ] Backup/restore and upgrade rehearsal green (`REQUIRE_BACKUP=1`).
+- [x] Coverage gate includes menu/page **and** page→OpenAPI matrix (`scripts/check-admin-frontends.mjs` + KB/MCP/runs/payment-events OpenAPI ops).
+- [x] Schema-drift banner + match/mismatch tests.
 - [ ] Human review before release.
 
 ---
@@ -521,7 +539,7 @@ yet asserted (menu/page coverage only).
 ### Closed in remediation pass
 
 1. **Honesty** — Status rewritten; Phase 4/Final overclaims reverted; Task 35 acceptance narrowed.
-2. **Q6** — MSRV stays **1.85** (Decision + SUPPORTED + Task 6 amended).
+2. **Q6** — MSRV raised to **1.88** (Decision restored; SUPPORTED + CI + Cargo.toml).
 3. **Phase 0 evidence** — added/mapped:
 
 | Plan name | Evidence now |
@@ -532,9 +550,14 @@ yet asserted (menu/page coverage only).
 | `webhook_verify` | `payment_settlement.rs` (canonical name) |
 | `ai_provider_ssrf` | `http/egress.rs` + `tests/ai_provider_ssrf.rs`; validate on provider write + probe |
 
+### Closed in gate remediation (post-review follow-up)
+
+4. **Commit train** — done (10 topical commits on `master`); additional remediation still uncommitted in working tree.
+5. **P0 review blockers** — clippy workspace `-D warnings`, fmt Unix newlines, realtime_auth DI + hello contract, frontend typecheck/vitest, Q6 MSRV **1.88**, CI strip-matrix + `REQUIRE_PG` fail-closed + in-process pwsh standards, dict `type_code`, mall PG-only product write, WebAuthn Beta/not-MFA copy.
+6. **Task 35 page→OpenAPI matrix** — implemented in `check-admin-frontends.mjs` (`PAGE_OPENAPI_PREFIXES`); OpenAPI catalog documents KB/MCP/runs/payment-events operator surfaces; `openapi_catalog` unit tests green.
+
 ### Still open
 
-4. **Commit train** — done (10 topical commits on `master`). Tree clean except local `?? .cursor/settings.json`.
-5. **Release gates** — `ci.sh`, `REQUIRE_BACKUP=1`, optional `GOLDEN=1`, `security-audit`, then version bump + `v0.2.0`.
-6. **Task 35 gap** — optional: page→endpoint OpenAPI matrix.
-7. **Human review / Final Checkpoint** — after gates green.
+7. **Release gates** — full `scripts/ci.sh`, `REQUIRE_BACKUP=1`, `GOLDEN=1` e2e, `security-audit` (advisory DB), then version bump + `v0.2.0`.
+8. **Human review / Final Checkpoint** — after Preflight green on a clean commit.
+9. **Commit the remediation train** — topical commits for gate fixes (not tagged complete until CI evidence).

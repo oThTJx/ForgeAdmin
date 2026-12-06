@@ -1,10 +1,10 @@
 //! Phase 0 Task 3 — tenant required mode preflight + allowlist.
 
+use forge_admin_runtime::{AdminFieldSpec, AdminResourceSpec};
 use forge_admin_server::config::{
     default_tenant_unscoped_allow, parse_tenant_unscoped_allow, tenant_resource_unscoped_allowed,
 };
 use forge_admin_server::wiring::admin::preflight_tenant_fields;
-use forge_admin_runtime::{AdminFieldSpec, AdminResourceSpec};
 
 fn business(id: &str, tenant: bool) -> AdminResourceSpec {
     let mut s = AdminResourceSpec::new(id, "access");

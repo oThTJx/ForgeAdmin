@@ -87,13 +87,11 @@ pub fn resource_definition() -> AdminResourceSpec {
         )
         .field(AdminFieldSpec::text("id").required().read_only())
         .field(AdminFieldSpec::text("title").required())
-        .field(
-            AdminFieldSpec::int("qty").with_validation(FieldValidation {
-                min: Some(1.0),
-                max: Some(1_000_000.0),
-                ..Default::default()
-            }),
-        )
+        .field(AdminFieldSpec::int("qty").with_validation(FieldValidation {
+            min: Some(1.0),
+            max: Some(1_000_000.0),
+            ..Default::default()
+        }))
         .field(AdminFieldSpec::text("owner_id"))
         .field(AdminFieldSpec::text("site"))
         .field(AdminFieldSpec::text("dept_id"))
@@ -355,14 +353,15 @@ mod tests {
     #[test]
     fn soft_delete_filter_binds_boolean() {
         let db: Arc<dyn Executor> = Arc::new(MemoryDatabase::new());
-        let provider = TableResourceProvider::new(db, "orders", "id", ORDERS_COLUMNS.iter().copied())
-            .with_column_types([
-                ("qty", ColumnType::Int),
-                ("deleted", ColumnType::Bool),
-                ("version", ColumnType::Int),
-            ]);
-        let principal = AdminPrincipal::new("admin", ["orders.access", "orders.scope.all"])
-            .with_entry("admin");
+        let provider =
+            TableResourceProvider::new(db, "orders", "id", ORDERS_COLUMNS.iter().copied())
+                .with_column_types([
+                    ("qty", ColumnType::Int),
+                    ("deleted", ColumnType::Bool),
+                    ("version", ColumnType::Int),
+                ]);
+        let principal =
+            AdminPrincipal::new("admin", ["orders.access", "orders.scope.all"]).with_entry("admin");
         let mut query = UserQuery::new(RESOURCE_ID);
         query.filters.insert("deleted".into(), "false".into());
         let secured = secure_query(

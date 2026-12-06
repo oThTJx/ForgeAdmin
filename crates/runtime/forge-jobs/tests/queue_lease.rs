@@ -162,7 +162,8 @@ impl JobHandler for SlowJob {
 async fn worker_renews_lease_while_a_long_handler_runs() {
     let queue = Arc::new(MemoryJobQueue::new().with_lease(Duration::from_millis(80)));
     let mut reg = JobRegistry::new();
-    reg.register(JobDefinition::new("slow"), Arc::new(SlowJob));
+    reg.register(JobDefinition::new("slow"), Arc::new(SlowJob))
+        .expect("register");
     let worker = Arc::new(JobWorker::new(reg, queue.clone()));
     let principal = JobPrincipal::anonymous();
     worker

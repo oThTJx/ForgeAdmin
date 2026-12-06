@@ -76,13 +76,7 @@ pub fn catalog() -> &'static [ProviderDef] {
             title_zh: "OIDC / 三方登录",
             title_en: "OIDC / social login",
             secret_fields: &["client_secret"],
-            config_fields: &[
-                "issuer",
-                "client_id",
-                "redirect_uri",
-                "audience",
-                "label",
-            ],
+            config_fields: &["issuer", "client_id", "redirect_uri", "audience", "label"],
         },
         ProviderDef {
             provider_key: "openai_compat",

@@ -231,11 +231,7 @@ pub trait MessagePublisher: Send + Sync {
     }
 
     /// Cancel a draft / queued / sending campaign.
-    fn cancel_campaign<'a>(
-        &'a self,
-        _ctx: &'a ModuleContext,
-        id: &'a str,
-    ) -> MsgFuture<'a, ()> {
+    fn cancel_campaign<'a>(&'a self, _ctx: &'a ModuleContext, id: &'a str) -> MsgFuture<'a, ()> {
         let _ = id;
         Box::pin(async { Err(ApiError::Invalid("cancel not supported".into())) })
     }
@@ -260,12 +256,7 @@ pub trait RecipientDirectory: Send + Sync {
 
 /// Channel drivers (Log / SMTP / etc.). Host or module binds implementations.
 pub trait EmailTransport: Send + Sync {
-    fn send<'a>(
-        &'a self,
-        to: &'a str,
-        subject: &'a str,
-        body: &'a str,
-    ) -> MsgFuture<'a, ()>;
+    fn send<'a>(&'a self, to: &'a str, subject: &'a str, body: &'a str) -> MsgFuture<'a, ()>;
 }
 
 /// Structured SMS payload (CN providers need sign + template code + params).

@@ -7,17 +7,18 @@ use forge_module_system::system_menu_seeds;
 #[test]
 fn every_leaf_menu_has_component_key() {
     let seeds = system_menu_seeds();
-    let leaves: Vec<_> = seeds
-        .iter()
-        .filter(|m| m.menu_type != "dir")
-        .collect();
+    let leaves: Vec<_> = seeds.iter().filter(|m| m.menu_type != "dir").collect();
     assert!(!leaves.is_empty());
     for menu in &leaves {
         let key = menu
             .component_key
             .as_deref()
             .unwrap_or_else(|| panic!("leaf menu {} missing component_key", menu.id));
-        assert!(!key.is_empty(), "leaf menu {} has empty component_key", menu.id);
+        assert!(
+            !key.is_empty(),
+            "leaf menu {} has empty component_key",
+            menu.id
+        );
         assert_eq!(
             menu.id.as_str(),
             key,

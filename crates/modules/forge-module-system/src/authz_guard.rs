@@ -61,13 +61,13 @@ pub fn validate_user_mutation(check: UserMutationCheck<'_>) -> Result<(), String
     if self_edit && (check.changing_roles || check.changing_status || check.changing_tenant) {
         return Err("cannot change own roles, status, or tenant".into());
     }
-    if check.changing_roles || check.changing_tenant {
-        if !actor_covers(
+    if (check.changing_roles || check.changing_tenant)
+        && !actor_covers(
             check.actor_permissions.iter().map(|s| s.as_str()),
             check.resulting_permissions.iter().map(|s| s.as_str()),
-        ) {
-            return Err("cannot assign roles/permissions beyond your own".into());
-        }
+        )
+    {
+        return Err("cannot assign roles/permissions beyond your own".into());
     }
     Ok(())
 }

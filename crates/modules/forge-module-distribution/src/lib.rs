@@ -63,18 +63,12 @@ impl DistributionModule {
     pub fn memory() -> Self {
         let service = Arc::new(MemoryDistributionService::new());
         service.set_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)));
-        Self {
-            service,
-            db: None,
-        }
+        Self { service, db: None }
     }
 
     /// Product host: reuse the shared memory service + optional Executor for PG.
     pub fn from_service(service: Arc<MemoryDistributionService>) -> Self {
-        Self {
-            service,
-            db: None,
-        }
+        Self { service, db: None }
     }
 
     pub fn with_db(mut self, db: Arc<dyn Executor>) -> Self {
@@ -163,10 +157,7 @@ impl DistributionModule {
             ),
             CapabilityBinding::new(
                 Self::accrue_descriptor(),
-                Arc::new(AccrueInvoker {
-                    service,
-                    db,
-                }),
+                Arc::new(AccrueInvoker { service, db }),
             ),
         ]
     }
@@ -398,25 +389,29 @@ impl CapabilityInvoker for AccrueInvoker {
 
             // Prefer durable PG when the host wired an Executor.
             if let Some(db) = &self.db {
-                if let Some(existing) = pg::find_accrual_id_by_key(db, key.as_str())
-                    .await
-                    .map_err(|e| {
-                        forge_contracts::capability::CapabilityError::new(
-                            forge_contracts::capability::CapabilityErrorCode::Unknown,
-                            e,
-                        )
-                    })?
+                if let Some(existing) =
+                    pg::find_accrual_id_by_key(db, key.as_str())
+                        .await
+                        .map_err(|e| {
+                            forge_contracts::capability::CapabilityError::new(
+                                forge_contracts::capability::CapabilityErrorCode::Unknown,
+                                e,
+                            )
+                        })?
                 {
                     return Ok(json!({ "accrual_id": existing }));
                 }
             }
 
-            let id = self.service.accrue(&mctx, &key, order_id, total).map_err(|e| {
-                forge_contracts::capability::CapabilityError::new(
-                    forge_contracts::capability::CapabilityErrorCode::Unknown,
-                    e.to_string(),
-                )
-            })?;
+            let id = self
+                .service
+                .accrue(&mctx, &key, order_id, total)
+                .map_err(|e| {
+                    forge_contracts::capability::CapabilityError::new(
+                        forge_contracts::capability::CapabilityErrorCode::Unknown,
+                        e.to_string(),
+                    )
+                })?;
 
             if let Some(db) = &self.db {
                 let plan = self
@@ -474,9 +469,10 @@ forge_kernel::forge_module_registration!(
             mem.set_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)));
             mem
         };
-        Ok(Arc::new(
-            DistributionModule::from_service(service).with_db(Arc::clone(&exec.0)),
-        ) as Arc<dyn Module>)
+        Ok(
+            Arc::new(DistributionModule::from_service(service).with_db(Arc::clone(&exec.0)))
+                as Arc<dyn Module>,
+        )
     }
 );
 
@@ -494,7 +490,8 @@ impl Module for DistributionModule {
                 Ok(Arc::clone(&service_di) as Arc<dyn DistributionService>)
             })
             .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let shared = SharedDistributionService(Arc::clone(&self.service) as Arc<dyn DistributionService>);
+        let shared =
+            SharedDistributionService(Arc::clone(&self.service) as Arc<dyn DistributionService>);
         registrar
             .services()
             .singleton::<SharedDistributionService>(move || Ok(shared.clone()))
@@ -536,9 +533,10 @@ impl Module for DistributionModule {
             let provider_di = provider.clone();
             registrar
                 .services()
-                .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || {
-                    Ok(provider_di.clone())
-                })
+                .bind_named::<dyn ResourceDataProvider>(
+                    RESOURCE_ID,
+                    move || Ok(provider_di.clone()),
+                )
                 .map_err(|e| ModuleError::Message(e.to_string()))?;
             registrar.contribute_merge(
                 ResourceProviderContribution::single(RESOURCE_ID, provider),

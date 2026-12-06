@@ -57,8 +57,7 @@ pub fn build_model_gateway(
     if !ai.enabled() {
         return ModelGateway::new(ai.clone()).map_err(|e| format!("model gateway: {e}"));
     }
-    let mut gateway =
-        ModelGateway::new(ai.clone()).map_err(|e| format!("model gateway: {e}"))?;
+    let mut gateway = ModelGateway::new(ai.clone()).map_err(|e| format!("model gateway: {e}"))?;
     for provider_name in ai.providers.keys() {
         let env_provider = match OpenAiCompatProvider::from_ai_config(ai, provider_name) {
             Ok(p) => p,
@@ -66,9 +65,8 @@ pub fn build_model_gateway(
                 let base = ai
                     .effective_base_url(provider_name)
                     .map_err(|e| format!("provider `{provider_name}`: {e}"))?;
-                OpenAiCompatProvider::with_base_url(&base, "").map_err(|e| {
-                    format!("provider `{provider_name}` base url: {e}")
-                })?
+                OpenAiCompatProvider::with_base_url(&base, "")
+                    .map_err(|e| format!("provider `{provider_name}` base url: {e}"))?
             }
         };
         let provider = VaultPreferProvider {
@@ -237,17 +235,14 @@ impl forge_model::Provider for VaultPreferProvider {
         Box::pin(async move {
             let snap = {
                 let state = self.vault.get();
-                state
-                    .get(self.provider_name.as_str())
-                    .cloned()
-                    .or_else(|| {
-                        // Legacy single-card vault was keyed as `openai`.
-                        if self.provider_name == "openai" {
-                            state.get("openai").cloned()
-                        } else {
-                            None
-                        }
-                    })
+                state.get(self.provider_name.as_str()).cloned().or_else(|| {
+                    // Legacy single-card vault was keyed as `openai`.
+                    if self.provider_name == "openai" {
+                        state.get("openai").cloned()
+                    } else {
+                        None
+                    }
+                })
             };
             if let Some(snap) = snap {
                 if snap.api_key.trim().is_empty() {
@@ -337,9 +332,7 @@ async fn load_docs_source(
 
     let cfg = knowledge_section();
     let enabled = cfg.enabled.unwrap_or(true);
-    let tool = cfg
-        .tool
-        .unwrap_or_else(|| "docs.search".into());
+    let tool = cfg.tool.unwrap_or_else(|| "docs.search".into());
     let index_rel = cfg
         .index
         .unwrap_or_else(|| "scripts/kb/out/index.json".into());

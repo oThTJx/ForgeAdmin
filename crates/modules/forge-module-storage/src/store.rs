@@ -337,9 +337,9 @@ impl FileStore for MemoryFileStore {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("poison");
             let before = guard.intents.len();
-            guard.intents.retain(|i| {
-                i.completed_at_unix.is_some() || i.expires_at_unix >= now_unix
-            });
+            guard
+                .intents
+                .retain(|i| i.completed_at_unix.is_some() || i.expires_at_unix >= now_unix);
             Ok((before - guard.intents.len()) as u64)
         })
     }

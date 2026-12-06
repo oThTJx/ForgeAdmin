@@ -37,7 +37,7 @@ them together.
 
 13. [x] Changelog entry for user-visible changes under a single pre-tag `Unreleased` section (or the new version section created at tag time).
 14. [x] `docs/UPGRADING.md` updated for readiness checks / worker probe / metrics (Task 34).
-15. [x] `docs/SUPPORTED-VERSIONS.md` still matches pins in repo (Rust 1.85, Node 20/22, pnpm 11.22, PG 15/16).
+15. [x] `docs/SUPPORTED-VERSIONS.md` still matches pins in repo (Rust 1.88, Node 20/22, pnpm 11.22, PG 15/16).
 16. [x] Live-doc allowlist includes ops runbooks/dashboards; `node scripts/check-docs-links.mjs` expected PASS before tag.
 17. [x] Operator surfaces documented: [ops/RUNBOOKS.md](ops/RUNBOOKS.md),
     [ops/DASHBOARDS.md](ops/DASHBOARDS.md), [ops/BACKUP.md](ops/BACKUP.md);

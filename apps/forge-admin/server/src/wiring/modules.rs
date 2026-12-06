@@ -21,13 +21,13 @@ use forge_contracts::capability::CapabilityContribution;
 use forge_data::{Executor, SharedExecutor};
 use forge_data_postgres::PgDatabase;
 use forge_jobs::JobHandlerContribution;
-#[cfg(feature = "agent-run")]
-use forge_run::RunKindContribution;
 use forge_kernel::core::ModuleId;
 use forge_kernel::di::ContainerBuilder;
 use forge_kernel::module::{
     compiled, ModuleAppBuilder, ModuleBuildContext, ModuleRegistration, ServiceBag,
 };
+#[cfg(feature = "agent-run")]
+use forge_run::RunKindContribution;
 use forge_web::{PublicRouterContribution, Router, RouterContribution};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -158,9 +158,7 @@ pub fn build_modules(
     } else {
         let bag = registration.contributions_mut();
         (
-            bag.take::<RouterContribution>()
-                .unwrap_or_default()
-                .router,
+            bag.take::<RouterContribution>().unwrap_or_default().router,
             bag.take::<AdminResourceContribution>()
                 .unwrap_or_default()
                 .resources,

@@ -233,8 +233,7 @@ pub fn parse_index_file(
 ) -> Result<Vec<(String, String, DocAudience)>, String> {
     let raw = std::fs::read_to_string(index_path)
         .map_err(|e| format!("kb index {}: {e}", index_path.display()))?;
-    let file: IndexFile =
-        serde_json::from_str(&raw).map_err(|e| format!("kb index json: {e}"))?;
+    let file: IndexFile = serde_json::from_str(&raw).map_err(|e| format!("kb index json: {e}"))?;
     let mut out = Vec::with_capacity(file.documents.len());
     for entry in file.documents {
         if entry.path.is_empty() || entry.body.is_empty() {

@@ -128,7 +128,7 @@ export function DictsPage() {
                   : t("dicts.items")
               }
               fixedFilters={{ type_code: selectedCode }}
-              createDefaults={{ type_code: selectedCode, dict_type: selectedCode }}
+              createDefaults={{ type_code: selectedCode }}
             />
           ) : (
             <div className="fa-card fa-dict-empty">

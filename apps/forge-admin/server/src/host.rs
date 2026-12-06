@@ -90,12 +90,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         }
     };
     let users_dyn: SharedUsers = users.clone();
-    let enterprise = wiring::enterprise_auth::build(
-        &config,
-        &db,
-        session_auth,
-        users_dyn.clone(),
-    )?;
+    let enterprise = wiring::enterprise_auth::build(&config, &db, session_auth, users_dyn.clone())?;
     let auth = enterprise.auth.clone();
     let tenant_mode = enterprise.tenant_mode;
 
@@ -132,10 +127,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let ai_vault = forge_module_integrations::empty_ai_vault();
     let (email_driver, sms_driver, objects_driver, integrations_slots, vault_for_wechat) =
         if integrations_enabled {
-            let pepper = resolve_integrations_pepper(
-                config.integrations_pepper.as_deref(),
-                loopback,
-            )?;
+            let pepper =
+                resolve_integrations_pepper(config.integrations_pepper.as_deref(), loopback)?;
             let store: Arc<dyn forge_module_integrations::ConnectionStore> = Arc::new(
                 forge_module_integrations::PgConnectionStore::with_pepper(db.clone(), &pepper)
                     .map_err(|e| format!("integrations vault: {e}"))?,
@@ -156,18 +149,14 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 );
             }
             let apply: Arc<dyn forge_module_integrations::IntegrationApply> = runtime.clone();
-            let payment_events: Arc<dyn forge_module_integrations::PaymentEventStore> =
-                Arc::new(forge_module_integrations::PgPaymentEventStore::new(db.clone()));
+            let payment_events: Arc<dyn forge_module_integrations::PaymentEventStore> = Arc::new(
+                forge_module_integrations::PgPaymentEventStore::new(db.clone()),
+            );
             (
                 runtime.email_facade(),
                 runtime.sms_facade(),
                 runtime.objects_facade(),
-                Some((
-                    store.clone(),
-                    apply,
-                    payment_events,
-                    ai_vault.clone(),
-                )),
+                Some((store.clone(), apply, payment_events, ai_vault.clone())),
                 Some(store),
             )
         } else {
@@ -208,10 +197,9 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let (member_slots, payment_member_auth) = if member_enabled {
         let store: Arc<dyn forge_module_member::MemberStore> =
             Arc::new(forge_module_member::PgMemberStore::new(db.clone()));
-        let wechat: Arc<dyn forge_module_member::WeChatLogin> =
-            Arc::new(HostWeChatLogin {
-                vault: vault_for_wechat.clone(),
-            });
+        let wechat: Arc<dyn forge_module_member::WeChatLogin> = Arc::new(HostWeChatLogin {
+            vault: vault_for_wechat.clone(),
+        });
         let auth: Arc<dyn forge_module_integrations::PaymentMemberAuth> =
             Arc::new(HostPaymentMemberAuth {
                 store: store.clone(),
@@ -237,23 +225,20 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(not(feature = "member"))]
     let _ = (vault_for_wechat, sms_for_member);
 
-    let integrations_slots = match integrations_slots {
-        Some((store, apply, payment_events, ai_vault)) => {
-            Some(wiring::modules::IntegrationsAssembleSlots {
-                connections: forge_module_integrations::ConnectionStoreSlot(store),
-                apply: forge_module_integrations::OptionalApplySlot(Some(apply)),
-                payment_events: forge_module_integrations::PaymentEventStoreSlot(payment_events),
-                payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot(
-                    payment_member_auth,
-                ),
-                payment_job_queue: forge_module_integrations::PaymentJobQueueSlot(Some(
-                    shared_job_queue.clone(),
-                )),
-                ai_vault: forge_module_integrations::AiVaultSlot(ai_vault),
-            })
+    let integrations_slots = integrations_slots.map(|(store, apply, payment_events, ai_vault)| {
+        wiring::modules::IntegrationsAssembleSlots {
+            connections: forge_module_integrations::ConnectionStoreSlot(store),
+            apply: forge_module_integrations::OptionalApplySlot(Some(apply)),
+            payment_events: forge_module_integrations::PaymentEventStoreSlot(payment_events),
+            payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot(
+                payment_member_auth,
+            ),
+            payment_job_queue: forge_module_integrations::PaymentJobQueueSlot(Some(
+                shared_job_queue.clone(),
+            )),
+            ai_vault: forge_module_integrations::AiVaultSlot(ai_vault),
         }
-        None => None,
-    };
+    });
 
     let extra = wiring::modules::ExtraAssembleSlots {
         integrations: integrations_slots,
@@ -354,10 +339,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let captchas = Arc::new(CaptchaSettings::new(captcha_store, config.captcha_required));
     let saved_views: SharedSavedViews = Arc::new(PgSavedViewStore::new(db.clone()));
     #[cfg(feature = "assistant")]
-    crate::wiring::assistant_contrib::append(
-        &mut modules.menus,
-        &mut modules.permission_codes,
-    );
+    crate::wiring::assistant_contrib::append(&mut modules.menus, &mut modules.permission_codes);
     #[cfg(feature = "assistant")]
     crate::wiring::kb_contrib::append(&mut modules.menus, &mut modules.permission_codes);
     #[cfg(feature = "mcp-http")]
@@ -451,7 +433,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     })
 }
 
-fn resolve_integrations_pepper(configured: Option<&str>, loopback: bool) -> Result<Vec<u8>, String> {
+fn resolve_integrations_pepper(
+    configured: Option<&str>,
+    loopback: bool,
+) -> Result<Vec<u8>, String> {
     if let Some(raw) = configured {
         let bytes = raw.as_bytes().to_vec();
         if bytes.is_empty() {

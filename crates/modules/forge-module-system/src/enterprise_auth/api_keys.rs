@@ -1,8 +1,8 @@
 //! Durable API key store (issue / list / revoke / authenticate).
 
-use forge_auth::{ApiKeyAuthenticator, ApiKeyError, ApiKeyMetadata, IssuedApiKey};
 #[cfg(feature = "postgres")]
 use forge_auth::{unix_now, AuthResult};
+use forge_auth::{ApiKeyAuthenticator, ApiKeyError, ApiKeyMetadata, IssuedApiKey};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -201,16 +201,16 @@ mod pg {
 
         fn list_for_actor<'a>(&'a self, actor: &'a str) -> ApiKeyFuture<'a, Vec<ApiKeyMetadata>> {
             Box::pin(async move {
-                let rows: Vec<(String, String, Value, Option<i64>, bool, Option<i64>)> =
-                    sqlx::query_as(
-                        "SELECT id, actor, scopes, expires_at_unix, revoked, last_used_at_unix
+                type ApiKeyRow = (String, String, Value, Option<i64>, bool, Option<i64>);
+                let rows: Vec<ApiKeyRow> = sqlx::query_as(
+                    "SELECT id, actor, scopes, expires_at_unix, revoked, last_used_at_unix
                          FROM forge_api_keys WHERE actor = $1 AND revoked = FALSE
                          ORDER BY created_at_unix DESC",
-                    )
-                    .bind(actor)
-                    .fetch_all(self.db.pool())
-                    .await
-                    .map_err(|e| e.to_string())?;
+                )
+                .bind(actor)
+                .fetch_all(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?;
                 Ok(rows
                     .into_iter()
                     .map(|(id, actor, scopes, exp, _rev, last)| ApiKeyMetadata {
@@ -282,8 +282,7 @@ mod pg {
                 if exp.is_some_and(|e| unix_now() >= e as u64) {
                     return Ok(Err(ApiKeyError::Expired));
                 }
-                let scopes: Vec<String> =
-                    serde_json::from_value(scopes_v).unwrap_or_default();
+                let scopes: Vec<String> = serde_json::from_value(scopes_v).unwrap_or_default();
                 for scope in required_scopes {
                     if !scopes.iter().any(|s| s == scope) {
                         return Ok(Err(ApiKeyError::InsufficientScope {
@@ -292,13 +291,12 @@ mod pg {
                     }
                 }
                 let now = unix_now() as i64;
-                let _ = sqlx::query(
-                    "UPDATE forge_api_keys SET last_used_at_unix = $2 WHERE id = $1",
-                )
-                .bind(&id)
-                .bind(now)
-                .execute(self.db.pool())
-                .await;
+                let _ =
+                    sqlx::query("UPDATE forge_api_keys SET last_used_at_unix = $2 WHERE id = $1")
+                        .bind(&id)
+                        .bind(now)
+                        .execute(self.db.pool())
+                        .await;
                 Ok(Ok(ApiKeyMetadata {
                     id,
                     actor,

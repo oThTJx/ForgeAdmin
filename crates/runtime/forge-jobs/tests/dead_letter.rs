@@ -20,7 +20,8 @@ fn registry() -> JobRegistry {
     reg.register(
         JobDefinition::new("boom").retryable(false),
         Arc::new(FailJob),
-    );
+    )
+    .expect("register");
     reg
 }
 

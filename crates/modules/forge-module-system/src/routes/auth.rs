@@ -182,14 +182,14 @@ pub(super) async fn login(
                         entry: input.entry,
                     })
                     .await;
-                return Ok(WebResponse::json(
+                return WebResponse::json(
                     StatusCode::OK,
                     &json!({
                         "mfa_required": true,
                         "pending_token": ticket.token,
                         "factors": factors,
                     }),
-                )?);
+                );
             }
             let _ = catalog
                 .append_login_log(LoginLogRecord {
@@ -307,7 +307,9 @@ fn verify_account_password(
     hasher: &dyn forge_auth::PasswordHasher,
     password: &str,
 ) -> Result<(), WebError> {
-    let ok = hasher.verify(password, stored_hash).map_err(WebError::from)?;
+    let ok = hasher
+        .verify(password, stored_hash)
+        .map_err(WebError::from)?;
     if !ok {
         return Err(WebError::InvalidCredentials);
     }

@@ -173,8 +173,11 @@ async fn post_chat(addr: SocketAddr, cookie: Option<&str>, body: Value) -> (Stat
 
 #[tokio::test]
 async fn unauthenticated_chat_is_401() {
-    let (addr, _sid, _src, _rt, handle) =
-        boot(vec!["assistant.chat".into(), "payment.refund".into()], &["payment.refund"]).await;
+    let (addr, _sid, _src, _rt, handle) = boot(
+        vec!["assistant.chat".into(), "payment.refund".into()],
+        &["payment.refund"],
+    )
+    .await;
     let (status, _) = post_chat(addr, None, json!({"message": "帮我退款订单 A"})).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     handle.abort();
@@ -182,8 +185,11 @@ async fn unauthenticated_chat_is_401() {
 
 #[tokio::test]
 async fn refund_returns_pending_confirmation_without_side_effect() {
-    let (addr, sid, source, runtime, handle) =
-        boot(vec!["assistant.chat".into(), "payment.refund".into()], &["payment.refund"]).await;
+    let (addr, sid, source, runtime, handle) = boot(
+        vec!["assistant.chat".into(), "payment.refund".into()],
+        &["payment.refund"],
+    )
+    .await;
     let (status, body) = post_chat(
         addr,
         Some(&sid),

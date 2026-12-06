@@ -234,20 +234,23 @@ async fn run_case(doc: &CaseDoc) {
 
     if doc.confirm {
         assert_eq!(doc.expect.reply_kind, "pending_then_message");
-        let ChatReply::PendingConfirmation { token, tool } = reply else {
+        let ChatReply::PendingConfirmation {
+            token,
+            pending_tool,
+        } = reply
+        else {
             panic!("{}: expected pending confirmation, got {reply:?}", doc.id);
         };
-        assert_eq!(tool, doc.expect.tool_sequence[0]);
+        assert_eq!(pending_tool.name, doc.expect.tool_sequence[0]);
         assert_eq!(source.hits.load(Ordering::SeqCst), 0);
 
-        let call = tool_call(&doc.script[0].name, doc.script[0].arguments.clone());
         let once = chat(
             &runtime,
             &session,
             ChatInput {
                 message: String::new(),
                 confirmation_token: Some(token),
-                pending_tool: Some(call),
+                pending_tool: Some(pending_tool),
             },
         )
         .await

@@ -159,7 +159,10 @@ impl MallModule {
                 kind: ViewKind::Detail,
                 enabled: true,
                 component_key: None,
-                fields: MALL_ORDER_COLUMNS.iter().map(|s| (*s).to_string()).collect(),
+                fields: MALL_ORDER_COLUMNS
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect(),
                 labels: None,
             },
         };
@@ -187,17 +190,12 @@ impl MallModule {
 
     pub fn build_provider(db: Arc<dyn Executor>) -> Arc<dyn ResourceDataProvider> {
         Arc::new(
-            TableResourceProvider::new(
-                db,
-                TABLE_NAME,
-                "id",
-                MALL_ORDER_COLUMNS.iter().copied(),
-            )
-            .with_column_types([
-                ("total_cents", ColumnType::Int),
-                ("deleted", ColumnType::Bool),
-                ("version", ColumnType::Int),
-            ]),
+            TableResourceProvider::new(db, TABLE_NAME, "id", MALL_ORDER_COLUMNS.iter().copied())
+                .with_column_types([
+                    ("total_cents", ColumnType::Int),
+                    ("deleted", ColumnType::Bool),
+                    ("version", ColumnType::Int),
+                ]),
         )
     }
 

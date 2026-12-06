@@ -133,7 +133,9 @@ async fn list_inbox(
         .await
         .map_err(WebError::Internal)?;
     let data: Vec<_> = rows.into_iter().map(|r| r.into_message()).collect();
-    Ok(Json(json!({ "data": data, "total": total, "unread": unread })))
+    Ok(Json(
+        json!({ "data": data, "total": total, "unread": unread }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -225,19 +227,20 @@ fn default_level() -> String {
     "info".into()
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum AudienceIn {
+    #[default]
     All,
-    Users { ids: Vec<String> },
-    Roles { ids: Vec<String> },
-    Depts { ids: Vec<String> },
-}
-
-impl Default for AudienceIn {
-    fn default() -> Self {
-        Self::All
-    }
+    Users {
+        ids: Vec<String>,
+    },
+    Roles {
+        ids: Vec<String>,
+    },
+    Depts {
+        ids: Vec<String>,
+    },
 }
 
 impl From<AudienceIn> for Audience {
@@ -346,7 +349,9 @@ async fn cancel_campaign(
         .cancel_campaign(&user_ctx(&user), &id)
         .await
         .map_err(map_api)?;
-    Ok(Json(json!({ "ok": true, "data": { "id": id, "status": "cancelled" } })))
+    Ok(Json(
+        json!({ "ok": true, "data": { "id": id, "status": "cancelled" } }),
+    ))
 }
 
 async fn list_suppressions(
@@ -357,10 +362,7 @@ async fn list_suppressions(
     require_perm(&user, "messaging.suppression.manage")
         .or_else(|_| require_perm(&user, "messaging.campaign.read"))?;
     let (start, limit) = parse_page(&params);
-    let (rows, total) = store
-        .list(start, limit)
-        .await
-        .map_err(WebError::Internal)?;
+    let (rows, total) = store.list(start, limit).await.map_err(WebError::Internal)?;
     Ok(Json(json!({ "data": rows, "total": total })))
 }
 
@@ -571,10 +573,7 @@ async fn notify_user(
 pub(crate) fn protected_routes() -> Router {
     Router::new()
         .get("/admin/messaging/inbox", HandlerFn::new(list_inbox))
-        .post(
-            "/admin/messaging/inbox/read",
-            HandlerFnBody::new(mark_read),
-        )
+        .post("/admin/messaging/inbox/read", HandlerFnBody::new(mark_read))
         .post(
             "/admin/messaging/inbox/unread",
             HandlerFnBody::new(mark_unread),
@@ -583,10 +582,7 @@ pub(crate) fn protected_routes() -> Router {
             "/admin/messaging/inbox/assign",
             HandlerFnBody::new(assign_inbox),
         )
-        .post(
-            "/admin/messaging/inbox/read-all",
-            HandlerFn::new(read_all),
-        )
+        .post("/admin/messaging/inbox/read-all", HandlerFn::new(read_all))
         .get(
             "/admin/messaging/channels",
             HandlerFn::new(channel_capabilities),
@@ -603,14 +599,8 @@ pub(crate) fn protected_routes() -> Router {
             "/admin/messaging/suppressions/{id}/delete",
             HandlerFn::new(remove_suppression),
         )
-        .get(
-            "/admin/messaging/campaigns",
-            HandlerFn::new(list_campaigns),
-        )
-        .post(
-            "/admin/messaging/campaigns",
-            HandlerFnBody::new(save_draft),
-        )
+        .get("/admin/messaging/campaigns", HandlerFn::new(list_campaigns))
+        .post("/admin/messaging/campaigns", HandlerFnBody::new(save_draft))
         .get(
             "/admin/messaging/campaigns/{id}",
             HandlerFn::new(get_campaign),
@@ -635,8 +625,5 @@ pub(crate) fn protected_routes() -> Router {
             "/admin/messaging/deliveries/export",
             HandlerFn::new(export_deliveries),
         )
-        .post(
-            "/admin/messaging/notify",
-            HandlerFnBody::new(notify_user),
-        )
+        .post("/admin/messaging/notify", HandlerFnBody::new(notify_user))
 }

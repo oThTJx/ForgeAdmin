@@ -19,7 +19,10 @@ use uuid::Uuid;
 type SharedPublisher = Arc<dyn MessagePublisher>;
 
 fn system_ctx() -> ModuleContext {
-    ModuleContext::system(ModuleId::new("forge.module.system"), Uuid::new_v4().to_string())
+    ModuleContext::system(
+        ModuleId::new("forge.module.system"),
+        Uuid::new_v4().to_string(),
+    )
 }
 
 pub(super) async fn list_users(
@@ -109,7 +112,8 @@ pub(super) async fn create_user(
     .map_err(WebError::Forbidden)?;
     let mut attrs = forge_kernel::core::AttrMap::new();
     if let Some(map) = input.attrs {
-        crate::reject_protected_attrs(map.keys().map(|s| s.as_str())).map_err(WebError::Forbidden)?;
+        crate::reject_protected_attrs(map.keys().map(|s| s.as_str()))
+            .map_err(WebError::Forbidden)?;
         for (k, v) in map {
             attrs.insert(k, v);
         }
@@ -145,9 +149,7 @@ pub(super) async fn create_user(
     let welcome = welcome_notify(&id, &account.locale);
     let key = IdempotencyKey::new(format!("welcome:{id}"))
         .map_err(|e| WebError::BadRequest(e.to_string()))?;
-    let _ = publisher
-        .notify_user(&system_ctx(), &key, welcome)
-        .await;
+    let _ = publisher.notify_user(&system_ctx(), &key, welcome).await;
     let data = public_user(&account, &extra);
     append_audit(
         &**audit,
@@ -271,7 +273,8 @@ pub(super) async fn update_user(
         }
     }
     if let Some(map) = input.attrs {
-        crate::reject_protected_attrs(map.keys().map(|s| s.as_str())).map_err(WebError::Forbidden)?;
+        crate::reject_protected_attrs(map.keys().map(|s| s.as_str()))
+            .map_err(WebError::Forbidden)?;
         let mut attrs = forge_kernel::core::AttrMap::new();
         for (k, v) in map {
             attrs.insert(k, v);
@@ -390,7 +393,7 @@ pub(super) async fn reset_password(
             id.clone(),
             "密码已重置",
             "管理员重置了你的登录密码，请使用新密码重新登录。",
-            )
+        )
         .with_category(MessageCategory::Security)
         .with_source("forge.module.system")
     };
@@ -423,14 +426,10 @@ fn welcome_notify(user_id: &str, locale: &str) -> NotifyRequest {
         .with_category(MessageCategory::System)
         .with_source("forge.module.system")
     } else {
-        NotifyRequest::in_app(
-            user_id,
-            "欢迎使用",
-            "账号已创建，可在个人中心修改密码。",
-        )
-        .with_level("success")
-        .with_link("/profile")
-        .with_category(MessageCategory::System)
-        .with_source("forge.module.system")
+        NotifyRequest::in_app(user_id, "欢迎使用", "账号已创建，可在个人中心修改密码。")
+            .with_level("success")
+            .with_link("/profile")
+            .with_category(MessageCategory::System)
+            .with_source("forge.module.system")
     }
 }

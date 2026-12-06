@@ -193,8 +193,7 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
     let (shared_ai, shared_gw) =
         crate::wiring::ai::bind_ai_policy(b, &db, ai_vault.clone()).await?;
     #[cfg(feature = "assistant")]
-    crate::wiring::ai::bind_assistant(b, &db, &_capability_catalog, shared_ai, shared_gw)
-        .await?;
+    crate::wiring::ai::bind_assistant(b, &db, &_capability_catalog, shared_ai, shared_gw).await?;
     #[cfg(not(feature = "assistant"))]
     {
         let _ = (shared_ai, shared_gw);

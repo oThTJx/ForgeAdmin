@@ -98,10 +98,7 @@ pub(super) fn protected_routes() -> Router {
         .post("/auth/reauth", HandlerFnBody::new(auth::reauth))
         .post("/auth/locale", HandlerFnBody::new(auth::set_locale))
         .get("/auth/mfa/status", HandlerFn::new(mfa::mfa_status))
-        .post(
-            "/auth/mfa/totp/enroll",
-            HandlerFn::new(mfa::totp_enroll),
-        )
+        .post("/auth/mfa/totp/enroll", HandlerFn::new(mfa::totp_enroll))
         .post(
             "/auth/mfa/totp/confirm",
             HandlerFnBody::new(mfa::totp_confirm),

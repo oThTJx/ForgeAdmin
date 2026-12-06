@@ -230,7 +230,22 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
     let mut builder = ModuleAppBuilder::new()
         .module(SystemModule)
         .module(TaskModule)
-        .module(StorageModule);
+        .module(StorageModule)
+        // Core messaging contributes AdminResource via Module::register — no
+        // second `resource_definitions()` harvest path for OpenAPI/schema.
+        .module(forge_module_messaging::MessagingModule::from_parts(
+            Arc::new(forge_module_messaging::MemoryInboxStore::new()),
+            Arc::new(forge_module_messaging::MemoryCampaignStore::new()),
+            Arc::new(forge_module_messaging::StaticAudienceResolver {
+                all_user_ids: Vec::new(),
+            }),
+            Arc::new(forge_module_messaging::EmptyRecipientDirectory),
+            Arc::new(forge_module_messaging::MemorySuppressionStore::new()),
+            Arc::new(forge_module_messaging::RealtimeHub::new()),
+            None,
+            Arc::new(forge_module_messaging::LogEmailTransport),
+            Arc::new(forge_module_messaging::DisabledSmsTransport::default()),
+        ));
     #[cfg(feature = "orders")]
     {
         builder = builder.module(forge_module_orders::OrdersModule::new(db.clone()));
@@ -246,28 +261,22 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
     #[cfg(feature = "module-mall")]
     {
         let distribution = forge_module_distribution::DistributionModule::memory().service();
-        builder = builder.module(
-            forge_module_mall::MallModule::new(distribution).with_db(db.clone()),
-        );
+        builder =
+            builder.module(forge_module_mall::MallModule::new(distribution).with_db(db.clone()));
     }
     #[cfg(feature = "module-affiliate")]
     {
-        builder = builder.module(
-            forge_module_affiliate::AffiliateModule::new().with_db(db.clone()),
-        );
+        builder =
+            builder.module(forge_module_affiliate::AffiliateModule::new().with_db(db.clone()));
     }
     // SharedExecutor kept for parity with factory builds (unused in direct `.module`).
     let _ = SharedExecutor(db);
 
     let mut app = builder.build().expect("schema ModuleApp");
-    let mut resources = app
-        .contributions_mut()
+    app.contributions_mut()
         .take_required::<AdminResourceContribution>("admin.resource")
         .expect("core modules contribute AdminResource")
-        .resources;
-    // Messaging still exports pure defs (assemble needs runtime seams).
-    resources.extend(forge_module_messaging::resource_definitions());
-    resources
+        .resources
 }
 
 /// UI slots contributed by linked Modules (empty for base strip).
@@ -455,16 +464,37 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
     }
     #[cfg(feature = "mcp-http")]
     {
-        builder = builder.operation(
-            Method::POST,
-            "/mcp",
-            protected(
-                "mcpStreamableHttp",
-                "Read-only MCP streamable HTTP",
-                "ai",
-                "authenticated",
-            ),
-        );
+        builder = builder
+            .operation(
+                Method::POST,
+                "/mcp",
+                protected(
+                    "mcpStreamableHttp",
+                    "Read-only MCP streamable HTTP",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::GET,
+                "/admin/mcp/tools",
+                protected(
+                    "mcpToolsList",
+                    "List MCP tools available to the operator",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::GET,
+                "/admin/mcp/audit",
+                protected(
+                    "mcpAuditList",
+                    "Recent MCP tool invocations (audit)",
+                    "ai",
+                    "authenticated",
+                ),
+            );
     }
     #[cfg(feature = "assistant")]
     {
@@ -475,6 +505,36 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
                 protected(
                     "assistantOperatorChat",
                     "Operator assistant chat",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::GET,
+                "/admin/kb/status",
+                protected(
+                    "kbStatus",
+                    "Knowledge-base index status",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::POST,
+                "/admin/kb/rebuild",
+                protected(
+                    "kbRebuild",
+                    "Rebuild knowledge-base index",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::GET,
+                "/admin/kb/search",
+                protected(
+                    "kbSearch",
+                    "Search knowledge base with audience filter",
                     "ai",
                     "authenticated",
                 ),
@@ -498,6 +558,26 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
     {
         builder = builder
             .operation(
+                Method::GET,
+                "/admin/runs",
+                protected(
+                    "listDurableRuns",
+                    "List durable agent runs",
+                    "ai",
+                    "runs.create",
+                ),
+            )
+            .operation(
+                Method::GET,
+                "/admin/runs/kinds",
+                protected(
+                    "listDurableRunKinds",
+                    "List configured durable run kinds",
+                    "ai",
+                    "runs.create",
+                ),
+            )
+            .operation(
                 Method::POST,
                 "/admin/runs",
                 protected(
@@ -508,11 +588,51 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
                 ),
             )
             .operation(
+                Method::GET,
+                "/admin/runs/{id}",
+                protected(
+                    "getDurableRun",
+                    "Get durable run detail",
+                    "ai",
+                    "runs.create",
+                ),
+            )
+            .operation(
+                Method::GET,
+                "/admin/runs/{id}/steps",
+                protected(
+                    "getDurableRunSteps",
+                    "List durable run steps",
+                    "ai",
+                    "runs.create",
+                ),
+            )
+            .operation(
+                Method::GET,
+                "/admin/runs/{id}/artifacts",
+                protected(
+                    "getDurableRunArtifacts",
+                    "List durable run artifacts",
+                    "ai",
+                    "runs.create",
+                ),
+            )
+            .operation(
                 Method::POST,
                 "/admin/runs/{id}/review",
                 protected(
                     "reviewDurableRun",
                     "Approve or reject a durable run",
+                    "ai",
+                    "runs.review",
+                ),
+            )
+            .operation(
+                Method::POST,
+                "/admin/runs/{id}/restart",
+                protected(
+                    "restartDurableRun",
+                    "Restart a durable run after failure/review",
                     "ai",
                     "runs.create",
                 ),
@@ -1567,6 +1687,39 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "OkEnvelope"),
         )
         .operation(
+            Method::GET,
+            "/admin/payment-events",
+            protected(
+                "listPaymentEvents",
+                "List payment webhook settlement events",
+                "payments",
+                "integrations.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-events/{provider}/{event_id}",
+            protected(
+                "getPaymentEvent",
+                "Get one payment webhook event",
+                "payments",
+                "integrations.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/payment-events/{provider}/{event_id}/redrive",
+            protected(
+                "redrivePaymentEvent",
+                "Re-enqueue settlement for a failed payment event",
+                "payments",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
             Method::POST,
             "/webhooks/payment/wechat_pay",
             public_op(
@@ -1579,22 +1732,14 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         .operation(
             Method::POST,
             "/webhooks/payment/alipay",
-            public_op(
-                "paymentWebhookAlipay",
-                "Alipay notify webhook",
-                "payments",
-            )
-            .json_response("200", "OkEnvelope"),
+            public_op("paymentWebhookAlipay", "Alipay notify webhook", "payments")
+                .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::GET,
             "/webhooks/payment/{provider}",
-            public_op(
-                "paymentWebhookInfo",
-                "Payment webhook info",
-                "payments",
-            )
-            .json_response("200", "OkEnvelope"),
+            public_op("paymentWebhookInfo", "Payment webhook info", "payments")
+                .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::POST,
@@ -1683,13 +1828,8 @@ pub fn document_member_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         .operation(
             Method::GET,
             "/admin/members",
-            protected(
-                "listMembers",
-                "List members",
-                "member",
-                "member.read",
-            )
-            .json_response("200", "ListEnvelope"),
+            protected("listMembers", "List members", "member", "member.read")
+                .json_response("200", "ListEnvelope"),
         )
 }
 
@@ -2074,6 +2214,15 @@ mod tests {
                 "/admin/integrations/{provider_key}/test",
                 HandlerFn::new(ok),
             )
+            .get("/admin/payment-events", HandlerFn::new(ok))
+            .get(
+                "/admin/payment-events/{provider}/{event_id}",
+                HandlerFn::new(ok),
+            )
+            .post(
+                "/admin/payment-events/{provider}/{event_id}/redrive",
+                HandlerFn::new(ok),
+            )
             .post("/webhooks/payment/wechat_pay", HandlerFn::new(ok))
             .post("/webhooks/payment/alipay", HandlerFn::new(ok))
             .get("/webhooks/payment/{provider}", HandlerFn::new(ok))
@@ -2125,20 +2274,32 @@ mod tests {
         }
         #[cfg(feature = "mcp-http")]
         {
-            api = api.post("/mcp", HandlerFn::new(ok));
+            api = api
+                .post("/mcp", HandlerFn::new(ok))
+                .get("/admin/mcp/tools", HandlerFn::new(ok))
+                .get("/admin/mcp/audit", HandlerFn::new(ok));
         }
         #[cfg(feature = "assistant")]
         {
             api = api
                 .post("/admin/assistant/chat", HandlerFn::new(ok))
+                .get("/admin/kb/status", HandlerFn::new(ok))
+                .post("/admin/kb/rebuild", HandlerFn::new(ok))
+                .get("/admin/kb/search", HandlerFn::new(ok))
                 .post("/assistant/chat", HandlerFn::new(ok))
                 .post("/assistant/escalate", HandlerFn::new(ok));
         }
         #[cfg(feature = "agent-run")]
         {
             api = api
+                .get("/admin/runs", HandlerFn::new(ok))
+                .get("/admin/runs/kinds", HandlerFn::new(ok))
                 .post("/admin/runs", HandlerFn::new(ok))
-                .post("/admin/runs/{id}/review", HandlerFn::new(ok));
+                .get("/admin/runs/{id}", HandlerFn::new(ok))
+                .get("/admin/runs/{id}/steps", HandlerFn::new(ok))
+                .get("/admin/runs/{id}/artifacts", HandlerFn::new(ok))
+                .post("/admin/runs/{id}/review", HandlerFn::new(ok))
+                .post("/admin/runs/{id}/restart", HandlerFn::new(ok));
         }
         api
     }

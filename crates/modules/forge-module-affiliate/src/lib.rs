@@ -90,12 +90,8 @@ impl AffiliateModule {
         let mut spec = AdminResourceSpec::new(RESOURCE_ID, "affiliate.settlement.access")
             .owner(MODULE_ID)
             .entries(["admin"])
-            .action(
-                AdminActionSpec::record("create").permission("affiliate.settlement.create"),
-            )
-            .action(
-                AdminActionSpec::record("delete").permission("affiliate.settlement.delete"),
-            )
+            .action(AdminActionSpec::record("create").permission("affiliate.settlement.create"))
+            .action(AdminActionSpec::record("delete").permission("affiliate.settlement.delete"))
             .field(AdminFieldSpec::text("id").required().read_only())
             .field(AdminFieldSpec::text("order_id").required())
             .field(AdminFieldSpec::int("total_cents").required())
@@ -212,14 +208,10 @@ impl Default for AffiliateModule {
     }
 }
 
-forge_kernel::forge_module_registration!(
-    MODULE_ID,
-    AffiliateModule::catalog_descriptor,
-    |ctx| {
-        let exec = ctx.require::<forge_data::SharedExecutor>()?;
-        Ok(Arc::new(AffiliateModule::new().with_db(Arc::clone(&exec.0))) as Arc<dyn Module>)
-    }
-);
+forge_kernel::forge_module_registration!(MODULE_ID, AffiliateModule::catalog_descriptor, |ctx| {
+    let exec = ctx.require::<forge_data::SharedExecutor>()?;
+    Ok(Arc::new(AffiliateModule::new().with_db(Arc::clone(&exec.0))) as Arc<dyn Module>)
+});
 
 impl Module for AffiliateModule {
     fn descriptor(&self) -> ModuleDescriptor {
@@ -265,9 +257,10 @@ impl Module for AffiliateModule {
             let provider_di = provider.clone();
             registrar
                 .services()
-                .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || {
-                    Ok(provider_di.clone())
-                })
+                .bind_named::<dyn ResourceDataProvider>(
+                    RESOURCE_ID,
+                    move || Ok(provider_di.clone()),
+                )
                 .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
             registrar.contribute_merge(
                 ResourceProviderContribution::single(RESOURCE_ID, provider),

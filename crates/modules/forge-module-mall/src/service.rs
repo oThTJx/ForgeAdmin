@@ -49,6 +49,7 @@ impl MemoryRetryQueue {
 
 pub struct MallOrderService {
     distribution: Arc<dyn DistributionService>,
+    /// Demo/test-only store when no Executor is bound. Product path never dual-writes.
     orders: Mutex<HashMap<String, MallOrder>>,
     retry: MemoryRetryQueue,
     db: Mutex<Option<Arc<dyn Executor>>>,
@@ -80,7 +81,7 @@ impl MallOrderService {
         &self.retry
     }
 
-    /// Sync memory path used by unit tests without an Executor.
+    /// Demo/test-only memory path (no Executor). Not used by product Admin CRUD.
     pub fn create_order(
         &self,
         ctx: &ModuleContext,
@@ -88,10 +89,11 @@ impl MallOrderService {
         total_cents: i64,
         order_id: Option<&str>,
     ) -> Result<MallOrder, String> {
-        self.create_order_inner(ctx, buyer_id, total_cents, order_id, false)
+        self.create_order_memory(ctx, buyer_id, total_cents, order_id)
     }
 
-    /// Product path: memory + optional PG dual-write for `mall_order`.
+    /// Product path: single write to `mall_order` when an Executor is bound.
+    /// Without a DB, falls back to the demo memory store (tests only).
     pub async fn create_order_async(
         &self,
         ctx: &ModuleContext,
@@ -99,35 +101,61 @@ impl MallOrderService {
         total_cents: i64,
         order_id: Option<&str>,
     ) -> Result<MallOrder, String> {
-        let order = self.create_order_inner(ctx, buyer_id, total_cents, order_id, true)?;
         let db = self.db.lock().expect("db").clone();
-        if let Some(db) = db {
-            crate::pg::upsert_order(
-                &db,
-                &order.id,
-                &order.buyer_id,
-                order.total_cents,
-                order.accrual_id.as_deref(),
-            )
-            .await?;
+        match db {
+            Some(db) => {
+                self.create_order_pg(ctx, &db, buyer_id, total_cents, order_id)
+                    .await
+            }
+            None => self.create_order_memory(ctx, buyer_id, total_cents, order_id),
         }
-        Ok(order)
     }
 
-    fn create_order_inner(
+    async fn create_order_pg(
+        &self,
+        ctx: &ModuleContext,
+        db: &Arc<dyn Executor>,
+        buyer_id: &str,
+        total_cents: i64,
+        order_id: Option<&str>,
+    ) -> Result<MallOrder, String> {
+        validate_order_input(buyer_id, total_cents)?;
+        let id = order_id
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| Uuid::new_v4().to_string());
+
+        let key = IdempotencyKey::new(format!("order:{id}")).map_err(|e| e.to_string())?;
+        let accrual_id = match self.distribution.accrue(ctx, &key, &id, total_cents) {
+            Ok(accrual) => Some(accrual.as_str().to_string()),
+            Err(e) => {
+                self.retry.enqueue(RetryJob {
+                    idempotency_key: format!("order:{id}"),
+                    order_id: id.clone(),
+                    total_cents,
+                });
+                return Err(map_api(e));
+            }
+        };
+
+        crate::pg::upsert_order(db, &id, buyer_id, total_cents, accrual_id.as_deref()).await?;
+
+        Ok(MallOrder {
+            id,
+            buyer_id: buyer_id.to_string(),
+            total_cents,
+            accrual_id,
+            status: "open".into(),
+        })
+    }
+
+    fn create_order_memory(
         &self,
         ctx: &ModuleContext,
         buyer_id: &str,
         total_cents: i64,
         order_id: Option<&str>,
-        _persist_hint: bool,
     ) -> Result<MallOrder, String> {
-        if buyer_id.trim().is_empty() {
-            return Err("buyer_id required".into());
-        }
-        if total_cents < 0 {
-            return Err("total_cents must be >= 0".into());
-        }
+        validate_order_input(buyer_id, total_cents)?;
 
         let id = order_id
             .map(|s| s.to_string())
@@ -200,6 +228,16 @@ impl MallOrderService {
             .map(|p| p.commission_bps)
             .map_err(map_api)
     }
+}
+
+fn validate_order_input(buyer_id: &str, total_cents: i64) -> Result<(), String> {
+    if buyer_id.trim().is_empty() {
+        return Err("buyer_id required".into());
+    }
+    if total_cents < 0 {
+        return Err("total_cents must be >= 0".into());
+    }
+    Ok(())
 }
 
 fn map_api(e: ApiError) -> String {

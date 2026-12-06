@@ -152,10 +152,7 @@ pub async fn kb_rebuild(
     Inject(gateway): Inject<KbGateway>,
 ) -> Result<Json<serde_json::Value>, WebError> {
     require_kb(&user)?;
-    let count = gateway
-        .rebuild()
-        .await
-        .map_err(WebError::BadRequest)?;
+    let count = gateway.rebuild().await.map_err(WebError::BadRequest)?;
     Ok(Json(json!({
         "ok": true,
         "document_count": count,

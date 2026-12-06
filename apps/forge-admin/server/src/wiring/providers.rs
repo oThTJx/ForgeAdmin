@@ -175,7 +175,8 @@ impl SmsTransport for TencentSmsTransport {
                 return Ok(());
             }
             Err(ApiError::Internal(
-                "live Tencent SMS requires FORGE_SMS_DRY_RUN=0 with signer; use dry-run locally".into(),
+                "live Tencent SMS requires FORGE_SMS_DRY_RUN=0 with signer; use dry-run locally"
+                    .into(),
             ))
         })
     }

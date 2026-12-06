@@ -159,7 +159,10 @@ async fn post(fx: &Fixture, body: Value) -> (StatusCode, Value) {
     let resp = reqwest::Client::new()
         .post(format!("http://{}/admin/assistant/chat", fx.addr))
         .header(header::CONTENT_TYPE, "application/json")
-        .header(header::COOKIE, format!("{}={}", SESSION_COOKIE_NAME, fx.sid))
+        .header(
+            header::COOKIE,
+            format!("{}={}", SESSION_COOKIE_NAME, fx.sid),
+        )
         .json(&body)
         .send()
         .await
@@ -176,11 +179,7 @@ async fn ui_contract_token_and_pending_tool_round_trip() {
         r#"["payment.refund"]"#,
     )
     .await;
-    let (status, body) = post(
-        &fx,
-        json!({"message": "refund A", "session_id": "ui-1"}),
-    )
-    .await;
+    let (status, body) = post(&fx, json!({"message": "refund A", "session_id": "ui-1"})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["kind"], "pending_confirmation");
     let token = body["token"].as_str().unwrap();

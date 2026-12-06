@@ -91,18 +91,23 @@ fn workspace_inspect_emits_capability_ids() {
     assert_eq!(a, b, "workspace inspect must be deterministic");
     let value: serde_json::Value = serde_json::from_str(&a).expect("json");
     assert_eq!(value["inspect_schema_version"], 1);
-    let caps = value["capabilities"].as_array().expect("capabilities array");
-    assert!(!caps.is_empty(), "expected Contribution-backed capabilities");
+    let caps = value["capabilities"]
+        .as_array()
+        .expect("capabilities array");
+    assert!(
+        !caps.is_empty(),
+        "expected Contribution-backed capabilities"
+    );
     let ids: Vec<&str> = caps
         .iter()
         .filter_map(|c| c["descriptor"]["id"].as_str())
         .collect();
     assert!(
-        ids.iter().any(|id| *id == "distribution.accrue"),
+        ids.contains(&"distribution.accrue"),
         "missing distribution.accrue in {ids:?}"
     );
     assert!(
-        ids.iter().any(|id| *id == "analytics.query"),
+        ids.contains(&"analytics.query"),
         "missing analytics.query in {ids:?}"
     );
     // Sorted by catalog inspect order — assert lexicographic on ids.

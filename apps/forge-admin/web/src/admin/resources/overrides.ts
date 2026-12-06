@@ -242,7 +242,6 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
     untranslated: TECH_FIELDS,
     fields: {
       id: { hideInForm: true },
-      dict_type: { labelKey: "dicts.typeCode", required: true },
       type_code: { labelKey: "dicts.typeCode", required: true },
       label: { labelKey: "dicts.label", required: true },
       label_i18n: { labelKey: "dicts.labelEn" },
@@ -312,16 +311,14 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
   },
   "messaging.deliveries": {
     titleKey: "messaging.deliveriesTitle",
-    untranslated: [
-      ...TECH_FIELDS,
-      "campaign_id",
-      "channel",
-      "status",
-      "user_id",
-      "address",
-      "error",
-      "attempts",
-    ],
+    untranslated: [...TECH_FIELDS, "channel", "status"],
+    fields: {
+      campaign_id: { labelKey: "messaging.campaign_id" },
+      user_id: { labelKey: "messaging.user_id" },
+      address: { labelKey: "messaging.address" },
+      error: { labelKey: "messaging.error" },
+      attempts: { labelKey: "messaging.attempts" },
+    },
   },
   "system.monitor": {
     titleKey: "server.title",
@@ -612,8 +609,9 @@ export const RESOURCE_BEHAVIORS: Record<string, ResourceBehavior> = {
   "system.dict_items": {
     toBody: (values) => ({
       id: values.id || undefined,
-      dict_type: values.dict_type,
+      type_code: values.type_code ?? values.dict_type,
       label: values.label,
+      label_i18n: orNull(values.label_i18n),
       value: values.value,
       sort: Number(values.sort ?? 0),
     }),

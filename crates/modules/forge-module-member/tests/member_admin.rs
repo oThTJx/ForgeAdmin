@@ -46,11 +46,7 @@ async fn disable_blocks_all_login_paths() {
         .unwrap()
         .unwrap();
     assert!(assert_member_active(&via_oauth).is_err());
-    let via_mobile = store
-        .find_by_mobile("13800000000")
-        .await
-        .unwrap()
-        .unwrap();
+    let via_mobile = store.find_by_mobile("13800000000").await.unwrap().unwrap();
     assert!(assert_member_active(&via_mobile).is_err());
 }
 

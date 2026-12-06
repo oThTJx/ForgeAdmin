@@ -78,7 +78,8 @@ async fn enqueue_run_once_starts_at_attempt_one() {
     reg.register(
         JobDefinition::new("ping"),
         Arc::new(CaptureAttempt { seen: seen.clone() }),
-    );
+    )
+    .expect("register");
     let queue = Arc::new(MemoryJobQueue::new());
     let worker = JobWorker::new(reg, queue);
     let principal = JobPrincipal::anonymous();
@@ -100,7 +101,8 @@ async fn retryable_failure_requeues_until_max_attempts() {
         Arc::new(FailJob {
             attempts: attempts.clone(),
         }),
-    );
+    )
+    .expect("register");
     let queue = Arc::new(MemoryJobQueue::new().with_backoff_unit(std::time::Duration::ZERO));
     let worker = JobWorker::new(reg, queue.clone());
     let principal = JobPrincipal::anonymous();
@@ -130,7 +132,8 @@ async fn non_retryable_failure_is_terminal() {
         Arc::new(FailJob {
             attempts: attempts.clone(),
         }),
-    );
+    )
+    .expect("register");
     let queue = Arc::new(MemoryJobQueue::new());
     let worker = JobWorker::new(reg, queue.clone());
     let principal = JobPrincipal::anonymous();
@@ -147,7 +150,8 @@ async fn non_retryable_failure_is_terminal() {
 #[tokio::test]
 async fn cancel_stops_in_flight_job() {
     let mut reg = JobRegistry::new();
-    reg.register(JobDefinition::new("slow"), Arc::new(SlowJob));
+    reg.register(JobDefinition::new("slow"), Arc::new(SlowJob))
+        .expect("register");
     let worker = JobWorker::new(reg, Arc::new(MemoryJobQueue::new()));
     let principal = JobPrincipal::anonymous();
     worker
@@ -172,7 +176,8 @@ async fn permission_denied_does_not_run_side_effect() {
         Arc::new(SideEffectJob {
             fired: fired.clone(),
         }),
-    );
+    )
+    .expect("register");
     let worker = JobWorker::new(reg, Arc::new(MemoryJobQueue::new()));
     let principal = JobPrincipal::new("u1", ["jobs.other"]);
     let err = worker
@@ -189,7 +194,8 @@ async fn wildcard_permission_allows_enqueue() {
     reg.register(
         JobDefinition::new("secret").permission("jobs.secret"),
         Arc::new(OkJob),
-    );
+    )
+    .expect("register");
     let worker = JobWorker::new(reg, Arc::new(MemoryJobQueue::new()));
     let principal = JobPrincipal::new("root", ["*"]);
     worker
@@ -211,7 +217,8 @@ async fn actor_validator_rejects_stale_perm_version() {
         Arc::new(SideEffectJob {
             fired: fired.clone(),
         }),
-    );
+    )
+    .expect("register");
 
     let live_version = Arc::new(AtomicUsize::new(1));
     let validator = Arc::new(FnJobActorValidator::new({
@@ -257,7 +264,8 @@ async fn execute_uses_enqueued_by_snapshot_not_worker() {
     reg.register(
         JobDefinition::new("secret").permission("jobs.secret"),
         Arc::new(OkJob),
-    );
+    )
+    .expect("register");
     let worker = JobWorker::new(reg, Arc::new(MemoryJobQueue::new()));
     let alice = JobPrincipal::new("alice", ["jobs.secret"]);
     let env = worker
@@ -280,7 +288,8 @@ async fn execute_uses_enqueued_by_snapshot_not_worker() {
 #[tokio::test]
 async fn ok_job_succeeds() {
     let mut reg = JobRegistry::new();
-    reg.register(JobDefinition::new("ok"), Arc::new(OkJob));
+    reg.register(JobDefinition::new("ok"), Arc::new(OkJob))
+        .expect("register");
     let worker = JobWorker::new(reg, Arc::new(MemoryJobQueue::new()));
     let principal = JobPrincipal::anonymous();
     worker
@@ -300,7 +309,8 @@ fn worker_api_has_no_transaction_surface() {
 #[tokio::test]
 async fn run_loop_processes_then_exits_on_cancel() {
     let mut reg = JobRegistry::new();
-    reg.register(JobDefinition::new("ok"), Arc::new(OkJob));
+    reg.register(JobDefinition::new("ok"), Arc::new(OkJob))
+        .expect("register");
     let worker = JobWorker::new(reg, Arc::new(MemoryJobQueue::new()));
     let principal = JobPrincipal::anonymous();
     worker

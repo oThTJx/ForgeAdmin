@@ -9,9 +9,7 @@ use forge_admin_runtime::{
 use forge_data::{Executor, MemoryDatabase};
 use forge_kernel::core::IdempotencyKey;
 use forge_kernel::module::ModuleAppBuilder;
-use forge_module_affiliate::{
-    AffiliateModule, COMPONENT_KEY, MODULE_ID, RESOURCE_ID, TABLE_NAME,
-};
+use forge_module_affiliate::{AffiliateModule, COMPONENT_KEY, MODULE_ID, RESOURCE_ID, TABLE_NAME};
 use forge_module_distribution::api::DistributionService;
 use forge_module_distribution::{test_user_ctx, DistributionModule};
 use serde_json::json;

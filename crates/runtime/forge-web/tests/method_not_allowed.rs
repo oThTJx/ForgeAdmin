@@ -56,7 +56,10 @@ async fn wrong_method_returns_405_with_allow() {
     assert_eq!(body["code"], "method_not_allowed");
     assert_eq!(WebError::MethodNotAllowed.code(), "method_not_allowed");
     assert_eq!(WebError::InvalidCredentials.code(), "invalid_credentials");
-    assert_eq!(WebError::InvalidCredentials.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        WebError::InvalidCredentials.status(),
+        StatusCode::UNAUTHORIZED
+    );
 }
 
 #[tokio::test]

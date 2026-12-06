@@ -70,7 +70,13 @@ mod with_affiliate {
             m.migration_sql.contains("affiliate_settlement"),
             "migration must create affiliate_settlement"
         );
-        for col in ["order_id", "total_cents", "commission_bps", "rule_code", "created_at"] {
+        for col in [
+            "order_id",
+            "total_cents",
+            "commission_bps",
+            "rule_code",
+            "created_at",
+        ] {
             assert!(
                 m.migration_sql.contains(col),
                 "affiliate_settlement migration missing column {col}"

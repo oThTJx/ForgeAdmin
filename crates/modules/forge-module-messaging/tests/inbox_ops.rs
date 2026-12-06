@@ -1,7 +1,7 @@
 //! Inbox read/unread/assign and delivery CSV export (Task 16).
 
 use forge_module_messaging::{
-    DeliveryRecord, InboxRecord, InboxStore, MemoryCampaignStore, MemoryInboxStore, CampaignStore,
+    CampaignStore, DeliveryRecord, InboxRecord, InboxStore, MemoryCampaignStore, MemoryInboxStore,
 };
 
 #[tokio::test]
@@ -17,11 +17,23 @@ async fn read_unread_all_read_and_assign() {
     let (_, _, unread) = store.page("alice", 0, 10, false).await.unwrap();
     assert_eq!(unread, 2);
 
-    assert_eq!(store.mark_read("alice", &[id_a.clone()], 30).await.unwrap(), 1);
+    assert_eq!(
+        store
+            .mark_read("alice", std::slice::from_ref(&id_a), 30)
+            .await
+            .unwrap(),
+        1
+    );
     let (_, _, unread) = store.page("alice", 0, 10, false).await.unwrap();
     assert_eq!(unread, 1);
 
-    assert_eq!(store.mark_unread("alice", &[id_a.clone()]).await.unwrap(), 1);
+    assert_eq!(
+        store
+            .mark_unread("alice", std::slice::from_ref(&id_a))
+            .await
+            .unwrap(),
+        1
+    );
     let (_, _, unread) = store.page("alice", 0, 10, false).await.unwrap();
     assert_eq!(unread, 2);
 
@@ -78,8 +90,12 @@ async fn delivery_list_and_csv_shape() {
 
     let (rows, total) = campaigns.list_deliveries(Some("c1"), 0, 50).await.unwrap();
     assert_eq!(total, 2);
-    assert!(rows.iter().any(|r| r.user_id == "u1" && r.channel == "email"));
-    assert!(rows.iter().any(|r| r.status == "pending" && r.attempts == 0));
+    assert!(rows
+        .iter()
+        .any(|r| r.user_id == "u1" && r.channel == "email"));
+    assert!(rows
+        .iter()
+        .any(|r| r.status == "pending" && r.attempts == 0));
 
     let csv = deliveries_csv(&rows);
     assert!(csv.starts_with("id,campaign_id,user_id,channel,"));

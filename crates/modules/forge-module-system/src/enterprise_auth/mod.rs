@@ -7,7 +7,8 @@ mod webauthn_store;
 
 pub use api_keys::{ApiKeyStore, MemoryApiKeyStore, SharedApiKeys};
 pub use mfa_pending::{
-    MemoryMfaPendingStore, MfaPendingStore, MfaPendingTicket, SharedMfaPending, MFA_PENDING_TTL_SECS,
+    MemoryMfaPendingStore, MfaPendingStore, MfaPendingTicket, SharedMfaPending,
+    MFA_PENDING_TTL_SECS,
 };
 pub use totp_store::{MemoryTotpStore, SharedTotpStore, TotpStore};
 pub use webauthn_store::{MemoryWebAuthnCredStore, SharedWebAuthnCreds, WebAuthnCredStore};
@@ -66,9 +67,5 @@ CREATE TABLE IF NOT EXISTS forge_mfa_pending (
 "#;
 
 pub fn migration_fragments() -> Vec<MigrationFragment> {
-    vec![MigrationFragment::new(
-        1,
-        "enterprise-auth",
-        SCHEMA_SQL,
-    )]
+    vec![MigrationFragment::new(1, "enterprise-auth", SCHEMA_SQL)]
 }

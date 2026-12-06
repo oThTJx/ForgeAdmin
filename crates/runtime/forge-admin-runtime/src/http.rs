@@ -420,7 +420,10 @@ fn audit_rows_to_csv(rows: &[Value]) -> String {
             .get("actor_user_id")
             .and_then(|v| v.as_str())
             .unwrap_or("");
-        let resource = row.get("resource_id").and_then(|v| v.as_str()).unwrap_or("");
+        let resource = row
+            .get("resource_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
         let record = row.get("record_id").and_then(|v| v.as_str()).unwrap_or("");
         let action = row.get("action").and_then(|v| v.as_str()).unwrap_or("");
         out.push_str(&format!(
@@ -466,7 +469,8 @@ where
                         .list_audit_authorized_page(&principal(&user), 0, 10_000, 10_000)
                         .await
                         .map_err(WebError::from)?;
-                    let filtered: Vec<_> = rows.into_iter().filter(|e| audit_matches(&q, e)).collect();
+                    let filtered: Vec<_> =
+                        rows.into_iter().filter(|e| audit_matches(&q, e)).collect();
                     let total = if q.resource_id.is_none()
                         && q.record_id.is_none()
                         && q.action.is_none()
@@ -525,9 +529,7 @@ where
                         );
                         headers.insert(
                             http::header::CONTENT_DISPOSITION,
-                            http::HeaderValue::from_static(
-                                "attachment; filename=\"audit.json\"",
-                            ),
+                            http::HeaderValue::from_static("attachment; filename=\"audit.json\""),
                         );
                         return Ok::<_, WebError>(WebResponse {
                             status: http::StatusCode::OK,

@@ -568,7 +568,7 @@ impl<P: AdminPolicy> AdminRuntime<P> {
                     .identity
                     .attrs
                     .get("tenant")
-                    .ok_or_else(|| AdminError::Forbidden("tenant_required"))?;
+                    .ok_or(AdminError::Forbidden("tenant_required"))?;
                 if let Some(obj) = record.data.as_object_mut() {
                     obj.insert(field.to_string(), serde_json::json!(tid));
                 }
@@ -1208,7 +1208,11 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         }
     }
 
-    pub async fn list_audit_page(&self, offset: usize, limit: usize) -> Vec<crate::audit::AuditEntry> {
+    pub async fn list_audit_page(
+        &self,
+        offset: usize,
+        limit: usize,
+    ) -> Vec<crate::audit::AuditEntry> {
         match &self.audit {
             Some(s) => s.list_page(offset, limit).await,
             None => Vec::new(),

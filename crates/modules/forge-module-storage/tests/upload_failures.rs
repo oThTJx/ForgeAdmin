@@ -175,7 +175,8 @@ async fn fixture(quota: u64) -> Fx {
     b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
     b.singleton::<SharedStorage>(move || Ok(storage.clone()))
         .unwrap();
-    b.singleton::<SharedAudit>(move || Ok(audit.clone())).unwrap();
+    b.singleton::<SharedAudit>(move || Ok(audit.clone()))
+        .unwrap();
     let container = b.build().unwrap();
     let router = Router::new()
         .layer(Arc::new(AuthSessionMiddleware::required()))

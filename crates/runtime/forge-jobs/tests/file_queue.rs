@@ -21,7 +21,8 @@ async fn file_queue_survives_reopen() {
     {
         let queue = Arc::new(FileJobQueue::open(&path).unwrap());
         let mut reg = JobRegistry::new();
-        reg.register(JobDefinition::new("ok"), Arc::new(OkJob));
+        reg.register(JobDefinition::new("ok"), Arc::new(OkJob))
+            .expect("register");
         let worker = JobWorker::new(reg, queue.clone());
         let principal = JobPrincipal::anonymous();
         worker
@@ -34,7 +35,8 @@ async fn file_queue_survives_reopen() {
     let queue = Arc::new(FileJobQueue::open(&path).unwrap());
     assert_eq!(queue.len().await.unwrap(), 1);
     let mut reg = JobRegistry::new();
-    reg.register(JobDefinition::new("ok"), Arc::new(OkJob));
+    reg.register(JobDefinition::new("ok"), Arc::new(OkJob))
+        .expect("register");
     let worker = JobWorker::new(reg, queue);
     let principal = JobPrincipal::anonymous();
     let outcomes = worker.drain(&principal).await;

@@ -83,7 +83,8 @@ mod tests {
             fn execute<'a>(
                 &'a self,
                 _statement: Statement,
-            ) -> Pin<Box<dyn Future<Output = DataResult<ExecutionResult>> + Send + 'a>> {
+            ) -> Pin<Box<dyn Future<Output = DataResult<ExecutionResult>> + Send + 'a>>
+            {
                 Box::pin(async { Ok(ExecutionResult { rows_affected: 0 }) })
             }
             fn fetch_one<'a>(

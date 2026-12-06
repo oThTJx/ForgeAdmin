@@ -4,8 +4,25 @@ import {
   checkRuntimeSchemaDrift,
   compareSchemaChecksum,
   createAdminApiClient,
+  type AdminApiClient,
 } from "@/admin";
 import { matchSchemaChecksum, shellManifest } from "../../src/shell/manifest";
+
+type MetaGet = Pick<AdminApiClient, "get">;
+
+function metaClient(payload: unknown): MetaGet {
+  return {
+    get: (async <T>(_path: string): Promise<T> => payload as T) as MetaGet["get"],
+  };
+}
+
+function failingMetaClient(err: Error): MetaGet {
+  return {
+    get: (async <T>(_path: string): Promise<T> => {
+      throw err;
+    }) as MetaGet["get"],
+  };
+}
 
 describe("schema drift compare", () => {
   it("matches equal checksums", () => {
@@ -37,39 +54,36 @@ describe("schema drift compare", () => {
 
 describe("checkRuntimeSchemaDrift", () => {
   it("returns matched when /admin/meta checksum agrees", async () => {
-    const client = {
-      get: vi.fn(async () => ({
-        schema_version: 1,
-        checksum: "same",
-        resources: [],
-      })),
-    };
+    const client = metaClient({
+      schema_version: 1,
+      checksum: "same",
+      resources: [],
+    });
+    const spy = vi.spyOn(client, "get");
     const status = await checkRuntimeSchemaDrift(client, "same");
     expect(status.matched).toBe(true);
-    expect(client.get).toHaveBeenCalledWith("/admin/meta");
+    expect(spy).toHaveBeenCalledWith("/admin/meta");
   });
 
   it("returns mismatch when server checksum differs", async () => {
-    const client = {
-      get: vi.fn(async () => ({
+    const status = await checkRuntimeSchemaDrift(
+      metaClient({
         schema_version: 1,
         checksum: "server",
         resources: [],
-      })),
-    };
-    const status = await checkRuntimeSchemaDrift(client, "client");
+      }),
+      "client",
+    );
     expect(status.matched).toBe(false);
     expect(status.expected).toBe("client");
     expect(status.actual).toBe("server");
   });
 
   it("surfaces fetch errors as drift with error text", async () => {
-    const client = {
-      get: vi.fn(async () => {
-        throw new Error("network down");
-      }),
-    };
-    const status = await checkRuntimeSchemaDrift(client, "client");
+    const status = await checkRuntimeSchemaDrift(
+      failingMetaClient(new Error("network down")),
+      "client",
+    );
     expect(status.matched).toBe(false);
     expect(status.error).toContain("network down");
   });

@@ -75,7 +75,13 @@ impl JobHandler for DeliverJob {
                     .unwrap_or("SMS channel disabled")
                     .to_string();
                 self.campaigns
-                    .update_delivery_status(delivery_id, "failed", Some(reason.clone()), attempts, now)
+                    .update_delivery_status(
+                        delivery_id,
+                        "failed",
+                        Some(reason.clone()),
+                        attempts,
+                        now,
+                    )
                     .await
                     .map_err(forge_jobs::JobError::Message)?;
                 forge_web::record_domain_failure(forge_web::DOMAIN_DELIVERY);

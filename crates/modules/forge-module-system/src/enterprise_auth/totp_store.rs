@@ -53,13 +53,7 @@ impl TotpStore for MemoryTotpStore {
     fn save<'a>(&'a self, user_id: &'a str, account: TotpAccount) -> TotpFuture<'a, ()> {
         let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let confirmed = map.get(user_id).map(|s| s.confirmed).unwrap_or(false);
-        map.insert(
-            user_id.to_string(),
-            StoredTotp {
-                account,
-                confirmed,
-            },
-        );
+        map.insert(user_id.to_string(), StoredTotp { account, confirmed });
         Box::pin(async { Ok(()) })
     }
 

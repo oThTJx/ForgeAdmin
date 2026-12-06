@@ -6,9 +6,7 @@ use crate::store::{
 };
 use crate::SharedMemberSms;
 use forge_module_messaging_api::SmsMessage;
-use forge_web::{
-    HandlerFn, HandlerFnBody, Headers, Inject, Json, Router, WebError,
-};
+use forge_web::{HandlerFn, HandlerFnBody, Headers, Inject, Json, Router, WebError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -36,7 +34,10 @@ pub fn assert_member_active(m: &Member) -> Result<(), WebError> {
     }
 }
 
-async fn finish_login(store: &SharedMembers, member: &Member) -> Result<(String, Member), WebError> {
+async fn finish_login(
+    store: &SharedMembers,
+    member: &Member,
+) -> Result<(String, Member), WebError> {
     assert_member_active(member)?;
     store
         .touch_last_login(&member.id)
@@ -64,8 +65,13 @@ async fn extract_bearer(headers: &http::HeaderMap) -> Result<Option<String>, Web
     let Some(raw) = headers.get(http::header::AUTHORIZATION) else {
         return Ok(None);
     };
-    let s = raw.to_str().map_err(|_| WebError::Unauthorized("bad auth header".into()))?;
-    let Some(token) = s.strip_prefix("Bearer ").or_else(|| s.strip_prefix("bearer ")) else {
+    let s = raw
+        .to_str()
+        .map_err(|_| WebError::Unauthorized("bad auth header".into()))?;
+    let Some(token) = s
+        .strip_prefix("Bearer ")
+        .or_else(|| s.strip_prefix("bearer "))
+    else {
         return Ok(None);
     };
     Ok(Some(token.trim().to_string()))
@@ -208,11 +214,7 @@ async fn wechat_mnp_login(
         .await
         .map_err(WebError::Internal)?;
     let member = if let Some(u) = unionid.as_deref() {
-        if let Some(m) = store
-            .find_by_unionid(u)
-            .await
-            .map_err(WebError::Internal)?
-        {
+        if let Some(m) = store.find_by_unionid(u).await.map_err(WebError::Internal)? {
             store
                 .bind_social(&m.id, "wechat_mnp", &openid, unionid.as_deref())
                 .await
@@ -291,11 +293,7 @@ async fn wechat_oa_login(
         Some(m) => m,
         None => {
             if let Some(u) = unionid.as_deref() {
-                if let Some(m) = store
-                    .find_by_unionid(u)
-                    .await
-                    .map_err(WebError::Internal)?
-                {
+                if let Some(m) = store.find_by_unionid(u).await.map_err(WebError::Internal)? {
                     store
                         .bind_social(&m.id, "wechat_oa", &openid, Some(u))
                         .await
@@ -361,16 +359,13 @@ async fn bind_mobile(
     {
         return Err(WebError::Unauthorized("invalid sms code".into()));
     }
-    let updated = store
-        .bind_mobile(&member.id, &mobile)
-        .await
-        .map_err(|e| {
-            if e.contains("already") {
-                WebError::BadRequest(e)
-            } else {
-                WebError::Internal(e)
-            }
-        })?;
+    let updated = store.bind_mobile(&member.id, &mobile).await.map_err(|e| {
+        if e.contains("already") {
+            WebError::BadRequest(e)
+        } else {
+            WebError::Internal(e)
+        }
+    })?;
     Ok(Json(json!({ "member": member_json(&updated) })))
 }
 
@@ -401,9 +396,8 @@ async fn oauth_start(
         "state": state,
         "redirect_uri": redirect,
         "dry_run": true,
-        "authorize_hint": format!(
-            "Dry-run only: POST callback with any code. Live mode requires IdP adapter (FORGE_OAUTH_DRY_RUN=0)."
-        ),
+        "authorize_hint":
+            "Dry-run only: POST callback with any code. Live mode requires IdP adapter (FORGE_OAUTH_DRY_RUN=0).",
         "callback": format!("/member/auth/oauth/{provider}/callback"),
     })))
 }
@@ -512,18 +506,9 @@ pub(crate) fn public_routes() -> Router {
     Router::new()
         .get("/member/auth/me", HandlerFn::new(me))
         .post("/member/auth/logout", HandlerFn::new(logout))
-        .post(
-            "/member/auth/profile",
-            HandlerFnBody::new(update_profile),
-        )
-        .post(
-            "/member/auth/sms/send",
-            HandlerFnBody::new(sms_send),
-        )
-        .post(
-            "/member/auth/sms/login",
-            HandlerFnBody::new(sms_login),
-        )
+        .post("/member/auth/profile", HandlerFnBody::new(update_profile))
+        .post("/member/auth/sms/send", HandlerFnBody::new(sms_send))
+        .post("/member/auth/sms/login", HandlerFnBody::new(sms_login))
         .post(
             "/member/auth/wechat/mnp/login",
             HandlerFnBody::new(wechat_mnp_login),
@@ -532,10 +517,7 @@ pub(crate) fn public_routes() -> Router {
             "/member/auth/wechat/oa/login",
             HandlerFnBody::new(wechat_oa_login),
         )
-        .post(
-            "/member/auth/bind/mobile",
-            HandlerFnBody::new(bind_mobile),
-        )
+        .post("/member/auth/bind/mobile", HandlerFnBody::new(bind_mobile))
         .get(
             "/member/auth/oauth/{provider}/start",
             HandlerFn::new(oauth_start),
@@ -704,13 +686,9 @@ pub(crate) fn protected_routes() -> Router {
             "/admin/members/{id}/disable",
             HandlerFn::new(disable_member),
         )
-        .post(
-            "/admin/members/{id}/enable",
-            HandlerFn::new(enable_member),
-        )
+        .post("/admin/members/{id}/enable", HandlerFn::new(enable_member))
         .post(
             "/admin/members/{id}/revoke-sessions",
             HandlerFn::new(revoke_member_sessions),
         )
 }
-

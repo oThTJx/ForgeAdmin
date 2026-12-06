@@ -3,9 +3,9 @@ name = "forge-mcp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# Package tracks workspace MSRV. Official `rmcp` 3.x requires Rust 1.88+; until
-# the workspace MSRV rises we speak MCP stdio (Content-Length JSON-RPC) directly
-# while keeping the same four AdminResourceSpec tools and policy/audit path.
+# Package tracks workspace MSRV (1.88+). Stdio still speaks Content-Length
+# JSON-RPC directly for the four AdminResourceSpec tools; adopting official
+# `rmcp` remains optional once policy/audit parity is proven.
 rust-version.workspace = true
 description = "Read-only MCP stdio server projecting AdminResourceSpec meta tools (0.2)"
 publish = false

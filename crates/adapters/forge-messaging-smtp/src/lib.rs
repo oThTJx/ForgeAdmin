@@ -134,8 +134,9 @@ impl SmtpEmailTransport {
                     .port(cfg.port)
                     .tls(Tls::Wrapper(tls))
             }
-            SmtpTls::None => AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&cfg.host)
-                .port(cfg.port),
+            SmtpTls::None => {
+                AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&cfg.host).port(cfg.port)
+            }
         };
         if let (Some(user), Some(pass)) = (cfg.username.as_ref(), cfg.password.as_ref()) {
             builder = builder.credentials(Credentials::new(user.clone(), pass.clone()));
@@ -152,12 +153,7 @@ impl SmtpEmailTransport {
 }
 
 impl EmailTransport for SmtpEmailTransport {
-    fn send<'a>(
-        &'a self,
-        to: &'a str,
-        subject: &'a str,
-        body: &'a str,
-    ) -> MsgFuture<'a, ()> {
+    fn send<'a>(&'a self, to: &'a str, subject: &'a str, body: &'a str) -> MsgFuture<'a, ()> {
         Box::pin(async move {
             let to_mb: Mailbox = to
                 .parse()

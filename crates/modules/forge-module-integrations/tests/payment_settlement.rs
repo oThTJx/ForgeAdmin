@@ -42,14 +42,9 @@ fn wechat_resource_roundtrip_decrypt() {
     let aad = b"transaction";
     let plain = br#"{"out_trade_no":"ord-2","trade_state":"SUCCESS","amount":{"total":50}}"#;
     let cipher = Aes256Gcm::new_from_slice(key).unwrap();
+    let nonce = Nonce::from(*nonce);
     let ct = cipher
-        .encrypt(
-            Nonce::from_slice(nonce),
-            aes_gcm::aead::Payload {
-                msg: plain,
-                aad,
-            },
-        )
+        .encrypt(&nonce, aes_gcm::aead::Payload { msg: plain, aad })
         .unwrap();
     let b64 = base64::engine::general_purpose::STANDARD.encode(&ct);
     let decrypted = decrypt_wechat_resource(
@@ -146,15 +141,15 @@ async fn claim_enqueue_and_duplicate_replay() {
         trade_state: "SUCCESS".into(),
     };
     let fresh = events
-        .claim_settlement(
-            "wechat_pay",
-            "evt-9",
-            "{}",
-            Some(&notice.out_trade_no),
-            Some(notice.amount_cents),
-            Some(&notice.trade_state),
-            PaymentEventStatus::Claimed,
-        )
+        .claim_settlement(forge_module_integrations::SettlementClaim {
+            provider: "wechat_pay",
+            event_id: "evt-9",
+            summary: "{}",
+            out_trade_no: Some(&notice.out_trade_no),
+            amount_cents: Some(notice.amount_cents),
+            trade_state: Some(&notice.trade_state),
+            status: PaymentEventStatus::Claimed,
+        })
         .await
         .unwrap();
     assert!(fresh);
@@ -173,15 +168,15 @@ async fn claim_enqueue_and_duplicate_replay() {
     events.mark_enqueued("wechat_pay", "evt-9").await.unwrap();
 
     let again = events
-        .claim_settlement(
-            "wechat_pay",
-            "evt-9",
-            "{}",
-            Some("ord-9"),
-            Some(10),
-            Some("SUCCESS"),
-            PaymentEventStatus::Claimed,
-        )
+        .claim_settlement(forge_module_integrations::SettlementClaim {
+            provider: "wechat_pay",
+            event_id: "evt-9",
+            summary: "{}",
+            out_trade_no: Some("ord-9"),
+            amount_cents: Some(10),
+            trade_state: Some("SUCCESS"),
+            status: PaymentEventStatus::Claimed,
+        })
         .await
         .unwrap();
     assert!(!again);
@@ -194,15 +189,15 @@ async fn claim_enqueue_and_duplicate_replay() {
 async fn enqueue_failure_is_visible_and_redriveable() {
     let events = MemoryPaymentEventStore::new();
     events
-        .claim_settlement(
-            "alipay",
-            "evt-fail",
-            "{}",
-            Some("ord-f"),
-            Some(1),
-            Some("TRADE_SUCCESS"),
-            PaymentEventStatus::Claimed,
-        )
+        .claim_settlement(forge_module_integrations::SettlementClaim {
+            provider: "alipay",
+            event_id: "evt-fail",
+            summary: "{}",
+            out_trade_no: Some("ord-f"),
+            amount_cents: Some(1),
+            trade_state: Some("TRADE_SUCCESS"),
+            status: PaymentEventStatus::Claimed,
+        })
         .await
         .unwrap();
     events

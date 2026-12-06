@@ -97,7 +97,11 @@ async fn list_files(
             });
         }
     }
-    rows.sort_by(|a, b| b.created_at_unix.cmp(&a.created_at_unix).then(a.id.cmp(&b.id)));
+    rows.sort_by(|a, b| {
+        b.created_at_unix
+            .cmp(&a.created_at_unix)
+            .then(a.id.cmp(&b.id))
+    });
     let total = rows.len() as u64;
     let page = params
         .get("page")
@@ -279,7 +283,11 @@ async fn delete_file(
         Err(ObjectStoreError::NotFound(_)) => {}
         Err(err) => return Err(map_object_err(err)),
     }
-    state.store().delete(id.clone()).await.map_err(WebError::Internal)?;
+    state
+        .store()
+        .delete(id.clone())
+        .await
+        .map_err(WebError::Internal)?;
     append_audit(
         &**audit,
         Some(&user.user.id),
@@ -444,7 +452,10 @@ async fn complete_upload(
         let _ = state.object_store().delete(&key).await;
         return Err(WebError::BadRequest("hash mismatch".into()));
     }
-    if let Some(expected) = params.get("expected_sha256").map(|s| s.trim()).filter(|s| !s.is_empty())
+    if let Some(expected) = params
+        .get("expected_sha256")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
     {
         if !expected.eq_ignore_ascii_case(&digest) {
             let _ = state.object_store().delete(&key).await;

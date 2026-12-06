@@ -95,10 +95,7 @@ async fn apply_status(
 }
 
 /// Used by payment.settled job (actor = payment system).
-pub async fn mark_paid_from_payment(
-    db: &dyn Executor,
-    order_id: &str,
-) -> Result<u64, String> {
+pub async fn mark_paid_from_payment(db: &dyn Executor, order_id: &str) -> Result<u64, String> {
     // Read current status.
     let row = db
         .fetch_one(Statement::new(
@@ -192,7 +189,11 @@ pub fn register_lifecycle_actions(
     admin: &mut AdminRuntime<PermissionPolicy>,
     db: Arc<dyn Executor>,
 ) {
-    admin.register_action("orders", "mark_paid", Arc::new(MarkPaidAction::new(db.clone())));
+    admin.register_action(
+        "orders",
+        "mark_paid",
+        Arc::new(MarkPaidAction::new(db.clone())),
+    );
     admin.register_action("orders", "cancel", Arc::new(CancelAction::new(db)));
 }
 

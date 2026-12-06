@@ -164,10 +164,7 @@ async fn export_import_round_trip_all_crm_resources() {
         let (created, failed) = import_rows(&dst, &principal, resource, &bytes)
             .await
             .unwrap_or_else(|e| panic!("import {resource}: {e}"));
-        assert!(
-            failed.is_empty(),
-            "{resource} import failures: {failed:?}"
-        );
+        assert!(failed.is_empty(), "{resource} import failures: {failed:?}");
         assert_eq!(created, 1, "{resource} created count");
         let page = dst
             .list(&principal, UserQuery::new(resource))
@@ -261,10 +258,7 @@ async fn dept_scope_limits_customer_reads() {
     .with_entry("admin")
     .with_attrs(AttrMap::new().set("dept_scope", "root"));
 
-    let page = rt
-        .list(&scoped, UserQuery::new("customers"))
-        .await
-        .unwrap();
+    let page = rt.list(&scoped, UserQuery::new("customers")).await.unwrap();
     assert_eq!(page.total, 1);
     assert_eq!(page.items[0].id.0, "c-root");
 

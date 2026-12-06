@@ -107,7 +107,8 @@ mod tests {
     #[test]
     fn required_mode_rejects_unscoped_business_resource() {
         let allow = default_tenant_unscoped_allow();
-        let err = preflight_tenant_fields(&[spec("orders", false)], "tenant_id", &allow).unwrap_err();
+        let err =
+            preflight_tenant_fields(&[spec("orders", false)], "tenant_id", &allow).unwrap_err();
         assert!(err.contains("orders"), "{err}");
         assert!(err.contains("FORGE_TENANT_UNSCOPED_ALLOW"), "{err}");
     }
@@ -122,12 +123,9 @@ mod tests {
     #[test]
     fn builtin_prefix_allows_system_resources() {
         let allow = default_tenant_unscoped_allow();
-        assert!(preflight_tenant_fields(
-            &[spec("system.users", false)],
-            "tenant_id",
-            &allow
-        )
-        .is_ok());
+        assert!(
+            preflight_tenant_fields(&[spec("system.users", false)], "tenant_id", &allow).is_ok()
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Sample seeders are opt-in (`FORGE_SEED_SAMPLES` default off).
 
 use forge_admin_server::database::seeders::{product_seed_registry, ProductSeedInput};
-use forge_auth::{MemoryUserDirectory, default_hasher};
+use forge_auth::{default_hasher, MemoryUserDirectory};
 use forge_data::{Executor, MemoryDatabase};
 use forge_module_system::MemoryCatalog;
 use std::sync::Arc;

@@ -39,7 +39,7 @@ grep -Fq "postgres:16" .github/workflows/ci.yml
 grep -Fq "11.22.0" .github/workflows/ci.yml
 grep -Fq "node-version" .github/workflows/ci.yml
 # MSRV job present
-grep -Fq "1.85" .github/workflows/ci.yml
+grep -Fq "1.88" .github/workflows/ci.yml
 
 echo "== platform contract versions documented =="
 grep -Fq "ADMIN_SPEC_VERSION" "$doc" || grep -Fq "Admin spec" "$doc"

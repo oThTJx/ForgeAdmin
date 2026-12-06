@@ -254,13 +254,14 @@ foreach ($h in @($ciHits)) {
 }
 
 # 13) AI authoring structural fixtures (Plan 3B)
+# Invoke in-process so Ubuntu pwsh hosts do not depend on Windows `powershell`.
 $authoring = Join-Path $PSScriptRoot "ai-authoring/check-scenario.ps1"
 if (Test-Path $authoring) {
-    & powershell -File $authoring -Scenario AllFixtures
+    & $authoring -Scenario AllFixtures
     if ($LASTEXITCODE -ne 0) {
         Add-Violation "ai-authoring AllFixtures failed"
     }
-    & powershell -File $authoring -Scenario incomplete
+    & $authoring -Scenario incomplete
     if ($LASTEXITCODE -eq 0) {
         Add-Violation "ai-authoring incomplete scenario must fail (negative harness)"
     }
@@ -275,7 +276,7 @@ if ($env:REQUIRE_E2E -eq "1") {
     $e2ePs1 = Join-Path $PSScriptRoot "e2e-admin.ps1"
     $e2eSh = Join-Path $PSScriptRoot "e2e-admin.sh"
     if (Test-Path $e2ePs1) {
-        & powershell -NoProfile -File $e2ePs1
+        & $e2ePs1
         if ($LASTEXITCODE -ne 0) {
             Add-Violation "REQUIRE_E2E browser golden path failed (e2e-admin.ps1)"
         }

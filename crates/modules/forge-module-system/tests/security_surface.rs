@@ -13,7 +13,9 @@ fn protected_attrs_are_enumerated() {
 #[test]
 fn client_cannot_write_tenant_or_perm_version() {
     assert!(reject_protected_attrs(["nickname"]).is_ok());
-    assert!(reject_protected_attrs(["tenant"]).unwrap_err().contains("tenant"));
+    assert!(reject_protected_attrs(["tenant"])
+        .unwrap_err()
+        .contains("tenant"));
     assert!(reject_protected_attrs(["perm_version"])
         .unwrap_err()
         .contains("perm_version"));

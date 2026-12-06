@@ -88,11 +88,7 @@ pub trait InboxStore: Send + Sync {
         ids: &'a [String],
         now: u64,
     ) -> InboxFuture<'a, u64>;
-    fn mark_unread<'a>(
-        &'a self,
-        user_id: &'a str,
-        ids: &'a [String],
-    ) -> InboxFuture<'a, u64>;
+    fn mark_unread<'a>(&'a self, user_id: &'a str, ids: &'a [String]) -> InboxFuture<'a, u64>;
     fn mark_all_read<'a>(&'a self, user_id: &'a str, now: u64) -> InboxFuture<'a, u64>;
     /// Transfer selected inbox rows to another user (ops assign).
     fn assign<'a>(
@@ -173,11 +169,7 @@ impl InboxStore for MemoryInboxStore {
         Box::pin(async move { Ok(updated) })
     }
 
-    fn mark_unread<'a>(
-        &'a self,
-        user_id: &'a str,
-        ids: &'a [String],
-    ) -> InboxFuture<'a, u64> {
+    fn mark_unread<'a>(&'a self, user_id: &'a str, ids: &'a [String]) -> InboxFuture<'a, u64> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut updated = 0;
         for n in guard.iter_mut() {
@@ -378,11 +370,7 @@ mod pg {
             })
         }
 
-        fn mark_unread<'a>(
-            &'a self,
-            user_id: &'a str,
-            ids: &'a [String],
-        ) -> InboxFuture<'a, u64> {
+        fn mark_unread<'a>(&'a self, user_id: &'a str, ids: &'a [String]) -> InboxFuture<'a, u64> {
             Box::pin(async move {
                 if ids.is_empty() {
                     return Ok(0);

@@ -41,5 +41,8 @@ fn shanghai_nine_am_is_one_am_utc() {
 fn utc_next_run_preview() {
     const MON_0000: u64 = 1_704_067_200;
     let cron = CronSchedule::parse("*/15 * * * *").unwrap();
-    assert_eq!(cron.next_unix(MON_0000 + 60, 30).unwrap(), MON_0000 + 15 * 60);
+    assert_eq!(
+        cron.next_unix(MON_0000 + 60, 30).unwrap(),
+        MON_0000 + 15 * 60
+    );
 }

@@ -598,11 +598,7 @@ impl MessagePublisher for MessagingService {
         })
     }
 
-    fn cancel_campaign<'a>(
-        &'a self,
-        _ctx: &'a ModuleContext,
-        id: &'a str,
-    ) -> MsgFuture<'a, ()> {
+    fn cancel_campaign<'a>(&'a self, _ctx: &'a ModuleContext, id: &'a str) -> MsgFuture<'a, ()> {
         Box::pin(async move {
             let mut camp = self
                 .campaigns

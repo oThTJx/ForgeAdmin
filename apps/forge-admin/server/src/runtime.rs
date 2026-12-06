@@ -159,10 +159,7 @@ pub fn start_scheduler(
                     match schedule_store.try_claim_fire(&spec.id, minute).await {
                         Ok(true) => {
                             if let Err(e) = job_queue
-                                .enqueue(JobEnvelope::new(
-                                    spec.job.clone(),
-                                    spec.payload.clone(),
-                                ))
+                                .enqueue(JobEnvelope::new(spec.job.clone(), spec.payload.clone()))
                                 .await
                             {
                                 let msg = format!("enqueue failed: {e}");

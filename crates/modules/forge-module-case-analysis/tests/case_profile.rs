@@ -5,9 +5,7 @@
 
 use forge_admin_runtime::MenuContribution;
 use forge_kernel::module::ModuleAppBuilder;
-use forge_module_case_analysis::{
-    CaseAnalysisModule, COMPONENT_KEY, MENU_ID, MODULE_ID, RUN_KIND,
-};
+use forge_module_case_analysis::{CaseAnalysisModule, COMPONENT_KEY, MENU_ID, MODULE_ID, RUN_KIND};
 use forge_run::RunKindContribution;
 
 #[test]

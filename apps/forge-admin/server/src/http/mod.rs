@@ -1,11 +1,11 @@
 //! Host HTTP surface (non-CRUD handlers).
 
 pub mod ai_policy;
-pub mod egress;
 #[cfg(feature = "assistant")]
 pub mod assistant;
 #[cfg(feature = "assistant")]
 pub mod customer_assistant;
+pub mod egress;
 pub mod handlers;
 #[cfg(feature = "assistant")]
 pub mod kb;

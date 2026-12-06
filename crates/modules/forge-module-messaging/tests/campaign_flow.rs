@@ -23,7 +23,9 @@ fn ctx(user: &str) -> ModuleContext {
     }
 }
 
-fn service(user_ids: Vec<String>) -> (
+fn service(
+    user_ids: Vec<String>,
+) -> (
     Arc<MessagingService>,
     Arc<MemoryCampaignStore>,
     Arc<MemoryInboxStore>,
@@ -126,9 +128,7 @@ async fn draft_preview_send_cancel_flow() {
     assert_eq!(preview.count, 2);
 
     // Cancel while draft.
-    svc.cancel_campaign(&ctx("admin"), &draft_id)
-        .await
-        .unwrap();
+    svc.cancel_campaign(&ctx("admin"), &draft_id).await.unwrap();
     let cancelled = campaigns.get_campaign(&draft_id).await.unwrap().unwrap();
     assert_eq!(cancelled.status, "cancelled");
 
@@ -163,7 +163,7 @@ async fn send_draft_transitions_to_sent() {
 
 #[tokio::test]
 async fn chunked_fan_out_covers_large_audience() {
-    assert!(FANOUT_CHUNK_SIZE >= 1);
+    const { assert!(FANOUT_CHUNK_SIZE >= 1) };
     let n = FANOUT_CHUNK_SIZE * 2 + 3;
     let users: Vec<_> = (0..n).map(|i| format!("u{i}")).collect();
     let (svc, campaigns, inbox) = service(users);
@@ -220,10 +220,7 @@ fn scope_all_and_dept_enforced() {
     assert!(matches!(denied, Err(WebError::Forbidden(_))));
 
     assert!(require_audience_scope(
-        &user_with(&[
-            "messaging.campaign.send",
-            "messaging.campaign.scope.all"
-        ]),
+        &user_with(&["messaging.campaign.send", "messaging.campaign.scope.all"]),
         &Audience::All
     )
     .is_ok());
@@ -237,10 +234,7 @@ fn scope_all_and_dept_enforced() {
         Err(WebError::Forbidden(_))
     ));
     assert!(require_audience_scope(
-        &user_with(&[
-            "messaging.campaign.send",
-            "messaging.campaign.scope.dept"
-        ]),
+        &user_with(&["messaging.campaign.send", "messaging.campaign.scope.dept"]),
         &depts
     )
     .is_ok());

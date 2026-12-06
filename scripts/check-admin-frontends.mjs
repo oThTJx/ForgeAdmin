@@ -3,7 +3,8 @@
  * Forge Admin frontend consistency gate (single product web).
  *
  * Checks schema checksum wiring, menu/component-key coverage, resource→page
- * mapping, EN/ZH i18n parity, and layered product layout under web/src.
+ * mapping, page→OpenAPI path coverage, EN/ZH i18n parity, and layered product
+ * layout under web/src.
  *
  * Usage:
  *   node scripts/check-admin-frontends.mjs
@@ -104,6 +105,55 @@ const SHELL_ONLY_KEYS = new Set([
   "ops.runs",
   "member.users",
 ]);
+
+/**
+ * Task 35 / C12: every operator page must link to at least one documented OpenAPI
+ * path prefix (from `openapi_catalog.rs` string literals). Feature-gated keys are
+ * checked only when present in the registry / schema map.
+ */
+const PAGE_OPENAPI_PREFIXES = {
+  dashboard: ["/admin/dashboard"],
+  profile: ["/auth/mfa/status", "/admin/security/status"],
+  "system.users": ["/admin/users"],
+  "system.roles": ["/admin/roles"],
+  "system.menus": ["/admin/menus"],
+  "system.depts": ["/admin/depts"],
+  "system.dicts": ["/admin/dict-types", "/admin/dict-items"],
+  "system.params": ["/admin/params"],
+  "monitor.audit": ["/admin/audit"],
+  "monitor.login_logs": ["/admin/login-logs"],
+  "monitor.sessions": ["/admin/sessions"],
+  "monitor.server": ["/admin/system/monitor"],
+  "ops.jobs": ["/admin/jobs", "/admin/job-schedules"],
+  "ops.files": ["/admin/files"],
+  "ops.messaging.inbox": ["/admin/messaging/inbox"],
+  "ops.messaging.campaigns": ["/admin/messaging/campaigns"],
+  "ops.messaging.deliveries": ["/admin/messaging/deliveries"],
+  "ops.assistant": ["/admin/assistant/chat"],
+  "ops.kb": ["/admin/kb/status"],
+  "ops.mcp": ["/admin/mcp/tools"],
+  "ops.runs": ["/admin/runs"],
+  "member.users": ["/admin/members"],
+  "biz.orders": ["/admin/orders"],
+  "biz.crm.customers": ["/admin/customers"],
+  "biz.crm.contacts": ["/admin/contacts"],
+  "biz.crm.opportunities": ["/admin/opportunities"],
+  "biz.crm.activities": ["/admin/activities"],
+  "biz.crm.products": ["/admin/products"],
+  "biz.mall": ["/admin/mall.order"],
+  "biz.distribution": ["/admin/distribution.plan"],
+  "biz.affiliate": ["/admin/affiliate.settlement"],
+  "system.infra.ai.providers": ["/admin/ai/providers"],
+  "system.infra.ai.models": ["/admin/ai/models"],
+  "system.infra.ai.routing": ["/admin/ai/routing"],
+  "system.infra.channels": ["/admin/integrations"],
+  "system.infra.mail": ["/admin/integrations"],
+  "system.infra.sms": ["/admin/integrations"],
+  "system.infra.storage": ["/admin/integrations"],
+  "system.infra.payment": ["/admin/integrations", "/admin/payment-events"],
+};
+
+const OPENAPI_CATALOG = "apps/forge-admin/server/src/openapi_catalog.rs";
 
 const SCHEMA_JSON = "apps/forge-admin/web/src/spec/admin-schema.json";
 const SCHEMA_GENERATED = "apps/forge-admin/web/src/spec/generated.ts";
@@ -507,6 +557,8 @@ function checkWeb(schema) {
       fail(`${rel} still references local admin-core/admin-vue`);
     }
   }
+
+  return { componentKeys, schemaMappedKeys };
 }
 
 function checkI18nParity() {
@@ -523,9 +575,101 @@ function checkI18nParity() {
   }
 }
 
+/** Paths documented in `openapi_catalog.rs` (string literals; includes cfg-gated ops). */
+function extractOpenApiPaths(source) {
+  const paths = new Set();
+  for (const m of source.matchAll(/"(\/(?:admin|auth|ready|health|metrics|realtime|member|mcp|webhooks|assistant|docs)[^"]*)"/g)) {
+    paths.add(m[1]);
+  }
+  return paths;
+}
+
+function pathCovered(documented, prefix, opts = {}) {
+  for (const p of documented) {
+    if (p === prefix || p.startsWith(`${prefix}/`) || p.startsWith(`${prefix}{`)) {
+      return true;
+    }
+  }
+  // Only AdminResourceSpec CRUD pages may rely on the `/admin/{resource}` helper
+  // template (concrete ids are formatted at runtime from specs).
+  if (
+    opts.allowResourceTemplate &&
+    prefix.startsWith("/admin/") &&
+    documented.has("/admin/{resource}")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Assert each registry page has ≥1 OpenAPI path prefix (Task 35 / C12).
+ * Skips feature-gated keys absent from the current schema map.
+ */
+function checkPageOpenApiMatrix(schema, componentKeys, schemaMappedKeys) {
+  const catalogSrc = read(OPENAPI_CATALOG);
+  if (!catalogSrc) return;
+  const documented = extractOpenApiPaths(catalogSrc);
+  if (documented.size === 0) {
+    fail("no OpenAPI path literals found in openapi_catalog.rs");
+    return;
+  }
+
+  const FEATURE_GATED_KEYS = new Set([
+    "biz.mall",
+    "biz.distribution",
+    "biz.affiliate",
+    "biz.distribution.commission",
+    "member.users",
+  ]);
+
+  const crudComponentKeys = new Set(
+    Object.values(RESOURCE_COMPONENT_MAP).filter((v) => typeof v === "string"),
+  );
+
+  for (const [key, prefixes] of Object.entries(PAGE_OPENAPI_PREFIXES)) {
+    if (FEATURE_GATED_KEYS.has(key) && !schemaMappedKeys.has(key) && !componentKeys.has(key)) {
+      continue;
+    }
+    if (!componentKeys.has(key) && !SHELL_ONLY_KEYS.has(key)) {
+      // Not in this product web registry — skip (fixtures / strip builds).
+      continue;
+    }
+    if (!componentKeys.has(key) && SHELL_ONLY_KEYS.has(key)) {
+      // Shell keys must appear in registry when present in PAGE_OPENAPI_PREFIXES.
+      fail(`page→OpenAPI: shell key "${key}" missing from registry`);
+      continue;
+    }
+    const allowResourceTemplate = crudComponentKeys.has(key);
+    const ok = prefixes.some((prefix) =>
+      pathCovered(documented, prefix, { allowResourceTemplate }),
+    );
+    if (!ok) {
+      fail(
+        `page→OpenAPI: "${key}" has no documented path among ${JSON.stringify(prefixes)}`,
+      );
+    }
+  }
+
+  // Registry keys must be listed in the matrix (no silent operator surfaces).
+  for (const key of componentKeys) {
+    if (!(key in PAGE_OPENAPI_PREFIXES)) {
+      fail(`page→OpenAPI: registry key "${key}" missing from PAGE_OPENAPI_PREFIXES`);
+    }
+  }
+
+  // Touch schema so callers that pass it stay lint-clean.
+  void schema;
+}
+
 checkProductLayout();
 const schema = checkSchemaChecksum();
-checkWeb(schema);
+const webResult = checkWeb(schema);
+checkPageOpenApiMatrix(
+  schema,
+  webResult?.componentKeys ?? new Set(),
+  webResult?.schemaMappedKeys ?? new Set(),
+);
 checkI18nParity();
 
 const failed = violations.length > 0;

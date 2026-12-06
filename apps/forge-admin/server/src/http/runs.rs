@@ -176,13 +176,10 @@ pub async fn review_run(
         .as_ref()
         .ok_or_else(|| WebError::Unavailable("no run executor configured".into()))?;
     let run_id = RunId(id);
-    let run = gateway
-        .store
-        .load(&run_id)
-        .map_err(|e| match e {
-            forge_run::RunError::NotFound => WebError::NotFound,
-            other => WebError::Internal(other.to_string()),
-        })?;
+    let run = gateway.store.load(&run_id).map_err(|e| match e {
+        forge_run::RunError::NotFound => WebError::NotFound,
+        other => WebError::Internal(other.to_string()),
+    })?;
     if run
         .created_by
         .user_id
@@ -262,13 +259,10 @@ pub async fn get_run(
     Inject(gateway): Inject<RunsGateway>,
 ) -> Result<Json<Value>, WebError> {
     require_create(&user, &gateway)?;
-    let run = gateway
-        .store
-        .load(&RunId(id))
-        .map_err(|e| match e {
-            forge_run::RunError::NotFound => WebError::NotFound,
-            other => WebError::Internal(other.to_string()),
-        })?;
+    let run = gateway.store.load(&RunId(id)).map_err(|e| match e {
+        forge_run::RunError::NotFound => WebError::NotFound,
+        other => WebError::Internal(other.to_string()),
+    })?;
     Ok(Json(json!({ "data": run_json(&run) })))
 }
 
@@ -278,13 +272,10 @@ pub async fn get_run_steps(
     Inject(gateway): Inject<RunsGateway>,
 ) -> Result<Json<Value>, WebError> {
     require_create(&user, &gateway)?;
-    let run = gateway
-        .store
-        .load(&RunId(id))
-        .map_err(|e| match e {
-            forge_run::RunError::NotFound => WebError::NotFound,
-            other => WebError::Internal(other.to_string()),
-        })?;
+    let run = gateway.store.load(&RunId(id)).map_err(|e| match e {
+        forge_run::RunError::NotFound => WebError::NotFound,
+        other => WebError::Internal(other.to_string()),
+    })?;
     Ok(Json(json!({
         "data": [{
             "index": run.current_step,
@@ -300,13 +291,10 @@ pub async fn get_run_artifacts(
     Inject(gateway): Inject<RunsGateway>,
 ) -> Result<Json<Value>, WebError> {
     require_create(&user, &gateway)?;
-    let run = gateway
-        .store
-        .load(&RunId(id))
-        .map_err(|e| match e {
-            forge_run::RunError::NotFound => WebError::NotFound,
-            other => WebError::Internal(other.to_string()),
-        })?;
+    let run = gateway.store.load(&RunId(id)).map_err(|e| match e {
+        forge_run::RunError::NotFound => WebError::NotFound,
+        other => WebError::Internal(other.to_string()),
+    })?;
     Ok(Json(json!({ "data": run.artifacts })))
 }
 
@@ -317,13 +305,10 @@ pub async fn restart_run(
 ) -> Result<Json<Value>, WebError> {
     require_create(&user, &gateway)?;
     let run_id = RunId(id);
-    let run = gateway
-        .store
-        .load(&run_id)
-        .map_err(|e| match e {
-            forge_run::RunError::NotFound => WebError::NotFound,
-            other => WebError::Internal(other.to_string()),
-        })?;
+    let run = gateway.store.load(&run_id).map_err(|e| match e {
+        forge_run::RunError::NotFound => WebError::NotFound,
+        other => WebError::Internal(other.to_string()),
+    })?;
     match run.status {
         RunStatus::Pending | RunStatus::Running | RunStatus::WaitingReview | RunStatus::Failed => {}
         RunStatus::Succeeded | RunStatus::Cancelled => {

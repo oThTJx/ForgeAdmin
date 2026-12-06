@@ -141,8 +141,11 @@ else
   exit 1
 fi
 
-echo "== optional PG integration =="
-# Set FORGE_DATABASE_URL (and preferably a disposable DB) to exercise #[ignore] suites.
+echo "== PG integration =="
+# CI / REQUIRE_PG=1 fail closed without FORGE_DATABASE_URL; local may soft-skip.
+if [[ -n "${CI:-}" || -n "${GITHUB_ACTIONS:-}" ]]; then
+  export REQUIRE_PG="${REQUIRE_PG:-1}"
+fi
 bash scripts/ci-pg.sh
 
 echo "== frontend lint + build =="
@@ -187,6 +190,15 @@ elif command -v powershell >/dev/null 2>&1; then
   powershell -NoProfile -File scripts/check-registry-matrix.ps1
 else
   bash scripts/check-registry-matrix.sh
+fi
+
+echo "== module strip matrix =="
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File scripts/check-strip-matrix.ps1
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -File scripts/check-strip-matrix.ps1
+else
+  bash scripts/check-strip-matrix.sh
 fi
 
 echo "== compose config =="

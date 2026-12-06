@@ -20,11 +20,7 @@ pub struct Member {
 pub trait MemberStore: Send + Sync {
     async fn get(&self, id: &str) -> Result<Option<Member>, String>;
     async fn find_by_mobile(&self, mobile: &str) -> Result<Option<Member>, String>;
-    async fn find_by_social(
-        &self,
-        provider: &str,
-        openid: &str,
-    ) -> Result<Option<Member>, String>;
+    async fn find_by_social(&self, provider: &str, openid: &str) -> Result<Option<Member>, String>;
     async fn find_by_unionid(&self, unionid: &str) -> Result<Option<Member>, String>;
     async fn create(&self, mobile: Option<String>, nickname: &str) -> Result<Member, String>;
     async fn bind_social(
@@ -103,11 +99,7 @@ impl MemberStore for MemoryMemberStore {
         }
     }
 
-    async fn find_by_social(
-        &self,
-        provider: &str,
-        openid: &str,
-    ) -> Result<Option<Member>, String> {
+    async fn find_by_social(&self, provider: &str, openid: &str) -> Result<Option<Member>, String> {
         let id = self
             .social
             .lock()
@@ -186,7 +178,10 @@ impl MemberStore for MemoryMemberStore {
         member.mobile = Some(mobile.clone());
         let out = member.clone();
         drop(g);
-        self.by_mobile.lock().await.insert(mobile, member_id.to_string());
+        self.by_mobile
+            .lock()
+            .await
+            .insert(mobile, member_id.to_string());
         Ok(out)
     }
 
@@ -271,7 +266,12 @@ impl MemberStore for MemoryMemberStore {
         if !token.starts_with("mbr_") {
             return Ok(false);
         }
-        Ok(self.sessions.lock().await.remove(&token_hash(token)).is_some())
+        Ok(self
+            .sessions
+            .lock()
+            .await
+            .remove(&token_hash(token))
+            .is_some())
     }
 
     async fn update_profile(
@@ -441,7 +441,9 @@ impl SmsSendLimiter {
         let entry = g.entry(key.to_string()).or_default();
         entry.retain(|t| now.saturating_sub(*t) < window_secs);
         if entry.len() >= max {
-            return Err(format!("{label} rate limited: max {max} per {window_secs}s"));
+            return Err(format!(
+                "{label} rate limited: max {max} per {window_secs}s"
+            ));
         }
         entry.push(now);
         Ok(())

@@ -4,8 +4,8 @@ use forge_auth::{
     unix_now, AesGcmSecretCipher, AuthError, AuthFuture, AuthGateway, SessionRecord, SharedAuth,
     TotpVerifier, UserAccount, UserStatus, WebAuthnService,
 };
-use forge_kernel::core::Identity;
 use forge_data_postgres::PgDatabase;
+use forge_kernel::core::Identity;
 use forge_module_system::{
     PgApiKeyStore, PgMfaPendingStore, PgTotpStore, PgWebAuthnCredStore, SharedApiKeys,
     SharedMfaPending, SharedTotpStore, SharedTotpVerifier, SharedUsers, SharedWebAuthn,
@@ -36,8 +36,11 @@ pub fn build(
 ) -> Result<EnterpriseAuthBundle, String> {
     let loopback = forge_kernel::is_loopback_host(&config.listen.host);
     let mfa_pepper = resolve_pepper(config.mfa_pepper.as_deref(), loopback, "FORGE_MFA_PEPPER")?;
-    let api_pepper =
-        resolve_pepper(config.api_key_pepper.as_deref(), loopback, "FORGE_API_KEY_PEPPER")?;
+    let api_pepper = resolve_pepper(
+        config.api_key_pepper.as_deref(),
+        loopback,
+        "FORGE_API_KEY_PEPPER",
+    )?;
 
     let cipher_key = sha256_key(&mfa_pepper);
     let cipher = AesGcmSecretCipher::new(&cipher_key).map_err(|e| e.to_string())?;

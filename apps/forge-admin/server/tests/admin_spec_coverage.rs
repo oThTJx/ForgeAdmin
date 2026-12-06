@@ -231,7 +231,8 @@ fn business_crud_openapi_is_spec_driven() {
     use forge_admin_runtime::PermissionPolicy;
     use forge_admin_server::openapi_catalog::{
         document_admin_specs_crud, document_host_ops, document_messaging_routes,
-        document_storage_routes, document_system_routes, document_task_routes, with_product_schemas,
+        document_storage_routes, document_system_routes, document_task_routes,
+        with_product_schemas,
     };
     use forge_kernel::module::ModuleAppBuilder;
     use forge_module_storage::StorageModule;

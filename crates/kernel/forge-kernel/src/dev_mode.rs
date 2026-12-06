@@ -37,11 +37,7 @@ fn reset_bind_context_for_test(loopback: bool) {
 
 /// Whether [`install_bind_context`] recorded a loopback listen address.
 pub fn is_loopback_bind() -> bool {
-    LOOPBACK_BIND
-        .read()
-        .ok()
-        .and_then(|g| *g)
-        .unwrap_or(false)
+    LOOPBACK_BIND.read().ok().and_then(|g| *g).unwrap_or(false)
 }
 
 fn env_explicitly_true(name: &str) -> bool {

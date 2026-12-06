@@ -25,9 +25,7 @@ async fn free_addr() -> SocketAddr {
     addr
 }
 
-async fn boot(
-    permissions: Vec<String>,
-) -> (SocketAddr, String, tokio::task::JoinHandle<()>) {
+async fn boot(permissions: Vec<String>) -> (SocketAddr, String, tokio::task::JoinHandle<()>) {
     let users = Arc::new(MemoryUserDirectory::new());
     let sessions = Arc::new(MemorySessionStore::new());
     let svc = AuthService::new(users.clone(), sessions);
@@ -178,9 +176,8 @@ async fn tool_call_writes_audit_row() {
     assert_eq!(s2, StatusCode::OK, "{audit}");
     let rows = audit["data"].as_array().unwrap();
     assert!(
-        rows.iter().any(|r| {
-            r["tool"] == "admin.list_resources" && r["decision"] == "allow"
-        }),
+        rows.iter()
+            .any(|r| { r["tool"] == "admin.list_resources" && r["decision"] == "allow" }),
         "missing audit row: {audit}"
     );
     handle.abort();

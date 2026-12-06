@@ -19,10 +19,7 @@ impl<T: ?Sized> HotSwap<T> {
     }
 
     pub fn get(&self) -> Arc<T> {
-        self.inner
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.inner.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn replace(&self, next: Arc<T>) {

@@ -156,8 +156,7 @@ mod tests {
             .await
             .unwrap();
 
-        let resolver =
-            CatalogAudienceResolver::new(Arc::new(MemoryUserDirectory::new()), catalog);
+        let resolver = CatalogAudienceResolver::new(Arc::new(MemoryUserDirectory::new()), catalog);
         let ids = resolver
             .resolve_user_ids(&Audience::Depts {
                 ids: vec!["root".into()],

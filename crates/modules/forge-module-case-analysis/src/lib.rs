@@ -77,10 +77,9 @@ impl Module for CaseAnalysisModule {
         registrar.contribute_merge(RunKindContribution::single(RUN_KIND), |dst, src| {
             dst.merge(src)
         })?;
-        registrar.contribute_merge(
-            MenuContribution::from_seeds(menu_seeds()),
-            |dst, src| dst.merge(src),
-        )?;
+        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
+            dst.merge(src)
+        })?;
         Ok(())
     }
 

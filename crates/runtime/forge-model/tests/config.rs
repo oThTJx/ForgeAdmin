@@ -170,5 +170,12 @@ cost_per_1k_output = 0.6
     assert_eq!(again.gateway_url.as_deref(), Some("https://gw.example/v1"));
     assert_eq!(again.model_for(Purpose::ToolUse).0, "openai/gpt-4o-mini");
     assert_eq!(again.limits.max_tokens_per_call, 2048);
-    assert!(again.registry.get("openai/gpt-4o-mini").unwrap().capabilities.tools);
+    assert!(
+        again
+            .registry
+            .get("openai/gpt-4o-mini")
+            .unwrap()
+            .capabilities
+            .tools
+    );
 }

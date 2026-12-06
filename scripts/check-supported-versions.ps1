@@ -33,7 +33,7 @@ $ci = Get-Content -Raw .github/workflows/ci.yml
 if ($ci -notmatch 'postgres:16') { throw "ci.yml missing postgres:16" }
 if ($ci -notmatch '11\.22\.0') { throw "ci.yml missing pnpm pin" }
 if ($ci -notmatch 'node-version') { throw "ci.yml missing node-version" }
-if ($ci -notmatch '1\.85') { throw "ci.yml missing MSRV 1.85 job/pin" }
+if ($ci -notmatch '1\.88') { throw "ci.yml missing MSRV 1.88 job/pin" }
 
 Write-Host "== platform contract versions documented =="
 if ($docText -notmatch 'Admin spec') { throw "doc missing Admin spec" }

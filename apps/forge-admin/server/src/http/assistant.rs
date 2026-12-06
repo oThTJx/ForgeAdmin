@@ -30,7 +30,9 @@ pub struct ChatRequestBody {
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChatResponseBody {
-    Message { text: String },
+    Message {
+        text: String,
+    },
     PendingConfirmation {
         token: String,
         pending_tool: ToolCall,

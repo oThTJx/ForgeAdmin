@@ -146,7 +146,7 @@
 - 每个声明的动作都有按钮或明确“只读”原因；按钮受权限控制。
 - 非 CRUD 页面（files/jobs/sessions/campaigns/AI）同样按权限显隐动作，不能只靠后端 403 toast。
 - 启用任何 feature-gated 模块（mall/distribution）必须同时生成 registry 页面；否则菜单不得出现。
-- 没有页面的端点（security status、deliveries、upload-url、runs）要么补页面，要么删除。
+- 没有页面的端点（security status、deliveries、upload-url、runs）要么补页面，要么删除；Final Checkpoint 前必须有 page→OpenAPI 覆盖断言（菜单可达页面对应已文档化路由，禁止“仅后端可运营”的静默面）。
 - 运行时校验 schema checksum 与服务端 `/admin/meta`，漂移时提示而不是静默。
 - i18n 中英键对齐；a11y 对比度与图标标签测试进 CI。
 - 至少 1 条浏览器 e2e 覆盖：登录 → dashboard → CRUD → 上传 → Job 重试 → 活动发送 → 审计。
@@ -168,7 +168,7 @@
 | distribution / mall / affiliate | Partial (proof-grade) | Product | 需补 provider/路由/真实页面/统一持久化/权限审计 |
 | health / worker | Partial | Complete | health 仅静态 ok、worker profile 把带 actor 的 Job 直接死信 |
 | 前端 | Partial+ | Complete | 单测/a11y 未进 CI、运行时 checksum 未校验 |
-| 发布证据 | Partial | Complete | fmt/frontend 已在途修复；Linux CI 路径、MSRV 1.85 失真、PG 矩阵未跑 PG 仍待修 |
+| 发布证据 | Partial | Complete | fmt/frontend/clippy 收口中；MSRV **1.88**；全量 `ci.sh` / PG / e2e 证据待跑 |
 
 ## 5. Constraints
 
@@ -181,7 +181,7 @@
 - 默认安全：非 loopback 禁止 dry-run 捷径；租户模式 fail-closed；密钥/pepper 不得有可用默认值。
 - 租户是可选模式：默认 off；required 时必须显式声明 scoped 或 allowlist unscoped；文档/UI 标注单租户模块。
 - 每个能力变更必须带拒绝/校验/作用域/失败路径测试；仅 happy path 不算完成。
-- 性能与兼容：单二进制、Postgres 15/16、Node 20/22、pnpm 11.22；**MSRV 1.85**（默认产品图；升 1.88 已推迟）；启用 `storage-s3` 的 all-features 构建要求 ~1.94.1，CI 用 stable 跑 all-features，并在文档标注 feature 级下限。
+- 性能与兼容：单二进制、Postgres 15/16、Node 20/22、pnpm 11.22；**MSRV 1.88**（`home 0.5.12` 下限）；启用 `storage-s3` 的 all-features 构建要求 ~1.94.1，CI 用 stable 跑 all-features，并在文档标注 feature 级下限。
 
 ## 6. Non-goals
 
@@ -221,5 +221,5 @@
 | Q3 | **distribution/mall/affiliate 升级为产品**。必须补 provider/路由/真实页面/统一持久化/权限审计；默认仍可关闭，但启用路径完整。 | C10；Phase 3 增加三个模块的闭环任务 |
 | Q4 | **WebAuthn 降级 Beta**：保留注册/撤销与状态展示，移除“作为 MFA”的承诺；登录仅 TOTP/recovery。理由：登录断言需要完整 ceremony/挑战/浏览器 e2e，当前收益低于成本；继续展示为 MFA 会误导。 | C1；Phase 1 Task 10 改为降级/文案/测试 |
 | Q5 | **演示数据加显式开关**：`FORGE_SEED_SAMPLES=1` 才写入 orders/crm 样例；管理员/菜单种子保持默认。 | C11；Phase 0 Task 8 |
-| Q6 | **MSRV 保持 1.85**（与 `Cargo.toml`/CI 一致；升 1.88 推迟）；`storage-s3`/all-features 依赖 `aws-sdk-s3` 约要求 1.94.1，CI 用 stable 跑 all-features，文档标注 feature 级下限。 | C12；Phase 0 Task 6 |
+| Q6 | **MSRV 升至 1.88**（与 `Cargo.toml`/CI/`home 0.5.12` 一致）；`storage-s3`/all-features 依赖 `aws-sdk-s3` 约要求 1.94.1，CI 用 stable 跑 all-features，文档标注 feature 级下限。 | §5 兼容约束；Phase 0 Task 6 |
 | Q7 | **实现支付 live**：微信 v3 `resource` 解密 + `out_trade_no`/金额校验，支付宝 `trade_status` + 金额校验；live 默认关闭，缺 key 返回 503；claim + enqueue 原子化，事件管理端可见/可重驱。理由：integrations 作为产品模块，保留“接受但丢单”的半实现比关闭更危险。 | C6；Phase 2 Task 19 扩展 |

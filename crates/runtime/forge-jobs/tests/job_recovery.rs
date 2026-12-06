@@ -29,8 +29,14 @@ impl JobHandler for FlakyJob {
 #[tokio::test]
 async fn backlog_counts_pending_running_failed() {
     let queue = Arc::new(MemoryJobQueue::new().with_lease(Duration::from_secs(30)));
-    queue.enqueue(JobEnvelope::new("a", json!({}))).await.unwrap();
-    queue.enqueue(JobEnvelope::new("b", json!({}))).await.unwrap();
+    queue
+        .enqueue(JobEnvelope::new("a", json!({})))
+        .await
+        .unwrap();
+    queue
+        .enqueue(JobEnvelope::new("b", json!({})))
+        .await
+        .unwrap();
 
     let claimed = queue.dequeue().await.unwrap().expect("claim");
     let stats = queue.stats().await.unwrap();
@@ -44,10 +50,7 @@ async fn backlog_counts_pending_running_failed() {
         }
     );
 
-    queue
-        .abandon(claimed, false, "terminal")
-        .await
-        .unwrap();
+    queue.abandon(claimed, false, "terminal").await.unwrap();
     let stats = queue.stats().await.unwrap();
     assert_eq!(stats.failed, 1);
     assert_eq!(stats.running, 0);

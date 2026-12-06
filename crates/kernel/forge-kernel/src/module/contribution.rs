@@ -104,7 +104,10 @@ mod tests {
             .expect_err("missing");
         assert!(matches!(
             err,
-            ModuleError::MissingContribution { slot: "demo.batch", .. }
+            ModuleError::MissingContribution {
+                slot: "demo.batch",
+                ..
+            }
         ));
 
         bag.insert(EmptyBatch::default()).expect("insert empty");

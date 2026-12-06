@@ -80,9 +80,7 @@ pub(super) async fn issue_key(
         if scope.is_empty() {
             return Err(WebError::BadRequest("empty scope".into()));
         }
-        if !has_star
-            && !permissions_grant(account.permissions.iter().map(|s| s.as_str()), scope)
-        {
+        if !has_star && !permissions_grant(account.permissions.iter().map(|s| s.as_str()), scope) {
             return Err(WebError::Forbidden(format!("scope not held: {scope}")));
         }
     }

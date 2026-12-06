@@ -96,14 +96,17 @@ pub fn decrypt_wechat_resource(
             nonce_bytes.len()
         ));
     }
-    let nonce = Nonce::from_slice(nonce_bytes);
+    let nonce = Nonce::from(
+        <[u8; 12]>::try_from(nonce_bytes)
+            .map_err(|_| "wechat resource nonce must be exactly 12 bytes".to_string())?,
+    );
     let ciphertext = base64::engine::general_purpose::STANDARD
         .decode(ciphertext_b64.trim())
         .map_err(|e| format!("resource ciphertext base64: {e}"))?;
     // aes-gcm expects ciphertext || tag; WeChat packs them together in ciphertext.
     cipher
         .decrypt(
-            nonce,
+            &nonce,
             aes_gcm::aead::Payload {
                 msg: &ciphertext,
                 aad: associated_data.as_bytes(),
@@ -206,7 +209,10 @@ fn parse_yuan_to_cents(raw: &str) -> Result<u64, String> {
 }
 
 /// Optional expected amount check (order / intent).
-pub fn assert_amount_match(notice: &SettlementNotice, expected_cents: Option<u64>) -> Result<(), String> {
+pub fn assert_amount_match(
+    notice: &SettlementNotice,
+    expected_cents: Option<u64>,
+) -> Result<(), String> {
     if let Some(expected) = expected_cents {
         if notice.amount_cents != expected {
             return Err(format!(
@@ -228,9 +234,7 @@ pub fn verify_alipay_rsa2(
         .ok_or_else(|| "missing sign".to_string())?;
     let mut pairs: Vec<String> = params
         .iter()
-        .filter(|(k, v)| {
-            *k != "sign" && *k != "sign_type" && !v.is_empty()
-        })
+        .filter(|(k, v)| *k != "sign" && *k != "sign_type" && !v.is_empty())
         .map(|(k, v)| format!("{k}={v}"))
         .collect();
     pairs.sort();

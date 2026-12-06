@@ -10,12 +10,7 @@ use std::sync::Arc;
 pub struct LogEmailTransport;
 
 impl EmailTransport for LogEmailTransport {
-    fn send<'a>(
-        &'a self,
-        to: &'a str,
-        subject: &'a str,
-        _body: &'a str,
-    ) -> MsgFuture<'a, ()> {
+    fn send<'a>(&'a self, to: &'a str, subject: &'a str, _body: &'a str) -> MsgFuture<'a, ()> {
         Box::pin(async move {
             tracing::info!(channel = "email", %to, %subject, "messaging deliver (log)");
             Ok::<(), ApiError>(())
@@ -37,12 +32,7 @@ impl FailEmailTransport {
 }
 
 impl EmailTransport for FailEmailTransport {
-    fn send<'a>(
-        &'a self,
-        _to: &'a str,
-        _subject: &'a str,
-        _body: &'a str,
-    ) -> MsgFuture<'a, ()> {
+    fn send<'a>(&'a self, _to: &'a str, _subject: &'a str, _body: &'a str) -> MsgFuture<'a, ()> {
         Box::pin(async move { Err(ApiError::Internal(self.message.clone())) })
     }
 }
@@ -74,9 +64,7 @@ impl DisabledSmsTransport {
 
 impl Default for DisabledSmsTransport {
     fn default() -> Self {
-        Self::new(
-            "SMS is disabled until an Aliyun/Tencent SMS integration is applied",
-        )
+        Self::new("SMS is disabled until an Aliyun/Tencent SMS integration is applied")
     }
 }
 
@@ -104,10 +92,7 @@ impl SmsTransport for DisabledSmsTransport {
 pub struct EmptyRecipientDirectory;
 
 impl RecipientDirectory for EmptyRecipientDirectory {
-    fn lookup<'a>(
-        &'a self,
-        _user_id: &'a str,
-    ) -> MsgFuture<'a, Option<RecipientContact>> {
+    fn lookup<'a>(&'a self, _user_id: &'a str) -> MsgFuture<'a, Option<RecipientContact>> {
         Box::pin(async { Ok(None) })
     }
 }
@@ -122,21 +107,17 @@ impl MapRecipientDirectory {
         Self { contacts }
     }
 
-    pub fn from_pairs(pairs: impl IntoIterator<Item = (impl Into<String>, RecipientContact)>) -> Self {
+    pub fn from_pairs(
+        pairs: impl IntoIterator<Item = (impl Into<String>, RecipientContact)>,
+    ) -> Self {
         Self {
-            contacts: pairs
-                .into_iter()
-                .map(|(k, v)| (k.into(), v))
-                .collect(),
+            contacts: pairs.into_iter().map(|(k, v)| (k.into(), v)).collect(),
         }
     }
 }
 
 impl RecipientDirectory for MapRecipientDirectory {
-    fn lookup<'a>(
-        &'a self,
-        user_id: &'a str,
-    ) -> MsgFuture<'a, Option<RecipientContact>> {
+    fn lookup<'a>(&'a self, user_id: &'a str) -> MsgFuture<'a, Option<RecipientContact>> {
         let found = self.contacts.get(user_id).cloned();
         Box::pin(async move { Ok(found) })
     }

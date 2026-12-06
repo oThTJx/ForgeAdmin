@@ -66,18 +66,14 @@ impl MemberStore for PgMemberStore {
         Ok(row.as_ref().map(map_member))
     }
 
-    async fn find_by_social(
-        &self,
-        provider: &str,
-        openid: &str,
-    ) -> Result<Option<Member>, String> {
-        let row = sqlx::query(&format!(
+    async fn find_by_social(&self, provider: &str, openid: &str) -> Result<Option<Member>, String> {
+        let row = sqlx::query(
             r#"SELECT m.id, m.mobile, m.nickname, m.avatar, m.status,
                       m.last_login_at::text AS last_login_at
                FROM forge_members m
                JOIN forge_member_social_binds b ON b.member_id = m.id
-               WHERE b.provider = $1 AND b.openid = $2"#
-        ))
+               WHERE b.provider = $1 AND b.openid = $2"#,
+        )
         .bind(provider)
         .bind(openid)
         .fetch_optional(self.db.pool())
@@ -161,14 +157,12 @@ impl MemberStore for PgMemberStore {
             }
             return Ok(existing);
         }
-        sqlx::query(
-            r#"UPDATE forge_members SET mobile = $2, updated_at = NOW() WHERE id = $1"#,
-        )
-        .bind(member_id)
-        .bind(&mobile)
-        .execute(self.db.pool())
-        .await
-        .map_err(|e| e.to_string())?;
+        sqlx::query(r#"UPDATE forge_members SET mobile = $2, updated_at = NOW() WHERE id = $1"#)
+            .bind(member_id)
+            .bind(&mobile)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
         self.get(member_id)
             .await?
             .ok_or_else(|| "member not found".into())
@@ -253,13 +247,13 @@ impl MemberStore for PgMemberStore {
         if !token.starts_with("mbr_") {
             return Ok(None);
         }
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(
             r#"SELECT m.id, m.mobile, m.nickname, m.avatar, m.status,
                       m.last_login_at::text AS last_login_at
                FROM forge_member_sessions s
                JOIN forge_members m ON m.id = s.member_id
-               WHERE s.token_hash = $1 AND s.expires_at > NOW()"#
-        ))
+               WHERE s.token_hash = $1 AND s.expires_at > NOW()"#,
+        )
         .bind(token_hash(token))
         .fetch_optional(self.db.pool())
         .await

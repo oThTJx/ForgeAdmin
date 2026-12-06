@@ -213,7 +213,7 @@ fn paint_scene(rng: &mut impl rand::Rng) -> image::ImageBuffer<image::Rgba<u8>, 
 
     // Sun.
     let sun_x = rng.gen_range(40..BG_WIDTH - 40) as i32;
-    let sun_y = rng.gen_range(18..55) as i32;
+    let sun_y = rng.gen_range(18..55);
     fill_circle(&mut bg, sun_x, sun_y, 16, Rgba([255, 236, 170, 255]));
     fill_circle(&mut bg, sun_x, sun_y, 22, Rgba([255, 245, 200, 55]));
 
@@ -221,11 +221,10 @@ fn paint_scene(rng: &mut impl rand::Rng) -> image::ImageBuffer<image::Rgba<u8>, 
     for i in 0..3 {
         let base_y = (BG_HEIGHT as i32 * 11 / 20) + i * 14;
         let amp = 18 + i * 6;
-        let phase = rng.gen_range(0.0..6.28_f32);
+        let phase = rng.gen_range(0.0..std::f32::consts::TAU);
         for x in 0..BG_WIDTH as i32 {
-            let wave =
-                ((x as f32 * 0.02 + phase).sin() * amp as f32 + (x as f32 * 0.011).cos() * 8.0)
-                    as i32;
+            let wave = ((x as f32 * 0.02 + phase).sin() * amp as f32
+                + (x as f32 * 0.011).cos() * 8.0) as i32;
             let y0 = (base_y + wave).clamp(0, BG_HEIGHT as i32 - 1);
             let shade = (95 + i * 22).min(160) as u8;
             for y in y0..BG_HEIGHT as i32 {
@@ -249,7 +248,7 @@ fn paint_scene(rng: &mut impl rand::Rng) -> image::ImageBuffer<image::Rgba<u8>, 
     // Clouds.
     for _ in 0..4 {
         let cx = rng.gen_range(30..BG_WIDTH - 30) as i32;
-        let cy = rng.gen_range(16..70) as i32;
+        let cy = rng.gen_range(16..70);
         for _ in 0..5 {
             let dx = rng.gen_range(-18..18);
             let dy = rng.gen_range(-6..6);
@@ -521,7 +520,10 @@ mod challenge_tests {
         )
         .expect("base64");
         assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']));
-        assert!(verify_slider_code(&c.answer_x.to_string(), &c.answer_x.to_string()));
+        assert!(verify_slider_code(
+            &c.answer_x.to_string(),
+            &c.answer_x.to_string()
+        ));
         assert!(verify_slider_code(
             &c.answer_x.to_string(),
             &(c.answer_x as i32 + 3).to_string()
