@@ -7,6 +7,7 @@ import {
   InputNumber,
   Popconfirm,
   Space,
+  Spin,
   Switch,
   Table,
   Tag,
@@ -15,8 +16,9 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/components/AdminPage";
-import { FormRowsSkeleton, TableSkeleton } from "@/components/skeletons";
+import { AdminState } from "@/components/AdminState";
 import { adminApi } from "@/forge-client";
+import { TABLE_LOADING_DELAY_MS, tableLoading } from "@/shell/table-loading";
 import { useAsyncResource } from "@/shell/use-async-resource";
 
 type ProviderCard = {
@@ -47,25 +49,19 @@ function humanizeField(field: string): string {
 export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
-  const [loading, setLoading] = useState(false);
-  const [providers, setProviders] = useState<ProviderCard[]>([]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
+  const resource = useAsyncResource(
+    useCallback(async () => {
       const res = await adminApi.integrations.list();
       const all = (res.providers ?? []) as ProviderCard[];
-      setProviders(kind === "*" ? all : all.filter((p) => p.kind === kind));
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [kind, message]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+      return kind === "*" ? all : all.filter((provider) => provider.kind === kind);
+    }, [kind]),
+    [] as ProviderCard[],
+    {
+      onError: (text) => message.error(text),
+      cacheKey: `integrations:providers:${kind}`,
+    },
+  );
+  const providers = resource.data;
 
   const localeTitle = useMemo(
     () => (p: ProviderCard) =>
@@ -76,28 +72,42 @@ export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
   );
 
   return (
-    <AdminPage title={t("integrations.title")} subtitle={t("integrations.hint")}>
-      <Space direction="vertical" size="large" style={{ width: "100%" }}>
-        {loading && !providers.length ? (
-          <>
-            <div className="fa-page-skeleton-card">
-              <FormRowsSkeleton fields={4} />
-            </div>
-            <div className="fa-page-skeleton-card">
-              <FormRowsSkeleton fields={3} />
-            </div>
-          </>
-        ) : null}
-        {providers.map((p) => (
-          <ProviderFormCard
-            key={p.provider_key}
-            provider={p}
-            title={localeTitle(p)}
-            onSaved={load}
-          />
-        ))}
-        {kind === "payment" ? <PaymentEventsPanel /> : null}
-      </Space>
+    <AdminPage
+      title={t("integrations.title")}
+      subtitle={t("integrations.hint")}
+      extra={
+        <Button loading={resource.loading} onClick={() => void resource.reload()}>
+          {t("common.refresh")}
+        </Button>
+      }
+    >
+      <Spin
+        spinning={resource.loading && providers.length === 0}
+        delay={TABLE_LOADING_DELAY_MS}
+      >
+        <Space direction="vertical" size="large" style={{ width: "100%" }}>
+          {providers.map((p) => (
+            <ProviderFormCard
+              key={p.provider_key}
+              provider={p}
+              title={localeTitle(p)}
+              onSaved={() => resource.reload()}
+            />
+          ))}
+          {!resource.loading && providers.length === 0 ? (
+            <AdminState
+              title={t("states.noRecordsTitle")}
+              description={resource.error ?? t("states.noRecordsBody")}
+              action={
+                resource.error ? (
+                  <Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>
+                ) : undefined
+              }
+            />
+          ) : null}
+          {kind === "payment" ? <PaymentEventsPanel /> : null}
+        </Space>
+      </Spin>
     </AdminPage>
   );
 }
@@ -119,7 +129,7 @@ function PaymentEventsPanel() {
   const resource = useAsyncResource(
     useCallback(() => adminApi.integrations.paymentEvents({ start: 0, limit: 50 }), []),
     { data: [] as PaymentEventRow[], total: 0 },
-    { onError: (text) => message.error(text) },
+    { onError: (text) => message.error(text), cacheKey: "integrations:payment-events" },
   );
   const rows = resource.data.data ?? [];
 
@@ -137,14 +147,10 @@ function PaymentEventsPanel() {
     <Card title={t("integrations.paymentEventsTitle")} extra={
       <Button onClick={() => void resource.reload()} loading={resource.loading}>{t("common.refresh")}</Button>
     }>
-      {resource.initialLoading ? (
-        <TableSkeleton rows={4} columns={5} />
-      ) : (
       <Table<PaymentEventRow>
         rowKey={(r) => `${r.provider}:${r.event_id}`}
         size="small"
-        loading={resource.loading}
-        dataSource={rows}
+        loading={tableLoading(resource.loading, rows.length > 0)}        dataSource={rows}
         pagination={false}
         columns={[
           { title: t("integrations.provider"), dataIndex: "provider", width: 120 },
@@ -180,7 +186,6 @@ function PaymentEventsPanel() {
           },
         ]}
       />
-      )}
     </Card>
   );
 }

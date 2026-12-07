@@ -312,6 +312,8 @@ const zh = {
     enabledOk: "已启用会员",
     disabledOk: "已停用会员并吊销会话",
     revokeOk: "已吊销会话",
+    emptyTitle: "暂无会员",
+    emptyBody: "C 端注册的会员会出现在这里，可查看详情、启停用或吊销会话。",
   },
   messaging: {
     inboxTitle: "收件箱",

@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { useMenus } from "../menu-context";
+import { ensureComponent } from "../shell/prefetch";
 import { useTabs } from "../tab-context";
 import { useThemeSettings } from "../theme-context";
 import { useCompactLayout } from "./compact";
@@ -114,8 +115,10 @@ export function CommandPalette({
         label: item.title,
         hint: item.componentKey,
         run: () => {
-          navigate(item.path);
-          onClose();
+          void ensureComponent(item.componentKey).finally(() => {
+            navigate(item.path);
+            onClose();
+          });
         },
       })),
       {
@@ -124,8 +127,10 @@ export function CommandPalette({
         hint: "profile",
         icon: <UserOutlined />,
         run: () => {
-          navigate("/profile");
-          onClose();
+          void ensureComponent("profile").finally(() => {
+            navigate("/profile");
+            onClose();
+          });
         },
       },
     ];

@@ -3,8 +3,8 @@ import { timeAgo, type NotificationRow } from "@/admin";
 import { App, Badge, Button, Drawer, Empty, Popover, Tag, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
 import { adminApi } from "../forge-client";
+import { useTabs } from "../tab-context";
 import { useCompactLayout } from "./compact";
 
 const LEVEL_COLOR: Record<string, string> = {
@@ -22,7 +22,7 @@ function realtimeWsUrl(): string {
 export function NotificationBell() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
-  const navigate = useNavigate();
+  const { openTab } = useTabs();
   const { compact } = useCompactLayout();
   const [rows, setRows] = useState<NotificationRow[]>([]);
   const [unread, setUnread] = useState(0);
@@ -92,7 +92,7 @@ export function NotificationBell() {
     }
     if (row.link) {
       setOpen(false);
-      navigate(row.link);
+      openTab(row.link);
     }
   };
 
@@ -150,7 +150,7 @@ export function NotificationBell() {
           size="small"
           onClick={() => {
             setOpen(false);
-            navigate("/ops/messaging/inbox");
+            openTab("/ops/messaging/inbox");
           }}
         >
           {t("notifications.all")}

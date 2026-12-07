@@ -1,13 +1,18 @@
-import { ReloadOutlined } from "@ant-design/icons";
-import { App, Button, Drawer, Popconfirm, Space, Table, Tag, Typography } from "antd";
-import { useCallback, useState } from "react";
+import { defaultProTableOptions, DIALOG_WIDTHS } from "@/admin";
+import { ProTable, type ActionType, type ProColumns, type ProFormInstance } from "@ant-design/pro-components";
+import { App, Button, Drawer, Popconfirm, Space, Tag, Typography } from "antd";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
-import { TableSkeleton } from "../components/skeletons";
-import { DIALOG_WIDTHS } from "@/admin";
 import { adminApi } from "@/forge-client";
-import { useAsyncResource } from "../shell/use-async-resource";
+import { ListViewBar } from "../list-views-bar";
+import { useListViews } from "../list-views";
+import {
+  listSurfaceBodyScrollY,
+  listSurfaceEmptyText,
+  listSurfaceSlotStyle,
+} from "../shell/list-surface";
+import { tableLoading } from "../shell/table-loading";
 
 type MemberRow = {
   id: string;
@@ -21,22 +26,27 @@ type MemberRow = {
 export function MembersPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(50);
+  const actionRef = useRef<ActionType>(null);
+  const searchFormRef = useRef<ProFormInstance>();
+  const [pageSize, setPageSize] = useState(20);
+  const [listPending, setListPending] = useState(true);
+  const [hasRows, setHasRows] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [detail, setDetail] = useState<MemberRow | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [acting, setActing] = useState(false);
 
-  const resource = useAsyncResource(
-    useCallback(
-      () => adminApi.members.list({ start: (page - 1) * pageSize, limit: pageSize }),
-      [page, pageSize],
-    ),
-    { data: [] as MemberRow[], total: 0 },
-    { onError: (text) => message.error(text) },
+  const viewColumns = useMemo(
+    () => [
+      { key: "id", label: "ID" },
+      { key: "mobile", label: t("members.mobile") },
+      { key: "nickname", label: t("members.nickname") },
+      { key: "last_login_at", label: t("members.lastLogin") },
+      { key: "status", label: t("members.status") },
+    ],
+    [t],
   );
-  const rows = (resource.data.data ?? []) as MemberRow[];
-  const total = resource.data.total ?? 0;
+  const listViews = useListViews("member.users", viewColumns);
 
   const openDetail = async (id: string) => {
     setDetailLoading(true);
@@ -66,7 +76,7 @@ export function MembersPage() {
         await adminApi.members.revokeSessions(detail.id);
         message.success(t("members.revokeOk"));
       }
-      await resource.reload();
+      actionRef.current?.reload();
     } catch (e) {
       message.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -74,95 +84,161 @@ export function MembersPage() {
     }
   };
 
+  const columns = useMemo<ProColumns<MemberRow>[]>(() => {
+    const visible = new Set(listViews.visible);
+    const defs: ProColumns<MemberRow>[] = [
+      { title: t("common.search"), dataIndex: "q", hideInTable: true },
+      {
+        title: "ID",
+        dataIndex: "id",
+        ellipsis: true,
+        hideInSearch: true,
+        hideInTable: !visible.has("id"),
+      },
+      {
+        title: t("members.mobile"),
+        dataIndex: "mobile",
+        hideInSearch: true,
+        hideInTable: !visible.has("mobile"),
+      },
+      {
+        title: t("members.nickname"),
+        dataIndex: "nickname",
+        hideInSearch: true,
+        hideInTable: !visible.has("nickname"),
+      },
+      {
+        title: t("members.lastLogin"),
+        dataIndex: "last_login_at",
+        hideInSearch: true,
+        hideInTable: !visible.has("last_login_at"),
+        render: (_, row) => row.last_login_at || "—",
+      },
+      {
+        title: t("members.status"),
+        dataIndex: "status",
+        valueType: "select",
+        valueEnum: {
+          active: { text: t("common.enabled") },
+          disabled: { text: t("common.disabled") },
+        },
+        hideInTable: !visible.has("status"),
+        render: (_, row) => {
+          const v = row.status;
+          return (
+            <Tag color={v === "active" ? "success" : "default"}>
+              {v === "active"
+                ? t("common.enabled")
+                : v === "disabled" || v === "inactive"
+                  ? t("common.disabled")
+                  : v}
+            </Tag>
+          );
+        },
+      },
+    ];
+    return defs;
+  }, [listViews.visible, t]);
+
   return (
-    <AdminPage
-      title={t("members.title")}
-      subtitle={
-        resource.initialLoading ? (
-          <span className="fa-sk-subtitle" aria-hidden />
-        ) : (
-          t("common.total", { total })
-        )
-      }
-      extra={
-        <Button
-          icon={<ReloadOutlined />}
-          loading={resource.loading}
-          onClick={() => void resource.reload()}
-        >
-          {t("common.refresh")}
-        </Button>
-      }
-    >
-      {resource.initialLoading ? (
-        <div className="fa-card fa-table-card">
-          <TableSkeleton rows={8} columns={5} />
-        </div>
-      ) : (
-      <div className="fa-card fa-table-card">
-        <Table
-          className="fa-protable"
-          rowKey="id"
-          loading={resource.loading}
-          dataSource={rows}
-          onRow={(record) => ({
-            onClick: () => void openDetail(record.id),
-            style: { cursor: "pointer" },
-          })}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            showSizeChanger: true,
-            onChange: (nextPage, nextPageSize) => {
-              setPage(nextPageSize !== pageSize ? 1 : nextPage);
-              setPageSize(nextPageSize);
-            },
-            showTotal: (count) => t("common.total", { total: count }),
-          }}
-          columns={[
-            { title: "ID", dataIndex: "id", ellipsis: true },
-            { title: t("members.mobile"), dataIndex: "mobile" },
-            { title: t("members.nickname"), dataIndex: "nickname" },
-            {
-              title: t("members.lastLogin"),
-              dataIndex: "last_login_at",
-              render: (v?: string | null) => v || "—",
-            },
-            {
-              title: t("members.status"),
-              dataIndex: "status",
-              render: (v: string) => (
-                <Tag color={v === "active" ? "success" : "default"}>
-                  {v === "active"
-                    ? t("common.enabled")
-                    : v === "disabled" || v === "inactive"
-                      ? t("common.disabled")
-                      : v}
-                </Tag>
-              ),
-            },
-          ]}
-          locale={{
-            emptyText: resource.error ? (
+    <>
+      <ProTable<MemberRow>
+        className="fa-protable fa-responsive-table"
+        actionRef={actionRef}
+        formRef={searchFormRef}
+        rowKey="id"
+        columns={columns}
+        search={{ labelWidth: "auto", defaultCollapsed: true }}
+        options={defaultProTableOptions()}
+        cardBordered
+        style={listSurfaceSlotStyle(pageSize)}
+        scroll={{ y: listSurfaceBodyScrollY(pageSize) }}
+        loading={tableLoading(listPending, hasRows)}
+        pagination={{
+          pageSize,
+          showSizeChanger: true,
+          showTotal: (total) => t("common.total", { total }),
+        }}
+        onRow={(record) => ({
+          onClick: () => void openDetail(record.id),
+          style: { cursor: "pointer" },
+        })}
+        toolBarRender={() => [
+          <ListViewBar
+            key="views"
+            api={listViews}
+            onApply={(filters) => {
+              searchFormRef.current?.setFieldsValue({ q: undefined, ...filters });
+              actionRef.current?.reload();
+            }}
+            onReset={() => {
+              searchFormRef.current?.resetFields();
+              actionRef.current?.reload();
+            }}
+          />,
+        ]}
+        request={async (params) => {
+          const current = Number(params.current ?? 1);
+          const limit = Number(params.pageSize ?? 20);
+          setPageSize(limit);
+          setListPending(true);
+          try {
+            const status =
+              params.status != null && params.status !== ""
+                ? String(params.status)
+                : listViews.filters.status != null
+                  ? String(listViews.filters.status)
+                  : undefined;
+            const body = await adminApi.members.list({
+              start: (current - 1) * limit,
+              limit,
+              q: params.q ? String(params.q) : undefined,
+              filters: status ? { status } : undefined,
+            });
+            const data = (body.data ?? []) as MemberRow[];
+            setLoadError(null);
+            setHasRows(data.length > 0);
+            return { data, total: body.total ?? 0, success: true };
+          } catch (error) {
+            const text = error instanceof Error ? error.message : String(error);
+            setLoadError(text);
+            setHasRows(false);
+            message.error(text);
+            return { data: [], total: 0, success: false };
+          } finally {
+            setListPending(false);
+          }
+        }}
+        locale={{
+          emptyText: listSurfaceEmptyText({
+            pending: listPending && !hasRows,
+            rows: pageSize,
+            content: loadError ? (
               <AdminState
                 tone="error"
                 title={t("common.loadFailed")}
-                description={resource.error}
+                description={loadError}
                 action={
-                  <Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>
+                  <Button
+                    type="primary"
+                    onClick={() => {
+                      setLoadError(null);
+                      actionRef.current?.reload();
+                    }}
+                  >
+                    {t("common.retry")}
+                  </Button>
                 }
               />
             ) : (
               <AdminState
-                title={t("states.noRecordsTitle")}
-                description={t("states.noRecordsBody")}
+                title={t("members.emptyTitle")}
+                description={t("members.emptyBody")}
               />
             ),
-          }}
-        />
-      </div>
-      )}
+          }),
+        }}
+      />
 
       <Drawer
         title={t("members.detail")}
@@ -228,6 +304,6 @@ export function MembersPage() {
           </Space>
         ) : null}
       </Drawer>
-    </AdminPage>
+    </>
   );
 }

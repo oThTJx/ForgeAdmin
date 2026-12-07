@@ -12,8 +12,13 @@ import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
-import { TableSkeleton } from "../components/skeletons";
 import { adminApi } from "../forge-client";
+import {
+  listSurfaceBodyScrollY,
+  listSurfaceEmptyText,
+  listSurfaceSlotStyle,
+} from "../shell/list-surface";
+import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";
 
 const PAGE_SIZE = 50;
@@ -59,6 +64,7 @@ export function AuditPage() {
   );
   const rows = resource.data.data ?? [];
   const total = resource.data.total ?? rows.length;
+  const hasRows = rows.length > 0;
 
   // A new page changes the loader identity and reloads by itself; the same page
   // needs an explicit refetch after filters change.
@@ -153,18 +159,14 @@ export function AuditPage() {
           </Form.Item>
         </Form>
       </div>
-      {resource.initialLoading ? (
-        <div className="fa-card fa-table-card">
-          <TableSkeleton rows={9} columns={6} />
-        </div>
-      ) : (
       <div className="fa-card fa-table-card">
         <Table<AuditRow>
-          className="fa-protable"
+          className="fa-protable fa-table-scroll-x"
           rowKey="id"
-          loading={resource.loading}
+          loading={tableLoading(resource.loading, hasRows)}
           dataSource={rows}
-          scroll={rows.length ? { x: 960 } : undefined}
+          style={listSurfaceSlotStyle(pageSize)}
+          scroll={{ x: "max-content", y: listSurfaceBodyScrollY(pageSize) }}
           expandable={{
             expandedRowRender: (row) => (
               <pre className="fa-code-block">
@@ -212,27 +214,30 @@ export function AuditPage() {
             { title: "ID", dataIndex: "id", ellipsis: true, responsive: ["lg"] },
           ]}
           locale={{
-            emptyText: resource.error ? (
-              <AdminState
-                tone="error"
-                title={t("common.loadFailed")}
-                description={resource.error}
-                action={
-                  <Button onClick={() => void resource.reload()}>
-                    {t("common.retry")}
-                  </Button>
-                }
-              />
-            ) : (
-              <AdminState
-                title={t("states.noAuditTitle")}
-                description={t("states.noAuditBody")}
-              />
-            ),
+            emptyText: listSurfaceEmptyText({
+              pending: resource.initialLoading && !hasRows,
+              rows: pageSize,
+              content: resource.error ? (
+                <AdminState
+                  tone="error"
+                  title={t("common.loadFailed")}
+                  description={resource.error}
+                  action={
+                    <Button onClick={() => void resource.reload()}>
+                      {t("common.retry")}
+                    </Button>
+                  }
+                />
+              ) : (
+                <AdminState
+                  title={t("states.noAuditTitle")}
+                  description={t("states.noAuditBody")}
+                />
+              ),
+            }),
           }}
         />
       </div>
-      )}
     </AdminPage>
   );
 }

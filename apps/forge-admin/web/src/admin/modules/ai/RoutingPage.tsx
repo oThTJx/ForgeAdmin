@@ -21,7 +21,7 @@ import { AdminPage } from "@/components/AdminPage";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "@/forge-client";
 import { PURPOSE_ORDER, type AiResolveResult } from "./types";
-import { TableSkeleton } from "../../../components/skeletons";
+import { tableLoading } from "@/shell/table-loading";
 import { useAiPolicy } from "./useAiPolicy";
 
 type RouteRow = {
@@ -33,7 +33,7 @@ type RouteRow = {
 export function RoutingPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const { policy, loading, initialLoading, saving, reload, saveRouting } = useAiPolicy();
+  const { policy, loading, saving, reload, saveRouting } = useAiPolicy();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [fallbackDraft, setFallbackDraft] = useState<Record<string, string[]>>({});
   const [defaultModel, setDefaultModel] = useState<string | undefined>();
@@ -229,20 +229,14 @@ export function RoutingPage() {
         </Space>
       </Card>
 
-      {initialLoading ? (
-        <div className="fa-card fa-table-card">
-          <TableSkeleton rows={6} columns={5} />
-        </div>
-      ) : (
       <Table
         rowKey="purpose"
-        loading={loading}
+        loading={tableLoading(loading, Boolean(policy))}
         dataSource={rows}
         columns={columns}
         pagination={false}
         style={{ marginBottom: 16 }}
       />
-      )}
 
       <Card
         size="small"

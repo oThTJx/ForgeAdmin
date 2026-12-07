@@ -33,6 +33,7 @@ apps/forge-admin/web/          # 唯一前端 package
 3. **菜单契约**：服务端 `component_key` 必须存在于 `src/registry.tsx`。
 4. **验收**：`node scripts/check-admin-frontends.mjs` + `scripts/check-frontend-isolation.sh`（或 `.ps1`）+ `pnpm` lint/typecheck/test/build。本地 Playwright 辅助脚本（`apps/forge-admin/web/scripts/ui-*.mjs`）默认不是 CI 门禁；在 Admin stack 已启动时设 `REQUIRE_E2E=1` 可经 `scripts/check-standards.ps1` 跑黄金路径（`e2e-admin.ps1` / `.sh`）。
 5. **弹窗选择**：新建/编辑短表单用 `Modal`，长表单与详情用 `Drawer`，确认用 `Popconfirm` / `modal.confirm`；宽度取 `src/admin/shell/dialogs.ts` 的 `DIALOG_WIDTHS`，页面直接选 `CrudModalPage` / `CrudDrawerPage`，细则见 [STANDARDS.md](STANDARDS.md) §4.8。
+6. **列表标签加载**：外壳立刻稳定；已挂载页签保留自己的组件状态，关闭或刷新页签时同时丢弃跨挂载资源缓存，重开从空表加载，避免先显示旧数据；路由页在切换前立即进入渲染页签列表，页面 registry 与 preloader 共用加载状态；`PageSkeleton` 仅用于未解析的 lazy chunk / 菜单 boot。
 
 ## 本地开发
 

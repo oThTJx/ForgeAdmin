@@ -7,7 +7,6 @@ import {
 } from "@ant-design/icons";
 import {
   ProTable,
-  type ActionType,
   type ProColumns,
 } from "@ant-design/pro-components";
 import {
@@ -84,10 +83,25 @@ import {
   useCompactLayout,
   type ResourceCardField,
 } from "../layout/compact";
+import { invalidateResourceCache } from "../shell/resource-cache";
+import {
+  listSurfaceBodyScrollY,
+  listSurfaceEmptyText,
+  listSurfaceSlotStyle,
+} from "../shell/list-surface";
+import { tableLoading } from "../shell/table-loading";
+import {
+  readListSurfaceSeed,
+  useListSurface,
+} from "../shell/use-list-surface";
 import { buildCrudOverflowActions } from "./crud/toolbar-actions";
 
 type Row = Record<string, unknown>;
 type Mode = "create" | "edit";
+
+function listCacheKey(listPath: string, query: string): string {
+  return `${listPath}${query}`;
+}
 type DetailState = {
   open: boolean;
   loading: boolean;
@@ -716,7 +730,7 @@ function CrudPage({
   hideSearch = false,
   fixedFilters,
   createDefaults,
-  hideTitle = false,
+  hideTitle = true,
   formSurface,
   formWidth,
 }: CrudPageImplProps) {
@@ -728,7 +742,6 @@ function CrudPage({
   const { message, modal } = useAppFeedback();
   const { data: identity } = useGetIdentity<{ id?: string; permissions?: string[] }>();
   const { compact } = useCompactLayout();
-  const actionRef = useRef<ActionType>();
   const searchFormRef = useRef<ProFormInstance>();
   const importInputRef = useRef<HTMLInputElement>(null);
   const [form] = Form.useForm();
@@ -740,9 +753,35 @@ function CrudPage({
   });
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
-  const [listRows, setListRows] = useState<Row[]>([]);
-  const [listTotal, setListTotal] = useState(0);
-  const [listPage, setListPage] = useState({ current: 1, pageSize: resource.pageSize });
+  const defaultListQuery = tree
+    ? "?tree=1"
+    : buildListQueryString({
+        start: 0,
+        limit: resource.pageSize,
+        q: undefined,
+        filters: { ...(fixedFilters ?? {}) },
+      });
+  const listSeed = readListSurfaceSeed<Row>(listCacheKey(resource.listPath, defaultListQuery));
+  const list = useListSurface<Row>({
+    initialPageSize: resource.pageSize,
+    seed: listSeed,
+  });
+  const {
+    rows: listRows,
+    total: listTotal,
+    page: listPage,
+    setPage: setListPage,
+    fetching: listFetching,
+    ready: listReady,
+    pending: listPending,
+    error: listError,
+    setError: setListError,
+    hydrate: hydrateList,
+    begin: beginList,
+    beginSilent: beginListSilent,
+    commit: commitList,
+    fail: failList,
+  } = list;
   const [recycle, setRecycle] = useState<{ open: boolean; loading: boolean; rows: Row[] }>({
     open: false,
     loading: false,
@@ -750,7 +789,6 @@ function CrudPage({
   });
   const [passwordRow, setPasswordRow] = useState<Row | null>(null);
   const [passwordForm] = Form.useForm();
-  const [listError, setListError] = useState<string | null>(null);
   const [details, setDetails] = useState<DetailState>({
     open: false,
     loading: false,
@@ -762,6 +800,7 @@ function CrudPage({
     q?: string;
     filters?: Record<string, string | number | boolean>;
   }>({});
+  const sortRef = useRef<{ key?: string; order?: "ascend" | "descend" }>({});
 
   const resourceName = useMemo(
     () => resource.listPath.replace(/^\/admin\//, "").split(/[/?]/)[0] ?? resource.listPath,
@@ -790,7 +829,153 @@ function CrudPage({
   }, [columns, listViews.visible]);
   const relations = useRelationLabels(resource);
 
-  const reload = useCallback(() => actionRef.current?.reload(), []);
+  const bustListCache = useCallback(() => {
+    invalidateResourceCache(resource.listPath);
+  }, [resource.listPath]);
+
+  const fetchList = useCallback(
+    async (overrides?: {
+      current?: number;
+      pageSize?: number;
+      silent?: boolean;
+      formValues?: Record<string, unknown>;
+    }) => {
+      const current = overrides?.current ?? listPage.current;
+      const pageSize = overrides?.pageSize ?? listPage.pageSize;
+      const silent = overrides?.silent ?? false;
+
+      const formValues =
+        overrides?.formValues ??
+        (compact
+          ? (filterForm.getFieldsValue(true) as Record<string, unknown>)
+          : ((searchFormRef.current?.getFieldsValue?.() as Record<string, unknown> | undefined) ??
+            {}));
+      const q = formValues.q ? String(formValues.q) : undefined;
+      const filters = {
+        ...listFilterValues(searchColumns, formValues),
+        ...(fixedFilters ?? {}),
+      };
+      const queryFilters = {
+        ...listRequestFilters(searchColumns, filters),
+        ...(fixedFilters ?? {}),
+      };
+      lastQuery.current = { q, filters: queryFilters };
+      listViews.setFilters(filters);
+
+      const runTreeNetwork = async () => {
+        const body = await client.get<{ data: Row[] }>(`${resource.listPath}?_limit=200`);
+        let rows = body.data ?? [];
+        if (q) {
+          const needle = q.toLowerCase();
+          rows = rows.filter((row) =>
+            columns.some((column) =>
+              String(row[column.key] ?? "").toLowerCase().includes(needle),
+            ),
+          );
+        } else {
+          rows = buildTree(rows, resource.idField, parentField);
+        }
+        return filterTreeRows(rows, filters);
+      };
+
+      if (tree) {
+        const treeKey = listCacheKey(resource.listPath, "?tree=1");
+        const canUseTreeCache = !q && Object.keys(filters).length === 0;
+        if (!silent && canUseTreeCache && hydrateList(treeKey)) {
+          const revalidateSeq = beginListSilent();
+          void runTreeNetwork()
+            .then((rows) =>
+              commitList(revalidateSeq, { rows, total: rows.length }, treeKey),
+            )
+            .catch(() => undefined);
+          return;
+        }
+        const seq = silent ? beginListSilent() : beginList();
+        try {
+          const rows = await runTreeNetwork();
+          commitList(
+            seq,
+            { rows, total: rows.length },
+            canUseTreeCache ? treeKey : undefined,
+          );
+        } catch (error) {
+          const text = (error as Error).message || t("errors.generic");
+          failList(seq, text, !silent);
+          if (!silent) message.error(text);
+        }
+        return;
+      }
+
+      const sorter = sortRef.current;
+      const queryText = buildListQueryString({
+        start: (current - 1) * pageSize,
+        limit: pageSize,
+        q,
+        filters: queryFilters,
+        sort: sorter.key,
+        order: sorter.order === "descend" ? "desc" : "asc",
+      });
+      const cacheKey = listCacheKey(resource.listPath, queryText);
+      if (!silent && hydrateList(cacheKey)) {
+        const revalidateSeq = beginListSilent();
+        void client
+          .get<{ data: Row[]; total: number }>(`${resource.listPath}${queryText}`)
+          .then((body) => {
+            commitList(
+              revalidateSeq,
+              { rows: body.data ?? [], total: body.total ?? 0 },
+              cacheKey,
+            );
+          })
+          .catch(() => undefined);
+        return;
+      }
+
+      const seq = silent ? beginListSilent() : beginList();
+      try {
+        const body = await client.get<{ data: Row[]; total: number }>(
+          `${resource.listPath}${queryText}`,
+        );
+        commitList(seq, { rows: body.data ?? [], total: body.total ?? 0 }, cacheKey);
+      } catch (error) {
+        const text = (error as Error).message || t("errors.generic");
+        failList(seq, text, !silent);
+        if (!silent) message.error(text);
+      }
+    },
+    [
+      beginList,
+      beginListSilent,
+      columns,
+      commitList,
+      compact,
+      failList,
+      filterForm,
+      fixedFilters,
+      hydrateList,
+      listPage.current,
+      listPage.pageSize,
+      listViews,
+      message,
+      parentField,
+      resource.idField,
+      resource.listPath,
+      searchColumns,
+      t,
+      tree,
+    ],
+  );
+
+  const reload = useCallback(() => {
+    bustListCache();
+    void fetchList({ silent: false });
+  }, [bustListCache, fetchList]);
+
+  useEffect(() => {
+    void fetchList({ silent: Boolean(listSeed) });
+    // Cold/warm mount for this resource only — query identity changes go through UI handlers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resource.listPath, tree, resource.pageSize]);
 
   const openDetails = useCallback(
     async (row: Row) => {
@@ -1270,14 +1455,14 @@ function CrudPage({
               searchFormRef.current?.setFieldsValue(values);
               recountFilters();
               setListPage((prev) => ({ ...prev, current: 1 }));
-              actionRef.current?.reload();
+              void fetchList({ current: 1 });
             }}
             onReset={() => {
               filterForm.resetFields();
               searchFormRef.current?.resetFields();
               recountFilters();
               setListPage((prev) => ({ ...prev, current: 1 }));
-              actionRef.current?.reload();
+              void fetchList({ current: 1 });
             }}
           >
             <Form form={filterForm} layout="vertical">
@@ -1320,12 +1505,12 @@ function CrudPage({
           onApply={(filters) => {
             filterForm.setFieldsValue({ q: undefined, ...filters });
             searchFormRef.current?.setFieldsValue({ q: undefined, ...filters });
-            actionRef.current?.reload();
+            void fetchList({ current: 1 });
           }}
           onReset={() => {
             filterForm.resetFields();
             searchFormRef.current?.resetFields();
-            actionRef.current?.reload();
+            void fetchList({ current: 1 });
           }}
         />
         <ActionOverflow compact actions={overflowActions} moreLabel={t("common.more")} />
@@ -1333,6 +1518,8 @@ function CrudPage({
       <ResourceListBody
         rowKey={(row) => String(row[resource.idField])}
         rows={listRows}
+        loading={listFetching || !listReady}
+        pendingRows={listPage.pageSize}
         empty={emptyState}
         fieldsForRow={fieldsForCard}
         actionsForRow={rowActions}
@@ -1359,7 +1546,7 @@ function CrudPage({
           showTotal={(total) => t("common.total", { total })}
           onChange={(current, pageSize) => {
             setListPage({ current, pageSize });
-            actionRef.current?.reload();
+            void fetchList({ current, pageSize });
           }}
         />
       )}
@@ -1380,19 +1567,26 @@ function CrudPage({
         }}
       />
       <ProTable<Row>
-        className="fa-protable fa-responsive-table"
-        headerTitle={hideTitle && description ? <span className="fa-table-subtitle">{description}</span> : undefined}
+        className={`fa-protable fa-responsive-table${tree ? " fa-table-scroll-x" : ""}`}
         rowKey={(row) => String(row[resource.idField])}
-        actionRef={actionRef}
         formRef={searchFormRef}
         columns={tableColumnsDef}
         columnsState={columnsState}
-        scroll={tree ? { x: "max-content" } : undefined}
+        scroll={
+          tree
+            ? { x: "max-content" }
+            : { y: listSurfaceBodyScrollY(listPage.pageSize) }
+        }
+        dataSource={listRows}
+        loading={tableLoading(listFetching || !listReady, listRows.length > 0)}
+        style={listSurfaceSlotStyle(listPage.pageSize)}
         pagination={
           compact || tree
             ? false
             : {
-                pageSize: resource.pageSize,
+                current: listPage.current,
+                pageSize: listPage.pageSize,
+                total: listTotal,
                 showSizeChanger: true,
                 showTotal: (total) => t("common.total", { total }),
               }
@@ -1408,7 +1602,77 @@ function CrudPage({
               : undefined
         }
         search={compact || hideSearch ? false : { labelWidth: "auto", defaultCollapsed: true }}
-        options={compact ? false : defaultProTableOptions()}
+        onSubmit={(values) => {
+          setListPage((prev) => ({ ...prev, current: 1 }));
+          void fetchList({
+            current: 1,
+            formValues: values as Record<string, unknown>,
+          });
+        }}
+        onReset={() => {
+          setListPage((prev) => ({ ...prev, current: 1 }));
+          void fetchList({ current: 1, formValues: {} });
+        }}
+        onChange={(pagination, _filters, sorter) => {
+          if (compact || tree) return;
+          const next = Array.isArray(sorter) ? sorter[0] : sorter;
+          const key = next && "field" in next ? String(next.field ?? "") : undefined;
+          const order =
+            next && "order" in next
+              ? (next.order as "ascend" | "descend" | undefined)
+              : undefined;
+          const sortChanged =
+            sortRef.current.key !== (key || undefined) || sortRef.current.order !== order;
+          if (sortChanged) {
+            sortRef.current = { key: key || undefined, order };
+          }
+
+          const current = Number(pagination.current ?? listPage.current);
+          const pageSize = Number(pagination.pageSize ?? listPage.pageSize);
+          const pageChanged =
+            current !== listPage.current || pageSize !== listPage.pageSize;
+          if (pageChanged) {
+            setListPage({ current, pageSize });
+          }
+          if (!sortChanged && !pageChanged) return;
+          void fetchList({
+            current,
+            pageSize,
+            silent: listRows.length > 0 && !pageChanged,
+          });
+        }}
+        options={
+          compact
+            ? false
+            : defaultProTableOptions({
+                // Controlled `dataSource` lists have no ProTable `request`, so the
+                // default reload no-ops. Use the page reload helper (cache bust + fetch).
+                reload: () => {
+                  reload();
+                },
+              })
+        }
+        /* LEFT: data ops (create/import/export/recycle). RIGHT: views + option icons. */
+        toolbar={
+          compact || (!overflowActions.length && !(hideTitle && description))
+            ? undefined
+            : {
+                title: (
+                  <div className="fa-protable-toolbar-start">
+                    {hideTitle && description ? (
+                      <span className="fa-table-subtitle">{description}</span>
+                    ) : null}
+                    {overflowActions.length ? (
+                      <ActionOverflow
+                        compact={false}
+                        actions={overflowActions}
+                        moreLabel={t("common.more")}
+                      />
+                    ) : null}
+                  </div>
+                ),
+              }
+        }
         toolBarRender={
           compact
             ? false
@@ -1418,99 +1682,24 @@ function CrudPage({
                   api={listViews}
                   onApply={(filters) => {
                     searchFormRef.current?.setFieldsValue({ q: undefined, ...filters });
-                    actionRef.current?.reload();
+                    setListPage((prev) => ({ ...prev, current: 1 }));
+                    void fetchList({ current: 1 });
                   }}
                   onReset={() => {
                     searchFormRef.current?.resetFields();
-                    actionRef.current?.reload();
+                    setListPage((prev) => ({ ...prev, current: 1 }));
+                    void fetchList({ current: 1, formValues: {} });
                   }}
-                />,
-                <ActionOverflow
-                  key="actions"
-                  compact={false}
-                  actions={overflowActions}
-                  moreLabel={t("common.more")}
                 />,
               ]
         }
         tableViewRender={(_, defaultDom) => (compact ? compactList : defaultDom)}
-        locale={{ emptyText: emptyState }}
-        params={compact ? { current: listPage.current, pageSize: listPage.pageSize } : undefined}
-        request={async (params, sort) => {
-          const q = params.q ? String(params.q) : undefined;
-          const compactValues = compact
-            ? (filterForm.getFieldsValue(true) as Record<string, unknown>)
-            : {};
-          const mergedParams = compact ? { ...params, ...compactValues } : params;
-          const filters = {
-            ...listFilterValues(searchColumns, mergedParams),
-            ...(fixedFilters ?? {}),
-          };
-          const queryFilters = {
-            ...listRequestFilters(searchColumns, filters),
-            ...(fixedFilters ?? {}),
-          };
-          const keyword = compact
-            ? compactValues.q
-              ? String(compactValues.q)
-              : q
-            : q;
-          lastQuery.current = { q: keyword, filters: queryFilters };
-          listViews.setFilters(filters);
-          if (tree) {
-            try {
-              const body = await client.get<{ data: Row[] }>(`${resource.listPath}?_limit=200`);
-              let rows = body.data ?? [];
-              if (keyword) {
-                const needle = keyword.toLowerCase();
-                rows = rows.filter((row) =>
-                  columns.some((column) =>
-                    String(row[column.key] ?? "").toLowerCase().includes(needle),
-                  ),
-                );
-              } else {
-                rows = buildTree(rows, resource.idField, parentField);
-              }
-              rows = filterTreeRows(rows, filters);
-              setListError(null);
-              setListRows(rows);
-              setListTotal(rows.length);
-              return { data: rows, total: rows.length, success: true };
-            } catch (error) {
-              const text = (error as Error).message || t("errors.generic");
-              setListError(text);
-              message.error(text);
-              setListRows([]);
-              setListTotal(0);
-              return { data: [], total: 0, success: false };
-            }
-          }
-          const current = Number(params.current ?? listPage.current ?? 1);
-          const pageSize = Number(params.pageSize ?? listPage.pageSize ?? resource.pageSize);
-          const sorter = Object.entries(sort ?? {})[0];
-          try {
-            const body = await client.get<{ data: Row[]; total: number }>(
-              `${resource.listPath}${buildListQueryString({
-                start: (current - 1) * pageSize,
-                limit: pageSize,
-                q: keyword,
-                filters: queryFilters,
-                sort: sorter?.[0],
-                order: sorter?.[1] === "descend" ? "desc" : "asc",
-              })}`,
-            );
-            setListError(null);
-            setListRows(body.data ?? []);
-            setListTotal(body.total ?? 0);
-            return { data: body.data ?? [], total: body.total ?? 0, success: true };
-          } catch (error) {
-            const text = (error as Error).message || t("errors.generic");
-            setListError(text);
-            message.error(text);
-            setListRows([]);
-            setListTotal(0);
-            return { data: [], total: 0, success: false };
-          }
+        locale={{
+          emptyText: listSurfaceEmptyText({
+            pending: listPending,
+            rows: listPage.pageSize,
+            content: emptyState,
+          }),
         }}
         cardBordered
       />

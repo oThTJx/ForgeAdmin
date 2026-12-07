@@ -1,4 +1,5 @@
-import { lazy, type ComponentType } from "react";
+import type { ComponentType } from "react";
+import { createLazyPage } from "./shell/lazy-page";
 
 /**
  * GENERATED FILE — do not edit by hand.
@@ -8,185 +9,184 @@ import { lazy, type ComponentType } from "react";
  * componentKey → page. Module UI under src/admin/modules/<name> is imported only
  * when the active schema includes that module's resource/component_key.
  */
+const page_biz_crm_activities = createLazyPage(() =>
+    import("./pages/crm").then((m) => m.CrmActivitiesPage),
+  );
+const page_biz_crm_contacts = createLazyPage(() =>
+    import("./pages/crm").then((m) => m.CrmContactsPage),
+  );
+const page_biz_crm_customers = createLazyPage(() =>
+    import("./pages/crm").then((m) => m.CrmCustomersPage),
+  );
+const page_biz_crm_opportunities = createLazyPage(() =>
+    import("./pages/crm").then((m) => m.CrmOpportunitiesPage),
+  );
+const page_biz_crm_products = createLazyPage(() =>
+    import("./pages/crm").then((m) => m.CrmProductsPage),
+  );
+const page_biz_orders = createLazyPage(() =>
+    import("./pages/orders").then((m) => m.OrderList),
+  );
+const page_dashboard = createLazyPage(() =>
+    import("./pages/dashboard").then((m) => m.DashboardPage),
+  );
+const page_member_users = createLazyPage(() =>
+    import("./pages/members").then((m) => m.MembersPage),
+  );
+const page_monitor_audit = createLazyPage(() =>
+    import("./pages/audit").then((m) => m.AuditPage),
+  );
+const page_monitor_login_logs = createLazyPage(() =>
+    import("./pages/login-logs").then((m) => m.LoginLogsPage),
+  );
+const page_monitor_server = createLazyPage(() =>
+    import("./pages/server-monitor").then((m) => m.ServerMonitorPage),
+  );
+const page_monitor_sessions = createLazyPage(() =>
+    import("./pages/sessions").then((m) => m.SessionsPage),
+  );
+const page_ops_assistant = createLazyPage(() =>
+    import("./pages/assistant").then((m) => m.AssistantPage),
+  );
+const page_ops_files = createLazyPage(() =>
+    import("./pages/files").then((m) => m.FilesPage),
+  );
+const page_ops_jobs = createLazyPage(() =>
+    import("./pages/jobs").then((m) => m.JobsPage),
+  );
+const page_ops_messaging_campaigns = createLazyPage(() =>
+    import("./pages/messaging").then((m) => m.MessagingCampaignsPage),
+  );
+const page_ops_messaging_deliveries = createLazyPage(() =>
+    import("./pages/messaging").then((m) => m.MessagingDeliveriesPage),
+  );
+const page_ops_messaging_inbox = createLazyPage(() =>
+    import("./pages/messaging").then((m) => m.MessagingInboxPage),
+  );
+const page_ops_runs = createLazyPage(() =>
+    import("./pages/runs").then((m) => m.RunsPage),
+  );
+const page_profile = createLazyPage(() =>
+    import("./pages/profile").then((m) => m.ProfilePage),
+  );
+const page_system_depts = createLazyPage(() =>
+    import("./pages/depts").then((m) => m.DeptsPage),
+  );
+const page_system_dicts = createLazyPage(() =>
+    import("./pages/dicts").then((m) => m.DictsPage),
+  );
+const page_system_infra_ai_models = createLazyPage(() =>
+    import("./pages/ai").then((m) => m.AiModelsPage),
+  );
+const page_system_infra_ai_providers = createLazyPage(() =>
+    import("./pages/ai").then((m) => m.AiProvidersPage),
+  );
+const page_system_infra_ai_routing = createLazyPage(() =>
+    import("./pages/ai").then((m) => m.AiRoutingPage),
+  );
+const page_system_infra_channels = createLazyPage(() =>
+    import("./pages/integrations").then((m) => m.ChannelsConfigPage),
+  );
+const page_system_infra_mail = createLazyPage(() =>
+    import("./pages/integrations").then((m) => m.MailConfigPage),
+  );
+const page_system_infra_payment = createLazyPage(() =>
+    import("./pages/integrations").then((m) => m.PaymentConfigPage),
+  );
+const page_system_infra_sms = createLazyPage(() =>
+    import("./pages/integrations").then((m) => m.SmsConfigPage),
+  );
+const page_system_infra_storage = createLazyPage(() =>
+    import("./pages/integrations").then((m) => m.StorageConfigPage),
+  );
+const page_system_menus = createLazyPage(() =>
+    import("./pages/menus").then((m) => m.MenusPage),
+  );
+const page_system_params = createLazyPage(() =>
+    import("./pages/params").then((m) => m.ParamsPage),
+  );
+const page_system_roles = createLazyPage(() =>
+    import("./pages/roles").then((m) => m.RolesPage),
+  );
+const page_system_users = createLazyPage(() =>
+    import("./pages/users").then((m) => m.UsersPage),
+  );
+
 export const componentRegistry: Record<string, ComponentType> = {
-  "biz.crm.activities": lazy(() =>
-    import("./pages/crm").then((m) => ({ default: m.CrmActivitiesPage })),
-  ),
-  "biz.crm.contacts": lazy(() =>
-    import("./pages/crm").then((m) => ({ default: m.CrmContactsPage })),
-  ),
-  "biz.crm.customers": lazy(() =>
-    import("./pages/crm").then((m) => ({ default: m.CrmCustomersPage })),
-  ),
-  "biz.crm.opportunities": lazy(() =>
-    import("./pages/crm").then((m) => ({ default: m.CrmOpportunitiesPage })),
-  ),
-  "biz.crm.products": lazy(() =>
-    import("./pages/crm").then((m) => ({ default: m.CrmProductsPage })),
-  ),
-  "biz.orders": lazy(() =>
-    import("./pages/orders").then((m) => ({ default: m.OrderList })),
-  ),
-  dashboard: lazy(() =>
-    import("./pages/dashboard").then((m) => ({ default: m.DashboardPage })),
-  ),
-  "member.users": lazy(() =>
-    import("./pages/members").then((m) => ({ default: m.MembersPage })),
-  ),
-  "monitor.audit": lazy(() =>
-    import("./pages/audit").then((m) => ({ default: m.AuditPage })),
-  ),
-  "monitor.login_logs": lazy(() =>
-    import("./pages/login-logs").then((m) => ({ default: m.LoginLogsPage })),
-  ),
-  "monitor.server": lazy(() =>
-    import("./pages/server-monitor").then((m) => ({ default: m.ServerMonitorPage })),
-  ),
-  "monitor.sessions": lazy(() =>
-    import("./pages/sessions").then((m) => ({ default: m.SessionsPage })),
-  ),
-  "ops.assistant": lazy(() =>
-    import("./pages/assistant").then((m) => ({ default: m.AssistantPage })),
-  ),
-  "ops.files": lazy(() =>
-    import("./pages/files").then((m) => ({ default: m.FilesPage })),
-  ),
-  "ops.jobs": lazy(() =>
-    import("./pages/jobs").then((m) => ({ default: m.JobsPage })),
-  ),
-  "ops.messaging.campaigns": lazy(() =>
-    import("./pages/messaging").then((m) => ({ default: m.MessagingCampaignsPage })),
-  ),
-  "ops.messaging.deliveries": lazy(() =>
-    import("./pages/messaging").then((m) => ({ default: m.MessagingDeliveriesPage })),
-  ),
-  "ops.messaging.inbox": lazy(() =>
-    import("./pages/messaging").then((m) => ({ default: m.MessagingInboxPage })),
-  ),
-  "ops.runs": lazy(() =>
-    import("./pages/runs").then((m) => ({ default: m.RunsPage })),
-  ),
-  profile: lazy(() =>
-    import("./pages/profile").then((m) => ({ default: m.ProfilePage })),
-  ),
-  "system.depts": lazy(() =>
-    import("./pages/depts").then((m) => ({ default: m.DeptsPage })),
-  ),
-  "system.dicts": lazy(() =>
-    import("./pages/dicts").then((m) => ({ default: m.DictsPage })),
-  ),
-  "system.infra.ai.models": lazy(() =>
-    import("./pages/ai").then((m) => ({ default: m.AiModelsPage })),
-  ),
-  "system.infra.ai.providers": lazy(() =>
-    import("./pages/ai").then((m) => ({ default: m.AiProvidersPage })),
-  ),
-  "system.infra.ai.routing": lazy(() =>
-    import("./pages/ai").then((m) => ({ default: m.AiRoutingPage })),
-  ),
-  "system.infra.channels": lazy(() =>
-    import("./pages/integrations").then((m) => ({ default: m.ChannelsConfigPage })),
-  ),
-  "system.infra.mail": lazy(() =>
-    import("./pages/integrations").then((m) => ({ default: m.MailConfigPage })),
-  ),
-  "system.infra.payment": lazy(() =>
-    import("./pages/integrations").then((m) => ({ default: m.PaymentConfigPage })),
-  ),
-  "system.infra.sms": lazy(() =>
-    import("./pages/integrations").then((m) => ({ default: m.SmsConfigPage })),
-  ),
-  "system.infra.storage": lazy(() =>
-    import("./pages/integrations").then((m) => ({ default: m.StorageConfigPage })),
-  ),
-  "system.menus": lazy(() =>
-    import("./pages/menus").then((m) => ({ default: m.MenusPage })),
-  ),
-  "system.params": lazy(() =>
-    import("./pages/params").then((m) => ({ default: m.ParamsPage })),
-  ),
-  "system.roles": lazy(() =>
-    import("./pages/roles").then((m) => ({ default: m.RolesPage })),
-  ),
-  "system.users": lazy(() =>
-    import("./pages/users").then((m) => ({ default: m.UsersPage })),
-  ),
+  "biz.crm.activities": page_biz_crm_activities.Component,
+  "biz.crm.contacts": page_biz_crm_contacts.Component,
+  "biz.crm.customers": page_biz_crm_customers.Component,
+  "biz.crm.opportunities": page_biz_crm_opportunities.Component,
+  "biz.crm.products": page_biz_crm_products.Component,
+  "biz.orders": page_biz_orders.Component,
+  dashboard: page_dashboard.Component,
+  "member.users": page_member_users.Component,
+  "monitor.audit": page_monitor_audit.Component,
+  "monitor.login_logs": page_monitor_login_logs.Component,
+  "monitor.server": page_monitor_server.Component,
+  "monitor.sessions": page_monitor_sessions.Component,
+  "ops.assistant": page_ops_assistant.Component,
+  "ops.files": page_ops_files.Component,
+  "ops.jobs": page_ops_jobs.Component,
+  "ops.messaging.campaigns": page_ops_messaging_campaigns.Component,
+  "ops.messaging.deliveries": page_ops_messaging_deliveries.Component,
+  "ops.messaging.inbox": page_ops_messaging_inbox.Component,
+  "ops.runs": page_ops_runs.Component,
+  profile: page_profile.Component,
+  "system.depts": page_system_depts.Component,
+  "system.dicts": page_system_dicts.Component,
+  "system.infra.ai.models": page_system_infra_ai_models.Component,
+  "system.infra.ai.providers": page_system_infra_ai_providers.Component,
+  "system.infra.ai.routing": page_system_infra_ai_routing.Component,
+  "system.infra.channels": page_system_infra_channels.Component,
+  "system.infra.mail": page_system_infra_mail.Component,
+  "system.infra.payment": page_system_infra_payment.Component,
+  "system.infra.sms": page_system_infra_sms.Component,
+  "system.infra.storage": page_system_infra_storage.Component,
+  "system.menus": page_system_menus.Component,
+  "system.params": page_system_params.Component,
+  "system.roles": page_system_roles.Component,
+  "system.users": page_system_users.Component,
 };
 
 /**
- * Same page chunks as componentRegistry, resolved without rendering. Menu intent
- * (hover / focus) prefetches through this map so the first open is instant.
+ * Same loader state as componentRegistry. Menu intent (hover / focus) preloads
+ * through this map, so navigating after it resolves commits the page without a
+ * Suspense fallback frame.
  */
-export const componentPreloaders: Record<
-  string,
-  () => Promise<{ default: ComponentType }>
-> = {
-  "biz.crm.activities": () =>
-    import("./pages/crm").then((m) => ({ default: m.CrmActivitiesPage })),
-  "biz.crm.contacts": () =>
-    import("./pages/crm").then((m) => ({ default: m.CrmContactsPage })),
-  "biz.crm.customers": () =>
-    import("./pages/crm").then((m) => ({ default: m.CrmCustomersPage })),
-  "biz.crm.opportunities": () =>
-    import("./pages/crm").then((m) => ({ default: m.CrmOpportunitiesPage })),
-  "biz.crm.products": () =>
-    import("./pages/crm").then((m) => ({ default: m.CrmProductsPage })),
-  "biz.orders": () =>
-    import("./pages/orders").then((m) => ({ default: m.OrderList })),
-  dashboard: () =>
-    import("./pages/dashboard").then((m) => ({ default: m.DashboardPage })),
-  "member.users": () =>
-    import("./pages/members").then((m) => ({ default: m.MembersPage })),
-  "monitor.audit": () =>
-    import("./pages/audit").then((m) => ({ default: m.AuditPage })),
-  "monitor.login_logs": () =>
-    import("./pages/login-logs").then((m) => ({ default: m.LoginLogsPage })),
-  "monitor.server": () =>
-    import("./pages/server-monitor").then((m) => ({ default: m.ServerMonitorPage })),
-  "monitor.sessions": () =>
-    import("./pages/sessions").then((m) => ({ default: m.SessionsPage })),
-  "ops.assistant": () =>
-    import("./pages/assistant").then((m) => ({ default: m.AssistantPage })),
-  "ops.files": () =>
-    import("./pages/files").then((m) => ({ default: m.FilesPage })),
-  "ops.jobs": () =>
-    import("./pages/jobs").then((m) => ({ default: m.JobsPage })),
-  "ops.messaging.campaigns": () =>
-    import("./pages/messaging").then((m) => ({ default: m.MessagingCampaignsPage })),
-  "ops.messaging.deliveries": () =>
-    import("./pages/messaging").then((m) => ({ default: m.MessagingDeliveriesPage })),
-  "ops.messaging.inbox": () =>
-    import("./pages/messaging").then((m) => ({ default: m.MessagingInboxPage })),
-  "ops.runs": () =>
-    import("./pages/runs").then((m) => ({ default: m.RunsPage })),
-  profile: () =>
-    import("./pages/profile").then((m) => ({ default: m.ProfilePage })),
-  "system.depts": () =>
-    import("./pages/depts").then((m) => ({ default: m.DeptsPage })),
-  "system.dicts": () =>
-    import("./pages/dicts").then((m) => ({ default: m.DictsPage })),
-  "system.infra.ai.models": () =>
-    import("./pages/ai").then((m) => ({ default: m.AiModelsPage })),
-  "system.infra.ai.providers": () =>
-    import("./pages/ai").then((m) => ({ default: m.AiProvidersPage })),
-  "system.infra.ai.routing": () =>
-    import("./pages/ai").then((m) => ({ default: m.AiRoutingPage })),
-  "system.infra.channels": () =>
-    import("./pages/integrations").then((m) => ({ default: m.ChannelsConfigPage })),
-  "system.infra.mail": () =>
-    import("./pages/integrations").then((m) => ({ default: m.MailConfigPage })),
-  "system.infra.payment": () =>
-    import("./pages/integrations").then((m) => ({ default: m.PaymentConfigPage })),
-  "system.infra.sms": () =>
-    import("./pages/integrations").then((m) => ({ default: m.SmsConfigPage })),
-  "system.infra.storage": () =>
-    import("./pages/integrations").then((m) => ({ default: m.StorageConfigPage })),
-  "system.menus": () =>
-    import("./pages/menus").then((m) => ({ default: m.MenusPage })),
-  "system.params": () =>
-    import("./pages/params").then((m) => ({ default: m.ParamsPage })),
-  "system.roles": () =>
-    import("./pages/roles").then((m) => ({ default: m.RolesPage })),
-  "system.users": () =>
-    import("./pages/users").then((m) => ({ default: m.UsersPage })),
+export const componentPreloaders: Record<string, () => Promise<void>> = {
+  "biz.crm.activities": page_biz_crm_activities.preload,
+  "biz.crm.contacts": page_biz_crm_contacts.preload,
+  "biz.crm.customers": page_biz_crm_customers.preload,
+  "biz.crm.opportunities": page_biz_crm_opportunities.preload,
+  "biz.crm.products": page_biz_crm_products.preload,
+  "biz.orders": page_biz_orders.preload,
+  dashboard: page_dashboard.preload,
+  "member.users": page_member_users.preload,
+  "monitor.audit": page_monitor_audit.preload,
+  "monitor.login_logs": page_monitor_login_logs.preload,
+  "monitor.server": page_monitor_server.preload,
+  "monitor.sessions": page_monitor_sessions.preload,
+  "ops.assistant": page_ops_assistant.preload,
+  "ops.files": page_ops_files.preload,
+  "ops.jobs": page_ops_jobs.preload,
+  "ops.messaging.campaigns": page_ops_messaging_campaigns.preload,
+  "ops.messaging.deliveries": page_ops_messaging_deliveries.preload,
+  "ops.messaging.inbox": page_ops_messaging_inbox.preload,
+  "ops.runs": page_ops_runs.preload,
+  profile: page_profile.preload,
+  "system.depts": page_system_depts.preload,
+  "system.dicts": page_system_dicts.preload,
+  "system.infra.ai.models": page_system_infra_ai_models.preload,
+  "system.infra.ai.providers": page_system_infra_ai_providers.preload,
+  "system.infra.ai.routing": page_system_infra_ai_routing.preload,
+  "system.infra.channels": page_system_infra_channels.preload,
+  "system.infra.mail": page_system_infra_mail.preload,
+  "system.infra.payment": page_system_infra_payment.preload,
+  "system.infra.sms": page_system_infra_sms.preload,
+  "system.infra.storage": page_system_infra_storage.preload,
+  "system.menus": page_system_menus.preload,
+  "system.params": page_system_params.preload,
+  "system.roles": page_system_roles.preload,
+  "system.users": page_system_users.preload,
 };

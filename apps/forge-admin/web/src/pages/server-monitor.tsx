@@ -25,7 +25,7 @@ import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
 import { adminApi } from "../forge-client";
-import { MetricCardsSkeleton, TableSkeleton } from "../components/skeletons";
+import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";
 import { usePageVisible } from "../shell/use-page-visible";
 import { usePolling } from "../shell/use-polling";
@@ -50,6 +50,7 @@ export function ServerMonitorPage() {
     {
       onError: (text) => message.error(text || t("server.loadFailed")),
       onSuccess: () => setRefreshedAt(Date.now()),
+      cacheKey: "monitor:server",
     },
   );
   const { snapshot, dbOk } = resource.data;
@@ -65,17 +66,6 @@ export function ServerMonitorPage() {
     if (visible && !wasVisible.current) void reload({ silent: true });
     wasVisible.current = visible;
   }, [visible, reload]);
-
-  if (resource.initialLoading) {
-    return (
-      <AdminPage title={t("server.title")} subtitle={t("server.autoRefresh")}>
-        <MetricCardsSkeleton count={3} />
-        <div className="fa-card fa-table-card" style={{ marginTop: 16 }}>
-          <TableSkeleton rows={5} columns={5} />
-        </div>
-      </AdminPage>
-    );
-  }
 
   const cpu = snapshot?.cpu.usage_percent ?? 0;
   const memory = snapshot ? percentUsed(snapshot.memory.used, snapshot.memory.total) : 0;
@@ -168,6 +158,7 @@ export function ServerMonitorPage() {
           rowKey="mount"
           size="small"
           pagination={false}
+          loading={tableLoading(resource.loading, Boolean(snapshot))}
           dataSource={snapshot?.disks ?? []}
           locale={{
             emptyText: resource.error ? (

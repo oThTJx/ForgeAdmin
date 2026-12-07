@@ -38,7 +38,7 @@ function AuthenticatedShell() {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter useTransitions={false}>
       <Refine
         i18nProvider={refineI18nProvider}
         routerProvider={routerProvider}

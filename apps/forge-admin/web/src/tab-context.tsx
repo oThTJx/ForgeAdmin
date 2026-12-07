@@ -11,11 +11,13 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useMenus, type FlatMenu } from "./menu-context";
+import { ensureComponent } from "./shell/prefetch";
 import {
   closeTabsLeft,
   closeTabsRight,
   reorderTabList,
   tabPathAfterClose,
+  withActiveTab,
 } from "./shell/tabs-ops";
 
 export type AppTab = {
@@ -113,6 +115,14 @@ export function TabProvider({ children }: { children: ReactNode }) {
   const tabsHydrated = useRef(false);
 
   const homePath = flat?.[0]?.path || "/dashboard";
+  const activeTab = useMemo(
+    () => resolveTab(location.pathname, flat),
+    [flat, location.pathname],
+  );
+  const renderedTabs = useMemo(
+    () => withActiveTab(tabs, activeTab, homeTab(homePath, flat)),
+    [activeTab, flat, homePath, tabs],
+  );
 
   useEffect(() => {
     if (tabsHydrated.current || flat === null || flat.length === 0) return;
@@ -148,13 +158,20 @@ export function TabProvider({ children }: { children: ReactNode }) {
 
   const openTab = useCallback(
     (path: string) => {
-      navigate(path);
+      const known = resolveTab(path, flat);
+      const key =
+        known?.component_key ?? flat?.find((item) => item.path === path)?.componentKey;
+      void ensureComponent(key).finally(() => {
+        navigate(path);
+      });
     },
-    [navigate],
+    [flat, navigate],
   );
 
   const closeTab = useCallback(
     (path: string) => {
+      // Keep the session resource cache: closing a tab must not force the next
+      // open into a cold empty→spin→rows flash (SWR is cleared only on logout).
       setTabs((prev) => {
         const index = prev.findIndex((tab) => tab.path === path);
         const target = prev[index];
@@ -234,7 +251,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      tabs,
+      tabs: renderedTabs,
       active: location.pathname,
       remountKeys,
       openTab,
@@ -247,7 +264,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
       refreshTab,
     }),
     [
-      tabs,
+      renderedTabs,
       location.pathname,
       remountKeys,
       openTab,

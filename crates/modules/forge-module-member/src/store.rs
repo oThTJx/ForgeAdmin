@@ -31,7 +31,13 @@ pub trait MemberStore: Send + Sync {
         unionid: Option<&str>,
     ) -> Result<(), String>;
     async fn bind_mobile(&self, member_id: &str, mobile: &str) -> Result<Member, String>;
-    async fn list_page(&self, start: u64, limit: u64) -> Result<(Vec<Member>, u64), String>;
+    async fn list_page(
+        &self,
+        start: u64,
+        limit: u64,
+        q: Option<&str>,
+        status: Option<&str>,
+    ) -> Result<(Vec<Member>, u64), String>;
     async fn set_status(&self, member_id: &str, status: &str) -> Result<Member, String>;
     async fn touch_last_login(&self, member_id: &str) -> Result<(), String>;
     async fn issue_session(&self, member_id: &str, ttl: Duration) -> Result<String, String>;
@@ -50,6 +56,28 @@ pub trait MemberStore: Send + Sync {
 
 fn token_hash(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
+}
+
+fn member_matches_list_filter(member: &Member, q: Option<&str>, status: Option<&str>) -> bool {
+    if let Some(status) = status {
+        if member.status != status {
+            return false;
+        }
+    }
+    let Some(q) = q else {
+        return true;
+    };
+    let q = q.to_ascii_lowercase();
+    if member.id.to_ascii_lowercase().contains(&q) {
+        return true;
+    }
+    if member.nickname.to_ascii_lowercase().contains(&q) {
+        return true;
+    }
+    member
+        .mobile
+        .as_ref()
+        .is_some_and(|mobile| mobile.to_ascii_lowercase().contains(&q))
 }
 
 fn unix_now() -> u64 {
@@ -185,14 +213,26 @@ impl MemberStore for MemoryMemberStore {
         Ok(out)
     }
 
-    async fn list_page(&self, start: u64, limit: u64) -> Result<(Vec<Member>, u64), String> {
+    async fn list_page(
+        &self,
+        start: u64,
+        limit: u64,
+        q: Option<&str>,
+        status: Option<&str>,
+    ) -> Result<(Vec<Member>, u64), String> {
         let g = self.members.lock().await;
-        let total = g.len() as u64;
-        let rows: Vec<_> = g
+        let q = q.map(str::trim).filter(|s| !s.is_empty());
+        let status = status.map(str::trim).filter(|s| !s.is_empty());
+        let filtered: Vec<_> = g
             .values()
+            .filter(|member| member_matches_list_filter(member, q, status))
+            .cloned()
+            .collect();
+        let total = filtered.len() as u64;
+        let rows = filtered
+            .into_iter()
             .skip(start as usize)
             .take(limit as usize)
-            .cloned()
             .collect();
         Ok((rows, total))
     }

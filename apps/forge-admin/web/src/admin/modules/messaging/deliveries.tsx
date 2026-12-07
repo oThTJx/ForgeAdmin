@@ -5,8 +5,13 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
-import { TableSkeleton } from "../../../components/skeletons";
 import { adminApi } from "../../../forge-client";
+import {
+  listSurfaceBodyScrollY,
+  listSurfaceEmptyText,
+  listSurfaceSlotStyle,
+} from "../../../shell/list-surface";
+import { tableLoading } from "../../../shell/table-loading";
 import { useAsyncResource } from "../../../shell/use-async-resource";
 
 type DeliveryRow = {
@@ -44,6 +49,7 @@ export function MessagingDeliveriesPage() {
   );
   const rows = resource.data.data ?? [];
   const total = resource.data.total ?? 0;
+  const hasRows = rows.length > 0;
 
   const applyFilter = () => {
     setPage(1);
@@ -100,17 +106,14 @@ export function MessagingDeliveriesPage() {
         </Space>
       }
     >
-      {resource.initialLoading ? (
-        <div className="fa-card fa-table-card">
-          <TableSkeleton rows={8} columns={6} />
-        </div>
-      ) : (
       <div className="fa-card fa-table-card">
         <Table<DeliveryRow>
           className="fa-protable"
           rowKey="id"
-          loading={resource.loading}
+          loading={tableLoading(resource.loading, hasRows)}
           dataSource={rows}
+          style={listSurfaceSlotStyle(pageSize)}
+          scroll={{ y: listSurfaceBodyScrollY(pageSize) }}
           pagination={{
             current: page,
             pageSize,
@@ -123,19 +126,23 @@ export function MessagingDeliveriesPage() {
             showTotal: (count) => t("common.total", { total: count }),
           }}
           locale={{
-            emptyText: resource.error ? (
-              <AdminState
-                tone="error"
-                title={t("common.loadFailed")}
-                description={resource.error}
-                action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
-              />
-            ) : (
-              <AdminState
-                title={t("messaging.deliveriesEmptyTitle")}
-                description={t("messaging.deliveriesEmptyBody")}
-              />
-            ),
+            emptyText: listSurfaceEmptyText({
+              pending: resource.initialLoading && !hasRows,
+              rows: pageSize,
+              content: resource.error ? (
+                <AdminState
+                  tone="error"
+                  title={t("common.loadFailed")}
+                  description={resource.error}
+                  action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
+                />
+              ) : (
+                <AdminState
+                  title={t("messaging.deliveriesEmptyTitle")}
+                  description={t("messaging.deliveriesEmptyBody")}
+                />
+              ),
+            }),
           }}
           columns={[
             {
@@ -181,7 +188,6 @@ export function MessagingDeliveriesPage() {
           ]}
         />
       </div>
-      )}
     </AdminPage>
   );
 }

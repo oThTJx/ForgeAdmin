@@ -23,8 +23,13 @@ import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
-import { TableSkeleton } from "../components/skeletons";
 import { adminApi } from "../forge-client";
+import {
+  listSurfaceBodyScrollY,
+  listSurfaceEmptyText,
+  listSurfaceSlotStyle,
+} from "../shell/list-surface";
+import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";
 
 export function FilesPage() {
@@ -57,6 +62,7 @@ export function FilesPage() {
   );
   const rows = resource.data.data ?? [];
   const total = resource.data.total ?? 0;
+  const hasRows = rows.length > 0;
   const usageBytes = resource.data.usage_bytes ?? 0;
   const quotaBytes = resource.data.quota_bytes ?? 0;
   const directUpload = Boolean(resource.data.direct_upload);
@@ -166,18 +172,14 @@ export function FilesPage() {
         </Tag>
         {directUpload ? <Tag color="processing">{t("files.directUpload")}</Tag> : null}
       </Space>
-      {resource.initialLoading ? (
-        <div className="fa-card fa-table-card">
-          <TableSkeleton rows={8} columns={5} />
-        </div>
-      ) : (
       <div className="fa-card fa-table-card">
         <Table<FileRow>
-          className="fa-protable"
+          className="fa-protable fa-table-scroll-x"
           rowKey="id"
-          loading={resource.loading}
+          loading={tableLoading(resource.loading, hasRows)}
           dataSource={rows}
-          scroll={rows.length ? { x: 820 } : undefined}
+          style={listSurfaceSlotStyle(pageSize)}
+          scroll={{ x: "max-content", y: listSurfaceBodyScrollY(pageSize) }}
           pagination={{
             current: page,
             pageSize,
@@ -189,19 +191,23 @@ export function FilesPage() {
             },
           }}
           locale={{
-            emptyText: resource.error ? (
-              <AdminState
-                tone="error"
-                title={t("common.loadFailed")}
-                description={resource.error}
-                action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
-              />
-            ) : (
-              <AdminState
-                title={t("states.noFilesTitle")}
-                description={t("states.noFilesBody")}
-              />
-            ),
+            emptyText: listSurfaceEmptyText({
+              pending: resource.initialLoading && !hasRows,
+              rows: pageSize,
+              content: resource.error ? (
+                <AdminState
+                  tone="error"
+                  title={t("common.loadFailed")}
+                  description={resource.error}
+                  action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
+                />
+              ) : (
+                <AdminState
+                  title={t("states.noFilesTitle")}
+                  description={t("states.noFilesBody")}
+                />
+              ),
+            }),
           }}
           columns={[
             {
@@ -238,7 +244,6 @@ export function FilesPage() {
           ]}
         />
       </div>
-      )}
 
       <Modal
         title={t("files.uploadTitle")}

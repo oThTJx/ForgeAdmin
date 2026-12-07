@@ -5,7 +5,6 @@ import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
-import { PageSkeleton } from "../components/skeletons";
 import { client } from "../forge-client";
 import { useAsyncResource } from "../shell/use-async-resource";
 import { CrudModalPage } from "./crud-page";
@@ -38,6 +37,7 @@ export function DictsPage() {
           if (previous && next.some((row) => row.code === previous)) return previous;
           return next[0]?.code ?? null;
         }),
+      cacheKey: "dicts:list",
     },
   );
   const types = resource.data;
@@ -46,8 +46,6 @@ export function DictsPage() {
     () => types.find((row) => row.code === selectedCode) ?? null,
     [types, selectedCode],
   );
-
-  if (resource.initialLoading) return <PageSkeleton layout="table" />;
 
   return (
     <AdminPage

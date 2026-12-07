@@ -2,7 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { App } from "antd";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "@/forge-client";
+import {
+  invalidateResourceCache,
+  readResourceCache,
+  writeResourceCache,
+} from "@/shell/resource-cache";
 import type { AiModelRow, AiPolicy, AiProviderRow } from "./types";
+
+const POLICY_KEY = "ai:policy";
 
 function providersToMap(providers: AiProviderRow[]) {
   const map: Record<
@@ -22,15 +29,21 @@ function providersToMap(providers: AiProviderRow[]) {
 export function useAiPolicy() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const [policy, setPolicy] = useState<AiPolicy | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [policy, setPolicy] = useState<AiPolicy | null>(
+    () => readResourceCache<AiPolicy>(POLICY_KEY)?.data ?? null,
+  );
+  const [loading, setLoading] = useState(
+    () => readResourceCache<AiPolicy>(POLICY_KEY) == null,
+  );
   const [saving, setSaving] = useState(false);
 
   const reload = useCallback(async () => {
     setLoading(true);
     try {
       const data = await adminApi.ai.policy();
-      setPolicy(data as AiPolicy);
+      const next = data as AiPolicy;
+      setPolicy(next);
+      writeResourceCache(POLICY_KEY, next);
     } catch (e) {
       message.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -109,6 +122,7 @@ export function useAiPolicy() {
     setSaving(true);
     try {
       await adminApi.ai.reset();
+      invalidateResourceCache(POLICY_KEY);
       message.success(t("ai.resetOk"));
       await reload();
     } catch (e) {

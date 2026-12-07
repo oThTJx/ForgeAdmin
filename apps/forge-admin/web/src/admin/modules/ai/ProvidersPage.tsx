@@ -17,7 +17,7 @@ import { DIALOG_WIDTHS } from "@/admin";
 import { AdminPage } from "@/components/AdminPage";
 import { adminApi } from "@/forge-client";
 import type { AiProviderRow } from "./types";
-import { TableSkeleton } from "../../../components/skeletons";
+import { tableLoading } from "@/shell/table-loading";
 import { useAiPolicy } from "./useAiPolicy";
 
 type ProviderForm = {
@@ -31,7 +31,7 @@ type ProviderForm = {
 export function ProvidersPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const { policy, loading, initialLoading, saving, reload, saveProviders, reset } = useAiPolicy();
+  const { policy, loading, saving, reload, saveProviders, reset } = useAiPolicy();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<AiProviderRow | null>(null);
   const [form] = Form.useForm<ProviderForm>();
@@ -176,22 +176,16 @@ export function ProvidersPage() {
         </Space>
       }
     >
-      {initialLoading ? (
-        <div className="fa-card fa-table-card">
-          <TableSkeleton rows={6} columns={5} />
-        </div>
-      ) : (
       <div className="fa-card fa-table-card">
         <Table
           className="fa-protable"
           rowKey="name"
-          loading={loading}
+          loading={tableLoading(loading, Boolean(policy))}
           dataSource={providers}
           columns={columns}
           pagination={false}
         />
       </div>
-      )}
 
       <Modal
         title={editing ? t("ai.editProvider") : t("ai.addProvider")}

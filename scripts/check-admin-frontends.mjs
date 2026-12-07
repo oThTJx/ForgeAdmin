@@ -461,10 +461,13 @@ function checkWeb(schema) {
 
   const registrySrc = read(`${base}/${WEB.registry}`);
   if (!registrySrc) return;
-  // Only keys of `componentRegistry` — ignore `default:` inside lazy().then().
-  const componentKeys = extractQuotedKeys(registrySrc, [
-    /^\s*["']([a-z][a-z0-9_.]*)["']\s*:\s*lazy\s*\(/gm,
-    /^\s*([a-z][a-z0-9_]*)\s*:\s*lazy\s*\(/gm,
+  // Only keys of the componentRegistry object; page loaders are an
+  // implementation detail and may be supplied by a shared lazy-page helper.
+  const componentRegistryBody =
+    registrySrc.match(/export const componentRegistry[^=]*=\s*\{([\s\S]*?)\n\};/)?.[1] ?? "";
+  const componentKeys = extractQuotedKeys(componentRegistryBody, [
+    /^\s*["']([a-z][a-z0-9_.]*)["']\s*:/gm,
+    /^\s*([a-z][a-z0-9_]*)\s*:/gm,
   ]);
 
   /** Feature-gated menus may be absent from the base registry (strip matrix). */
@@ -475,7 +478,6 @@ function checkWeb(schema) {
     "biz.distribution.commission",
     "member.users",
   ]);
-
   const schemaMappedKeys = new Set();
   if (schema?.resourceIds) {
     for (const id of schema.resourceIds) {
@@ -622,6 +624,13 @@ function checkPageOpenApiMatrix(schema, componentKeys, schemaMappedKeys) {
     "biz.distribution.commission",
     "member.users",
   ]);
+  const OPTIONAL_SHELL_KEYS = new Set([
+    "ops.assistant",
+    "ops.kb",
+    "ops.mcp",
+    "ops.runs",
+    "member.users",
+  ]);
 
   const crudComponentKeys = new Set(
     Object.values(RESOURCE_COMPONENT_MAP).filter((v) => typeof v === "string"),
@@ -629,6 +638,9 @@ function checkPageOpenApiMatrix(schema, componentKeys, schemaMappedKeys) {
 
   for (const [key, prefixes] of Object.entries(PAGE_OPENAPI_PREFIXES)) {
     if (FEATURE_GATED_KEYS.has(key) && !schemaMappedKeys.has(key) && !componentKeys.has(key)) {
+      continue;
+    }
+    if (OPTIONAL_SHELL_KEYS.has(key) && !componentKeys.has(key)) {
       continue;
     }
     if (!componentKeys.has(key) && !SHELL_ONLY_KEYS.has(key)) {

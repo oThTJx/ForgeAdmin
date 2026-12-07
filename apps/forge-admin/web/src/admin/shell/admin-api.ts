@@ -450,7 +450,12 @@ export function createAdminApi(client: AdminApiHttpClient) {
     },
 
     members: {
-      list: (query?: { start?: number; limit?: number }) =>
+      list: (query?: {
+        start?: number;
+        limit?: number;
+        q?: string;
+        filters?: Record<string, string | number | boolean | undefined | null>;
+      }) =>
         client.get<{ data: Array<Record<string, unknown>>; total: number }>(
           `/admin/members${shellListQuery(query ?? {})}`,
         ),

@@ -16,8 +16,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
-import { TableSkeleton } from "../../../components/skeletons";
 import { adminApi } from "../../../forge-client";
+import {
+  listSurfaceBodyScrollY,
+  listSurfaceEmptyText,
+  listSurfaceSlotStyle,
+} from "../../../shell/list-surface";
+import { tableLoading } from "../../../shell/table-loading";
 import { useAsyncResource } from "../../../shell/use-async-resource";
 
 type CampaignRow = {
@@ -90,6 +95,7 @@ export function MessagingCampaignsPage() {
   );
   const rows = resource.data.data ?? [];
   const total = resource.data.total ?? 0;
+  const hasRows = rows.length > 0;
 
   const loadSuppressions = useCallback(async () => {
     try {
@@ -301,17 +307,14 @@ export function MessagingCampaignsPage() {
         </Space>
       }
     >
-      {resource.initialLoading ? (
-        <div className="fa-card fa-table-card">
-          <TableSkeleton rows={8} columns={6} />
-        </div>
-      ) : (
       <div className="fa-card fa-table-card">
         <Table<CampaignRow>
           className="fa-protable"
           rowKey="id"
-          loading={resource.loading}
+          loading={tableLoading(resource.loading, hasRows)}
           dataSource={rows}
+          style={listSurfaceSlotStyle(pageSize)}
+          scroll={{ y: listSurfaceBodyScrollY(pageSize) }}
           pagination={{
             current: page,
             pageSize,
@@ -324,19 +327,23 @@ export function MessagingCampaignsPage() {
             showTotal: (count) => t("common.total", { total: count }),
           }}
           locale={{
-            emptyText: resource.error ? (
-              <AdminState
-                tone="error"
-                title={t("common.loadFailed")}
-                description={resource.error}
-                action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
-              />
-            ) : (
-              <AdminState
-                title={t("messaging.campaignsEmptyTitle")}
-                description={t("messaging.campaignsEmptyBody")}
-              />
-            ),
+            emptyText: listSurfaceEmptyText({
+              pending: resource.initialLoading && !hasRows,
+              rows: pageSize,
+              content: resource.error ? (
+                <AdminState
+                  tone="error"
+                  title={t("common.loadFailed")}
+                  description={resource.error}
+                  action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
+                />
+              ) : (
+                <AdminState
+                  title={t("messaging.campaignsEmptyTitle")}
+                  description={t("messaging.campaignsEmptyBody")}
+                />
+              ),
+            }),
           }}
           columns={[
             { title: t("messaging.title"), dataIndex: "title" },
@@ -379,7 +386,6 @@ export function MessagingCampaignsPage() {
           ]}
         />
       </div>
-      )}
 
       <div className="fa-card fa-table-card" style={{ marginTop: 16 }}>
         <Space style={{ marginBottom: 12 }} wrap>

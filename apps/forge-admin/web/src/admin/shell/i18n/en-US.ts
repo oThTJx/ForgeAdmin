@@ -318,6 +318,8 @@ const en: Dict = {
     enabledOk: "Member enabled",
     disabledOk: "Member disabled; sessions revoked",
     revokeOk: "Sessions revoked",
+    emptyTitle: "No members yet",
+    emptyBody: "Consumer-registered members appear here. Open a row to inspect, enable/disable, or revoke sessions.",
   },
   messaging: {
     inboxTitle: "Inbox",

@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
 import { MembersPage } from "../../src/pages/members";
 
-const listMembers = vi.fn(async ({ start = 0, limit = 50 }) => ({
+const listMembers = vi.fn(async ({ start = 0, limit = 20 }) => ({
   data: Array.from({ length: Math.min(limit, 60 - start) }, (_, index) => ({
     id: `member-${start + index + 1}`,
     mobile: `1380000${String(start + index + 1).padStart(4, "0")}`,
@@ -16,9 +16,15 @@ const listMembers = vi.fn(async ({ start = 0, limit = 50 }) => ({
 }));
 
 vi.mock("@/forge-client", () => ({
+  client: {
+    get: async () => ({ data: [] }),
+    post: async () => ({ data: null }),
+    delete: async () => ({ ok: true }),
+  },
   adminApi: {
     members: {
-      list: (query: { start?: number; limit?: number }) => listMembers(query),
+      list: (query: { start?: number; limit?: number; q?: string }) => listMembers(query),
+      get: async () => ({ data: null }),
     },
   },
 }));
@@ -46,7 +52,7 @@ describe("MembersPage", () => {
     await i18n.changeLanguage("en-US");
   });
 
-  it("loads the requested server page instead of paginating only the first 50 rows", async () => {
+  it("loads the requested server page instead of paginating only the first page locally", async () => {
     render(
       <I18nextProvider i18n={i18n}>
         <ConfigProvider>
@@ -58,13 +64,19 @@ describe("MembersPage", () => {
     );
 
     await screen.findByText("Member 1");
-    expect(listMembers).toHaveBeenLastCalledWith({ start: 0, limit: 50 });
+    expect(listMembers).toHaveBeenLastCalledWith(
+      expect.objectContaining({ start: 0, limit: 20 }),
+    );
 
-    fireEvent.click(screen.getByTitle("Next Page"));
+    const next = document.querySelector(".ant-pagination-next") as HTMLButtonElement | null;
+    expect(next).toBeTruthy();
+    fireEvent.click(next!);
 
     await waitFor(() =>
-      expect(listMembers).toHaveBeenLastCalledWith({ start: 50, limit: 50 }),
+      expect(listMembers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ start: 20, limit: 20 }),
+      ),
     );
-    expect(await screen.findByText("Member 51")).toBeTruthy();
+    expect(await screen.findByText("Member 21")).toBeTruthy();
   });
 });

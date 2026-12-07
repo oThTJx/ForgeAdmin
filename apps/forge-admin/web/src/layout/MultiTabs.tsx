@@ -273,7 +273,7 @@ export function MultiTabs() {
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
-        measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
+        measuring={{ droppable: { strategy: MeasuringStrategy.WhileDragging } }}
         onDragStart={(event) => {
           setContextMenu(null);
           setDragTab(tabs.find((tab) => tab.path === event.active.id) ?? null);

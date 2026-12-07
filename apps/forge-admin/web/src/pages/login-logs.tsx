@@ -64,7 +64,7 @@ export function LoginLogsPage() {
       rowKey="id"
       columns={columns}
       search={{ labelWidth: "auto", defaultCollapsed: true }}
-      options={defaultProTableOptions({ setting: true })}
+      options={defaultProTableOptions()}
       pagination={{ pageSize: 20, showSizeChanger: true, showTotal: (total) => t("common.total", { total }) }}
       request={async (params) => {
         const current = Number(params.current ?? 1);

@@ -14,6 +14,11 @@
   flex-wrap: wrap;
 }
 
+.fa-admin-page-header--actions-only {
+  justify-content: flex-end;
+  align-items: center;
+}
+
 .fa-admin-page-title {
   margin: 0;
   font-size: var(--fa-font-xl);
@@ -24,7 +29,7 @@
 }
 
 .fa-admin-page-subtitle {
-  margin: 4px 0 0;
+  margin: var(--fa-space-1) 0 0;
   font-size: var(--fa-font-sm);
   color: var(--fa-text-2);
 }

@@ -1,4 +1,23 @@
-/* ---------- cards / tables ---------- */
+/* =============================================================================
+ * Admin list / table surface
+ *
+ * Roots
+ *   .fa-protable     ProTable lists
+ *   .fa-table-card   plain Ant Table wrapped in .fa-card
+ *
+ * Modifiers
+ *   .fa-table-scroll-x   allow horizontal scroll (default is y-slot only)
+ *
+ * Slot vars (set via listSurfaceSlotStyle / defaults below)
+ *   --fa-table-slot-rows      reserved body row count
+ *   --fa-table-body-slot-h    = row-h × slot-rows
+ *
+ * Pair TS helpers in shell/list-surface.tsx:
+ *   listSurfaceSlotStyle(pageSize)
+ *   listSurfaceBodyScrollY(pageSize)
+ * ========================================================================== */
+
+/* ---------- cards ---------- */
 
 .fa-card,
 .ant-pro-page-container .ant-pro-card {
@@ -35,15 +54,48 @@
   box-shadow: none;
 }
 
+/* ---------- search card ---------- */
+
 .fa-protable .ant-pro-table-search,
 .fa-protable .ant-pro-form-query-filter {
   background: var(--fa-card-bg) !important;
   margin-block-end: var(--fa-space-4);
-  padding: var(--fa-space-4) var(--fa-space-4) var(--fa-space-2);
+  padding: var(--fa-space-4);
   border-radius: var(--fa-radius-md);
   border: 1px solid var(--fa-border);
   box-shadow: var(--fa-shadow-card);
 }
+
+.fa-protable .ant-pro-table-search .ant-pro-query-filter,
+.fa-protable .ant-pro-form-query-filter.ant-pro-form {
+  padding-block: 0;
+}
+
+/*
+ * List toolbar layout (admin standard):
+ *   LEFT  — data ops via `toolbar.title` (create / import / export / recycle / batch)
+ *   RIGHT — view chrome via `toolBarRender` (columns / views) + `options` icons
+ */
+.fa-protable-toolbar-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fa-space-2) var(--fa-space-3);
+}
+
+.fa-protable .ant-pro-table-list-toolbar-title {
+  max-width: none;
+}
+
+.fa-protable .ant-pro-table-list-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fa-space-2) var(--fa-space-3);
+  margin-inline-start: auto;
+}
+
+/* ---------- density ---------- */
 
 .fa-protable .ant-table-thead > tr > th {
   background: var(--fa-table-header-bg) !important;
@@ -57,6 +109,154 @@
   height: var(--fa-table-row-h);
   font-size: var(--fa-font-sm);
 }
+
+/* ---------- stable body slot ---------- */
+
+.fa-table-card,
+.fa-protable {
+  --fa-table-slot-rows: 10;
+  --fa-table-body-slot-h: calc(var(--fa-table-row-h) * var(--fa-table-slot-rows));
+}
+
+.fa-table-card .ant-table-container,
+.fa-protable .ant-table-container {
+  min-height: calc(var(--fa-table-header-h) + var(--fa-table-body-slot-h));
+}
+
+.fa-table-card .ant-table-body,
+.fa-protable .ant-table-body {
+  min-height: var(--fa-table-body-slot-h);
+  /* Ant scroll.y writes overflow inline — override to a single axis policy */
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+}
+
+.fa-table-card.fa-table-scroll-x .ant-table-body,
+.fa-protable.fa-table-scroll-x .ant-table-body,
+.fa-table-card.fa-table-scroll-x .ant-table-content,
+.fa-protable.fa-table-scroll-x .ant-table-content {
+  overflow-x: auto !important;
+}
+
+.fa-table-card .ant-table-body:has(.ant-table-placeholder),
+.fa-protable .ant-table-body:has(.ant-table-placeholder) {
+  overflow-y: hidden !important;
+}
+
+/* Ant reserves a sticky scrollbar column for scroll.y — drop it */
+.fa-table-card .ant-table-cell-scrollbar,
+.fa-protable .ant-table-cell-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* ---------- pending shimmer ---------- */
+
+.fa-list-surface-pending,
+.fa-table-body-slot {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--fa-table-body-slot-h, calc(var(--fa-table-row-h) * var(--fa-table-slot-rows, 10)));
+}
+
+.fa-list-surface-pending {
+  display: flex;
+  align-items: stretch;
+  pointer-events: none;
+  padding: var(--fa-space-3) var(--fa-space-4);
+}
+
+.fa-list-surface-pending-stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: var(--fa-space-2);
+  width: 100%;
+}
+
+.fa-list-surface-pending-row {
+  height: 10px;
+  border-radius: var(--fa-radius-xs);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--fa-border) 55%, transparent) 0%,
+    color-mix(in srgb, var(--fa-border) 90%, var(--fa-card-bg)) 45%,
+    color-mix(in srgb, var(--fa-border) 55%, transparent) 100%
+  );
+  background-size: 220% 100%;
+  animation: fa-list-surface-shimmer 1.25s ease-in-out infinite;
+}
+
+@keyframes fa-list-surface-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fa-list-surface-pending-row {
+    animation: none;
+    background: color-mix(in srgb, var(--fa-border) 70%, transparent);
+  }
+}
+
+/* ---------- empty / placeholder ---------- */
+
+.ant-table-container,
+.ant-table-content,
+.ant-table-body {
+  container-type: inline-size;
+  container-name: fa-table-view;
+}
+
+.ant-table-tbody > tr.ant-table-placeholder > .ant-table-cell {
+  text-align: center;
+  border-bottom: 0;
+  padding-block: 0;
+  height: var(--fa-table-body-slot-h, calc(var(--fa-table-row-h) * var(--fa-table-slot-rows, 10)));
+  vertical-align: middle;
+}
+
+.ant-table-placeholder .fa-inline-state,
+.ant-table-placeholder .ant-empty,
+.ant-pro-table .ant-table-placeholder .fa-inline-state {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: 100cqw;
+  max-width: 100cqw;
+  margin-inline: 0;
+}
+
+.ant-table-placeholder .fa-inline-state--empty {
+  min-height: var(--fa-table-body-slot-h, calc(var(--fa-table-row-h) * var(--fa-table-slot-rows, 10)));
+  padding-block: var(--fa-space-6);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.ant-table-placeholder .fa-inline-state--empty .fa-inline-state-copy {
+  max-width: 42ch;
+}
+
+.ant-empty {
+  margin-block: var(--fa-space-5);
+}
+
+.ant-empty-description {
+  color: var(--fa-text-2);
+}
+
+/* ---------- misc table chrome ---------- */
 
 .fa-table-title {
   display: flex;
@@ -106,46 +306,3 @@
 .fa-filter-form {
   row-gap: var(--fa-space-3);
 }
-
-/* Global empty states: center in the *visible* table viewport, not the
-   full scrollable row width (which otherwise pushes the tip right). */
-.ant-table-container,
-.ant-table-content,
-.ant-table-body {
-  container-type: inline-size;
-  container-name: fa-table-view;
-}
-
-.ant-table-tbody > tr.ant-table-placeholder > .ant-table-cell {
-  text-align: center !important;
-  border-bottom: 0 !important;
-  padding-block: var(--fa-space-4) !important;
-}
-
-.ant-table-placeholder .fa-inline-state,
-.ant-table-placeholder .ant-empty,
-.ant-pro-table .ant-table-placeholder .fa-inline-state {
-  position: sticky;
-  left: 0;
-  box-sizing: border-box;
-  width: 100cqw;
-  max-width: 100cqw;
-  margin-inline: 0;
-}
-
-.ant-table-placeholder .fa-inline-state--empty {
-  min-height: 280px;
-}
-
-.ant-table-placeholder .fa-inline-state--empty .fa-inline-state-copy {
-  max-width: 42ch;
-}
-
-.ant-empty {
-  margin-block: var(--fa-space-5);
-}
-
-.ant-empty-description {
-  color: var(--fa-text-2);
-}
-

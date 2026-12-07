@@ -14,10 +14,10 @@ import { Avatar, Button, Dropdown, Space, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
 import { client } from "../forge-client";
 import i18n, { setLocale, type Locale } from "../i18n";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
+import { useTabs } from "../tab-context";
 import { useThemeSettings } from "../theme-context";
 import { useCompactLayout } from "./compact";
 import { NotificationBell } from "./NotificationBell";
@@ -34,7 +34,7 @@ export function HeaderActions({
   compact?: boolean;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
+  const { openTab } = useTabs();
   const { mutate: logout } = useLogout();
   const { data: identity } = useGetIdentity<{ name?: string; id?: string }>();
   const { lock } = useThemeSettings();
@@ -75,7 +75,7 @@ export function HeaderActions({
       key: "profile",
       icon: <UserOutlined aria-hidden="true" />,
       label: t("layout.profile"),
-      onClick: () => navigate("/profile"),
+      onClick: () => openTab("/profile"),
     },
     ...(assistantPath
       ? [
@@ -83,7 +83,7 @@ export function HeaderActions({
             key: "assistant",
             icon: <RobotOutlined aria-hidden="true" />,
             label: t("assistant.title"),
-            onClick: () => navigate(assistantPath),
+            onClick: () => openTab(assistantPath),
           },
         ]
       : []),
@@ -152,7 +152,7 @@ export function HeaderActions({
             type="text"
             icon={<RobotOutlined aria-hidden="true" />}
             className="fa-header-action fa-desktop-only"
-            onClick={() => navigate(assistantPath)}
+            onClick={() => openTab(assistantPath)}
             aria-label={t("assistant.title")}
           />
         </Tooltip>

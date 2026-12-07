@@ -563,8 +563,16 @@ pub(crate) fn protected_routes() -> Router {
             .and_then(|s| s.parse().ok())
             .unwrap_or(20u64)
             .clamp(1, 100);
+        let q = params
+            .get("q")
+            .map(|s| s.as_str())
+            .filter(|s| !s.trim().is_empty());
+        let status = params
+            .get("status")
+            .map(|s| s.as_str())
+            .filter(|s| !s.trim().is_empty());
         let (rows, total) = store
-            .list_page(start, limit)
+            .list_page(start, limit, q, status)
             .await
             .map_err(WebError::Internal)?;
         let data: Vec<_> = rows.iter().map(member_json).collect();

@@ -1,5 +1,6 @@
 import { Checkbox, Spin } from "antd";
 import type { ReactNode } from "react";
+import { ListSurfacePending } from "../../shell/list-surface";
 
 export type ResourceCardField = {
   key: string;
@@ -19,6 +20,7 @@ export function ResourceListBody<Row extends Record<string, unknown>>({
   selectedKeys = [],
   onSelectChange,
   batchBar,
+  pendingRows = 10,
 }: {
   rowKey: (row: Row) => string;
   rows: Row[];
@@ -30,6 +32,8 @@ export function ResourceListBody<Row extends Record<string, unknown>>({
   selectedKeys?: string[];
   onSelectChange?: (keys: string[]) => void;
   batchBar?: ReactNode;
+  /** Reserved body rows while the first page is in flight. */
+  pendingRows?: number;
 }): ReactNode {
   const selected = new Set(selectedKeys);
 
@@ -42,10 +46,10 @@ export function ResourceListBody<Row extends Record<string, unknown>>({
   };
 
   return (
-    <div className="fa-resource-list">
-      <Spin spinning={Boolean(loading)}>
-        {!loading && rows.length === 0 ? (
-          empty ?? null
+    <div className="fa-resource-list" style={{ ["--fa-table-slot-rows" as string]: String(pendingRows) }}>
+      <Spin spinning={Boolean(loading) && rows.length > 0}>
+        {rows.length === 0 ? (
+          loading ? <ListSurfacePending rows={pendingRows} /> : (empty ?? null)
         ) : (
           <div className="fa-resource-list-cards">
             {rows.map((row) => {

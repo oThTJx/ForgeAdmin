@@ -41,7 +41,7 @@ import { useMenus } from "../menu-context";
 import { useTabs } from "../tab-context";
 import { useThemeSettings } from "../theme-context";
 import { SchemaDriftBanner } from "../components/SchemaDriftBanner";
-import { prefetchComponent } from "../shell/prefetch";
+import { ensureComponent, prefetchComponent } from "../shell/prefetch";
 import { useCompactLayout } from "./compact";
 import { CommandPalette } from "./CommandPalette";
 import { HeaderActions } from "./HeaderActions";
@@ -149,7 +149,7 @@ export function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const { nav, flat, tree } = useMenus();
-  const { tabs } = useTabs();
+  const { tabs, openTab } = useTabs();
   const { settings, effectiveDark } = useThemeSettings();
   const { token } = theme.useToken();
   const screens = Grid.useBreakpoint();
@@ -280,8 +280,12 @@ export function AdminLayout() {
             onClick={(event) => {
               event.preventDefault();
               if (item.path && !item.path.startsWith("dir:")) {
-                navigate(item.path);
-                if (compact) onCollapse(true);
+                const path = item.path;
+                const key = preloadByPath.get(path);
+                void ensureComponent(key).finally(() => {
+                  navigate(path);
+                  if (compact) onCollapse(true);
+                });
               }
             }}
           >
@@ -314,7 +318,7 @@ export function AdminLayout() {
             </div>
           )
         }
-        onMenuHeaderClick={() => navigate(home)}
+        onMenuHeaderClick={() => openTab(home)}
         contentStyle={{ padding: 0 }}
       >
         <div className="fa-content">
@@ -341,7 +345,7 @@ export function AdminLayout() {
                               href={home}
                               onClick={(event) => {
                                 event.preventDefault();
-                                navigate(home);
+                                openTab(home);
                               }}
                             >
                               {t("layout.home")}

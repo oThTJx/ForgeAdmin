@@ -6,8 +6,13 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
-import { TableSkeleton } from "../components/skeletons";
 import { adminApi } from "../forge-client";
+import {
+  listSurfaceBodyScrollY,
+  listSurfaceEmptyText,
+  listSurfaceSlotStyle,
+} from "../shell/list-surface";
+import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";
 
 export function SessionsPage() {
@@ -19,9 +24,10 @@ export function SessionsPage() {
   const resource = useAsyncResource(
     useCallback(() => adminApi.sessions(), []),
     { data: [] as SessionRow[] },
-    { onError: (text) => message.error(text) },
+    { onError: (text) => message.error(text), cacheKey: "sessions:list" },
   );
   const rows = resource.data.data ?? [];
+  const hasRows = rows.length > 0;
 
   const kick = async (id: string) => {
     try {
@@ -47,19 +53,15 @@ export function SessionsPage() {
         </Button>
       }
     >
-      {resource.initialLoading ? (
-        <div className="fa-card fa-table-card">
-          <TableSkeleton rows={8} columns={6} />
-        </div>
-      ) : (
       <div className="fa-card fa-table-card">
         <Table<SessionRow>
-          className="fa-protable"
+          className="fa-protable fa-table-scroll-x"
           rowKey="id"
-          loading={resource.loading}
+          loading={tableLoading(resource.loading, hasRows)}
           dataSource={rows}
           pagination={false}
-          scroll={rows.length ? { x: 820 } : undefined}
+          scroll={{ x: "max-content", y: listSurfaceBodyScrollY() }}
+          style={listSurfaceSlotStyle()}
           columns={[
             {
               title: t("sessions.session"),
@@ -106,25 +108,27 @@ export function SessionsPage() {
             },
           ]}
           locale={{
-            emptyText: resource.error ? (
-              <AdminState
-                tone="error"
-                title={t("common.loadFailed")}
-                description={resource.error}
-                action={
-                  <Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>
-                }
-              />
-            ) : (
-              <AdminState
-                title={t("states.noRecordsTitle")}
-                description={t("sessions.emptyBody")}
-              />
-            ),
+            emptyText: listSurfaceEmptyText({
+              pending: resource.initialLoading && !hasRows,
+              content: resource.error ? (
+                <AdminState
+                  tone="error"
+                  title={t("common.loadFailed")}
+                  description={resource.error}
+                  action={
+                    <Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>
+                  }
+                />
+              ) : (
+                <AdminState
+                  title={t("states.noRecordsTitle")}
+                  description={t("sessions.emptyBody")}
+                />
+              ),
+            }),
           }}
         />
       </div>
-      )}
     </AdminPage>
   );
 }

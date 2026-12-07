@@ -5,6 +5,28 @@ export type TabLike = {
   closable: boolean;
 };
 
+/**
+ * Include the current route in the render list before the provider effect has
+ * copied it into persisted tab state. The route is the source of truth for what
+ * the content outlet shows; the tab list must never lag it by a render.
+ */
+export function withActiveTab<T extends TabLike>(
+  tabs: T[],
+  active: T | null | undefined,
+  home: T,
+): T[] {
+  if (!active) return tabs;
+  if (tabs.some((tab) => tab.path === active.path)) return tabs;
+
+  const base =
+    tabs.length === 0
+      ? [home]
+      : tabs.some((tab) => tab.path === home.path)
+        ? tabs
+        : [home, ...tabs];
+  return base.some((tab) => tab.path === active.path) ? base : [...base, active];
+}
+
 /** Pick the next active tab after removing `closedPath` at `closedIndex`. */
 export function tabPathAfterClose<T extends TabLike>(
   remaining: T[],

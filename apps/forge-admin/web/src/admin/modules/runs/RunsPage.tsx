@@ -5,8 +5,13 @@ import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
-import { TableSkeleton } from "../../../components/skeletons";
 import { adminApi } from "../../../forge-client";
+import {
+  listSurfaceBodyScrollY,
+  listSurfaceEmptyText,
+  listSurfaceSlotStyle,
+} from "../../../shell/list-surface";
+import { tableLoading } from "../../../shell/table-loading";
 import { useAsyncResource } from "../../../shell/use-async-resource";
 import type { RunArtifactRow, RunRow, RunStepRow } from "../../shell/admin-api";
 
@@ -118,25 +123,31 @@ export function RunsPage() {
         </Button>
       </Space>
 
-      {resource.initialLoading ? (
-        <div className="fa-card fa-table-card">
-          <TableSkeleton rows={8} columns={5} />
-        </div>
-      ) : resource.error ? (
-        <AdminState
-          tone="error"
-          title={t("common.loadFailed")}
-          description={resource.error}
-          action={
-            <Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>
-          }
-        />
-      ) : (
+      <div className="fa-card fa-table-card">
         <Table
+          className="fa-protable"
           rowKey="id"
-          loading={resource.loading}
+          loading={tableLoading(resource.loading, rows.length > 0)}
           dataSource={rows}
-          locale={{ emptyText: t("runs.empty") }}
+          style={listSurfaceSlotStyle()}
+          scroll={{ y: listSurfaceBodyScrollY() }}
+          locale={{
+            emptyText: listSurfaceEmptyText({
+              pending: resource.initialLoading && rows.length === 0,
+              content: resource.error ? (
+                <AdminState
+                  tone="error"
+                  title={t("common.loadFailed")}
+                  description={resource.error}
+                  action={
+                    <Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>
+                  }
+                />
+              ) : (
+                t("runs.empty")
+              ),
+            }),
+          }}
           columns={[
             { title: t("runs.id"), dataIndex: "id", ellipsis: true },
             { title: t("runs.kind"), dataIndex: "kind" },
@@ -157,7 +168,7 @@ export function RunsPage() {
             },
           ]}
         />
-      )}
+      </div>
 
       <Drawer
         open={!!detail}

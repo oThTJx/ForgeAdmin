@@ -8,7 +8,6 @@ import {
 import { hasPermission, type JobSchedule, type JobsSnapshot, type JobEnvelope } from "@/admin";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
-import { TableSkeleton } from "../components/skeletons";
 import {
   App,
   Button,
@@ -27,6 +26,12 @@ import { useGetIdentity } from "@refinedev/core";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "../forge-client";
+import {
+  listSurfaceBodyScrollY,
+  listSurfaceEmptyText,
+  listSurfaceSlotStyle,
+} from "../shell/list-surface";
+import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";
 
 type EnqueueForm = { name: string; payload?: string };
@@ -166,24 +171,31 @@ export function JobsPage() {
           }
         >
           <Table<JobSchedule>
+            className="fa-protable"
             rowKey="id"
-            loading={resource.loading}
+            loading={tableLoading(resource.loading, snapshot.schedules.length > 0)}
             dataSource={snapshot.schedules}
+            style={listSurfaceSlotStyle(10)}
+            scroll={{ y: listSurfaceBodyScrollY(10) }}
             pagination={false}
             locale={{
-              emptyText: resource.error ? (
-                <AdminState
-                  tone="error"
-                  title={t("common.loadFailed")}
-                  description={resource.error}
-                  action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
-                />
-              ) : (
-                <AdminState
-                  title={t("jobs.scheduleEmpty")}
-                  description={t("jobs.scheduleEmptyBody")}
-                />
-              ),
+              emptyText: listSurfaceEmptyText({
+                pending: resource.initialLoading && snapshot.schedules.length === 0,
+                rows: 10,
+                content: resource.error ? (
+                  <AdminState
+                    tone="error"
+                    title={t("common.loadFailed")}
+                    description={resource.error}
+                    action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
+                  />
+                ) : (
+                  <AdminState
+                    title={t("jobs.scheduleEmpty")}
+                    description={t("jobs.scheduleEmptyBody")}
+                  />
+                ),
+              }),
             }}
             columns={[
               { title: t("jobs.job"), dataIndex: "job" },
@@ -431,11 +443,6 @@ export function JobsPage() {
         </Space>
       }
     >
-      {resource.initialLoading ? (
-        <div className="fa-card fa-table-card">
-          <TableSkeleton rows={9} columns={5} />
-        </div>
-      ) : (
       <>
       <Space wrap style={{ marginBottom: 16 }}>
         <Tag>
@@ -473,7 +480,6 @@ export function JobsPage() {
       ) : null}
       <Tabs items={tabs} />
       </>
-      )}
 
       <Modal
         title={t("jobs.enqueueTitle")}

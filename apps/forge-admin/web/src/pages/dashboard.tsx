@@ -30,9 +30,9 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
 import { ChartSkeleton } from "../components/skeletons";
 import { adminApi, authApi } from "../forge-client";
+import { useTabs } from "../tab-context";
 import { dashboardViewData } from "./dashboard-view";
 
 const LoginTrendChart = lazy(() =>
@@ -56,7 +56,7 @@ function clampPercent(value: number): number {
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
-  const navigate = useNavigate();
+  const { openTab } = useTabs();
   const { data: identity } = useGetIdentity<{ name?: string; id?: string }>();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [monitor, setMonitor] = useState<MonitorSnapshot | null>(null);
@@ -203,13 +203,13 @@ export function DashboardPage() {
           <span>{t("dashboard.control")}</span>
         </div>
         <nav className="fa-command-links" aria-label={t("dashboard.quickActions")}>
-          <button type="button" onClick={() => navigate("/system/users")}>
+          <button type="button" onClick={() => openTab("/system/users")}>
             <UserOutlined aria-hidden /> {t("dashboard.manageUsers")}
           </button>
-          <button type="button" onClick={() => navigate("/monitor/audit")}>
+          <button type="button" onClick={() => openTab("/monitor/audit")}>
             <AuditOutlined aria-hidden /> {t("dashboard.viewAudit")}
           </button>
-          <button type="button" onClick={() => navigate("/system/depts")}>
+          <button type="button" onClick={() => openTab("/system/depts")}>
             <ApartmentOutlined aria-hidden /> {t("depts.title")}
           </button>
         </nav>
@@ -223,7 +223,7 @@ export function DashboardPage() {
               key={card.key}
               type="button"
               className={`fa-metric-tile${index === 3 ? " is-accent" : ""}`}
-              onClick={() => navigate(card.to)}
+              onClick={() => openTab(card.to)}
               aria-label={`${t(card.labelKey)}: ${value ?? t("common.loading")}`}
             >
               <span className="fa-metric-tile-icon" aria-hidden>
@@ -254,7 +254,7 @@ export function DashboardPage() {
             <button
               type="button"
               className="fa-panel-link"
-              onClick={() => navigate("/monitor/login-logs")}
+              onClick={() => openTab("/monitor/login-logs")}
             >
               {t("dashboard.viewAudit")}
               <ArrowRightOutlined aria-hidden />
@@ -267,7 +267,7 @@ export function DashboardPage() {
               <Suspense fallback={<ChartSkeleton />}>
                 <LoginTrendChart
                   trend={trend}
-                  onOpen={() => navigate("/monitor/login-logs")}
+                  onOpen={() => openTab("/monitor/login-logs")}
                 />
               </Suspense>
             ) : (
@@ -364,7 +364,7 @@ export function DashboardPage() {
             <button
               type="button"
               className="fa-panel-link"
-              onClick={() => navigate("/monitor/login-logs")}
+              onClick={() => openTab("/monitor/login-logs")}
             >
               {t("common.more")}
               <ArrowRightOutlined aria-hidden />
@@ -415,7 +415,7 @@ export function DashboardPage() {
                   type="button"
                   key={entry.id}
                   className="fa-role-row"
-                  onClick={() => navigate("/system/roles")}
+                  onClick={() => openTab("/system/roles")}
                 >
                   <span className="fa-role-name">{entry.name}</span>
                   <span>{entry.value}</span>
@@ -428,7 +428,7 @@ export function DashboardPage() {
           </div>
           <footer className="fa-role-foot">
             <span>{t("dashboard.roleHint")}</span>
-            <button type="button" onClick={() => navigate("/system/roles")}>
+            <button type="button" onClick={() => openTab("/system/roles")}>
               {t("dashboard.manageRoles")}
               <ArrowRightOutlined aria-hidden />
             </button>

@@ -390,20 +390,25 @@ const registryKeys = [...activeKeys]
 const keyLiteral = (key) =>
   /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ? key : JSON.stringify(key);
 
-const registryEntries = registryKeys.map((key) => {
+const pageVariable = (key) => `page_${key.replace(/[^A-Za-z0-9_]/g, "_")}`;
+
+const pageDeclarations = registryKeys.map((key) => {
   const { importPath, exportName } = IMPORT_CATALOG[key];
-  return `  ${keyLiteral(key)}: lazy(() =>
-    import(${JSON.stringify(importPath)}).then((m) => ({ default: m.${exportName} })),
-  ),`;
+  return `const ${pageVariable(key)} = createLazyPage(() =>
+    import(${JSON.stringify(importPath)}).then((m) => m.${exportName}),
+  );`;
+});
+
+const registryEntries = registryKeys.map((key) => {
+  return `  ${keyLiteral(key)}: ${pageVariable(key)}.Component,`;
 });
 
 const preloadEntries = registryKeys.map((key) => {
-  const { importPath, exportName } = IMPORT_CATALOG[key];
-  return `  ${keyLiteral(key)}: () =>
-    import(${JSON.stringify(importPath)}).then((m) => ({ default: m.${exportName} })),`;
+  return `  ${keyLiteral(key)}: ${pageVariable(key)}.preload,`;
 });
 
-const registryBody = `import { lazy, type ComponentType } from "react";
+const registryBody = `import type { ComponentType } from "react";
+import { createLazyPage } from "./shell/lazy-page";
 
 /**
  * GENERATED FILE — do not edit by hand.
@@ -413,18 +418,18 @@ const registryBody = `import { lazy, type ComponentType } from "react";
  * componentKey → page. Module UI under src/admin/modules/<name> is imported only
  * when the active schema includes that module's resource/component_key.
  */
+${pageDeclarations.join("\n")}
+
 export const componentRegistry: Record<string, ComponentType> = {
 ${registryEntries.join("\n")}
 };
 
 /**
- * Same page chunks as componentRegistry, resolved without rendering. Menu intent
- * (hover / focus) prefetches through this map so the first open is instant.
+ * Same loader state as componentRegistry. Menu intent (hover / focus) preloads
+ * through this map, so navigating after it resolves commits the page without a
+ * Suspense fallback frame.
  */
-export const componentPreloaders: Record<
-  string,
-  () => Promise<{ default: ComponentType }>
-> = {
+export const componentPreloaders: Record<string, () => Promise<void>> = {
 ${preloadEntries.join("\n")}
 };
 `;

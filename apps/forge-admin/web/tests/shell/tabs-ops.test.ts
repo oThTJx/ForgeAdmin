@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   closeTabsLeft,
   closeTabsRight,
+  withActiveTab,
   reorderTabList,
   tabPathAfterClose,
 } from "../../src/shell/tabs-ops";
@@ -45,5 +46,18 @@ describe("tabs-ops", () => {
     );
     expect(tabPathAfterClose(tabs.slice(0, 2), 2)).toBe("/system/users");
     expect(tabPathAfterClose([], 4)).toBeUndefined();
+  });
+
+  it("makes a newly active route available in the rendered tab list immediately", () => {
+    const active = { path: "/monitor/sessions", closable: true };
+
+    expect(withActiveTab(tabs.slice(0, 1), active, tabs[0]!).map((tab) => tab.path)).toEqual([
+      "/dashboard",
+      "/monitor/sessions",
+    ]);
+  });
+
+  it("keeps the existing tab list when the active route is already present", () => {
+    expect(withActiveTab(tabs, tabs[1]!, tabs[0]!)).toBe(tabs);
   });
 });

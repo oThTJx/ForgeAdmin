@@ -6,8 +6,13 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
-import { TableSkeleton } from "../../../components/skeletons";
 import { adminApi } from "../../../forge-client";
+import {
+  listSurfaceBodyScrollY,
+  listSurfaceEmptyText,
+  listSurfaceSlotStyle,
+} from "../../../shell/list-surface";
+import { tableLoading } from "../../../shell/table-loading";
 import { useAsyncResource } from "../../../shell/use-async-resource";
 
 const LEVEL_COLOR: Record<string, string> = {
@@ -47,6 +52,7 @@ export function MessagingInboxPage() {
   const rows = resource.data.data ?? [];
   const total = resource.data.total ?? 0;
   const unread = resource.data.unread ?? 0;
+  const hasRows = rows.length > 0;
 
   const openRow = async (row: NotificationRow) => {
     if (!row.read_at_unix) {
@@ -148,35 +154,36 @@ export function MessagingInboxPage() {
         </Space>
       }
     >
-      {resource.initialLoading ? (
-        <div className="fa-card fa-table-card">
-          <TableSkeleton rows={8} columns={4} />
-        </div>
-      ) : (
       <div className="fa-card fa-table-card">
         <Table<NotificationRow>
           className="fa-protable"
           rowKey="id"
-          loading={resource.loading}
+          loading={tableLoading(resource.loading, hasRows)}
           dataSource={rows}
+          style={listSurfaceSlotStyle(pageSize)}
+          scroll={{ y: listSurfaceBodyScrollY(pageSize) }}
           rowSelection={{
             selectedRowKeys: selected,
             onChange: (keys) => setSelected(keys as string[]),
           }}
           locale={{
-            emptyText: resource.error ? (
-              <AdminState
-                tone="error"
-                title={t("common.loadFailed")}
-                description={resource.error}
-                action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
-              />
-            ) : (
-              <AdminState
-                title={t("notifications.empty")}
-                description={t("messaging.inboxEmptyBody")}
-              />
-            ),
+            emptyText: listSurfaceEmptyText({
+              pending: resource.initialLoading && !hasRows,
+              rows: pageSize,
+              content: resource.error ? (
+                <AdminState
+                  tone="error"
+                  title={t("common.loadFailed")}
+                  description={resource.error}
+                  action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
+                />
+              ) : (
+                <AdminState
+                  title={t("notifications.empty")}
+                  description={t("messaging.inboxEmptyBody")}
+                />
+              ),
+            }),
           }}
           pagination={{
             current: page,
@@ -242,7 +249,6 @@ export function MessagingInboxPage() {
           ]}
         />
       </div>
-      )}
       </AdminPage>
 
       <Modal

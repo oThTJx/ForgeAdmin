@@ -563,7 +563,7 @@
 
 .fa-page-body {
   position: relative;
-  padding: var(--fa-page-padding) var(--fa-page-padding-lg) 32px;
+  padding: var(--fa-page-padding) var(--fa-page-padding-lg) var(--fa-space-6);
 }
 
 .fa-page-body.is-fixed {
@@ -771,7 +771,7 @@
   max-width: 180px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 0;
   font-size: var(--fa-font-sm);
 }
 
@@ -784,6 +784,11 @@
 .fa-tab-label > .anticon {
   flex: none;
   color: var(--fa-text-3);
+}
+
+/* Ant Design adds margin-inline-start on `.anticon + span`; kill it so flex gap alone controls spacing. */
+.fa-tab-label > .anticon + span {
+  margin-inline-start: 0;
 }
 
 .fa-tab-drag-handle {
@@ -825,7 +830,7 @@
   max-width: 220px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 0;
   padding: 0 12px;
   border: 1px solid var(--fa-border-strong);
   border-top: 2px solid var(--fa-primary);
@@ -847,6 +852,10 @@
 .fa-tab-drag-preview > .anticon {
   flex: none;
   color: var(--fa-text-3);
+}
+
+.fa-tab-drag-preview > .anticon + span {
+  margin-inline-start: 0;
 }
 
 .fa-tab-context-anchor {
