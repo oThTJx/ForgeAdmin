@@ -66,6 +66,10 @@ struct FixtureSource {
 }
 
 impl ToolSource for FixtureSource {
+    fn source_key(&self) -> &'static str {
+        "capabilities"
+    }
+
     fn tools(&self, _profile: &forge_assistant::AssistantProfile) -> Vec<ToolDefinition> {
         self.tools
             .iter()

@@ -29,6 +29,10 @@ struct OrdersSource {
 }
 
 impl ToolSource for OrdersSource {
+    fn source_key(&self) -> &'static str {
+        "capabilities"
+    }
+
     fn tools(&self, profile: &forge_assistant::AssistantProfile) -> Vec<ToolDefinition> {
         profile
             .tools

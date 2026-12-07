@@ -5,9 +5,11 @@ import { describe, expect, it } from "vitest";
 const WEB_SRC = resolve(import.meta.dirname, "../../src");
 
 describe("router navigation", () => {
-  it("does not keep the previous route mounted while the next page renders", () => {
+  it("uses React Router data transitions for page navigation", () => {
     const source = readFileSync(resolve(WEB_SRC, "App.tsx"), "utf8");
 
-    expect(source).toContain("useTransitions={false}");
+    expect(source).toContain("createBrowserRouter");
+    expect(source).toContain("RouterProvider");
+    expect(source).not.toContain("useTransitions={false}");
   });
 });

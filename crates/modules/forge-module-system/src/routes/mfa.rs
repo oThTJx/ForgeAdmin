@@ -6,8 +6,8 @@ use crate::enterprise_auth::{
 };
 use forge_auth::{
     expiry_from_ttl, new_session_id, set_session_cookie, unix_now, AssertionFinish, CurrentUser,
-    RegistrationFinish, SessionRecord, TotpVerifier, WebAuthnAssertionRequest, WebAuthnRegistration,
-    WebAuthnService, WebAuthnTestAuthenticator,
+    RegistrationFinish, SessionRecord, TotpVerifier, WebAuthnAssertionRequest,
+    WebAuthnRegistration, WebAuthnService, WebAuthnTestAuthenticator,
 };
 use forge_kernel::is_loopback_bind;
 use forge_web::{Inject, Json, Path, PeerAddr, WebError, WebResponse};
@@ -529,7 +529,8 @@ mod webauthn_assert_tests {
     use forge_kernel::core::{AttrMap, EntryId, Identity};
     use forge_kernel::install_bind_context;
     use forge_web::{Inject, Json, PeerAddr, ResponseBody};
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::OnceLock;
+    use tokio::sync::Mutex;
 
     fn bind_lock() -> &'static Mutex<()> {
         static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -549,12 +550,10 @@ mod webauthn_assert_tests {
 
     #[tokio::test]
     async fn webauthn_soft_enroll_forbidden_off_loopback() {
-        let _guard = bind_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = bind_lock().lock().await;
         install_bind_context(false);
-        let wa: SharedWebAuthn = Arc::new(WebAuthnService::new(
-            "localhost",
-            "http://localhost:5180",
-        ));
+        let wa: SharedWebAuthn =
+            Arc::new(WebAuthnService::new("localhost", "http://localhost:5180"));
         let store: SharedWebAuthnCreds = Arc::new(MemoryWebAuthnCredStore::new());
         let user = CurrentUser {
             user: UserAccount {
@@ -589,7 +588,7 @@ mod webauthn_assert_tests {
 
     #[tokio::test]
     async fn webauthn_assert_finish_issues_session_and_bumps_sign_count() {
-        let _guard = bind_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = bind_lock().lock().await;
         install_bind_context(true);
         let origin = "http://localhost:5180";
         let wa: SharedWebAuthn = Arc::new(WebAuthnService::new("localhost", origin));
@@ -625,14 +624,10 @@ mod webauthn_assert_tests {
             .await
             .expect("save cred");
 
-        let ticket = issue_pending_for_login(
-            &pending,
-            user_id.into(),
-            None,
-            vec!["webauthn".into()],
-        )
-        .await
-        .expect("pending");
+        let ticket =
+            issue_pending_for_login(&pending, user_id.into(), None, vec!["webauthn".into()])
+                .await
+                .expect("pending");
 
         let begin = webauthn_assert_begin(
             Inject(Arc::new(wa.clone())),
@@ -704,9 +699,11 @@ mod webauthn_assert_tests {
             .expect("get")
             .expect("cred");
         assert_eq!(updated.sign_count, next_count);
-        assert!(MfaPendingStore::peek(pending.as_ref(), &ticket.token, unix_now(), None)
-            .await
-            .unwrap()
-            .is_none());
+        assert!(
+            MfaPendingStore::peek(pending.as_ref(), &ticket.token, unix_now(), None)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 }

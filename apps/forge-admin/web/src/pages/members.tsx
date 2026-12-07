@@ -23,7 +23,7 @@ export function MembersPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const actionRef = useRef<ActionType>(null);
-  const searchFormRef = useRef<ProFormInstance>();
+  const searchFormRef = useRef<ProFormInstance | undefined>(undefined);
   const [pageSize, setPageSize] = useState(20);
   const [listPending, setListPending] = useState(true);
   const [hasRows, setHasRows] = useState(false);

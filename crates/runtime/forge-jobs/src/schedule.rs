@@ -5,8 +5,7 @@
 //! Schedule fields are evaluated in [`ScheduleSpec::timezone`] (default `UTC`).
 
 use crate::error::{JobError, JobResult};
-use chrono::{Datelike, TimeZone, Timelike};
-use chrono_tz::Tz;
+use jiff::{tz::TimeZone, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -39,7 +38,7 @@ impl ScheduleSpec {
             .map_err(|e| JobError::Message(format!("schedule {}: {e}", self.id)))
     }
 
-    pub fn parse_timezone(&self) -> Result<Tz, String> {
+    pub fn parse_timezone(&self) -> Result<TimeZone, String> {
         parse_timezone(&self.timezone)
     }
 
@@ -47,25 +46,23 @@ impl ScheduleSpec {
     pub fn matches_at(&self, unix: u64) -> Result<bool, String> {
         let cron = CronSchedule::parse(&self.cron)?;
         let tz = parse_timezone(&self.timezone)?;
-        Ok(cron.matches_unix_tz(unix, tz))
+        Ok(cron.matches_unix_tz(unix, &tz))
     }
 
     /// Next fire at or after `unix` (UTC seconds), searching up to `max_minutes`.
     pub fn next_after(&self, unix: u64, max_minutes: u64) -> Result<Option<u64>, String> {
         let cron = CronSchedule::parse(&self.cron)?;
         let tz = parse_timezone(&self.timezone)?;
-        Ok(cron.next_unix_tz(unix, tz, max_minutes))
+        Ok(cron.next_unix_tz(unix, &tz, max_minutes))
     }
 }
 
-pub fn parse_timezone(name: &str) -> Result<Tz, String> {
+pub fn parse_timezone(name: &str) -> Result<TimeZone, String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return Ok(Tz::UTC);
+        return Ok(TimeZone::UTC);
     }
-    trimmed
-        .parse::<Tz>()
-        .map_err(|_| format!("unknown IANA timezone '{trimmed}'"))
+    TimeZone::get(trimmed).map_err(|_| format!("unknown IANA timezone '{trimmed}'"))
 }
 
 #[derive(Debug, Clone)]
@@ -98,18 +95,22 @@ impl CronSchedule {
 
     /// Whether this schedule fires at the given Unix second (UTC civil time).
     pub fn matches_unix(&self, unix: u64) -> bool {
-        self.matches_unix_tz(unix, Tz::UTC)
+        self.matches_unix_tz(unix, &TimeZone::UTC)
     }
 
-    pub fn matches_unix_tz(&self, unix: u64, tz: Tz) -> bool {
-        let Some(dt) = tz.timestamp_opt(unix as i64, 0).single() else {
+    pub fn matches_unix_tz(&self, unix: u64, tz: &TimeZone) -> bool {
+        let Ok(second) = i64::try_from(unix) else {
             return false;
         };
-        let minute = dt.minute();
-        let hour = dt.hour();
-        let day = dt.day();
-        let month = dt.month();
-        let dow = dt.weekday().num_days_from_sunday(); // 0=Sun
+        let Ok(timestamp) = Timestamp::from_second(second) else {
+            return false;
+        };
+        let dt = tz.to_datetime(timestamp);
+        let minute = dt.minute() as u32;
+        let hour = dt.hour() as u32;
+        let day = dt.day() as u32;
+        let month = dt.month() as u32;
+        let dow = dt.weekday().to_sunday_zero_offset() as u32;
 
         if !has(self.months, month) || !has(self.minutes, minute) || !has(self.hours, hour) {
             return false;
@@ -125,10 +126,10 @@ impl CronSchedule {
 
     /// Next matching minute at or after `unix`, searching at most `max_minutes` ahead.
     pub fn next_unix(&self, unix: u64, max_minutes: u64) -> Option<u64> {
-        self.next_unix_tz(unix, Tz::UTC, max_minutes)
+        self.next_unix_tz(unix, &TimeZone::UTC, max_minutes)
     }
 
-    pub fn next_unix_tz(&self, unix: u64, tz: Tz, max_minutes: u64) -> Option<u64> {
+    pub fn next_unix_tz(&self, unix: u64, tz: &TimeZone, max_minutes: u64) -> Option<u64> {
         let start = unix - (unix % 60);
         for i in 0..=max_minutes {
             let candidate = start.saturating_add(i.saturating_mul(60));
@@ -255,7 +256,7 @@ mod tests {
     fn timezone_shifts_local_hour() {
         // 2024-01-01 00:00 UTC = 08:00 Asia/Shanghai
         let c = CronSchedule::parse("0 8 * * *").unwrap();
-        assert!(c.matches_unix_tz(MON_0000, "Asia/Shanghai".parse().unwrap()));
+        assert!(c.matches_unix_tz(MON_0000, &parse_timezone("Asia/Shanghai").unwrap()));
         assert!(!c.matches_unix(MON_0000));
     }
 
@@ -269,7 +270,7 @@ mod tests {
     #[test]
     fn unknown_timezone_rejected() {
         assert!(parse_timezone("Not/AZone").is_err());
-        assert_eq!(parse_timezone("UTC").unwrap(), Tz::UTC);
+        assert_eq!(parse_timezone("UTC").unwrap(), TimeZone::UTC);
     }
 
     #[test]

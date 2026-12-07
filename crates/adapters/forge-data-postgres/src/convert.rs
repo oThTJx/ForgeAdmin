@@ -1,6 +1,7 @@
 use forge_data::{DataError, DataResult, Row, Value};
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::{Column, Postgres, Row as _, TypeInfo, ValueRef};
+use time::format_description::well_known::Rfc3339;
 
 pub fn bind_statement<'q>(
     sql: &'q str,
@@ -87,19 +88,22 @@ pub fn row_from_pg(row: &PgRow) -> DataResult<Row> {
                 Value::String(v.to_string())
             }
             "TIMESTAMPTZ" => {
-                let v: chrono::DateTime<chrono::Utc> = row
+                let v: time::OffsetDateTime = row
                     .try_get(col.ordinal())
                     .map_err(|e| DataError::Decode(format!("{name}/TIMESTAMPTZ: {e}")))?;
-                Value::String(v.to_rfc3339())
+                Value::String(
+                    v.format(&Rfc3339)
+                        .map_err(|e| DataError::Decode(format!("{name}/TIMESTAMPTZ: {e}")))?,
+                )
             }
             "TIMESTAMP" => {
-                let v: chrono::NaiveDateTime = row
+                let v: time::PrimitiveDateTime = row
                     .try_get(col.ordinal())
                     .map_err(|e| DataError::Decode(format!("{name}/TIMESTAMP: {e}")))?;
                 Value::String(v.to_string())
             }
             "DATE" => {
-                let v: chrono::NaiveDate = row
+                let v: time::Date = row
                     .try_get(col.ordinal())
                     .map_err(|e| DataError::Decode(format!("{name}/DATE: {e}")))?;
                 Value::String(v.to_string())

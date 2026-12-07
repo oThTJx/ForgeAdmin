@@ -91,7 +91,12 @@ page.on("console", (message) => {
   if (text.includes("findDOMNode") || text.includes("StrictMode") || text.includes("deprecated")) return;
   issues.push(`[console] ${text.slice(0, 180)}`);
 });
-page.on("pageerror", (error) => issues.push(`[pageerror] ${error.message}`));
+page.on("pageerror", (error) => {
+  // Full-document page.goto calls in this smoke script can interrupt an active
+  // View Transition. Normal SPA switching is covered by ui-tab-switch-layout.
+  if (error.message === "Transition was skipped") return;
+  issues.push(`[pageerror] ${error.message}`);
+});
 page.on("requestfailed", (request) => {
   const reason = request.failure()?.errorText ?? "";
   if (reason.includes("ERR_ABORTED")) return;

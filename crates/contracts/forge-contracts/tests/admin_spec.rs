@@ -58,6 +58,16 @@ fn valid_spec_passes() {
 }
 
 #[test]
+fn rejects_invalid_admin_route_prefix() {
+    let spec = AdminResourceSpec::new("affiliate.settlement", "affiliate.settlement.access")
+        .route_prefix("/admin/affiliate/");
+    assert_eq!(
+        spec.validate().unwrap_err(),
+        AdminSpecError::InvalidRoutePrefix("/admin/affiliate/".into())
+    );
+}
+
+#[test]
 fn rejects_invalid_length_range() {
     assert_eq!(
         FieldSpec::text("name")

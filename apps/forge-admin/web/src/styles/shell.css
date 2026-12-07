@@ -704,12 +704,8 @@
   display: flex;
   flex-direction: column;
   padding: var(--fa-page-padding) var(--fa-page-padding-lg) var(--fa-space-6);
-  overflow-x: clip;
-  overflow-y: auto;
+  overflow: hidden;
   overscroll-behavior: contain;
-  /* Keep the gutter reserved so the classic scrollbar thumb does not
-     reflow card / search widths when overflow toggles. */
-  scrollbar-gutter: stable;
 }
 
 .fa-page-body.is-fixed {
@@ -720,30 +716,32 @@
 
 /* Grow to fill the page body when content is short; never shrink below
    content height (page-body scrolls). min-height:0 here clipped card chrome. */
-.fa-tab-panes,
-.fa-tab-pane {
-  flex: 1 0 auto;
+.fa-tab-panes {
+  position: relative;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.fa-tab-panes {
-  position: relative;
-}
-
-.fa-tab-pane[hidden] {
+.fa-tab-pane {
   position: absolute;
   inset: 0;
-  display: flex !important;
-  visibility: hidden;
-  opacity: 0;
-  pointer-events: none;
-  overflow: hidden;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  background: var(--fa-canvas);
 }
 
-.fa-tab-pane[hidden] * {
-  visibility: hidden !important;
+.fa-tab-pane.is-current {
+  z-index: 2;
 }
 
 .fa-app-footer {

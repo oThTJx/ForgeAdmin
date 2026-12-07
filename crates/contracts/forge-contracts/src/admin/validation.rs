@@ -45,6 +45,8 @@ pub enum AdminSpecError {
     EmptyResourceId,
     #[error("access permission is empty")]
     EmptyAccessPermission,
+    #[error("invalid Admin route prefix: {0}")]
+    InvalidRoutePrefix(String),
     #[error("schema export io: {0}")]
     Io(String),
 }

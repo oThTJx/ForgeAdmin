@@ -4,6 +4,20 @@
 
 功能覆盖：登录/验证码、动态菜单、RBAC 按钮权限、i18n、系统页、orders/CRM、字段级筛选、带筛选条件的保存视图、Excel 导入导出、回收站、批量删除、乐观锁、通知、多标签、主题。
 
+## 前端运行时基线
+
+- React / React DOM 19.x
+- React Router 7 Data Router（`createBrowserRouter` + `RouterProvider`）
+- Refine Core 5 / Refine AntD 6 / Refine React Router 2
+- TanStack Query 5
+- Ant Design 5 + `@ant-design/v5-patch-for-react-19`
+
+标签页缓存使用 React 19 `<Activity mode="visible|hidden">`。隐藏页由 React
+暂停 Effect，并保留组件状态；不得重新引入手写 `hidden` / `opacity` /
+双 rAF 的 keep-alive 补丁。React Router 导航使用 `viewTransition`；不得通过
+CSS 动画掩盖路由替换空帧。升级 React、Router、Refine 或 Ant Design 时必须按
+整套 peer 矩阵验证，禁止只单向升级其中一个包。
+
 ## 产品前端布局
 
 ```text
@@ -34,7 +48,7 @@ apps/forge-admin/web/          # 唯一前端 package
 4. **验收**：`node scripts/check-admin-frontends.mjs` + `scripts/check-frontend-isolation.sh`（或 `.ps1`）+ `pnpm` lint/typecheck/test/build。本地 Playwright 辅助脚本（`apps/forge-admin/web/scripts/ui-*.mjs`）默认不是 CI 门禁；在 Admin stack 已启动时设 `REQUIRE_E2E=1` 可经 `scripts/check-standards.ps1` 跑黄金路径（`e2e-admin.ps1` / `.sh`）。
 5. **弹窗选择**：新建/编辑短表单用 `Modal`，长表单与详情用 `Drawer`，确认用 `Popconfirm` / `modal.confirm`；宽度取 `src/admin/shell/dialogs.ts` 的 `DIALOG_WIDTHS`，页面直接选 `CrudModalPage` / `CrudDrawerPage`，细则见 [STANDARDS.md](STANDARDS.md) §4.8。
 6. **数据加载契约**：初始无数据只显示同形骨架，不显示空文案或零值；同一数据的后台静默刷新不抬 loading；翻页、筛选、手动刷新等非静默请求保留现有布局，但延迟 150ms 后必须给出 loading；新请求开始时清除上一请求错误。请求卸载后才返回时不得写缓存。数据页通过 `content → page body → tab pane → table card` 的 flex 链铺满内容区剩余高度，数据多时再由行数自然撑高；纵向滚动由内容区负责，禁止再用 `scroll.y = pageSize × rowHeight` 固定表体视口，横向溢出仍由表格局部处理。
-7. **页签生命周期**：外壳立刻稳定；已挂载页签保留组件状态，切换页签时内容滚动回到顶部；关闭或刷新页签时同时丢弃跨挂载资源缓存，重开从空表加载，避免先显示旧数据；菜单/权限刷新后，已打开但不再允许的页签会被清理；路由页立即进入页签列表，页面 registry 与 preloader 共用加载状态；`PageSkeleton` 用于未解析的 lazy chunk、菜单 boot 和首屏数据尚未到达的复合仪表盘。lazy chunk 失败后“重试”必须重置失败状态并重新加载 chunk。
+7. **页签生命周期**：外壳立刻稳定；已挂载页签通过 React `Activity` 保留组件状态并暂停隐藏页 Effect；每个 `.fa-tab-pane` 是独立滚动容器，切换后恢复该页签自己的滚动位置；关闭或刷新页签时同时丢弃跨挂载资源缓存，重开从空表加载，避免先显示旧数据；菜单/权限刷新后，已打开但不再允许的页签会被清理；路由页立即进入页签列表，页面 registry 与 preloader 共用加载状态；`PageSkeleton` 用于未解析的 lazy chunk、菜单 boot 和首屏数据尚未到达的复合仪表盘。lazy chunk 失败后“重试”必须重置失败状态并重新加载 chunk。
 8. **底部版权条**：内容列底部固定使用统一的 MIT copyright footer，链接到仓库 LICENSE；footer 不参与页面数据高度计算，窄屏保持单行并在安全区内收口。
 
 ## 本地开发

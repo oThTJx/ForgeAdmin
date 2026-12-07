@@ -298,7 +298,13 @@ pub fn document_admin_specs_crud(
     for spec in specs {
         let schema_name = schema_name_for(spec);
         builder = builder.with_schema(&schema_name, record_schema_from_spec(spec));
-        builder = document_resource_crud(builder, &spec.id, tag_for(spec), &schema_name);
+        builder = document_resource_crud(
+            builder,
+            &spec.admin_route_prefix(),
+            &spec.id,
+            tag_for(spec),
+            &schema_name,
+        );
     }
     builder
 }
@@ -306,14 +312,14 @@ pub fn document_admin_specs_crud(
 /// Document Refine-style CRUD under `/admin/{resource}` (mount_resource_crud + relations + actions).
 pub fn document_resource_crud(
     builder: OpenApiBuilder,
+    base: &str,
     resource: &str,
     tag: &str,
     record_schema: &str,
 ) -> OpenApiBuilder {
-    let base = format!("/admin/{resource}");
-    let item = format!("/admin/{resource}/{{id}}");
-    let relation_collection = format!("/admin/{resource}/{{id}}/{{relation}}");
-    let relation_item = format!("/admin/{resource}/{{id}}/{{relation}}/{{related_id}}");
+    let item = format!("{base}/{{id}}");
+    let relation_collection = format!("{base}/{{id}}/{{relation}}");
+    let relation_item = format!("{base}/{{id}}/{{relation}}/{{related_id}}");
     let pascal = pascal_case(resource);
     let access = format!("{resource}.access");
     let create_perm = format!("{resource}.create");
@@ -323,7 +329,7 @@ pub fn document_resource_crud(
     builder
         .operation(
             Method::GET,
-            &base,
+            base,
             protected(
                 format!("list{pascal}"),
                 format!("List {resource}"),
@@ -346,7 +352,7 @@ pub fn document_resource_crud(
         )
         .operation(
             Method::POST,
-            &base,
+            base,
             protected(
                 format!("create{pascal}"),
                 format!("Create {resource}"),

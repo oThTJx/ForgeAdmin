@@ -108,6 +108,7 @@ impl MallModule {
     pub fn resource_definition() -> AdminResourceSpec {
         let mut spec = AdminResourceSpec::new(RESOURCE_ID, "mall.order.access")
             .owner(MODULE_ID)
+            .route_prefix(ADMIN_ROUTE_PREFIX)
             .entries(["admin"])
             .soft_delete("deleted")
             .optimistic_lock("version")

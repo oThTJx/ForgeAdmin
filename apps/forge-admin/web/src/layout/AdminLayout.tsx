@@ -362,7 +362,7 @@ export function AdminLayout() {
               event.preventDefault();
               if (item.path && !item.path.startsWith("dir:")) {
                 const path = item.path;
-                navigate(path);
+                navigate(path, { viewTransition: true });
                 if (narrowNav) setMobileNavOpen(false);
               }
             }}

@@ -122,6 +122,7 @@ name = "assistant-test"
 bundles = ["base"]
 [assistant.operator]
 instructions = "test"
+sources = ["capabilities"]
 tools = ["orders.read"]
 "#,
     )

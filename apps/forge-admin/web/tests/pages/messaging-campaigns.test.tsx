@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
 import { MessagingCampaignsPage } from "../../src/admin/modules/messaging/campaigns";
 
@@ -48,6 +48,10 @@ describe("MessagingCampaignsPage", () => {
   beforeEach(() => {
     listCampaigns.mockClear();
     sendCampaign.mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
   });
 
   it(

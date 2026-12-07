@@ -18,10 +18,7 @@ use uuid::Uuid;
 use forge_module_system_api::SharedLoginMfa;
 
 /// Recovery is a login factor only when the confirmed TOTP account still has codes.
-async fn totp_has_recovery_codes(
-    totp: &SharedTotpStore,
-    user_id: &str,
-) -> Result<bool, WebError> {
+async fn totp_has_recovery_codes(totp: &SharedTotpStore, user_id: &str) -> Result<bool, WebError> {
     let account = totp.get(user_id).await.map_err(WebError::Internal)?;
     Ok(account.is_some_and(|a| !a.recovery_hashes.is_empty()))
 }
@@ -384,12 +381,12 @@ mod login_mfa_gate_tests {
         MemoryMfaPendingStore, MemoryTotpStore, MemoryWebAuthnCredStore, WebAuthnCredStore,
     };
     use crate::routes::{SharedCaptchas, SharedCatalog};
-    use forge_module_system_api::{LoginMfaDeps, SharedLoginMfa};
     use forge_auth::{
         plaintext_hasher, shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory,
         UserAccount, UserStatus, WebAuthnCredential,
     };
     use forge_kernel::core::AttrMap;
+    use forge_module_system_api::{LoginMfaDeps, SharedLoginMfa};
     use forge_web::{Inject, Json, PeerAddr, ResponseBody, WebResponse};
     use std::sync::Arc;
 
@@ -469,7 +466,9 @@ mod login_mfa_gate_tests {
         assert_eq!(body["mfa_required"], true);
         let factors = body["factors"].as_array().expect("factors array");
         assert_eq!(factors, &vec![serde_json::json!("webauthn")]);
-        assert!(factors.iter().all(|factor| factor != "totp" && factor != "recovery"));
+        assert!(factors
+            .iter()
+            .all(|factor| factor != "totp" && factor != "recovery"));
     }
 }
 

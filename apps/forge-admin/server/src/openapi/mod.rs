@@ -11,12 +11,12 @@ pub use admin_crud::{
 };
 pub use auth::document_system_routes;
 pub use common::record_schema_from_spec;
+#[cfg(feature = "member")]
+pub use ops::document_member_routes;
 pub use ops::{
     document_ai_policy_routes, document_host_ops, document_integrations_routes,
     document_messaging_routes, document_storage_routes, document_task_routes,
 };
-#[cfg(feature = "member")]
-pub use ops::document_member_routes;
 
 #[cfg(test)]
 mod tests {
@@ -75,10 +75,7 @@ mod tests {
             .get("/admin/messaging/campaigns/{id}", HandlerFn::new(ok))
             .post("/admin/messaging/campaigns/preview", HandlerFn::new(ok))
             .post("/admin/messaging/campaigns/send", HandlerFn::new(ok))
-            .post(
-                "/admin/messaging/campaigns/{id}/cancel",
-                HandlerFn::new(ok),
-            )
+            .post("/admin/messaging/campaigns/{id}/cancel", HandlerFn::new(ok))
             .get("/admin/messaging/deliveries", HandlerFn::new(ok))
             .get("/admin/messaging/deliveries/export", HandlerFn::new(ok))
             .post("/admin/messaging/notify", HandlerFn::new(ok))
@@ -229,6 +226,27 @@ mod tests {
                     "/admin/products",
                     "products",
                 ));
+        }
+        #[cfg(feature = "module-distribution")]
+        {
+            api = api.merge(mount_resource_crud::<PermissionPolicy>(
+                forge_module_distribution::ADMIN_ROUTE_PREFIX,
+                forge_module_distribution::RESOURCE_ID,
+            ));
+        }
+        #[cfg(feature = "module-mall")]
+        {
+            api = api.merge(mount_resource_crud::<PermissionPolicy>(
+                forge_module_mall::ADMIN_ROUTE_PREFIX,
+                forge_module_mall::RESOURCE_ID,
+            ));
+        }
+        #[cfg(feature = "module-affiliate")]
+        {
+            api = api.merge(mount_resource_crud::<PermissionPolicy>(
+                forge_module_affiliate::ADMIN_ROUTE_PREFIX,
+                forge_module_affiliate::RESOURCE_ID,
+            ));
         }
         api
     }

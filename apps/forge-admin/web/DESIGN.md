@@ -75,8 +75,9 @@ not a peer of business modules. Profile remains in the account menu.
 - A compact copyright footer closes the content column and links to the MIT
   license.
 - Tabs keep the active route in view, scroll horizontally with the wheel, and
-  close with middle-click when closable. Page state stays cached while content
-  scroll resets to the top on a tab switch, matching Soybean.
+  close with middle-click when closable. React Activity preserves page state
+  and pauses hidden-page effects; each tab owns and restores its own scroll
+  position.
 - Page body inset uses token page padding.
 - Tables own the main task surface; cards group related panels, not every metric.
 - Data pages fill the remaining content viewport when rows are few and grow

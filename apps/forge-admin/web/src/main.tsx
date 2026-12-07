@@ -1,4 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
+import "@ant-design/v5-patch-for-react-19";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App as AntdApp, ConfigProvider, theme as antdTheme } from "antd";

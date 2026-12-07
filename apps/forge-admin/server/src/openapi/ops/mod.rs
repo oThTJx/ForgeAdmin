@@ -1,13 +1,13 @@
 //! Host ops / AI / integrations / messaging / task / storage OpenAPI routes.
 
-mod host;
 mod ai;
+mod host;
 mod integrations;
 #[cfg(feature = "member")]
 mod member;
 mod messaging;
-mod task;
 mod storage;
+mod task;
 
 pub use ai::document_ai_policy_routes;
 pub use host::document_host_ops;

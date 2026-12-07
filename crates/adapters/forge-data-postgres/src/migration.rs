@@ -9,6 +9,7 @@ use sqlx::Postgres;
 use sqlx::Row;
 use std::future::Future;
 use std::pin::Pin;
+use time::OffsetDateTime;
 use tokio::sync::Mutex;
 
 /// Split migration SQL on semicolons for `sqlx::query` (avoids `raw_sql` + tx HRTB).
@@ -80,7 +81,7 @@ fn map_registry_row(
     owner: MigrationOwner,
     name: String,
     checksum: Option<Vec<u8>>,
-    applied_at: chrono::DateTime<chrono::Utc>,
+    applied_at: OffsetDateTime,
     host_version: Option<String>,
     duration_ms: Option<i64>,
 ) -> DataResult<AppliedMigration> {
@@ -93,7 +94,7 @@ fn map_registry_row(
         owner: Some(owner),
         name,
         checksum,
-        applied_at_unix: applied_at.timestamp() as u64,
+        applied_at_unix: applied_at.unix_timestamp() as u64,
         host_version,
         duration_ms: duration_ms.map(|v| v as u64),
     })
@@ -122,14 +123,8 @@ async fn run_ledger_cutover(pool: &sqlx::PgPool) -> DataResult<()> {
 
     let mut tx = pool.begin().await.map_err(map_sqlx)?;
 
-    type HostMigrationRow = (i64, String, Option<Vec<u8>>, chrono::DateTime<chrono::Utc>);
-    type PluginMigrationRow = (
-        String,
-        i64,
-        String,
-        Option<Vec<u8>>,
-        chrono::DateTime<chrono::Utc>,
-    );
+    type HostMigrationRow = (i64, String, Option<Vec<u8>>, OffsetDateTime);
+    type PluginMigrationRow = (String, i64, String, Option<Vec<u8>>, OffsetDateTime);
 
     if table_exists(pool, "forge_migrations").await? {
         let rows: Vec<HostMigrationRow> = sqlx::query_as(
@@ -324,7 +319,7 @@ impl MigrationStore for PgMigrationStore {
         checksum: MigrationChecksum,
     ) -> Pin<Box<dyn Future<Output = DataResult<()>> + Send + 'a>> {
         Box::pin(async move {
-            let started = chrono::Utc::now();
+            let started = OffsetDateTime::now_utc();
             sqlx::query(
                 "INSERT INTO forge_schema_migrations
                     (owner_kind, owner_id, version, name, checksum, applied_at, duration_ms)
@@ -432,7 +427,7 @@ impl MigrationStore for PgMigrationStore {
         let name = name.to_string();
         let up_sql = up_sql.to_string();
         Box::pin(async move {
-            let started = chrono::Utc::now();
+            let started = OffsetDateTime::now_utc();
             let mut tx = pool.begin().await.map_err(map_sqlx)?;
             let apply = async {
                 for stmt in split_sql_statements(&up_sql) {
@@ -441,8 +436,8 @@ impl MigrationStore for PgMigrationStore {
                         .await
                         .map_err(map_sqlx)?;
                 }
-                let finished = chrono::Utc::now();
-                let duration_ms = (finished - started).num_milliseconds().max(0);
+                let finished = OffsetDateTime::now_utc();
+                let duration_ms = (finished - started).whole_milliseconds().max(0) as i64;
                 sqlx::query(
                     "INSERT INTO forge_schema_migrations
                         (owner_kind, owner_id, version, name, checksum, applied_at, duration_ms)
@@ -481,7 +476,7 @@ impl MigrationStore for PgMigrationStore {
                 }
                 Err(err) => {
                     let _ = tx.rollback().await;
-                    let finished = chrono::Utc::now();
+                    let finished = OffsetDateTime::now_utc();
                     let _ = sqlx::query(
                         "INSERT INTO forge_schema_migration_attempts
                             (owner_kind, owner_id, version, started_at, finished_at, outcome, error_summary)

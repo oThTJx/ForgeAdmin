@@ -154,7 +154,9 @@ export function TabProvider({ children }: { children: ReactNode }) {
     if (location.pathname === "/login") return;
     const next = resolveTab(location.pathname, flat);
     if (!next) {
-      if (location.pathname !== homePath) navigate(homePath, { replace: true });
+      if (location.pathname !== homePath) {
+        navigate(homePath, { replace: true, viewTransition: true });
+      }
       return;
     }
     setTabs((prev) => {
@@ -174,7 +176,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
       // Navigation must acknowledge the click immediately. The page registry
       // owns a preloaded module and the shell renders a page-shaped Suspense
       // fallback while a cold chunk finishes.
-      navigate(path);
+      navigate(path, { viewTransition: true });
       prefetchComponent(key);
     },
     [flat, navigate],
@@ -193,7 +195,9 @@ export function TabProvider({ children }: { children: ReactNode }) {
         const next = prev.filter((t) => t.path !== path);
         if (location.pathname === path) {
           const fallback = tabPathAfterClose(next, index) || homePath;
-          queueMicrotask(() => navigate(fallback, { replace: true }));
+          queueMicrotask(() =>
+            navigate(fallback, { replace: true, viewTransition: true }),
+          );
         }
         return next;
       });
@@ -213,7 +217,9 @@ export function TabProvider({ children }: { children: ReactNode }) {
         clearResourceCache();
       }
       setTabs((prev) => prev.filter((t) => !t.closable || t.path === path));
-      if (location.pathname !== path) navigate(path);
+      if (location.pathname !== path) {
+        navigate(path, { viewTransition: true });
+      }
     },
     [location.pathname, navigate, tabs],
   );
@@ -228,7 +234,9 @@ export function TabProvider({ children }: { children: ReactNode }) {
       if (!next.some((tab) => tab.path === location.pathname)) {
         const fallback =
           next.find((tab) => tab.path === path)?.path || next.at(-1)?.path || homePath;
-        queueMicrotask(() => navigate(fallback, { replace: true }));
+        queueMicrotask(() =>
+          navigate(fallback, { replace: true, viewTransition: true }),
+        );
       }
       return next;
     });
@@ -244,7 +252,9 @@ export function TabProvider({ children }: { children: ReactNode }) {
       if (!next.some((tab) => tab.path === location.pathname)) {
         const fallback =
           next.find((tab) => tab.path === path)?.path || next.at(-1)?.path || homePath;
-        queueMicrotask(() => navigate(fallback, { replace: true }));
+        queueMicrotask(() =>
+          navigate(fallback, { replace: true, viewTransition: true }),
+        );
       }
       return next;
     });
@@ -257,7 +267,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
       return keep.length ? keep : [homeTab(homePath, flat)];
     });
     setRemountKeys({});
-    navigate(homePath, { replace: true });
+    navigate(homePath, { replace: true, viewTransition: true });
   }, [flat, homePath, navigate, tabs]);
 
   const reorderTabs = useCallback((activePath: string, overPath: string) => {

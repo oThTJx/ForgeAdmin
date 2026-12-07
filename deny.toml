@@ -14,8 +14,6 @@ unmaintained = "workspace"
 # Documented waivers (see docs/security/SECURITY-REVIEW.md). Prefer upgrades over
 # new ignores; each entry must name the transitive owner and follow-up.
 ignore = [
-    # chrono still used transitively; no maintained drop-in yet for all call sites.
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; migration deferred" },
     # rsa Marvin Attack — pulled by sqlx/postgres auth stacks; 0.10 is a major bump.
     { id = "RUSTSEC-2023-0071", reason = "transitive rsa via sqlx/auth; major bump deferred" },
     # rustls-webpki name-constraint / CRL issues — wait for aws/hyper/tonic stack bump.

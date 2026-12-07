@@ -130,6 +130,7 @@ export type SchemaField = {
 
 export type SchemaResource = {
   id: string;
+  route_prefix?: string | null;
   fields: SchemaField[];
   identity?: { primary_key?: string | null };
   permissions?: {
@@ -202,7 +203,13 @@ export function isEditorType(value: string): value is EditorType {
   return EDITOR_TYPES.has(value as EditorType);
 }
 
-function defaultPaths(id: string): { listPath: string; writePath: string } {
+function defaultPaths(
+  id: string,
+  routePrefix?: string | null,
+): { listPath: string; writePath: string } {
+  if (routePrefix) {
+    return { listPath: routePrefix, writePath: routePrefix };
+  }
   const leaf = id.includes(".") ? id.slice(id.lastIndexOf(".") + 1) : id;
   const slug = leaf.replaceAll("_", "-");
   const path = `/admin/${slug}`;
@@ -316,7 +323,7 @@ export function deriveResources(
   return spec.resources.map((resource) => {
     const ov = overrides[resource.id] ?? {};
     const paths = {
-      ...defaultPaths(resource.id),
+      ...defaultPaths(resource.id, resource.route_prefix),
       ...ov.routes,
     };
 
@@ -341,8 +348,8 @@ export function deriveResources(
     return {
       id: resource.id,
       titleKey: ov.titleKey ?? `${resource.id}.title`,
-      listPath: paths.listPath ?? defaultPaths(resource.id).listPath,
-      writePath: paths.writePath ?? defaultPaths(resource.id).writePath,
+      listPath: paths.listPath,
+      writePath: paths.writePath,
       idField: resource.identity?.primary_key ?? "id",
       columns,
       searchable: resource.fields.some((f) => f.filterable || f.list !== "hidden"),

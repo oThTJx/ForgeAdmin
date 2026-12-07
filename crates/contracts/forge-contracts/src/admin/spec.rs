@@ -83,6 +83,9 @@ pub struct MigrationReference {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AdminResourceSpec {
     pub id: String,
+    /// Admin HTTP prefix when it differs from the default `/admin/{id}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_prefix: Option<String>,
     pub version: u32,
     pub owner_id: String,
     #[serde(default)]
@@ -126,6 +129,7 @@ impl AdminResourceSpec {
         let access = access_permission.into();
         Self {
             id: id.clone(),
+            route_prefix: None,
             version: ADMIN_SPEC_VERSION,
             owner_id: String::new(),
             labels: None,
@@ -205,6 +209,18 @@ impl AdminResourceSpec {
     pub fn owner(mut self, owner_id: impl Into<String>) -> Self {
         self.owner_id = owner_id.into();
         self
+    }
+
+    pub fn route_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.route_prefix = Some(prefix.into());
+        self
+    }
+
+    /// Effective Admin CRUD prefix used for HTTP mounting and OpenAPI metadata.
+    pub fn admin_route_prefix(&self) -> String {
+        self.route_prefix
+            .clone()
+            .unwrap_or_else(|| format!("/admin/{}", self.id))
     }
 
     pub fn field(mut self, field: FieldSpec) -> Self {
@@ -289,6 +305,14 @@ impl AdminResourceSpec {
         }
         if self.permissions.access.is_empty() {
             return Err(AdminSpecError::EmptyAccessPermission);
+        }
+        if let Some(prefix) = &self.route_prefix {
+            if !prefix.starts_with("/admin/")
+                || prefix.ends_with('/')
+                || prefix.chars().any(char::is_whitespace)
+            {
+                return Err(AdminSpecError::InvalidRoutePrefix(prefix.clone()));
+            }
         }
 
         let mut seen_fields = BTreeSet::new();

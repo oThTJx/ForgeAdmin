@@ -55,6 +55,7 @@ export interface AdminViewSpec {
 
 export interface AdminResourceSpec {
   id: string;
+  route_prefix?: string | null;
   version: number;
   owner_id: string;
   permissions: {

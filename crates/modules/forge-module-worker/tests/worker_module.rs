@@ -1,6 +1,6 @@
 use forge_jobs::JobHandlerContribution;
 use forge_kernel::module::{Module, ModuleAppBuilder};
-use forge_module_worker::{WorkerModule, MODULE_ID};
+use forge_module_worker::{WorkerModule, ECHO_JOB_NAME, MODULE_ID};
 
 #[test]
 fn descriptor_is_canonical_and_provides_worker_seam() {
@@ -23,5 +23,5 @@ async fn app_contributes_demo_job_handler() {
     assert!(jobs
         .entries
         .iter()
-        .any(|entry| entry.definition.name == "demo.echo"));
+        .any(|entry| entry.definition.name == ECHO_JOB_NAME));
 }

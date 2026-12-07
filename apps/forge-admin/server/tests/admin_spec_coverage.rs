@@ -225,86 +225,23 @@ fn required_relations_are_declared() {
     }
 }
 
-#[cfg(any(feature = "orders", feature = "crm"))]
+#[cfg(any(
+    feature = "orders",
+    feature = "crm",
+    feature = "module-distribution",
+    feature = "module-mall",
+    feature = "module-affiliate"
+))]
 #[test]
 fn business_crud_openapi_is_spec_driven() {
-    use forge_admin_runtime::PermissionPolicy;
-    use forge_admin_server::openapi::{
-        document_admin_specs_crud, document_host_ops, document_messaging_routes,
-        document_storage_routes, document_system_routes, document_task_routes,
-        with_product_schemas,
-    };
-    use forge_kernel::module::ModuleAppBuilder;
-    use forge_module_storage::StorageModule;
-    use forge_module_system::SystemModule;
-    use forge_module_task::TaskModule;
-    use forge_web::{
-        HandlerFn, Json, OpenApiBuilder, OpenApiInfo, PublicRouterContribution, Router,
-        RouterContribution,
-    };
-    use serde_json::json;
+    use forge_admin_runtime::{mount_resource_crud, PermissionPolicy};
+    use forge_admin_server::openapi::{document_admin_specs_crud, with_product_schemas};
+    use forge_web::{OpenApiBuilder, OpenApiInfo, Router};
 
-    async fn ok() -> Json<serde_json::Value> {
-        Json(json!({ "ok": true }))
-    }
-
-    let mut app = ModuleAppBuilder::new()
-        .module(SystemModule)
-        .module(TaskModule)
-        .module(StorageModule)
-        .build()
-        .expect("module routers");
-    let public_routes = app
-        .contributions_mut()
-        .take::<PublicRouterContribution>()
-        .unwrap_or_default()
-        .router;
-    let protected_routes = app
-        .contributions_mut()
-        .take::<RouterContribution>()
-        .unwrap_or_default()
-        .router;
-
-    let messaging_stubs = Router::new()
-        .get("/admin/messaging/inbox", HandlerFn::new(ok))
-        .post("/admin/messaging/inbox/read", HandlerFn::new(ok))
-        .post("/admin/messaging/inbox/read-all", HandlerFn::new(ok))
-        .get("/admin/messaging/campaigns", HandlerFn::new(ok))
-        .get("/admin/messaging/campaigns/{id}", HandlerFn::new(ok))
-        .post("/admin/messaging/campaigns/send", HandlerFn::new(ok))
-        .get("/admin/messaging/deliveries", HandlerFn::new(ok))
-        .post("/admin/messaging/notify", HandlerFn::new(ok));
-    let mut api = Router::new()
-        .get("/health", HandlerFn::new(ok))
-        .get("/ready", HandlerFn::new(ok))
-        .get("/metrics", HandlerFn::new(ok))
-        .get("/docs", HandlerFn::new(ok))
-        .get("/realtime/ws", HandlerFn::new(ok))
-        .nest("", messaging_stubs)
-        .nest("", public_routes)
-        .nest("", protected_routes);
-    #[cfg(feature = "mcp-http")]
-    {
-        api = api.post("/mcp", HandlerFn::new(ok));
-    }
-    #[cfg(feature = "assistant")]
-    {
-        api = api
-            .post("/admin/assistant/chat", HandlerFn::new(ok))
-            .post("/assistant/chat", HandlerFn::new(ok))
-            .post("/assistant/escalate", HandlerFn::new(ok));
-    }
-    #[cfg(feature = "agent-run")]
-    {
-        api = api
-            .post("/admin/runs", HandlerFn::new(ok))
-            .post("/admin/runs/{id}/review", HandlerFn::new(ok));
-    }
-
+    let mut api = Router::new();
     let mut business = Vec::new();
     #[cfg(feature = "orders")]
     {
-        use forge_admin_runtime::mount_resource_crud;
         api = api.merge(mount_resource_crud::<PermissionPolicy>(
             "/admin/orders",
             "orders",
@@ -313,7 +250,6 @@ fn business_crud_openapi_is_spec_driven() {
     }
     #[cfg(feature = "crm")]
     {
-        use forge_admin_runtime::mount_resource_crud;
         api = api
             .merge(mount_resource_crud::<PermissionPolicy>(
                 "/admin/customers",
@@ -337,17 +273,36 @@ fn business_crud_openapi_is_spec_driven() {
             ));
         business.extend(forge_module_crm::resource_definitions());
     }
+    #[cfg(feature = "module-distribution")]
+    {
+        api = api.merge(mount_resource_crud::<PermissionPolicy>(
+            forge_module_distribution::ADMIN_ROUTE_PREFIX,
+            forge_module_distribution::RESOURCE_ID,
+        ));
+        business.push(forge_module_distribution::DistributionModule::resource_definition());
+    }
+    #[cfg(feature = "module-mall")]
+    {
+        api = api.merge(mount_resource_crud::<PermissionPolicy>(
+            forge_module_mall::ADMIN_ROUTE_PREFIX,
+            forge_module_mall::RESOURCE_ID,
+        ));
+        business.push(forge_module_mall::MallModule::resource_definition());
+    }
+    #[cfg(feature = "module-affiliate")]
+    {
+        api = api.merge(mount_resource_crud::<PermissionPolicy>(
+            forge_module_affiliate::ADMIN_ROUTE_PREFIX,
+            forge_module_affiliate::RESOURCE_ID,
+        ));
+        business.push(forge_module_affiliate::AffiliateModule::resource_definition());
+    }
 
     let mut docs = with_product_schemas(
         OpenApiBuilder::new(OpenApiInfo::new("forge-admin", "0.1.0"))
             .with_bearer_auth()
             .with_error_envelope(),
     );
-    docs = document_host_ops(docs, true);
-    docs = document_system_routes(docs);
-    docs = document_messaging_routes(docs);
-    docs = document_task_routes(docs);
-    docs = document_storage_routes(docs);
     docs = document_admin_specs_crud(docs, &business);
     docs.build_checked(&api)
         .expect("spec-driven OpenAPI must cover assembled business CRUD routes");

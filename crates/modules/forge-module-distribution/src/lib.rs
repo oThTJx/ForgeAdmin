@@ -165,6 +165,7 @@ impl DistributionModule {
     pub fn resource_definition() -> AdminResourceSpec {
         let mut spec = AdminResourceSpec::new(RESOURCE_ID, "distribution.plan.access")
             .owner(MODULE_ID)
+            .route_prefix(ADMIN_ROUTE_PREFIX)
             .entries(["admin"])
             .action(AdminActionSpec::record("create").permission("distribution.plan.create"))
             .action(AdminActionSpec::record("delete").permission("distribution.plan.delete"))

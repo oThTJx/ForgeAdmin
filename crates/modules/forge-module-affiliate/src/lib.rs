@@ -89,6 +89,7 @@ impl AffiliateModule {
     pub fn resource_definition() -> AdminResourceSpec {
         let mut spec = AdminResourceSpec::new(RESOURCE_ID, "affiliate.settlement.access")
             .owner(MODULE_ID)
+            .route_prefix(ADMIN_ROUTE_PREFIX)
             .entries(["admin"])
             .action(AdminActionSpec::record("create").permission("affiliate.settlement.create"))
             .action(AdminActionSpec::record("delete").permission("affiliate.settlement.delete"))

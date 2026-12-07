@@ -22,8 +22,12 @@ pub fn document_member_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         .operation(
             Method::POST,
             "/member/auth/profile",
-            public_op("memberUpdateProfile", "Update member profile", "member-auth")
-                .json_response("200", "OkEnvelope"),
+            public_op(
+                "memberUpdateProfile",
+                "Update member profile",
+                "member-auth",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::POST,

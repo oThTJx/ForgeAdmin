@@ -1,6 +1,6 @@
+use forge_auth::{PasswordHasher, UserDirectory};
 #[cfg(any(feature = "orders", feature = "crm"))]
 use forge_data::Executor;
-use forge_auth::{PasswordHasher, UserDirectory};
 use forge_module_system::SharedCatalog;
 use forge_seed::{report, SeedContext, SeedFuture, SeedReport, Seeder};
 use std::sync::Arc;

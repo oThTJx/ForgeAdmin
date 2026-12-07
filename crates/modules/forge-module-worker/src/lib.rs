@@ -10,6 +10,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 pub const MODULE_ID: &str = "forge.module.worker";
+pub const ECHO_JOB_NAME: &str = "demo.echo.worker";
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct WorkerModule;
@@ -46,7 +47,7 @@ impl Module for WorkerModule {
     fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
         registrar.contribute_merge(
             JobHandlerContribution::single(
-                JobDefinition::new("demo.echo.worker").permission("task.run"),
+                JobDefinition::new(ECHO_JOB_NAME).permission("task.run"),
                 Arc::new(EchoJob),
             ),
             |dst, src| dst.merge(src),

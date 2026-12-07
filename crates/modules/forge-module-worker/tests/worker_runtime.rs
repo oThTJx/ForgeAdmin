@@ -9,7 +9,7 @@ use forge_jobs::{
     JobPrincipal, JobQueue, JobQueueFuture, JobRegistry, JobWorker, MemoryJobQueue,
 };
 use forge_kernel::module::ModuleAppBuilder;
-use forge_module_worker::WorkerModule;
+use forge_module_worker::{WorkerModule, ECHO_JOB_NAME};
 use serde_json::json;
 
 struct CountingQueue {
@@ -53,7 +53,7 @@ async fn worker_module_installs_demo_echo_once() {
         .take::<JobHandlerContribution>()
         .expect("job handlers");
     assert_eq!(contrib.entries.len(), 1);
-    assert_eq!(contrib.entries[0].definition.name, "demo.echo");
+    assert_eq!(contrib.entries[0].definition.name, ECHO_JOB_NAME);
 }
 
 #[tokio::test]

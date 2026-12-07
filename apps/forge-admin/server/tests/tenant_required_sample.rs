@@ -3,13 +3,13 @@
 
 mod support;
 
+use forge_admin_runtime::PermissionPolicy;
 use forge_admin_runtime::{parse_refine_query, AdminPrincipal, AdminRuntime, RecordId};
 use forge_admin_server::config::{parse_tenant_unscoped_allow, TenantMode};
 use forge_admin_server::database::migrations;
 use forge_admin_server::host::{self, HostBuildInput};
 use forge_data_postgres::PgDatabase;
 use forge_kernel::core::AttrMap;
-use forge_admin_runtime::PermissionPolicy;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -78,10 +78,7 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
             .collect::<Vec<_>>()
     );
     assert!(
-        !page_default
-            .items
-            .iter()
-            .any(|r| r.id.0 == "o-tenant-b"),
+        !page_default.items.iter().any(|r| r.id.0 == "o-tenant-b"),
         "default tenant must not see tenant-b row"
     );
 
@@ -121,8 +118,8 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
         "default tenant get of tenant-b order must be empty/404"
     );
 
-    let missing_tenant = AdminPrincipal::new("no-tenant", ["orders.access", "orders.scope.all"])
-        .with_entry("admin");
+    let missing_tenant =
+        AdminPrincipal::new("no-tenant", ["orders.access", "orders.scope.all"]).with_entry("admin");
     let closed = admin
         .as_ref()
         .list_request(

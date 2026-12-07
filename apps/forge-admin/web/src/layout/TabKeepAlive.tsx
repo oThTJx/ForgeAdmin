@@ -1,5 +1,6 @@
 import { Button } from "antd";
 import {
+  Activity,
   Suspense,
   memo,
   useCallback,
@@ -39,78 +40,63 @@ const KeepAlivePane = memo(function KeepAlivePane({
     retryComponent(Comp);
     onRefresh(tab.path);
   }, [Comp, onRefresh, tab.path]);
-  const bindPane = useCallback(
-    (node: HTMLDivElement | null) => {
-      if (!node) return;
-      if (active) {
-        node.removeAttribute("hidden");
-        node.removeAttribute("inert");
-        node.removeAttribute("aria-hidden");
-      } else {
-        node.setAttribute("hidden", "");
-        node.setAttribute("inert", "");
-        node.setAttribute("aria-hidden", "true");
-      }
-    },
-    [active],
-  );
 
   if (!Comp) {
     return (
-      <div
-        key={`${tab.path}:${remount}`}
-        ref={bindPane}
-        className="fa-tab-pane"
-        role="tabpanel"
-        aria-label={label}
-      >
-        <div className="fa-state-page">
-          <div className="fa-state-panel" role="alert">
-            <h1>{t("states.unknownPageTitle")}</h1>
-            <p>{t("states.unknownPageBody", { key: tab.component_key })}</p>
-            <code style={{ color: "var(--fa-text-2)" }}>{tab.component_key}</code>
+      <Activity mode={active ? "visible" : "hidden"}>
+        <div
+          key={`${tab.path}:${remount}`}
+          className={`fa-tab-pane${active ? " is-current" : ""}`}
+          role="tabpanel"
+          aria-label={label}
+          aria-hidden={active ? undefined : true}
+          inert={!active}
+        >
+          <div className="fa-state-page">
+            <div className="fa-state-panel" role="alert">
+              <h1>{t("states.unknownPageTitle")}</h1>
+              <p>{t("states.unknownPageBody", { key: tab.component_key })}</p>
+              <code style={{ color: "var(--fa-text-2)" }}>{tab.component_key}</code>
+            </div>
           </div>
         </div>
-      </div>
+      </Activity>
     );
   }
 
   return (
-    <div
-      ref={bindPane}
-      className="fa-tab-pane"
-      role="tabpanel"
-      aria-label={label}
-      data-tab-path={tab.path}
-    >
-      <TabActiveContext.Provider value={active}>
-        <TabErrorBoundary
-          resetKey={`${tab.path}:${remount}`}
-          onRetry={retry}
-        >
-          <Suspense
-            fallback={<PageSkeleton layout={pageArchetype(tab.component_key)} />}
+    <Activity mode={active ? "visible" : "hidden"}>
+      <div
+        className={`fa-tab-pane${active ? " is-current" : ""}`}
+        role="tabpanel"
+        aria-label={label}
+        aria-hidden={active ? undefined : true}
+        inert={!active}
+        data-tab-path={tab.path}
+      >
+        <TabActiveContext.Provider value={active}>
+          <TabErrorBoundary
+            resetKey={`${tab.path}:${remount}`}
+            onRetry={retry}
           >
-            <Comp key={`${tab.path}:${remount}`} />
-          </Suspense>
-        </TabErrorBoundary>
-      </TabActiveContext.Provider>
-    </div>
+            <Suspense
+              fallback={<PageSkeleton layout={pageArchetype(tab.component_key)} />}
+            >
+              <Comp key={`${tab.path}:${remount}`} />
+            </Suspense>
+          </TabErrorBoundary>
+        </TabActiveContext.Provider>
+      </div>
+    </Activity>
   );
 });
 
-/** Keep opened tab pages mounted; hide inactive ones (admin multi-tab cache). */
+/** Keep opened tab pages mounted; React Activity suspends inactive ones. */
 export function TabKeepAlive() {
   const { flat, error, loading, reload } = useMenus();
   const { tabs, active, remountKeys, refreshTab } = useTabs();
   const { t } = useTranslation();
   const [visited, setVisited] = useState<Set<string>>(() => new Set());
-
-  useEffect(() => {
-    document
-      .getElementById("forge-main-content")
-      ?.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  }, [active]);
 
   useEffect(() => {
     setVisited((previous) => addVisit(previous, active));
@@ -176,8 +162,8 @@ export function TabKeepAlive() {
       {tabs.map((tab) => {
         const remount = remountKeys[tab.path] ?? 0;
         const isActive = tab.path === active;
-        // Tabs restored from the previous session stay unmounted until first
-        // activation, so they do not fire data requests on boot.
+        // Restored tabs stay unmounted until first activation, so they do not
+        // fire data requests on boot.
         if (!isPaneMounted(visited, tab.path, active)) return null;
         return (
           <KeepAlivePane

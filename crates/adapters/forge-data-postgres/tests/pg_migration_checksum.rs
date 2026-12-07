@@ -131,10 +131,8 @@ async fn pre_cutover_fixture_converts_to_canonical_ledger() {
         PgMigrationStore::for_owner(db.clone(), MigrationOwner::module("forge.module.system"));
     assert_eq!(system.applied_versions().await.unwrap(), vec![1]);
 
-    let orders = PgMigrationStore::for_owner(
-        db.clone(),
-        MigrationOwner::extension("forge.extension.orders"),
-    );
+    let orders =
+        PgMigrationStore::for_owner(db.clone(), MigrationOwner::module("forge.module.orders"));
     assert_eq!(orders.applied_versions().await.unwrap(), vec![100]);
 
     let legacy_host: (bool,) = sqlx::query_as(

@@ -738,7 +738,7 @@ function CrudPage({
   const { message, modal } = useAppFeedback();
   const { data: identity } = useGetIdentity<{ id?: string; permissions?: string[] }>();
   const { compact } = useCompactLayout();
-  const searchFormRef = useRef<ProFormInstance>();
+  const searchFormRef = useRef<ProFormInstance | undefined>(undefined);
   const importInputRef = useRef<HTMLInputElement>(null);
   const [form] = Form.useForm();
   const [filterForm] = Form.useForm();
