@@ -106,8 +106,8 @@
     padding: 6px 8px 0;
   }
 
-  .fa-multi-tabs .ant-tabs-tab {
-    padding-inline: 9px !important;
+  .fa-tab {
+    padding-inline: 9px 6px;
   }
 
   .fa-tab-label {

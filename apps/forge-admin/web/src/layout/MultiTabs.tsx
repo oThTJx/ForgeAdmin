@@ -23,32 +23,44 @@ import {
   MoreOutlined,
   ReloadOutlined,
 } from "@ant-design/icons";
-import { Dropdown, Tabs, Tooltip } from "antd";
+import { Dropdown, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
-  type ReactNode,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { resolveI18n } from "../i18n";
 import { useTabs, type AppTab } from "../tab-context";
 
-function SortableTabLabel({
+function SortableTab({
   tab,
-  children,
+  index,
+  active,
+  closeLabel,
+  onActivate,
+  onClose,
+  onKeyboardNavigate,
 }: {
   tab: AppTab;
-  children: ReactNode;
+  index: number;
+  active: boolean;
+  closeLabel: string;
+  onActivate: (path: string) => void;
+  onClose: (path: string) => void;
+  onKeyboardNavigate: (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => void;
 }) {
   const {
     attributes,
     listeners,
     setNodeRef,
-    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
@@ -56,40 +68,61 @@ function SortableTabLabel({
     id: tab.path,
     disabled: !tab.closable,
   });
-  const tabNode = useRef<HTMLElement | null>(null);
-  const bindTabNode = useCallback(
-    (node: HTMLSpanElement | null) => {
-      const parent = node?.closest<HTMLElement>(".ant-tabs-tab") ?? null;
-      tabNode.current = parent;
-      setActivatorNodeRef(node);
-      setNodeRef(parent);
-    },
-    [setActivatorNodeRef, setNodeRef],
-  );
-
-  useEffect(() => {
-    const node = tabNode.current;
-    if (!node) return;
-    node.style.transform =
-      (transform
-        ? CSS.Transform.toString({ ...transform, y: 0, scaleX: 1, scaleY: 1 })
-        : "") ?? "";
-    node.style.transition = transition ?? "";
-    node.style.zIndex = isDragging ? "4" : "";
-    node.style.willChange = isDragging ? "transform" : "";
-    node.classList.toggle("is-tab-dragging", isDragging);
-  }, [isDragging, transform, transition]);
+  const { onKeyDown: onDragKeyDown, ...dragListeners } = listeners ?? {};
+  const label = resolveI18n(tab.title_i18n, tab.title);
+  const transformStyle = transform
+    ? CSS.Transform.toString({ ...transform, y: 0, scaleX: 1, scaleY: 1 })
+    : undefined;
 
   return (
-    <span
-      ref={bindTabNode}
-      className="fa-tab-drag-handle"
-      data-draggable={tab.closable ? "true" : "false"}
-      {...attributes}
-      {...listeners}
+    <div
+      ref={setNodeRef}
+      className={`fa-tab${active ? " is-active" : ""}${isDragging ? " is-tab-dragging" : ""}`}
+      data-tab-path={tab.path}
+      style={{
+        transform: transformStyle,
+        transition,
+        zIndex: isDragging ? 4 : undefined,
+        willChange: isDragging ? "transform" : undefined,
+      }}
     >
-      {children}
-    </span>
+      <button
+        {...attributes}
+        {...dragListeners}
+        type="button"
+        role="tab"
+        aria-selected={active}
+        aria-disabled={undefined}
+        aria-roledescription={tab.closable ? "sortable" : undefined}
+        tabIndex={active ? 0 : -1}
+        className="fa-tab-main"
+        title={label}
+        onClick={() => onActivate(tab.path)}
+        onKeyDown={(event) => {
+          onDragKeyDown?.(event);
+          if (!event.defaultPrevented) onKeyboardNavigate(event, index);
+        }}
+      >
+        <span className="fa-tab-label">
+          {index === 0 ? <HomeOutlined aria-hidden /> : null}
+          <span>{label}</span>
+        </span>
+      </button>
+      {tab.closable ? (
+        <button
+          type="button"
+          className="fa-tab-close"
+          aria-label={`${closeLabel}: ${label}`}
+          tabIndex={active ? 0 : -1}
+          onClick={(event) => {
+            event.stopPropagation();
+            onClose(tab.path);
+          }}
+        >
+          <CloseOutlined aria-hidden />
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -108,6 +141,7 @@ export function MultiTabs() {
   } = useTabs();
   const { t } = useTranslation();
   const tabsRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
   const [dragTab, setDragTab] = useState<AppTab | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     tab: AppTab;
@@ -131,22 +165,20 @@ export function MultiTabs() {
     // sessions, reorder, or a route opened from outside the tab strip.
     const frame = window.requestAnimationFrame(() => {
       const activeTab =
-        tabsRef.current?.querySelector<HTMLElement>(".ant-tabs-tab-active");
+        tabsRef.current?.querySelector<HTMLElement>(".fa-tab.is-active");
       activeTab?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [active, tabs.length]);
 
   useEffect(() => {
-    const root = tabsRef.current;
-    if (!root) return;
-    const navWrap = root.querySelector<HTMLElement>(".ant-tabs-nav-wrap");
-    if (!navWrap) return;
+    const rail = railRef.current;
+    if (!rail) return;
 
     // Mouse-wheel over an overflowing tab rail should move the rail, matching
     // the horizontal navigation model used by mainstream admin shells.
     const onWheel = (event: WheelEvent) => {
-      const overflow = navWrap.scrollWidth - navWrap.clientWidth;
+      const overflow = rail.scrollWidth - rail.clientWidth;
       if (overflow <= 1) return;
       if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       event.preventDefault();
@@ -154,32 +186,34 @@ export function MultiTabs() {
         event.deltaMode === WheelEvent.DOM_DELTA_LINE
           ? 16
           : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-            ? navWrap.clientWidth
+            ? rail.clientWidth
             : 1;
-      navWrap.scrollLeft += event.deltaY * scale;
+      rail.scrollLeft += event.deltaY * scale;
     };
 
-    // Ant Design's onTabClick is backed by a primary click. Middle-click needs
-    // auxclick to reliably close a tab without activating it first.
+    rail.addEventListener("wheel", onWheel, { passive: false });
+    return () => rail.removeEventListener("wheel", onWheel);
+  }, [tabs.length]);
+
+  useEffect(() => {
+    const root = tabsRef.current;
+    if (!root) return;
+
     const onAuxClick = (event: MouseEvent) => {
       if (event.button !== 1) return;
       const target = event.target;
       if (!(target instanceof Element)) return;
-      if (target.closest(".fa-tab-tools, .ant-tabs-nav-operations")) return;
-      const tabNode = target.closest<HTMLElement>(".ant-tabs-tab");
+      if (target.closest(".fa-tab-tools")) return;
+      const tabNode = target.closest<HTMLElement>(".fa-tab");
       if (!tabNode || !root.contains(tabNode)) return;
-      const tab = tabs.find((item) => item.path === tabNode.dataset.nodeKey);
+      const tab = tabs.find((item) => item.path === tabNode.dataset.tabPath);
       if (!tab?.closable) return;
       event.preventDefault();
       closeTab(tab.path);
     };
 
-    navWrap.addEventListener("wheel", onWheel, { passive: false });
     root.addEventListener("auxclick", onAuxClick);
-    return () => {
-      navWrap.removeEventListener("wheel", onWheel);
-      root.removeEventListener("auxclick", onAuxClick);
-    };
+    return () => root.removeEventListener("auxclick", onAuxClick);
   }, [closeTab, tabs]);
 
   useEffect(() => {
@@ -188,10 +222,10 @@ export function MultiTabs() {
     const onContextMenu = (event: MouseEvent) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
-      if (target.closest(".fa-tab-tools, .ant-tabs-nav-operations")) return;
-      const tabNode = target.closest<HTMLElement>(".ant-tabs-tab");
+      if (target.closest(".fa-tab-tools")) return;
+      const tabNode = target.closest<HTMLElement>(".fa-tab");
       if (!tabNode || !root.contains(tabNode)) return;
-      const tab = tabs.find((item) => item.path === tabNode.dataset.nodeKey);
+      const tab = tabs.find((item) => item.path === tabNode.dataset.tabPath);
       if (!tab) return;
       event.preventDefault();
       setContextMenu({ tab, x: event.clientX, y: event.clientY });
@@ -231,6 +265,35 @@ export function MultiTabs() {
   useEffect(() => {
     setContextMenu(null);
   }, [active]);
+
+  const onKeyboardNavigate = useCallback(
+    (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+        return;
+      }
+      event.preventDefault();
+      let nextIndex = index;
+      if (event.key === "Home") nextIndex = 0;
+      if (event.key === "End") nextIndex = tabs.length - 1;
+      if (event.key === "ArrowLeft") {
+        nextIndex = (index - 1 + tabs.length) % tabs.length;
+      }
+      if (event.key === "ArrowRight") {
+        nextIndex = (index + 1) % tabs.length;
+      }
+      const next = tabs[nextIndex];
+      if (!next) return;
+      const nextButton =
+        tabsRef.current?.querySelectorAll<HTMLButtonElement>(".fa-tab-main")[
+          nextIndex
+        ];
+      nextButton?.focus({ preventScroll: true });
+      nextButton?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+      setContextMenu(null);
+      openTab(next.path);
+    },
+    [openTab, tabs],
+  );
 
   if (!tabs.length) return null;
 
@@ -332,42 +395,38 @@ export function MultiTabs() {
           setDragTab(null);
         }}
       >
-        <SortableContext items={tabs.map((tab) => tab.path)} strategy={horizontalListSortingStrategy}>
-          <Tabs
-            type="editable-card"
-            hideAdd
-            size="small"
-            tabBarGutter={2}
-            tabBarExtraContent={tabTools}
-            removeIcon={<CloseOutlined />}
-            activeKey={active}
-            onChange={(key) => {
-              setContextMenu(null);
-              openTab(key);
-            }}
-            onTabClick={() => {
-              setContextMenu(null);
-            }}
-            onEdit={(key, action) => {
-              if (action === "remove" && typeof key === "string") closeTab(key);
-            }}
-              items={tabs.map((tab, index) => {
-              const label = resolveI18n(tab.title_i18n, tab.title);
-              return {
-                key: tab.path,
-                label: (
-                  <SortableTabLabel tab={tab}>
-                    <span className="fa-tab-label" title={label}>
-                      {index === 0 ? <HomeOutlined aria-hidden /> : null}
-                      <span>{label}</span>
-                    </span>
-                  </SortableTabLabel>
-                ),
-                closable: tab.closable,
-              };
-            })}
-          />
-        </SortableContext>
+        <div className="fa-tab-bar">
+          <div className="fa-tab-rail" ref={railRef}>
+            <div
+              className="fa-tab-list"
+              role="tablist"
+              aria-label={t("command.openTabs")}
+              aria-orientation="horizontal"
+            >
+              <SortableContext
+                items={tabs.map((tab) => tab.path)}
+                strategy={horizontalListSortingStrategy}
+              >
+                {tabs.map((tab, index) => (
+                  <SortableTab
+                    key={tab.path}
+                    tab={tab}
+                    index={index}
+                    active={tab.path === active}
+                    closeLabel={t("common.close")}
+                    onActivate={(path) => {
+                      setContextMenu(null);
+                      openTab(path);
+                    }}
+                    onClose={closeTab}
+                    onKeyboardNavigate={onKeyboardNavigate}
+                  />
+                ))}
+              </SortableContext>
+            </div>
+          </div>
+          {tabTools}
+        </div>
         {createPortal(
           <DragOverlay
             dropAnimation={{

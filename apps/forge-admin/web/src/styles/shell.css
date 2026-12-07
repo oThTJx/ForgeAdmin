@@ -870,59 +870,56 @@
   border-bottom: 1px solid var(--fa-border);
 }
 
-.fa-multi-tabs .ant-tabs-nav {
-  margin: 0;
+.fa-tab-bar {
+  min-width: 0;
+  display: flex;
   align-items: flex-end;
-}
-
-.fa-multi-tabs .ant-tabs-nav::before {
   border-bottom: 1px solid var(--fa-border);
 }
 
-.fa-multi-tabs .ant-tabs-nav-wrap {
+.fa-tab-rail {
+  flex: 1 1 auto;
   min-width: 0;
-  overflow-x: auto !important;
-  overflow-y: hidden !important;
+  overflow-x: auto;
+  overflow-y: hidden;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
   /* Keep overflow scrollable (wheel / touch / drag) without a visible rail. */
   scrollbar-width: none;
 }
 
-.fa-multi-tabs .ant-tabs-nav-wrap::-webkit-scrollbar {
+.fa-tab-rail::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
 }
 
-/* Prefer native horizontal scroll over Ant's transform-based tab paging. */
-.fa-multi-tabs .ant-tabs-nav-list {
-  min-width: 0;
+.fa-tab-list {
   width: max-content;
-  transform: none !important;
-  transition: none !important;
+  min-width: 100%;
+  display: flex;
+  align-items: flex-end;
 }
 
-.fa-multi-tabs .ant-tabs-nav-operations {
-  display: none;
-}
-
-.fa-multi-tabs .ant-tabs-tab {
+.fa-tab {
   position: relative;
   height: 34px;
-  border: 1px solid transparent !important;
-  background: transparent !important;
-  border-radius: var(--fa-radius-sm) var(--fa-radius-sm) 0 0 !important;
-  padding: 0 8px 0 11px !important;
-  margin: 0 2px 0 0 !important;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 0 7px 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--fa-radius-sm) var(--fa-radius-sm) 0 0;
+  background: transparent;
   font-size: var(--fa-font-sm);
   transition: none;
 }
 
-.fa-multi-tabs .ant-tabs-tab:not(:first-child)::before {
+.fa-tab + .fa-tab::before {
   content: "";
   position: absolute;
-  left: -2px;
+  left: -1px;
   top: 50%;
   width: 1px;
   height: 16px;
@@ -932,40 +929,65 @@
   transition: opacity var(--fa-duration) var(--fa-ease);
 }
 
-.fa-multi-tabs .ant-tabs-tab-active::before,
-.fa-multi-tabs .ant-tabs-tab:hover::before,
-.fa-multi-tabs .ant-tabs-tab-active + .ant-tabs-tab::before,
-.fa-multi-tabs .ant-tabs-tab:hover + .ant-tabs-tab::before {
+.fa-tab.is-active::before,
+.fa-tab:hover::before,
+.fa-tab.is-active + .fa-tab::before,
+.fa-tab:hover + .fa-tab::before {
   opacity: 0;
 }
 
-.fa-multi-tabs .ant-tabs-tab:hover {
-  background: var(--fa-code-bg) !important;
-  border-color: color-mix(in srgb, var(--fa-border) 70%, transparent) !important;
+.fa-tab:hover {
+  background: var(--fa-code-bg);
+  border-color: color-mix(in srgb, var(--fa-border) 70%, transparent);
 }
 
-.fa-multi-tabs .ant-tabs-tab-active {
-  background: var(--fa-card-bg) !important;
-  border-color: var(--fa-border) !important;
-  border-bottom-color: var(--fa-card-bg) !important;
+.fa-tab.is-active {
+  background: var(--fa-card-bg);
+  border-color: var(--fa-border);
+  border-bottom-color: var(--fa-card-bg);
   box-shadow: inset 0 2px 0 var(--fa-primary);
 }
 
-.fa-multi-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
-  color: var(--fa-text-1) !important;
+.fa-tab-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fa-text-2);
+  font: inherit;
+  text-align: start;
+  cursor: grab;
+  /* Allow finger pan to scroll the strip; long-press (TouchSensor delay) reorders. */
+  touch-action: pan-x;
+  user-select: none;
+}
+
+.fa-tab.is-active .fa-tab-main {
+  color: var(--fa-text-1);
   font-weight: 600;
 }
 
-.fa-multi-tabs .ant-tabs-tab-btn {
-  transition: none !important;
+.fa-tab-main:active {
+  cursor: grabbing;
 }
 
-.fa-multi-tabs .ant-tabs-tab-remove {
+.fa-tab-main:focus-visible {
+  outline: 2px solid var(--fa-primary);
+  outline-offset: 2px;
+}
+
+.fa-tab-close {
   width: 20px;
   min-width: 20px;
   height: 20px;
-  margin-left: 4px !important;
+  align-self: center;
+  padding: 0;
+  border: 0;
   border-radius: var(--fa-radius-xs);
+  background: transparent;
   display: inline-grid;
   place-items: center;
   color: var(--fa-text-3);
@@ -973,20 +995,25 @@
   opacity: 0.55;
 }
 
-.fa-multi-tabs .ant-tabs-tab-remove:hover,
-.fa-multi-tabs .ant-tabs-tab-remove:focus-visible {
+.fa-tab-close:hover,
+.fa-tab-close:focus-visible {
   background: var(--fa-code-bg);
   color: var(--fa-text-1);
   opacity: 1;
 }
 
-.fa-multi-tabs .ant-tabs-tab:not(.ant-tabs-tab-active):not(:hover):not(:focus-within)
-  .ant-tabs-tab-remove {
+.fa-tab:not(.is-active):not(:hover):not(:focus-within) .fa-tab-close {
   opacity: 0;
 }
 
-.fa-multi-tabs .ant-tabs-extra-content {
-  align-self: center;
+.fa-tab.is-tab-dragging,
+.fa-tab.is-tab-dragging .fa-tab-main {
+  touch-action: none;
+  cursor: grabbing;
+}
+
+.fa-tab.is-tab-dragging {
+  opacity: 0.28;
 }
 
 .fa-tab-label {
@@ -994,7 +1021,7 @@
   max-width: 180px;
   display: inline-flex;
   align-items: center;
-  gap: 0;
+  gap: 4px;
   font-size: var(--fa-font-sm);
 }
 
@@ -1009,43 +1036,8 @@
   color: var(--fa-text-3);
 }
 
-/* Ant Design adds margin-inline-start on `.anticon + span`; kill it so flex gap alone controls spacing. */
 .fa-tab-label > .anticon + span {
   margin-inline-start: 0;
-}
-
-.fa-tab-drag-handle {
-  height: 100%;
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-  cursor: grab;
-  /* Allow finger pan to scroll the strip; long-press (TouchSensor delay) reorders. */
-  touch-action: pan-x;
-  user-select: none;
-}
-
-.fa-multi-tabs .ant-tabs-tab.is-tab-dragging,
-.fa-multi-tabs .ant-tabs-tab.is-tab-dragging .fa-tab-drag-handle {
-  touch-action: none;
-  cursor: grabbing;
-}
-
-.fa-tab-drag-handle[data-draggable="false"] {
-  cursor: default;
-}
-
-.fa-tab-drag-handle:active {
-  cursor: grabbing;
-}
-
-.fa-tab-drag-handle:focus-visible {
-  outline: 2px solid var(--fa-primary);
-  outline-offset: 2px;
-}
-
-.fa-multi-tabs .ant-tabs-tab.is-tab-dragging {
-  opacity: 0.28;
 }
 
 .fa-tab-drag-preview {
