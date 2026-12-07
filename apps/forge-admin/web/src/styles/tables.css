@@ -48,7 +48,12 @@
 
 /* Fill remaining page-body height when rows are few; grow with rows when
    tall. flex-shrink must stay 0 — min-height:0 + shrink let the table paint
-   outside the card background while the card stayed viewport-tall. */
+   outside the card background while the card stayed viewport-tall.
+
+   Only the page/card chrome participates in flex fill. Stretching Ant's
+   table/spin wrappers makes tree expand/collapse reflow free space through
+   the table engine (and can remeasure search labelWidth), so those stay
+   content-sized; pagination pins to the card bottom via margin-top:auto. */
 .fa-data-page,
 .fa-table-card {
   flex: 1 0 auto;
@@ -66,22 +71,6 @@
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
-}
-
-.fa-data-page .ant-table-wrapper,
-.fa-table-card .ant-table-wrapper,
-.fa-data-page .ant-spin-nested-loading,
-.fa-data-page .ant-spin-container,
-.fa-table-card .ant-spin-nested-loading,
-.fa-table-card .ant-spin-container {
-  flex: 1 0 auto;
-  display: flex;
-  flex-direction: column;
-}
-
-.fa-data-page .ant-table,
-.fa-table-card .ant-table {
-  flex: 1 0 auto;
 }
 
 .fa-data-page .ant-table-pagination,

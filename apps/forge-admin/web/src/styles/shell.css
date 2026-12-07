@@ -599,13 +599,19 @@
 
 .fa-page-body {
   position: relative;
-  flex: 1 1 auto;
+  /* Basis 0 so tall tab content cannot inflate this item's flex preference
+     and steal height from the sticky topbar / tabs / footer (tree expand
+     previously crushed .fa-topbar from 60px → ~45px when overflow began). */
+  flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   padding: var(--fa-page-padding) var(--fa-page-padding-lg) var(--fa-space-6);
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Keep the gutter reserved so the classic scrollbar thumb does not
+     reflow card / search widths when overflow toggles. */
+  scrollbar-gutter: stable;
 }
 
 .fa-page-body.is-fixed {
@@ -630,6 +636,7 @@
 
 .fa-app-footer {
   flex: 0 0 auto;
+  flex-shrink: 0;
   height: 44px;
   display: grid;
   place-items: center;
@@ -720,6 +727,7 @@
   position: sticky;
   top: 0;
   z-index: 20;
+  flex: 0 0 auto;
   height: var(--fa-header-h);
   display: flex;
   align-items: center;
@@ -758,6 +766,7 @@
   position: sticky;
   top: var(--fa-header-h);
   z-index: 19;
+  flex: 0 0 auto;
   padding: 6px var(--fa-page-padding-lg) 0;
   background: color-mix(in srgb, var(--fa-canvas) 92%, transparent);
   backdrop-filter: blur(16px);
