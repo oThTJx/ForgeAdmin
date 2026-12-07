@@ -1,4 +1,5 @@
 import {
+  addSavedView,
   applySavedView,
   createSavedViewProvider,
   loadListViews,
@@ -17,6 +18,14 @@ import { client } from "./forge-client";
 
 export type { ListViewColumn, ListViewFilters, SavedListView };
 
+export type UseListViewsOptions = {
+  /**
+   * Server saved-views require a registered AdminResourceSpec.
+   * Custom pages (e.g. member.users) should pass `false` and keep views local-only.
+   */
+  remote?: boolean;
+};
+
 function toLocalView(view: SavedView, defaults: string[]): SavedListView {
   const visible = view.columns.filter((key) => defaults.includes(key));
   const filters =
@@ -34,7 +43,12 @@ function toLocalView(view: SavedView, defaults: string[]): SavedListView {
 /**
  * Column visibility (local) + named saved views (server-first with local fallback).
  */
-export function useListViews(resourceId: string, columns: ListViewColumn[]) {
+export function useListViews(
+  resourceId: string,
+  columns: ListViewColumn[],
+  options: UseListViewsOptions = {},
+) {
+  const remote = options.remote !== false;
   const { t } = useTranslation();
   const { message } = App.useApp();
   const defaults = useMemo(() => columns.map((column) => column.key), [columns]);
@@ -50,16 +64,20 @@ export function useListViews(resourceId: string, columns: ListViewColumn[]) {
   }, [localKey, signature]);
 
   useEffect(() => {
+    if (!remote) {
+      setSyncing(false);
+      return;
+    }
     let cancelled = false;
     setSyncing(true);
     void provider
       .list(resourceId)
-      .then((remote) => {
+      .then((rows) => {
         if (cancelled) return;
         setState((prev) => {
           const next: ListViewsState = {
             ...prev,
-            views: remote.map((view) => toLocalView(view, defaults)),
+            views: rows.map((view) => toLocalView(view, defaults)),
           };
           saveListViews(localKey, next);
           return next;
@@ -74,7 +92,7 @@ export function useListViews(resourceId: string, columns: ListViewColumn[]) {
     return () => {
       cancelled = true;
     };
-  }, [defaults, localKey, message, provider, resourceId, t]);
+  }, [defaults, localKey, message, provider, remote, resourceId, t]);
 
   const persistLocal = useCallback(
     (next: ListViewsState) => {
@@ -106,6 +124,11 @@ export function useListViews(resourceId: string, columns: ListViewColumn[]) {
     async (name: string) => {
       const trimmed = name.trim();
       if (!trimmed) return;
+      if (!remote) {
+        persistLocal(addSavedView(state, trimmed));
+        message.success(t("listViews.saved"));
+        return;
+      }
       try {
         const created = await provider.create({
           resource_id: resourceId,
@@ -124,7 +147,7 @@ export function useListViews(resourceId: string, columns: ListViewColumn[]) {
         message.error((error as Error).message || t("listViews.saveFailed"));
       }
     },
-    [defaults, message, persistLocal, provider, resourceId, state, t],
+    [defaults, message, persistLocal, provider, remote, resourceId, state, t],
   );
 
   const applyView = useCallback(
@@ -134,17 +157,19 @@ export function useListViews(resourceId: string, columns: ListViewColumn[]) {
 
   const deleteView = useCallback(
     async (id: string) => {
-      try {
-        await provider.remove(id);
-      } catch {
-        /* still drop local copy */
+      if (remote) {
+        try {
+          await provider.remove(id);
+        } catch {
+          /* still drop local copy */
+        }
       }
       persistLocal({
         ...state,
         views: state.views.filter((view) => view.id !== id),
       });
     },
-    [persistLocal, provider, state],
+    [persistLocal, provider, remote, state],
   );
 
   const reset = useCallback(

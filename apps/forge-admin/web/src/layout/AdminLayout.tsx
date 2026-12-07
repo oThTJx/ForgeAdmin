@@ -138,6 +138,20 @@ function toProRoutes(nodes: NavNode[]): ProRoute[] {
   }));
 }
 
+function leafPaths(node: NavNode): string[] {
+  if (node.path) return [node.path];
+  return node.children?.flatMap(leafPaths) ?? [];
+}
+
+function submenuKey(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null;
+  const id = target.closest(".ant-menu-submenu-title")?.getAttribute("data-menu-id");
+  if (!id) return null;
+  const marker = "/dir:";
+  const index = id.lastIndexOf(marker);
+  return index >= 0 ? id.slice(index + 1) : null;
+}
+
 function readCollapsed(): boolean {
   try {
     return localStorage.getItem(COLLAPSE_KEY) === "1";
@@ -183,12 +197,24 @@ export function AdminLayout() {
     return map;
   }, [flat]);
 
+  const preloadByMenuKey = useMemo(
+    () => new Map(nav.map((node) => [node.key, leafPaths(node)])),
+    [nav],
+  );
+
   const preload = useCallback(
     (path?: string) => {
       if (!path || path.startsWith("dir:")) return;
       prefetchComponent(preloadByPath.get(path));
     },
     [preloadByPath],
+  );
+
+  const preloadMenu = useCallback(
+    (key: string) => {
+      for (const path of preloadByMenuKey.get(key) ?? []) preload(path);
+    },
+    [preload, preloadByMenuKey],
   );
 
   const home = flat?.[0]?.path || "/dashboard";
@@ -257,7 +283,13 @@ export function AdminLayout() {
             "aria-label": nextCollapsed ? t("a11y.expand") : t("a11y.collapse"),
           });
         }}
-        menuProps={{ motion: MENU_MOTION_OFF }}
+        menuProps={{
+          motion: MENU_MOTION_OFF,
+          onMouseEnter: (event) => {
+            const key = submenuKey(event.target);
+            if (key) preloadMenu(key);
+          },
+        }}
         location={{ pathname: location.pathname }}
         route={route}
         token={{
@@ -298,12 +330,11 @@ export function AdminLayout() {
             }
             onMouseEnter={() => preload(item.path)}
             onFocus={() => preload(item.path)}
+            onPointerDown={() => preload(item.path)}
             onClick={(event) => {
               event.preventDefault();
               if (item.path && !item.path.startsWith("dir:")) {
                 const path = item.path;
-                const key = preloadByPath.get(path);
-                prefetchComponent(key);
                 navigate(path);
                 if (narrowNav) setMobileNavOpen(false);
               }

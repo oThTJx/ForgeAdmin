@@ -115,6 +115,8 @@ export function TabProvider({ children }: { children: ReactNode }) {
   const [tabs, setTabs] = useState<AppTab[]>([]);
   const [remountKeys, setRemountKeys] = useState<Record<string, number>>({});
   const tabsHydrated = useRef(false);
+  const currentPath = useRef(location.pathname);
+  currentPath.current = location.pathname;
 
   const homePath = flat?.[0]?.path || "/dashboard";
   const activeTab = useMemo(
@@ -172,8 +174,8 @@ export function TabProvider({ children }: { children: ReactNode }) {
       // Navigation must acknowledge the click immediately. The page registry
       // owns a preloaded module and the shell renders a page-shaped Suspense
       // fallback while a cold chunk finishes.
-      prefetchComponent(key);
       navigate(path);
+      prefetchComponent(key);
     },
     [flat, navigate],
   );
@@ -264,14 +266,14 @@ export function TabProvider({ children }: { children: ReactNode }) {
 
   const refreshTab = useCallback(
     (path?: string) => {
-      const target = path || location.pathname;
+      const target = path || currentPath.current;
       clearResourceCache();
       setRemountKeys((prev) => ({
         ...prev,
         [target]: (prev[target] ?? 0) + 1,
       }));
     },
-    [location.pathname],
+    [],
   );
 
   const value = useMemo(

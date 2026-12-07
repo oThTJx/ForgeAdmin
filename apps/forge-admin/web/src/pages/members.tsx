@@ -42,7 +42,8 @@ export function MembersPage() {
     ],
     [t],
   );
-  const listViews = useListViews("member.users", viewColumns);
+  // Custom page — no AdminResourceSpec, so saved views stay local-only.
+  const listViews = useListViews("member.users", viewColumns, { remote: false });
 
   const openDetail = async (id: string) => {
     setDetailLoading(true);
