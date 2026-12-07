@@ -106,6 +106,12 @@
   /* Shared left inset for logo mark + first-level menu icons. */
   --fa-sider-inline: 16px;
   --fa-sider-menu-pad: 8px;
+  --fa-sider-icon-size: 14px;
+  --fa-sider-icon-gap: 8px;
+  /* One icon-rail step: child icons line up under parent labels. */
+  --fa-sider-submenu-indent: calc(
+    var(--fa-sider-icon-size) + var(--fa-sider-icon-gap)
+  );
   --fa-sider-collapsed-item: 40px;
   --fa-table-row-h: 40px;
   --fa-table-header-h: 44px;

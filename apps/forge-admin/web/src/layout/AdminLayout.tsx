@@ -128,13 +128,34 @@ type ProRoute = {
   routes?: ProRoute[];
 };
 
-function toProRoutes(nodes: NavNode[]): ProRoute[] {
+/** Rebuild leaf labels so every row keeps a fixed icon rail. Nested leaves
+ *  omit a glyph on purpose — empty slot still reserves space under the parent
+ *  label (Pro BaseMenu would otherwise collapse the rail at level > 0). */
+function MenuLeafLabel({ icon, name }: { icon?: ReactNode; name?: ReactNode }) {
+  return (
+    <div className="ant-pro-base-menu-inline-item-title fa-menu-leaf-title">
+      <span
+        className="ant-pro-base-menu-inline-item-icon fa-menu-leaf-icon"
+        aria-hidden={icon ? undefined : true}
+      >
+        {icon ?? null}
+      </span>
+      <span className="ant-pro-base-menu-inline-item-text">{name}</span>
+    </div>
+  );
+}
+
+function toProRoutes(nodes: NavNode[], depth = 0): ProRoute[] {
   return nodes.map((node) => ({
     // Group nodes need a stable key for ProLayout; `dir:` paths are not navigable.
     path: node.path ?? node.key,
     name: node.title,
-    icon: navIcon(node.iconKey),
-    routes: node.children?.length ? toProRoutes(node.children) : undefined,
+    // Only first-level rows get glyphs. Children keep an empty icon rail for
+    // alignment — do not invent fallback icons that do not match the entry.
+    icon: depth === 0 ? navIcon(node.iconKey) : undefined,
+    routes: node.children?.length
+      ? toProRoutes(node.children, depth + 1)
+      : undefined,
   }));
 }
 
@@ -323,7 +344,13 @@ export function AdminLayout() {
             paddingBlockPageContainerContent: 0,
           },
         }}
-        menuItemRender={(item, dom) => (
+        // Same icon-rail for leaves and nested submenu titles so siblings
+        // (有下级 / 无下级) share one text column. Nested rows keep an empty
+        // slot; only depth-0 routes pass a real glyph via toProRoutes.
+        subMenuItemRender={(item) => (
+          <MenuLeafLabel icon={item.icon} name={item.name} />
+        )}
+        menuItemRender={(item) => (
           <a
             href={
               item.path && !item.path.startsWith("dir:") ? item.path : undefined
@@ -340,7 +367,7 @@ export function AdminLayout() {
               }
             }}
           >
-            {dom}
+            <MenuLeafLabel icon={item.icon} name={item.name} />
           </a>
         )}
         actionsRender={

@@ -199,17 +199,91 @@
 
 .fa-shell .ant-pro-sider .ant-menu {
   background: transparent;
+}
+
+/* Only the root menu owns the rail padding. Nested `.ant-menu-sub` is also
+   `.ant-menu`; padding it again shoved leaf labels off the parent text column. */
+.fa-shell .ant-pro-sider .ant-menu.ant-menu-root {
   padding-block: var(--fa-space-3);
   padding-inline: var(--fa-sider-menu-pad);
 }
 
-.fa-shell .ant-pro-sider:not(.ant-pro-sider-collapsed) .ant-menu-item,
-.fa-shell .ant-pro-sider:not(.ant-pro-sider-collapsed) .ant-menu-submenu-title {
+.fa-shell .ant-pro-sider .ant-menu.ant-menu-sub {
+  padding-block: 0;
+  padding-inline: 0;
+}
+
+/* Top-level only — do not flatten Ant Design's level indent on leaves. */
+.fa-shell
+  .ant-pro-sider:not(.ant-pro-sider-collapsed)
+  .ant-menu.ant-menu-root
+  > .ant-menu-item,
+.fa-shell
+  .ant-pro-sider:not(.ant-pro-sider-collapsed)
+  .ant-menu.ant-menu-root
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title {
   /* menu pad + item pad = --fa-sider-inline, matching logo mark. */
   padding-inline-start: calc(
     var(--fa-sider-inline) - var(--fa-sider-menu-pad)
   ) !important;
   padding-inline-end: var(--fa-sider-menu-pad) !important;
+}
+
+/* Submenu leaves: indent one icon-rail so the (possibly empty) child icon
+   slot sits under parent labels. */
+.fa-shell
+  .ant-pro-sider:not(.ant-pro-sider-collapsed)
+  .ant-menu-sub
+  > .ant-menu-item,
+.fa-shell
+  .ant-pro-sider:not(.ant-pro-sider-collapsed)
+  .ant-menu-sub
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title {
+  padding-inline-start: calc(
+    var(--fa-sider-inline) - var(--fa-sider-menu-pad) +
+      var(--fa-sider-submenu-indent)
+  ) !important;
+  padding-inline-end: var(--fa-sider-menu-pad) !important;
+}
+
+/* Deeper nests (soybean-style stepped indent): +1 icon-rail per level.
+   Selectors grow more specific so level-3 does not stick at the level-2 pad. */
+.fa-shell
+  .ant-pro-sider:not(.ant-pro-sider-collapsed)
+  .ant-menu-sub
+  .ant-menu-sub
+  > .ant-menu-item,
+.fa-shell
+  .ant-pro-sider:not(.ant-pro-sider-collapsed)
+  .ant-menu-sub
+  .ant-menu-sub
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title {
+  padding-inline-start: calc(
+    var(--fa-sider-inline) - var(--fa-sider-menu-pad) +
+      (2 * var(--fa-sider-submenu-indent))
+  ) !important;
+}
+
+.fa-shell
+  .ant-pro-sider:not(.ant-pro-sider-collapsed)
+  .ant-menu-sub
+  .ant-menu-sub
+  .ant-menu-sub
+  > .ant-menu-item,
+.fa-shell
+  .ant-pro-sider:not(.ant-pro-sider-collapsed)
+  .ant-menu-sub
+  .ant-menu-sub
+  .ant-menu-sub
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title {
+  padding-inline-start: calc(
+    var(--fa-sider-inline) - var(--fa-sider-menu-pad) +
+      (3 * var(--fa-sider-submenu-indent))
+  ) !important;
 }
 
 .fa-shell .ant-pro-sider .ant-menu-item,
@@ -223,18 +297,41 @@
   font-size: var(--fa-font-sm);
 }
 
-.fa-shell .ant-pro-sider:not(.ant-pro-sider-collapsed) .ant-menu-item .anticon,
-.fa-shell
-  .ant-pro-sider:not(.ant-pro-sider-collapsed)
-  .ant-menu-submenu-title
-  .anticon,
+.fa-shell .ant-pro-sider .ant-pro-base-menu-inline-item-title,
+.fa-shell .ant-pro-sider .ant-pro-base-menu-vertical-item-title,
+.fa-shell .ant-pro-sider .fa-menu-leaf-title {
+  display: inline-flex !important;
+  align-items: center;
+  min-width: 0;
+  gap: 0;
+}
+
+/* Icon rail: size the wrapper only — never also margin the inner .anticon
+   (that doubled the gap between icon and label). */
 .fa-shell
   .ant-pro-sider:not(.ant-pro-sider-collapsed)
   .ant-pro-base-menu-vertical-item-icon,
 .fa-shell
   .ant-pro-sider:not(.ant-pro-sider-collapsed)
-  .ant-pro-base-menu-inline-item-icon {
-  margin-inline: 0 10px !important;
+  .ant-pro-base-menu-inline-item-icon,
+.fa-shell .ant-pro-sider:not(.ant-pro-sider-collapsed) .fa-menu-leaf-icon {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 var(--fa-sider-icon-size);
+  width: var(--fa-sider-icon-size);
+  height: var(--fa-sider-icon-size);
+  margin-inline: 0 var(--fa-sider-icon-gap) !important;
+  font-size: var(--fa-sider-icon-size);
+  line-height: 1;
+}
+
+.fa-shell .ant-pro-sider:not(.ant-pro-sider-collapsed) .ant-menu-item .anticon,
+.fa-shell
+  .ant-pro-sider:not(.ant-pro-sider-collapsed)
+  .ant-menu-submenu-title
+  .anticon {
+  margin-inline: 0 !important;
 }
 
 .fa-shell .ant-pro-sider .ant-menu-item:hover,

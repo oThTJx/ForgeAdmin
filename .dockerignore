@@ -1,6 +1,7 @@
 .git
 .github
 .workflow
+.worktrees
 target
 data
 docs
@@ -16,3 +17,5 @@ deploy/Jenkinsfile
 /.dev
 /references
 /apps/forge-admin/**/dist
+.superpowers
+agent-transcripts
