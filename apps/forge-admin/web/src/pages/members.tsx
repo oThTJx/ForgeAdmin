@@ -1,9 +1,10 @@
 import { ReloadOutlined } from "@ant-design/icons";
-import { App, Button, Drawer, Space, Table, Tag, Typography } from "antd";
+import { App, Button, Drawer, Popconfirm, Space, Table, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
+import { DIALOG_WIDTHS } from "@/admin";
 import { adminApi } from "@/forge-client";
 
 type MemberRow = {
@@ -162,8 +163,8 @@ export function MembersPage() {
         title={t("members.detail")}
         open={Boolean(detail) || detailLoading}
         onClose={() => setDetail(null)}
-        width={420}
-        destroyOnClose
+        width={DIALOG_WIDTHS.compactDetail}
+        destroyOnHidden
       >
         {detailLoading && !detail ? (
           <Typography.Text type="secondary">{t("common.loading")}</Typography.Text>
@@ -195,17 +196,29 @@ export function MembersPage() {
             </div>
             <Space wrap>
               {detail.status === "active" ? (
-                <Button danger loading={acting} onClick={() => void runAction("disable")}>
-                  {t("members.disable")}
-                </Button>
+                <Popconfirm
+                  title={`${t("members.disable")}?`}
+                  okText={t("members.disable")}
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => runAction("disable")}
+                >
+                  <Button danger loading={acting}>
+                    {t("members.disable")}
+                  </Button>
+                </Popconfirm>
               ) : (
                 <Button type="primary" loading={acting} onClick={() => void runAction("enable")}>
                   {t("members.enable")}
                 </Button>
               )}
-              <Button loading={acting} onClick={() => void runAction("revoke")}>
-                {t("members.revokeSessions")}
-              </Button>
+              <Popconfirm
+                title={`${t("members.revokeSessions")}?`}
+                okText={t("members.revokeSessions")}
+                okButtonProps={{ danger: true }}
+                onConfirm={() => runAction("revoke")}
+              >
+                <Button loading={acting}>{t("members.revokeSessions")}</Button>
+              </Popconfirm>
             </Space>
           </Space>
         ) : null}

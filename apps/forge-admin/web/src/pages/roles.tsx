@@ -1,6 +1,11 @@
-import { rolesResource } from "@/admin";
-import { CrudPage } from "./crud-page";
+import { DIALOG_WIDTHS, rolesResource } from "@/admin";
+import { CrudDrawerPage } from "./crud-page";
 
 export function RolesPage() {
-  return <CrudPage resource={rolesResource} />;
+  return (
+    <CrudDrawerPage
+      resource={rolesResource}
+      formWidth={DIALOG_WIDTHS.formDrawerWide}
+    />
+  );
 }

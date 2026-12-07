@@ -1,4 +1,4 @@
-import { dictItemsResource, dictTypesResource } from "@/admin";
+import { DIALOG_WIDTHS, dictItemsResource, dictTypesResource } from "@/admin";
 import { SettingOutlined } from "@ant-design/icons";
 import { App, Button, Drawer, List, Typography } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
 import { client } from "../forge-client";
-import { CrudPage } from "./crud-page";
+import { CrudModalPage } from "./crud-page";
 
 type DictTypeRow = {
   id: string;
@@ -118,7 +118,7 @@ export function DictsPage() {
 
         <section className="fa-dict-main">
           {selectedCode ? (
-            <CrudPage
+            <CrudModalPage
               key={selectedCode}
               resource={dictItemsResource}
               hideTitle
@@ -143,15 +143,19 @@ export function DictsPage() {
 
       <Drawer
         title={t("dicts.manageTypes")}
-        width={720}
+        width={DIALOG_WIDTHS.tableDrawer}
         open={manageOpen}
         onClose={() => {
           setManageOpen(false);
           void loadTypes();
         }}
-        destroyOnClose
+        destroyOnHidden
       >
-        <CrudPage resource={dictTypesResource} description={t("dicts.typesHint")} />
+        <CrudModalPage
+          resource={dictTypesResource}
+          formWidth={DIALOG_WIDTHS.smallModal}
+          description={t("dicts.typesHint")}
+        />
       </Drawer>
     </AdminPage>
   );

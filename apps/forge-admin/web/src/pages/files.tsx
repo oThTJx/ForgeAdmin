@@ -113,6 +113,7 @@ export function FilesPage() {
   const remove = (row: FileRow) =>
     modal.confirm({
       title: t("common.confirmDelete"),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
       onOk: () =>
         adminApi
@@ -251,6 +252,7 @@ export function FilesPage() {
           setFile(null);
         }}
         okText={t("common.upload")}
+        cancelText={t("common.cancel")}
       >
         {directUpload ? (
           <Typography.Paragraph type="secondary">{t("files.directUploadHint")}</Typography.Paragraph>

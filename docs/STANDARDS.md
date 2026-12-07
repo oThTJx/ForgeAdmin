@@ -157,6 +157,17 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 5. API：`credentials: "include"`；401 由 `@/admin` 统一回登录。
 6. 导出 `src/shell/manifest.ts`（`schemaChecksum` + `componentKeys`）。
 7. 修改后跑：`pnpm --filter forge-admin-web lint typecheck test build`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`；模块裁剪面跑 `scripts/check-strip-matrix.ps1`（base / mall / full）。
+8. **弹窗与浮层**（按任务形态选表面，禁止一律右侧抽屉）：
+   - 确认 / 危险操作：工具栏或批量动作用 `App.useApp().modal.confirm`，行内动作用 `Popconfirm`；确认按钮必须 `danger`，`okText` 用动作词（删除 / 停用 / 撤销 / 作废），不得只写“确定”。
+   - 确认框只放说明；需要用户输入时用小 `Modal` + `Form`，不得在 `modal.confirm` 里塞 `Input`，也不得用表单弹窗替代确认。
+   - 短表单（≤ 8 个可写字段且不含树选择器；纯开关/数字等紧凑控件不计入长表单）：`Modal` 640 两列 `fa-form-grid`；单列表单用 520。
+   - 长表单（≥ 9 个文本类字段）或含 `menuTree` / `permissionCodes`：`Drawer` 560 / 720，保留列表上下文。
+   - 只读详情：`Drawer` 720；仅少量关键字段用 420。表格型子任务（回收站、字典类型管理）：`Drawer` 720；**表格不放进 Modal**。
+   - 全局设置 360；命令面板 `Modal` 560；验证码 `Modal` 400；通知用 `Popover`；超过 12 字段、多步骤或需编辑子表：独立路由页。
+   - 宽度统一取 `src/admin/shell/dialogs.ts` 的 `DIALOG_WIDTHS`；页面直接选 `CrudModalPage` / `CrudDrawerPage`（内部共用表格与表单），禁止运行时按字段数自动推断。
+   - 新增资源默认 `CrudModalPage`；长表单或含树选择器用 `CrudDrawerPage`；需要第三种形式时单独写页面，不为个例改共享组件。
+   - 使用 `useForm` 的表单弹窗用 `forceRender`；只有无表单实例的状态型弹窗才用 `destroyOnHidden`。
+   - 移动端 `< 768px`：Modal 最大宽 `calc(100vw - 16px)`，Drawer 100vw（`src/styles/dialogs.css`）。
 
 ---
 

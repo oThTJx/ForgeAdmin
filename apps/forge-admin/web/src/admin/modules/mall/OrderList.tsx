@@ -1,9 +1,9 @@
-import { App, Button, Space } from "antd";
+import { App, Button, Popconfirm, Space } from "antd";
 import { useGetIdentity } from "@refinedev/core";
 import { useTranslation } from "react-i18next";
 import { hasPermission } from "@/admin";
 import { adminApi } from "../../../forge-client";
-import { CrudPage } from "../../../pages/crud-page";
+import { CrudModalPage } from "../../../pages/crud-page";
 import type { CrudResource } from "../../shell/resources";
 
 const mallOrderResource: CrudResource = {
@@ -81,35 +81,33 @@ export function MallOrderList() {
   const allowCancel = hasPermission(permissions, "mall.order", "cancel");
 
   return (
-    <CrudPage
+    <CrudModalPage
       resource={mallOrderResource}
       extraActions={(row, { reload }) => {
         const status = String(row.status ?? "open");
         if (!allowCancel || status !== "open") return null;
         return (
           <Space size={0}>
-            <Button
-              type="link"
-              danger
-              onClick={() => {
-                void (async () => {
-                  try {
-                    await adminApi.recordAction(
-                      mallOrderResource,
-                      String(row.id),
-                      "cancel",
-                      {},
-                    );
+            <Popconfirm
+              title={`${t("mall.cancel")}?`}
+              okText={t("mall.cancel")}
+              okButtonProps={{ danger: true }}
+              onConfirm={() =>
+                adminApi
+                  .recordAction(mallOrderResource, String(row.id), "cancel", {})
+                  .then(() => {
                     message.success(t("mall.cancelled"));
                     reload();
-                  } catch (e) {
-                    message.error(e instanceof Error ? e.message : String(e));
-                  }
-                })();
-              }}
+                  })
+                  .catch((e: unknown) =>
+                    message.error(e instanceof Error ? e.message : String(e)),
+                  )
+              }
             >
-              {t("mall.cancel")}
-            </Button>
+              <Button type="link" danger>
+                {t("mall.cancel")}
+              </Button>
+            </Popconfirm>
           </Space>
         );
       }}

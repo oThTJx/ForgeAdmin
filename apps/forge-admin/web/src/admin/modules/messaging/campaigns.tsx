@@ -1,11 +1,12 @@
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { newIdempotencyKey } from "@/admin";
+import { DIALOG_WIDTHS, newIdempotencyKey } from "@/admin";
 import {
   App,
   Button,
   Form,
   Input,
   Modal,
+  Popconfirm,
   Select,
   Space,
   Table,
@@ -270,6 +271,7 @@ export function MessagingCampaignsPage() {
       content: row.title,
       okText: t("messaging.cancelCampaign"),
       cancelText: t("common.cancel"),
+      okButtonProps: { danger: true },
       onOk: async () => {
         try {
           await adminApi.cancelMessagingCampaign(row.id);
@@ -411,9 +413,16 @@ export function MessagingCampaignsPage() {
               key: "ops",
               width: 100,
               render: (_: unknown, row) => (
-                <Button type="link" danger onClick={() => void removeSuppression(row.id)}>
-                  {t("common.delete")}
-                </Button>
+                <Popconfirm
+                  title={`${t("common.delete")}?`}
+                  okText={t("common.delete")}
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => removeSuppression(row.id)}
+                >
+                  <Button type="link" danger>
+                    {t("common.delete")}
+                  </Button>
+                </Popconfirm>
               ),
             },
           ]}
@@ -422,11 +431,14 @@ export function MessagingCampaignsPage() {
 
       <Modal
         title={t("messaging.addSuppression")}
+        width={DIALOG_WIDTHS.smallModal}
         open={suppressOpen}
         onCancel={() => setSuppressOpen(false)}
         onOk={() => void addSuppression()}
+        okText={t("messaging.addSuppression")}
+        cancelText={t("common.cancel")}
         confirmLoading={suppressSaving}
-        destroyOnHidden
+        forceRender
       >
         <Form form={suppressForm} layout="vertical" initialValues={{ channel: "email" }}>
           <Form.Item name="channel" label={t("messaging.channel")} rules={[{ required: true }]}>
@@ -448,6 +460,7 @@ export function MessagingCampaignsPage() {
 
       <Modal
         title={t("messaging.compose")}
+        width={DIALOG_WIDTHS.formModal}
         open={open}
         onCancel={() => setOpen(false)}
         footer={
@@ -462,7 +475,7 @@ export function MessagingCampaignsPage() {
             </Button>
           </Space>
         }
-        destroyOnHidden
+        forceRender
       >
         <Form<CampaignForm> form={form} layout="vertical">
           <Form.Item

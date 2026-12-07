@@ -1,6 +1,6 @@
 import { menusResource } from "@/admin";
-import { CrudPage } from "./crud-page";
+import { CrudModalPage } from "./crud-page";
 
 export function MenusPage() {
-  return <CrudPage resource={menusResource} tree parentField="parent_id" />;
+  return <CrudModalPage resource={menusResource} tree parentField="parent_id" />;
 }

@@ -5,24 +5,24 @@ import {
   crmOpportunitiesResource,
   crmProductsResource,
 } from "@/admin";
-import { CrudPage } from "./crud-page";
+import { CrudModalPage } from "./crud-page";
 
 export function CrmCustomersPage() {
-  return <CrudPage resource={crmCustomersResource} />;
+  return <CrudModalPage resource={crmCustomersResource} />;
 }
 
 export function CrmContactsPage() {
-  return <CrudPage resource={crmContactsResource} />;
+  return <CrudModalPage resource={crmContactsResource} />;
 }
 
 export function CrmOpportunitiesPage() {
-  return <CrudPage resource={crmOpportunitiesResource} />;
+  return <CrudModalPage resource={crmOpportunitiesResource} />;
 }
 
 export function CrmActivitiesPage() {
-  return <CrudPage resource={crmActivitiesResource} />;
+  return <CrudModalPage resource={crmActivitiesResource} />;
 }
 
 export function CrmProductsPage() {
-  return <CrudPage resource={crmProductsResource} />;
+  return <CrudModalPage resource={crmProductsResource} />;
 }

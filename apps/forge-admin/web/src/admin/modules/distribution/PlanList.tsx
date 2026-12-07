@@ -1,4 +1,4 @@
-import { CrudPage } from "../../../pages/crud-page";
+import { CrudModalPage } from "../../../pages/crud-page";
 import type { CrudResource } from "../../shell/resources";
 
 /**
@@ -71,5 +71,5 @@ const distributionPlanResource: CrudResource = {
 };
 
 export function DistributionPlanList() {
-  return <CrudPage resource={distributionPlanResource} />;
+  return <CrudModalPage resource={distributionPlanResource} />;
 }

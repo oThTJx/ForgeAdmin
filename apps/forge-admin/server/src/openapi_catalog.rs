@@ -1765,6 +1765,18 @@ pub fn document_member_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::POST,
+            "/member/auth/logout",
+            public_op("memberLogout", "Member logout", "member-auth")
+                .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/auth/profile",
+            public_op("memberUpdateProfile", "Update member profile", "member-auth")
+                .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
             "/member/auth/sms/send",
             public_op("memberSmsSend", "Send member SMS login code", "member-auth")
                 .json_response("200", "OkEnvelope"),
@@ -1889,12 +1901,78 @@ pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::POST,
+            "/admin/messaging/inbox/unread",
+            protected(
+                "markMessagingInboxUnread",
+                "Mark messaging inbox unread",
+                "messaging",
+                "messaging.inbox.read",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/messaging/inbox/assign",
+            protected(
+                "assignMessagingInbox",
+                "Assign messaging inbox items",
+                "messaging",
+                "messaging.inbox.read",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
             "/admin/messaging/inbox/read-all",
             protected(
                 "markMessagingInboxReadAll",
                 "Mark all messaging inbox read",
                 "messaging",
                 "messaging.inbox.read",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/messaging/channels",
+            protected(
+                "listMessagingChannels",
+                "List messaging channel capabilities",
+                "messaging",
+                "messaging.campaign.read",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/messaging/suppressions",
+            protected(
+                "listMessagingSuppressions",
+                "List messaging suppressions",
+                "messaging",
+                "messaging.suppression.manage",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/messaging/suppressions",
+            protected(
+                "createMessagingSuppression",
+                "Create messaging suppression",
+                "messaging",
+                "messaging.suppression.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/messaging/suppressions/{id}/delete",
+            protected(
+                "deleteMessagingSuppression",
+                "Delete messaging suppression",
+                "messaging",
+                "messaging.suppression.manage",
             )
             .json_response("200", "OkEnvelope"),
         )
@@ -1910,6 +1988,17 @@ pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "ListEnvelope"),
         )
         .operation(
+            Method::POST,
+            "/admin/messaging/campaigns",
+            protected(
+                "saveMessagingCampaignDraft",
+                "Save messaging campaign draft",
+                "messaging",
+                "messaging.campaign.create",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
             Method::GET,
             "/admin/messaging/campaigns/{id}",
             protected(
@@ -1917,6 +2006,17 @@ pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "Get messaging campaign",
                 "messaging",
                 "messaging.campaign.read",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/messaging/campaigns/preview",
+            protected(
+                "previewMessagingCampaign",
+                "Preview messaging campaign audience",
+                "messaging",
+                "messaging.campaign.create",
             )
             .json_response("200", "RecordEnvelope"),
         )
@@ -1932,6 +2032,17 @@ pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "OkEnvelope"),
         )
         .operation(
+            Method::POST,
+            "/admin/messaging/campaigns/{id}/cancel",
+            protected(
+                "cancelMessagingCampaign",
+                "Cancel messaging campaign",
+                "messaging",
+                "messaging.campaign.send",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
             Method::GET,
             "/admin/messaging/deliveries",
             protected(
@@ -1941,6 +2052,16 @@ pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "messaging.delivery.read",
             )
             .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/messaging/deliveries/export",
+            protected(
+                "exportMessagingDeliveries",
+                "Export messaging deliveries CSV",
+                "messaging",
+                "messaging.delivery.read",
+            ),
         )
         .operation(
             Method::POST,
@@ -2222,11 +2343,27 @@ mod tests {
         Router::new()
             .get("/admin/messaging/inbox", HandlerFn::new(ok))
             .post("/admin/messaging/inbox/read", HandlerFn::new(ok))
+            .post("/admin/messaging/inbox/unread", HandlerFn::new(ok))
+            .post("/admin/messaging/inbox/assign", HandlerFn::new(ok))
             .post("/admin/messaging/inbox/read-all", HandlerFn::new(ok))
+            .get("/admin/messaging/channels", HandlerFn::new(ok))
+            .get("/admin/messaging/suppressions", HandlerFn::new(ok))
+            .post("/admin/messaging/suppressions", HandlerFn::new(ok))
+            .post(
+                "/admin/messaging/suppressions/{id}/delete",
+                HandlerFn::new(ok),
+            )
             .get("/admin/messaging/campaigns", HandlerFn::new(ok))
+            .post("/admin/messaging/campaigns", HandlerFn::new(ok))
             .get("/admin/messaging/campaigns/{id}", HandlerFn::new(ok))
+            .post("/admin/messaging/campaigns/preview", HandlerFn::new(ok))
             .post("/admin/messaging/campaigns/send", HandlerFn::new(ok))
+            .post(
+                "/admin/messaging/campaigns/{id}/cancel",
+                HandlerFn::new(ok),
+            )
             .get("/admin/messaging/deliveries", HandlerFn::new(ok))
+            .get("/admin/messaging/deliveries/export", HandlerFn::new(ok))
             .post("/admin/messaging/notify", HandlerFn::new(ok))
     }
 
@@ -2273,6 +2410,8 @@ mod tests {
     fn member_route_stubs() -> (Router, Router) {
         let public = Router::new()
             .get("/member/auth/me", HandlerFn::new(ok))
+            .post("/member/auth/logout", HandlerFn::new(ok))
+            .post("/member/auth/profile", HandlerFn::new(ok))
             .post("/member/auth/sms/send", HandlerFn::new(ok))
             .post("/member/auth/sms/login", HandlerFn::new(ok))
             .post("/member/auth/wechat/mnp/login", HandlerFn::new(ok))

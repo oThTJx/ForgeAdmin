@@ -61,6 +61,11 @@
   --fa-sider-classic-selected: color-mix(in srgb, var(--fa-brand) 28%, transparent);
   --fa-sider-classic-border: color-mix(in srgb, white 8%, transparent);
   --fa-sider-border: var(--fa-sider-classic-border);
+  --fa-sider-scrollbar-size: 6px;
+  --fa-sider-scrollbar-thumb: color-mix(in srgb, var(--fa-sider-text) 26%, transparent);
+  --fa-sider-scrollbar-thumb-hover: color-mix(in srgb, var(--fa-sider-text) 44%, transparent);
+  /* Theme-invariant flyout elevation so light/dark content modes match. */
+  --fa-menu-popup-shadow: 0 12px 28px rgb(0 0 0 / 22%), 0 2px 8px rgb(0 0 0 / 12%);
 
   /* Radius */
   --fa-radius-xs: 3px;
@@ -98,6 +103,10 @@
   --fa-page-padding-lg: 28px;
   --fa-header-h: 60px;
   --fa-sider-w: 236px;
+  /* Shared left inset for logo mark + first-level menu icons. */
+  --fa-sider-inline: 16px;
+  --fa-sider-menu-pad: 8px;
+  --fa-sider-collapsed-item: 40px;
   --fa-table-row-h: 40px;
   --fa-table-header-h: 44px;
   --fa-table-header-bg: oklch(96.5% 0.014 91);

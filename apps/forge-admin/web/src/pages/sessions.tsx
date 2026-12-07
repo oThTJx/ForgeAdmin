@@ -98,6 +98,8 @@ export function SessionsPage() {
                 allowKick ? (
                   <Popconfirm
                     title={t("sessions.kick") + "?"}
+                    okText={t("sessions.kick")}
+                    okButtonProps={{ danger: true }}
                     onConfirm={() => void kick(String(row.id))}
                   >
                     <Button danger size="small" icon={<LogoutOutlined />}>

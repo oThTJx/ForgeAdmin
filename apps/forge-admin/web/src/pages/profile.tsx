@@ -11,6 +11,7 @@ import {
   Form,
   Input,
   Modal,
+  Popconfirm,
   Radio,
   Row,
   Select,
@@ -166,6 +167,8 @@ export function ProfilePage() {
     modal.confirm({
       title: t("profile.totpDisable"),
       content: t("profile.totpDisableHint"),
+      okText: t("profile.totpDisable"),
+      okButtonProps: { danger: true },
       onOk: async () => {
         try {
           await authApi.totpDisable({});
@@ -374,21 +377,24 @@ export function ProfilePage() {
                       title: t("common.operations"),
                       key: "actions",
                       render: (_, row) => (
-                        <Button
-                          type="link"
-                          danger
-                          onClick={() => {
-                            void authApi
+                        <Popconfirm
+                          title={`${t("profile.webauthnRevoke")}?`}
+                          okText={t("profile.webauthnRevoke")}
+                          okButtonProps={{ danger: true }}
+                          onConfirm={() =>
+                            authApi
                               .webauthnRevoke(row.id)
                               .then(() => {
                                 message.success(t("profile.webauthnRevoked"));
                                 void refreshMfa();
                               })
-                              .catch((error: Error) => message.error(error.message));
-                          }}
+                              .catch((error: Error) => message.error(error.message))
+                          }
                         >
-                          {t("profile.webauthnRevoke")}
-                        </Button>
+                          <Button type="link" danger>
+                            {t("profile.webauthnRevoke")}
+                          </Button>
+                        </Popconfirm>
                       ),
                     },
                   ]}
@@ -440,21 +446,24 @@ export function ProfilePage() {
                       title: t("common.operations"),
                       key: "actions",
                       render: (_, row) => (
-                        <Button
-                          type="link"
-                          danger
-                          onClick={() => {
-                            void authApi
+                        <Popconfirm
+                          title={`${t("profile.apiKeyRevoke")}?`}
+                          okText={t("profile.apiKeyRevoke")}
+                          okButtonProps={{ danger: true }}
+                          onConfirm={() =>
+                            authApi
                               .revokeApiKey(row.id)
                               .then(() => {
                                 message.success(t("profile.apiKeyRevoked"));
                                 void refreshKeys();
                               })
-                              .catch((error: Error) => message.error(error.message));
-                          }}
+                              .catch((error: Error) => message.error(error.message))
+                          }
                         >
-                          {t("profile.apiKeyRevoke")}
-                        </Button>
+                          <Button type="link" danger>
+                            {t("profile.apiKeyRevoke")}
+                          </Button>
+                        </Popconfirm>
                       ),
                     },
                   ]}
@@ -470,6 +479,7 @@ export function ProfilePage() {
         open={keyOpen}
         title={t("profile.apiKeyIssue")}
         okText={t("profile.apiKeyIssue")}
+        cancelText={t("common.cancel")}
         onOk={() => void issueKey()}
         onCancel={() => setKeyOpen(false)}
         destroyOnHidden
@@ -511,6 +521,7 @@ export function ProfilePage() {
         open={enrollOpen}
         title={t("profile.totpEnroll")}
         okText={t("profile.totpConfirm")}
+        cancelText={t("common.cancel")}
         onOk={() => void confirmTotp()}
         onCancel={() => setEnrollOpen(false)}
         destroyOnHidden

@@ -50,6 +50,12 @@ export type AdminMetaResource = {
 
 export type AdminMetaDocument = {
   schema_version: number;
+  /** Principal-projected meta body checksum (varies with field ACL). */
   checksum: string;
+  /**
+   * Full Admin schema artifact checksum (same as `admin-schema.json` /
+   * `ADMIN_SCHEMA_CHECKSUM`). Prefer this for shell drift detection.
+   */
+  artifact_checksum?: string;
   resources: AdminMetaResource[];
 };

@@ -1,0 +1,22 @@
+/* ---------- dialogs & drawers ---------- */
+
+/* Fixed drawer widths must never exceed the viewport. */
+.ant-drawer-content-wrapper {
+  max-width: 100vw;
+}
+
+@media (max-width: 768px) {
+  .ant-drawer-content-wrapper {
+    width: 100vw !important;
+  }
+
+  .ant-modal {
+    max-width: calc(100vw - 16px);
+    margin: 8px auto;
+  }
+
+  .ant-modal .ant-modal-body {
+    max-height: calc(100vh - 160px);
+    overflow-y: auto;
+  }
+}

@@ -1,6 +1,6 @@
 import { ReloadOutlined } from "@ant-design/icons";
-import { timeAgo, type NotificationRow } from "@/admin";
-import { App, Button, Input, Space, Table, Tag, Typography } from "antd";
+import { DIALOG_WIDTHS, timeAgo, type NotificationRow } from "@/admin";
+import { App, Button, Form, Input, Modal, Space, Table, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -16,7 +16,7 @@ const LEVEL_COLOR: Record<string, string> = {
 
 export function MessagingInboxPage() {
   const { t, i18n } = useTranslation();
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
   const navigate = useNavigate();
   const [rows, setRows] = useState<NotificationRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -27,6 +27,9 @@ export function MessagingInboxPage() {
   const [selected, setSelected] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [assignForm] = Form.useForm<{ user_id: string }>();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -87,40 +90,30 @@ export function MessagingInboxPage() {
     }
   };
 
-  const assignSelected = () => {
+  const openAssign = () => {
     if (!selected.length) return;
-    let target = "";
-    modal.confirm({
-      title: t("messaging.assignTitle"),
-      content: (
-        <Input
-          placeholder={t("messaging.assignUserId")}
-          onChange={(e) => {
-            target = e.target.value;
-          }}
-        />
-      ),
-      okText: t("messaging.assign"),
-      cancelText: t("common.cancel"),
-      onOk: async () => {
-        if (!target.trim()) {
-          message.error(t("messaging.assignUserId"));
-          throw new Error("user_id required");
-        }
-        try {
-          await adminApi.assignMessagingInbox(selected, target.trim());
-          message.success(t("messaging.assigned"));
-          await load();
-        } catch (error) {
-          message.error((error as Error).message);
-          throw error;
-        }
-      },
-    });
+    assignForm.resetFields();
+    setAssignOpen(true);
+  };
+
+  const submitAssign = async () => {
+    const values = await assignForm.validateFields();
+    setAssignBusy(true);
+    try {
+      await adminApi.assignMessagingInbox(selected, values.user_id.trim());
+      message.success(t("messaging.assigned"));
+      setAssignOpen(false);
+      await load();
+    } catch (error) {
+      message.error((error as Error).message);
+    } finally {
+      setAssignBusy(false);
+    }
   };
 
   return (
-    <AdminPage
+    <>
+      <AdminPage
       title={t("messaging.inboxTitle")}
       subtitle={t("messaging.inboxSub", { total, unread })}
       extra={
@@ -137,7 +130,7 @@ export function MessagingInboxPage() {
           <Button disabled={!selected.length} onClick={() => void markSelectedUnread()}>
             {t("messaging.markUnread")}
           </Button>
-          <Button disabled={!selected.length} onClick={assignSelected}>
+          <Button disabled={!selected.length} onClick={openAssign}>
             {t("messaging.assign")}
           </Button>
           <Button
@@ -246,6 +239,29 @@ export function MessagingInboxPage() {
           ]}
         />
       </div>
-    </AdminPage>
+      </AdminPage>
+
+      <Modal
+        title={t("messaging.assignTitle")}
+        open={assignOpen}
+        width={DIALOG_WIDTHS.smallModal}
+        okText={t("messaging.assign")}
+        cancelText={t("common.cancel")}
+        confirmLoading={assignBusy}
+        onOk={() => void submitAssign()}
+        onCancel={() => setAssignOpen(false)}
+        forceRender
+      >
+        <Form form={assignForm} layout="vertical">
+          <Form.Item
+            name="user_id"
+            label={t("messaging.assignUserId")}
+            rules={[{ required: true, whitespace: true }]}
+          >
+            <Input placeholder={t("messaging.assignUserId")} autoFocus />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </>
   );
 }

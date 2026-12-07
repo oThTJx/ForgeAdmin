@@ -1,4 +1,4 @@
-import { CrudPage } from "../../../pages/crud-page";
+import { CrudModalPage } from "../../../pages/crud-page";
 import type { CrudResource } from "../../shell/resources";
 
 /**
@@ -60,5 +60,5 @@ const affiliateSettlementResource: CrudResource = {
 };
 
 export function AffiliateSettlementList() {
-  return <CrudPage resource={affiliateSettlementResource} />;
+  return <CrudModalPage resource={affiliateSettlementResource} />;
 }

@@ -50,6 +50,7 @@ export {
   checkRuntimeSchemaDrift,
   compareSchemaChecksum,
   createAdminResourceRuntime,
+  metaArtifactChecksum,
   type AdminResourceRuntime,
   type SchemaDriftStatus,
 } from "./resources/runtime";
@@ -75,6 +76,8 @@ export {
   type SavedViewVisibility,
 } from "./resources/saved-views";
 export { defaultProTableOptions, mapCrudWriteError } from "./shell/table-ux";
+
+export { DIALOG_WIDTHS, isWideFormEditor } from "./shell/dialogs";
 
 export {
   DEFAULT_I18N_BUNDLES,

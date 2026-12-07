@@ -14,13 +14,20 @@ export type AdminResourceRuntime = ReturnType<typeof createAdminResourceRuntime>
  * Boot-time drift check: fetch `/admin/meta` and compare to the committed shell
  * artifact checksum (`ADMIN_SCHEMA_CHECKSUM` / `shellManifest.schemaChecksum`).
  */
+/** Prefer artifact checksum; fall back to projected checksum for older servers. */
+export function metaArtifactChecksum(doc: AdminMetaDocument): string {
+  const artifact = doc.artifact_checksum?.trim();
+  if (artifact) return artifact;
+  return doc.checksum;
+}
+
 export async function checkRuntimeSchemaDrift(
   client: Pick<AdminApiClient, "get">,
   expectedChecksum: string,
 ): Promise<SchemaDriftStatus> {
   try {
     const doc = await client.get<AdminMetaDocument>("/admin/meta");
-    return compareSchemaChecksum(expectedChecksum, doc.checksum);
+    return compareSchemaChecksum(expectedChecksum, metaArtifactChecksum(doc));
   } catch (e) {
     return {
       matched: false,
@@ -59,7 +66,7 @@ export function createAdminResourceRuntime(client: AdminApiClient) {
 
   async function checkDrift(expectedChecksum: string): Promise<SchemaDriftStatus> {
     const doc = await load();
-    return compareSchemaChecksum(expectedChecksum, doc.checksum);
+    return compareSchemaChecksum(expectedChecksum, metaArtifactChecksum(doc));
   }
 
   return { load, invalidate, listResources, getResource, checkDrift };

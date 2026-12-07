@@ -53,10 +53,11 @@ describe("schema drift compare", () => {
 });
 
 describe("checkRuntimeSchemaDrift", () => {
-  it("returns matched when /admin/meta checksum agrees", async () => {
+  it("returns matched when /admin/meta artifact_checksum agrees", async () => {
     const client = metaClient({
       schema_version: 1,
-      checksum: "same",
+      checksum: "projected-different",
+      artifact_checksum: "same",
       resources: [],
     });
     const spy = vi.spyOn(client, "get");
@@ -65,11 +66,24 @@ describe("checkRuntimeSchemaDrift", () => {
     expect(spy).toHaveBeenCalledWith("/admin/meta");
   });
 
-  it("returns mismatch when server checksum differs", async () => {
+  it("falls back to projected checksum when artifact_checksum absent", async () => {
     const status = await checkRuntimeSchemaDrift(
       metaClient({
         schema_version: 1,
-        checksum: "server",
+        checksum: "legacy",
+        resources: [],
+      }),
+      "legacy",
+    );
+    expect(status.matched).toBe(true);
+  });
+
+  it("returns mismatch when server artifact checksum differs", async () => {
+    const status = await checkRuntimeSchemaDrift(
+      metaClient({
+        schema_version: 1,
+        checksum: "projected",
+        artifact_checksum: "server",
         resources: [],
       }),
       "client",

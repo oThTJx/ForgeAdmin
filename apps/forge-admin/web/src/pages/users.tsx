@@ -1,6 +1,6 @@
 import { usersResource } from "@/admin";
-import { CrudPage } from "./crud-page";
+import { CrudModalPage } from "./crud-page";
 
 export function UsersPage() {
-  return <CrudPage resource={usersResource} />;
+  return <CrudModalPage resource={usersResource} />;
 }

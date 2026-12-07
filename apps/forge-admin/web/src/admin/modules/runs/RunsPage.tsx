@@ -1,5 +1,6 @@
 import { ReloadOutlined, PlayCircleOutlined } from "@ant-design/icons";
-import { App, Button, Drawer, Form, Input, Select, Space, Table, Tag, Typography } from "antd";
+import { App, Button, Drawer, Form, Input, Modal, Select, Space, Table, Tag, Typography } from "antd";
+import { DIALOG_WIDTHS } from "@/admin";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
@@ -90,6 +91,8 @@ export function RunsPage() {
     modal.confirm({
       title: t(decision === "approve" ? "runs.approveTitle" : "runs.rejectTitle"),
       content: t("runs.reviewBody", { id: detail.id }),
+      okText: t(decision === "approve" ? "runs.approve" : "runs.reject"),
+      okButtonProps: { danger: decision === "reject" },
       onOk: async () => {
         try {
           await adminApi.runs.review(detail.id, { decision });
@@ -165,7 +168,7 @@ export function RunsPage() {
 
       <Drawer
         open={!!detail}
-        width={560}
+        width={DIALOG_WIDTHS.detailDrawer}
         title={detail ? t("runs.detailTitle", { id: detail.id }) : ""}
         onClose={() => setDetail(null)}
         extra={
@@ -223,16 +226,14 @@ export function RunsPage() {
         ) : null}
       </Drawer>
 
-      <Drawer
+      <Modal
         open={startOpen}
         title={t("runs.start")}
-        onClose={() => setStartOpen(false)}
-        destroyOnClose
-        extra={
-          <Button type="primary" onClick={() => void onStart()}>
-            {t("runs.start")}
-          </Button>
-        }
+        width={DIALOG_WIDTHS.smallModal}
+        okText={t("runs.start")}
+        cancelText={t("common.cancel")}
+        onOk={() => void onStart()}
+        onCancel={() => setStartOpen(false)}
       >
         <Form
           form={form}
@@ -253,7 +254,7 @@ export function RunsPage() {
             <Input.TextArea rows={6} placeholder='{"case":"demo"}' />
           </Form.Item>
         </Form>
-      </Drawer>
+      </Modal>
     </AdminPage>
   );
 }

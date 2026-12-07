@@ -1,6 +1,7 @@
 import { BgColorsOutlined, CheckOutlined } from "@ant-design/icons";
 import { Button, ColorPicker, Divider, Drawer, Segmented, Switch, Typography } from "antd";
 import { useTranslation } from "react-i18next";
+import { DIALOG_WIDTHS } from "@/admin";
 import {
   DEFAULT_PRIMARY,
   useThemeSettings,
@@ -28,7 +29,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
   return (
     <Drawer
       title={t("theme.title")}
-      width={360}
+      width={DIALOG_WIDTHS.settings}
       open={open}
       onClose={onClose}
       className="fa-settings-drawer"

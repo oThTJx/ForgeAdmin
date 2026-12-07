@@ -178,10 +178,14 @@ fn document_includes_schema_version_and_checksum() {
     assert_eq!(a.schema_version, forge_admin_runtime::ADMIN_SPEC_VERSION);
     assert!(!a.checksum.is_empty());
     assert_eq!(a.checksum, b.checksum);
+    assert!(!a.artifact_checksum.is_empty());
+    assert_eq!(a.artifact_checksum, b.artifact_checksum);
 
     let viewer = AdminMeta::build(&PermissionPolicy::new(), &order_viewer(), &[orders_spec()]);
     // Different principal projection (field ACL) changes checksum.
     assert_ne!(a.checksum, viewer.checksum);
+    // Artifact checksum is ACL-independent and matches export algorithm input.
+    assert_eq!(a.artifact_checksum, viewer.artifact_checksum);
 }
 
 #[tokio::test]

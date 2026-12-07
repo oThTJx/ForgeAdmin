@@ -20,6 +20,91 @@
   background: transparent !important;
 }
 
+/* Pro Layout inherits `transition: all` on sider children / menu scroller —
+   kill it so width collapse and submenu open don't fight each other. */
+.fa-shell .ant-pro-sider .ant-layout-sider-children,
+.fa-shell .ant-pro-sider .ant-layout-sider-children > div:has(> .ant-pro-sider-menu) {
+  transition: none !important;
+}
+
+.fa-shell .ant-pro-sider .ant-menu-root {
+  transition: width 0.2s var(--fa-ease) !important;
+}
+
+/* Vertical submenu open/close is instant (menuProps.motion off). Only the
+   chevron rotates — same pattern as Linear / VS Code / most admin siders. */
+.fa-shell .ant-pro-sider .ant-menu-submenu {
+  transition: none !important;
+}
+
+.fa-shell .ant-pro-sider .ant-menu-submenu-arrow {
+  transition: transform 0.18s var(--fa-ease) !important;
+}
+
+/* Belt-and-suspenders: never animate measured height even if motion leaks. */
+.fa-shell .ant-pro-sider .ant-motion-collapse,
+.fa-shell .ant-pro-sider .ant-motion-collapse-enter,
+.fa-shell .ant-pro-sider .ant-motion-collapse-leave,
+.fa-shell .ant-pro-sider .ant-motion-collapse-enter-active,
+.fa-shell .ant-pro-sider .ant-motion-collapse-leave-active {
+  transition: none !important;
+  animation: none !important;
+}
+
+.fa-shell .ant-pro-sider .ant-menu-submenu-title {
+  transition:
+    background-color var(--fa-duration) var(--fa-ease),
+    color var(--fa-duration) var(--fa-ease) !important;
+}
+
+.fa-shell .ant-pro-sider .ant-menu-item {
+  transition:
+    background-color var(--fa-duration) var(--fa-ease),
+    color var(--fa-duration) var(--fa-ease) !important;
+}
+
+/* Pro Layout wraps the menu in an anonymous overflow:auto flex child.
+   Chromium ignores ::-webkit-scrollbar when scrollbar-width/color are set,
+   so keep the standard properties Firefox-only. */
+.fa-shell .ant-pro-sider .ant-layout-sider-children > div:has(> .ant-pro-sider-menu)::-webkit-scrollbar {
+  width: var(--fa-sider-scrollbar-size);
+  height: var(--fa-sider-scrollbar-size);
+}
+
+.fa-shell .ant-pro-sider .ant-layout-sider-children > div:has(> .ant-pro-sider-menu)::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.fa-shell .ant-pro-sider .ant-layout-sider-children > div:has(> .ant-pro-sider-menu)::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.fa-shell .ant-pro-sider .ant-layout-sider-children > div:has(> .ant-pro-sider-menu)::-webkit-scrollbar-thumb {
+  background-color: var(--fa-sider-scrollbar-thumb);
+  background-clip: padding-box;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  min-height: 32px;
+}
+
+.fa-shell .ant-pro-sider .ant-layout-sider-children > div:has(> .ant-pro-sider-menu)::-webkit-scrollbar-thumb:hover,
+.fa-shell .ant-pro-sider:hover .ant-layout-sider-children > div:has(> .ant-pro-sider-menu)::-webkit-scrollbar-thumb {
+  background-color: var(--fa-sider-scrollbar-thumb-hover);
+}
+
+.fa-shell .ant-pro-sider .ant-layout-sider-children > div:has(> .ant-pro-sider-menu)::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@supports (-moz-appearance: none) {
+  .fa-shell .ant-pro-sider .ant-layout-sider-children > div:has(> .ant-pro-sider-menu) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--fa-sider-scrollbar-thumb) transparent;
+  }
+}
+
 [data-sider="classic"] .fa-shell .ant-pro-sider {
   border-right-color: var(--fa-sider-border);
 }
@@ -36,8 +121,20 @@
 
 .fa-shell .ant-pro-sider-logo {
   min-height: var(--fa-header-h);
-  padding-inline: var(--fa-space-4);
+  padding-inline: var(--fa-sider-inline) !important;
   border-bottom: 1px solid var(--fa-sider-border);
+  display: flex;
+  align-items: center;
+}
+
+.fa-shell .ant-pro-sider-logo > a,
+.fa-shell .ant-pro-sider-logo .ant-pro-sider-logo-text {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 10px;
+  margin: 0 !important;
+  padding: 0 !important;
+  min-width: 0;
 }
 
 .fa-shell .ant-pro-sider-logo h1 {
@@ -47,6 +144,7 @@
   align-items: flex-start;
   justify-content: center;
   gap: 1px;
+  margin: 0 !important;
   font-family: var(--fa-font-serif);
   font-size: 1.15rem;
   font-weight: 600;
@@ -66,7 +164,17 @@
 
 .fa-shell .ant-pro-sider .ant-menu {
   background: transparent;
-  padding: var(--fa-space-3) var(--fa-space-2);
+  padding-block: var(--fa-space-3);
+  padding-inline: var(--fa-sider-menu-pad);
+}
+
+.fa-shell .ant-pro-sider:not(.ant-pro-sider-collapsed) .ant-menu-item,
+.fa-shell .ant-pro-sider:not(.ant-pro-sider-collapsed) .ant-menu-submenu-title {
+  /* menu pad + item pad = --fa-sider-inline, matching logo mark. */
+  padding-inline-start: calc(
+    var(--fa-sider-inline) - var(--fa-sider-menu-pad)
+  ) !important;
+  padding-inline-end: var(--fa-sider-menu-pad) !important;
 }
 
 .fa-shell .ant-pro-sider .ant-menu-item,
@@ -80,6 +188,20 @@
   font-size: var(--fa-font-sm);
 }
 
+.fa-shell .ant-pro-sider:not(.ant-pro-sider-collapsed) .ant-menu-item .anticon,
+.fa-shell
+  .ant-pro-sider:not(.ant-pro-sider-collapsed)
+  .ant-menu-submenu-title
+  .anticon,
+.fa-shell
+  .ant-pro-sider:not(.ant-pro-sider-collapsed)
+  .ant-pro-base-menu-vertical-item-icon,
+.fa-shell
+  .ant-pro-sider:not(.ant-pro-sider-collapsed)
+  .ant-pro-base-menu-inline-item-icon {
+  margin-inline: 0 10px !important;
+}
+
 .fa-shell .ant-pro-sider .ant-menu-item:hover,
 .fa-shell .ant-pro-sider .ant-menu-submenu-title:hover {
   background: var(--fa-sider-item-hover) !important;
@@ -90,11 +212,310 @@
   font-weight: 600;
   background: var(--fa-menu-selected-bg) !important;
   color: var(--fa-sider-text-active) !important;
-  box-shadow: inset 0 0 0 1px
-    color-mix(in srgb, var(--fa-brand) 20%, transparent);
+  /* Avoid inset shadows — they re-paint on every submenu height animation. */
+  box-shadow: none !important;
+  outline: 1px solid color-mix(in srgb, var(--fa-brand) 28%, transparent);
+  outline-offset: -1px;
 }
 
 .fa-shell .ant-pro-sider .ant-menu-item-selected::after {
+  display: none !important;
+}
+
+/* Collapsed rail only — never target submenu popups (they portal outside / nest separately). */
+.fa-shell .ant-pro-sider.ant-pro-sider-collapsed .ant-layout-sider-children > div > .ant-menu {
+  padding-inline: 0;
+}
+
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-item,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title {
+  width: var(--fa-sider-collapsed-item) !important;
+  min-width: var(--fa-sider-collapsed-item);
+  height: var(--fa-sider-collapsed-item) !important;
+  line-height: var(--fa-sider-collapsed-item) !important;
+  margin-inline: auto !important;
+  margin-block: 4px !important;
+  padding-inline: 0 !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+}
+
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-item
+  .ant-menu-title-content,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-item
+  > a,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-item
+  .ant-pro-base-menu-vertical-item-title,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-item
+  .ant-pro-base-menu-inline-item-title,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title
+  .ant-menu-title-content,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title
+  .ant-pro-base-menu-vertical-item-title,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title
+  .ant-pro-base-menu-inline-item-title {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 1;
+}
+
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-item
+  .ant-pro-base-menu-vertical-item-icon,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-item
+  .ant-pro-base-menu-inline-item-icon,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-item
+  .anticon,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title
+  .ant-pro-base-menu-vertical-item-icon,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title
+  .anticon {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  margin: 0 !important;
+  font-size: 16px !important;
+  line-height: 1 !important;
+}
+
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-item
+  .ant-pro-base-menu-vertical-item-text,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-item
+  .ant-pro-base-menu-inline-item-text,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title
+  .ant-pro-base-menu-vertical-item-text,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title
+  .ant-pro-base-menu-inline-item-text,
+.fa-shell
+  .ant-pro-sider.ant-pro-sider-collapsed
+  .ant-layout-sider-children
+  > div
+  > .ant-menu
+  > .ant-menu-submenu
+  > .ant-menu-submenu-title
+  .ant-menu-submenu-arrow {
+  display: none !important;
+}
+
+.fa-shell .ant-pro-sider.ant-pro-sider-collapsed .ant-pro-sider-logo {
+  padding-inline: 0 !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+}
+
+.fa-shell .ant-pro-sider.ant-pro-sider-collapsed .ant-pro-sider-logo > a {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: var(--fa-sider-collapsed-item);
+  height: var(--fa-sider-collapsed-item);
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.fa-shell .ant-pro-sider.ant-pro-sider-collapsed .fa-logo {
+  /* Keep the mark optically centered in the same 40px rail as menu icons. */
+  flex: none;
+}
+
+.fa-shell .ant-pro-sider.ant-pro-sider-collapsed .ant-pro-sider-logo h1 {
+  display: none;
+}
+
+/* Collapsed submenu popup portals outside the sider. Keep light/dark content
+   modes visually identical by using sider tokens + a theme-invariant shadow,
+   and by neutralizing Ant `menu-light` / `menu-dark` algorithm leftovers. */
+.ant-menu-submenu-popup,
+.ant-menu-submenu-popup.ant-menu-light,
+.ant-menu-submenu-popup.ant-menu-dark {
+  z-index: 1050;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+
+.ant-menu-submenu-popup .ant-menu,
+.ant-menu-submenu-popup .ant-menu-sub,
+.ant-menu-submenu-popup.ant-menu-light .ant-menu,
+.ant-menu-submenu-popup.ant-menu-dark .ant-menu {
+  background: var(--fa-sider-bg) !important;
+  color: var(--fa-sider-text) !important;
+  border: 1px solid var(--fa-sider-border) !important;
+  border-radius: var(--fa-radius-md) !important;
+  box-shadow: var(--fa-menu-popup-shadow) !important;
+  padding: 8px !important;
+  min-width: 168px;
+  list-style: none;
+}
+
+.ant-menu-submenu-popup .ant-menu-item,
+.ant-menu-submenu-popup .ant-menu-submenu-title,
+.ant-menu-submenu-popup.ant-menu-dark .ant-menu-item,
+.ant-menu-submenu-popup.ant-menu-light .ant-menu-item {
+  width: auto !important;
+  min-width: 0;
+  height: 36px !important;
+  line-height: 36px !important;
+  margin: 2px 0 !important;
+  padding-inline: 10px !important;
+  border-radius: var(--fa-radius-sm) !important;
+  color: var(--fa-sider-text) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+
+.ant-menu-submenu-popup .ant-menu-item:hover,
+.ant-menu-submenu-popup .ant-menu-submenu-title:hover,
+.ant-menu-submenu-popup .ant-menu-item-active,
+.ant-menu-submenu-popup.ant-menu-dark .ant-menu-item:hover,
+.ant-menu-submenu-popup.ant-menu-light .ant-menu-item:hover {
+  background: var(--fa-sider-item-hover) !important;
+  color: var(--fa-sider-text-active) !important;
+}
+
+.ant-menu-submenu-popup .ant-menu-item-selected,
+.ant-menu-submenu-popup.ant-menu-dark .ant-menu-item-selected,
+.ant-menu-submenu-popup.ant-menu-light .ant-menu-item-selected {
+  background: var(--fa-menu-selected-bg) !important;
+  color: var(--fa-sider-text-active) !important;
+  font-weight: 600;
+}
+
+.ant-menu-submenu-popup .ant-menu-item-selected::after,
+.ant-menu-submenu-popup .ant-menu-item::after {
+  display: none !important;
+}
+
+.ant-menu-submenu-popup .ant-menu-title-content,
+.ant-menu-submenu-popup .ant-pro-base-menu-vertical-item-title,
+.ant-menu-submenu-popup .ant-pro-base-menu-inline-item-title {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  color: inherit !important;
+}
+
+.ant-menu-submenu-popup .ant-pro-base-menu-vertical-item-text,
+.ant-menu-submenu-popup .ant-pro-base-menu-inline-item-text,
+.ant-menu-submenu-popup .ant-menu-title-content,
+.ant-menu-submenu-popup .ant-menu-title-content a {
+  display: inline !important;
+  color: inherit !important;
+  opacity: 1 !important;
+}
+
+.ant-menu-submenu-popup .ant-pro-base-menu-vertical-item-icon,
+.ant-menu-submenu-popup .ant-pro-base-menu-inline-item-icon {
   display: none !important;
 }
 

@@ -32,6 +32,7 @@ apps/forge-admin/web/          # 唯一前端 package
 2. **schema checksum**：`src/shell/manifest.ts` 必须导出 `schemaChecksum: ADMIN_SCHEMA_CHECKSUM`。
 3. **菜单契约**：服务端 `component_key` 必须存在于 `src/registry.tsx`。
 4. **验收**：`node scripts/check-admin-frontends.mjs` + `scripts/check-frontend-isolation.sh`（或 `.ps1`）+ `pnpm` lint/typecheck/test/build。本地 Playwright 辅助脚本（`apps/forge-admin/web/scripts/ui-*.mjs`）默认不是 CI 门禁；在 Admin stack 已启动时设 `REQUIRE_E2E=1` 可经 `scripts/check-standards.ps1` 跑黄金路径（`e2e-admin.ps1` / `.sh`）。
+5. **弹窗选择**：新建/编辑短表单用 `Modal`，长表单与详情用 `Drawer`，确认用 `Popconfirm` / `modal.confirm`；宽度取 `src/admin/shell/dialogs.ts` 的 `DIALOG_WIDTHS`，页面直接选 `CrudModalPage` / `CrudDrawerPage`，细则见 [STANDARDS.md](STANDARDS.md) §4.8。
 
 ## 本地开发
 

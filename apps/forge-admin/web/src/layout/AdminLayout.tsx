@@ -50,6 +50,16 @@ import { Watermark } from "./Watermark";
 
 const COLLAPSE_KEY = "forge_sider_collapsed";
 
+/** Disable Ant Design Menu's JS height accordion (ant-motion-collapse).
+ *  Height measurement causes layout thrash on every open/close; mainstream
+ *  siders (Linear / VS Code) keep expand/collapse instant and animate only
+ *  the chevron. `motion` wins over antd's hardcoded `defaultMotions`. */
+const MENU_MOTION_OFF = {
+  motionAppear: false,
+  motionEnter: false,
+  motionLeave: false,
+} as const;
+
 function navIcon(key: string): ReactNode {
   switch (key) {
     case "dashboard":
@@ -205,6 +215,7 @@ export function AdminLayout() {
             "aria-label": nextCollapsed ? t("a11y.expand") : t("a11y.collapse"),
           });
         }}
+        menuProps={{ motion: MENU_MOTION_OFF }}
         location={{ pathname: location.pathname }}
         route={route}
         token={{

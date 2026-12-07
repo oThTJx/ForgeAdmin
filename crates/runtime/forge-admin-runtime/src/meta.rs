@@ -3,6 +3,7 @@
 use crate::error::AdminResult;
 use crate::policy::{AdminPolicy, AdminPrincipal};
 use crate::provider::AdminRuntime;
+use crate::schema_export::build_admin_schema;
 use crate::validation::{export_fields, import_fields};
 use forge_contracts::admin::{
     ActionSpec, AdminResourceSpec, FieldSpec, FieldVisibility, RelationSpec, ViewKind,
@@ -16,7 +17,11 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Serialize)]
 pub struct AdminMetaDocument {
     pub schema_version: u32,
+    /// Checksum of the principal-projected meta body (changes with field ACL).
     pub checksum: String,
+    /// Checksum of the full Admin schema artifact (same algorithm as
+    /// `export-admin-schema` / `admin-schema.json`). Shells compare this for drift.
+    pub artifact_checksum: String,
     pub resources: Vec<AdminMetaResource>,
 }
 
@@ -107,9 +112,11 @@ impl AdminMeta {
             "resources": projected,
         });
         let checksum = checksum_of(&body);
+        let artifact_checksum = build_admin_schema(resources).checksum;
         AdminMetaDocument {
             schema_version: ADMIN_SPEC_VERSION,
             checksum,
+            artifact_checksum,
             resources: projected,
         }
     }

@@ -24,14 +24,6 @@ export const componentRegistry: Record<string, ComponentType> = {
   "biz.crm.products": lazy(() =>
     import("./pages/crm").then((m) => ({ default: m.CrmProductsPage })),
   ),
-  "biz.distribution": lazy(() =>
-    import("./pages/distribution").then((m) => ({
-      default: m.DistributionPlanList,
-    })),
-  ),
-  "biz.mall": lazy(() =>
-    import("./pages/mall").then((m) => ({ default: m.MallOrderList })),
-  ),
   "biz.orders": lazy(() =>
     import("./pages/orders").then((m) => ({ default: m.OrderList })),
   ),
@@ -61,12 +53,6 @@ export const componentRegistry: Record<string, ComponentType> = {
   ),
   "ops.jobs": lazy(() =>
     import("./pages/jobs").then((m) => ({ default: m.JobsPage })),
-  ),
-  "ops.kb": lazy(() =>
-    import("./pages/kb").then((m) => ({ default: m.KbPage })),
-  ),
-  "ops.mcp": lazy(() =>
-    import("./pages/mcp").then((m) => ({ default: m.McpPage })),
   ),
   "ops.messaging.campaigns": lazy(() =>
     import("./pages/messaging").then((m) => ({ default: m.MessagingCampaignsPage })),

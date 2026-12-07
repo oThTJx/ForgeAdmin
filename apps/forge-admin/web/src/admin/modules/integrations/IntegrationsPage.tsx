@@ -5,6 +5,7 @@ import {
   Form,
   Input,
   InputNumber,
+  Popconfirm,
   Space,
   Switch,
   Table,
@@ -288,9 +289,14 @@ function ProviderFormCard({
       extra={
         <Space>
           <Button onClick={() => void test()}>{t("integrations.test")}</Button>
-          <Button danger onClick={() => void disable()}>
-            {t("integrations.disable")}
-          </Button>
+          <Popconfirm
+            title={`${t("integrations.disable")}?`}
+            okText={t("integrations.disable")}
+            okButtonProps={{ danger: true }}
+            onConfirm={() => disable()}
+          >
+            <Button danger>{t("integrations.disable")}</Button>
+          </Popconfirm>
           <Button type="primary" onClick={() => void save()}>
             {t("integrations.save")}
           </Button>

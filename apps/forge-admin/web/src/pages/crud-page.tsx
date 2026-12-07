@@ -18,6 +18,7 @@ import {
   columnLabel,
   crudResources,
   defaultProTableOptions,
+  DIALOG_WIDTHS,
   downloadBlob,
   editorLabel,
   fileToBase64,
@@ -27,6 +28,7 @@ import {
   formatNumber,
   formColumns,
   hasPermission,
+  isWideFormEditor,
   permissionParts,
   listFilterValues,
   listRequestFilters,
@@ -691,9 +693,16 @@ export type CrudPageProps = {
   createDefaults?: Row;
   /** Hide the ProTable header title (useful inside master-detail shells). */
   hideTitle?: boolean;
+  /** Overlay width; defaults to the standard width of the chosen variant. */
+  formWidth?: number;
 };
 
-export function CrudPage({
+type CrudPageImplProps = CrudPageProps & {
+  /** Explicit create/edit surface; the page chooses the variant, nothing is inferred at runtime. */
+  formSurface: "modal" | "drawer";
+};
+
+function CrudPage({
   resource,
   tree = false,
   parentField = "parent_id",
@@ -703,7 +712,9 @@ export function CrudPage({
   fixedFilters,
   createDefaults,
   hideTitle = false,
-}: CrudPageProps) {
+  formSurface,
+  formWidth,
+}: CrudPageImplProps) {
   const { t, i18n } = useTranslation();
   const tr = useMemo(
     () => t as unknown as (key: string, vars?: Record<string, string | number>) => string,
@@ -967,6 +978,7 @@ export function CrudPage({
               onClick={() =>
                 modal.confirm({
                   title: t("common.confirmDelete"),
+                  okText: t("common.delete"),
                   okButtonProps: { danger: true },
                   onOk: async () => {
                     try {
@@ -1087,6 +1099,7 @@ export function CrudPage({
     if (!selected.length) return;
     modal.confirm({
       title: t("common.batchDeleteConfirm", { count: selected.length }),
+      okText: t("common.delete"),
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
@@ -1290,6 +1303,40 @@ export function CrudPage({
       />
   );
 
+  const formWidthResolved =
+    formWidth ?? (formSurface === "modal" ? DIALOG_WIDTHS.formModal : DIALOG_WIDTHS.formDrawer);
+  const formTitle = `${drawer.mode === "edit" ? t("common.edit") : t("common.create")} · ${t(resource.titleKey)}`;
+  const closeForm = () => setDrawer((previous) => ({ ...previous, open: false }));
+  const formBody = (
+    <Form form={form} layout="vertical" requiredMark="optional">
+      <div className="fa-form-grid">
+        {formColumns(resource, drawer.mode).map((column) => (
+          <Form.Item
+            key={column.key}
+            name={column.key}
+            label={columnLabel(column, tr)}
+            extra={
+              column.key === "allowed_entries"
+                ? t("users.entriesHelp")
+                : column.key === "password"
+                  ? t("users.passwordRule")
+                  : column.key === "component_key"
+                    ? t("menus.componentKeyHint")
+                    : column.key === "permissions" && resource.key === "system.roles"
+                      ? t("roles.permissionHint")
+                      : undefined
+            }
+            rules={column.required ? [{ required: true }] : undefined}
+            valuePropName={column.editor?.type === "switch" ? "checked" : "value"}
+            className={isWideFormEditor(column) ? "fa-form-span" : undefined}
+          >
+            <EditorField column={column} />
+          </Form.Item>
+        ))}
+      </div>
+    </Form>
+  );
+
   return (
     <>
       {hideTitle ? (
@@ -1299,53 +1346,43 @@ export function CrudPage({
           {table}
         </AdminPage>
       )}
-      <Drawer
-        title={`${drawer.mode === "edit" ? t("common.edit") : t("common.create")} · ${t(resource.titleKey)}`}
-        width={560}
-        open={drawer.open}
-        forceRender
-        onClose={() => setDrawer((prev) => ({ ...prev, open: false }))}
-        extra={
-          <Space>
-            <Button onClick={() => setDrawer((prev) => ({ ...prev, open: false }))}>{t("common.cancel")}</Button>
-            <Button type="primary" loading={saving} onClick={() => void submit()}>
-              {t("common.save")}
-            </Button>
-          </Space>
-        }
-      >
-        <Form form={form} layout="vertical" requiredMark="optional">
-          <div className="fa-form-grid">
-            {formColumns(resource, drawer.mode).map((column) => (
-              <Form.Item
-                key={column.key}
-                name={column.key}
-                label={columnLabel(column, tr)}
-                extra={
-                  column.key === "allowed_entries"
-                    ? t("users.entriesHelp")
-                    : column.key === "password"
-                      ? t("users.passwordRule")
-                      : column.key === "component_key"
-                        ? t("menus.componentKeyHint")
-                        : column.key === "permissions" && resource.key === "system.roles"
-                          ? t("roles.permissionHint")
-                          : undefined
-                }
-                rules={column.required ? [{ required: true }] : undefined}
-                valuePropName={column.editor?.type === "switch" ? "checked" : "value"}
-                className={column.editor?.type === "menuTree" || column.editor?.type === "textarea" ? "fa-form-span" : undefined}
-              >
-                <EditorField column={column} />
-              </Form.Item>
-            ))}
-          </div>
-        </Form>
-      </Drawer>
+      {formSurface === "modal" ? (
+        <Modal
+          title={formTitle}
+          width={formWidthResolved}
+          open={drawer.open}
+          forceRender
+          okText={t("common.save")}
+          cancelText={t("common.cancel")}
+          confirmLoading={saving}
+          onOk={() => void submit()}
+          onCancel={closeForm}
+        >
+          {formBody}
+        </Modal>
+      ) : (
+        <Drawer
+          title={formTitle}
+          width={formWidthResolved}
+          open={drawer.open}
+          forceRender
+          onClose={closeForm}
+          extra={
+            <Space>
+              <Button onClick={closeForm}>{t("common.cancel")}</Button>
+              <Button type="primary" loading={saving} onClick={() => void submit()}>
+                {t("common.save")}
+              </Button>
+            </Space>
+          }
+        >
+          {formBody}
+        </Drawer>
+      )}
 
       <Drawer
         title={t("common.recycle")}
-        width={720}
+        width={DIALOG_WIDTHS.tableDrawer}
         open={recycle.open}
         onClose={() => setRecycle((prev) => ({ ...prev, open: false }))}
       >
@@ -1398,6 +1435,7 @@ export function CrudPage({
                   onClick={() =>
                     modal.confirm({
                       title: t("common.purgeConfirm"),
+                      okText: t("common.purge"),
                       okButtonProps: { danger: true },
                       onOk: () =>
                         client
@@ -1420,7 +1458,7 @@ export function CrudPage({
 
       <Drawer
         title={`${t("common.details")} · ${t(resource.titleKey)}`}
-        width={680}
+        width={DIALOG_WIDTHS.detailDrawer}
         open={details.open}
         loading={details.loading}
         onClose={() => setDetails((previous) => ({ ...previous, open: false }))}
@@ -1513,6 +1551,7 @@ export function CrudPage({
 
       <Modal
         title={t("users.resetTitle", { name: String(passwordRow?.username ?? passwordRow?.[resource.idField] ?? "") })}
+        width={DIALOG_WIDTHS.smallModal}
         open={Boolean(passwordRow)}
         onCancel={() => setPasswordRow(null)}
         okText={t("users.resetPassword")}
@@ -1548,4 +1587,12 @@ export function CrudPage({
 
     </>
   );
+}
+
+export function CrudModalPage(props: CrudPageProps) {
+  return <CrudPage {...props} formSurface="modal" />;
+}
+
+export function CrudDrawerPage(props: CrudPageProps) {
+  return <CrudPage {...props} formSurface="drawer" />;
 }

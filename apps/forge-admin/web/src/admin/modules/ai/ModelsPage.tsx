@@ -15,6 +15,7 @@ import {
 } from "antd";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DIALOG_WIDTHS } from "@/admin";
 import { AdminPage } from "@/components/AdminPage";
 import type { AiModelRow } from "./types";
 import { useAiPolicy } from "./useAiPolicy";
@@ -115,6 +116,8 @@ export function ModelsPage() {
             </Button>
             <Popconfirm
               title={t("ai.removeModelConfirm")}
+              okText={t("common.delete")}
+              okButtonProps={{ danger: true }}
               onConfirm={async () => {
                 if (!policy) return;
                 const models = policy.models.filter((m) => m.id !== row.id);
@@ -200,8 +203,10 @@ export function ModelsPage() {
         open={open}
         confirmLoading={saving}
         onCancel={() => setOpen(false)}
-        destroyOnHidden
-        width={560}
+        okText={t("common.save")}
+        cancelText={t("common.cancel")}
+        forceRender
+        width={DIALOG_WIDTHS.formModal}
         onOk={async () => {
           if (!policy) return;
           const values = await form.validateFields();

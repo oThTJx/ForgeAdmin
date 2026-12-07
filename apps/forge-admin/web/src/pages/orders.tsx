@@ -1,9 +1,9 @@
-import { App, Button, Space } from "antd";
+import { App, Button, Popconfirm, Space } from "antd";
 import { useGetIdentity } from "@refinedev/core";
 import { useTranslation } from "react-i18next";
 import { hasPermission, ordersResource } from "@/admin";
 import { adminApi } from "@/forge-client";
-import { CrudPage } from "./crud-page";
+import { CrudModalPage } from "./crud-page";
 
 export function OrderList() {
   const { t } = useTranslation();
@@ -14,7 +14,7 @@ export function OrderList() {
   const allowCancel = hasPermission(permissions, "orders", "cancel");
 
   return (
-    <CrudPage
+    <CrudModalPage
       resource={ordersResource}
       extraActions={(row, { reload }) => {
         const status = String(row.status ?? "draft");
@@ -42,23 +42,26 @@ export function OrderList() {
               </Button>
             ) : null}
             {showCancel ? (
-              <Button
-                type="link"
-                danger
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await adminApi.recordAction(ordersResource, String(row.id), "cancel", {});
+              <Popconfirm
+                title={`${t("orders.cancelOrder")}?`}
+                okText={t("orders.cancelOrder")}
+                okButtonProps={{ danger: true }}
+                onConfirm={() =>
+                  adminApi
+                    .recordAction(ordersResource, String(row.id), "cancel", {})
+                    .then(() => {
                       message.success(t("orders.cancelled"));
                       reload();
-                    } catch (e) {
-                      message.error(e instanceof Error ? e.message : String(e));
-                    }
-                  })();
-                }}
+                    })
+                    .catch((e: unknown) =>
+                      message.error(e instanceof Error ? e.message : String(e)),
+                    )
+                }
               >
-                {t("orders.cancelOrder")}
-              </Button>
+                <Button type="link" danger>
+                  {t("orders.cancelOrder")}
+                </Button>
+              </Popconfirm>
             ) : null}
           </Space>
         );

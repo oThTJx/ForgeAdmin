@@ -13,6 +13,7 @@ import {
 } from "antd";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DIALOG_WIDTHS } from "@/admin";
 import { AdminPage } from "@/components/AdminPage";
 import { adminApi } from "@/forge-client";
 import type { AiProviderRow } from "./types";
@@ -113,6 +114,8 @@ export function ProvidersPage() {
             </Button>
             <Popconfirm
               title={t("ai.removeProviderConfirm")}
+              okText={t("common.delete")}
+              okButtonProps={{ danger: true }}
               onConfirm={async () => {
                 if (!policy) return;
                 const next = policy.providers.filter((p) => p.name !== row.name);
@@ -143,7 +146,12 @@ export function ProvidersPage() {
           <Button icon={<ReloadOutlined />} onClick={() => void reload()}>
             {t("common.refresh")}
           </Button>
-          <Popconfirm title={t("ai.resetConfirm")} onConfirm={() => void reset()}>
+          <Popconfirm
+            title={t("ai.resetConfirm")}
+            okText={t("ai.reset")}
+            okButtonProps={{ danger: true }}
+            onConfirm={() => void reset()}
+          >
             <Button icon={<UndoOutlined />} loading={saving}>
               {t("ai.reset")}
             </Button>
@@ -181,9 +189,12 @@ export function ProvidersPage() {
       <Modal
         title={editing ? t("ai.editProvider") : t("ai.addProvider")}
         open={open}
+        width={DIALOG_WIDTHS.smallModal}
         confirmLoading={saving}
+        okText={t("common.save")}
+        cancelText={t("common.cancel")}
         onCancel={() => setOpen(false)}
-        destroyOnHidden
+        forceRender
         onOk={async () => {
           if (!policy) return;
           const values = await form.validateFields();

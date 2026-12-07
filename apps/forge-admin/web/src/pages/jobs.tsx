@@ -263,6 +263,7 @@ export function JobsPage() {
                       onClick={() =>
                         modal.confirm({
                           title: t("common.confirmDelete"),
+                          okText: t("common.delete"),
                           okButtonProps: { danger: true },
                           onOk: () =>
                             adminApi
@@ -381,6 +382,7 @@ export function JobsPage() {
                         onClick={() =>
                           modal.confirm({
                             title: t("jobs.discardConfirm"),
+                            okText: t("jobs.discard"),
                             okButtonProps: { danger: true },
                             onOk: () =>
                               adminApi
@@ -482,6 +484,7 @@ export function JobsPage() {
         onCancel={() => setEnqueueOpen(false)}
         onOk={() => void enqueue()}
         okText={t("jobs.enqueue")}
+        cancelText={t("common.cancel")}
       >
         <Form form={enqueueForm} layout="vertical">
           <Form.Item name="name" label={t("jobs.job")} rules={[{ required: true }]}>
@@ -498,6 +501,8 @@ export function JobsPage() {
         open={scheduleOpen}
         onCancel={() => setScheduleOpen(false)}
         onOk={() => void saveSchedule()}
+        okText={t("common.save")}
+        cancelText={t("common.cancel")}
       >
         <Form form={scheduleForm} layout="vertical">
           <Form.Item name="job" label={t("jobs.job")} rules={[{ required: true }]}>
