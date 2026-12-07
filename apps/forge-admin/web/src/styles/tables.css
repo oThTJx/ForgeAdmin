@@ -46,26 +46,24 @@
   box-shadow: none;
 }
 
-/* Data pages fill the remaining viewport height while still allowing tall
-   result sets to grow the document. */
+/* Fill remaining page-body height when rows are few; grow with rows when
+   tall. flex-shrink must stay 0 — min-height:0 + shrink let the table paint
+   outside the card background while the card stayed viewport-tall. */
 .fa-data-page,
 .fa-table-card {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
 }
 
 .fa-data-page > .fa-data-card {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
 }
 
 .fa-data-page > .fa-data-card > .ant-pro-card-body {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
 }
@@ -76,15 +74,14 @@
 .fa-data-page .ant-spin-container,
 .fa-table-card .ant-spin-nested-loading,
 .fa-table-card .ant-spin-container {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
 }
 
 .fa-data-page .ant-table,
 .fa-table-card .ant-table {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
 }
 
 .fa-data-page .ant-table-pagination,
