@@ -20,49 +20,62 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
 import { adminApi } from "../forge-client";
+import { MetricCardsSkeleton, TableSkeleton } from "../components/skeletons";
+import { useAsyncResource } from "../shell/use-async-resource";
+import { usePageVisible } from "../shell/use-page-visible";
+import { usePolling } from "../shell/use-polling";
 
 type DiskRow = MonitorSnapshot["disks"][number];
 
 export function ServerMonitorPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
-  const [snapshot, setSnapshot] = useState<MonitorSnapshot | null>(null);
-  const [dbOk, setDbOk] = useState<boolean | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshedAt, setRefreshedAt] = useState<number>(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setSnapshot(await adminApi.monitor());
-      setRefreshedAt(Date.now());
-      setLoadError(null);
-    } catch (error) {
-      const text = (error as Error).message || t("server.loadFailed");
-      setLoadError(text);
-      message.error(text);
-    } finally {
-      setLoading(false);
-    }
-    try {
-      await adminApi.ready();
-      setDbOk(true);
-    } catch {
-      setDbOk(false);
-    }
-  }, [message, t]);
+  const resource = useAsyncResource(
+    useCallback(async () => {
+      const snapshot = await adminApi.monitor();
+      const dbOk = await adminApi.ready().then(
+        () => true,
+        () => false,
+      );
+      return { snapshot, dbOk };
+    }, []),
+    { snapshot: null as MonitorSnapshot | null, dbOk: null as boolean | null },
+    {
+      onError: (text) => message.error(text || t("server.loadFailed")),
+      onSuccess: () => setRefreshedAt(Date.now()),
+    },
+  );
+  const { snapshot, dbOk } = resource.data;
+  const { reload } = resource;
 
+  const visible = usePageVisible();
+  const wasVisible = useRef(visible);
+
+  // Refresh silently while the tab is foregrounded; pause when hidden so
+  // keep-alive tabs do not poll or flash a table spinner in the background.
+  usePolling(() => void reload({ silent: true }), 10_000, visible);
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), 10_000);
-    return () => window.clearInterval(timer);
-  }, [load]);
+    if (visible && !wasVisible.current) void reload({ silent: true });
+    wasVisible.current = visible;
+  }, [visible, reload]);
+
+  if (resource.initialLoading) {
+    return (
+      <AdminPage title={t("server.title")} subtitle={t("server.autoRefresh")}>
+        <MetricCardsSkeleton count={3} />
+        <div className="fa-card fa-table-card" style={{ marginTop: 16 }}>
+          <TableSkeleton rows={5} columns={5} />
+        </div>
+      </AdminPage>
+    );
+  }
 
   const cpu = snapshot?.cpu.usage_percent ?? 0;
   const memory = snapshot ? percentUsed(snapshot.memory.used, snapshot.memory.total) : 0;
@@ -73,7 +86,7 @@ export function ServerMonitorPage() {
       title={t("server.title")}
       subtitle={t("server.autoRefresh")}
       extra={
-        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+        <Button icon={<ReloadOutlined />} loading={resource.loading} onClick={() => void reload()}>
           {t("common.refresh")}
         </Button>
       }
@@ -157,12 +170,12 @@ export function ServerMonitorPage() {
           pagination={false}
           dataSource={snapshot?.disks ?? []}
           locale={{
-            emptyText: loadError ? (
+            emptyText: resource.error ? (
               <AdminState
                 tone="error"
                 title={t("common.loadFailed")}
-                description={loadError}
-                action={<Button onClick={() => void load()}>{t("common.retry")}</Button>}
+                description={resource.error}
+                action={<Button onClick={() => void reload()}>{t("common.retry")}</Button>}
               />
             ) : (
               <AdminState

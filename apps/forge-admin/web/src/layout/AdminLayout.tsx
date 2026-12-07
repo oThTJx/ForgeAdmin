@@ -28,6 +28,7 @@ import { Breadcrumb, Grid, theme } from "antd";
 import {
   cloneElement,
   isValidElement,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -40,6 +41,7 @@ import { useMenus } from "../menu-context";
 import { useTabs } from "../tab-context";
 import { useThemeSettings } from "../theme-context";
 import { SchemaDriftBanner } from "../components/SchemaDriftBanner";
+import { prefetchComponent } from "../shell/prefetch";
 import { CommandPalette } from "./CommandPalette";
 import { HeaderActions } from "./HeaderActions";
 import { LockScreen } from "./LockScreen";
@@ -161,6 +163,22 @@ export function AdminLayout() {
 
   const route = useMemo(() => ({ path: "/", routes: toProRoutes(nav) }), [nav]);
 
+  const preloadByPath = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of flat ?? []) {
+      if (entry.path) map.set(entry.path, entry.componentKey);
+    }
+    return map;
+  }, [flat]);
+
+  const preload = useCallback(
+    (path?: string) => {
+      if (!path || path.startsWith("dir:")) return;
+      prefetchComponent(preloadByPath.get(path));
+    },
+    [preloadByPath],
+  );
+
   const home = flat?.[0]?.path || "/dashboard";
 
   const trail = useMemo(() => {
@@ -254,6 +272,8 @@ export function AdminLayout() {
             href={
               item.path && !item.path.startsWith("dir:") ? item.path : undefined
             }
+            onMouseEnter={() => preload(item.path)}
+            onFocus={() => preload(item.path)}
             onClick={(event) => {
               event.preventDefault();
               if (item.path && !item.path.startsWith("dir:")) navigate(item.path);

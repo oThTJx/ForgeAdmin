@@ -267,3 +267,10 @@ export function TabProvider({ children }: { children: ReactNode }) {
 export function useTabs() {
   return useContext(Ctx);
 }
+
+/** True inside the tab pane the shell is currently showing; hidden keep-alive panes get false. */
+export const TabActiveContext = createContext(true);
+
+export function useTabActive(): boolean {
+  return useContext(TabActiveContext);
+}

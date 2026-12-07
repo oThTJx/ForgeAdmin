@@ -1,11 +1,13 @@
 import { DIALOG_WIDTHS, dictItemsResource, dictTypesResource } from "@/admin";
 import { SettingOutlined } from "@ant-design/icons";
 import { App, Button, Drawer, List, Typography } from "antd";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
+import { PageSkeleton } from "../components/skeletons";
 import { client } from "../forge-client";
+import { useAsyncResource } from "../shell/use-async-resource";
 import { CrudModalPage } from "./crud-page";
 
 type DictTypeRow = {
@@ -17,40 +19,35 @@ type DictTypeRow = {
 export function DictsPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const [types, setTypes] = useState<DictTypeRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [manageOpen, setManageOpen] = useState(false);
 
-  const loadTypes = useCallback(async () => {
-    setLoading(true);
-    try {
-      const body = await client.get<{ data: DictTypeRow[] }>("/admin/dict-types?_limit=200");
-      const next = body.data ?? [];
-      setTypes(next);
-      setLoadError(null);
-      setSelectedCode((prev) => {
-        if (prev && next.some((row) => row.code === prev)) return prev;
-        return next[0]?.code ?? null;
-      });
-    } catch (error) {
-      const text = (error as Error).message || t("common.loadFailed");
-      setLoadError(text);
-      message.error(text);
-    } finally {
-      setLoading(false);
-    }
-  }, [message, t]);
-
-  useEffect(() => {
-    void loadTypes();
-  }, [loadTypes]);
+  const resource = useAsyncResource(
+    useCallback(
+      () =>
+        client
+          .get<{ data: DictTypeRow[] }>("/admin/dict-types?_limit=200")
+          .then((body) => body.data ?? []),
+      [],
+    ),
+    [] as DictTypeRow[],
+    {
+      onError: (text) => message.error(text || t("common.loadFailed")),
+      onSuccess: (next) =>
+        setSelectedCode((previous) => {
+          if (previous && next.some((row) => row.code === previous)) return previous;
+          return next[0]?.code ?? null;
+        }),
+    },
+  );
+  const types = resource.data;
 
   const selected = useMemo(
     () => types.find((row) => row.code === selectedCode) ?? null,
     [types, selectedCode],
   );
+
+  if (resource.initialLoading) return <PageSkeleton layout="table" />;
 
   return (
     <AdminPage
@@ -66,21 +63,21 @@ export function DictsPage() {
         <aside className="fa-dict-sider fa-card">
           <div className="fa-dict-sider-head">
             <Typography.Text strong>{t("dicts.types")}</Typography.Text>
-            <Button type="link" size="small" onClick={() => void loadTypes()} loading={loading}>
+            <Button type="link" size="small" onClick={() => void resource.reload()} loading={resource.loading}>
               {t("common.refresh")}
             </Button>
           </div>
           <List
             size="small"
-            loading={loading}
+            loading={resource.loading}
             locale={{
-              emptyText: loadError ? (
+              emptyText: resource.error ? (
                 <AdminState
                   tone="error"
                   title={t("common.loadFailed")}
-                  description={loadError}
+                  description={resource.error}
                   action={
-                    <Button type="link" onClick={() => void loadTypes()}>
+                    <Button type="link" onClick={() => void resource.reload()}>
                       {t("common.retry")}
                     </Button>
                   }
@@ -147,7 +144,7 @@ export function DictsPage() {
         open={manageOpen}
         onClose={() => {
           setManageOpen(false);
-          void loadTypes();
+          void resource.reload();
         }}
         destroyOnHidden
       >

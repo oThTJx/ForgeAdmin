@@ -8,6 +8,7 @@ import {
 import { hasPermission, type JobSchedule, type JobsSnapshot, type JobEnvelope } from "@/admin";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
+import { TableSkeleton } from "../components/skeletons";
 import {
   App,
   Button,
@@ -23,11 +24,21 @@ import {
   Tag,
 } from "antd";
 import { useGetIdentity } from "@refinedev/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "../forge-client";
+import { useAsyncResource } from "../shell/use-async-resource";
 
 type EnqueueForm = { name: string; payload?: string };
+
+const EMPTY_SNAPSHOT: JobsSnapshot = {
+  definitions: [],
+  schedules: [],
+  recent: [],
+  dead_letters: [],
+  backlog: { pending: 0, running: 0, retrying: 0, failed: 0 },
+  scheduler_failures: [],
+};
 type ScheduleForm = {
   job: string;
   cron: string;
@@ -52,39 +63,17 @@ export function JobsPage() {
   const permissions = identity?.permissions ?? [];
   const allowEnqueue = hasPermission(permissions, "task", "enqueue");
   const allowSchedule = hasPermission(permissions, "task", "schedule");
-  const [snapshot, setSnapshot] = useState<JobsSnapshot>({
-    definitions: [],
-    schedules: [],
-    recent: [],
-    dead_letters: [],
-    backlog: { pending: 0, running: 0, retrying: 0, failed: 0 },
-    scheduler_failures: [],
-  });
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const resource = useAsyncResource(
+    useCallback(async () => (await adminApi.jobs()).data, []),
+    EMPTY_SNAPSHOT,
+    { onError: (text) => message.error(text) },
+  );
+  const snapshot = resource.data;
   const [enqueueOpen, setEnqueueOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [editing, setEditing] = useState<JobSchedule | null>(null);
   const [enqueueForm] = Form.useForm<EnqueueForm>();
   const [scheduleForm] = Form.useForm<ScheduleForm>();
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const body = await adminApi.jobs();
-      setSnapshot(body.data);
-      setLoadError(null);
-    } catch (error) {
-      setLoadError((error as Error).message);
-      message.error((error as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [message]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const parsePayload = (value?: string): unknown | null => {
     if (!value?.trim()) return {};
@@ -105,7 +94,7 @@ export function JobsPage() {
       message.success(t("jobs.enqueued"));
       setEnqueueOpen(false);
       enqueueForm.resetFields();
-      await load();
+      await resource.reload();
     } catch (error) {
       message.error((error as Error).message);
     }
@@ -149,7 +138,7 @@ export function JobsPage() {
       else await adminApi.createSchedule(body);
       message.success(t("common.saved"));
       setScheduleOpen(false);
-      await load();
+      await resource.reload();
     } catch (error) {
       message.error((error as Error).message);
     }
@@ -178,16 +167,16 @@ export function JobsPage() {
         >
           <Table<JobSchedule>
             rowKey="id"
-            loading={loading}
+            loading={resource.loading}
             dataSource={snapshot.schedules}
             pagination={false}
             locale={{
-              emptyText: loadError ? (
+              emptyText: resource.error ? (
                 <AdminState
                   tone="error"
                   title={t("common.loadFailed")}
-                  description={loadError}
-                  action={<Button onClick={() => void load()}>{t("common.retry")}</Button>}
+                  description={resource.error}
+                  action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
                 />
               ) : (
                 <AdminState
@@ -232,7 +221,7 @@ export function JobsPage() {
                         .runScheduleNow(row.id)
                         .then(() => {
                           message.success(t("jobs.ranNow"));
-                          void load();
+                          void resource.reload();
                         })
                         .catch((error: Error) => message.error(error.message))
                     }>
@@ -245,7 +234,7 @@ export function JobsPage() {
                         (row.enabled ? adminApi.pauseSchedule(row.id) : adminApi.resumeSchedule(row.id))
                           .then(() => {
                             message.success(row.enabled ? t("jobs.paused") : t("jobs.resumed"));
-                            void load();
+                            void resource.reload();
                           })
                           .catch((error: Error) => message.error(error.message))
                       }
@@ -270,7 +259,7 @@ export function JobsPage() {
                               .deleteSchedule(row.id)
                               .then(() => {
                                 message.success(t("common.deleted"));
-                                void load();
+                                void resource.reload();
                               })
                               .catch((error: Error) => message.error(error.message)),
                         })
@@ -367,7 +356,7 @@ export function JobsPage() {
                             .requeueDead(id)
                             .then(() => {
                               message.success(t("jobs.requeued"));
-                              void load();
+                              void resource.reload();
                             })
                             .catch((error: Error) => message.error(error.message))
                         }
@@ -389,7 +378,7 @@ export function JobsPage() {
                                 .discardDead(id)
                                 .then(() => {
                                   message.success(t("jobs.discarded"));
-                                  void load();
+                                  void resource.reload();
                                 })
                                 .catch((error: Error) => message.error(error.message)),
                           })
@@ -416,7 +405,7 @@ export function JobsPage() {
       title={t("jobs.title")}
       extra={
         <Space wrap>
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+          <Button icon={<ReloadOutlined />} loading={resource.loading} onClick={() => void resource.reload()}>
             {t("common.refresh")}
           </Button>
           {allowEnqueue ? (
@@ -426,7 +415,7 @@ export function JobsPage() {
                   .purgeDeadLetters()
                   .then((res) => {
                     message.success(t("jobs.purged", { count: res.purged }));
-                    void load();
+                    void resource.reload();
                   })
                   .catch((error: Error) => message.error(error.message))
               }
@@ -442,6 +431,12 @@ export function JobsPage() {
         </Space>
       }
     >
+      {resource.initialLoading ? (
+        <div className="fa-card fa-table-card">
+          <TableSkeleton rows={9} columns={5} />
+        </div>
+      ) : (
+      <>
       <Space wrap style={{ marginBottom: 16 }}>
         <Tag>
           {t("jobs.backlog")}: {t("jobs.pending")} {backlog.pending}
@@ -477,6 +472,8 @@ export function JobsPage() {
         </Card>
       ) : null}
       <Tabs items={tabs} />
+      </>
+      )}
 
       <Modal
         title={t("jobs.enqueueTitle")}

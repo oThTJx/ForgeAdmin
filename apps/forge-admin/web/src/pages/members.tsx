@@ -1,11 +1,13 @@
 import { ReloadOutlined } from "@ant-design/icons";
 import { App, Button, Drawer, Popconfirm, Space, Table, Tag, Typography } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
+import { TableSkeleton } from "../components/skeletons";
 import { DIALOG_WIDTHS } from "@/admin";
 import { adminApi } from "@/forge-client";
+import { useAsyncResource } from "../shell/use-async-resource";
 
 type MemberRow = {
   id: string;
@@ -19,37 +21,22 @@ type MemberRow = {
 export function MembersPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const [loading, setLoading] = useState(false);
-  const [rows, setRows] = useState<MemberRow[]>([]);
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [detail, setDetail] = useState<MemberRow | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [acting, setActing] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await adminApi.members.list({
-        start: (page - 1) * pageSize,
-        limit: pageSize,
-      });
-      setRows((res.data ?? []) as MemberRow[]);
-      setTotal(res.total ?? 0);
-      setLoadError(null);
-    } catch (e) {
-      setLoadError(e instanceof Error ? e.message : String(e));
-      message.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [message, page, pageSize]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const resource = useAsyncResource(
+    useCallback(
+      () => adminApi.members.list({ start: (page - 1) * pageSize, limit: pageSize }),
+      [page, pageSize],
+    ),
+    { data: [] as MemberRow[], total: 0 },
+    { onError: (text) => message.error(text) },
+  );
+  const rows = (resource.data.data ?? []) as MemberRow[];
+  const total = resource.data.total ?? 0;
 
   const openDetail = async (id: string) => {
     setDetailLoading(true);
@@ -79,7 +66,7 @@ export function MembersPage() {
         await adminApi.members.revokeSessions(detail.id);
         message.success(t("members.revokeOk"));
       }
-      await load();
+      await resource.reload();
     } catch (e) {
       message.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -90,18 +77,33 @@ export function MembersPage() {
   return (
     <AdminPage
       title={t("members.title")}
-      subtitle={t("common.total", { total })}
+      subtitle={
+        resource.initialLoading ? (
+          <span className="fa-sk-subtitle" aria-hidden />
+        ) : (
+          t("common.total", { total })
+        )
+      }
       extra={
-        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+        <Button
+          icon={<ReloadOutlined />}
+          loading={resource.loading}
+          onClick={() => void resource.reload()}
+        >
           {t("common.refresh")}
         </Button>
       }
     >
+      {resource.initialLoading ? (
+        <div className="fa-card fa-table-card">
+          <TableSkeleton rows={8} columns={5} />
+        </div>
+      ) : (
       <div className="fa-card fa-table-card">
         <Table
           className="fa-protable"
           rowKey="id"
-          loading={loading}
+          loading={resource.loading}
           dataSource={rows}
           onRow={(record) => ({
             onClick: () => void openDetail(record.id),
@@ -142,12 +144,14 @@ export function MembersPage() {
             },
           ]}
           locale={{
-            emptyText: loadError ? (
+            emptyText: resource.error ? (
               <AdminState
                 tone="error"
                 title={t("common.loadFailed")}
-                description={loadError}
-                action={<Button onClick={() => void load()}>{t("common.retry")}</Button>}
+                description={resource.error}
+                action={
+                  <Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>
+                }
               />
             ) : (
               <AdminState
@@ -158,6 +162,7 @@ export function MembersPage() {
           }}
         />
       </div>
+      )}
 
       <Drawer
         title={t("members.detail")}

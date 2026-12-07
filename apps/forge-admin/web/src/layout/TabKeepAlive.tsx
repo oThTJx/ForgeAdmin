@@ -1,17 +1,37 @@
-import { Button, Spin } from "antd";
-import { Suspense } from "react";
+import { Button } from "antd";
+import { Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMenus } from "../menu-context";
 import { componentRegistry } from "../registry";
-import { useTabs } from "../tab-context";
+import { TabActiveContext, useTabs } from "../tab-context";
+import { AdminState } from "../components/AdminState";
+import { PageSkeleton } from "../components/skeletons";
+import { pageArchetype } from "../shell/page-archetypes";
+import { addVisit, isPaneMounted, pruneVisits } from "../shell/tab-visits";
+import { TabErrorBoundary } from "./TabErrorBoundary";
 
 /** Keep opened tab pages mounted; hide inactive ones (admin multi-tab cache). */
 export function TabKeepAlive() {
   const { flat, error, loading, reload } = useMenus();
-  const { tabs, active, remountKeys } = useTabs();
+  const { tabs, active, remountKeys, refreshTab } = useTabs();
   const { t } = useTranslation();
+  const [visited, setVisited] = useState<Set<string>>(() => new Set());
 
-  if (error) {
+  useEffect(() => {
+    setVisited((previous) => addVisit(previous, active));
+  }, [active]);
+
+  useEffect(() => {
+    setVisited((previous) => pruneVisits(previous, tabs.map((tab) => tab.path)));
+  }, [tabs]);
+
+  // First boot without a cached menu tree: keep the page chrome and show a
+  // page-shaped skeleton instead of a blocking full-area spinner.
+  if (flat === null || (loading && flat.length === 0)) {
+    return <PageSkeleton />;
+  }
+
+  if (error && flat.length === 0) {
     return (
       <div className="fa-state-page">
         <div className="fa-state-panel" role="alert">
@@ -25,15 +45,10 @@ export function TabKeepAlive() {
     );
   }
 
-  if (flat === null || loading) {
-    return (
-      <div className="fa-state-page" aria-busy="true">
-        <div className="fa-state-panel">
-          <Spin size="large" />
-          <div style={{ marginTop: 12, color: "var(--fa-text-2)" }}>{t("common.loadMenu")}</div>
-        </div>
-      </div>
-    );
+  // Menus can arrive a commit before the tab list hydrates; avoid a one-frame
+  // "no menu" flash while the shell is still assembling.
+  if (!tabs.length && (loading || flat.length > 0)) {
+    return <PageSkeleton />;
   }
 
   if (!tabs.length) {
@@ -49,10 +64,27 @@ export function TabKeepAlive() {
 
   return (
     <div className="fa-tab-panes">
+      {error ? (
+        <div className="fa-card" style={{ marginBottom: "var(--fa-space-4)" }}>
+          <AdminState
+            tone="error"
+            title={t("states.menuErrorTitle")}
+            description={error}
+            action={
+              <Button size="small" onClick={() => void reload()}>
+                {t("states.retry")}
+              </Button>
+            }
+          />
+        </div>
+      ) : null}
       {tabs.map((tab) => {
         const Comp = componentRegistry[tab.component_key];
         const remount = remountKeys[tab.path] ?? 0;
         const isActive = tab.path === active;
+        // Tabs restored from the previous session stay unmounted until first
+        // activation, so they do not fire data requests on boot.
+        if (!isPaneMounted(visited, tab.path, active)) return null;
         const bindPane = (node: HTMLDivElement | null) => {
           if (!node) return;
           if (isActive) {
@@ -93,16 +125,18 @@ export function TabKeepAlive() {
             className="fa-tab-pane"
             style={{ display: isActive ? "block" : "none" }}
           >
-            <Suspense
-              fallback={
-                <div style={{ padding: 48, textAlign: "center" }}>
-                  <Spin size="large" />
-                  <div style={{ marginTop: 12, color: "var(--fa-text-2)" }}>{t("common.loadPage")}</div>
-                </div>
-              }
-            >
-              <Comp key={`${tab.path}:${remount}`} />
-            </Suspense>
+            <TabActiveContext.Provider value={isActive}>
+              <TabErrorBoundary
+                resetKey={`${tab.path}:${remount}`}
+                onRetry={() => refreshTab(tab.path)}
+              >
+                <Suspense
+                  fallback={<PageSkeleton layout={pageArchetype(tab.component_key)} />}
+                >
+                  <Comp key={`${tab.path}:${remount}`} />
+                </Suspense>
+              </TabErrorBoundary>
+            </TabActiveContext.Provider>
           </div>
         );
       })}

@@ -1055,6 +1055,9 @@ const en: Dict = {
     unknownPageTitle: "Page not registered",
     unknownPageBody:
       "Menu key \"{{key}}\" has no matching page in this build. Ask an administrator to fix the menu seed or registry.",
+    pageErrorTitle: "This page failed to load",
+    pageErrorBody:
+      "The content of this tab failed to render; other tabs are unaffected. You can retry.",
   },
 };
 

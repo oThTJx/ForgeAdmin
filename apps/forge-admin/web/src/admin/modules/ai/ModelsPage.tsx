@@ -18,11 +18,12 @@ import { useTranslation } from "react-i18next";
 import { DIALOG_WIDTHS } from "@/admin";
 import { AdminPage } from "@/components/AdminPage";
 import type { AiModelRow } from "./types";
+import { TableSkeleton } from "../../../components/skeletons";
 import { useAiPolicy } from "./useAiPolicy";
 
 export function ModelsPage() {
   const { t } = useTranslation();
-  const { policy, loading, saving, reload, saveModels, saveRouting } = useAiPolicy();
+  const { policy, loading, initialLoading, saving, reload, saveModels, saveRouting } = useAiPolicy();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<AiModelRow | null>(null);
   const [form] = Form.useForm<AiModelRow>();
@@ -187,6 +188,11 @@ export function ModelsPage() {
         </Space>
       }
     >
+      {initialLoading ? (
+        <div className="fa-card fa-table-card">
+          <TableSkeleton rows={6} columns={5} />
+        </div>
+      ) : (
       <div className="fa-card fa-table-card">
         <Table
           className="fa-protable"
@@ -197,6 +203,7 @@ export function ModelsPage() {
           pagination={false}
         />
       </div>
+      )}
 
       <Modal
         title={editing ? t("ai.editModel") : t("ai.addModel")}

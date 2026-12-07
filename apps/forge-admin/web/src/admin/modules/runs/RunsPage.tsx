@@ -1,47 +1,36 @@
 import { ReloadOutlined, PlayCircleOutlined } from "@ant-design/icons";
 import { App, Button, Drawer, Form, Input, Modal, Select, Space, Table, Tag, Typography } from "antd";
 import { DIALOG_WIDTHS } from "@/admin";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
+import { TableSkeleton } from "../../../components/skeletons";
 import { adminApi } from "../../../forge-client";
+import { useAsyncResource } from "../../../shell/use-async-resource";
 import type { RunArtifactRow, RunRow, RunStepRow } from "../../shell/admin-api";
 
 export function RunsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
-  const [rows, setRows] = useState<RunRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [detail, setDetail] = useState<RunRow | null>(null);
-  const [steps, setSteps] = useState<RunStepRow[]>([]);
-  const [artifacts, setArtifacts] = useState<RunArtifactRow[]>([]);
-  const [startOpen, setStartOpen] = useState(false);
-  const [kinds, setKinds] = useState<string[]>([]);
-  const [form] = Form.useForm<{ kind: string; input?: string }>();
-
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const resource = useAsyncResource(
+    useCallback(async () => {
       const [body, kindBody] = await Promise.all([
         adminApi.runs.list({ limit: 100 }),
         adminApi.runs.kinds().catch(() => ({ data: [] as string[], total: 0 })),
       ]);
-      setRows(body.data ?? []);
-      setKinds(kindBody.data ?? []);
-    } catch (e) {
-      setError((e as Error).message);
-      message.error((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [message]);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+      return { rows: body.data ?? [], kinds: kindBody.data ?? [] };
+    }, []),
+    { rows: [] as RunRow[], kinds: [] as string[] },
+    { onError: (text) => message.error(text) },
+  );
+  const rows = resource.data.rows;
+  const kinds = resource.data.kinds;
+  const [detail, setDetail] = useState<RunRow | null>(null);
+  const [steps, setSteps] = useState<RunStepRow[]>([]);
+  const [artifacts, setArtifacts] = useState<RunArtifactRow[]>([]);
+  const [startOpen, setStartOpen] = useState(false);
+  const [form] = Form.useForm<{ kind: string; input?: string }>();
 
   const kindOptions = kinds.map((kind) => ({
     value: kind,
@@ -80,7 +69,7 @@ export function RunsPage() {
       message.success(t("runs.started", { id: res.run_id }));
       setStartOpen(false);
       form.resetFields();
-      await reload();
+      await resource.reload();
     } catch (e) {
       message.error((e as Error).message);
     }
@@ -98,7 +87,7 @@ export function RunsPage() {
           await adminApi.runs.review(detail.id, { decision });
           message.success(t("runs.reviewed"));
           await openDetail(detail);
-          await reload();
+          await resource.reload();
         } catch (e) {
           message.error((e as Error).message);
         }
@@ -112,7 +101,7 @@ export function RunsPage() {
       await adminApi.runs.restart(detail.id);
       message.success(t("runs.restarted"));
       await openDetail(detail);
-      await reload();
+      await resource.reload();
     } catch (e) {
       message.error((e as Error).message);
     }
@@ -124,24 +113,28 @@ export function RunsPage() {
         <Button type="primary" icon={<PlayCircleOutlined />} onClick={() => setStartOpen(true)}>
           {t("runs.start")}
         </Button>
-        <Button icon={<ReloadOutlined />} onClick={() => void reload()} loading={loading}>
+        <Button icon={<ReloadOutlined />} onClick={() => void resource.reload()} loading={resource.loading}>
           {t("common.refresh")}
         </Button>
       </Space>
 
-      {error ? (
+      {resource.initialLoading ? (
+        <div className="fa-card fa-table-card">
+          <TableSkeleton rows={8} columns={5} />
+        </div>
+      ) : resource.error ? (
         <AdminState
           tone="error"
           title={t("common.loadFailed")}
-          description={error}
+          description={resource.error}
           action={
-            <Button onClick={() => void reload()}>{t("common.retry")}</Button>
+            <Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>
           }
         />
       ) : (
         <Table
           rowKey="id"
-          loading={loading}
+          loading={resource.loading}
           dataSource={rows}
           locale={{ emptyText: t("runs.empty") }}
           columns={[

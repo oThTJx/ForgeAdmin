@@ -15,12 +15,18 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { client } from "./forge-client";
 import { componentRegistry } from "./registry";
+import {
+  browserMenuStorage,
+  readCachedMenuTree,
+  writeCachedMenuTree,
+} from "./shell/menu-cache";
 
 export type FlatMenu = MenuItem;
 
@@ -47,32 +53,39 @@ const isKnown = (componentKey: string) => Boolean(componentRegistry[componentKey
 export function MenuProvider({ children }: { children: ReactNode }) {
   const [tree, setTree] = useState<MenuNode[]>([]);
   const [flat, setFlat] = useState<FlatMenu[] | null>(null);
-  const [loading, setLoading] = useState(false);
+  // Starts true: identity resolution has not produced a menu tree yet.
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const { data: identity } = useGetIdentity<{ id?: string }>();
+  const requestSeq = useRef(0);
+  const { data: identity, isLoading: identityLoading } = useGetIdentity<{ id?: string }>();
   const { i18n } = useTranslation();
   const locale = i18n.language as Locale;
   const userId = identity?.id;
 
   const reload = useCallback(async () => {
     if (!userId) {
+      requestSeq.current += 1;
       setTree([]);
       setFlat([]);
       setError(null);
       setLoading(false);
       return;
     }
+    const seq = ++requestSeq.current;
     setLoading(true);
     try {
       const next = await fetchMenuTree(client);
+      if (seq !== requestSeq.current) return;
       setError(null);
       setTree(next);
+      writeCachedMenuTree(browserMenuStorage(), userId, next);
     } catch (reason) {
-      setTree([]);
-      setFlat([]);
+      if (seq !== requestSeq.current) return;
+      // Stale-while-revalidate: keep the last good tree so a background
+      // refresh failure never blanks the shell.
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }, [userId]);
 
@@ -81,16 +94,17 @@ export function MenuProvider({ children }: { children: ReactNode }) {
     if (!userId) {
       setTree([]);
       setFlat([]);
+      setError(null);
+      // Stay in the loading state until identity resolution finishes so the
+      // shell never flashes "no menu" on boot.
+      setLoading(identityLoading);
       return;
     }
-    let cancelled = false;
-    void reload().then(() => {
-      if (cancelled) return;
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, reload]);
+    // Paint the previous session's menu tree immediately, then refresh.
+    setTree(readCachedMenuTree(browserMenuStorage(), userId) ?? []);
+    setError(null);
+    void reload();
+  }, [userId, identityLoading, reload]);
 
   useEffect(() => {
     setFlat(flattenMenus(tree, { locale, isKnown }));

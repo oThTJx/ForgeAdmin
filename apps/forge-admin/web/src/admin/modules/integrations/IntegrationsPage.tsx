@@ -15,7 +15,9 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/components/AdminPage";
+import { FormRowsSkeleton, TableSkeleton } from "@/components/skeletons";
 import { adminApi } from "@/forge-client";
+import { useAsyncResource } from "@/shell/use-async-resource";
 
 type ProviderCard = {
   provider_key: string;
@@ -77,7 +79,14 @@ export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
     <AdminPage title={t("integrations.title")} subtitle={t("integrations.hint")}>
       <Space direction="vertical" size="large" style={{ width: "100%" }}>
         {loading && !providers.length ? (
-          <Typography.Text type="secondary">{t("common.loading")}</Typography.Text>
+          <>
+            <div className="fa-page-skeleton-card">
+              <FormRowsSkeleton fields={4} />
+            </div>
+            <div className="fa-page-skeleton-card">
+              <FormRowsSkeleton fields={3} />
+            </div>
+          </>
         ) : null}
         {providers.map((p) => (
           <ProviderFormCard
@@ -107,30 +116,18 @@ type PaymentEventRow = {
 function PaymentEventsPanel() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const [rows, setRows] = useState<PaymentEventRow[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const body = await adminApi.integrations.paymentEvents({ start: 0, limit: 50 });
-      setRows(body.data ?? []);
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [message]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const resource = useAsyncResource(
+    useCallback(() => adminApi.integrations.paymentEvents({ start: 0, limit: 50 }), []),
+    { data: [] as PaymentEventRow[], total: 0 },
+    { onError: (text) => message.error(text) },
+  );
+  const rows = resource.data.data ?? [];
 
   const redrive = async (row: PaymentEventRow) => {
     try {
       await adminApi.integrations.redrivePaymentEvent(row.provider, row.event_id);
       message.success(t("integrations.redriveOk"));
-      await load();
+      await resource.reload();
     } catch (e) {
       message.error(e instanceof Error ? e.message : String(e));
     }
@@ -138,12 +135,15 @@ function PaymentEventsPanel() {
 
   return (
     <Card title={t("integrations.paymentEventsTitle")} extra={
-      <Button onClick={() => void load()} loading={loading}>{t("common.refresh")}</Button>
+      <Button onClick={() => void resource.reload()} loading={resource.loading}>{t("common.refresh")}</Button>
     }>
+      {resource.initialLoading ? (
+        <TableSkeleton rows={4} columns={5} />
+      ) : (
       <Table<PaymentEventRow>
         rowKey={(r) => `${r.provider}:${r.event_id}`}
         size="small"
-        loading={loading}
+        loading={resource.loading}
         dataSource={rows}
         pagination={false}
         columns={[
@@ -180,6 +180,7 @@ function PaymentEventsPanel() {
           },
         ]}
       />
+      )}
     </Card>
   );
 }

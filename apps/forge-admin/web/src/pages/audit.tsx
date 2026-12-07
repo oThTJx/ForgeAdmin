@@ -8,23 +8,21 @@ import {
   type AuditRow,
 } from "@/admin";
 import { App, Button, Form, Input, Select, Space, Table, Tag, Typography } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
+import { TableSkeleton } from "../components/skeletons";
 import { adminApi } from "../forge-client";
+import { useAsyncResource } from "../shell/use-async-resource";
 
 const PAGE_SIZE = 50;
 
 export function AuditPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
-  const [rows, setRows] = useState<AuditRow[]>([]);
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [form] = Form.useForm<AuditQuery>();
   const tr = t as unknown as (key: string, vars?: Record<string, string | number>) => string;
   const resourceOptions = listSchemaResourceIds().map((resource) => ({
@@ -46,31 +44,28 @@ export function AuditPage() {
     label: t(`audit.actionValues.${action}`, { defaultValue: action }),
   }));
 
-  const load = useCallback(
-    async (query?: AuditQuery, nextPage = page, nextSize = pageSize) => {
-      setLoading(true);
-      try {
-        const body = await adminApi.audit({
-          ...query,
-          limit: nextSize,
-          offset: (nextPage - 1) * nextSize,
-        });
-        setRows(body.data ?? []);
-        setTotal(body.total ?? body.data?.length ?? 0);
-        setLoadError(null);
-      } catch (error) {
-        setLoadError((error as Error).message);
-        message.error((error as Error).message);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [message, page, pageSize],
+  const resource = useAsyncResource(
+    useCallback(
+      () =>
+        adminApi.audit({
+          ...form.getFieldsValue(),
+          limit: pageSize,
+          offset: (page - 1) * pageSize,
+        }),
+      [form, page, pageSize],
+    ),
+    { data: [] as AuditRow[], total: 0 },
+    { onError: (text) => message.error(text) },
   );
+  const rows = resource.data.data ?? [];
+  const total = resource.data.total ?? rows.length;
 
-  useEffect(() => {
-    void load(form.getFieldsValue(), page, pageSize);
-  }, [page, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps -- intentional page-driven reload
+  // A new page changes the loader identity and reloads by itself; the same page
+  // needs an explicit refetch after filters change.
+  const applyQuery = () => {
+    if (page === 1) void resource.reload();
+    else setPage(1);
+  };
 
   const exportFile = async (format: "csv" | "json") => {
     try {
@@ -88,13 +83,19 @@ export function AuditPage() {
   return (
     <AdminPage
       title={t("audit.title")}
-      subtitle={t("audit.serverPaged", { total, defaultValue: `Server-paged · ${total} rows` })}
+      subtitle={
+        resource.initialLoading ? (
+          <span className="fa-sk-subtitle" aria-hidden />
+        ) : (
+          t("audit.serverPaged", { total, defaultValue: `Server-paged · ${total} rows` })
+        )
+      }
       extra={
         <Space wrap>
           <Button
             icon={<ReloadOutlined />}
-            loading={loading}
-            onClick={() => void load(form.getFieldsValue(), page, pageSize)}
+            loading={resource.loading}
+            onClick={() => void resource.reload()}
           >
             {t("common.refresh")}
           </Button>
@@ -111,9 +112,8 @@ export function AuditPage() {
         <Form<AuditQuery>
           form={form}
           layout="inline"
-          onFinish={(values) => {
-            setPage(1);
-            void load(values, 1, pageSize);
+          onFinish={() => {
+            applyQuery();
           }}
           className="fa-filter-form"
         >
@@ -141,8 +141,7 @@ export function AuditPage() {
               <Button
                 onClick={() => {
                   form.resetFields();
-                  setPage(1);
-                  void load({}, 1, pageSize);
+                  applyQuery();
                 }}
               >
                 {t("common.reset")}
@@ -154,11 +153,16 @@ export function AuditPage() {
           </Form.Item>
         </Form>
       </div>
+      {resource.initialLoading ? (
+        <div className="fa-card fa-table-card">
+          <TableSkeleton rows={9} columns={6} />
+        </div>
+      ) : (
       <div className="fa-card fa-table-card">
         <Table<AuditRow>
           className="fa-protable"
           rowKey="id"
-          loading={loading}
+          loading={resource.loading}
           dataSource={rows}
           scroll={rows.length ? { x: 960 } : undefined}
           expandable={{
@@ -208,13 +212,13 @@ export function AuditPage() {
             { title: "ID", dataIndex: "id", ellipsis: true, responsive: ["lg"] },
           ]}
           locale={{
-            emptyText: loadError ? (
+            emptyText: resource.error ? (
               <AdminState
                 tone="error"
                 title={t("common.loadFailed")}
-                description={loadError}
+                description={resource.error}
                 action={
-                  <Button onClick={() => void load(form.getFieldsValue(), page, pageSize)}>
+                  <Button onClick={() => void resource.reload()}>
                     {t("common.retry")}
                   </Button>
                 }
@@ -228,6 +232,7 @@ export function AuditPage() {
           }}
         />
       </div>
+      )}
     </AdminPage>
   );
 }

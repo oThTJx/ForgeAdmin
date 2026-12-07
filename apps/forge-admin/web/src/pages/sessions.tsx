@@ -2,11 +2,13 @@ import { LogoutOutlined, ReloadOutlined } from "@ant-design/icons";
 import { formatDateTime, hasPermission, type SessionRow } from "@/admin";
 import { App, Button, Popconfirm, Table, Tag, Tooltip, Typography } from "antd";
 import { useGetIdentity } from "@refinedev/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
+import { TableSkeleton } from "../components/skeletons";
 import { adminApi } from "../forge-client";
+import { useAsyncResource } from "../shell/use-async-resource";
 
 export function SessionsPage() {
   const { t, i18n } = useTranslation();
@@ -14,33 +16,18 @@ export function SessionsPage() {
   const { data: identity } = useGetIdentity<{ permissions?: string[] }>();
   const permissions = identity?.permissions ?? [];
   const allowKick = hasPermission(permissions, "system.session", "kick");
-  const [rows, setRows] = useState<SessionRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const body = await adminApi.sessions();
-      setRows(body.data ?? []);
-      setLoadError(null);
-    } catch (error) {
-      setLoadError((error as Error).message);
-      message.error((error as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [message]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const resource = useAsyncResource(
+    useCallback(() => adminApi.sessions(), []),
+    { data: [] as SessionRow[] },
+    { onError: (text) => message.error(text) },
+  );
+  const rows = resource.data.data ?? [];
 
   const kick = async (id: string) => {
     try {
       await adminApi.kickSession(id);
       message.success(t("common.kicked"));
-      await load();
+      await resource.reload();
     } catch (error) {
       message.error((error as Error).message);
     }
@@ -51,16 +38,25 @@ export function SessionsPage() {
       title={t("sessions.title")}
       subtitle={`${t("sessions.created")} / ${t("sessions.expires")}`}
       extra={
-        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+        <Button
+          icon={<ReloadOutlined />}
+          loading={resource.loading}
+          onClick={() => void resource.reload()}
+        >
           {t("common.refresh")}
         </Button>
       }
     >
+      {resource.initialLoading ? (
+        <div className="fa-card fa-table-card">
+          <TableSkeleton rows={8} columns={6} />
+        </div>
+      ) : (
       <div className="fa-card fa-table-card">
         <Table<SessionRow>
           className="fa-protable"
           rowKey="id"
-          loading={loading}
+          loading={resource.loading}
           dataSource={rows}
           pagination={false}
           scroll={rows.length ? { x: 820 } : undefined}
@@ -110,24 +106,25 @@ export function SessionsPage() {
             },
           ]}
           locale={{
-            emptyText: (
-              loadError ? (
-                <AdminState
-                  tone="error"
-                  title={t("common.loadFailed")}
-                  description={loadError}
-                  action={<Button onClick={() => void load()}>{t("common.retry")}</Button>}
-                />
-              ) : (
-                <AdminState
-                  title={t("states.noRecordsTitle")}
-                  description={t("sessions.emptyBody")}
-                />
-              )
+            emptyText: resource.error ? (
+              <AdminState
+                tone="error"
+                title={t("common.loadFailed")}
+                description={resource.error}
+                action={
+                  <Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>
+                }
+              />
+            ) : (
+              <AdminState
+                title={t("states.noRecordsTitle")}
+                description={t("sessions.emptyBody")}
+              />
             ),
           }}
         />
       </div>
+      )}
     </AdminPage>
   );
 }

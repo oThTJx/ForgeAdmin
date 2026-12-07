@@ -1,0 +1,53 @@
+import type { PageArchetype } from "../components/skeletons";
+
+/**
+ * Explicit page shape per component key. The route-chunk skeleton uses this so
+ * every page loads into its own geometry. New registry keys must be listed here
+ * (tests/shell/page-archetypes.test.ts enforces coverage).
+ */
+export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
+  dashboard: "dashboard",
+  profile: "form",
+
+  "member.users": "table",
+
+  "system.users": "table",
+  "system.roles": "table",
+  "system.menus": "table",
+  "system.depts": "table",
+  "system.dicts": "table",
+  "system.params": "table",
+
+  "system.infra.mail": "settings",
+  "system.infra.sms": "settings",
+  "system.infra.storage": "settings",
+  "system.infra.channels": "settings",
+  "system.infra.payment": "settings",
+  "system.infra.ai.providers": "settings",
+  "system.infra.ai.models": "settings",
+  "system.infra.ai.routing": "settings",
+
+  "monitor.sessions": "table",
+  "monitor.login_logs": "table",
+  "monitor.audit": "table",
+  "monitor.server": "dashboard",
+
+  "ops.jobs": "table",
+  "ops.files": "table",
+  "ops.runs": "table",
+  "ops.assistant": "chat",
+  "ops.messaging.inbox": "table",
+  "ops.messaging.campaigns": "table",
+  "ops.messaging.deliveries": "table",
+
+  "biz.orders": "table",
+  "biz.crm.customers": "table",
+  "biz.crm.contacts": "table",
+  "biz.crm.opportunities": "table",
+  "biz.crm.products": "table",
+  "biz.crm.activities": "table",
+};
+
+export function pageArchetype(componentKey: string): PageArchetype {
+  return PAGE_ARCHETYPES[componentKey] ?? "table";
+}

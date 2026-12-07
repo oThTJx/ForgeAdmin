@@ -19,11 +19,13 @@ import {
   Upload,
 } from "antd";
 import { useGetIdentity } from "@refinedev/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
+import { TableSkeleton } from "../components/skeletons";
 import { adminApi } from "../forge-client";
+import { useAsyncResource } from "../shell/use-async-resource";
 
 export function FilesPage() {
   const { t, i18n } = useTranslation();
@@ -32,41 +34,32 @@ export function FilesPage() {
   const permissions = identity?.permissions ?? [];
   const allowUpload = hasPermission(permissions, "storage", "upload");
   const allowDelete = hasPermission(permissions, "storage", "delete");
-  const [rows, setRows] = useState<FileRow[]>([]);
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [query, setQuery] = useState("");
-  const [usageBytes, setUsageBytes] = useState(0);
-  const [quotaBytes, setQuotaBytes] = useState(0);
-  const [directUpload, setDirectUpload] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const body = await adminApi.files({ page, page_size: pageSize, q: query || undefined });
-      setRows(body.data ?? []);
-      setTotal(body.total ?? 0);
-      setUsageBytes(body.usage_bytes ?? 0);
-      setQuotaBytes(body.quota_bytes ?? 0);
-      setDirectUpload(Boolean(body.direct_upload));
-      setLoadError(null);
-    } catch (error) {
-      setLoadError((error as Error).message);
-      message.error((error as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [message, page, pageSize, query]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const resource = useAsyncResource(
+    useCallback(
+      () => adminApi.files({ page, page_size: pageSize, q: query || undefined }),
+      [page, pageSize, query],
+    ),
+    {
+      data: [] as FileRow[],
+      total: 0,
+      usage_bytes: 0,
+      quota_bytes: 0,
+      direct_upload: false,
+    },
+    { onError: (text) => message.error(text) },
+  );
+  const rows = resource.data.data ?? [];
+  const total = resource.data.total ?? 0;
+  const usageBytes = resource.data.usage_bytes ?? 0;
+  const quotaBytes = resource.data.quota_bytes ?? 0;
+  const directUpload = Boolean(resource.data.direct_upload);
 
   const upload = async () => {
     if (!file) return;
@@ -94,7 +87,7 @@ export function FilesPage() {
       message.success(t("common.uploaded"));
       setUploadOpen(false);
       setFile(null);
-      await load();
+      await resource.reload();
     } catch (error) {
       message.error((error as Error).message);
     } finally {
@@ -120,7 +113,7 @@ export function FilesPage() {
           .deleteFile(row.id)
           .then(() => {
             message.success(t("common.deleted"));
-            void load();
+            void resource.reload();
           })
           .catch((error: Error) => message.error(error.message)),
     });
@@ -131,7 +124,7 @@ export function FilesPage() {
       subtitle={t("files.subtitle")}
       extra={
         <Space wrap>
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+          <Button icon={<ReloadOutlined />} loading={resource.loading} onClick={() => void resource.reload()}>
             {t("common.refresh")}
           </Button>
           {allowDelete ? (
@@ -141,7 +134,7 @@ export function FilesPage() {
                   .reaperFiles()
                   .then((res) => {
                     message.success(t("files.reaperDone", { count: res.purged }));
-                    void load();
+                    void resource.reload();
                   })
                   .catch((error: Error) => message.error(error.message))
               }
@@ -173,11 +166,16 @@ export function FilesPage() {
         </Tag>
         {directUpload ? <Tag color="processing">{t("files.directUpload")}</Tag> : null}
       </Space>
+      {resource.initialLoading ? (
+        <div className="fa-card fa-table-card">
+          <TableSkeleton rows={8} columns={5} />
+        </div>
+      ) : (
       <div className="fa-card fa-table-card">
         <Table<FileRow>
           className="fa-protable"
           rowKey="id"
-          loading={loading}
+          loading={resource.loading}
           dataSource={rows}
           scroll={rows.length ? { x: 820 } : undefined}
           pagination={{
@@ -191,12 +189,12 @@ export function FilesPage() {
             },
           }}
           locale={{
-            emptyText: loadError ? (
+            emptyText: resource.error ? (
               <AdminState
                 tone="error"
                 title={t("common.loadFailed")}
-                description={loadError}
-                action={<Button onClick={() => void load()}>{t("common.retry")}</Button>}
+                description={resource.error}
+                action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
               />
             ) : (
               <AdminState
@@ -240,6 +238,7 @@ export function FilesPage() {
           ]}
         />
       </div>
+      )}
 
       <Modal
         title={t("files.uploadTitle")}

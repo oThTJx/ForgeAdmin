@@ -16,7 +16,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
+import { TableSkeleton } from "../../../components/skeletons";
 import { adminApi } from "../../../forge-client";
+import { useAsyncResource } from "../../../shell/use-async-resource";
 
 type CampaignRow = {
   id: string;
@@ -59,10 +61,6 @@ function buildAudience(values: CampaignForm) {
 export function MessagingCampaignsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
-  const [rows, setRows] = useState<CampaignRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [previewText, setPreviewText] = useState<string | null>(null);
@@ -78,27 +76,20 @@ export function MessagingCampaignsPage() {
   const [suppressForm] = Form.useForm<{ channel: string; address: string; reason?: string }>();
   const idempotencyKeyRef = useRef(newIdempotencyKey());
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const body = await adminApi.messagingCampaigns({
-        start: (page - 1) * pageSize,
-        limit: pageSize,
-      });
-      setRows(body.data ?? []);
-      setTotal(body.total ?? 0);
-      setLoadError(null);
-    } catch (error) {
-      setLoadError((error as Error).message);
-      message.error((error as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [message, page, pageSize]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const resource = useAsyncResource(
+    useCallback(
+      () =>
+        adminApi.messagingCampaigns({
+          start: (page - 1) * pageSize,
+          limit: pageSize,
+        }),
+      [page, pageSize],
+    ),
+    { data: [] as CampaignRow[], total: 0 },
+    { onError: (text) => message.error(text) },
+  );
+  const rows = resource.data.data ?? [];
+  const total = resource.data.total ?? 0;
 
   const loadSuppressions = useCallback(async () => {
     try {
@@ -204,7 +195,7 @@ export function MessagingCampaignsPage() {
       });
       setDraftId(res.data?.id ?? null);
       message.success(t("messaging.draftSaved"));
-      await load();
+      await resource.reload();
     } catch (error) {
       message.error((error as Error).message);
     } finally {
@@ -254,7 +245,7 @@ export function MessagingCampaignsPage() {
           form.resetFields();
           setDraftId(null);
           setPreviewText(null);
-          await load();
+          await resource.reload();
         } catch (error) {
           message.error((error as Error).message);
           throw error;
@@ -276,7 +267,7 @@ export function MessagingCampaignsPage() {
         try {
           await adminApi.cancelMessagingCampaign(row.id);
           message.success(t("messaging.cancelled"));
-          await load();
+          await resource.reload();
         } catch (error) {
           message.error((error as Error).message);
           throw error;
@@ -288,7 +279,13 @@ export function MessagingCampaignsPage() {
   return (
     <AdminPage
       title={t("messaging.campaignsTitle")}
-      subtitle={t("messaging.campaignsSub", { total })}
+      subtitle={
+        resource.initialLoading ? (
+          <span className="fa-sk-subtitle" aria-hidden />
+        ) : (
+          t("messaging.campaignsSub", { total })
+        )
+      }
       extra={
         <Space wrap>
           <Button
@@ -298,17 +295,22 @@ export function MessagingCampaignsPage() {
           >
             {t("messaging.compose")}
           </Button>
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+          <Button icon={<ReloadOutlined />} loading={resource.loading} onClick={() => void resource.reload()}>
             {t("common.refresh")}
           </Button>
         </Space>
       }
     >
+      {resource.initialLoading ? (
+        <div className="fa-card fa-table-card">
+          <TableSkeleton rows={8} columns={6} />
+        </div>
+      ) : (
       <div className="fa-card fa-table-card">
         <Table<CampaignRow>
           className="fa-protable"
           rowKey="id"
-          loading={loading}
+          loading={resource.loading}
           dataSource={rows}
           pagination={{
             current: page,
@@ -322,12 +324,12 @@ export function MessagingCampaignsPage() {
             showTotal: (count) => t("common.total", { total: count }),
           }}
           locale={{
-            emptyText: loadError ? (
+            emptyText: resource.error ? (
               <AdminState
                 tone="error"
                 title={t("common.loadFailed")}
-                description={loadError}
-                action={<Button onClick={() => void load()}>{t("common.retry")}</Button>}
+                description={resource.error}
+                action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
               />
             ) : (
               <AdminState
@@ -377,6 +379,7 @@ export function MessagingCampaignsPage() {
           ]}
         />
       </div>
+      )}
 
       <div className="fa-card fa-table-card" style={{ marginTop: 16 }}>
         <Space style={{ marginBottom: 12 }} wrap>

@@ -1045,6 +1045,8 @@ const zh = {
     noDictSelectionBody: "左侧字典类型决定右侧可维护的字典项。",
     unknownPageTitle: "页面未注册",
     unknownPageBody: "菜单键「{{key}}」在当前构建中没有对应页面，请管理员检查菜单种子或前端 registry。",
+    pageErrorTitle: "这个页面加载出错了",
+    pageErrorBody: "当前标签页内容渲染失败，其他标签不受影响。可以重试加载。",
   },
 };
 

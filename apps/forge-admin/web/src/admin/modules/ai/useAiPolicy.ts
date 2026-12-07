@@ -123,6 +123,7 @@ export function useAiPolicy() {
     policy,
     setPolicy,
     loading,
+    initialLoading: policy === null && loading,
     saving,
     reload,
     saveProviders,

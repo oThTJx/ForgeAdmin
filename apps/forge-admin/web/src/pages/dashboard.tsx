@@ -19,21 +19,27 @@ import {
   type MonitorSnapshot,
 } from "@/admin";
 import { useGetIdentity } from "@refinedev/core";
-import { App, Button, Skeleton, theme } from "antd";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { App, Button, Skeleton } from "antd";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip as ChartTooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { ChartSkeleton } from "../components/skeletons";
 import { adminApi, authApi } from "../forge-client";
 import { dashboardViewData } from "./dashboard-view";
+
+const LoginTrendChart = lazy(() =>
+  import("../components/DashboardTrendChart").then((m) => ({
+    default: m.LoginTrendChart,
+  })),
+);
 
 type MetricCard = {
   key: keyof Pick<DashboardStats, "users" | "roles" | "sessions" | "login_today">;
@@ -51,7 +57,6 @@ export function DashboardPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const navigate = useNavigate();
-  const { token } = theme.useToken();
   const { data: identity } = useGetIdentity<{ name?: string; id?: string }>();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [monitor, setMonitor] = useState<MonitorSnapshot | null>(null);
@@ -259,61 +264,12 @@ export function DashboardPage() {
           <div className="fa-chart-wrap" role="img" aria-label={t("dashboard.loginTrend")}>
             <p className="fa-sr-only">{trendSummary}</p>
             {trend.some((day) => day.success || day.failed) ? (
-              <ResponsiveContainer width="100%" height={220}>
-                <LineChart
-                  data={trend}
-                  margin={{ top: 12, right: 12, left: -18, bottom: 0 }}
-                  style={{ cursor: "pointer" }}
-                  onClick={() => navigate("/monitor/login-logs")}
-                >
-                  <CartesianGrid
-                    vertical={false}
-                    stroke={token.colorBorderSecondary}
-                    strokeDasharray="2 7"
-                  />
-                  <XAxis
-                    dataKey="label"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fontSize: 12, fill: token.colorTextTertiary }}
-                    tickMargin={12}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fontSize: 11, fill: token.colorTextTertiary }}
-                    width={34}
-                  />
-                  <ChartTooltip
-                    cursor={{ stroke: token.colorBorder, strokeDasharray: "3 4" }}
-                    contentStyle={{
-                      background: token.colorBgElevated,
-                      border: `1px solid ${token.colorBorderSecondary}`,
-                      borderRadius: 6,
-                      boxShadow: "0 12px 30px rgb(42 33 23 / 10%)",
-                    }}
-                  />
-                  <Line
-                    type="linear"
-                    dataKey="success"
-                    name={t("loginLogs.success")}
-                    stroke={token.colorPrimary}
-                    strokeWidth={2.25}
-                    dot={false}
-                    activeDot={{ r: 4, strokeWidth: 2, fill: token.colorBgContainer }}
-                  />
-                  <Line
-                    type="linear"
-                    dataKey="failed"
-                    name={t("loginLogs.failed")}
-                    stroke={token.colorText}
-                    strokeWidth={1.6}
-                    dot={false}
-                    activeDot={{ r: 4, strokeWidth: 2, fill: token.colorBgContainer }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+              <Suspense fallback={<ChartSkeleton />}>
+                <LoginTrendChart
+                  trend={trend}
+                  onOpen={() => navigate("/monitor/login-logs")}
+                />
+              </Suspense>
             ) : (
               <div className="fa-empty">{t("dashboard.noTrend")}</div>
             )}

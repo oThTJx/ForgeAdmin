@@ -383,16 +383,25 @@ for (const slot of doc.slots ?? []) {
   }
 }
 
-const registryEntries = [...activeKeys]
+const registryKeys = [...activeKeys]
   .filter((k) => IMPORT_CATALOG[k])
-  .sort((a, b) => a.localeCompare(b))
-  .map((key) => {
-    const { importPath, exportName } = IMPORT_CATALOG[key];
-    const keyLit = /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ? key : JSON.stringify(key);
-    return `  ${keyLit}: lazy(() =>
+  .sort((a, b) => a.localeCompare(b));
+
+const keyLiteral = (key) =>
+  /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ? key : JSON.stringify(key);
+
+const registryEntries = registryKeys.map((key) => {
+  const { importPath, exportName } = IMPORT_CATALOG[key];
+  return `  ${keyLiteral(key)}: lazy(() =>
     import(${JSON.stringify(importPath)}).then((m) => ({ default: m.${exportName} })),
   ),`;
-  });
+});
+
+const preloadEntries = registryKeys.map((key) => {
+  const { importPath, exportName } = IMPORT_CATALOG[key];
+  return `  ${keyLiteral(key)}: () =>
+    import(${JSON.stringify(importPath)}).then((m) => ({ default: m.${exportName} })),`;
+});
 
 const registryBody = `import { lazy, type ComponentType } from "react";
 
@@ -406,6 +415,17 @@ const registryBody = `import { lazy, type ComponentType } from "react";
  */
 export const componentRegistry: Record<string, ComponentType> = {
 ${registryEntries.join("\n")}
+};
+
+/**
+ * Same page chunks as componentRegistry, resolved without rendering. Menu intent
+ * (hover / focus) prefetches through this map so the first open is instant.
+ */
+export const componentPreloaders: Record<
+  string,
+  () => Promise<{ default: ComponentType }>
+> = {
+${preloadEntries.join("\n")}
 };
 `;
 
