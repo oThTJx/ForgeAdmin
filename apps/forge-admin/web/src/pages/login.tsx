@@ -247,7 +247,12 @@ export function LoginPage() {
               label={t("auth.username")}
               rules={[{ required: true, message: t("auth.usernameRequired") }]}
             >
-              <Input size="large" prefix={<UserOutlined />} autoComplete="username" />
+              <Input
+                size="large"
+                prefix={<UserOutlined />}
+                autoComplete="username"
+                autoFocus
+              />
             </Form.Item>
             <Form.Item
               name="password"

@@ -7,7 +7,6 @@ export {
 } from "./http/client";
 export {
   AdminApiError,
-  ApiError,
   mapErrorEnvelope,
   type ErrorEnvelope,
 } from "./http/errors";

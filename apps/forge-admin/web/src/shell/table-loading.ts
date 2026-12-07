@@ -4,13 +4,14 @@ import type { SpinProps } from "antd";
 export const TABLE_LOADING_DELAY_MS = 150;
 
 /**
- * Table/ProTable `loading` value that avoids empty→spin→rows flicker on cold opens.
- * With rows already on screen, never overlay a spinner (SWR / silent refresh).
+ * Table/ProTable `loading` value with a short delay so fast requests never
+ * flash a spinner. Silent refreshes stay visually quiet because the resource
+ * hook keeps its public `loading` flag false for them.
  */
 export function tableLoading(
   loading: boolean,
-  hasRows: boolean,
+  hasPendingSkeleton = false,
 ): boolean | SpinProps {
-  if (!loading || hasRows) return false;
+  if (!loading || hasPendingSkeleton) return false;
   return { spinning: true, delay: TABLE_LOADING_DELAY_MS };
 }

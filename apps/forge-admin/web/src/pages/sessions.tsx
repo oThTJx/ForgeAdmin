@@ -7,11 +7,7 @@ import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
 import { adminApi } from "../forge-client";
-import {
-  listSurfaceBodyScrollY,
-  listSurfaceEmptyText,
-  listSurfaceSlotStyle,
-} from "../shell/list-surface";
+import { ListSurfacePending } from "../shell/list-surface";
 import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";
 
@@ -55,13 +51,15 @@ export function SessionsPage() {
     >
       <div className="fa-card fa-table-card">
         <Table<SessionRow>
-          className="fa-protable fa-table-scroll-x"
+          className="fa-protable"
           rowKey="id"
-          loading={tableLoading(resource.loading, hasRows)}
+          loading={tableLoading(
+            resource.loading,
+            resource.initialLoading && !hasRows,
+          )}
           dataSource={rows}
           pagination={false}
-          scroll={{ x: "max-content", y: listSurfaceBodyScrollY() }}
-          style={listSurfaceSlotStyle()}
+          scroll={{ x: "max-content" }}
           columns={[
             {
               title: t("sessions.session"),
@@ -108,9 +106,10 @@ export function SessionsPage() {
             },
           ]}
           locale={{
-            emptyText: listSurfaceEmptyText({
-              pending: resource.initialLoading && !hasRows,
-              content: resource.error ? (
+            emptyText:
+              resource.initialLoading && !hasRows ? (
+                <ListSurfacePending />
+              ) : resource.error ? (
                 <AdminState
                   tone="error"
                   title={t("common.loadFailed")}
@@ -125,7 +124,6 @@ export function SessionsPage() {
                   description={t("sessions.emptyBody")}
                 />
               ),
-            }),
           }}
         />
       </div>

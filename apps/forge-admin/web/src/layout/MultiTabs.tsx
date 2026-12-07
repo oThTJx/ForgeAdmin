@@ -36,7 +36,6 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { resolveI18n } from "../i18n";
 import { useTabs, type AppTab } from "../tab-context";
-import { useCompactLayout } from "./compact";
 
 function SortableTabLabel({
   tab,
@@ -108,7 +107,6 @@ export function MultiTabs() {
     refreshTab,
   } = useTabs();
   const { t } = useTranslation();
-  const { compact } = useCompactLayout();
   const tabsRef = useRef<HTMLDivElement>(null);
   const [dragTab, setDragTab] = useState<AppTab | null>(null);
   const [contextMenu, setContextMenu] = useState<{
@@ -129,10 +127,60 @@ export function MultiTabs() {
   );
 
   useEffect(() => {
-    if (!compact) return;
-    const activeTab = tabsRef.current?.querySelector<HTMLElement>(".ant-tabs-tab-active");
-    activeTab?.scrollIntoView({ inline: "nearest", block: "nearest" });
-  }, [active, compact]);
+    // Keep the active tab discoverable after keyboard navigation, restored
+    // sessions, reorder, or a route opened from outside the tab strip.
+    const frame = window.requestAnimationFrame(() => {
+      const activeTab =
+        tabsRef.current?.querySelector<HTMLElement>(".ant-tabs-tab-active");
+      activeTab?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [active, tabs.length]);
+
+  useEffect(() => {
+    const root = tabsRef.current;
+    if (!root) return;
+    const navWrap = root.querySelector<HTMLElement>(".ant-tabs-nav-wrap");
+    if (!navWrap) return;
+
+    // Mouse-wheel over an overflowing tab rail should move the rail, matching
+    // the horizontal navigation model used by mainstream admin shells.
+    const onWheel = (event: WheelEvent) => {
+      const overflow = navWrap.scrollWidth - navWrap.clientWidth;
+      if (overflow <= 1) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      const scale =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? 16
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? navWrap.clientWidth
+            : 1;
+      navWrap.scrollLeft += event.deltaY * scale;
+    };
+
+    // Ant Design's onTabClick is backed by a primary click. Middle-click needs
+    // auxclick to reliably close a tab without activating it first.
+    const onAuxClick = (event: MouseEvent) => {
+      if (event.button !== 1) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(".fa-tab-tools, .ant-tabs-nav-operations")) return;
+      const tabNode = target.closest<HTMLElement>(".ant-tabs-tab");
+      if (!tabNode || !root.contains(tabNode)) return;
+      const tab = tabs.find((item) => item.path === tabNode.dataset.nodeKey);
+      if (!tab?.closable) return;
+      event.preventDefault();
+      closeTab(tab.path);
+    };
+
+    navWrap.addEventListener("wheel", onWheel, { passive: false });
+    root.addEventListener("auxclick", onAuxClick);
+    return () => {
+      navWrap.removeEventListener("wheel", onWheel);
+      root.removeEventListener("auxclick", onAuxClick);
+    };
+  }, [closeTab, tabs]);
 
   useEffect(() => {
     const root = tabsRef.current;
@@ -297,15 +345,8 @@ export function MultiTabs() {
               setContextMenu(null);
               openTab(key);
             }}
-            onTabClick={(key, event) => {
+            onTabClick={() => {
               setContextMenu(null);
-              if ("button" in event && event.button === 1) {
-                const tab = tabs.find((item) => item.path === key);
-                if (tab?.closable) {
-                  event.preventDefault();
-                  closeTab(key);
-                }
-              }
             }}
             onEdit={(key, action) => {
               if (action === "remove" && typeof key === "string") closeTab(key);

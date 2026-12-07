@@ -6,11 +6,7 @@ import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
 import { adminApi } from "../../../forge-client";
-import {
-  listSurfaceBodyScrollY,
-  listSurfaceEmptyText,
-  listSurfaceSlotStyle,
-} from "../../../shell/list-surface";
+import { ListSurfacePending } from "../../../shell/list-surface";
 import { tableLoading } from "../../../shell/table-loading";
 import { useAsyncResource } from "../../../shell/use-async-resource";
 import type { RunArtifactRow, RunRow, RunStepRow } from "../../shell/admin-api";
@@ -127,14 +123,17 @@ export function RunsPage() {
         <Table
           className="fa-protable"
           rowKey="id"
-          loading={tableLoading(resource.loading, rows.length > 0)}
+          loading={tableLoading(
+            resource.loading,
+            resource.initialLoading && rows.length === 0,
+          )}
           dataSource={rows}
-          style={listSurfaceSlotStyle()}
-          scroll={{ y: listSurfaceBodyScrollY() }}
+          scroll={{ x: "max-content" }}
           locale={{
-            emptyText: listSurfaceEmptyText({
-              pending: resource.initialLoading && rows.length === 0,
-              content: resource.error ? (
+            emptyText:
+              resource.initialLoading && rows.length === 0 ? (
+                <ListSurfacePending />
+              ) : resource.error ? (
                 <AdminState
                   tone="error"
                   title={t("common.loadFailed")}
@@ -146,7 +145,6 @@ export function RunsPage() {
               ) : (
                 t("runs.empty")
               ),
-            }),
           }}
           columns={[
             { title: t("runs.id"), dataIndex: "id", ellipsis: true },

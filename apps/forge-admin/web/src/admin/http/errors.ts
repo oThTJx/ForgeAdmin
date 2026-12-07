@@ -24,22 +24,6 @@ export class AdminApiError extends Error {
   }
 }
 
-/**
- * Shell-compat error class. Same fields as `AdminApiError`; `name` is `"ApiError"`
- * so historic `instanceof ApiError` / name checks keep working.
- */
-export class ApiError extends AdminApiError {
-  constructor(
-    message: string,
-    status: number,
-    code?: string,
-    payload?: ErrorEnvelope,
-  ) {
-    super(message, status, code, payload);
-    this.name = "ApiError";
-  }
-}
-
 export function mapErrorEnvelope(
   status: number,
   text: string,

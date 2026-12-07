@@ -7,11 +7,7 @@ import { useNavigate } from "react-router";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
 import { adminApi } from "../../../forge-client";
-import {
-  listSurfaceBodyScrollY,
-  listSurfaceEmptyText,
-  listSurfaceSlotStyle,
-} from "../../../shell/list-surface";
+import { ListSurfacePending } from "../../../shell/list-surface";
 import { tableLoading } from "../../../shell/table-loading";
 import { useAsyncResource } from "../../../shell/use-async-resource";
 
@@ -158,19 +154,21 @@ export function MessagingInboxPage() {
         <Table<NotificationRow>
           className="fa-protable"
           rowKey="id"
-          loading={tableLoading(resource.loading, hasRows)}
+          loading={tableLoading(
+            resource.loading,
+            resource.initialLoading && !hasRows,
+          )}
           dataSource={rows}
-          style={listSurfaceSlotStyle(pageSize)}
-          scroll={{ y: listSurfaceBodyScrollY(pageSize) }}
+          scroll={{ x: "max-content" }}
           rowSelection={{
             selectedRowKeys: selected,
             onChange: (keys) => setSelected(keys as string[]),
           }}
           locale={{
-            emptyText: listSurfaceEmptyText({
-              pending: resource.initialLoading && !hasRows,
-              rows: pageSize,
-              content: resource.error ? (
+            emptyText:
+              resource.initialLoading && !hasRows ? (
+                <ListSurfacePending />
+              ) : resource.error ? (
                 <AdminState
                   tone="error"
                   title={t("common.loadFailed")}
@@ -183,7 +181,6 @@ export function MessagingInboxPage() {
                   description={t("messaging.inboxEmptyBody")}
                 />
               ),
-            }),
           }}
           pagination={{
             current: page,

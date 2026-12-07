@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { readResourceCache, writeResourceCache } from "./resource-cache";
 
 export type ListSurfacePage = {
@@ -6,10 +6,7 @@ export type ListSurfacePage = {
   pageSize: number;
 };
 
-/**
- * On-disk/session cache shape (kept as `{ data, total }` for compatibility with
- * existing CRUD / async-resource entries).
- */
+/** In-memory cache shape shared by table surfaces and async resources. */
 export type ListSurfaceCachePayload<T> = {
   data: T[];
   total: number;
@@ -55,6 +52,13 @@ export function useListSurface<T>(options?: {
 
   const pending = (!ready || fetching) && rows.length === 0;
 
+  useEffect(
+    () => () => {
+      seq.current += 1;
+    },
+    [],
+  );
+
   const hydrate = useCallback((cacheKey: string): boolean => {
     const hit = readResourceCache<ListSurfaceCachePayload<T>>(cacheKey);
     if (!hit) return false;
@@ -70,6 +74,7 @@ export function useListSurface<T>(options?: {
   const begin = useCallback(() => {
     const next = ++seq.current;
     setFetching(true);
+    setError(null);
     return next;
   }, []);
 
@@ -106,16 +111,6 @@ export function useListSurface<T>(options?: {
     return true;
   }, []);
 
-  const softPaint = useCallback((snapshot: ListSurfaceSnapshot<T>) => {
-    setRows(snapshot.rows);
-    setTotal(snapshot.total);
-    setReady(true);
-    setFetching(false);
-    setError(null);
-  }, []);
-
-  const isCurrent = useCallback((requestSeq: number) => requestSeq === seq.current, []);
-
   return {
     rows,
     total,
@@ -131,8 +126,6 @@ export function useListSurface<T>(options?: {
     beginSilent,
     commit,
     fail,
-    softPaint,
-    isCurrent,
   };
 }
 

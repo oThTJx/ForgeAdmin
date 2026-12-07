@@ -694,7 +694,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: calc(var(--fa-table-row-h) * var(--fa-table-slot-rows, 10));
+  min-height: 220px;
   text-align: center;
   box-sizing: border-box;
 }
@@ -749,7 +749,7 @@
   }
 
   .fa-inline-state--empty {
-    min-height: calc(var(--fa-table-row-h) * var(--fa-table-slot-rows, 8));
+    min-height: 180px;
     padding: var(--fa-space-4);
   }
 }

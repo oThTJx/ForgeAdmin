@@ -1,6 +1,5 @@
 import {
-  createContext,
-  useContext,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -13,16 +12,10 @@ import {
 } from "@/admin";
 import { shellManifest } from "./shell/manifest";
 import { client } from "./forge-client";
-
-type SchemaDriftContextValue = {
-  status: SchemaDriftStatus | null;
-  loading: boolean;
-  /** True when boot check finished and checksums disagree (or meta failed). */
-  drifted: boolean;
-  refresh: () => Promise<void>;
-};
-
-const SchemaDriftContext = createContext<SchemaDriftContextValue | null>(null);
+import {
+  SchemaDriftContext,
+  type SchemaDriftContextValue,
+} from "./schema-drift-state";
 
 const GUARD_MESSAGE_KEY = "schema.driftBlocked";
 
@@ -31,7 +24,7 @@ export function SchemaDriftProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<SchemaDriftStatus | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     setLoading(true);
     const next = await checkRuntimeSchemaDrift(
       client,
@@ -46,7 +39,7 @@ export function SchemaDriftProvider({ children }: { children: ReactNode }) {
         });
     client.setMutationGuard(reason);
     setLoading(false);
-  };
+  }, [t]);
 
   useEffect(() => {
     void refresh();
@@ -64,7 +57,7 @@ export function SchemaDriftProvider({ children }: { children: ReactNode }) {
       drifted: Boolean(status && !status.matched),
       refresh,
     }),
-    [status, loading],
+    [status, loading, refresh],
   );
 
   return (
@@ -72,17 +65,4 @@ export function SchemaDriftProvider({ children }: { children: ReactNode }) {
       {children}
     </SchemaDriftContext.Provider>
   );
-}
-
-export function useSchemaDrift(): SchemaDriftContextValue {
-  const ctx = useContext(SchemaDriftContext);
-  if (!ctx) {
-    return {
-      status: null,
-      loading: false,
-      drifted: false,
-      refresh: async () => undefined,
-    };
-  }
-  return ctx;
 }

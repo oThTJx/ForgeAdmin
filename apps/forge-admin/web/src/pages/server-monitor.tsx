@@ -24,6 +24,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
+import { PageSkeleton } from "../components/skeletons";
 import { adminApi } from "../forge-client";
 import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";
@@ -66,6 +67,10 @@ export function ServerMonitorPage() {
     if (visible && !wasVisible.current) void reload({ silent: true });
     wasVisible.current = visible;
   }, [visible, reload]);
+
+  if (resource.initialLoading) {
+    return <PageSkeleton layout="dashboard" />;
+  }
 
   const cpu = snapshot?.cpu.usage_percent ?? 0;
   const memory = snapshot ? percentUsed(snapshot.memory.used, snapshot.memory.total) : 0;
@@ -158,7 +163,7 @@ export function ServerMonitorPage() {
           rowKey="mount"
           size="small"
           pagination={false}
-          loading={tableLoading(resource.loading, Boolean(snapshot))}
+          loading={tableLoading(resource.loading)}
           dataSource={snapshot?.disks ?? []}
           locale={{
             emptyText: resource.error ? (

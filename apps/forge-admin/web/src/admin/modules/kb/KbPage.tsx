@@ -1,6 +1,6 @@
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { App, Button, Form, Input, Select, Space, Table, Typography } from "antd";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { adminApi } from "../../../forge-client";
@@ -30,18 +30,18 @@ export function KbPage() {
   const [busy, setBusy] = useState(false);
   const [form] = Form.useForm();
 
-  const loadStatus = async () => {
+  const loadStatus = useCallback(async () => {
     try {
       const body = await adminApi.kb.status();
       setStatus(body);
     } catch (error) {
       message.error((error as Error).message || t("kb.loadFailed"));
     }
-  };
+  }, [message, t]);
 
   useEffect(() => {
     void loadStatus();
-  }, []);
+  }, [loadStatus]);
 
   const rebuild = async () => {
     setBusy(true);

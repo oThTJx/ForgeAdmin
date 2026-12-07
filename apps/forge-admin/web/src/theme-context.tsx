@@ -28,9 +28,6 @@ export type ShellSettings = {
   watermark: boolean;
 };
 
-/** @deprecated Prefer ShellSettings — kept as an alias for existing imports. */
-export type ThemeSettings = ShellSettings;
-
 type ThemeCtx = {
   settings: ShellSettings;
   effectiveDark: boolean;
@@ -41,20 +38,10 @@ type ThemeCtx = {
   unlock: () => void;
 };
 
-const LEGACY_STORAGE_KEY = "forge_theme";
 const STORAGE_KEY = "forge_shell";
 
 /** Warm ember — the product accent used for selection, focus, and primary action. */
 export const DEFAULT_PRIMARY = "#c45d2f";
-
-const LEGACY_PRIMARIES = new Set([
-  "#1677ff",
-  "#0958d9",
-  "#1677FF",
-  "#0958D9",
-  "#4f6bff",
-  "#4F6BFF",
-]);
 
 const DEFAULT_SETTINGS: ShellSettings = {
   mode: "light",
@@ -79,10 +66,6 @@ const Ctx = createContext<ThemeCtx>({
 
 function normalizePrimary(value: unknown): string {
   if (typeof value !== "string" || !value.trim()) return DEFAULT_PRIMARY;
-  const next = value.trim().toLowerCase();
-  if (LEGACY_PRIMARIES.has(next) || LEGACY_PRIMARIES.has(value.trim())) {
-    return DEFAULT_PRIMARY;
-  }
   return value.trim();
 }
 
@@ -109,12 +92,6 @@ function loadSettings(): ShellSettings {
   try {
     const shell = localStorage.getItem(STORAGE_KEY);
     if (shell) return parseSettings(shell);
-    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (legacy) {
-      const migrated = parseSettings(legacy);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
-      return migrated;
-    }
   } catch {
     /* private mode */
   }
@@ -124,7 +101,6 @@ function loadSettings(): ShellSettings {
 function persistSettings(next: ShellSettings) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    localStorage.removeItem(LEGACY_STORAGE_KEY);
   } catch {
     /* private mode */
   }
@@ -166,7 +142,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setSettings(DEFAULT_SETTINGS);
     try {
       localStorage.removeItem(STORAGE_KEY);
-      localStorage.removeItem(LEGACY_STORAGE_KEY);
     } catch {
       /* private mode */
     }
@@ -186,6 +161,3 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 export function useThemeSettings() {
   return useContext(Ctx);
 }
-
-/** Alias for the expanded shell settings API. */
-export const useShellSettings = useThemeSettings;

@@ -27,6 +27,16 @@ export function withActiveTab<T extends TabLike>(
   return base.some((tab) => tab.path === active.path) ? base : [...base, active];
 }
 
+/** Remove open tabs the current menu no longer permits; affix tabs stay. */
+export function retainAllowedTabs<T extends TabLike>(
+  tabs: T[],
+  allowedPaths: readonly string[],
+): T[] {
+  const allowed = new Set(allowedPaths);
+  const next = tabs.filter((tab) => !tab.closable || allowed.has(tab.path));
+  return next.length === tabs.length ? tabs : next;
+}
+
 /** Pick the next active tab after removing `closedPath` at `closedIndex`. */
 export function tabPathAfterClose<T extends TabLike>(
   remaining: T[],

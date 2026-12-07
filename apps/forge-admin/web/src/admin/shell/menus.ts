@@ -77,6 +77,7 @@ export function flattenMenus(
     locale: Locale;
     isKnown?: (componentKey: string) => boolean;
     out?: MenuItem[];
+    parentPath?: string;
   } = { locale: "zh-CN" },
 ): MenuItem[] {
   const out = options.out ?? [];
@@ -93,11 +94,18 @@ export function flattenMenus(
         titleI18n: node.title_i18n ?? undefined,
         componentKey: node.component_key,
         iconKey: iconKeyFor(node),
+        parentPath: options.parentPath,
         sort: node.sort ?? 0,
         permission: node.permission,
       });
     }
-    if (node.children?.length) flattenMenus(node.children, { ...options, out });
+    if (node.children?.length) {
+      flattenMenus(node.children, {
+        ...options,
+        out,
+        parentPath: node.path ? normalizePath(node.path) : options.parentPath,
+      });
+    }
   }
   return out;
 }

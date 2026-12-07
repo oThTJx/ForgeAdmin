@@ -5,12 +5,39 @@
   background: var(--fa-canvas);
 }
 
+.fa-skip-link {
+  position: fixed;
+  top: 8px;
+  left: 12px;
+  z-index: 3000;
+  padding: 8px 12px;
+  border: 1px solid var(--fa-primary);
+  border-radius: var(--fa-radius-sm);
+  background: var(--fa-card-bg);
+  color: var(--fa-text-1);
+  font-size: var(--fa-font-sm);
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--fa-shadow-pop);
+  transform: translateY(calc(-100% - 16px));
+  transition: transform var(--fa-duration) var(--fa-ease);
+}
+
+.fa-skip-link:focus-visible {
+  transform: translateY(0);
+}
+
+.fa-page-body:focus-visible {
+  outline: 2px solid var(--fa-primary);
+  outline-offset: -2px;
+}
+
 .fa-shell .ant-pro-layout {
   background: transparent;
 }
 
 /* ProLayout mobile menu drawer must keep sider width — never inherit full-bleed overlay rules. */
-@media (max-width: 768px) {
+@media (max-width: 991px) {
   .fa-shell .ant-pro-layout .ant-drawer-content-wrapper {
     width: min(236px, 86vw) !important;
     max-width: 86vw;
@@ -558,18 +585,77 @@
 }
 
 .fa-content {
-  min-height: calc(100vh - var(--fa-header-h));
+  height: 100dvh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fa-content.is-top {
+  height: calc(100dvh - var(--fa-header-h));
+  min-height: calc(100dvh - var(--fa-header-h));
 }
 
 .fa-page-body {
   position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   padding: var(--fa-page-padding) var(--fa-page-padding-lg) var(--fa-space-6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .fa-page-body.is-fixed {
   max-width: 1280px;
   margin-inline: auto;
   width: 100%;
+}
+
+.fa-tab-panes,
+.fa-tab-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fa-tab-pane[hidden] {
+  display: none !important;
+}
+
+.fa-app-footer {
+  flex: 0 0 auto;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-top: 1px solid var(--fa-border);
+  background: color-mix(in srgb, var(--fa-canvas) 94%, transparent);
+  color: var(--fa-text-2);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.015em;
+}
+
+.fa-shell .ant-pro-sider-footer {
+  padding-bottom: 0 !important;
+}
+
+.fa-app-footer a {
+  color: inherit;
+  text-decoration: none;
+  text-underline-offset: 2px;
+  transition:
+    color var(--fa-duration) var(--fa-ease),
+    text-decoration-color var(--fa-duration) var(--fa-ease);
+}
+
+.fa-app-footer a:hover {
+  color: var(--fa-text-1);
+  text-decoration: underline;
 }
 
 .fa-watermark {
@@ -645,6 +731,7 @@
 }
 
 .fa-topbar-breadcrumb {
+  flex: 1 1 auto;
   min-width: 0;
   font-size: var(--fa-font-sm);
   overflow: hidden;
@@ -662,6 +749,7 @@
 }
 
 .fa-header-actions {
+  flex: 0 0 auto;
   flex-wrap: nowrap;
 }
 
@@ -690,7 +778,14 @@
   overflow-y: hidden !important;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
+  /* Keep overflow scrollable (wheel / touch / drag) without a visible rail. */
+  scrollbar-width: none;
+}
+
+.fa-multi-tabs .ant-tabs-nav-wrap::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* Prefer native horizontal scroll over Ant's transform-based tab paging. */
@@ -714,10 +809,27 @@
   padding: 0 8px 0 11px !important;
   margin: 0 2px 0 0 !important;
   font-size: var(--fa-font-sm);
-  transition:
-    background-color var(--fa-duration) var(--fa-ease),
-    border-color var(--fa-duration) var(--fa-ease),
-    color var(--fa-duration) var(--fa-ease);
+  transition: none;
+}
+
+.fa-multi-tabs .ant-tabs-tab:not(:first-child)::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 50%;
+  width: 1px;
+  height: 16px;
+  background: color-mix(in srgb, var(--fa-text-3) 48%, transparent);
+  transform: translateY(-50%);
+  pointer-events: none;
+  transition: opacity var(--fa-duration) var(--fa-ease);
+}
+
+.fa-multi-tabs .ant-tabs-tab-active::before,
+.fa-multi-tabs .ant-tabs-tab:hover::before,
+.fa-multi-tabs .ant-tabs-tab-active + .ant-tabs-tab::before,
+.fa-multi-tabs .ant-tabs-tab:hover + .ant-tabs-tab::before {
+  opacity: 0;
 }
 
 .fa-multi-tabs .ant-tabs-tab:hover {
@@ -735,6 +847,10 @@
 .fa-multi-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
   color: var(--fa-text-1) !important;
   font-weight: 600;
+}
+
+.fa-multi-tabs .ant-tabs-tab-btn {
+  transition: none !important;
 }
 
 .fa-multi-tabs .ant-tabs-tab-remove {
@@ -890,6 +1006,11 @@
 }
 
 .fa-tab-tool:hover {
+  background: var(--fa-code-bg);
+  color: var(--fa-text-1);
+}
+
+.fa-tab-tool:focus-visible {
   background: var(--fa-code-bg);
   color: var(--fa-text-1);
 }

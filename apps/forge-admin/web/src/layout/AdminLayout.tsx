@@ -41,7 +41,7 @@ import { useMenus } from "../menu-context";
 import { useTabs } from "../tab-context";
 import { useThemeSettings } from "../theme-context";
 import { SchemaDriftBanner } from "../components/SchemaDriftBanner";
-import { ensureComponent, prefetchComponent } from "../shell/prefetch";
+import { prefetchComponent } from "../shell/prefetch";
 import { useCompactLayout } from "./compact";
 import { CommandPalette } from "./CommandPalette";
 import { HeaderActions } from "./HeaderActions";
@@ -50,6 +50,7 @@ import { MultiTabs } from "./MultiTabs";
 import { SettingsDrawer } from "./SettingsDrawer";
 import { TabKeepAlive } from "./TabKeepAlive";
 import { Watermark } from "./Watermark";
+import { AdminFooter } from "./AdminFooter";
 
 const COLLAPSE_KEY = "forge_sider_collapsed";
 
@@ -156,11 +157,20 @@ export function AdminLayout() {
   const { compact } = useCompactLayout();
   const { t, i18n } = useTranslation();
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
-  const isSide = settings.nav === "side";
-  const classicSider = settings.sidebarScheme === "classic" && settings.nav !== "top";
-  const minimalSider = settings.sidebarScheme === "minimal" && settings.nav !== "top";
+  // Keep the operator's desktop navigation preference while temporarily
+  // falling back to a drawer on narrow screens. Resizing back restores it
+  // without silently overwriting the saved layout.
+  const narrowNav = screens.lg === false;
+  const effectiveNav = narrowNav ? "side" : settings.nav;
+  const effectiveCollapsed = narrowNav ? !mobileNavOpen : collapsed;
+  const isSide = effectiveNav === "side";
+  const classicSider =
+    settings.sidebarScheme === "classic" && effectiveNav !== "top";
+  const minimalSider =
+    settings.sidebarScheme === "minimal" && effectiveNav !== "top";
   const locale = i18n.language as Locale;
 
   const route = useMemo(() => ({ path: "/", routes: toProRoutes(nav) }), [nav]);
@@ -202,7 +212,15 @@ export function AdminLayout() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [narrowNav]);
+
   const onCollapse = (value: boolean) => {
+    if (narrowNav) {
+      setMobileNavOpen(!value);
+      return;
+    }
     setCollapsed(value);
     try {
       localStorage.setItem(COLLAPSE_KEY, value ? "1" : "0");
@@ -213,6 +231,9 @@ export function AdminLayout() {
 
   return (
     <div className="fa-shell">
+      <a className="fa-skip-link" href="#forge-main-content">
+        {t("a11y.skipToContent")}
+      </a>
       <ProLayout
         title="Forge"
         logo={
@@ -220,15 +241,15 @@ export function AdminLayout() {
             F
           </span>
         }
-        layout={settings.nav}
+        layout={effectiveNav}
         // Sider schemes are independent from content theme. Minimal stays light
         // even when the content uses dark mode.
         navTheme={effectiveDark && !minimalSider ? "realDark" : "light"}
-        fixSiderbar
+        fixSiderbar={!narrowNav}
         fixedHeader
         breakpoint="lg"
         siderWidth={236}
-        collapsed={collapsed}
+        collapsed={effectiveCollapsed}
         onCollapse={onCollapse}
         collapsedButtonRender={(nextCollapsed, defaultDom) => {
           if (!isValidElement(defaultDom)) return defaultDom;
@@ -282,10 +303,9 @@ export function AdminLayout() {
               if (item.path && !item.path.startsWith("dir:")) {
                 const path = item.path;
                 const key = preloadByPath.get(path);
-                void ensureComponent(key).finally(() => {
-                  navigate(path);
-                  if (compact) onCollapse(true);
-                });
+                prefetchComponent(key);
+                navigate(path);
+                if (narrowNav) setMobileNavOpen(false);
               }
             }}
           >
@@ -318,10 +338,13 @@ export function AdminLayout() {
             </div>
           )
         }
-        onMenuHeaderClick={() => openTab(home)}
+        onMenuHeaderClick={() => {
+          openTab(home);
+          if (narrowNav) setMobileNavOpen(false);
+        }}
         contentStyle={{ padding: 0 }}
       >
-        <div className="fa-content">
+        <div className={`fa-content${isSide ? " is-side" : " is-top"}`}>
           <SchemaDriftBanner />
           {isSide ? (
             <div className="fa-topbar">
@@ -374,12 +397,15 @@ export function AdminLayout() {
             </div>
           ) : null}
           {settings.showTabs && tabs.length ? <MultiTabs /> : null}
-          <div
+          <main
+            id="forge-main-content"
             className={`fa-page-body${settings.contentWidth === "fixed" ? " is-fixed" : ""}`}
+            tabIndex={-1}
           >
             <Watermark />
             <TabKeepAlive />
-          </div>
+          </main>
+          <AdminFooter />
         </div>
       </ProLayout>
       <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />

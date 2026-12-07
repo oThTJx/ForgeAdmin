@@ -40,7 +40,10 @@ export function useAsyncResource<T>(
     async (options?: { silent?: boolean }) => {
       const silent = options?.silent ?? false;
       const seq = ++requestSeq.current;
-      if (!silent) setLoading(true);
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
       try {
         const next = await load();
         if (seq !== requestSeq.current) return;
@@ -69,6 +72,7 @@ export function useAsyncResource<T>(
       setData(hit.data);
       loaded.current = true;
       setLoading(false);
+      setError(null);
       void reload({ silent: true });
       return () => {
         requestSeq.current += 1;

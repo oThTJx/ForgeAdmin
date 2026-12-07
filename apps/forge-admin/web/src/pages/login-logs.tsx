@@ -54,13 +54,14 @@ export function LoginLogsPage() {
 
   return (
     <ProTable<LoginLogRow>
-      className="fa-protable"
+      className="fa-protable fa-data-page"
       actionRef={actionRef}
       headerTitle={
         <div className="fa-table-title">
           <span>{t("loginLogs.title")}</span>
         </div>
       }
+      cardProps={{ className: "fa-data-card" }}
       rowKey="id"
       columns={columns}
       search={{ labelWidth: "auto", defaultCollapsed: true }}

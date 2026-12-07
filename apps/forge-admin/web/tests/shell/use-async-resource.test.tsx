@@ -95,6 +95,27 @@ describe("useAsyncResource", () => {
     expect(result.current.data.value).toBe(2);
   });
 
+  it("clears the previous error before a replacement request settles", async () => {
+    const replacement = deferred<{ value: number }>();
+    const { result, rerender } = renderHook(
+      ({ load }: { load: () => Promise<{ value: number }> }) =>
+        useAsyncResource(load, { value: 0 }),
+      {
+        initialProps: {
+          load: () => Promise.reject(new Error("first request failed")),
+        },
+      },
+    );
+
+    await waitFor(() =>
+      expect(result.current.error).toBe("first request failed"),
+    );
+    rerender({ load: () => replacement.promise });
+
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.error).toBeNull();
+  });
+
   it("hydrates from cacheKey and silently refreshes", async () => {
     writeResourceCache("demo:list", { value: 9 });
     const load = vi.fn().mockResolvedValue({ value: 10 });

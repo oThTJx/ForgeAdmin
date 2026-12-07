@@ -84,8 +84,6 @@ export type CaptchaChallenge = {
   width: number;
   height: number;
   piece_size: number;
-  /** @deprecated text captcha image; prefer background_base64 */
-  image_base64?: string;
   expires_at?: number;
 };
 

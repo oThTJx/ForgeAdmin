@@ -11,11 +11,13 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useMenus, type FlatMenu } from "./menu-context";
-import { ensureComponent } from "./shell/prefetch";
+import { prefetchComponent } from "./shell/prefetch";
+import { clearResourceCache } from "./shell/resource-cache";
 import {
   closeTabsLeft,
   closeTabsRight,
   reorderTabList,
+  retainAllowedTabs,
   tabPathAfterClose,
   withActiveTab,
 } from "./shell/tabs-ops";
@@ -140,6 +142,12 @@ export function TabProvider({ children }: { children: ReactNode }) {
   }, [tabs]);
 
   useEffect(() => {
+    if (!tabsHydrated.current || flat === null || flat.length === 0) return;
+    const allowed = [...flat.map((item) => item.path), "/profile"];
+    setTabs((previous) => retainAllowedTabs(previous, allowed));
+  }, [flat]);
+
+  useEffect(() => {
     if (flat === null || flat.length === 0) return;
     if (location.pathname === "/login") return;
     const next = resolveTab(location.pathname, flat);
@@ -161,21 +169,25 @@ export function TabProvider({ children }: { children: ReactNode }) {
       const known = resolveTab(path, flat);
       const key =
         known?.component_key ?? flat?.find((item) => item.path === path)?.componentKey;
-      void ensureComponent(key).finally(() => {
-        navigate(path);
-      });
+      // Navigation must acknowledge the click immediately. The page registry
+      // owns a preloaded module and the shell renders a page-shaped Suspense
+      // fallback while a cold chunk finishes.
+      prefetchComponent(key);
+      navigate(path);
     },
     [flat, navigate],
   );
 
   const closeTab = useCallback(
     (path: string) => {
-      // Keep the session resource cache: closing a tab must not force the next
-      // open into a cold empty→spin→rows flash (SWR is cleared only on logout).
+      const target = tabs.find((tab) => tab.path === path);
+      if (!target?.closable) return;
+      // Closing a tab means discarding its page-owned state. Drop cross-mount
+      // caches so reopening cannot briefly show rows from the previous visit.
+      clearResourceCache();
       setTabs((prev) => {
         const index = prev.findIndex((tab) => tab.path === path);
-        const target = prev[index];
-        if (!target?.closable) return prev;
+        if (index < 0 || !prev[index]?.closable) return prev;
         const next = prev.filter((t) => t.path !== path);
         if (location.pathname === path) {
           const fallback = tabPathAfterClose(next, index) || homePath;
@@ -190,18 +202,25 @@ export function TabProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [homePath, location.pathname, navigate],
+    [homePath, location.pathname, navigate, tabs],
   );
 
   const closeOthers = useCallback(
     (path: string) => {
+      if (tabs.some((tab) => tab.closable && tab.path !== path)) {
+        clearResourceCache();
+      }
       setTabs((prev) => prev.filter((t) => !t.closable || t.path === path));
       if (location.pathname !== path) navigate(path);
     },
-    [location.pathname, navigate],
+    [location.pathname, navigate, tabs],
   );
 
   const closeLeft = useCallback((path: string) => {
+    const index = tabs.findIndex((tab) => tab.path === path);
+    if (index > 0 && tabs.slice(0, index).some((tab) => tab.closable)) {
+      clearResourceCache();
+    }
     setTabs((prev) => {
       const next = closeTabsLeft(prev, path);
       if (!next.some((tab) => tab.path === location.pathname)) {
@@ -211,9 +230,13 @@ export function TabProvider({ children }: { children: ReactNode }) {
       }
       return next;
     });
-  }, [homePath, location.pathname, navigate]);
+  }, [homePath, location.pathname, navigate, tabs]);
 
   const closeRight = useCallback((path: string) => {
+    const index = tabs.findIndex((tab) => tab.path === path);
+    if (index >= 0 && tabs.slice(index + 1).some((tab) => tab.closable)) {
+      clearResourceCache();
+    }
     setTabs((prev) => {
       const next = closeTabsRight(prev, path);
       if (!next.some((tab) => tab.path === location.pathname)) {
@@ -223,16 +246,17 @@ export function TabProvider({ children }: { children: ReactNode }) {
       }
       return next;
     });
-  }, [homePath, location.pathname, navigate]);
+  }, [homePath, location.pathname, navigate, tabs]);
 
   const closeAll = useCallback(() => {
+    if (tabs.some((tab) => tab.closable)) clearResourceCache();
     setTabs((prev) => {
       const keep = prev.filter((t) => !t.closable);
       return keep.length ? keep : [homeTab(homePath, flat)];
     });
     setRemountKeys({});
     navigate(homePath, { replace: true });
-  }, [flat, homePath, navigate]);
+  }, [flat, homePath, navigate, tabs]);
 
   const reorderTabs = useCallback((activePath: string, overPath: string) => {
     setTabs((prev) => reorderTabList(prev, activePath, overPath));
@@ -241,6 +265,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
   const refreshTab = useCallback(
     (path?: string) => {
       const target = path || location.pathname;
+      clearResourceCache();
       setRemountKeys((prev) => ({
         ...prev,
         [target]: (prev[target] ?? 0) + 1,

@@ -72,11 +72,21 @@ not a peer of business modules. Profile remains in the account menu.
 - Side / top / mix navigation (ProLayout).
 - Sidebar schemes: classic dark (default) or minimal light.
 - Sticky breadcrumb header + multi-tabs.
+- A compact copyright footer closes the content column and links to the MIT
+  license.
+- Tabs keep the active route in view, scroll horizontally with the wheel, and
+  close with middle-click when closable. Page state stays cached while content
+  scroll resets to the top on a tab switch, matching Soybean.
 - Page body inset uses token page padding.
 - Tables own the main task surface; cards group related panels, not every metric.
+- Data pages fill the remaining content viewport when rows are few and grow
+  naturally when rows exceed it. Only horizontal overflow remains local to a
+  table; the copyright footer closes the bottom of the content column.
 - Forms use a ~560px drawer with a single column on narrow screens.
 - At narrow widths tables become labelled record cards rather than leaving only
   the operation column visible.
+- Narrow navigation falls back to a side drawer without overwriting the
+  operator's saved desktop navigation mode.
 
 ## Components
 
@@ -84,10 +94,15 @@ not a peer of business modules. Profile remains in the account menu.
 - Table row actions remain text-labeled.
 - Record details and audit history open in a consistent detail drawer.
 - Filters are explicit field controls.
+- Appearance settings are grouped into appearance, layout, and preference tabs
+  so operators do not scan one long drawer.
 - Permission pickers show human labels first and codes as secondary metadata.
 - Menu component keys are selected from the registered component manifest.
 - Destructive actions use danger styling and confirmation.
 - Loading, disabled, empty, error, conflict, and partial-success states required.
+- Initial data uses skeleton content, never false empty/zero values. A
+  non-silent page or filter request shows a delayed loading overlay; background
+  polling remains visually quiet.
 - Keyboard focus uses a visible 2px primary outline.
 
 ## Directory (frontend UI)

@@ -231,7 +231,7 @@ export function RoutingPage() {
 
       <Table
         rowKey="purpose"
-        loading={tableLoading(loading, Boolean(policy))}
+        loading={tableLoading(loading)}
         dataSource={rows}
         columns={columns}
         pagination={false}

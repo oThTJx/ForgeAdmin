@@ -3,9 +3,11 @@ import {
   ExpandOutlined,
   LockOutlined,
   LogoutOutlined,
+  MoonOutlined,
   RobotOutlined,
   SearchOutlined,
   SettingOutlined,
+  SunOutlined,
   TranslationOutlined,
   UserOutlined,
 } from "@ant-design/icons";
@@ -37,7 +39,7 @@ export function HeaderActions({
   const { openTab } = useTabs();
   const { mutate: logout } = useLogout();
   const { data: identity } = useGetIdentity<{ name?: string; id?: string }>();
-  const { lock } = useThemeSettings();
+  const { lock, effectiveDark, update } = useThemeSettings();
   const { compact: compactHook } = useCompactLayout();
   const compact = compactProp ?? compactHook;
   const [fullscreen, setFullscreen] = useState(false);
@@ -154,6 +156,29 @@ export function HeaderActions({
             className="fa-header-action fa-desktop-only"
             onClick={() => openTab(assistantPath)}
             aria-label={t("assistant.title")}
+          />
+        </Tooltip>
+      ) : null}
+      {!compact ? (
+        <Tooltip
+          title={
+            effectiveDark ? t("theme.switchToLight") : t("theme.switchToDark")
+          }
+        >
+          <Button
+            type="text"
+            icon={
+              effectiveDark ? (
+                <SunOutlined aria-hidden="true" />
+              ) : (
+                <MoonOutlined aria-hidden="true" />
+              )
+            }
+            className="fa-header-action fa-desktop-only"
+            onClick={() => update({ mode: effectiveDark ? "light" : "dark" })}
+            aria-label={
+              effectiveDark ? t("theme.switchToLight") : t("theme.switchToDark")
+            }
           />
         </Tooltip>
       ) : null}

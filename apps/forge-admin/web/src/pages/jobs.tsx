@@ -26,11 +26,7 @@ import { useGetIdentity } from "@refinedev/core";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "../forge-client";
-import {
-  listSurfaceBodyScrollY,
-  listSurfaceEmptyText,
-  listSurfaceSlotStyle,
-} from "../shell/list-surface";
+import { ListSurfacePending } from "../shell/list-surface";
 import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";
 
@@ -173,16 +169,17 @@ export function JobsPage() {
           <Table<JobSchedule>
             className="fa-protable"
             rowKey="id"
-            loading={tableLoading(resource.loading, snapshot.schedules.length > 0)}
+            loading={tableLoading(
+              resource.loading,
+              resource.initialLoading && snapshot.schedules.length === 0,
+            )}
             dataSource={snapshot.schedules}
-            style={listSurfaceSlotStyle(10)}
-            scroll={{ y: listSurfaceBodyScrollY(10) }}
             pagination={false}
             locale={{
-              emptyText: listSurfaceEmptyText({
-                pending: resource.initialLoading && snapshot.schedules.length === 0,
-                rows: 10,
-                content: resource.error ? (
+              emptyText:
+                resource.initialLoading && snapshot.schedules.length === 0 ? (
+                  <ListSurfacePending />
+                ) : resource.error ? (
                   <AdminState
                     tone="error"
                     title={t("common.loadFailed")}
@@ -195,7 +192,6 @@ export function JobsPage() {
                     description={t("jobs.scheduleEmptyBody")}
                   />
                 ),
-              }),
             }}
             columns={[
               { title: t("jobs.job"), dataIndex: "job" },

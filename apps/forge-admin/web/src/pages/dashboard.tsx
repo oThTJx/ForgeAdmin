@@ -30,7 +30,8 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { ChartSkeleton } from "../components/skeletons";
+import { AdminState } from "../components/AdminState";
+import { ChartSkeleton, ListSkeleton } from "../components/skeletons";
 import { adminApi, authApi } from "../forge-client";
 import { useTabs } from "../tab-context";
 import { dashboardViewData } from "./dashboard-view";
@@ -62,21 +63,31 @@ export function DashboardPage() {
   const [monitor, setMonitor] = useState<MonitorSnapshot | null>(null);
   const [dbOk, setDbOk] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
   const locale = i18n.language as "zh-CN" | "en-US";
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     const [dashboard, snapshot, ready] = await Promise.allSettled([
       adminApi.dashboard(),
       adminApi.monitor(),
       adminApi.ready(),
     ]);
-    if (dashboard.status === "fulfilled") setStats(dashboard.value.data);
-    else message.error((dashboard.reason as Error).message || t("dashboard.loadFailed"));
+    if (dashboard.status === "fulfilled") {
+      setStats(dashboard.value.data);
+      setLastLoadedAt(Date.now());
+    } else {
+      const reason =
+        dashboard.reason instanceof Error
+          ? dashboard.reason.message
+          : t("dashboard.loadFailed");
+      setLoadError(reason);
+      message.error(reason);
+    }
     setMonitor(snapshot.status === "fulfilled" ? snapshot.value : null);
     setDbOk(ready.status === "fulfilled");
-    setLastLoadedAt(Date.now());
     setLoading(false);
   }, [message, t]);
 
@@ -244,6 +255,17 @@ export function DashboardPage() {
         })}
       </section>
 
+      {loadError && !stats ? (
+        <AdminState
+          tone="error"
+          title={t("dashboard.loadFailed")}
+          description={loadError}
+          action={
+            <Button onClick={() => void load()}>{t("common.retry")}</Button>
+          }
+        />
+      ) : null}
+
       <div className="fa-dashboard-grid">
         <section className="fa-dashboard-panel fa-activity-panel">
           <header className="fa-panel-head">
@@ -263,13 +285,24 @@ export function DashboardPage() {
 
           <div className="fa-chart-wrap" role="img" aria-label={t("dashboard.loginTrend")}>
             <p className="fa-sr-only">{trendSummary}</p>
-            {trend.some((day) => day.success || day.failed) ? (
+            {!stats && loading ? (
+              <ChartSkeleton />
+            ) : trend.some((day) => day.success || day.failed) ? (
               <Suspense fallback={<ChartSkeleton />}>
                 <LoginTrendChart
                   trend={trend}
                   onOpen={() => openTab("/monitor/login-logs")}
                 />
               </Suspense>
+            ) : loadError ? (
+              <AdminState
+                tone="error"
+                title={t("dashboard.loadFailed")}
+                description={loadError}
+                action={
+                  <Button onClick={() => void load()}>{t("common.retry")}</Button>
+                }
+              />
             ) : (
               <div className="fa-empty">{t("dashboard.noTrend")}</div>
             )}
@@ -297,13 +330,17 @@ export function DashboardPage() {
             </div>
             <span className={`fa-status-chip${dbOk === false ? " is-warning" : ""}`}>
               <i aria-hidden />
-              {dbOk === false ? t("dashboard.attention") : t("dashboard.healthy")}
+              {dbOk === null
+                ? t("dashboard.statusUnknown")
+                : dbOk
+                  ? t("dashboard.healthy")
+                  : t("dashboard.attention")}
             </span>
           </header>
 
           <div className="fa-runtime-block">
             <span>{t("server.cpu")}</span>
-            <strong>{cpu.toFixed(1)}%</strong>
+            <strong>{monitor ? `${cpu.toFixed(1)}%` : "-"}</strong>
             <div
               className="fa-meter-track"
               role="progressbar"
@@ -317,7 +354,7 @@ export function DashboardPage() {
           </div>
           <div className="fa-runtime-block">
             <span>{t("server.memory")}</span>
-            <strong>{memory}%</strong>
+            <strong>{monitor ? `${memory}%` : "-"}</strong>
             <div
               className="fa-meter-track is-secondary"
               role="progressbar"
@@ -372,7 +409,9 @@ export function DashboardPage() {
           </header>
 
           <div className="fa-recent-login-feed">
-            {recent.length ? (
+            {!stats && loading ? (
+              <ListSkeleton rows={4} />
+            ) : recent.length ? (
               recent.map((log) => (
                 <div key={log.id} className="fa-recent-login-row">
                   <div className="fa-recent-login-person">
@@ -395,6 +434,15 @@ export function DashboardPage() {
                   </time>
                 </div>
               ))
+            ) : loadError ? (
+              <AdminState
+                tone="error"
+                title={t("dashboard.loadFailed")}
+                description={loadError}
+                action={
+                  <Button onClick={() => void load()}>{t("common.retry")}</Button>
+                }
+              />
             ) : (
               <div className="fa-empty">{t("dashboard.noPermission")}</div>
             )}
@@ -409,7 +457,9 @@ export function DashboardPage() {
             <strong className="fa-role-count">{roleData.length}</strong>
           </header>
           <div className="fa-role-list">
-            {roleData.length ? (
+            {!stats && loading ? (
+              <ListSkeleton rows={4} />
+            ) : roleData.length ? (
               roleData.slice(0, 6).map((entry) => (
                 <button
                   type="button"
@@ -422,6 +472,12 @@ export function DashboardPage() {
                   <i aria-hidden style={{ width: `${(entry.value / rolePeak) * 100}%` }} />
                 </button>
               ))
+            ) : loadError ? (
+              <AdminState
+                tone="error"
+                title={t("dashboard.loadFailed")}
+                description={loadError}
+              />
             ) : (
               <div className="fa-empty">{t("dashboard.noPermission")}</div>
             )}

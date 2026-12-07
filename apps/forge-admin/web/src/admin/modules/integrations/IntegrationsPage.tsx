@@ -150,7 +150,8 @@ function PaymentEventsPanel() {
       <Table<PaymentEventRow>
         rowKey={(r) => `${r.provider}:${r.event_id}`}
         size="small"
-        loading={tableLoading(resource.loading, rows.length > 0)}        dataSource={rows}
+        loading={tableLoading(resource.loading)}
+        dataSource={rows}
         pagination={false}
         columns={[
           { title: t("integrations.provider"), dataIndex: "provider", width: 120 },

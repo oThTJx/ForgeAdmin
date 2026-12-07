@@ -12,6 +12,20 @@
   margin-top: 6px;
 }
 
+.fa-command-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px 12px 5px;
+  background: color-mix(in srgb, var(--fa-card-bg) 96%, transparent);
+  color: var(--fa-text-3);
+  font-size: 0.6875rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  backdrop-filter: blur(8px);
+}
+
 .fa-command-item {
   width: 100%;
   border: none;
@@ -24,23 +38,38 @@
   padding: 10px 12px;
   border-radius: var(--fa-radius-sm);
   text-align: left;
-  transition: background-color var(--fa-duration) var(--fa-ease);
+  transition:
+    background-color var(--fa-duration) var(--fa-ease),
+    color var(--fa-duration) var(--fa-ease);
 }
 
 .fa-command-item > span {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: var(--fa-space-2);
 }
 
-.fa-command-item code {
-  font-size: var(--fa-font-xs);
-  color: var(--fa-muted);
-  font-family: var(--fa-font-mono);
+.fa-command-item > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.fa-command-item.is-active {
+.fa-command-hint {
+  flex: none;
+  color: var(--fa-text-3);
+  font-size: var(--fa-font-xs);
+}
+
+.fa-command-item.is-active,
+.fa-command-item[aria-selected="true"] {
   background: var(--fa-primary-soft);
+}
+
+.fa-command-item:focus-visible {
+  background: var(--fa-primary-soft);
+  outline-offset: -2px;
 }
 
 .fa-command-footer {

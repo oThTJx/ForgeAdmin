@@ -1,5 +1,25 @@
 /* ---------- settings ---------- */
 
+.fa-settings-tabs .ant-tabs-nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-bottom: var(--fa-space-5);
+  background: var(--fa-card-bg);
+}
+
+.fa-settings-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fa-settings-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fa-space-6);
+}
+
 .fa-setting-block {
   display: flex;
   flex-direction: column;
@@ -11,6 +31,25 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--fa-space-3);
+}
+
+.fa-setting-row > div {
+  min-width: 0;
+}
+
+.fa-setting-row .ant-typography {
+  margin: 0;
+}
+
+.fa-setting-row .ant-typography-secondary {
+  max-width: 34ch;
+  margin-top: 2px;
+  font-size: var(--fa-font-xs);
+  line-height: 1.55;
+}
+
+.fa-setting-row > .ant-switch {
+  flex: none;
 }
 
 .fa-swatches {

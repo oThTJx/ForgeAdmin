@@ -192,7 +192,7 @@ export function ModelsPage() {
         <Table
           className="fa-protable"
           rowKey="id"
-          loading={tableLoading(loading, Boolean(policy))}
+          loading={tableLoading(loading)}
           dataSource={policy?.models ?? []}
           columns={columns}
           pagination={false}

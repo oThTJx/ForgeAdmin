@@ -1,5 +1,11 @@
-import { BgColorsOutlined, CheckOutlined } from "@ant-design/icons";
-import { Button, ColorPicker, Divider, Drawer, Segmented, Switch, Typography } from "antd";
+import {
+  AppstoreOutlined,
+  BgColorsOutlined,
+  CheckOutlined,
+  ControlOutlined,
+} from "@ant-design/icons";
+import { Button, ColorPicker, Drawer, Segmented, Switch, Tabs, Typography } from "antd";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { DIALOG_WIDTHS } from "@/admin";
 import {
@@ -27,21 +33,11 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
   const { t } = useTranslation();
   const { settings, update, reset } = useThemeSettings();
   const { compact } = useCompactLayout();
+  const [activeTab, setActiveTab] = useState("appearance");
 
-  return (
-    <Drawer
-      title={t("theme.title")}
-      width={compact ? "100%" : DIALOG_WIDTHS.settings}
-      open={open}
-      onClose={onClose}
-      className={`fa-settings-drawer${compact ? " is-compact" : ""}`}
-      rootClassName={compact ? "fa-settings-drawer is-compact" : "fa-settings-drawer"}
-    >
-      <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
-        {t("layout.settingsHelp")}
-      </Typography.Paragraph>
-      <Typography.Text type="secondary">{t("theme.sectionAppearance")}</Typography.Text>
-      <div className="fa-setting-block" style={{ marginTop: 12 }}>
+  const appearance = (
+    <div className="fa-settings-pane">
+      <div className="fa-setting-block">
         <Typography.Text strong>{t("theme.mode")}</Typography.Text>
         <Segmented
           block
@@ -54,8 +50,6 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
           ]}
         />
       </div>
-
-      <Divider />
 
       <div className="fa-setting-block">
         <Typography.Text strong>
@@ -86,8 +80,6 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
         </div>
         <Typography.Text type="secondary">{t("theme.contrastHint")}</Typography.Text>
       </div>
-
-      <Divider />
 
       <div className="fa-setting-block">
         <Typography.Text strong>{t("theme.sidebar")}</Typography.Text>
@@ -123,7 +115,10 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
                 aria-pressed={active}
               >
                 <div className="fa-scheme-preview" aria-hidden>
-                  <div className="fa-scheme-preview-sider" style={{ background: scheme.sider }} />
+                  <div
+                    className="fa-scheme-preview-sider"
+                    style={{ background: scheme.sider }}
+                  />
                   <div className="fa-scheme-preview-main" />
                 </div>
                 <strong>{scheme.label}</strong>
@@ -133,11 +128,12 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
           })}
         </div>
       </div>
+    </div>
+  );
 
-      <Divider />
-
-      <Typography.Text type="secondary">{t("theme.sectionLayout")}</Typography.Text>
-      <div className="fa-setting-block" style={{ marginTop: 12 }}>
+  const layout = (
+    <div className="fa-settings-pane">
+      <div className="fa-setting-block">
         <Typography.Text strong>{t("theme.nav")}</Typography.Text>
         <Segmented
           block
@@ -149,9 +145,8 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
             { label: t("theme.mix"), value: "mix" },
           ]}
         />
+        <Typography.Text type="secondary">{t("theme.navHint")}</Typography.Text>
       </div>
-
-      <Divider />
 
       <div className="fa-setting-block">
         <Typography.Text strong>{t("theme.contentWidth")}</Typography.Text>
@@ -165,34 +160,93 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
           ]}
         />
       </div>
+    </div>
+  );
 
-      <Divider />
-
-      <Typography.Text type="secondary">{t("theme.sectionChrome")}</Typography.Text>
-      <div className="fa-setting-row" style={{ marginTop: 12 }}>
-        <Typography.Text strong>{t("theme.showTabs")}</Typography.Text>
+  const preferences = (
+    <div className="fa-settings-pane">
+      <div className="fa-setting-row">
+        <div>
+          <Typography.Text strong>{t("theme.showTabs")}</Typography.Text>
+          <Typography.Paragraph type="secondary">
+            {t("theme.showTabsHint")}
+          </Typography.Paragraph>
+        </div>
         <Switch
           checked={settings.showTabs}
           onChange={(checked) => update({ showTabs: checked })}
         />
       </div>
       <div className="fa-setting-row">
-        <Typography.Text strong>{t("theme.watermark")}</Typography.Text>
+        <div>
+          <Typography.Text strong>{t("theme.watermark")}</Typography.Text>
+          <Typography.Paragraph type="secondary">
+            {t("theme.watermarkHint")}
+          </Typography.Paragraph>
+        </div>
         <Switch
           checked={settings.watermark}
           onChange={(checked) => update({ watermark: checked })}
         />
       </div>
       <div className="fa-setting-row">
-        <Typography.Text strong>{t("theme.compact")}</Typography.Text>
+        <div>
+          <Typography.Text strong>{t("theme.compact")}</Typography.Text>
+          <Typography.Paragraph type="secondary">
+            {t("theme.compactHint")}
+          </Typography.Paragraph>
+        </div>
         <Switch checked={settings.compact} onChange={(checked) => update({ compact: checked })} />
       </div>
+    </div>
+  );
 
-      <Divider />
+  const tabLabel = (icon: ReactNode, label: string) => (
+    <span className="fa-settings-tab-label">
+      {icon}
+      {label}
+    </span>
+  );
 
-      <Button block onClick={reset}>
-        {t("theme.reset")}
-      </Button>
+  return (
+    <Drawer
+      title={t("theme.title")}
+      width={compact ? "100%" : DIALOG_WIDTHS.settings}
+      open={open}
+      onClose={onClose}
+      className={`fa-settings-drawer${compact ? " is-compact" : ""}`}
+      rootClassName={compact ? "fa-settings-drawer is-compact" : "fa-settings-drawer"}
+      footer={
+        <Button block onClick={reset}>
+          {t("theme.reset")}
+        </Button>
+      }
+    >
+      <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
+        {t("layout.settingsHelp")}
+      </Typography.Paragraph>
+      <Tabs
+        className="fa-settings-tabs"
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            key: "appearance",
+            label: tabLabel(<BgColorsOutlined />, t("theme.tabAppearance")),
+            children: appearance,
+          },
+          {
+            key: "layout",
+            label: tabLabel(<AppstoreOutlined />, t("theme.tabLayout")),
+            children: layout,
+          },
+          {
+            key: "preferences",
+            label: tabLabel(<ControlOutlined />, t("theme.tabPreferences")),
+            children: preferences,
+          },
+        ]}
+      />
     </Drawer>
   );
 }

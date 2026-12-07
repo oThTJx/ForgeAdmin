@@ -20,7 +20,7 @@ export function ResourceListBody<Row extends Record<string, unknown>>({
   selectedKeys = [],
   onSelectChange,
   batchBar,
-  pendingRows = 10,
+  pendingRows = 6,
 }: {
   rowKey: (row: Row) => string;
   rows: Row[];
@@ -46,10 +46,10 @@ export function ResourceListBody<Row extends Record<string, unknown>>({
   };
 
   return (
-    <div className="fa-resource-list" style={{ ["--fa-table-slot-rows" as string]: String(pendingRows) }}>
+    <div className="fa-resource-list">
       <Spin spinning={Boolean(loading) && rows.length > 0}>
         {rows.length === 0 ? (
-          loading ? <ListSurfacePending rows={pendingRows} /> : (empty ?? null)
+          loading ? <ListSurfacePending rowCount={Math.min(pendingRows, 6)} /> : (empty ?? null)
         ) : (
           <div className="fa-resource-list-cards">
             {rows.map((row) => {

@@ -1,4 +1,5 @@
 import {
+  AppstoreOutlined,
   BgColorsOutlined,
   LockOutlined,
   LogoutOutlined,
@@ -9,21 +10,24 @@ import {
 } from "@ant-design/icons";
 import type { MenuItem } from "@/admin";
 import { useLogout } from "@refinedev/core";
-import { Empty, Input, Modal, Tag, type InputRef } from "antd";
+import { Empty, Input, Modal, type InputRef } from "antd";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
 import { useMenus } from "../menu-context";
-import { ensureComponent } from "../shell/prefetch";
+import { resolveI18n } from "../i18n";
 import { useTabs } from "../tab-context";
 import { useThemeSettings } from "../theme-context";
 import { useCompactLayout } from "./compact";
+
+type PaletteGroup = "actions" | "open" | "pages";
 
 type PaletteItem = {
   key: string;
   label: string;
   hint: string;
-  icon?: ReactNode;
+  group: PaletteGroup;
+  parentPath?: string;
+  icon: ReactNode;
   run: () => void;
 };
 
@@ -37,30 +41,33 @@ export function CommandPalette({
   onOpenSettings?: () => void;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const { flat } = useMenus();
-  const { refreshTab } = useTabs();
-  const { settings, update, lock } = useThemeSettings();
+  const { tabs, openTab, refreshTab } = useTabs();
+  const { effectiveDark, update, lock } = useThemeSettings();
   const { mutate: logout } = useLogout();
   const { compact } = useCompactLayout();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<InputRef>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
       setQuery("");
       setCursor(0);
-      window.setTimeout(() => inputRef.current?.focus(), 60);
     }
   }, [open]);
 
   const results = useMemo(() => {
+    const actionHint = t("command.actions");
+    const openHint = t("command.openTabs");
+    const pageHint = t("command.pages");
     const actions: PaletteItem[] = [
       {
         key: "action:refresh",
         label: t("command.refreshTab"),
-        hint: t("command.actions"),
+        hint: actionHint,
+        group: "actions",
         icon: <ReloadOutlined />,
         run: () => {
           refreshTab();
@@ -70,17 +77,19 @@ export function CommandPalette({
       {
         key: "action:theme",
         label: t("command.toggleTheme"),
-        hint: t("command.actions"),
+        hint: actionHint,
+        group: "actions",
         icon: <BgColorsOutlined />,
         run: () => {
-          update({ mode: settings.mode === "dark" ? "light" : "dark" });
+          update({ mode: effectiveDark ? "light" : "dark" });
           onClose();
         },
       },
       {
         key: "action:settings",
         label: t("command.openSettings"),
-        hint: t("command.actions"),
+        hint: actionHint,
+        group: "actions",
         icon: <SettingOutlined />,
         run: () => {
           onOpenSettings?.();
@@ -90,7 +99,8 @@ export function CommandPalette({
       {
         key: "action:lock",
         label: t("command.lock"),
-        hint: t("command.actions"),
+        hint: actionHint,
+        group: "actions",
         icon: <LockOutlined />,
         run: () => {
           lock();
@@ -100,7 +110,8 @@ export function CommandPalette({
       {
         key: "action:logout",
         label: t("command.logout"),
-        hint: t("command.actions"),
+        hint: actionHint,
+        group: "actions",
         icon: <LogoutOutlined />,
         run: () => {
           logout();
@@ -109,55 +120,96 @@ export function CommandPalette({
       },
     ];
 
+    const openPages: PaletteItem[] = tabs
+      .filter(
+        (tab, index, all) =>
+          index > 0 &&
+          all.findIndex((item) => item.path === tab.path) === index,
+      )
+      .map((tab) => ({
+        key: `open:${tab.path}`,
+        label: resolveI18n(tab.title_i18n, tab.title),
+        hint: openHint,
+        group: "open",
+        icon: <AppstoreOutlined />,
+        run: () => {
+          openTab(tab.path);
+          onClose();
+        },
+      }));
+
     const menus: PaletteItem[] = [
       ...(flat ?? []).map((item: MenuItem) => ({
         key: `menu:${item.path}`,
         label: item.title,
-        hint: item.componentKey,
+        hint: pageHint,
+        group: "pages" as const,
+        parentPath: item.parentPath,
+        icon: <AppstoreOutlined />,
         run: () => {
-          void ensureComponent(item.componentKey).finally(() => {
-            navigate(item.path);
-            onClose();
-          });
+          openTab(item.path);
+          onClose();
         },
       })),
-      {
-        key: "menu:/profile",
-        label: t("layout.profile"),
-        hint: "profile",
-        icon: <UserOutlined />,
-        run: () => {
-          void ensureComponent("profile").finally(() => {
-            navigate("/profile");
-            onClose();
-          });
-        },
-      },
+      ...(flat?.some((item) => item.path === "/profile")
+        ? []
+        : [
+            {
+              key: "menu:/profile",
+              label: t("layout.profile"),
+              hint: pageHint,
+              group: "pages" as const,
+              icon: <UserOutlined />,
+              run: () => {
+                openTab("/profile");
+                onClose();
+              },
+            },
+          ]),
     ];
 
-    const items = [...actions, ...menus];
+    const items = [...actions, ...openPages, ...menus];
     const needle = query.trim().toLowerCase();
     return needle
       ? items.filter(
           (item) =>
             item.label.toLowerCase().includes(needle) ||
-            item.hint.toLowerCase().includes(needle) ||
-            item.key.toLowerCase().includes(needle),
+            item.key.toLowerCase().includes(needle) ||
+            (item.parentPath?.toLowerCase().includes(needle) ?? false),
         )
       : items;
   }, [
     flat,
     lock,
     logout,
-    navigate,
     onClose,
     onOpenSettings,
+    openTab,
     query,
     refreshTab,
-    settings.mode,
+    effectiveDark,
+    tabs,
     t,
     update,
   ]);
+
+  useEffect(() => {
+    setCursor((value) => Math.min(value, Math.max(results.length - 1, 0)));
+  }, [results.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    const node = listRef.current?.querySelector<HTMLElement>(
+      `[data-palette-index="${cursor}"]`,
+    );
+    node?.scrollIntoView?.({ block: "nearest" });
+  }, [cursor, open]);
+
+  const groupLabels: Record<PaletteGroup, string> = {
+    actions: t("command.actions"),
+    open: t("command.openTabs"),
+    pages: t("command.pages"),
+  };
 
   return (
     <Modal
@@ -167,6 +219,9 @@ export function CommandPalette({
       width={compact ? "calc(100vw - 24px)" : 560}
       centered
       destroyOnHidden
+      afterOpenChange={(visible) => {
+        if (visible) inputRef.current?.focus();
+      }}
       className={`fa-command-modal${compact ? " is-compact" : ""}`}
       styles={
         compact
@@ -183,6 +238,14 @@ export function CommandPalette({
         variant="borderless"
         prefix={<SearchOutlined />}
         placeholder={t("common.searchPlaceholder")}
+        aria-label={t("a11y.search")}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls="forge-command-results"
+        aria-activedescendant={
+          results[cursor] ? `forge-command-${results[cursor].key}` : undefined
+        }
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
@@ -195,32 +258,60 @@ export function CommandPalette({
           } else if (event.key === "ArrowUp") {
             event.preventDefault();
             setCursor((value) => Math.max(value - 1, 0));
+          } else if (event.key === "Home") {
+            event.preventDefault();
+            setCursor(0);
+          } else if (event.key === "End") {
+            event.preventDefault();
+            setCursor(Math.max(results.length - 1, 0));
           } else if (event.key === "Enter" && results[cursor]) {
             results[cursor].run();
           }
         }}
       />
-      <div className="fa-command-list">
+      <div
+        ref={listRef}
+        id="forge-command-results"
+        className="fa-command-list"
+        role="listbox"
+        aria-label={t("a11y.search")}
+      >
         {results.length ? (
-          results.map((item, index) => (
-            <button
-              key={item.key}
-              type="button"
-              className={`fa-command-item${index === cursor ? " is-active" : ""}`}
-              onMouseEnter={() => setCursor(index)}
-              onClick={() => item.run()}
-            >
-              <span>
-                {item.icon ?? <Tag bordered={false}>{item.hint}</Tag>}
-                {item.label}
-              </span>
-              <code>{item.hint}</code>
-            </button>
-          ))
+          results.map((item, index) => {
+            const firstInGroup = index === 0 || results[index - 1]?.group !== item.group;
+            return (
+              <div key={item.key} role="presentation">
+                {firstInGroup ? (
+                  <div className="fa-command-group" aria-hidden>
+                    {groupLabels[item.group]}
+                  </div>
+                ) : null}
+                <button
+                  id={`forge-command-${item.key}`}
+                  type="button"
+                  role="option"
+                  aria-selected={index === cursor}
+                  data-palette-index={index}
+                  className={`fa-command-item${index === cursor ? " is-active" : ""}`}
+                  onMouseEnter={() => setCursor(index)}
+                  onClick={() => item.run()}
+                >
+                  <span>
+                    {item.icon}
+                    {item.label}
+                  </span>
+                  <span className="fa-command-hint">{item.hint}</span>
+                </button>
+              </div>
+            );
+          })
         ) : (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("common.noData")} />
         )}
       </div>
+      <span className="fa-sr-only" aria-live="polite">
+        {t("command.resultCount", { count: results.length })}
+      </span>
       <div className="fa-command-footer">
         <span>↑ ↓</span>
         <span>Enter</span>

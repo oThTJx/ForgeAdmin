@@ -1,12 +1,14 @@
 import { Button } from "antd";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useDeferredValue, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMenus } from "../menu-context";
 import { componentRegistry } from "../registry";
 import { TabActiveContext, useTabs } from "../tab-context";
 import { AdminState } from "../components/AdminState";
 import { PageSkeleton } from "../components/skeletons";
+import { resolveI18n } from "../i18n";
 import { pageArchetype } from "../shell/page-archetypes";
+import { retryComponent } from "../shell/lazy-page";
 import { addVisit, isPaneMounted, pruneVisits } from "../shell/tab-visits";
 import { TabErrorBoundary } from "./TabErrorBoundary";
 
@@ -16,10 +18,17 @@ export function TabKeepAlive() {
   const { tabs, active, remountKeys, refreshTab } = useTabs();
   const { t } = useTranslation();
   const [visited, setVisited] = useState<Set<string>>(() => new Set());
+  const deferredActive = useDeferredValue(active);
 
   useEffect(() => {
-    setVisited((previous) => addVisit(previous, active));
-  }, [active]);
+    document
+      .getElementById("forge-main-content")
+      ?.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, [deferredActive]);
+
+  useEffect(() => {
+    setVisited((previous) => addVisit(previous, deferredActive));
+  }, [deferredActive]);
 
   useEffect(() => {
     setVisited((previous) => pruneVisits(previous, tabs.map((tab) => tab.path)));
@@ -81,10 +90,10 @@ export function TabKeepAlive() {
       {tabs.map((tab) => {
         const Comp = componentRegistry[tab.component_key];
         const remount = remountKeys[tab.path] ?? 0;
-        const isActive = tab.path === active;
+        const isActive = tab.path === deferredActive;
         // Tabs restored from the previous session stay unmounted until first
         // activation, so they do not fire data requests on boot.
-        if (!isPaneMounted(visited, tab.path, active)) return null;
+        if (!isPaneMounted(visited, tab.path, deferredActive)) return null;
         const bindPane = (node: HTMLDivElement | null) => {
           if (!node) return;
           if (isActive) {
@@ -104,7 +113,8 @@ export function TabKeepAlive() {
               key={`${tab.path}:${remount}`}
               ref={bindPane}
               className="fa-tab-pane"
-              style={{ display: isActive ? "block" : "none" }}
+              role="tabpanel"
+              aria-label={resolveI18n(tab.title_i18n, tab.title)}
             >
               <div className="fa-state-page">
                 <div className="fa-state-panel" role="alert">
@@ -123,12 +133,17 @@ export function TabKeepAlive() {
             key={tab.path}
             ref={bindPane}
             className="fa-tab-pane"
-            style={{ display: isActive ? "block" : "none" }}
+            role="tabpanel"
+            aria-label={resolveI18n(tab.title_i18n, tab.title)}
+            data-tab-path={tab.path}
           >
             <TabActiveContext.Provider value={isActive}>
               <TabErrorBoundary
                 resetKey={`${tab.path}:${remount}`}
-                onRetry={() => refreshTab(tab.path)}
+                onRetry={() => {
+                  retryComponent(Comp);
+                  refreshTab(tab.path);
+                }}
               >
                 <Suspense
                   fallback={<PageSkeleton layout={pageArchetype(tab.component_key)} />}

@@ -97,6 +97,11 @@
     padding: var(--fa-space-3) var(--fa-space-3) var(--fa-space-6);
   }
 
+  .fa-topbar {
+    gap: var(--fa-space-2);
+    padding-inline: var(--fa-space-3);
+  }
+
   .fa-multi-tabs {
     padding: 6px 8px 0;
   }
@@ -183,7 +188,7 @@
     grid-template-columns: 1fr;
   }
 
-  /* Fallback only for non-CRUD / legacy tables. Shared CRUD compact path uses ResourceListBody. */
+  /* Lightweight table fallback; CRUD compact lists use ResourceListBody. */
   .fa-responsive-table .ant-table-content {
     overflow: visible !important;
   }

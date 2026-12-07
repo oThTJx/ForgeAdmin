@@ -5,16 +5,8 @@
  *   .fa-protable     ProTable lists
  *   .fa-table-card   plain Ant Table wrapped in .fa-card
  *
- * Modifiers
- *   .fa-table-scroll-x   allow horizontal scroll (default is y-slot only)
- *
- * Slot vars (set via listSurfaceSlotStyle / defaults below)
- *   --fa-table-slot-rows      reserved body row count
- *   --fa-table-body-slot-h    = row-h × slot-rows
- *
- * Pair TS helpers in shell/list-surface.tsx:
- *   listSurfaceSlotStyle(pageSize)
- *   listSurfaceBodyScrollY(pageSize)
+ * Height policy: rows determine the table body height. Vertical scrolling
+ * belongs to the page content; only horizontal overflow stays in the table.
  * ========================================================================== */
 
 /* ---------- cards ---------- */
@@ -52,6 +44,53 @@
 .fa-protable .ant-pro-card .ant-pro-card {
   border: none;
   box-shadow: none;
+}
+
+/* Data pages fill the remaining viewport height while still allowing tall
+   result sets to grow the document. */
+.fa-data-page,
+.fa-table-card {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fa-data-page > .fa-data-card {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fa-data-page > .fa-data-card > .ant-pro-card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fa-data-page .ant-table-wrapper,
+.fa-table-card .ant-table-wrapper,
+.fa-data-page .ant-spin-nested-loading,
+.fa-data-page .ant-spin-container,
+.fa-table-card .ant-spin-nested-loading,
+.fa-table-card .ant-spin-container {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fa-data-page .ant-table,
+.fa-table-card .ant-table {
+  flex: 1 1 auto;
+}
+
+.fa-data-page .ant-table-pagination,
+.fa-table-card .ant-table-pagination {
+  margin-top: auto !important;
+  padding-top: var(--fa-space-4);
 }
 
 /* ---------- search card ---------- */
@@ -110,40 +149,16 @@
   font-size: var(--fa-font-sm);
 }
 
-/* ---------- stable body slot ---------- */
-
-.fa-table-card,
-.fa-protable {
-  --fa-table-slot-rows: 10;
-  --fa-table-body-slot-h: calc(var(--fa-table-row-h) * var(--fa-table-slot-rows));
-}
-
-.fa-table-card .ant-table-container,
-.fa-protable .ant-table-container {
-  min-height: calc(var(--fa-table-header-h) + var(--fa-table-body-slot-h));
-}
+/* ---------- adaptive body ---------- */
 
 .fa-table-card .ant-table-body,
 .fa-protable .ant-table-body {
-  min-height: var(--fa-table-body-slot-h);
-  /* Ant scroll.y writes overflow inline — override to a single axis policy */
-  overflow-x: hidden !important;
-  overflow-y: auto !important;
+  min-height: 0;
+  /* Horizontal overflow stays local; vertical height follows the page. */
+  overflow-y: visible !important;
 }
 
-.fa-table-card.fa-table-scroll-x .ant-table-body,
-.fa-protable.fa-table-scroll-x .ant-table-body,
-.fa-table-card.fa-table-scroll-x .ant-table-content,
-.fa-protable.fa-table-scroll-x .ant-table-content {
-  overflow-x: auto !important;
-}
-
-.fa-table-card .ant-table-body:has(.ant-table-placeholder),
-.fa-protable .ant-table-body:has(.ant-table-placeholder) {
-  overflow-y: hidden !important;
-}
-
-/* Ant reserves a sticky scrollbar column for scroll.y — drop it */
+/* Ant may reserve a sticky scrollbar spacer column — drop it. */
 .fa-table-card .ant-table-cell-scrollbar,
 .fa-protable .ant-table-cell-scrollbar {
   display: none !important;
@@ -154,31 +169,44 @@
   box-shadow: none !important;
 }
 
-/* ---------- pending shimmer ---------- */
+/* ---------- pending skeleton ---------- */
 
-.fa-list-surface-pending,
-.fa-table-body-slot {
+.fa-list-surface-pending {
   box-sizing: border-box;
   width: 100%;
-  min-height: var(--fa-table-body-slot-h, calc(var(--fa-table-row-h) * var(--fa-table-slot-rows, 10)));
 }
 
 .fa-list-surface-pending {
-  display: flex;
-  align-items: stretch;
+  display: block;
   pointer-events: none;
-  padding: var(--fa-space-3) var(--fa-space-4);
+  overflow: hidden;
 }
 
 .fa-list-surface-pending-stack {
   display: flex;
   flex-direction: column;
-  justify-content: space-evenly;
-  gap: var(--fa-space-2);
+  min-height: inherit;
   width: 100%;
 }
 
 .fa-list-surface-pending-row {
+  display: grid;
+  grid-template-columns:
+    minmax(70px, 1.15fr)
+    minmax(90px, 1.45fr)
+    minmax(58px, 0.75fr)
+    minmax(72px, 0.95fr)
+    minmax(48px, 0.6fr);
+  align-items: center;
+  gap: 24px;
+  height: var(--fa-table-row-h);
+  padding-inline: var(--fa-space-4);
+  border-bottom: 1px solid color-mix(in srgb, var(--fa-border) 58%, transparent);
+}
+
+.fa-list-surface-pending-cell {
+  display: block;
+  width: 100%;
   height: 10px;
   border-radius: var(--fa-radius-xs);
   background: linear-gradient(
@@ -189,6 +217,19 @@
   );
   background-size: 220% 100%;
   animation: fa-list-surface-shimmer 1.25s ease-in-out infinite;
+  animation-delay: var(--fa-sk-delay, 0ms);
+}
+
+.fa-list-surface-pending-cell.is-wide {
+  width: 82%;
+}
+
+.fa-list-surface-pending-cell.is-medium {
+  width: 68%;
+}
+
+.fa-list-surface-pending-cell.is-short {
+  width: 48%;
 }
 
 @keyframes fa-list-surface-shimmer {
@@ -201,9 +242,21 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fa-list-surface-pending-row {
+  .fa-list-surface-pending-cell {
     animation: none;
     background: color-mix(in srgb, var(--fa-border) 70%, transparent);
+  }
+}
+
+@media (max-width: 640px) {
+  .fa-list-surface-pending-row {
+    grid-template-columns: minmax(70px, 1.2fr) minmax(90px, 1.4fr) minmax(54px, 0.7fr);
+    gap: 16px;
+    padding-inline: var(--fa-space-3);
+  }
+
+  .fa-list-surface-pending-cell:nth-child(n + 4) {
+    display: none;
   }
 }
 
@@ -220,7 +273,6 @@
   text-align: center;
   border-bottom: 0;
   padding-block: 0;
-  height: var(--fa-table-body-slot-h, calc(var(--fa-table-row-h) * var(--fa-table-slot-rows, 10)));
   vertical-align: middle;
 }
 
@@ -236,7 +288,7 @@
 }
 
 .ant-table-placeholder .fa-inline-state--empty {
-  min-height: var(--fa-table-body-slot-h, calc(var(--fa-table-row-h) * var(--fa-table-slot-rows, 10)));
+  min-height: 220px;
   padding-block: var(--fa-space-6);
   box-sizing: border-box;
   display: flex;

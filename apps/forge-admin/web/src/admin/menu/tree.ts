@@ -20,6 +20,7 @@ export function flattenMenus(
   options: {
     isKnown?: (componentKey: string) => boolean;
     out?: MenuItem[];
+    parentPath?: string;
   } = {},
 ): MenuItem[] {
   const out = options.out ?? [];
@@ -36,12 +37,17 @@ export function flattenMenus(
         titleI18n: node.title_i18n ?? undefined,
         componentKey: node.component_key,
         iconKey: "folder",
+        parentPath: options.parentPath,
         permission: node.permission,
         sort: node.sort,
       });
     }
     if (node.children?.length) {
-      flattenMenus(node.children, { ...options, out });
+      flattenMenus(node.children, {
+        ...options,
+        out,
+        parentPath: node.path ? normalizePath(node.path) : options.parentPath,
+      });
     }
   }
   return out;

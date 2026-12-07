@@ -7,11 +7,7 @@ import { AdminState } from "../components/AdminState";
 import { adminApi } from "@/forge-client";
 import { ListViewBar } from "../list-views-bar";
 import { useListViews } from "../list-views";
-import {
-  listSurfaceBodyScrollY,
-  listSurfaceEmptyText,
-  listSurfaceSlotStyle,
-} from "../shell/list-surface";
+import { ListSurfacePending } from "../shell/list-surface";
 import { tableLoading } from "../shell/table-loading";
 
 type MemberRow = {
@@ -143,7 +139,7 @@ export function MembersPage() {
   return (
     <>
       <ProTable<MemberRow>
-        className="fa-protable fa-responsive-table"
+        className="fa-protable fa-data-page fa-responsive-table"
         actionRef={actionRef}
         formRef={searchFormRef}
         rowKey="id"
@@ -151,9 +147,9 @@ export function MembersPage() {
         search={{ labelWidth: "auto", defaultCollapsed: true }}
         options={defaultProTableOptions()}
         cardBordered
-        style={listSurfaceSlotStyle(pageSize)}
-        scroll={{ y: listSurfaceBodyScrollY(pageSize) }}
-        loading={tableLoading(listPending, hasRows)}
+        cardProps={{ className: "fa-data-card" }}
+        scroll={{ x: "max-content" }}
+        loading={tableLoading(listPending, listPending && !hasRows)}
         pagination={{
           pageSize,
           showSizeChanger: true,
@@ -210,10 +206,10 @@ export function MembersPage() {
           }
         }}
         locale={{
-          emptyText: listSurfaceEmptyText({
-            pending: listPending && !hasRows,
-            rows: pageSize,
-            content: loadError ? (
+          emptyText:
+            listPending && !hasRows ? (
+              <ListSurfacePending />
+            ) : loadError ? (
               <AdminState
                 tone="error"
                 title={t("common.loadFailed")}
@@ -236,7 +232,6 @@ export function MembersPage() {
                 description={t("members.emptyBody")}
               />
             ),
-          }),
         }}
       />
 

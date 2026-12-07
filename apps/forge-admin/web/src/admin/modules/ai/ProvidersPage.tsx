@@ -180,7 +180,7 @@ export function ProvidersPage() {
         <Table
           className="fa-protable"
           rowKey="name"
-          loading={tableLoading(loading, Boolean(policy))}
+          loading={tableLoading(loading)}
           dataSource={providers}
           columns={columns}
           pagination={false}

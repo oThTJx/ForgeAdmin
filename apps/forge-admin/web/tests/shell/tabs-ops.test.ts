@@ -4,6 +4,7 @@ import {
   closeTabsRight,
   withActiveTab,
   reorderTabList,
+  retainAllowedTabs,
   tabPathAfterClose,
 } from "../../src/shell/tabs-ops";
 
@@ -59,5 +60,11 @@ describe("tabs-ops", () => {
 
   it("keeps the existing tab list when the active route is already present", () => {
     expect(withActiveTab(tabs, tabs[1]!, tabs[0]!)).toBe(tabs);
+  });
+
+  it("drops closable tabs that are no longer allowed but keeps affix tabs", () => {
+    expect(
+      retainAllowedTabs(tabs, ["/orders"]).map((tab) => tab.path),
+    ).toEqual(["/dashboard", "/orders"]);
   });
 });

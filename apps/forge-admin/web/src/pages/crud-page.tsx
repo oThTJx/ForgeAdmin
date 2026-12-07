@@ -84,11 +84,7 @@ import {
   type ResourceCardField,
 } from "../layout/compact";
 import { invalidateResourceCache } from "../shell/resource-cache";
-import {
-  listSurfaceBodyScrollY,
-  listSurfaceEmptyText,
-  listSurfaceSlotStyle,
-} from "../shell/list-surface";
+import { ListSurfacePending } from "../shell/list-surface";
 import { tableLoading } from "../shell/table-loading";
 import {
   readListSurfaceSeed,
@@ -953,8 +949,7 @@ function CrudPage({
       filterForm,
       fixedFilters,
       hydrateList,
-      listPage.current,
-      listPage.pageSize,
+      listPage,
       listViews,
       message,
       parentField,
@@ -1567,19 +1562,18 @@ function CrudPage({
         }}
       />
       <ProTable<Row>
-        className={`fa-protable fa-responsive-table${tree ? " fa-table-scroll-x" : ""}`}
+        className="fa-protable fa-data-page fa-responsive-table"
+        cardProps={{ className: "fa-data-card" }}
         rowKey={(row) => String(row[resource.idField])}
         formRef={searchFormRef}
         columns={tableColumnsDef}
         columnsState={columnsState}
-        scroll={
-          tree
-            ? { x: "max-content" }
-            : { y: listSurfaceBodyScrollY(listPage.pageSize) }
-        }
+        scroll={{ x: "max-content" }}
         dataSource={listRows}
-        loading={tableLoading(listFetching || !listReady, listRows.length > 0)}
-        style={listSurfaceSlotStyle(listPage.pageSize)}
+        loading={tableLoading(
+          listFetching || !listReady,
+          listPending,
+        )}
         pagination={
           compact || tree
             ? false
@@ -1695,11 +1689,7 @@ function CrudPage({
         }
         tableViewRender={(_, defaultDom) => (compact ? compactList : defaultDom)}
         locale={{
-          emptyText: listSurfaceEmptyText({
-            pending: listPending,
-            rows: listPage.pageSize,
-            content: emptyState,
-          }),
+          emptyText: listPending ? <ListSurfacePending /> : emptyState,
         }}
         cardBordered
       />

@@ -8,6 +8,9 @@ export type LazyPage = {
   preload: () => Promise<void>;
 };
 
+const RETRY = Symbol("forge.lazy-page.retry");
+type RetryableComponent = ComponentType & { [RETRY]?: () => void };
+
 /**
  * Route-sized lazy page with an explicit preload hook.
  *
@@ -62,6 +65,21 @@ export function createLazyPage(
     throw preload();
   }
 
+  (Component as RetryableComponent)[RETRY] = () => {
+    if (status !== "error") return;
+    failure = null;
+    pending = null;
+    status = "idle";
+  };
+
   Component.displayName = "PreloadedPage";
   return { Component, preload };
+}
+
+/**
+ * Clears a failed route chunk so the next mount can invoke its loader again.
+ * Runtime page failures remain untouched; remounting is enough for those.
+ */
+export function retryComponent(component: ComponentType): void {
+  (component as RetryableComponent)[RETRY]?.();
 }
