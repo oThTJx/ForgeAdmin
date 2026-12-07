@@ -1,6 +1,20 @@
 # Forge Platform Design And Plans
 
-## Current Program (2026-12-04)
+## Current Program (2026-12-07) — Scorecard gap closure
+
+Three parallel tracks close architecture / security / docs gaps from the project
+scorecard. **Specs + plans are written; code lands in order C → B → A.**
+
+| Order | Track | Spec | Plan | Status |
+|---|---|---|---|---|
+| C | Docs / DX hardening | [design](specs/2026-12-07-docs-dx-hardening-design.md) | [plan](plans/2026-12-07-docs-dx-hardening.md) | **Ready to implement** (no WebAuthn status flip) |
+| B | WebAuthn login MFA + tenant sample | [design](specs/2026-12-07-enterprise-auth-tenancy-design.md) | [plan](plans/2026-12-07-enterprise-auth-tenancy.md) | **Ready (post-review)** — `peek` + `challenge_id`; supersedes Q4 |
+| A | Host / system thinning + `*-api` | [design](specs/2026-12-07-host-system-thinning-design.md) | [plan](plans/2026-12-07-host-system-thinning.md) | **Ready (post-review)** — recipients→messaging; audience stays host; enterprise_auth waits on B |
+
+Live norms remain [`STANDARDS.md`](../STANDARDS.md). Module-author path:
+GETTING-STARTED → STANDARDS §0 → AUTHORING → MODULE-AUTHORING → TESTING.
+
+## Prior Program (2026-12-04) — AI-native foundation
 
 **Plan 0 retains the `v0.1.0` tag; full workspace all-features tests now pass
 with a live Postgres.** The remaining release-gate caveat is the external
@@ -27,6 +41,9 @@ Program order and the single-contract rule live in the
 
 ## Current Design
 
+- [Docs / DX Hardening](specs/2026-12-07-docs-dx-hardening-design.md)
+- [Enterprise Auth + Tenancy](specs/2026-12-07-enterprise-auth-tenancy-design.md) (supersedes completeness Q4)
+- [Host / System Thinning](specs/2026-12-07-host-system-thinning-design.md)
 - [Release Readiness and Contract Fidelity](specs/2026-12-04-comprehensive-review-remediation.md)
 - [AI-Native Foundation Design](specs/2026-12-04-ai-native-foundation-design.md)
 - [Module Ecosystem Design](specs/2026-12-04-module-ecosystem-design.md)

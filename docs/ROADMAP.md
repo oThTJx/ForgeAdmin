@@ -62,10 +62,14 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 
 ## 竞争缺口补齐（文档 + 可发现入口，进行中）
 
+程序入口（spec/plan 已齐，代码序 **C → B → A**）：[`superpowers/README.md`](superpowers/README.md) Current Program 2026-12-07。
+
 | 项 | 状态 | 证据 |
 |----|------|------|
-| 多租户产品路径 | 文档落地；host `FORGE_TENANT_MODE` 样板待做 | [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md) |
-| MFA / WebAuthn / API Key 可发现 | status API + Profile TOTP/WebAuthn/API Key；WebAuthn 为 Beta（loopback soft enroll；login assertion 待做） | `GET /admin/security/status` · [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md) |
+| 多租户产品路径 | 文档落地；host 样板 **Track B plan 待实现** | [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md) · [tenancy plan](superpowers/plans/2026-12-07-enterprise-auth-tenancy.md) |
+| MFA / WebAuthn / API Key 可发现 | status API + Profile；WebAuthn 现 Beta；**登录断言收口见 Track B**（将 supersede completeness Q4） | [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md) · [auth plan](superpowers/plans/2026-12-07-enterprise-auth-tenancy.md) |
+| Host / system 瘦身 + `*-api` | **Track A** spec/plan 就绪（enterprise_auth 抽取等 B） | [thinning plan](superpowers/plans/2026-12-07-host-system-thinning.md) |
+| Docs / DX 硬化 | **Track C** spec/plan 就绪（先于 B 落地） | [docs-dx plan](superpowers/plans/2026-12-07-docs-dx-hardening.md) |
 | 审计与写路径一致 | 策略文档；host 已同库 UoW+audit | [`ops/AUDIT-CONSISTENCY.md`](ops/AUDIT-CONSISTENCY.md) |
 | Temporal 运维样板 | 文档（FailClosed + 无 History 内嵌） | [`ops/WORKFLOW-TEMPORAL.md`](ops/WORKFLOW-TEMPORAL.md) |
 | 搜索分级 | L0/L1/L2 文档 | [`ops/SEARCH.md`](ops/SEARCH.md) |
