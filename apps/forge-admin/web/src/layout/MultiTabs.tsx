@@ -4,6 +4,7 @@ import {
   KeyboardSensor,
   MeasuringStrategy,
   MouseSensor,
+  TouchSensor,
   closestCenter,
   useSensor,
   useSensors,
@@ -35,6 +36,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { resolveI18n } from "../i18n";
 import { useTabs, type AppTab } from "../tab-context";
+import { useCompactLayout } from "./compact";
 
 function SortableTabLabel({
   tab,
@@ -106,6 +108,7 @@ export function MultiTabs() {
     refreshTab,
   } = useTabs();
   const { t } = useTranslation();
+  const { compact } = useCompactLayout();
   const tabsRef = useRef<HTMLDivElement>(null);
   const [dragTab, setDragTab] = useState<AppTab | null>(null);
   const [contextMenu, setContextMenu] = useState<{
@@ -113,10 +116,23 @@ export function MultiTabs() {
     x: number;
     y: number;
   } | null>(null);
+  // Mouse: small move starts reorder. Touch: long-press reorders; short swipe
+  // scrolls the tab strip (PointerSensor would steal pan gestures).
   const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(MouseSensor, {
+      activationConstraint: { distance: 10 },
+    }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 320, tolerance: 10 },
+    }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+
+  useEffect(() => {
+    if (!compact) return;
+    const activeTab = tabsRef.current?.querySelector<HTMLElement>(".ant-tabs-tab-active");
+    activeTab?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [active, compact]);
 
   useEffect(() => {
     const root = tabsRef.current;

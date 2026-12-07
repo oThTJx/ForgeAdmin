@@ -2,7 +2,12 @@
 
 .fa-notifications {
   width: 360px;
-  max-width: 86vw;
+  max-width: min(360px, calc(100vw - 32px));
+}
+
+.fa-notifications-drawer .fa-notifications {
+  width: 100%;
+  max-width: none;
 }
 
 .fa-notifications-foot {
@@ -19,8 +24,12 @@
 }
 
 .fa-notifications-list {
-  max-height: 420px;
+  max-height: min(420px, 55dvh);
   overflow: auto;
+}
+
+.fa-notifications-drawer .fa-notifications-list {
+  max-height: min(48dvh, 420px);
 }
 
 .fa-notification {

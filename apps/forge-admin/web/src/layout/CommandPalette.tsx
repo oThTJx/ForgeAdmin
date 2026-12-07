@@ -16,6 +16,7 @@ import { useNavigate } from "react-router";
 import { useMenus } from "../menu-context";
 import { useTabs } from "../tab-context";
 import { useThemeSettings } from "../theme-context";
+import { useCompactLayout } from "./compact";
 
 type PaletteItem = {
   key: string;
@@ -40,6 +41,7 @@ export function CommandPalette({
   const { refreshTab } = useTabs();
   const { settings, update, lock } = useThemeSettings();
   const { mutate: logout } = useLogout();
+  const { compact } = useCompactLayout();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<InputRef>(null);
@@ -157,9 +159,17 @@ export function CommandPalette({
       open={open}
       onCancel={onClose}
       footer={null}
-      width={560}
+      width={compact ? "calc(100vw - 24px)" : 560}
+      centered
       destroyOnHidden
-      className="fa-command-modal"
+      className={`fa-command-modal${compact ? " is-compact" : ""}`}
+      styles={
+        compact
+          ? {
+              content: { padding: "12px 12px 8px" },
+            }
+          : undefined
+      }
       title={null}
     >
       <Input

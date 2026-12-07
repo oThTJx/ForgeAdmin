@@ -1,8 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
 import { HeaderActions } from "../../src/layout/HeaderActions";
 
@@ -49,6 +49,8 @@ describe("header icon-only controls", () => {
     stubMatchMedia();
   });
 
+  afterEach(() => cleanup());
+
   it("exposes a11y labels for settings, notifications, language, search, fullscreen, and lock", () => {
     render(
       <MemoryRouter>
@@ -56,6 +58,7 @@ describe("header icon-only controls", () => {
           <ConfigProvider>
             <App>
               <HeaderActions
+                compact={false}
                 assistantPath="/ops/assistant"
                 onOpenCommand={() => undefined}
                 onOpenSettings={() => undefined}
@@ -74,5 +77,30 @@ describe("header icon-only controls", () => {
     expect(screen.getByRole("button", { name: i18n.t("lock.action") })).toBeTruthy();
     expect(screen.getByRole("button", { name: i18n.t("assistant.title") })).toBeTruthy();
     expect(screen.getByRole("button", { name: i18n.t("layout.profile") })).toBeTruthy();
+  });
+
+  it("keeps settings/lock/assistant reachable from the user menu when compact", () => {
+    render(
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <ConfigProvider>
+            <App>
+              <HeaderActions
+                compact
+                assistantPath="/ops/assistant"
+                onOpenCommand={() => undefined}
+                onOpenSettings={() => undefined}
+              />
+            </App>
+          </ConfigProvider>
+        </I18nextProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole("button", { name: i18n.t("layout.fullscreen") })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("layout.profile") }));
+    expect(screen.getByRole("menuitem", { name: i18n.t("layout.settings") })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: i18n.t("lock.action") })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: i18n.t("assistant.title") })).toBeTruthy();
   });
 });

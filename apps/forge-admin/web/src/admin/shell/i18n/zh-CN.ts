@@ -75,6 +75,8 @@ const zh = {
     copied: "已复制",
     optional: "可选",
     more: "更多",
+    filters: "筛选",
+    filterActive: "{{count}} 项已筛",
   },
   permissions: {
     title: "权限",

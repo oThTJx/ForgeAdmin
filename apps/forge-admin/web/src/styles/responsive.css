@@ -183,6 +183,7 @@
     grid-template-columns: 1fr;
   }
 
+  /* Fallback only for non-CRUD / legacy tables. Shared CRUD compact path uses ResourceListBody. */
   .fa-responsive-table .ant-table-content {
     overflow: visible !important;
   }

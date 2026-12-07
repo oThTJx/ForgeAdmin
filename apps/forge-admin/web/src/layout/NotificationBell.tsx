@@ -1,10 +1,11 @@
 import { BellOutlined } from "@ant-design/icons";
 import { timeAgo, type NotificationRow } from "@/admin";
-import { App, Badge, Button, Empty, Popover, Tag, Typography } from "antd";
+import { App, Badge, Button, Drawer, Empty, Popover, Tag, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { adminApi } from "../forge-client";
+import { useCompactLayout } from "./compact";
 
 const LEVEL_COLOR: Record<string, string> = {
   success: "green",
@@ -22,6 +23,7 @@ export function NotificationBell() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const navigate = useNavigate();
+  const { compact } = useCompactLayout();
   const [rows, setRows] = useState<NotificationRow[]>([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
@@ -73,6 +75,11 @@ export function NotificationBell() {
       wsRef.current?.close();
     };
   }, [load]);
+
+  const openPanel = (next: boolean) => {
+    setOpen(next);
+    if (next) void load();
+  };
 
   const openItem = async (row: NotificationRow) => {
     if (!row.read_at_unix) {
@@ -152,25 +159,48 @@ export function NotificationBell() {
     </div>
   );
 
+  const trigger = (
+    <Badge count={unread} size="small" offset={[-4, 4]}>
+      <Button
+        type="text"
+        icon={<BellOutlined aria-hidden="true" />}
+        className="fa-header-action"
+        aria-label={t("a11y.notifications")}
+        onClick={compact ? () => openPanel(true) : undefined}
+      />
+    </Badge>
+  );
+
+  if (compact) {
+    return (
+      <>
+        {trigger}
+        <Drawer
+          title={t("layout.notifications")}
+          placement="bottom"
+          open={open}
+          onClose={() => openPanel(false)}
+          height="auto"
+          className="fa-notifications-drawer fa-sheet-drawer"
+          rootClassName="fa-notifications-drawer fa-sheet-drawer"
+          destroyOnClose={false}
+        >
+          {content}
+        </Drawer>
+      </>
+    );
+  }
+
   return (
     <Popover
       content={content}
       trigger="click"
       open={open}
       placement="bottomRight"
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) void load();
-      }}
+      arrow={false}
+      onOpenChange={openPanel}
     >
-      <Badge count={unread} size="small" offset={[-4, 4]}>
-        <Button
-          type="text"
-          icon={<BellOutlined aria-hidden="true" />}
-          className="fa-header-action"
-          aria-label={t("a11y.notifications")}
-        />
-      </Badge>
+      {trigger}
     </Popover>
   );
 }

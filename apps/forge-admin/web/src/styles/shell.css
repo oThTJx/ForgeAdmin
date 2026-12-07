@@ -9,6 +9,14 @@
   background: transparent;
 }
 
+/* ProLayout mobile menu drawer must keep sider width — never inherit full-bleed overlay rules. */
+@media (max-width: 768px) {
+  .fa-shell .ant-pro-layout .ant-drawer-content-wrapper {
+    width: min(236px, 86vw) !important;
+    max-width: 86vw;
+  }
+}
+
 .fa-shell .ant-pro-sider {
   border-right: 1px solid var(--fa-sider-border);
   background: var(--fa-sider-bg) !important;
@@ -676,9 +684,25 @@
   border-bottom: 1px solid var(--fa-border);
 }
 
-.fa-multi-tabs .ant-tabs-nav-wrap,
+.fa-multi-tabs .ant-tabs-nav-wrap {
+  min-width: 0;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+/* Prefer native horizontal scroll over Ant's transform-based tab paging. */
 .fa-multi-tabs .ant-tabs-nav-list {
   min-width: 0;
+  width: max-content;
+  transform: none !important;
+  transition: none !important;
+}
+
+.fa-multi-tabs .ant-tabs-nav-operations {
+  display: none;
 }
 
 .fa-multi-tabs .ant-tabs-tab {
@@ -768,8 +792,15 @@
   display: flex;
   align-items: center;
   cursor: grab;
-  touch-action: none;
+  /* Allow finger pan to scroll the strip; long-press (TouchSensor delay) reorders. */
+  touch-action: pan-x;
   user-select: none;
+}
+
+.fa-multi-tabs .ant-tabs-tab.is-tab-dragging,
+.fa-multi-tabs .ant-tabs-tab.is-tab-dragging .fa-tab-drag-handle {
+  touch-action: none;
+  cursor: grabbing;
 }
 
 .fa-tab-drag-handle[data-draggable="false"] {

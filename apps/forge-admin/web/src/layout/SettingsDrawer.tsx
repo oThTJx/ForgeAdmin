@@ -10,6 +10,7 @@ import {
   type SidebarScheme,
   type ThemeMode,
 } from "../theme-context";
+import { useCompactLayout } from "./compact";
 
 /** Ember leads; the remaining swatches are utility accents, not palette decoration. */
 const PRESETS = [
@@ -25,14 +26,16 @@ const PRESETS = [
 export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const { settings, update, reset } = useThemeSettings();
+  const { compact } = useCompactLayout();
 
   return (
     <Drawer
       title={t("theme.title")}
-      width={DIALOG_WIDTHS.settings}
+      width={compact ? "100%" : DIALOG_WIDTHS.settings}
       open={open}
       onClose={onClose}
-      className="fa-settings-drawer"
+      className={`fa-settings-drawer${compact ? " is-compact" : ""}`}
+      rootClassName={compact ? "fa-settings-drawer is-compact" : "fa-settings-drawer"}
     >
       <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
         {t("layout.settingsHelp")}

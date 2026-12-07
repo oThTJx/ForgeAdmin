@@ -77,6 +77,8 @@ const en: Dict = {
     copied: "Copied",
     optional: "Optional",
     more: "More",
+    filters: "Filters",
+    filterActive: "{{count}} active",
   },
   permissions: {
     title: "Permissions",

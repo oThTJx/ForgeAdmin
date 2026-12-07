@@ -42,6 +42,7 @@ import { useTabs } from "../tab-context";
 import { useThemeSettings } from "../theme-context";
 import { SchemaDriftBanner } from "../components/SchemaDriftBanner";
 import { prefetchComponent } from "../shell/prefetch";
+import { useCompactLayout } from "./compact";
 import { CommandPalette } from "./CommandPalette";
 import { HeaderActions } from "./HeaderActions";
 import { LockScreen } from "./LockScreen";
@@ -152,6 +153,7 @@ export function AdminLayout() {
   const { settings, effectiveDark } = useThemeSettings();
   const { token } = theme.useToken();
   const screens = Grid.useBreakpoint();
+  const { compact } = useCompactLayout();
   const { t, i18n } = useTranslation();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -187,7 +189,7 @@ export function AdminLayout() {
     if (location.pathname === "/profile") return [t("layout.profile")];
     return [];
   }, [tree, location.pathname, locale, t]);
-  const compactBreadcrumb = screens.md === false;
+  const compactBreadcrumb = compact || screens.md === false;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -224,6 +226,7 @@ export function AdminLayout() {
         navTheme={effectiveDark && !minimalSider ? "realDark" : "light"}
         fixSiderbar
         fixedHeader
+        breakpoint="lg"
         siderWidth={236}
         collapsed={collapsed}
         onCollapse={onCollapse}
@@ -276,7 +279,10 @@ export function AdminLayout() {
             onFocus={() => preload(item.path)}
             onClick={(event) => {
               event.preventDefault();
-              if (item.path && !item.path.startsWith("dir:")) navigate(item.path);
+              if (item.path && !item.path.startsWith("dir:")) {
+                navigate(item.path);
+                if (compact) onCollapse(true);
+              }
             }}
           >
             {dom}
@@ -288,6 +294,7 @@ export function AdminLayout() {
             : () => [
                 <HeaderActions
                   key="actions"
+                  compact={compact}
                   onOpenCommand={() => setCommandOpen(true)}
                   onOpenSettings={() => setSettingsOpen(true)}
                   assistantPath={
@@ -353,6 +360,7 @@ export function AdminLayout() {
                 }
               />
               <HeaderActions
+                compact={compact}
                 onOpenCommand={() => setCommandOpen(true)}
                 onOpenSettings={() => setSettingsOpen(true)}
                 assistantPath={

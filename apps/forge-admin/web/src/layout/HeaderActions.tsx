@@ -6,32 +6,42 @@ import {
   RobotOutlined,
   SearchOutlined,
   SettingOutlined,
+  TranslationOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import { useGetIdentity, useLogout } from "@refinedev/core";
 import { Avatar, Button, Dropdown, Space, Tooltip } from "antd";
+import type { MenuProps } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
+import { client } from "../forge-client";
+import i18n, { setLocale, type Locale } from "../i18n";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { useThemeSettings } from "../theme-context";
+import { useCompactLayout } from "./compact";
 import { NotificationBell } from "./NotificationBell";
 
 export function HeaderActions({
   onOpenCommand,
   onOpenSettings,
   assistantPath,
+  compact: compactProp,
 }: {
   onOpenCommand: () => void;
   onOpenSettings: () => void;
   assistantPath?: string;
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { mutate: logout } = useLogout();
   const { data: identity } = useGetIdentity<{ name?: string; id?: string }>();
   const { lock } = useThemeSettings();
+  const { compact: compactHook } = useCompactLayout();
+  const compact = compactProp ?? compactHook;
   const [fullscreen, setFullscreen] = useState(false);
+  const currentLocale: Locale = i18n.language.startsWith("zh") ? "zh-CN" : "en-US";
 
   useEffect(() => {
     const sync = () => setFullscreen(Boolean(document.fullscreenElement));
@@ -51,8 +61,79 @@ export function HeaderActions({
     }
   }, []);
 
+  const changeLocale = useCallback(async (locale: Locale) => {
+    await setLocale(locale);
+    try {
+      await client.post("/auth/locale", { locale });
+    } catch {
+      /* unauthenticated or preference still applies locally */
+    }
+  }, []);
+
+  const userMenuItems: MenuProps["items"] = [
+    {
+      key: "profile",
+      icon: <UserOutlined aria-hidden="true" />,
+      label: t("layout.profile"),
+      onClick: () => navigate("/profile"),
+    },
+    ...(assistantPath
+      ? [
+          {
+            key: "assistant",
+            icon: <RobotOutlined aria-hidden="true" />,
+            label: t("assistant.title"),
+            onClick: () => navigate(assistantPath),
+          },
+        ]
+      : []),
+    {
+      key: "settings",
+      icon: <SettingOutlined aria-hidden="true" />,
+      label: t("layout.settings"),
+      onClick: onOpenSettings,
+    },
+    {
+      key: "lock",
+      icon: <LockOutlined aria-hidden="true" />,
+      label: t("lock.action"),
+      onClick: () => lock(),
+    },
+    ...(compact
+      ? [
+          {
+            key: "language",
+            icon: <TranslationOutlined aria-hidden="true" />,
+            label: t("layout.language"),
+            children: [
+              {
+                key: "zh-CN",
+                label: "简体中文",
+                disabled: currentLocale === "zh-CN",
+                onClick: () => void changeLocale("zh-CN"),
+              },
+              {
+                key: "en-US",
+                label: "English",
+                disabled: currentLocale === "en-US",
+                onClick: () => void changeLocale("en-US"),
+              },
+            ],
+          },
+        ]
+      : []),
+    { type: "divider" as const },
+    {
+      key: "logout",
+      icon: <LogoutOutlined aria-hidden="true" />,
+      danger: true,
+      label: t("auth.logout"),
+      onClick: () => logout(),
+    },
+  ];
+
   return (
-    <Space size={4} className="fa-header-actions">
+    <Space size={4} className={`fa-header-actions${compact ? " is-compact" : ""}`}>
       <button
         type="button"
         onClick={onOpenCommand}
@@ -65,7 +146,7 @@ export function HeaderActions({
         <kbd>Ctrl K</kbd>
       </button>
       <NotificationBell />
-      {assistantPath ? (
+      {assistantPath && !compact ? (
         <Tooltip title={t("assistant.title")}>
           <Button
             type="text"
@@ -76,87 +157,48 @@ export function HeaderActions({
           />
         </Tooltip>
       ) : null}
-      <LanguageSwitcher />
-      <Tooltip title={fullscreen ? t("layout.exitFullscreen") : t("layout.fullscreen")}>
-        <Button
-          type="text"
-          icon={
-            fullscreen ? (
-              <CompressOutlined aria-hidden="true" />
-            ) : (
-              <ExpandOutlined aria-hidden="true" />
-            )
-          }
-          className="fa-header-action fa-desktop-only"
-          onClick={() => void toggleFullscreen()}
-          aria-label={fullscreen ? t("layout.exitFullscreen") : t("layout.fullscreen")}
-        />
-      </Tooltip>
-      <Tooltip title={t("lock.action")}>
-        <Button
-          type="text"
-          icon={<LockOutlined aria-hidden="true" />}
-          className="fa-header-action fa-desktop-only"
-          onClick={lock}
-          aria-label={t("lock.action")}
-        />
-      </Tooltip>
-      <Tooltip title={t("layout.settings")}>
-        <Button
-          type="text"
-          icon={<SettingOutlined aria-hidden="true" />}
-          className="fa-header-action fa-desktop-only"
-          onClick={onOpenSettings}
-          aria-label={t("a11y.settings")}
-        />
-      </Tooltip>
-      <Dropdown
-        menu={{
-          items: [
-            {
-              key: "profile",
-              icon: <UserOutlined aria-hidden="true" />,
-              label: t("layout.profile"),
-              onClick: () => navigate("/profile"),
-            },
-            ...(assistantPath
-              ? [
-                  {
-                    key: "assistant",
-                    icon: <RobotOutlined aria-hidden="true" />,
-                    label: t("assistant.title"),
-                    onClick: () => navigate(assistantPath),
-                  },
-                ]
-              : []),
-            {
-              key: "settings",
-              icon: <SettingOutlined aria-hidden="true" />,
-              label: t("layout.settings"),
-              onClick: onOpenSettings,
-            },
-            {
-              key: "lock",
-              icon: <LockOutlined aria-hidden="true" />,
-              label: t("lock.action"),
-              onClick: () => lock(),
-            },
-            { type: "divider" },
-            {
-              key: "logout",
-              icon: <LogoutOutlined aria-hidden="true" />,
-              danger: true,
-              label: t("auth.logout"),
-              onClick: () => logout(),
-            },
-          ],
-        }}
-      >
-        <button
-          type="button"
-          className="fa-user-chip"
-          aria-label={t("layout.profile")}
-        >
+      {compact ? null : <LanguageSwitcher />}
+      {!compact ? (
+        <Tooltip title={fullscreen ? t("layout.exitFullscreen") : t("layout.fullscreen")}>
+          <Button
+            type="text"
+            icon={
+              fullscreen ? (
+                <CompressOutlined aria-hidden="true" />
+              ) : (
+                <ExpandOutlined aria-hidden="true" />
+              )
+            }
+            className="fa-header-action fa-desktop-only"
+            onClick={() => void toggleFullscreen()}
+            aria-label={fullscreen ? t("layout.exitFullscreen") : t("layout.fullscreen")}
+          />
+        </Tooltip>
+      ) : null}
+      {!compact ? (
+        <Tooltip title={t("lock.action")}>
+          <Button
+            type="text"
+            icon={<LockOutlined aria-hidden="true" />}
+            className="fa-header-action fa-desktop-only"
+            onClick={lock}
+            aria-label={t("lock.action")}
+          />
+        </Tooltip>
+      ) : null}
+      {!compact ? (
+        <Tooltip title={t("layout.settings")}>
+          <Button
+            type="text"
+            icon={<SettingOutlined aria-hidden="true" />}
+            className="fa-header-action fa-desktop-only"
+            onClick={onOpenSettings}
+            aria-label={t("a11y.settings")}
+          />
+        </Tooltip>
+      ) : null}
+      <Dropdown menu={{ items: userMenuItems }} trigger={["click"]}>
+        <button type="button" className="fa-user-chip" aria-label={t("layout.profile")}>
           <Space size={8}>
             <Avatar size={28} icon={<UserOutlined aria-hidden="true" />} />
             <span className="fa-hide-sm">{identity?.name || "user"}</span>

@@ -1,12 +1,9 @@
 import {
   DeleteOutlined,
-  DownloadOutlined,
   EditOutlined,
   EyeOutlined,
   KeyOutlined,
   PlusOutlined,
-  RestOutlined,
-  UploadOutlined,
 } from "@ant-design/icons";
 import {
   ProTable,
@@ -48,11 +45,11 @@ import {
   App,
   Button,
   Descriptions,
-  Drawer,
   Form,
   Input,
   InputNumber,
   Modal,
+  Pagination,
   Select,
   Space,
   Switch,
@@ -61,7 +58,6 @@ import {
   Timeline,
   Typography,
   Tree,
-  Upload,
   type TreeDataNode,
 } from "antd";
 import {
@@ -80,6 +76,15 @@ import { useListViews } from "../list-views";
 import { ListViewBar } from "../list-views-bar";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
+import {
+  ActionOverflow,
+  FilterSurface,
+  OverlayShell,
+  ResourceListBody,
+  useCompactLayout,
+  type ResourceCardField,
+} from "../layout/compact";
+import { buildCrudOverflowActions } from "./crud/toolbar-actions";
 
 type Row = Record<string, unknown>;
 type Mode = "create" | "edit";
@@ -722,16 +727,22 @@ function CrudPage({
   );
   const { message, modal } = useAppFeedback();
   const { data: identity } = useGetIdentity<{ id?: string; permissions?: string[] }>();
+  const { compact } = useCompactLayout();
   const actionRef = useRef<ActionType>();
   const searchFormRef = useRef<ProFormInstance>();
+  const importInputRef = useRef<HTMLInputElement>(null);
   const [form] = Form.useForm();
+  const [filterForm] = Form.useForm();
+  const [filterOpen, setFilterOpen] = useState(false);
   const [drawer, setDrawer] = useState<{ open: boolean; mode: Mode; row?: Row; extra?: Row }>({
     open: false,
     mode: "create",
   });
   const [saving, setSaving] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
+  const [listRows, setListRows] = useState<Row[]>([]);
+  const [listTotal, setListTotal] = useState(0);
+  const [listPage, setListPage] = useState({ current: 1, pageSize: resource.pageSize });
   const [recycle, setRecycle] = useState<{ open: boolean; loading: boolean; rows: Row[] }>({
     open: false,
     loading: false,
@@ -1052,8 +1063,7 @@ function CrudPage({
     }
   };
 
-  const exportXlsx = async () => {
-    setBusy(true);
+  const exportXlsx = useCallback(async () => {
     try {
       const blob = await client.blob(
         `${resource.writePath}/export.xlsx${buildListQueryString(lastQuery.current)}`,
@@ -1061,13 +1071,10 @@ function CrudPage({
       downloadBlob(blob, `${resource.key}.xlsx`);
     } catch (error) {
       message.error((error as Error).message);
-    } finally {
-      setBusy(false);
     }
-  };
+  }, [message, resource.key, resource.writePath]);
 
-  const importXlsx = async (file: File) => {
-    setBusy(true);
+  const importXlsx = useCallback(async (file: File) => {
     try {
       const content_base64 = await fileToBase64(file);
       const result = await client.post<{ created: number; failed: Array<{ row: number; error: string }> }>(
@@ -1089,13 +1096,11 @@ function CrudPage({
       reload();
     } catch (error) {
       message.error((error as Error).message);
-    } finally {
-      setBusy(false);
     }
     return false;
-  };
+  }, [message, reload, resource.writePath, t]);
 
-  const runBatchDelete = () => {
+  const runBatchDelete = useCallback(() => {
     if (!selected.length) return;
     modal.confirm({
       title: t("common.batchDeleteConfirm", { count: selected.length }),
@@ -1124,9 +1129,9 @@ function CrudPage({
         }
       },
     });
-  };
+  }, [message, modal, reload, resource.writePath, selected, t]);
 
-  const loadRecycle = async () => {
+  const loadRecycle = useCallback(async () => {
     setRecycle((prev) => ({ ...prev, loading: true }));
     try {
       const body = await client.get<{ data: Row[] }>(`${resource.writePath}/recycle`);
@@ -1135,7 +1140,7 @@ function CrudPage({
       message.error((error as Error).message);
       setRecycle((prev) => ({ ...prev, loading: false }));
     }
-  };
+  }, [message, resource.writePath]);
 
   const columnsState = useMemo(
     () => ({
@@ -1153,7 +1158,227 @@ function CrudPage({
   );
 
 
+  const overflowActions = useMemo(
+    () =>
+      buildCrudOverflowActions({
+        allowCreate,
+        allowDelete,
+        excel: Boolean(resource.capabilities.excel),
+        softDelete: Boolean(resource.capabilities.softDelete),
+        selectedCount: selected.length,
+        labels: {
+          create: t("common.create"),
+          exportXlsx: t("common.exportXlsx"),
+          importXlsx: t("common.importXlsx"),
+          recycle: t("common.recycle"),
+          batchDelete: t("common.batchDelete", { count: selected.length }),
+        },
+        onCreate: () => openCreate(),
+        onExport: () => void exportXlsx(),
+        onImportClick: () => importInputRef.current?.click(),
+        onRecycle: () => void loadRecycle(),
+        onBatchDelete: runBatchDelete,
+      }),
+    [
+      allowCreate,
+      allowDelete,
+      exportXlsx,
+      loadRecycle,
+      openCreate,
+      resource.capabilities.excel,
+      resource.capabilities.softDelete,
+      runBatchDelete,
+      selected.length,
+      t,
+    ],
+  );
+
+  const [activeFilterCount, setActiveFilterCount] = useState(0);
+  const recountFilters = useCallback(() => {
+    const values = filterForm.getFieldsValue(true) as Record<string, unknown>;
+    setActiveFilterCount(
+      Object.entries(values).filter(([, value]) => value !== undefined && value !== null && value !== "").length,
+    );
+  }, [filterForm]);
+
+  const fieldsForCard = useCallback(
+    (row: Row): ResourceCardField[] => {
+      const fields: ResourceCardField[] = visibleColumns.map((column, index) => {
+        const key = column.key;
+        const role =
+          index === 0
+            ? "title"
+            : key === "status" || key === "enabled" || column.format === "boolean"
+              ? "meta"
+              : "field";
+        return {
+          key,
+          label: columnLabel(column, tr),
+          value: renderCell(column, row, tr, relations[column.key]),
+          role,
+        };
+      });
+      return fields;
+    },
+    [relations, tr, visibleColumns],
+  );
+
+  const rowActions = useCallback(
+    (row: Row): ReactNode => {
+      const option = tableColumnsDef.find((column) => column.valueType === "option");
+      const rendered = option?.render?.({} as never, row, 0, {} as never, {} as never);
+      return (rendered as ReactNode) ?? null;
+    },
+    [tableColumnsDef],
+  );
+
+  const emptyState = listError ? (
+    <AdminState
+      tone="error"
+      title={t("common.loadFailed")}
+      description={listError}
+      action={
+        <Button
+          type="primary"
+          onClick={() => {
+            setListError(null);
+            reload();
+          }}
+        >
+          {t("common.retry")}
+        </Button>
+      }
+    />
+  ) : (
+    <AdminState title={t("states.noRecordsTitle")} description={t("states.noRecordsBody")} />
+  );
+
+  const compactList = (
+    <div className="fa-crud-compact">
+      <div className="fa-crud-compact-toolbar">
+        {!hideSearch ? (
+          <FilterSurface
+            compact
+            activeCount={activeFilterCount}
+            open={filterOpen}
+            onOpenChange={setFilterOpen}
+            filtersLabel={t("common.filters")}
+            applyLabel={t("common.searchAction")}
+            resetLabel={t("common.reset")}
+            onApply={() => {
+              const values = filterForm.getFieldsValue(true) as Record<string, unknown>;
+              searchFormRef.current?.setFieldsValue(values);
+              recountFilters();
+              setListPage((prev) => ({ ...prev, current: 1 }));
+              actionRef.current?.reload();
+            }}
+            onReset={() => {
+              filterForm.resetFields();
+              searchFormRef.current?.resetFields();
+              recountFilters();
+              setListPage((prev) => ({ ...prev, current: 1 }));
+              actionRef.current?.reload();
+            }}
+          >
+            <Form form={filterForm} layout="vertical">
+              <Form.Item name="q" label={t("common.search")}>
+                <Input allowClear placeholder={t("common.searchPlaceholder")} />
+              </Form.Item>
+              {searchColumns.map((column) => {
+                const options = editorOptions(column.editor);
+                if (options.length || column.format === "boolean") {
+                  return (
+                    <Form.Item key={column.key} name={column.key} label={columnLabel(column, tr)}>
+                      <Select
+                        allowClear
+                        options={
+                          options.length
+                            ? options.map((option) => ({
+                                value: option.value,
+                                label: editorLabel(option, tr),
+                              }))
+                            : [
+                                { value: "true", label: t("common.yes") },
+                                { value: "false", label: t("common.no") },
+                              ]
+                        }
+                      />
+                    </Form.Item>
+                  );
+                }
+                return (
+                  <Form.Item key={column.key} name={column.key} label={columnLabel(column, tr)}>
+                    <Input allowClear />
+                  </Form.Item>
+                );
+              })}
+            </Form>
+          </FilterSurface>
+        ) : null}
+        <ListViewBar
+          api={listViews}
+          onApply={(filters) => {
+            filterForm.setFieldsValue({ q: undefined, ...filters });
+            searchFormRef.current?.setFieldsValue({ q: undefined, ...filters });
+            actionRef.current?.reload();
+          }}
+          onReset={() => {
+            filterForm.resetFields();
+            searchFormRef.current?.resetFields();
+            actionRef.current?.reload();
+          }}
+        />
+        <ActionOverflow compact actions={overflowActions} moreLabel={t("common.more")} />
+      </div>
+      <ResourceListBody
+        rowKey={(row) => String(row[resource.idField])}
+        rows={listRows}
+        empty={emptyState}
+        fieldsForRow={fieldsForCard}
+        actionsForRow={rowActions}
+        selectable={Boolean(resource.capabilities.batchDelete && allowDelete)}
+        selectedKeys={selected}
+        onSelectChange={setSelected}
+        batchBar={
+          <Space wrap>
+            <span>{t("common.selected", { count: selected.length })}</span>
+            <Button danger onClick={runBatchDelete}>
+              {t("common.batchDelete", { count: selected.length })}
+            </Button>
+          </Space>
+        }
+      />
+      {tree ? null : (
+        <Pagination
+          className="fa-crud-compact-pagination"
+          style={{ marginTop: 16, textAlign: "center" }}
+          current={listPage.current}
+          pageSize={listPage.pageSize}
+          total={listTotal}
+          showSizeChanger
+          showTotal={(total) => t("common.total", { total })}
+          onChange={(current, pageSize) => {
+            setListPage({ current, pageSize });
+            actionRef.current?.reload();
+          }}
+        />
+      )}
+    </div>
+  );
+
   const table = (
+      <>
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".xlsx"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) void importXlsx(file);
+        }}
+      />
       <ProTable<Row>
         className="fa-protable fa-responsive-table"
         headerTitle={hideTitle && description ? <span className="fa-table-subtitle">{description}</span> : undefined}
@@ -1163,101 +1388,81 @@ function CrudPage({
         columns={tableColumnsDef}
         columnsState={columnsState}
         scroll={tree ? { x: "max-content" } : undefined}
-        pagination={tree ? false : { pageSize: resource.pageSize, showSizeChanger: true, showTotal: (total) => t("common.total", { total }) }}
-        rowSelection={
-          resource.capabilities.batchDelete
-            ? {
-                selectedRowKeys: selected,
-                onChange: (keys) => setSelected(keys.map(String)),
+        pagination={
+          compact || tree
+            ? false
+            : {
+                pageSize: resource.pageSize,
+                showSizeChanger: true,
+                showTotal: (total) => t("common.total", { total }),
               }
-            : undefined
         }
-        search={hideSearch ? false : { labelWidth: "auto", defaultCollapsed: true }}
-        options={defaultProTableOptions()}
-        locale={{
-          emptyText: listError ? (
-            <AdminState
-              tone="error"
-              title={t("common.loadFailed")}
-              description={listError}
-              action={
-                <Button
-                  type="primary"
-                  onClick={() => {
-                    setListError(null);
-                    reload();
+        rowSelection={
+          compact
+            ? undefined
+            : resource.capabilities.batchDelete
+              ? {
+                  selectedRowKeys: selected,
+                  onChange: (keys) => setSelected(keys.map(String)),
+                }
+              : undefined
+        }
+        search={compact || hideSearch ? false : { labelWidth: "auto", defaultCollapsed: true }}
+        options={compact ? false : defaultProTableOptions()}
+        toolBarRender={
+          compact
+            ? false
+            : () => [
+                <ListViewBar
+                  key="views"
+                  api={listViews}
+                  onApply={(filters) => {
+                    searchFormRef.current?.setFieldsValue({ q: undefined, ...filters });
+                    actionRef.current?.reload();
                   }}
-                >
-                  {t("common.retry")}
-                </Button>
-              }
-            />
-          ) : (
-            <AdminState
-              title={t("states.noRecordsTitle")}
-              description={t("states.noRecordsBody")}
-            />
-          ),
-        }}
-        toolBarRender={() => [
-          <ListViewBar
-            key="views"
-            api={listViews}
-            onApply={(filters) => {
-              searchFormRef.current?.setFieldsValue({ q: undefined, ...filters });
-              actionRef.current?.reload();
-            }}
-            onReset={() => {
-              searchFormRef.current?.resetFields();
-              actionRef.current?.reload();
-            }}
-          />,
-          resource.capabilities.excel ? (
-            <Button key="export" icon={<DownloadOutlined />} loading={busy} onClick={() => void exportXlsx()}>
-              {t("common.exportXlsx")}
-            </Button>
-          ) : null,
-          resource.capabilities.excel && allowCreate ? (
-            <Upload key="import" accept=".xlsx" showUploadList={false} disabled={busy} beforeUpload={(file) => importXlsx(file)}>
-              <Button icon={<UploadOutlined />} disabled={busy}>
-                {t("common.importXlsx")}
-              </Button>
-            </Upload>
-          ) : null,
-          resource.capabilities.softDelete && allowDelete ? (
-            <Button key="recycle" icon={<RestOutlined />} onClick={() => void loadRecycle()}>
-              {t("common.recycle")}
-            </Button>
-          ) : null,
-          resource.capabilities.batchDelete && allowDelete && selected.length ? (
-            <Button key="batch" danger onClick={runBatchDelete}>
-              {t("common.batchDelete", { count: selected.length })}
-            </Button>
-          ) : null,
-          allowCreate ? (
-            <Button key="create" type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
-              {t("common.create")}
-            </Button>
-          ) : null,
-        ]}
+                  onReset={() => {
+                    searchFormRef.current?.resetFields();
+                    actionRef.current?.reload();
+                  }}
+                />,
+                <ActionOverflow
+                  key="actions"
+                  compact={false}
+                  actions={overflowActions}
+                  moreLabel={t("common.more")}
+                />,
+              ]
+        }
+        tableViewRender={(_, defaultDom) => (compact ? compactList : defaultDom)}
+        locale={{ emptyText: emptyState }}
+        params={compact ? { current: listPage.current, pageSize: listPage.pageSize } : undefined}
         request={async (params, sort) => {
           const q = params.q ? String(params.q) : undefined;
+          const compactValues = compact
+            ? (filterForm.getFieldsValue(true) as Record<string, unknown>)
+            : {};
+          const mergedParams = compact ? { ...params, ...compactValues } : params;
           const filters = {
-            ...listFilterValues(searchColumns, params),
+            ...listFilterValues(searchColumns, mergedParams),
             ...(fixedFilters ?? {}),
           };
           const queryFilters = {
             ...listRequestFilters(searchColumns, filters),
             ...(fixedFilters ?? {}),
           };
-          lastQuery.current = { q, filters: queryFilters };
+          const keyword = compact
+            ? compactValues.q
+              ? String(compactValues.q)
+              : q
+            : q;
+          lastQuery.current = { q: keyword, filters: queryFilters };
           listViews.setFilters(filters);
           if (tree) {
             try {
               const body = await client.get<{ data: Row[] }>(`${resource.listPath}?_limit=200`);
               let rows = body.data ?? [];
-              if (q) {
-                const needle = q.toLowerCase();
+              if (keyword) {
+                const needle = keyword.toLowerCase();
                 rows = rows.filter((row) =>
                   columns.some((column) =>
                     String(row[column.key] ?? "").toLowerCase().includes(needle),
@@ -1268,39 +1473,48 @@ function CrudPage({
               }
               rows = filterTreeRows(rows, filters);
               setListError(null);
+              setListRows(rows);
+              setListTotal(rows.length);
               return { data: rows, total: rows.length, success: true };
             } catch (error) {
               const text = (error as Error).message || t("errors.generic");
               setListError(text);
               message.error(text);
+              setListRows([]);
+              setListTotal(0);
               return { data: [], total: 0, success: false };
             }
           }
-          const current = Number(params.current ?? 1);
-          const pageSize = Number(params.pageSize ?? resource.pageSize);
+          const current = Number(params.current ?? listPage.current ?? 1);
+          const pageSize = Number(params.pageSize ?? listPage.pageSize ?? resource.pageSize);
           const sorter = Object.entries(sort ?? {})[0];
           try {
             const body = await client.get<{ data: Row[]; total: number }>(
               `${resource.listPath}${buildListQueryString({
                 start: (current - 1) * pageSize,
                 limit: pageSize,
-                q,
+                q: keyword,
                 filters: queryFilters,
                 sort: sorter?.[0],
                 order: sorter?.[1] === "descend" ? "desc" : "asc",
               })}`,
             );
             setListError(null);
+            setListRows(body.data ?? []);
+            setListTotal(body.total ?? 0);
             return { data: body.data ?? [], total: body.total ?? 0, success: true };
           } catch (error) {
             const text = (error as Error).message || t("errors.generic");
             setListError(text);
             message.error(text);
+            setListRows([]);
+            setListTotal(0);
             return { data: [], total: 0, success: false };
           }
         }}
         cardBordered
       />
+      </>
   );
 
   const formWidthResolved =
@@ -1346,7 +1560,27 @@ function CrudPage({
           {table}
         </AdminPage>
       )}
-      {formSurface === "modal" ? (
+      {compact || formSurface === "drawer" ? (
+        <OverlayShell
+          compact={compact}
+          kind="form"
+          title={formTitle}
+          open={drawer.open}
+          onClose={closeForm}
+          width={formWidthResolved}
+          forceRender
+          footer={
+            <>
+              <Button onClick={closeForm}>{t("common.cancel")}</Button>
+              <Button type="primary" loading={saving} onClick={() => void submit()}>
+                {t("common.save")}
+              </Button>
+            </>
+          }
+        >
+          {formBody}
+        </OverlayShell>
+      ) : (
         <Modal
           title={formTitle}
           width={formWidthResolved}
@@ -1360,31 +1594,15 @@ function CrudPage({
         >
           {formBody}
         </Modal>
-      ) : (
-        <Drawer
-          title={formTitle}
-          width={formWidthResolved}
-          open={drawer.open}
-          forceRender
-          onClose={closeForm}
-          extra={
-            <Space>
-              <Button onClick={closeForm}>{t("common.cancel")}</Button>
-              <Button type="primary" loading={saving} onClick={() => void submit()}>
-                {t("common.save")}
-              </Button>
-            </Space>
-          }
-        >
-          {formBody}
-        </Drawer>
       )}
 
-      <Drawer
+      <OverlayShell
+        compact={compact}
+        kind="sheet"
         title={t("common.recycle")}
-        width={DIALOG_WIDTHS.tableDrawer}
         open={recycle.open}
         onClose={() => setRecycle((prev) => ({ ...prev, open: false }))}
+        width={DIALOG_WIDTHS.tableDrawer}
       >
         <Table<Row>
           rowKey={(row) => String(row[resource.idField])}
@@ -1454,15 +1672,16 @@ function CrudPage({
             )}
           />
         </Table>
-      </Drawer>
+      </OverlayShell>
 
-      <Drawer
+      <OverlayShell
+        compact={compact}
+        kind="detail"
         title={`${t("common.details")} · ${t(resource.titleKey)}`}
         width={DIALOG_WIDTHS.detailDrawer}
         open={details.open}
-        loading={details.loading}
         onClose={() => setDetails((previous) => ({ ...previous, open: false }))}
-        extra={
+        footer={
           allowEdit && details.row ? (
             <Button
               type="primary"
@@ -1474,9 +1693,10 @@ function CrudPage({
             >
               {t("common.edit")}
             </Button>
-          ) : null
+          ) : undefined
         }
       >
+        {details.loading ? <Typography.Text type="secondary">{t("common.loading")}</Typography.Text> : null}
         {details.row ? (
           <Space direction="vertical" size={24} style={{ width: "100%" }}>
             <Descriptions bordered column={1} size="small">
@@ -1547,7 +1767,7 @@ function CrudPage({
             ) : null}
           </Space>
         ) : null}
-      </Drawer>
+      </OverlayShell>
 
       <Modal
         title={t("users.resetTitle", { name: String(passwordRow?.username ?? passwordRow?.[resource.idField] ?? "") })}

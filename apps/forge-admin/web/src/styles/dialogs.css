@@ -1,22 +1,51 @@
 /* ---------- dialogs & drawers ---------- */
 
-/* Fixed drawer widths must never exceed the viewport. */
+/* Cap drawers to the viewport, but never force every drawer to full width.
+   Full-bleed is opt-in via compact overlay classes (see compact.css). */
 .ant-drawer-content-wrapper {
   max-width: 100vw;
 }
 
 @media (max-width: 768px) {
-  .ant-drawer-content-wrapper {
-    width: 100vw !important;
-  }
-
   .ant-modal {
-    max-width: calc(100vw - 16px);
-    margin: 8px auto;
+    max-width: calc(100vw - 24px);
+    margin: 12px auto;
   }
 
   .ant-modal .ant-modal-body {
-    max-height: calc(100vh - 160px);
+    max-height: calc(100dvh - 160px);
     overflow-y: auto;
+  }
+
+  .ant-drawer-body {
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+
+  /* Keep toast / message within the screen and readable. */
+  .ant-message {
+    max-width: calc(100vw - 24px);
+    padding-inline: 12px;
+  }
+
+  .ant-message .ant-message-notice-content {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .ant-notification {
+    max-width: calc(100vw - 24px) !important;
+    margin-right: 12px !important;
+  }
+
+  .ant-dropdown {
+    max-width: calc(100vw - 16px);
+  }
+
+  .ant-popover {
+    max-width: calc(100vw - 16px);
+  }
+
+  .ant-popover .ant-popover-inner-content {
+    max-width: min(360px, calc(100vw - 32px));
   }
 }
