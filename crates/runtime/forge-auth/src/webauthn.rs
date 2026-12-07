@@ -571,6 +571,18 @@ impl WebAuthnTestAuthenticator {
         Ok(cred)
     }
 
+    /// Build assertion client bytes without consuming the RP challenge (HTTP handler tests).
+    pub fn client_assertion_parts(
+        &self,
+        assertion: &WebAuthnAssertionRequest,
+        sign_count: u32,
+    ) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        let client_data = client_data_json("webauthn.get", &assertion.challenge, &assertion.origin);
+        let auth_data = authenticator_data(&assertion.rp_id, sign_count);
+        let signature = self.sign(&auth_data, &client_data);
+        (client_data, auth_data, signature)
+    }
+
     pub fn finish_assertion(
         &mut self,
         service: &WebAuthnService,
@@ -578,9 +590,8 @@ impl WebAuthnTestAuthenticator {
         credential_id: &str,
         sign_count: u32,
     ) -> Result<WebAuthnCredential, WebAuthnError> {
-        let client_data = client_data_json("webauthn.get", &assertion.challenge, &assertion.origin);
-        let auth_data = authenticator_data(&assertion.rp_id, sign_count);
-        let signature = self.sign(&auth_data, &client_data);
+        let (client_data, auth_data, signature) =
+            self.client_assertion_parts(assertion, sign_count);
         let cred = service.finish_assertion(
             assertion,
             AssertionFinish {

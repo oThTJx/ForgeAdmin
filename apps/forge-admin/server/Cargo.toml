@@ -67,6 +67,7 @@ toml = { workspace = true }
 forge-mcp = { workspace = true, optional = true }
 forge-assistant = { workspace = true, optional = true }
 forge-run = { workspace = true, optional = true }
+forge-module-system-api = { workspace = true }
 forge-module-system = { workspace = true, features = ["postgres", "redis"] }
 forge-module-task = { workspace = true, features = ["postgres"] }
 forge-module-storage = { workspace = true, features = ["postgres"] }

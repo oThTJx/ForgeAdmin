@@ -23,7 +23,8 @@ Aligned with [`PLATFORM-CONTRACTS.md`](PLATFORM-CONTRACTS.md) levels:
 | OIDC authorization-code + PKCE | **Stable** | After local conformance tests in `forge-auth-oidc` |
 | API keys | **Beta** | Opaque prefix + keyed hash; store/API surface may grow |
 | TOTP MFA (+ recovery codes) | **Beta** | Secrets via `SecretCipher`; enrollment UX may evolve |
-| WebAuthn / invitations | **Beta** | Public-credential / hashed-token stores; ceremony APIs may widen |
+| WebAuthn (Admin login MFA, ES256, origin-bound) | **Stable (scoped)** | Scoped ES256 Admin MFA only — not WebAuthn Level 2 |
+| Invitations | **Beta** | Hashed-token store; ceremony APIs may widen |
 | SAML assertion adapter | **Experimental** | Optional `forge-auth-saml`; compact assertion profile for CI |
 
 ## Admin resource specification (Stable v1)

@@ -1,9 +1,52 @@
 #[cfg(any(feature = "orders", feature = "crm"))]
 use forge_data::Executor;
-#[cfg(any(feature = "orders", feature = "crm"))]
+use forge_auth::{PasswordHasher, UserDirectory};
+use forge_module_system::SharedCatalog;
 use forge_seed::{report, SeedContext, SeedFuture, SeedReport, Seeder};
-#[cfg(any(feature = "orders", feature = "crm"))]
 use std::sync::Arc;
+
+/// Host sample: `tenant_b_admin` with attr `tenant=tenant-b` (FORGE_SEED_SAMPLES).
+pub struct TenantHostSampleSeeder {
+    pub password: String,
+    pub users: Arc<dyn UserDirectory>,
+    pub catalog: SharedCatalog,
+    pub hasher: Arc<dyn PasswordHasher>,
+}
+
+impl Seeder for TenantHostSampleSeeder {
+    fn id(&self) -> &'static str {
+        "forge.host.tenant-sample"
+    }
+
+    fn version(&self) -> u64 {
+        1
+    }
+
+    fn order(&self) -> i32 {
+        25
+    }
+
+    fn checksum(&self) -> &str {
+        "v1-tenant-b-admin-user"
+    }
+
+    fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {
+        Box::pin(async move {
+            crate::seed::seed_tenant_sample_user(
+                self.users.as_ref(),
+                self.catalog.as_ref(),
+                self.hasher.as_ref(),
+                &self.password,
+            )
+            .await
+            .map_err(|e| forge_seed::SeedError::RunFailed {
+                id: self.id().into(),
+                message: e,
+            })?;
+            Ok(report(1, 0))
+        })
+    }
+}
 
 #[cfg(feature = "orders")]
 pub struct OrdersSampleSeeder {
@@ -17,7 +60,7 @@ impl Seeder for OrdersSampleSeeder {
     }
 
     fn version(&self) -> u64 {
-        1
+        2
     }
 
     fn order(&self) -> i32 {
@@ -25,7 +68,7 @@ impl Seeder for OrdersSampleSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v1-orders-sample-rows"
+        "v2-orders-two-tenant-sample-rows"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {

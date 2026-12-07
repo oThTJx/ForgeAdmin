@@ -1,4 +1,4 @@
-# Docs / DX Hardening Implementation Plan
+﻿# Docs / DX Hardening Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -39,7 +39,7 @@
 - Modify: `docs/README.md`
 - Modify: `AGENTS.md`
 
-- [ ] **Step 1: Add reading path block to `docs/README.md` near the top**
+- [x] **Step 1: Add reading path block to `docs/README.md` near the top**
 
 Insert (adapt to existing tone):
 
@@ -53,7 +53,7 @@ Insert (adapt to existing tone):
 5. [TESTING.md](TESTING.md) — how to prove it
 ```
 
-- [ ] **Step 2: Trim `AGENTS.md` Hard rules / Product sections**
+- [x] **Step 2: Trim `AGENTS.md` Hard rules / Product sections**
 
 Keep the forbid bullets and crate layout one-liners. Replace multi-paragraph restatements of STANDARDS with:
 
@@ -63,7 +63,7 @@ Shape choice: [`docs/AUTHORING.md`](docs/AUTHORING.md).
 Module how-to: [`docs/MODULE-AUTHORING.md`](docs/MODULE-AUTHORING.md).
 ```
 
-- [ ] **Step 3: Verify links**
+- [x] **Step 3: Verify links**
 
 Run: `node scripts/check-docs-links.mjs`  
 Expected: exit 0
@@ -87,7 +87,7 @@ EOF
 - Modify: `docs/AUTHORING.md`
 - Modify: `docs/ADR/022-contribution-contract-metadata.md`
 
-- [ ] **Step 1: Rewrite AUTHORING projection column**
+- [x] **Step 1: Rewrite AUTHORING projection column**
 
 Replace phrases like `Plan 4A Admin projection` / `Plan 4A` / `3B` with:
 
@@ -98,7 +98,7 @@ Replace phrases like `Plan 4A Admin projection` / `Plan 4A` / `3B` with:
 | Plan 4A `capability_tools` | Capability ToolSource / `invoke_capability_tool` |
 | Consume adapter in 3B | MCP / assistant consume the same Capability binding |
 
-- [ ] **Step 2: ADR-022 live sentence**
+- [x] **Step 2: ADR-022 live sentence**
 
 Change wording akin to “Prefer catalog bindings (Plan 4A projections)” to:
 
@@ -107,7 +107,7 @@ Prefer catalog Capability bindings exposed through Admin / Agent / MCP
 Projections for new tools. (Historical program label: Plan 4A.)
 ```
 
-- [ ] **Step 3: Grep gate**
+- [x] **Step 3: Grep gate**
 
 Run:
 
@@ -135,7 +135,7 @@ EOF
 **Files:**
 - Modify: `docs/MODULE-AUTHORING.md`
 
-- [ ] **Step 1: Replace opening vocabulary essay**
+- [x] **Step 1: Replace opening vocabulary essay**
 
 At top, after title, use:
 
@@ -147,7 +147,7 @@ This guide covers implementation patterns only.
 
 Delete duplicated “Module / Bundle / Profile must…” paragraphs that copy STANDARDS verbatim (keep unique code samples and Contribution examples).
 
-- [ ] **Step 2: Links check**
+- [x] **Step 2: Links check**
 
 Run: `node scripts/check-docs-links.mjs`  
 Expected: exit 0
@@ -170,7 +170,7 @@ EOF
 **Files:**
 - Modify: `docs/FRONTENDS.md`
 
-- [ ] **Step 1: Replace hard-coded PG_BIN**
+- [x] **Step 1: Replace hard-coded PG_BIN**
 
 Find `PG_BIN=/d/software/PostgreSQL/bin` (or similar) and replace the local-dev snippet with:
 
@@ -182,7 +182,7 @@ If `psql` / `pg_isready` are already on `PATH`, omit `PG_BIN`.
 
 Keep the `bash scripts/dev-admin-stack.sh` (or PowerShell twin) invocation.
 
-- [ ] **Step 2: Grep gate**
+- [x] **Step 2: Grep gate**
 
 Run: `rg "PG_BIN=/d/software" docs/FRONTENDS.md`  
 Expected: no matches
@@ -208,7 +208,7 @@ EOF
 - Create: `scripts/check-docs-claims.fixtures/ok-tenant.md` (if needed by fixture runner)
 - Modify fixture runner paths as required by existing `--fixture` convention
 
-- [ ] **Step 1: Extend LIVE_ALLOWLIST**
+- [x] **Step 1: Extend LIVE_ALLOWLIST**
 
 Add:
 
@@ -220,7 +220,7 @@ Add:
   "AGENTS.md",
 ```
 
-- [ ] **Step 2: Add bans (keep WebAuthn ban unchanged)**
+- [x] **Step 2: Add bans (keep WebAuthn ban unchanged)**
 
 ```js
   {
@@ -235,7 +235,7 @@ Add:
   // /sample\s+(orders?|crm)\s+rows?\s+are\s+always\s+seeded/i
 ```
 
-- [ ] **Step 3: Add failing fixture content**
+- [x] **Step 3: Add failing fixture content**
 
 `saas-tenant-overclaim.md`:
 
@@ -253,7 +253,7 @@ Sample orders rows are always seeded.
 
 Wire `--fixture` names to expect failure (mirror existing `overclaim` fixture pattern in the script).
 
-- [ ] **Step 4: Run gates**
+- [x] **Step 4: Run gates**
 
 ```powershell
 node scripts/check-docs-claims.mjs --fixture saas-tenant-overclaim

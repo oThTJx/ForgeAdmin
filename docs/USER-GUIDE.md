@@ -59,9 +59,9 @@ Recommended practice:
 4. Verify new users with a non-admin account.
 5. Revoke sessions after a high-impact permission change.
 
-Enterprise deployments can expose TOTP MFA, WebAuthn (Beta: Profile list/revoke and
-loopback soft enroll; login assertion follows), API keys, and security status.
-See [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md).
+Enterprise deployments can expose TOTP MFA, WebAuthn passkeys as an Admin login MFA
+factor (scoped Stable: ES256, origin-bound; loopback soft enroll for demos), API keys,
+and security status. See [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md).
 
 ## Resource management
 

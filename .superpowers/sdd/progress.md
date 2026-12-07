@@ -1,18 +1,20 @@
-﻿# Model Gateway (Plan 3A) SDD Progress
+﻿# Scorecard gap closure (C → B → A) SDD Progress
 
-Plan: docs/superpowers/plans/2026-12-04-model-gateway-plan.md
-Branch: feature/model-gateway
-Worktree: .worktrees/model-gateway
-Base: feature/module-ecosystem @ 1ca817c
-Started: 2026-12-05
+Branch: feat/scorecard-cba-2026-12-07
+Worktree: .worktrees/docs-dx-hardening
+Base: master @ a182afc
+Commits: none yet
 
-Done:
-- Task 1 — model registry and `[ai]` config (`28ddfa4`)
-- Task 2 — openai-compatible provider (`53191f6`)
-- Task 3 — purpose routing (`b794dea`)
-- Task 4 — retries / fallback / circuit (`cbf2900`)
-- Task 5 — usage / budgets (`2c6b3e5`)
-- Task 6 — eval gate + gateway passthrough (`01d3fbd`)
+## Tracks
+- C / B / A implementation: complete (optional commits open; enterprise_auth extract deferred)
+- Tenant PG IT: PASS
+- Final hygiene review: applied
 
-Final Checkpoint: pass (targeted forge-model + model-eval dry-run).
-Next: merge into projections / master; unblock Plan 3B Tasks 9–12.
+## Final hygiene (2026-12-07)
+- Deleted `openapi_catalog` compatibility shim; callers → `openapi/`
+- `check-admin-frontends` scans `openapi/*.rs` shards
+- `LoginMfaDeps` / `SharedLoginMfa` only via `forge-module-system-api` (no system crate dual export)
+- Removed dead `map_api`, unused imports, stale login comment
+- Deduped WebAuthn assert peek/load helpers in `mfa.rs`
+- Docs-claims fixtures: ephemeral `.run/` only (gitignore); no durable overclaim junk
+- OPENAPI-CLIENTS.md points at shards

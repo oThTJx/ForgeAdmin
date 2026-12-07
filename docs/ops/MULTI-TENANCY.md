@@ -50,7 +50,30 @@ Threat model: [`docs/security/THREAT-MODEL.md`](../security/THREAT-MODEL.md) § 
 - Cross-tenant “platform operator” UI (add later as a separate Profile)
 - Automatic schema sharding
 
+## Host sample
+
+Two-tenant sample behind `FORGE_SEED_SAMPLES=1`:
+
+| Piece | Value |
+|-------|-------|
+| Mode | `FORGE_TENANT_MODE=required` |
+| Allowlist | CRM resources via `FORGE_TENANT_UNSCOPED_ALLOW=customers,contacts,opportunities,activities,products` (single-tenant references) |
+| Users | `admin` with attr `tenant=default`; `tenant_b_admin` with `tenant=tenant-b` |
+| Orders | `o1` → `tenant_id=default`; `o-tenant-b` → `tenant_id=tenant-b` |
+
+Evidence IT (soft-skips without Postgres):
+
+```powershell
+$env:FORGE_DATABASE_URL = "postgres://…"
+cargo test -p forge-admin-server --test tenant_required_sample -- --nocapture
+```
+
+Local evidence (2026-12-07): with a live Postgres `forge` database and
+`FORGE_DATABASE_URL` set, `tenant_required_isolates_orders_across_two_tenants`
+passed (default sees `o1`, tenant-b isolation holds).
+
 ## Evidence hooks
 
 - Unit: scope filter tests in `forge-admin-runtime` (`RecordScope::And` + `enforce_tenant`)
 - Product: orders sample Module declares `tenant_id` when host mode is on
+- Host IT: `apps/forge-admin/server/tests/tenant_required_sample.rs`

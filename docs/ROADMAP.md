@@ -66,10 +66,10 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 
 | 项 | 状态 | 证据 |
 |----|------|------|
-| 多租户产品路径 | 文档落地；host 样板 **Track B plan 待实现** | [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md) · [tenancy plan](superpowers/plans/2026-12-07-enterprise-auth-tenancy.md) |
-| MFA / WebAuthn / API Key 可发现 | status API + Profile；WebAuthn 现 Beta；**登录断言收口见 Track B**（将 supersede completeness Q4） | [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md) · [auth plan](superpowers/plans/2026-12-07-enterprise-auth-tenancy.md) |
-| Host / system 瘦身 + `*-api` | **Track A** spec/plan 就绪（enterprise_auth 抽取等 B） | [thinning plan](superpowers/plans/2026-12-07-host-system-thinning.md) |
-| Docs / DX 硬化 | **Track C** spec/plan 就绪（先于 B 落地） | [docs-dx plan](superpowers/plans/2026-12-07-docs-dx-hardening.md) |
+| 多租户产品路径 | `FORGE_TENANT_MODE=required` host 样板 + orders 隔离 IT（Track B） | [`ops/MULTI-TENANCY.md`](ops/MULTI-TENANCY.md) · [tenancy plan](superpowers/plans/2026-12-07-enterprise-auth-tenancy.md) |
+| MFA / WebAuthn / API Key 可发现 | status API + Profile；WebAuthn **Stable (scoped)** 登录 MFA（ES256） | [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md) · [auth plan](superpowers/plans/2026-12-07-enterprise-auth-tenancy.md) |
+| Host / system 瘦身 + `*-api` | **Partial** — OpenAPI shards + CRUD harvest + `forge-module-system-api` + recipients→messaging + ADR-024 LOC soft gate; `ai.rs`/`ops.rs` allowlisted; enterprise_auth host extract deferred until B lands on master | [thinning plan](superpowers/plans/2026-12-07-host-system-thinning.md) · [ADR-024](ADR/024-host-thinness-budget.md) |
+| Docs / DX 硬化 | **Track C** 阅读路径 + claims 硬化 | [docs-dx plan](superpowers/plans/2026-12-07-docs-dx-hardening.md) |
 | 审计与写路径一致 | 策略文档；host 已同库 UoW+audit | [`ops/AUDIT-CONSISTENCY.md`](ops/AUDIT-CONSISTENCY.md) |
 | Temporal 运维样板 | 文档（FailClosed + 无 History 内嵌） | [`ops/WORKFLOW-TEMPORAL.md`](ops/WORKFLOW-TEMPORAL.md) |
 | 搜索分级 | L0/L1/L2 文档 | [`ops/SEARCH.md`](ops/SEARCH.md) |

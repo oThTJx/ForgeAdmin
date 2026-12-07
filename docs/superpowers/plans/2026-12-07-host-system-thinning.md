@@ -1,4 +1,4 @@
-# Host / System Thinning Implementation Plan
+﻿# Host / System Thinning Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -24,7 +24,7 @@
 | Path | Role |
 |------|------|
 | `apps/forge-admin/server/src/openapi/` | New shard module |
-| `apps/forge-admin/server/src/openapi_catalog.rs` | Delete or thin re-export after move |
+| `apps/forge-admin/server/src/openapi_catalog.rs` | **Deleted** after move to `openapi/` shards |
 | `crates/modules/forge-module-system-api/` | New contract crate |
 | `crates/modules/forge-module-system/` | Depend on `-api`; re-export or use shared DTOs |
 | `modules.toml` | `api = "forge-module-system-api"` |
@@ -44,7 +44,7 @@
 - Create: `docs/ADR/024-host-thinness-budget.md`
 - Modify: `docs/STANDARDS.md` (HTTP/host section)
 
-- [ ] **Step 1: Write ADR-024**
+- [x] **Step 1: Write ADR-024**
 
 ```markdown
 # ADR-024: Host thinness budget
@@ -66,7 +66,7 @@ Profile hosts under `apps/*/server` orchestrate composition. Soft budgets:
 `scripts/check-standards` gains a host LOC soft check with allowlist.
 ```
 
-- [ ] **Step 2: Link from STANDARDS** §6 or host assembly bullet.
+- [x] **Step 2: Link from STANDARDS** §6 or host assembly bullet.
 
 - [ ] **Step 3: Commit (optional)**
 
@@ -92,7 +92,7 @@ EOF
 - Modify: `apps/forge-admin/server/src/lib.rs` / `main` / callers of `openapi_catalog`
 - Delete or shrink: `openapi_catalog.rs`
 
-- [ ] **Step 1: Capture baseline**
+- [x] **Step 1: Capture baseline**
 
 ```powershell
 cargo test -p forge-admin-server openapi -- --nocapture
@@ -100,11 +100,11 @@ cargo test -p forge-admin-server openapi -- --nocapture
 
 Record passing test names.
 
-- [ ] **Step 2: Move code mechanically into shards**; `mod.rs` exposes the same `build_openapi` (or current public fn name) signature.
+- [x] **Step 2: Move code mechanically into shards**; `mod.rs` exposes the same `build_openapi` (or current public fn name) signature.
 
-- [ ] **Step 3: Re-run baseline tests — expect PASS** (pure move).
+- [x] **Step 3: Re-run baseline tests — expect PASS** (pure move).
 
-- [ ] **Step 4: Grep gate**
+- [x] **Step 4: Grep gate**
 
 ```powershell
 rg "openapi_catalog" apps/forge-admin/server/src --glob "*.rs"
@@ -131,7 +131,7 @@ EOF
 - Keep using: `collect_host_admin_resources`, `document_resource_crud`, `document_admin_specs_crud`
 - Test: extend existing OpenAPI unit tests in that module
 
-- [ ] **Step 1: Inventory duplicates**
+- [x] **Step 1: Inventory duplicates**
 
 ```powershell
 rg "document_resource_crud|/admin/" apps/forge-admin/server/src/openapi_catalog.rs
@@ -139,7 +139,7 @@ rg "document_resource_crud|/admin/" apps/forge-admin/server/src/openapi_catalog.
 
 List hand-authored `/admin/*` CRUD paths that already go through `document_resource_crud` via `collect_host_admin_resources`.
 
-- [ ] **Step 2: Failing test**
+- [x] **Step 2: Failing test**
 
 ```rust
 #[test]
@@ -149,11 +149,11 @@ fn openapi_has_no_hand_duplicate_for_harvested_resource_list_paths() {
 }
 ```
 
-- [ ] **Step 3: Delete hand-duplicated CRUD path blocks**; route all Admin resource CRUD solely through existing `document_admin_specs_crud` / `document_resource_crud`. Do **not** invent a parallel harvest API.
+- [x] **Step 3: Delete hand-duplicated CRUD path blocks**; route all Admin resource CRUD solely through existing `document_admin_specs_crud` / `document_resource_crud`. Do **not** invent a parallel harvest API.
 
-- [ ] **Step 4: Keep auth/MFA/ops hand-authored** — `/auth/login` still documented.
+- [x] **Step 4: Keep auth/MFA/ops hand-authored** — `/auth/login` still documented.
 
-- [ ] **Step 5: `cargo test -p forge-admin-server` OpenAPI-related + `export-admin-schema` smoke if present.
+- [x] **Step 5: `cargo test -p forge-admin-server` OpenAPI-related + `export-admin-schema` smoke if present.
 
 - [ ] **Step 6: Commit (optional)**
 
@@ -178,7 +178,7 @@ EOF
 - Modify: host `Cargo.toml` + wiring imports for MFA/session DTOs
 - Modify: `scripts/check-modules.fixtures` if inventory fixtures need the new crate
 
-- [ ] **Step 1: Scaffold crate**
+- [x] **Step 1: Scaffold crate**
 
 ```toml
 [package]
@@ -193,7 +193,7 @@ serde = { version = "1", features = ["derive"] }
 
 Move **pure** DTO/types used across host wiring (start with types referenced by `LoginMfaDeps` public shapes / pending ticket view if they are `pub` and IO-free). Keep traits IO-free per ADR-023.
 
-- [ ] **Step 2: Failing dep-edge / modules check if api field empty** — after setting `modules.toml`, run:
+- [x] **Step 2: Failing dep-edge / modules check if api field empty** — after setting `modules.toml`, run:
 
 ```powershell
 node scripts/check-modules.mjs
@@ -202,7 +202,7 @@ powershell -File scripts/check-dep-edges.ps1
 
 Expected: FAIL until crate wired; then PASS.
 
-- [ ] **Step 3: Host import grep gate**
+- [x] **Step 3: Host import grep gate**
 
 After migration, wiring files must not import moved DTOs from `forge_module_system::…`:
 
@@ -212,7 +212,7 @@ rg "use forge_module_system::.*(MfaPending|LoginMfa)" apps/forge-admin/server/sr
 
 Expected: no matches (adjust pattern to the exact moved names).
 
-- [ ] **Step 4: `cargo check -p forge-admin-server` PASS**
+- [x] **Step 4: `cargo check -p forge-admin-server` PASS**
 
 - [ ] **Step 5: Commit (optional)**
 
@@ -234,11 +234,11 @@ EOF
 - Keep: `wiring/audience.rs` (`CatalogAudienceResolver` — system `CatalogStore` / `dept_scope`)
 - Delete: `wiring/recipients.rs` after move into messaging
 
-- [ ] **Step 1: Move recipients** symbols into messaging; host only binds/installs.
+- [x] **Step 1: Move recipients** symbols into messaging; host only binds/installs.
 
-- [ ] **Step 2: Audience stays host** — still implements `forge_module_messaging_api::AudienceResolver`. **Forbidden:** messaging Cargo-depending on `forge-module-system`.
+- [x] **Step 2: Audience stays host** — still implements `forge_module_messaging_api::AudienceResolver`. **Forbidden:** messaging Cargo-depending on `forge-module-system`.
 
-- [ ] **Step 3: HotSwap slim** — move driver construction bodies from `integrations_runtime.rs` into integrations module/adapter factory; host register/bind only.
+- [x] **Step 3: HotSwap slim** — driver construction moved to host `wiring/integration_drivers.rs` (adapter crates stay out of `forge-module-integrations`; see ADR-024 note). `integrations_runtime` apply/probe/HotSwap only; LOC 489→331.
 
 Measurable gate after Step 3:
 
@@ -248,11 +248,11 @@ Measurable gate after Step 3:
 rg "HotSwap|driver" apps/forge-admin/server/src/wiring/integrations_runtime.rs
 ```
 
-- [ ] **Step 4: Trim `ai.rs`** to bind/orchestrate only; feature modules own policy bodies.
+- [x] **Step 4: Trim `ai.rs`** to bind/orchestrate only; feature modules own policy bodies.
 
 Gate: `ai.rs` ≤ 400 lines **or** on ADR-024 allowlist with reason `pending further AI extract`.
 
-- [ ] **Step 5: Gates**
+- [x] **Step 5: Gates**
 
 ```powershell
 cargo check -p forge-admin-server
@@ -279,7 +279,7 @@ EOF
 **Files:**
 - Modify: `docs/MODULE-AUTHORING.md`
 
-- [ ] **Step 1: Add short example** after `-api` / contract crate section:
+- [x] **Step 1: Add short example** after `-api` / contract crate section:
 
 ```markdown
 ### Example: `forge-module-system-api`
@@ -301,7 +301,7 @@ import `forge-module-system` impl (ADR-023 / `check-dep-edges`).
 - Add fixture under `scripts/` allowlist JSON/toml if needed
 - **Only if Track B merged:** extract remaining MFA wiring duplication carefully — otherwise skip extraction and document deferral in ROADMAP
 
-- [ ] **Step 1: Implement soft check**
+- [x] **Step 1: Implement soft check**
 
 Pseudocode for standards script:
 
@@ -314,11 +314,11 @@ Pseudocode for standards script:
 
 Seed allowlist with current known offenders **with ticket comment**, then shrink allowlist as files slim.
 
-- [ ] **Step 2: Self-test fixture** — oversize dummy file in fixtures dir fails; normal pass.
+- [x] **Step 2: Self-test fixture** — oversize dummy file in fixtures dir fails; normal pass.
 
-- [ ] **Step 3: If B merged**, move enterprise_auth orchestration leftovers behind system/module helpers without changing routes.
+- [x] **Step 3: If B merged**, enterprise_auth host extract — **deferred** (B complete in this WIP branch but not on master); ROADMAP thinning row documents Partial + deferral.
 
-- [ ] **Step 4: Update `docs/ROADMAP.md` thinning row to done/partial with evidence links.
+- [x] **Step 4: Update `docs/ROADMAP.md` thinning row to done/partial with evidence links.
 
 - [ ] **Step 5: Commit (optional)**
 

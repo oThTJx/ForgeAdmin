@@ -1,36 +1,23 @@
 //! Single-use MFA pending tickets after password ok (TTL ≤ 5m).
 
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-pub const MFA_PENDING_TTL_SECS: u64 = 5 * 60;
+pub use forge_module_system_api::{
+    MfaPendingFuture, MfaPendingStore, MfaPendingTicket, SharedMfaPending, MFA_PENDING_TTL_SECS,
+};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MfaPendingTicket {
-    pub token: String,
-    pub user_id: String,
-    pub client_ip: Option<String>,
-    pub factors: Vec<String>,
-    pub expires_at_unix: u64,
+fn ticket_usable(ticket: &MfaPendingTicket, now: u64, client_ip: Option<&str>) -> bool {
+    if ticket.expires_at_unix < now {
+        return false;
+    }
+    if let (Some(expected), Some(got)) = (ticket.client_ip.as_deref(), client_ip) {
+        if expected != got {
+            return false;
+        }
+    }
+    true
 }
-
-pub type MfaPendingFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
-
-pub trait MfaPendingStore: Send + Sync {
-    fn save<'a>(&'a self, ticket: MfaPendingTicket) -> MfaPendingFuture<'a, ()>;
-    /// Consume (single use). None when missing/expired.
-    fn consume<'a>(
-        &'a self,
-        token: &'a str,
-        now: u64,
-        client_ip: Option<&'a str>,
-    ) -> MfaPendingFuture<'a, Option<MfaPendingTicket>>;
-}
-
-pub type SharedMfaPending = Arc<dyn MfaPendingStore>;
 
 #[derive(Default)]
 pub struct MemoryMfaPendingStore {
@@ -52,6 +39,20 @@ impl MfaPendingStore for MemoryMfaPendingStore {
         Box::pin(async { Ok(()) })
     }
 
+    fn peek<'a>(
+        &'a self,
+        token: &'a str,
+        now: u64,
+        client_ip: Option<&'a str>,
+    ) -> MfaPendingFuture<'a, Option<MfaPendingTicket>> {
+        let map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let ticket = map
+            .get(token)
+            .filter(|t| ticket_usable(t, now, client_ip))
+            .cloned();
+        Box::pin(async move { Ok(ticket) })
+    }
+
     fn consume<'a>(
         &'a self,
         token: &'a str,
@@ -62,13 +63,8 @@ impl MfaPendingStore for MemoryMfaPendingStore {
         let Some(ticket) = map.remove(token) else {
             return Box::pin(async { Ok(None) });
         };
-        if ticket.expires_at_unix < now {
+        if !ticket_usable(&ticket, now, client_ip) {
             return Box::pin(async { Ok(None) });
-        }
-        if let (Some(expected), Some(got)) = (ticket.client_ip.as_deref(), client_ip) {
-            if expected != got {
-                return Box::pin(async { Ok(None) });
-            }
         }
         Box::pin(async move { Ok(Some(ticket)) })
     }
@@ -115,6 +111,40 @@ mod pg {
             })
         }
 
+        fn peek<'a>(
+            &'a self,
+            token: &'a str,
+            now: u64,
+            client_ip: Option<&'a str>,
+        ) -> MfaPendingFuture<'a, Option<MfaPendingTicket>> {
+            Box::pin(async move {
+                let row: Option<(String, String, Option<String>, Value, i64)> = sqlx::query_as(
+                    "SELECT token, user_id, client_ip, factors, expires_at_unix
+                     FROM forge_mfa_pending
+                     WHERE token = $1 AND expires_at_unix >= $2",
+                )
+                .bind(token)
+                .bind(now as i64)
+                .fetch_optional(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?;
+                let Some((tok, user_id, stored_ip, factors, exp)) = row else {
+                    return Ok(None);
+                };
+                let ticket = MfaPendingTicket {
+                    token: tok,
+                    user_id,
+                    client_ip: stored_ip,
+                    factors: serde_json::from_value(factors).unwrap_or_default(),
+                    expires_at_unix: exp as u64,
+                };
+                if !ticket_usable(&ticket, now, client_ip) {
+                    return Ok(None);
+                }
+                Ok(Some(ticket))
+            })
+        }
+
         fn consume<'a>(
             &'a self,
             token: &'a str,
@@ -135,19 +165,17 @@ mod pg {
                 let Some((tok, user_id, stored_ip, factors, exp)) = row else {
                     return Ok(None);
                 };
-                if let (Some(expected), Some(got)) = (stored_ip.as_deref(), client_ip) {
-                    if expected != got {
-                        return Ok(None);
-                    }
-                }
-                let factors: Vec<String> = serde_json::from_value(factors).unwrap_or_default();
-                Ok(Some(MfaPendingTicket {
+                let ticket = MfaPendingTicket {
                     token: tok,
                     user_id,
                     client_ip: stored_ip,
-                    factors,
+                    factors: serde_json::from_value(factors).unwrap_or_default(),
                     expires_at_unix: exp as u64,
-                }))
+                };
+                if !ticket_usable(&ticket, now, client_ip) {
+                    return Ok(None);
+                }
+                Ok(Some(ticket))
             })
         }
     }
@@ -155,3 +183,33 @@ mod pg {
 
 #[cfg(feature = "postgres")]
 pub use pg::PgMfaPendingStore;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_auth::unix_now;
+
+    #[tokio::test]
+    async fn mfa_pending_peek_does_not_consume() {
+        let store = MemoryMfaPendingStore::new();
+        let now = unix_now();
+        let token = "pending-1".to_string();
+        store
+            .save(MfaPendingTicket {
+                token: token.clone(),
+                user_id: "u1".into(),
+                client_ip: None,
+                factors: vec!["webauthn".into()],
+                expires_at_unix: now + MFA_PENDING_TTL_SECS,
+            })
+            .await
+            .unwrap();
+        let once = store.peek(&token, now, None).await.unwrap();
+        assert!(once.is_some());
+        let twice = store.peek(&token, now, None).await.unwrap();
+        assert!(twice.is_some());
+        let consumed = store.consume(&token, now, None).await.unwrap();
+        assert!(consumed.is_some());
+        assert!(store.peek(&token, now, None).await.unwrap().is_none());
+    }
+}

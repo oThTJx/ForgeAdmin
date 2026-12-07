@@ -1,8 +1,10 @@
 # Module authoring guide
 
+Normative vocabulary and ownership: [`STANDARDS.md`](STANDARDS.md) §0–2.
+Shape selection: [`AUTHORING.md`](AUTHORING.md).
+This guide covers implementation patterns only.
+
 How to add a first-class Module under `crates/modules/forge-module-*`.
-Vocabulary: Module / Bundle / Profile / Seam / Contribution (ADR-021).
-Capability metadata is Contribution-carried (ADR-022).
 
 ## Checklist
 
@@ -10,6 +12,14 @@ Capability metadata is Contribution-carried (ADR-022).
    `version`, Seam `provides`/`requires`, and `depends_on` / contract ranges.
 2. **Contract crate** — cross-module surface lives in `forge-module-<name>-api`
    only. Consumers depend on `-api`, never the provider impl crate.
+
+### Example: `forge-module-system-api`
+
+Cross-boundary MFA/session DTOs live in `forge-module-system-api`.
+The Admin host may depend on that crate for DI types while still linking
+`forge-module-system` for `Module` registration. Other modules must not
+import `forge-module-system` impl (ADR-023 / `check-dep-edges`).
+
 3. **Calls** — every cross-module entry takes `&ModuleContext` first; classify
    as Query / Command / Event; Commands are idempotent; provider owns the TX.
 4. **Hooks** — pure policy only (no DB/IO/clock). Escape hatch: event consumer

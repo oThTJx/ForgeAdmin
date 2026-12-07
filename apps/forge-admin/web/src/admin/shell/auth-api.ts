@@ -9,6 +9,8 @@ import type {
   LoginResponse,
   LoginVars,
   MfaChallengeVars,
+  WebAuthnAssertFinish,
+  WebAuthnAssertOptions,
 } from "./types";
 
 const ME_TTL_MS = 3_000;
@@ -76,6 +78,20 @@ export function createAuthApi(client: AuthHttpClient) {
         code: vars.code,
         recovery_code: vars.recovery_code,
       });
+      invalidateMe();
+      client.resetUnauthorizedLatch();
+      markSessionHint();
+      return res;
+    },
+    webauthnAssertBegin: (pending_token: string) =>
+      client.post<WebAuthnAssertOptions>("/auth/mfa/webauthn/assert/begin", {
+        pending_token,
+      }),
+    async webauthnAssertFinish(body: WebAuthnAssertFinish) {
+      const res = await client.post<LoginResponse>(
+        "/auth/mfa/webauthn/assert/finish",
+        body,
+      );
       invalidateMe();
       client.resetUnauthorizedLatch();
       markSessionHint();

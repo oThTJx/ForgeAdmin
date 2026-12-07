@@ -108,7 +108,7 @@ const SHELL_ONLY_KEYS = new Set([
 
 /**
  * Task 35 / C12: every operator page must link to at least one documented OpenAPI
- * path prefix (from `openapi_catalog.rs` string literals). Feature-gated keys are
+ * path prefix (from `openapi/*.rs` string literals). Feature-gated keys are
  * checked only when present in the registry / schema map.
  */
 const PAGE_OPENAPI_PREFIXES = {
@@ -153,7 +153,7 @@ const PAGE_OPENAPI_PREFIXES = {
   "system.infra.payment": ["/admin/integrations", "/admin/payment-events"],
 };
 
-const OPENAPI_CATALOG = "apps/forge-admin/server/src/openapi_catalog.rs";
+const OPENAPI_DIR = "apps/forge-admin/server/src/openapi";
 
 const SCHEMA_JSON = "apps/forge-admin/web/src/spec/admin-schema.json";
 const SCHEMA_GENERATED = "apps/forge-admin/web/src/spec/generated.ts";
@@ -577,13 +577,40 @@ function checkI18nParity() {
   }
 }
 
-/** Paths documented in `openapi_catalog.rs` (string literals; includes cfg-gated ops). */
+/** Paths documented under `openapi/*.rs` shards (string literals; includes cfg-gated ops). */
 function extractOpenApiPaths(source) {
   const paths = new Set();
   for (const m of source.matchAll(/"(\/(?:admin|auth|ready|health|metrics|realtime|member|mcp|webhooks|assistant|docs)[^"]*)"/g)) {
     paths.add(m[1]);
   }
   return paths;
+}
+
+function listRsFiles(dir) {
+  const out = [];
+  for (const name of readdirSync(dir).sort()) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) {
+      out.push(...listRsFiles(full));
+    } else if (name.endsWith(".rs")) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function readOpenApiShards() {
+  const dir = join(ROOT, OPENAPI_DIR);
+  if (!existsSync(dir)) {
+    fail(`missing OpenAPI shard dir: ${OPENAPI_DIR}`);
+    return null;
+  }
+  const files = listRsFiles(dir);
+  if (files.length === 0) {
+    fail(`no OpenAPI shards in ${OPENAPI_DIR}`);
+    return null;
+  }
+  return files.map((full) => readFileSync(full, "utf8")).join("\n");
 }
 
 function pathCovered(documented, prefix, opts = {}) {
@@ -609,11 +636,11 @@ function pathCovered(documented, prefix, opts = {}) {
  * Skips feature-gated keys absent from the current schema map.
  */
 function checkPageOpenApiMatrix(schema, componentKeys, schemaMappedKeys) {
-  const catalogSrc = read(OPENAPI_CATALOG);
+  const catalogSrc = readOpenApiShards();
   if (!catalogSrc) return;
   const documented = extractOpenApiPaths(catalogSrc);
   if (documented.size === 0) {
-    fail("no OpenAPI path literals found in openapi_catalog.rs");
+    fail(`no OpenAPI path literals found under ${OPENAPI_DIR}`);
     return;
   }
 

@@ -2,24 +2,9 @@
 
 use forge_auth::WebAuthnCredential;
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-pub type WebAuthnCredFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
-
-pub trait WebAuthnCredStore: Send + Sync {
-    fn list_for_user<'a>(
-        &'a self,
-        user_id: &'a str,
-    ) -> WebAuthnCredFuture<'a, Vec<WebAuthnCredential>>;
-    fn get<'a>(&'a self, id: &'a str) -> WebAuthnCredFuture<'a, Option<WebAuthnCredential>>;
-    fn save<'a>(&'a self, cred: WebAuthnCredential) -> WebAuthnCredFuture<'a, ()>;
-    fn update_sign_count<'a>(&'a self, id: &'a str, count: u32) -> WebAuthnCredFuture<'a, ()>;
-    fn revoke<'a>(&'a self, id: &'a str, user_id: &'a str) -> WebAuthnCredFuture<'a, ()>;
-}
-
-pub type SharedWebAuthnCreds = Arc<dyn WebAuthnCredStore>;
+pub use forge_module_system_api::{SharedWebAuthnCreds, WebAuthnCredFuture, WebAuthnCredStore};
 
 #[derive(Default)]
 pub struct MemoryWebAuthnCredStore {

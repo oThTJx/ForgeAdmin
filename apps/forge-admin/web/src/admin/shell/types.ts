@@ -75,6 +75,29 @@ export type MfaChallengeVars = {
   recovery_code?: string;
 };
 
+/** Options from `POST /auth/mfa/webauthn/assert/begin`. */
+export type WebAuthnAssertOptions = {
+  challenge_id: string;
+  challenge_b64: string;
+  rp_id: string;
+  origin: string;
+  user_id: string;
+  allow_credential_ids: string[];
+};
+
+/** Body for `POST /auth/mfa/webauthn/assert/finish` (`challenge_id` from begin). */
+export type WebAuthnAssertFinish = {
+  pending_token: string;
+  challenge_id: string;
+  challenge_b64: string;
+  credential_id: string;
+  sign_count: number;
+  client_data_json_b64: string;
+  authenticator_data_b64: string;
+  signature_b64: string;
+  client_origin: string;
+};
+
 export type CaptchaChallenge = {
   id: string;
   kind?: "slider";

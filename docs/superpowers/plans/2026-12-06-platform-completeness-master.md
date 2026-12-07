@@ -1,5 +1,9 @@
 # Forge Admin Platform Completeness Implementation Plan
 
+> **Superseded (WebAuthn Q4):** Login-assertion deferral is revoked by
+> [`2026-12-07-enterprise-auth-tenancy-design.md`](../specs/2026-12-07-enterprise-auth-tenancy-design.md).
+> Treat Q4 Beta/no-assert acceptance as historical.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `executing-plans` for inline execution. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make every enabled Forge system and module functionally complete, logically explicit, closed-loop, operable, maintainable, and controllable — proven by tests and CI, not by "it starts".

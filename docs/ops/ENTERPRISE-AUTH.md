@@ -12,7 +12,7 @@ Profile → Security card shows the same grades. Stability grades follow
 | Login captcha | stable | wired | system auth routes |
 | Change password | stable | wired | Profile + `/auth/change-password` |
 | TOTP MFA | beta | wired | enroll/confirm/disable + `/auth/mfa/challenge` |
-| WebAuthn | beta | wired | Profile list/revoke + loopback soft enroll; login assertion follows |
+| WebAuthn | stable (scoped) | wired | Admin login MFA assert begin/finish + Profile list/revoke; loopback soft enroll; ES256 origin-bound (not full L2) |
 | API keys | beta | wired | scopes or `inherit_permissions` + optional TTL; `forge_` Bearer CompositeAuth |
 | OIDC | stable | adapter | `forge-auth-oidc` |
 | SAML | experimental | adapter | `forge-auth-saml` |
@@ -33,9 +33,11 @@ peppers are logged as a warn when unset.
 
 1. TOTP: Profile enroll → confirm → login returns `mfa_required` + `pending_token` →
    `POST /auth/mfa/challenge` issues the session cookie.
-2. WebAuthn: Profile lists/revokes credentials; loopback soft enroll via
-   `POST /auth/mfa/webauthn/register/soft`. Live ceremonies use begin/finish;
-   login assertion is next.
+2. WebAuthn: login with an enrolled passkey returns `mfa_required` +
+   `factors` including `webauthn` → `POST /auth/mfa/webauthn/assert/begin` then
+   `…/assert/finish` (echo `challenge_id`) issues the session cookie. Profile
+   lists/revokes credentials; loopback soft enroll via
+   `POST /auth/mfa/webauthn/register/soft`. Live registration uses begin/finish.
 3. API keys: Profile issue requires explicit scopes **or** `inherit_permissions=true`
    (full actor permissions, warned). Prefer a TTL (`expires_at`). Plaintext shown
    once; revoke from Profile. Machine clients send

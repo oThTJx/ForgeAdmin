@@ -30,7 +30,6 @@ mod security;
 mod system;
 mod users;
 
-pub use auth::{LoginMfaDeps, SharedLoginMfa};
 pub use mfa::{SharedTotpVerifier, SharedWebAuthn};
 
 pub(super) const LIST_PAGE: u64 = 20;
@@ -84,6 +83,14 @@ pub(super) fn public_routes() -> Router {
         .post(
             "/auth/mfa/challenge",
             HandlerFnBody::new(mfa::mfa_challenge),
+        )
+        .post(
+            "/auth/mfa/webauthn/assert/begin",
+            HandlerFnBody::new(mfa::webauthn_assert_begin),
+        )
+        .post(
+            "/auth/mfa/webauthn/assert/finish",
+            HandlerFnBody::new(mfa::webauthn_assert_finish),
         )
 }
 

@@ -4,23 +4,9 @@ use forge_auth::TotpAccount;
 #[cfg(feature = "postgres")]
 use forge_auth::TotpSecret;
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-pub type TotpFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
-
-pub trait TotpStore: Send + Sync {
-    fn get<'a>(&'a self, user_id: &'a str) -> TotpFuture<'a, Option<TotpAccount>>;
-    /// Persist enrollment draft (`confirmed = false`).
-    fn save<'a>(&'a self, user_id: &'a str, account: TotpAccount) -> TotpFuture<'a, ()>;
-    /// Persist after first successful code (`confirmed = true`).
-    fn confirm<'a>(&'a self, user_id: &'a str, account: TotpAccount) -> TotpFuture<'a, ()>;
-    fn delete<'a>(&'a self, user_id: &'a str) -> TotpFuture<'a, ()>;
-    fn is_enabled<'a>(&'a self, user_id: &'a str) -> TotpFuture<'a, bool>;
-}
-
-pub type SharedTotpStore = Arc<dyn TotpStore>;
+pub use forge_module_system_api::{SharedTotpStore, TotpFuture, TotpStore};
 
 #[derive(Clone)]
 struct StoredTotp {

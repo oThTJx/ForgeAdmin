@@ -4,6 +4,14 @@ Live docs only. Historical research and completed plans live under `archive/`.
 Use the root [`CONTRIBUTING.md`](../CONTRIBUTING.md) for the contribution workflow
 and [`SECURITY.md`](../SECURITY.md) for private vulnerability reporting.
 
+## Module author reading path
+
+1. [GETTING-STARTED.md](GETTING-STARTED.md) — boot
+2. [STANDARDS.md](STANDARDS.md) §0 — vocabulary and ownership (normative)
+3. [AUTHORING.md](AUTHORING.md) — which shape to use
+4. [MODULE-AUTHORING.md](MODULE-AUTHORING.md) — how to implement
+5. [TESTING.md](TESTING.md) — how to prove it
+
 ## Start and operate
 
 | Path | Content |

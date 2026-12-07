@@ -1,6 +1,10 @@
 # Agent guide (Forge)
 
-Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or module code. It is the **source of truth** for layout, modules, authz, frontend, migrations, and host assembly. For AI/human authoring shape choices (CRUD vs command vs job vs projection), use **[`docs/AUTHORING.md`](docs/AUTHORING.md)**. See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md) and [`docs/ADR/022-contribution-contract-metadata.md`](docs/ADR/022-contribution-contract-metadata.md).
+Normative detail: [`docs/STANDARDS.md`](docs/STANDARDS.md).
+Shape choice: [`docs/AUTHORING.md`](docs/AUTHORING.md).
+Module how-to: [`docs/MODULE-AUTHORING.md`](docs/MODULE-AUTHORING.md).
+
+See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md) and [`docs/ADR/022-contribution-contract-metadata.md`](docs/ADR/022-contribution-contract-metadata.md).
 
 ## Hard rules
 
@@ -20,12 +24,9 @@ Read **[`docs/STANDARDS.md`](docs/STANDARDS.md)** before changing product or mod
 
 ## Product
 
-- Host package: `forge-admin-server` (bin `forge-admin`)
-- UI: Ant Design Pro at `apps/forge-admin/web` (`:5180`) — see `docs/FRONTENDS.md`
-- Core modules always linked: `system` / `task` / `storage` / `messaging` (inbox + campaigns + channel delivery) / `integrations` (vault + HotSwap + payment webhooks)
-- Sample business modules: `forge-module-orders` + `forge-module-crm` (default Cargo features on); C-end `forge-module-member` via feature `member`
-- Optional product modules (off by default): `forge-module-distribution` / `mall` / `affiliate`; optional **Proof** tracer `forge-module-case-analysis` — see `modules.toml`
-- AI surfaces (`assistant`, `agent-run`, `mcp-http`) are **opt-in Cargo features**; profile `[ai]`/`[assistant]`/`[agent.runs]` alone does not compile them in
+- Host package: `forge-admin-server` (bin `forge-admin`); UI at `apps/forge-admin/web` (`:5180`) — see [`docs/FRONTENDS.md`](docs/FRONTENDS.md)
+- Core modules: `system` / `task` / `storage` / `messaging` / `integrations`; samples `orders`/`crm`; optional `member` / `distribution` / `mall` / `affiliate` / `case-analysis` — see `modules.toml`
+- AI surfaces (`assistant`, `agent-run`, `mcp-http`) are **opt-in Cargo features**; profile flags alone do not compile them in
 
 ## Docs map
 

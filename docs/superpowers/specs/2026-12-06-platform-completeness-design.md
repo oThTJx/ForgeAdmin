@@ -1,5 +1,9 @@
 # Spec: Forge Admin 功能完整性与可运营性（v0.2）
 
+> **Superseded (WebAuthn Q4):** Login-assertion deferral is revoked by
+> [`2026-12-07-enterprise-auth-tenancy-design.md`](./2026-12-07-enterprise-auth-tenancy-design.md).
+> Treat Q4 Beta/no-assert acceptance as historical.
+
 **Status:** Draft v2（2026-12-06，Q1–Q7 决策已写入第 9 节）
 **Owner:** Platform
 **Inputs:** 2026-12-06 全面审查（架构 / 安全 / 模块 / 前端 / 测试五条线）；`docs/STANDARDS.md`；ADR-021 / ADR-022。

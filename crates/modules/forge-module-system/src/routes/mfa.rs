@@ -5,8 +5,9 @@ use crate::enterprise_auth::{
     SharedMfaPending, SharedTotpStore, SharedWebAuthnCreds, MFA_PENDING_TTL_SECS,
 };
 use forge_auth::{
-    expiry_from_ttl, new_session_id, set_session_cookie, unix_now, CurrentUser, RegistrationFinish,
-    SessionRecord, TotpVerifier, WebAuthnRegistration, WebAuthnService, WebAuthnTestAuthenticator,
+    expiry_from_ttl, new_session_id, set_session_cookie, unix_now, AssertionFinish, CurrentUser,
+    RegistrationFinish, SessionRecord, TotpVerifier, WebAuthnAssertionRequest, WebAuthnRegistration,
+    WebAuthnService, WebAuthnTestAuthenticator,
 };
 use forge_kernel::is_loopback_bind;
 use forge_web::{Inject, Json, Path, PeerAddr, WebError, WebResponse};
@@ -356,4 +357,356 @@ pub(super) async fn webauthn_register_soft(
         "soft": true,
         "origin": cred.origin,
     })))
+}
+
+#[derive(Deserialize)]
+pub(super) struct WebAuthnAssertBeginIn {
+    pending_token: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct WebAuthnAssertFinishIn {
+    pending_token: String,
+    challenge_id: String,
+    challenge_b64: String,
+    credential_id: String,
+    sign_count: u32,
+    client_data_json_b64: String,
+    authenticator_data_b64: String,
+    signature_b64: String,
+    client_origin: String,
+}
+
+async fn peek_webauthn_pending(
+    pending: &SharedMfaPending,
+    token: &str,
+    client_ip: Option<&str>,
+) -> Result<crate::enterprise_auth::MfaPendingTicket, WebError> {
+    let ticket = pending
+        .peek(token, unix_now(), client_ip)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or_else(|| WebError::Unauthorized("mfa pending expired".into()))?;
+    if !ticket.factors.iter().any(|f| f == "webauthn") {
+        return Err(WebError::BadRequest("webauthn not in factors".into()));
+    }
+    Ok(ticket)
+}
+
+async fn load_active_webauthn_creds(
+    wa: &SharedWebAuthn,
+    creds: &SharedWebAuthnCreds,
+    user_id: &str,
+) -> Result<Vec<forge_auth::WebAuthnCredential>, WebError> {
+    let stored = creds
+        .list_for_user(user_id)
+        .await
+        .map_err(WebError::Internal)?;
+    let active: Vec<_> = stored.into_iter().filter(|c| !c.revoked).collect();
+    if active.is_empty() {
+        return Err(WebError::Unauthorized("no webauthn credentials".into()));
+    }
+    for cred in &active {
+        wa.upsert_credential(cred.clone());
+    }
+    Ok(active)
+}
+
+/// Begin WebAuthn assertion during MFA login (public; peeks pending ticket).
+pub(super) async fn webauthn_assert_begin(
+    Inject(wa): Inject<SharedWebAuthn>,
+    Inject(creds): Inject<SharedWebAuthnCreds>,
+    Inject(pending): Inject<SharedMfaPending>,
+    PeerAddr(peer): PeerAddr,
+    Json(input): Json<WebAuthnAssertBeginIn>,
+) -> Result<Json<Value>, WebError> {
+    let client_ip = peer.map(|addr| addr.ip().to_string());
+    let ticket =
+        peek_webauthn_pending(&pending, &input.pending_token, client_ip.as_deref()).await?;
+    let _ = load_active_webauthn_creds(&wa, &creds, &ticket.user_id).await?;
+
+    let assertion = wa
+        .begin_assertion(&ticket.user_id)
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+    Ok(Json(json!({
+        "challenge_id": assertion.challenge_id,
+        "challenge_b64": base64::Engine::encode(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+            &assertion.challenge
+        ),
+        "rp_id": assertion.rp_id,
+        "origin": assertion.origin,
+        "user_id": assertion.user_id,
+        "allow_credential_ids": assertion.allow_credential_ids,
+    })))
+}
+
+/// Finish WebAuthn assertion during MFA login (public; consumes pending on success).
+pub(super) async fn webauthn_assert_finish(
+    Inject(wa): Inject<SharedWebAuthn>,
+    Inject(creds): Inject<SharedWebAuthnCreds>,
+    Inject(pending): Inject<SharedMfaPending>,
+    Inject(users): Inject<SharedUsers>,
+    Inject(sessions): Inject<SharedSessions>,
+    PeerAddr(peer): PeerAddr,
+    Json(input): Json<WebAuthnAssertFinishIn>,
+) -> Result<WebResponse, WebError> {
+    let client_ip = peer.map(|addr| addr.ip().to_string());
+    let ticket =
+        peek_webauthn_pending(&pending, &input.pending_token, client_ip.as_deref()).await?;
+    let active = load_active_webauthn_creds(&wa, &creds, &ticket.user_id).await?;
+    let allow_credential_ids: Vec<String> = active.iter().map(|c| c.id.clone()).collect();
+
+    let challenge = b64(&input.challenge_b64)?;
+    let client_data = b64(&input.client_data_json_b64)?;
+    let auth_data = b64(&input.authenticator_data_b64)?;
+    let signature = b64(&input.signature_b64)?;
+    let assertion = WebAuthnAssertionRequest {
+        challenge_id: input.challenge_id.clone(),
+        challenge,
+        rp_id: wa.rp_id().to_string(),
+        origin: wa.origin().to_string(),
+        user_id: ticket.user_id.clone(),
+        allow_credential_ids,
+        created_at_unix: unix_now(),
+    };
+    let updated = wa
+        .finish_assertion(
+            &assertion,
+            AssertionFinish {
+                client_origin: &input.client_origin,
+                credential_id: &input.credential_id,
+                sign_count: input.sign_count,
+                client_data_json: &client_data,
+                authenticator_data: &auth_data,
+                signature: &signature,
+            },
+        )
+        .map_err(|e| WebError::Unauthorized(e.to_string()))?;
+    creds
+        .update_sign_count(&updated.id, updated.sign_count)
+        .await
+        .map_err(WebError::Internal)?;
+
+    let _ = pending
+        .consume(&input.pending_token, unix_now(), client_ip.as_deref())
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or_else(|| WebError::Unauthorized("mfa pending expired".into()))?;
+
+    let user = users
+        .find_by_id(&ticket.user_id)
+        .await
+        .map_err(WebError::from)?
+        .ok_or(WebError::Unauthorized("user missing".into()))?;
+    let now = unix_now();
+    let session = SessionRecord {
+        session_id: new_session_id(),
+        user_id: user.id.clone(),
+        permissions: user.permissions.clone(),
+        perm_version: user.perm_version,
+        entry_id: Some("admin".into()),
+        created_at_unix: now,
+        expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
+    };
+    sessions
+        .create(session.clone())
+        .await
+        .map_err(WebError::from)?;
+    session_response(&session.session_id, session.expires_at_unix)
+}
+
+#[cfg(test)]
+mod webauthn_assert_tests {
+    use super::*;
+    use crate::enterprise_auth::{
+        MemoryMfaPendingStore, MemoryWebAuthnCredStore, MfaPendingStore, WebAuthnCredStore,
+    };
+    use forge_auth::{
+        plaintext_hasher, MemorySessionStore, MemoryUserDirectory, UserAccount, UserStatus,
+        WebAuthnAssertionRequest,
+    };
+    use forge_kernel::core::{AttrMap, EntryId, Identity};
+    use forge_kernel::install_bind_context;
+    use forge_web::{Inject, Json, PeerAddr, ResponseBody};
+    use std::sync::{Mutex, OnceLock};
+
+    fn bind_lock() -> &'static Mutex<()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    fn body_json(resp: &WebResponse) -> Value {
+        match &resp.body {
+            ResponseBody::Bytes(bytes) => serde_json::from_slice(bytes).expect("json body"),
+            other => panic!("expected bytes body, got {other:?}"),
+        }
+    }
+
+    fn encode(bytes: &[u8]) -> String {
+        base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, bytes)
+    }
+
+    #[tokio::test]
+    async fn webauthn_soft_enroll_forbidden_off_loopback() {
+        let _guard = bind_lock().lock().unwrap_or_else(|e| e.into_inner());
+        install_bind_context(false);
+        let wa: SharedWebAuthn = Arc::new(WebAuthnService::new(
+            "localhost",
+            "http://localhost:5180",
+        ));
+        let store: SharedWebAuthnCreds = Arc::new(MemoryWebAuthnCredStore::new());
+        let user = CurrentUser {
+            user: UserAccount {
+                id: "u1".into(),
+                username: "ada".into(),
+                password: "x".into(),
+                status: UserStatus::Active,
+                permissions: vec![],
+                perm_version: 1,
+                deleted: false,
+                attrs: AttrMap::new(),
+                allowed_entries: vec![],
+                locale: "en-US".into(),
+            },
+            session_id: "s1".into(),
+            identity: Identity {
+                user_id: Some("u1".into()),
+                entry: Some(EntryId::new("admin")),
+                attrs: AttrMap::new(),
+                perm_version: 1,
+            },
+        };
+        let err = match webauthn_register_soft(user, Inject(Arc::new(wa)), Inject(Arc::new(store)))
+            .await
+        {
+            Ok(_) => panic!("must forbid"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, WebError::Forbidden(_)));
+        install_bind_context(true);
+    }
+
+    #[tokio::test]
+    async fn webauthn_assert_finish_issues_session_and_bumps_sign_count() {
+        let _guard = bind_lock().lock().unwrap_or_else(|e| e.into_inner());
+        install_bind_context(true);
+        let origin = "http://localhost:5180";
+        let wa: SharedWebAuthn = Arc::new(WebAuthnService::new("localhost", origin));
+        let store: SharedWebAuthnCreds = Arc::new(MemoryWebAuthnCredStore::new());
+        let pending: SharedMfaPending = Arc::new(MemoryMfaPendingStore::new());
+        let users_dir = Arc::new(MemoryUserDirectory::new());
+        let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
+        let hasher = plaintext_hasher();
+        let user_id = "user-assert";
+        users_dir
+            .upsert(UserAccount {
+                id: user_id.into(),
+                username: "ada".into(),
+                password: hasher.hash("secret").expect("hash"),
+                status: UserStatus::Active,
+                permissions: vec!["*".into()],
+                perm_version: 1,
+                deleted: false,
+                attrs: AttrMap::new(),
+                allowed_entries: vec![],
+                locale: "en-US".into(),
+            })
+            .await
+            .expect("user");
+        let users: SharedUsers = users_dir;
+
+        let mut authenticator = WebAuthnTestAuthenticator::new();
+        let reg = wa.begin_registration(user_id).expect("begin reg");
+        let cred = authenticator
+            .finish_registration(&wa, &reg, origin)
+            .expect("finish reg");
+        WebAuthnCredStore::save(store.as_ref(), cred.clone())
+            .await
+            .expect("save cred");
+
+        let ticket = issue_pending_for_login(
+            &pending,
+            user_id.into(),
+            None,
+            vec!["webauthn".into()],
+        )
+        .await
+        .expect("pending");
+
+        let begin = webauthn_assert_begin(
+            Inject(Arc::new(wa.clone())),
+            Inject(Arc::new(store.clone())),
+            Inject(Arc::new(pending.clone())),
+            PeerAddr(None),
+            Json(WebAuthnAssertBeginIn {
+                pending_token: ticket.token.clone(),
+            }),
+        )
+        .await
+        .expect("assert begin");
+        let begin_body = begin.0;
+        let challenge_id = begin_body["challenge_id"].as_str().unwrap().to_string();
+        let challenge_b64 = begin_body["challenge_b64"].as_str().unwrap().to_string();
+        let challenge = base64::Engine::decode(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+            &challenge_b64,
+        )
+        .expect("challenge");
+        let allow: Vec<String> = begin_body["allow_credential_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+
+        let assertion = WebAuthnAssertionRequest {
+            challenge_id: challenge_id.clone(),
+            challenge,
+            rp_id: "localhost".into(),
+            origin: origin.into(),
+            user_id: user_id.into(),
+            allow_credential_ids: allow,
+            created_at_unix: unix_now(),
+        };
+        let next_count = cred.sign_count.saturating_add(1);
+        let (client_data, auth_data, signature) =
+            authenticator.client_assertion_parts(&assertion, next_count);
+
+        let resp = webauthn_assert_finish(
+            Inject(Arc::new(wa)),
+            Inject(Arc::new(store.clone())),
+            Inject(Arc::new(pending.clone())),
+            Inject(Arc::new(users)),
+            Inject(Arc::new(sessions)),
+            PeerAddr(None),
+            Json(WebAuthnAssertFinishIn {
+                pending_token: ticket.token.clone(),
+                challenge_id,
+                challenge_b64,
+                credential_id: cred.id.clone(),
+                sign_count: next_count,
+                client_data_json_b64: encode(&client_data),
+                authenticator_data_b64: encode(&auth_data),
+                signature_b64: encode(&signature),
+                client_origin: origin.into(),
+            }),
+        )
+        .await
+        .expect("assert finish");
+
+        let body = body_json(&resp);
+        assert!(body["token"].as_str().is_some());
+        assert!(resp.headers.contains_key(http::header::SET_COOKIE));
+
+        let updated = WebAuthnCredStore::get(store.as_ref(), &cred.id)
+            .await
+            .expect("get")
+            .expect("cred");
+        assert_eq!(updated.sign_count, next_count);
+        assert!(MfaPendingStore::peek(pending.as_ref(), &ticket.token, unix_now(), None)
+            .await
+            .unwrap()
+            .is_none());
+    }
 }

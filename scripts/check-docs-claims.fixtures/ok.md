@@ -1,1 +1,1 @@
-WebAuthn is beta: Profile soft enroll on loopback; login assertion follows.
+WebAuthn Admin login MFA is Stable (scoped): ES256, origin-bound; not unrestricted production MFA.

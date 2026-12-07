@@ -14,10 +14,11 @@ use forge_kernel::di::ContainerBuilder;
 use forge_module_messaging::SharedRealtimeHub;
 use forge_module_storage::SharedStorage;
 use forge_module_system::{
-    LoginMfaDeps, SharedApiKeys, SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation,
-    SharedLoginMfa, SharedMfaPending, SharedSavedViews, SharedSessions, SharedTotpStore,
-    SharedTotpVerifier, SharedUsers, SharedWebAuthn, SharedWebAuthnCreds,
+    SharedApiKeys, SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation,
+    SharedMfaPending, SharedSavedViews, SharedSessions, SharedTotpStore, SharedTotpVerifier,
+    SharedUsers, SharedWebAuthn, SharedWebAuthnCreds,
 };
+use forge_module_system_api::{LoginMfaDeps, SharedLoginMfa};
 use forge_module_task::SharedJobAdmin;
 use forge_web::{OriginPolicy, UrlGenerator};
 use serde_json::Value;
@@ -109,6 +110,7 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
         totp: totp.clone(),
         pending: mfa_pending.clone(),
         sessions: sessions.clone(),
+        webauthn_creds: webauthn_creds.clone(),
     });
     b.singleton::<SharedSessions>(move || Ok(sessions.clone()))
         .map_err(|e| e.to_string())?;

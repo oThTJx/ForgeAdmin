@@ -14,9 +14,12 @@ import {
   type SliderCaptchaChallenge,
 } from "../components/SliderCaptcha";
 import { hasSessionHint } from "../admin/auth/session-hint";
+import {
+  collectWebAuthnAssertion,
+  webAuthnApiAvailable,
+} from "../admin/shell/webauthn-browser";
 import { authApi, client } from "../forge-client";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
-// hasSessionHint: bounce already-signed browsers to the app without probing /auth/me here.
 
 type LoginVars = {
   username: string;
@@ -32,6 +35,15 @@ type FormValues = {
   entry?: string;
 };
 
+type MfaMode = "webauthn" | "totp" | "recovery";
+
+function defaultMfaMode(factors: string[]): MfaMode {
+  if (factors.includes("webauthn")) return "webauthn";
+  if (factors.includes("totp")) return "totp";
+  if (factors.includes("recovery")) return "recovery";
+  return "totp";
+}
+
 export function LoginPage() {
   const { mutateAsync: login, isPending } = useLogin<LoginVars>();
   const { t } = useTranslation();
@@ -44,12 +56,17 @@ export function LoginPage() {
   const [advanced, setAdvanced] = useState(false);
   const [mfaOpen, setMfaOpen] = useState(false);
   const [mfaPending, setMfaPending] = useState<string | null>(null);
+  const [mfaFactors, setMfaFactors] = useState<string[]>([]);
   const [mfaCode, setMfaCode] = useState("");
-  const [mfaMode, setMfaMode] = useState<"totp" | "recovery">("totp");
+  const [mfaMode, setMfaMode] = useState<MfaMode>("totp");
   const [mfaBusy, setMfaBusy] = useState(false);
   const [form] = Form.useForm<FormValues>();
   const pendingRef = useRef<FormValues | null>(null);
   const loggingIn = useRef(false);
+
+  const hasWebauthn = mfaFactors.includes("webauthn");
+  const hasTotp = mfaFactors.includes("totp");
+  const hasRecovery = mfaFactors.includes("recovery");
 
   const loadCaptcha = useCallback(async () => {
     setCaptchaLoading(true);
@@ -121,11 +138,14 @@ export function LoginPage() {
         const failure = err as Error & {
           code?: string;
           pending_token?: string;
+          factors?: string[];
         };
         if (failure.code === "mfa_required" && failure.pending_token) {
+          const factors = Array.isArray(failure.factors) ? failure.factors : [];
           setMfaPending(failure.pending_token);
+          setMfaFactors(factors);
           setMfaCode("");
-          setMfaMode("totp");
+          setMfaMode(defaultMfaMode(factors));
           setMfaOpen(true);
           return;
         }
@@ -142,7 +162,34 @@ export function LoginPage() {
     [captchaRequired, login, t],
   );
 
+  const submitMfaPasskey = useCallback(async () => {
+    if (!mfaPending) return;
+    setMfaBusy(true);
+    setError(null);
+    try {
+      if (!webAuthnApiAvailable()) {
+        setError(t("auth.mfaWebAuthnUnsupported"));
+        if (hasTotp) setMfaMode("totp");
+        return;
+      }
+      const options = await authApi.webauthnAssertBegin(mfaPending);
+      const finish = await collectWebAuthnAssertion(mfaPending, options);
+      await authApi.webauthnAssertFinish(finish);
+      setMfaOpen(false);
+      await finishAfterSession();
+    } catch (err) {
+      setError((err as Error).message ?? t("auth.mfaInvalid"));
+      if (!webAuthnApiAvailable() && hasTotp) setMfaMode("totp");
+    } finally {
+      setMfaBusy(false);
+    }
+  }, [finishAfterSession, hasTotp, mfaPending, t]);
+
   const submitMfa = useCallback(async () => {
+    if (mfaMode === "webauthn") {
+      await submitMfaPasskey();
+      return;
+    }
     if (!mfaPending || !mfaCode.trim()) return;
     setMfaBusy(true);
     setError(null);
@@ -160,7 +207,7 @@ export function LoginPage() {
     } finally {
       setMfaBusy(false);
     }
-  }, [finishAfterSession, mfaCode, mfaMode, mfaPending, t]);
+  }, [finishAfterSession, mfaCode, mfaMode, mfaPending, submitMfaPasskey, t]);
 
   const openCaptchaModal = useCallback(
     (values: FormValues) => {
@@ -176,6 +223,13 @@ export function LoginPage() {
     setChallenge(null);
     pendingRef.current = null;
   }, []);
+
+  const mfaHint =
+    mfaMode === "recovery"
+      ? t("auth.mfaRecoveryHint")
+      : mfaMode === "webauthn"
+        ? t("auth.mfaPasskeyHint")
+        : t("auth.mfaHint");
 
   return (
     <div className="fa-login">
@@ -327,36 +381,67 @@ export function LoginPage() {
       <Modal
         open={mfaOpen}
         title={t("auth.mfaTitle")}
-        okText={t("auth.mfaVerify")}
+        okText={mfaMode === "webauthn" ? t("auth.mfaUsePasskey") : t("auth.mfaVerify")}
         confirmLoading={mfaBusy}
         onOk={() => void submitMfa()}
         onCancel={() => {
           setMfaOpen(false);
           setMfaPending(null);
+          setMfaFactors([]);
         }}
         destroyOnHidden
       >
-        <Typography.Paragraph type="secondary">
-          {mfaMode === "recovery" ? t("auth.mfaRecoveryHint") : t("auth.mfaHint")}
-        </Typography.Paragraph>
-        <Input
-          size="large"
-          value={mfaCode}
-          onChange={(e) => setMfaCode(e.target.value)}
-          placeholder={mfaMode === "recovery" ? t("auth.mfaRecoveryCode") : t("auth.mfaCode")}
-          autoComplete="one-time-code"
-          onPressEnter={() => void submitMfa()}
-        />
-        <Button
-          type="link"
-          style={{ paddingLeft: 0, marginTop: 8 }}
-          onClick={() => {
-            setMfaMode((mode) => (mode === "totp" ? "recovery" : "totp"));
-            setMfaCode("");
-          }}
-        >
-          {mfaMode === "totp" ? t("auth.mfaUseRecovery") : t("auth.mfaUseTotp")}
-        </Button>
+        <Typography.Paragraph type="secondary">{mfaHint}</Typography.Paragraph>
+        {mfaMode === "webauthn" ? null : (
+          <Input
+            size="large"
+            value={mfaCode}
+            onChange={(e) => setMfaCode(e.target.value)}
+            placeholder={
+              mfaMode === "recovery" ? t("auth.mfaRecoveryCode") : t("auth.mfaCode")
+            }
+            autoComplete="one-time-code"
+            onPressEnter={() => void submitMfa()}
+          />
+        )}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
+          {hasWebauthn && mfaMode !== "webauthn" ? (
+            <Button
+              type="link"
+              style={{ paddingLeft: 0 }}
+              onClick={() => {
+                setMfaMode("webauthn");
+                setMfaCode("");
+              }}
+            >
+              {t("auth.mfaUsePasskey")}
+            </Button>
+          ) : null}
+          {hasTotp && mfaMode !== "totp" ? (
+            <Button
+              type="link"
+              style={{ paddingLeft: 0 }}
+              onClick={() => {
+                setMfaMode("totp");
+                setMfaCode("");
+              }}
+            >
+              {t("auth.mfaUseTotp")}
+            </Button>
+          ) : null}
+          {hasRecovery && mfaMode !== "recovery" ? (
+            <Button
+              type="link"
+              style={{ paddingLeft: 0 }}
+              onClick={() => {
+                setMfaMode("recovery");
+                setMfaCode("");
+              }}
+            >
+              {t("auth.mfaUseRecovery")}
+            </Button>
+          ) : null}
+        </div>
       </Modal>
     </div>
   );

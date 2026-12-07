@@ -173,7 +173,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             users.clone(),
             catalog.clone(),
         ));
-        let recipients = Arc::new(wiring::recipients::AttrRecipientDirectory::new(
+        let recipients = Arc::new(forge_module_messaging::AttrRecipientDirectory::new(
             users.clone(),
         ));
         let suppressions: Arc<dyn forge_module_messaging::SuppressionStore> =

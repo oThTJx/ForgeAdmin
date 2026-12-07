@@ -15,6 +15,7 @@ redis = ["dep:redis"]
 [dependencies]
 forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }
+forge-module-system-api = { workspace = true }
 forge-module-messaging-api = { workspace = true }
 forge-auth = { workspace = true, features = ["web"] }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }

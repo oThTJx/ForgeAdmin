@@ -100,6 +100,9 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 3. Admin host 组装主干：
    `ModuleAppBuilder`（可预绑定 `Executor` 等）→ `register()` → `ModuleRegistration` → 应用迁移 → `start` → 绑定 Shared* → `finish()` 密封 **同一** Container。
 4. Host `wiring/` 按关注点拆分；`host::build` **只编排**，禁止重新长成 God Assembler。
+   Soft LOC budgets and OpenAPI shard rules: [ADR-024](ADR/024-host-thinness-budget.md)
+   （`wiring/*.rs` ≤ 400；`openapi/*.rs` ≤ 800；Admin CRUD OpenAPI 仅从
+   `AdminResourceContribution` 收获）。
 5. **禁止**为请求路径再 `ContainerBuilder::new()` 建第二套 DI；SeedContext 使用密封后的 ModuleApp Container。
 
 ### 2.5 Contribution 槽（现行）
@@ -183,6 +186,7 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 
 ## 6. HTTP / 可观测 / 安全
 
+- 宿主 OpenAPI / `wiring` 瘦身预算见 [ADR-024](ADR/024-host-thinness-budget.md)。
 - 错误对外脱敏；细节只进 tracing。
 - 登录限流；body 上限；Security headers；同源 SPA：HttpOnly `forge_session` + SameSite=Lax。
 - 管理写操作必须进审计（`AuditSink`）。

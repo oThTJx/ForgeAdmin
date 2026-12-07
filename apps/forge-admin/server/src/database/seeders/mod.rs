@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 pub use admin::AdminSeeder;
 pub use menus::MenusSeeder;
-pub use samples::{CrmSampleSeeder, OrdersSampleSeeder};
+pub use samples::{CrmSampleSeeder, OrdersSampleSeeder, TenantHostSampleSeeder};
 
 /// Inputs required to build the product seeder registry.
 pub struct ProductSeedInput {
@@ -36,6 +36,11 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
         catalog: input.catalog.clone(),
         menus: input.menus,
     }))?;
+    let seed_samples = input.seed_samples;
+    let sample_password = input.admin_password.clone();
+    let sample_users = input.users.clone();
+    let sample_catalog = input.catalog.clone();
+    let sample_hasher = input.hasher.clone();
     registry.register(Arc::new(AdminSeeder {
         password: input.admin_password,
         users: input.users,
@@ -43,7 +48,13 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
         hasher: input.hasher,
         inbox: input.inbox,
     }))?;
-    if input.seed_samples {
+    if seed_samples {
+        registry.register(Arc::new(TenantHostSampleSeeder {
+            password: sample_password,
+            users: sample_users,
+            catalog: sample_catalog,
+            hasher: sample_hasher,
+        }))?;
         #[cfg(feature = "orders")]
         registry.register(Arc::new(OrdersSampleSeeder {
             db: input.db.clone(),

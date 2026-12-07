@@ -16,8 +16,8 @@ pub use campaign::{
     CampaignRecord, CampaignStore, DeliveryRecord, MemoryCampaignStore, SCHEMA_SQL, SCHEMA_SQL_V2,
 };
 pub use channels::{
-    DisabledSmsTransport, EmptyRecipientDirectory, FailEmailTransport, LogEmailTransport,
-    LogSmsTransport, MapRecipientDirectory, SharedRecipients,
+    AttrRecipientDirectory, DisabledSmsTransport, EmptyRecipientDirectory, FailEmailTransport,
+    LogEmailTransport, LogSmsTransport, MapRecipientDirectory, SharedRecipients,
 };
 pub use hub::{RealtimeHub, SharedRealtimeHub};
 pub use inbox::{InboxRecord, InboxStore, MemoryInboxStore};

@@ -2,7 +2,7 @@
 
 ## Source of truth
 
-- Catalog: `apps/forge-admin/server/src/openapi_catalog.rs`
+- Catalog shards: `apps/forge-admin/server/src/openapi/` (`auth` / `admin_crud` / `ops`)
 - Verified at boot against assembled routes (`OpenApiBuilder` + orphan check)
 - Served at `/openapi.json` when docs are exposed (`FORGE_EXPOSE_DOCS`; default
   on for loopback only)

@@ -45,6 +45,9 @@ Thumbs.db
 /docker-compose.override.yml
 /deploy/compose.override.local.yml
 
+# --- Docs-claims ephemeral fixture runs ---
+scripts/check-docs-claims.fixtures/.run/
+
 # --- Agent worktrees ---
 .worktrees/
 

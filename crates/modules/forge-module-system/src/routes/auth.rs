@@ -5,7 +5,7 @@ use super::{
 };
 use crate::captcha::{CaptchaChallenge, CAPTCHA_TTL_SECS, PASS_MARK};
 use crate::catalog::LoginLogRecord;
-use crate::enterprise_auth::{SharedMfaPending, SharedTotpStore};
+use crate::enterprise_auth::SharedTotpStore;
 use forge_auth::{
     clear_session_cookie, set_session_cookie, unix_now, AuthGateway, CurrentUser, SharedAuth,
 };
@@ -13,17 +13,18 @@ use forge_web::{Inject, Json, PeerAddr, WebError, WebResponse};
 use http::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::Arc;
 use uuid::Uuid;
 
-/// Bundled MFA seams for login (keeps HandlerFnBody arity ≤ 6).
-pub struct LoginMfaDeps {
-    pub totp: SharedTotpStore,
-    pub pending: SharedMfaPending,
-    pub sessions: SharedSessions,
-}
+use forge_module_system_api::SharedLoginMfa;
 
-pub type SharedLoginMfa = Arc<LoginMfaDeps>;
+/// Recovery is a login factor only when the confirmed TOTP account still has codes.
+async fn totp_has_recovery_codes(
+    totp: &SharedTotpStore,
+    user_id: &str,
+) -> Result<bool, WebError> {
+    let account = totp.get(user_id).await.map_err(WebError::Internal)?;
+    Ok(account.is_some_and(|a| !a.recovery_hashes.is_empty()))
+}
 
 #[derive(Deserialize)]
 pub(super) struct LoginIn {
@@ -159,10 +160,26 @@ pub(super) async fn login(
                 .is_enabled(&session.user_id)
                 .await
                 .map_err(WebError::Internal)?;
+            let webauthn_on = mfa
+                .webauthn_creds
+                .list_for_user(&session.user_id)
+                .await
+                .map_err(WebError::Internal)?
+                .into_iter()
+                .any(|c| !c.revoked);
+            let mut factors = Vec::new();
+            if webauthn_on {
+                factors.push("webauthn".into());
+            }
             if totp_on {
+                factors.push("totp".into());
+                if totp_has_recovery_codes(&mfa.totp, &session.user_id).await? {
+                    factors.push("recovery".into());
+                }
+            }
+            if !factors.is_empty() {
                 // Password ok but MFA required — drop the premature session.
                 let _ = mfa.sessions.delete(&session.session_id).await;
-                let factors = vec!["totp".into()];
                 let ticket = mfa::issue_pending_for_login(
                     &mfa.pending,
                     session.user_id.clone(),
@@ -356,6 +373,104 @@ pub(super) async fn set_locale(
     account.locale = locale;
     users.save(account).await.map_err(WebError::from)?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[cfg(test)]
+mod login_mfa_gate_tests {
+    use super::{login, LoginIn};
+    use crate::captcha::{CaptchaSettings, MemoryCaptchaStore};
+    use crate::catalog::MemoryCatalog;
+    use crate::enterprise_auth::{
+        MemoryMfaPendingStore, MemoryTotpStore, MemoryWebAuthnCredStore, WebAuthnCredStore,
+    };
+    use crate::routes::{SharedCaptchas, SharedCatalog};
+    use forge_module_system_api::{LoginMfaDeps, SharedLoginMfa};
+    use forge_auth::{
+        plaintext_hasher, shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory,
+        UserAccount, UserStatus, WebAuthnCredential,
+    };
+    use forge_kernel::core::AttrMap;
+    use forge_web::{Inject, Json, PeerAddr, ResponseBody, WebResponse};
+    use std::sync::Arc;
+
+    fn body_json(resp: &WebResponse) -> serde_json::Value {
+        match &resp.body {
+            ResponseBody::Bytes(bytes) => serde_json::from_slice(bytes).expect("json body"),
+            other => panic!("expected bytes body, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn login_requires_mfa_when_only_webauthn_enrolled() {
+        let users = Arc::new(MemoryUserDirectory::new());
+        let sessions = Arc::new(MemorySessionStore::new());
+        let hasher = plaintext_hasher();
+        let auth = AuthService::new(users.clone(), sessions.clone()).with_hasher(hasher.clone());
+        let user_id = "user-webauthn";
+        users
+            .upsert(UserAccount {
+                id: user_id.into(),
+                username: "ada".into(),
+                password: hasher.hash("secret").expect("hash"),
+                status: UserStatus::Active,
+                permissions: vec![],
+                perm_version: 1,
+                deleted: false,
+                attrs: AttrMap::new(),
+                allowed_entries: vec![],
+                locale: "en-US".into(),
+            })
+            .await
+            .expect("save user");
+
+        let creds = Arc::new(MemoryWebAuthnCredStore::new());
+        creds
+            .save(WebAuthnCredential {
+                id: "cred-1".into(),
+                user_id: user_id.into(),
+                public_key: vec![1, 2, 3],
+                sign_count: 0,
+                origin: "http://127.0.0.1".into(),
+                revoked: false,
+            })
+            .await
+            .expect("save cred");
+
+        let mfa: SharedLoginMfa = Arc::new(LoginMfaDeps {
+            totp: Arc::new(MemoryTotpStore::new()),
+            pending: Arc::new(MemoryMfaPendingStore::new()),
+            sessions: sessions.clone(),
+            webauthn_creds: creds,
+        });
+        let catalog: SharedCatalog = MemoryCatalog::shared();
+        let captchas: SharedCaptchas = Arc::new(CaptchaSettings::new(
+            Arc::new(MemoryCaptchaStore::new()),
+            false,
+        ));
+
+        let resp = login(
+            Inject(Arc::new(shared_auth(auth))),
+            Inject(Arc::new(catalog)),
+            Inject(Arc::new(captchas)),
+            Inject(Arc::new(mfa)),
+            PeerAddr(None),
+            Json(LoginIn {
+                username: "ada".into(),
+                password: "secret".into(),
+                entry: None,
+                captcha_id: None,
+                captcha_code: None,
+            }),
+        )
+        .await
+        .expect("login");
+
+        let body = body_json(&resp);
+        assert_eq!(body["mfa_required"], true);
+        let factors = body["factors"].as_array().expect("factors array");
+        assert_eq!(factors, &vec![serde_json::json!("webauthn")]);
+        assert!(factors.iter().all(|factor| factor != "totp" && factor != "recovery"));
+    }
 }
 
 #[cfg(test)]

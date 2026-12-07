@@ -8,6 +8,7 @@ add() { violations+=("$1"); }
 
 core_modules=(
   forge-module-system
+  forge-module-system-api
   forge-module-task
   forge-module-storage
   forge-module-messaging
@@ -28,7 +29,7 @@ for d in crates/modules/*/; do
   [ -d "$d" ] || continue
   name=$(basename "$d")
   case "$name" in
-    forge-module-system|forge-module-task|forge-module-storage|forge-module-messaging|forge-module-messaging-api|forge-module-integrations|forge-module-member|forge-module-orders|forge-module-crm|forge-module-health|forge-module-worker|forge-module-distribution|forge-module-distribution-api|forge-module-mall|forge-module-affiliate|forge-module-case-analysis) ;;
+    forge-module-system|forge-module-system-api|forge-module-task|forge-module-storage|forge-module-messaging|forge-module-messaging-api|forge-module-integrations|forge-module-member|forge-module-orders|forge-module-crm|forge-module-health|forge-module-worker|forge-module-distribution|forge-module-distribution-api|forge-module-mall|forge-module-affiliate|forge-module-case-analysis) ;;
     *) add "crates/modules/$name — unexpected module crate" ;;
   esac
 done
@@ -235,6 +236,27 @@ if [ "${REQUIRE_E2E:-0}" = "1" ]; then
   else
     add "REQUIRE_E2E=1 but scripts/e2e-admin.sh missing"
   fi
+fi
+
+# ADR-024 host thinness soft LOC budgets
+wiring_budget=400
+openapi_budget=800
+if [ -d apps/forge-admin/server/src/wiring ]; then
+  for f in apps/forge-admin/server/src/wiring/*.rs; do
+    [ -f "$f" ] || continue
+    lines=$(wc -l < "$f" | tr -d ' ')
+    if [ "$lines" -gt "$wiring_budget" ]; then
+      add "ADR-024 wiring soft budget: $f has $lines lines (prefer ≤ $wiring_budget); add allowlist + reason or slim"
+    fi
+  done
+fi
+if [ -d apps/forge-admin/server/src/openapi ]; then
+  while IFS= read -r -d '' f; do
+    lines=$(wc -l < "$f" | tr -d ' ')
+    if [ "$lines" -gt "$openapi_budget" ]; then
+      add "ADR-024 openapi soft budget: $f has $lines lines (prefer ≤ $openapi_budget); add allowlist + reason or slim"
+    fi
+  done < <(find apps/forge-admin/server/src/openapi -type f -name '*.rs' -print0)
 fi
 
 if [ "${#violations[@]}" -gt 0 ]; then

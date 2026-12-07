@@ -99,3 +99,53 @@ pub async fn seed_admin(
     }
     Ok(())
 }
+
+/// Second-tenant host sample (`tenant_b_admin` / `tenant=tenant-b`).
+/// Gated by `FORGE_SEED_SAMPLES` via the product seeder registry.
+pub async fn seed_tenant_sample_user(
+    users: &dyn UserDirectory,
+    catalog: &dyn CatalogStore,
+    hasher: &dyn PasswordHasher,
+    seed_password: &str,
+) -> Result<(), String> {
+    let role_id = "role-admin".to_string();
+    let user_id = "tenant_b_admin".to_string();
+    if users
+        .find_by_id(&user_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let password = hasher.hash(seed_password).map_err(|e| e.to_string())?;
+    let attrs = forge_kernel::core::AttrMap::new()
+        .set(forge_module_system::dept_scope::DEPT_ATTR, "root")
+        .set(forge_module_system::dept_scope::DEPT_SCOPE_ATTR, "root")
+        .set("tenant", "tenant-b");
+    users
+        .save(UserAccount {
+            id: user_id.clone(),
+            username: "tenant_b_admin".into(),
+            password,
+            status: UserStatus::Active,
+            permissions: vec!["*".into()],
+            perm_version: 1,
+            deleted: false,
+            attrs,
+            allowed_entries: vec!["admin".into()],
+            locale: "zh-CN".into(),
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    catalog
+        .set_user_extra(
+            user_id,
+            UserProfileExtra {
+                role_ids: vec![role_id],
+                dept_id: Some("root".into()),
+            },
+        )
+        .await?;
+    Ok(())
+}

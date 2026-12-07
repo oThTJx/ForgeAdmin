@@ -66,8 +66,8 @@ pub use enterprise_auth::{PgApiKeyStore, PgMfaPendingStore, PgTotpStore, PgWebAu
 pub use pg_catalog::{PgCatalog, SCHEMA_SQL as PG_CATALOG_SCHEMA_SQL};
 
 pub use routes::{
-    LoginMfaDeps, SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedLoginMfa,
-    SharedSessions, SharedTotpVerifier, SharedUsers, SharedWebAuthn,
+    SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedSessions,
+    SharedTotpVerifier, SharedUsers, SharedWebAuthn,
 };
 
 use forge_admin_runtime::{AdminActionSpec, AdminFieldSpec, AdminResourceSpec, MenuSeed};

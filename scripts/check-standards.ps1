@@ -1,8 +1,27 @@
 # Structural standards from docs/STANDARDS.md (Module / Bundle / Profile).
 # Usage: pwsh scripts/check-standards.ps1
+#        pwsh scripts/check-standards.ps1 -Fixture host-loc-oversize
+param(
+    [string]$Fixture = ""
+)
 
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
+
+if ($Fixture -eq "host-loc-oversize") {
+    $fixture = "scripts/check-host-loc.fixtures/oversize-wiring.rs"
+    if (-not (Test-Path $fixture)) {
+        Write-Host "missing $fixture" -ForegroundColor Red
+        exit 1
+    }
+    $lines = @(Get-Content $fixture).Count
+    if ($lines -le 400) {
+        Write-Host "fixture too small ($lines lines); expected > 400" -ForegroundColor Red
+        exit 1
+    }
+    Write-Host "fixture host-loc-oversize detected $lines lines (soft budget would fail)"
+    exit 0
+}
 
 $violations = @()
 function Add-Violation([string]$msg) {
@@ -14,6 +33,7 @@ function Has-TrackedContent([string]$path) {
 
 $coreModules = @(
     "forge-module-system",
+    "forge-module-system-api",
     "forge-module-task",
     "forge-module-storage",
     "forge-module-messaging",
@@ -287,6 +307,31 @@ if ($env:REQUIRE_E2E -eq "1") {
         }
     } else {
         Add-Violation "REQUIRE_E2E=1 but scripts/e2e-admin.(ps1|sh) missing"
+    }
+}
+
+# 15) ADR-024 host thinness soft LOC budgets
+$hostWiringBudget = 400
+$hostOpenapiBudget = 800
+$hostLocAllowlist = @{}
+$wiringDir = "apps/forge-admin/server/src/wiring"
+if (Test-Path $wiringDir) {
+    Get-ChildItem $wiringDir -Filter "*.rs" -File | ForEach-Object {
+        $rel = $_.FullName.Substring((Get-Location).Path.Length + 1) -replace '\\', '/'
+        $lines = @(Get-Content $_.FullName).Count
+        if ($lines -gt $hostWiringBudget -and -not $hostLocAllowlist.ContainsKey($rel)) {
+            Add-Violation "ADR-024 wiring soft budget: $rel has $lines lines (prefer ≤ $hostWiringBudget); add allowlist + reason or slim"
+        }
+    }
+}
+$openapiDir = "apps/forge-admin/server/src/openapi"
+if (Test-Path $openapiDir) {
+    Get-ChildItem $openapiDir -Filter "*.rs" -File -Recurse | ForEach-Object {
+        $rel = $_.FullName.Substring((Get-Location).Path.Length + 1) -replace '\\', '/'
+        $lines = @(Get-Content $_.FullName).Count
+        if ($lines -gt $hostOpenapiBudget -and -not $hostLocAllowlist.ContainsKey($rel)) {
+            Add-Violation "ADR-024 openapi soft budget: $rel has $lines lines (prefer ≤ $hostOpenapiBudget); add allowlist + reason or slim"
+        }
     }
 }
 

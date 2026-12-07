@@ -1,7 +1,7 @@
 //! Router assembly, OpenAPI document, URL generator.
 
 use crate::config::AppConfig;
-use crate::openapi_catalog;
+use crate::openapi;
 use forge_admin_runtime::AdminResourceSpec;
 use forge_auth::AuthSessionMiddleware;
 use forge_data_postgres::PgDatabase;
@@ -259,7 +259,7 @@ pub fn assemble(
     let api = api.nest("", login_routes).nest("", protected);
 
     #[cfg_attr(not(any(feature = "orders", feature = "crm")), allow(unused_mut))]
-    let mut openapi_docs = openapi_catalog::with_product_schemas(
+    let mut openapi_docs = openapi::with_product_schemas(
         OpenApiBuilder::new(
             OpenApiInfo::new("forge-admin", "0.1.0")
                 .description("Forge Admin product host (Module / Bundle / Profile)"),
@@ -267,22 +267,22 @@ pub fn assemble(
         .with_bearer_auth()
         .with_error_envelope(),
     );
-    openapi_docs = openapi_catalog::document_host_ops(openapi_docs, config.expose_docs);
-    openapi_docs = openapi_catalog::document_system_routes(openapi_docs);
+    openapi_docs = openapi::document_host_ops(openapi_docs, config.expose_docs);
+    openapi_docs = openapi::document_system_routes(openapi_docs);
     if messaging_enabled {
-        openapi_docs = openapi_catalog::document_messaging_routes(openapi_docs);
+        openapi_docs = openapi::document_messaging_routes(openapi_docs);
     }
-    openapi_docs = openapi_catalog::document_integrations_routes(openapi_docs);
-    openapi_docs = openapi_catalog::document_ai_policy_routes(openapi_docs);
+    openapi_docs = openapi::document_integrations_routes(openapi_docs);
+    openapi_docs = openapi::document_ai_policy_routes(openapi_docs);
     #[cfg(feature = "member")]
     {
-        openapi_docs = openapi_catalog::document_member_routes(openapi_docs);
+        openapi_docs = openapi::document_member_routes(openapi_docs);
     }
-    openapi_docs = openapi_catalog::document_task_routes(openapi_docs);
-    openapi_docs = openapi_catalog::document_storage_routes(openapi_docs);
+    openapi_docs = openapi::document_task_routes(openapi_docs);
+    openapi_docs = openapi::document_storage_routes(openapi_docs);
     {
         let business = openapi_business_specs(contributed_resources);
-        openapi_docs = openapi_catalog::document_admin_specs_crud(openapi_docs, &business);
+        openapi_docs = openapi::document_admin_specs_crud(openapi_docs, &business);
     }
 
     let openapi_value = openapi_docs

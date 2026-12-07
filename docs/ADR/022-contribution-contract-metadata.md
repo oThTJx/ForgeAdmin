@@ -53,7 +53,8 @@ Seam / Contribution**. This ADR ratifies how invokable contract metadata fits
 Read-only MCP meta tools that project `AdminResourceSpec` directly remain a
 **temporary exception** to “Projection references a Capability”. New business
 capabilities must not be added through `AdminResource` as a substitute
-Capability. Prefer catalog bindings (Plan 4A projections) for new tools.
+Capability. Prefer catalog Capability bindings exposed through Admin / Agent / MCP
+Projections for new tools. (Historical program label: Plan 4A.)
 
 ## Ontology consistency checklist
 

@@ -1888,6 +1888,7 @@ dependencies = [
  "forge-module-orders",
  "forge-module-storage",
  "forge-module-system",
+ "forge-module-system-api",
  "forge-module-task",
  "forge-module-worker",
  "forge-obs",
@@ -2515,6 +2516,7 @@ dependencies = [
  "forge-data-postgres",
  "forge-kernel",
  "forge-module-messaging-api",
+ "forge-module-system-api",
  "forge-web",
  "hmac 0.12.1",
  "http 1.6.0",
@@ -2530,6 +2532,14 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "forge-module-system-api"
+version = "0.1.0"
+dependencies = [
+ "forge-auth",
+ "serde",
 ]
 
 [[package]]

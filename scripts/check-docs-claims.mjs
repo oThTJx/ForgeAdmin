@@ -5,6 +5,8 @@
  * Usage:
  *   node scripts/check-docs-claims.mjs
  *   node scripts/check-docs-claims.mjs --fixture overclaim
+ *   node scripts/check-docs-claims.mjs --fixture saas-tenant-overclaim
+ *   node scripts/check-docs-claims.mjs --fixture always-seeded-overclaim
  *   node scripts/check-docs-claims.mjs --fixture valid
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -24,6 +26,11 @@ const LIVE_ALLOWLIST = [
   "docs/TESTING.md",
   "docs/AI-PLATFORM.md",
   "docs/ROADMAP.md",
+  "docs/STANDARDS.md",
+  "docs/STABILITY.md",
+  "docs/FRONTENDS.md",
+  "docs/AI-COLLABORATION.md",
+  "AGENTS.md",
   "docs/ops/BACKUP.md",
   "docs/ops/ENTERPRISE-AUTH.md",
   "docs/ops/INTEGRATIONS.md",
@@ -37,8 +44,16 @@ const LIVE_ALLOWLIST = [
  */
 const BANNED = [
   {
-    re: /WebAuthn\s+MFA\s+is\s+(production[- ]ready|stable|complete)/i,
-    reason: "WebAuthn login assertion is Beta / partial — do not claim production MFA",
+    re: /full\s+WebAuthn\s+L2/i,
+    reason: "Platform ships scoped ES256 Admin MFA, not full WebAuthn L2",
+  },
+  {
+    re: /login\s+assertion\s+follows/i,
+    reason: "Login assertion shipped — remove stale deferral copy",
+  },
+  {
+    re: /WebAuthn\s+MFA\s+is\s+(production[- ]ready|complete)\b/i,
+    reason: "Prefer scoped Stable wording; do not claim unrestricted production MFA",
   },
   {
     re: /FORGE_SEED_SAMPLES[^\n]{0,40}default\s+on/i,
@@ -52,7 +67,23 @@ const BANNED = [
     re: /payment\s+webhooks?\s+always\s+settle\s+orders?\s+in\s+production/i,
     reason: "Payment settlement is dry-run gated; do not claim always-on production settle",
   },
+  {
+    re: /full\s+SaaS\s+multi-?tenancy\s+is\s+(complete|production[- ]ready|default)/i,
+    reason: "Attribute tenant mode is optional; full SaaS tenancy is not the default product path",
+  },
+  {
+    re: /zero[- ]config\s+production\s+deployment/i,
+    reason: "Production requires explicit secrets and profile configuration",
+  },
 ];
+
+/** Fixture names that must produce at least one ban hit. */
+const EXPECT_FAIL_FIXTURES = new Set([
+  "overclaim",
+  "saas-tenant-overclaim",
+  "always-seeded-overclaim",
+  "webauthn-l2-overclaim",
+]);
 
 const args = process.argv.slice(2);
 const fixtureIdx = args.indexOf("--fixture");
@@ -78,21 +109,52 @@ function scan(files, root) {
 }
 
 function runFixture(name) {
-  rmSync(FIXTURE_ROOT, { recursive: true, force: true });
+  const runRoot = join(FIXTURE_ROOT, ".run");
+  rmSync(runRoot, { recursive: true, force: true });
+  mkdirSync(runRoot, { recursive: true });
   mkdirSync(FIXTURE_ROOT, { recursive: true });
+
+  const write = (file, body) => {
+    // Ephemeral only — never leave overclaim junk in the tracked fixtures dir.
+    writeFileSync(join(runRoot, file), body);
+    return scan([file], runRoot);
+  };
+
   if (name === "overclaim") {
-    writeFileSync(
-      join(FIXTURE_ROOT, "bad.md"),
+    return write(
+      "bad.md",
       "WebAuthn MFA is production-ready for all tenants.\n",
     );
-    return scan(["bad.md"], FIXTURE_ROOT);
+  }
+  if (name === "saas-tenant-overclaim") {
+    return write(
+      "saas-tenant-overclaim.md",
+      "# Bad\nFull SaaS multi-tenancy is production-ready.\n",
+    );
+  }
+  if (name === "always-seeded-overclaim") {
+    return write(
+      "always-seeded-overclaim.md",
+      "# Bad\nSample orders rows are always seeded.\n",
+    );
   }
   if (name === "valid") {
-    writeFileSync(
-      join(FIXTURE_ROOT, "ok.md"),
-      "WebAuthn is beta: Profile soft enroll on loopback; login assertion follows.\n",
+    return write(
+      "ok.md",
+      "WebAuthn Admin login MFA is Stable (scoped): ES256, origin-bound; not unrestricted production MFA.\n",
     );
-    return scan(["ok.md"], FIXTURE_ROOT);
+  }
+  if (name === "webauthn-l2-overclaim") {
+    return write(
+      "webauthn-l2-overclaim.md",
+      "# Bad\nFull WebAuthn L2 attestation is supported for every RP.\n",
+    );
+  }
+  if (name === "ok-tenant") {
+    return write(
+      "ok-tenant.md",
+      "Attribute tenant mode is optional; enable FORGE_TENANT_MODE=required for host samples.\n",
+    );
   }
   throw new Error(`unknown fixture: ${name}`);
 }
@@ -101,12 +163,12 @@ const hits = fixtureName
   ? runFixture(fixtureName)
   : scan(LIVE_ALLOWLIST, REPO_ROOT);
 
-if (fixtureName === "overclaim") {
+if (fixtureName && EXPECT_FAIL_FIXTURES.has(fixtureName)) {
   if (hits.length === 0) {
-    console.error("expected overclaim fixture to fail");
+    console.error(`expected ${fixtureName} fixture to fail`);
     process.exit(1);
   }
-  console.log(`fixture overclaim detected ${hits.length} claim(s)`);
+  console.log(`fixture ${fixtureName} detected ${hits.length} claim(s)`);
   process.exit(0);
 }
 

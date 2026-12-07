@@ -42,7 +42,10 @@ apps/forge-admin/web/          # 唯一前端 package
 ```bash
 pnpm install
 # 一次性：Postgres(55432) + API(3020) + Vite(:5180)
-PG_BIN=/d/software/PostgreSQL/bin bash scripts/dev-admin-stack.sh
+# Set PG_BIN to your PostgreSQL bin directory when it is not on PATH
+# (examples: C:\Program Files\PostgreSQL\16\bin, /usr/lib/postgresql/16/bin).
+# If psql / pg_isready are already on PATH, omit PG_BIN.
+bash scripts/dev-admin-stack.sh
 ```
 
 单独启动：

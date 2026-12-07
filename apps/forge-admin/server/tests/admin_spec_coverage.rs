@@ -229,7 +229,7 @@ fn required_relations_are_declared() {
 #[test]
 fn business_crud_openapi_is_spec_driven() {
     use forge_admin_runtime::PermissionPolicy;
-    use forge_admin_server::openapi_catalog::{
+    use forge_admin_server::openapi::{
         document_admin_specs_crud, document_host_ops, document_messaging_routes,
         document_storage_routes, document_system_routes, document_task_routes,
         with_product_schemas,

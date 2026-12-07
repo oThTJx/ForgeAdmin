@@ -1,4 +1,4 @@
-# Enterprise Auth (WebAuthn MFA) + Tenancy Sample Implementation Plan
+﻿# Enterprise Auth (WebAuthn MFA) + Tenancy Sample Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -46,7 +46,7 @@
 - Modify: `docs/superpowers/specs/2026-12-06-platform-completeness-design.md`
 - Modify: `docs/superpowers/plans/2026-12-06-platform-completeness-master.md`
 
-- [ ] **Step 1: Insert banner at top of both files**
+- [x] **Step 1: Insert banner at top of both files**
 
 ```markdown
 > **Superseded (WebAuthn Q4):** Login-assertion deferral is revoked by
@@ -77,7 +77,7 @@ EOF
 - Modify: `LoginMfaDeps` (add **`webauthn_creds: SharedWebAuthnCreds` only** — not `SharedWebAuthn`)
 - Modify: host wiring that builds `SharedLoginMfa`
 
-- [ ] **Step 1: Write failing unit/integration test**
+- [x] **Step 1: Write failing unit/integration test**
 
 In `crates/modules/forge-module-system` tests (or host test): user with WebAuthn cred only (no TOTP) must receive `mfa_required` with `factors` containing `"webauthn"` and **not** `"totp"` / `"recovery"`.
 
@@ -91,12 +91,12 @@ async fn login_requires_mfa_when_only_webauthn_enrolled() {
 }
 ```
 
-- [ ] **Step 2: Run test — expect FAIL**
+- [x] **Step 2: Run test — expect FAIL**
 
 Run: `cargo test -p forge-module-system login_requires_mfa_when_only_webauthn_enrolled -- --nocapture`  
 Expected: FAIL (today MFA only when `totp_on`)
 
-- [ ] **Step 3: Implement factor detection**
+- [x] **Step 3: Implement factor detection**
 
 Replace the `if totp_on` gate with:
 
@@ -128,7 +128,7 @@ if factors.is_empty() {
 
 Wire **`webauthn_creds` only** through `LoginMfaDeps` + DI. Assert handlers Inject `SharedWebAuthn` separately (Task 3).
 
-- [ ] **Step 4: Run test — expect PASS**
+- [x] **Step 4: Run test — expect PASS**
 
 Run: same as Step 2  
 Expected: PASS
@@ -155,7 +155,7 @@ EOF
 - Modify: OpenAPI catalog entries for assert paths
 - Test: pending peek unit test + assert IT with `WebAuthnTestAuthenticator`
 
-- [ ] **Step 1: Failing peek test**
+- [x] **Step 1: Failing peek test**
 
 ```rust
 #[tokio::test]
@@ -172,9 +172,9 @@ async fn mfa_pending_peek_does_not_consume() {
 }
 ```
 
-- [ ] **Step 2: Implement `peek` on trait + Memory + Pg** (same expiry/IP rules as consume, no delete).
+- [x] **Step 2: Implement `peek` on trait + Memory + Pg** (same expiry/IP rules as consume, no delete).
 
-- [ ] **Step 3: Failing assert IT**
+- [x] **Step 3: Failing assert IT**
 
 ```rust
 #[tokio::test]
@@ -188,7 +188,7 @@ async fn webauthn_assert_finish_issues_session_and_bumps_sign_count() {
 }
 ```
 
-- [ ] **Step 4: Implement handlers (locked binding)**
+- [x] **Step 4: Implement handlers (locked binding)**
 
 `POST /auth/mfa/webauthn/assert/begin`:
 
@@ -206,7 +206,7 @@ async fn webauthn_assert_finish_issues_session_and_bumps_sign_count() {
 
 Register routes in `routes/mod.rs`.
 
-- [ ] **Step 5: Soft-enroll regression (B5)**
+- [x] **Step 5: Soft-enroll regression (B5)**
 
 ```rust
 #[tokio::test]
@@ -217,9 +217,9 @@ async fn webauthn_soft_enroll_forbidden_off_loopback() {
 
 Keep existing behavior; add/ensure test stays green.
 
-- [ ] **Step 6: OpenAPI** — document assert begin/finish next to register paths.
+- [x] **Step 6: OpenAPI** — document assert begin/finish next to register paths.
 
-- [ ] **Step 7: Run tests — expect PASS**
+- [x] **Step 7: Run tests — expect PASS**
 
 ```powershell
 cargo test -p forge-module-system mfa_pending_peek
@@ -247,7 +247,7 @@ EOF
 - Modify: `apps/forge-admin/web/src/pages/login.tsx`
 - Modify: i18n `zh-CN` / `en-US` auth strings; Profile Beta copy
 
-- [ ] **Step 1: Extend auth API**
+- [x] **Step 1: Extend auth API**
 
 ```ts
 webauthnAssertBegin: (pending_token: string) =>
@@ -257,16 +257,16 @@ webauthnAssertFinish: (body: WebAuthnAssertFinish) =>
 // WebAuthnAssertFinish includes challenge_id from begin
 ```
 
-- [ ] **Step 2: Login UI**
+- [x] **Step 2: Login UI**
 
 - Parse `factors` from `mfa_required` response.
 - Default `mfaMode` to `"webauthn"` when included, else `"totp"`.
 - On passkey verify: begin → keep `challenge_id` → `navigator.credentials.get` (feature-detect) → finish with `challenge_id`; on missing WebAuthn API show error + offer TOTP if available.
 - Show recovery toggle **only** when `factors` includes `"recovery"`.
 
-- [ ] **Step 3: Remove Beta copy** from Profile / USER-facing i18n keys mentioning “Beta” / “assertion follows”.
+- [x] **Step 3: Remove Beta copy** from Profile / USER-facing i18n keys mentioning “Beta” / “assertion follows”.
 
-- [ ] **Step 4: Frontend checks**
+- [x] **Step 4: Frontend checks**
 
 ```powershell
 pnpm -C apps/forge-admin/web typecheck
@@ -298,7 +298,7 @@ EOF
 - Modify: `scripts/check-docs-claims.mjs`
 - Modify/create fixtures under `scripts/check-docs-claims.fixtures/`
 
-- [ ] **Step 1: STABILITY row**
+- [x] **Step 1: STABILITY row**
 
 WebAuthn / invitations split if needed:
 
@@ -307,7 +307,7 @@ WebAuthn / invitations split if needed:
 | Invitations | **Beta** | … |
 ```
 
-- [ ] **Step 2: Replace claims ban**
+- [x] **Step 2: Replace claims ban**
 
 Remove/replace:
 
@@ -330,7 +330,7 @@ With bans that still catch overclaims:
 
 Allow scoped phrasing used in STABILITY/ENTERPRISE-AUTH.
 
-- [ ] **Step 3: Run** `node scripts/check-docs-claims.mjs` — fix any live hits.
+- [x] **Step 3: Run** `node scripts/check-docs-claims.mjs` — fix any live hits.
 
 - [ ] **Step 4: Commit (optional)**
 
@@ -351,7 +351,7 @@ EOF
 - Create/modify: `apps/forge-admin/server/tests/tenant_required_sample.rs` (name flexible)
 - Modify: `docs/ops/MULTI-TENANCY.md`
 
-- [ ] **Step 1: Failing host IT**
+- [x] **Step 1: Failing host IT**
 
 ```rust
 #[tokio::test]
@@ -363,11 +363,11 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
 }
 ```
 
-- [ ] **Step 2: Seed second tenant user + orders** (respect `FORGE_SEED_SAMPLES` if that is the existing knob; document the env in MULTI-TENANCY).
+- [x] **Step 2: Seed second tenant user + orders** (respect `FORGE_SEED_SAMPLES` if that is the existing knob; document the env in MULTI-TENANCY).
 
-- [ ] **Step 3: Implement until IT passes under PG CI pattern (`REQUIRE_PG` / `ci-pg.sh`).
+- [x] **Step 3: Implement until IT passes under PG CI pattern (`REQUIRE_PG` / `ci-pg.sh`).
 
-- [ ] **Step 4: MULTI-TENANCY “Host sample” section** with env + expected IT command.
+- [x] **Step 4: MULTI-TENANCY “Host sample” section** with env + expected IT command.
 
 - [ ] **Step 5: Commit (optional)**
 
