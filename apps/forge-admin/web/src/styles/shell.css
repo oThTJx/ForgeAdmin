@@ -704,6 +704,7 @@
   display: flex;
   flex-direction: column;
   padding: var(--fa-page-padding) var(--fa-page-padding-lg) var(--fa-space-6);
+  overflow-x: clip;
   overflow-y: auto;
   overscroll-behavior: contain;
   /* Keep the gutter reserved so the classic scrollbar thumb does not
@@ -727,8 +728,22 @@
   flex-direction: column;
 }
 
+.fa-tab-panes {
+  position: relative;
+}
+
 .fa-tab-pane[hidden] {
-  display: none !important;
+  position: absolute;
+  inset: 0;
+  display: flex !important;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.fa-tab-pane[hidden] * {
+  visibility: hidden !important;
 }
 
 .fa-app-footer {

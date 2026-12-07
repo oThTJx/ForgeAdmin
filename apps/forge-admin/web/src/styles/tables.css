@@ -68,9 +68,75 @@
 }
 
 .fa-data-page > .fa-data-card > .ant-pro-card-body {
-  flex: 1 0 auto;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+.fa-data-page
+  > .fa-data-card
+  > .ant-pro-card-body
+  > .ant-table-wrapper {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fa-data-page
+  > .fa-data-card
+  > .ant-pro-card-body
+  > .ant-table-wrapper
+  > .ant-spin-nested-loading,
+.fa-data-page
+  > .fa-data-card
+  > .ant-pro-card-body
+  > .ant-table-wrapper
+  > .ant-spin-nested-loading
+  > .ant-spin-container {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fa-data-page
+  > .fa-data-card
+  > .ant-pro-card-body
+  > .ant-table-wrapper
+  .ant-spin-container
+  > .ant-table,
+.fa-data-page
+  > .fa-data-card
+  > .ant-pro-card-body
+  > .ant-table-wrapper
+  .ant-table
+  > .ant-table-container {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fa-data-page
+  > .fa-data-card
+  > .ant-pro-card-body
+  > .ant-table-wrapper
+  .ant-table-container
+  > .ant-table-content,
+.fa-data-page
+  > .fa-data-card
+  > .ant-pro-card-body
+  > .ant-table-wrapper
+  .ant-table-container
+  > .ant-table-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
 }
 
 .fa-data-page .ant-table-pagination,
