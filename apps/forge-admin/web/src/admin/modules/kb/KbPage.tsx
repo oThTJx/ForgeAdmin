@@ -1,19 +1,12 @@
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
+import { adminQueryKeys } from "@/admin/query/keys";
+import { queryPolicy } from "@/admin/query/policies";
+import { useQuery } from "@tanstack/react-query";
 import { App, Button, Form, Input, Select, Space, Table, Typography } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { adminApi } from "../../../forge-client";
-
-type KbStatus = {
-  enabled: boolean;
-  tool: string;
-  index: string;
-  index_exists: boolean;
-  document_count: number;
-  last_rebuild_at: number | null;
-  last_error: string | null;
-};
 
 type Citation = {
   path: string;
@@ -22,57 +15,61 @@ type Citation = {
   audience: string;
 };
 
+type SearchInput = {
+  q: string;
+  audience: "operator" | "customer";
+};
+
 export function KbPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const [status, setStatus] = useState<KbStatus | null>(null);
-  const [citations, setCitations] = useState<Citation[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [searchInput, setSearchInput] = useState<SearchInput | null>(null);
+  const [rebuilding, setRebuilding] = useState(false);
   const [form] = Form.useForm();
 
-  const loadStatus = useCallback(async () => {
-    try {
-      const body = await adminApi.kb.status();
-      setStatus(body);
-    } catch (error) {
-      message.error((error as Error).message || t("kb.loadFailed"));
-    }
-  }, [message, t]);
-
-  useEffect(() => {
-    void loadStatus();
-  }, [loadStatus]);
+  const statusQuery = useQuery({
+    queryKey: adminQueryKeys.kb.status(),
+    queryFn: adminApi.kb.status,
+    ...queryPolicy.page,
+  });
+  const searchQuery = useQuery({
+    queryKey: adminQueryKeys.kb.search(
+      searchInput?.q ?? "",
+      searchInput?.audience ?? "operator",
+    ),
+    queryFn: () =>
+      adminApi.kb.search({
+        q: searchInput!.q,
+        audience: searchInput!.audience,
+        limit: 20,
+      }),
+    enabled: searchInput !== null,
+    ...queryPolicy.page,
+  });
+  const { refetch: refetchStatus } = statusQuery;
+  const { refetch: refetchSearch } = searchQuery;
+  const status = statusQuery.data ?? null;
+  const citations = (searchQuery.data?.citations ?? []) as Citation[];
 
   const rebuild = async () => {
-    setBusy(true);
+    setRebuilding(true);
     try {
       const res = await adminApi.kb.rebuild();
       message.success(t("kb.rebuilt", { count: res.document_count }));
-      await loadStatus();
+      await refetchStatus();
     } catch (error) {
       message.error((error as Error).message || t("kb.rebuildFailed"));
     } finally {
-      setBusy(false);
+      setRebuilding(false);
     }
   };
 
-  const search = async (values: {
-    q: string;
-    audience: "operator" | "customer";
-  }) => {
-    setBusy(true);
-    try {
-      const body = await adminApi.kb.search({
-        q: values.q,
-        audience: values.audience,
-        limit: 20,
-      });
-      setCitations(body.citations || []);
-    } catch (error) {
-      message.error((error as Error).message || t("kb.searchFailed"));
-    } finally {
-      setBusy(false);
-    }
+  const search = (values: SearchInput) => {
+    const same =
+      searchInput?.q === values.q &&
+      searchInput.audience === values.audience;
+    setSearchInput(values);
+    if (same) void refetchSearch();
   };
 
   return (
@@ -83,7 +80,7 @@ export function KbPage() {
         <Button
           icon={<ReloadOutlined />}
           onClick={() => void rebuild()}
-          loading={busy}
+          loading={rebuilding}
           type="primary"
         >
           {t("kb.rebuild")}
@@ -111,7 +108,7 @@ export function KbPage() {
           form={form}
           layout="inline"
           initialValues={{ audience: "operator", q: "" }}
-          onFinish={(v) => void search(v)}
+          onFinish={search}
         >
           <Form.Item
             name="q"
@@ -133,7 +130,11 @@ export function KbPage() {
             />
           </Form.Item>
           <Form.Item>
-            <Button htmlType="submit" icon={<SearchOutlined />} loading={busy}>
+            <Button
+              htmlType="submit"
+              icon={<SearchOutlined />}
+              loading={searchQuery.isFetching}
+            >
               {t("kb.search")}
             </Button>
           </Form.Item>

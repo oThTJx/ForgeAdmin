@@ -1,6 +1,9 @@
 import { ReloadOutlined } from "@ant-design/icons";
-import { App, Button, Space, Table, Tag, Typography } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { adminQueryKeys } from "@/admin/query/keys";
+import { queryPolicy } from "@/admin/query/policies";
+import { useQuery } from "@tanstack/react-query";
+import { Button, Space, Table, Tag, Typography } from "antd";
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { adminApi } from "../../../forge-client";
@@ -21,39 +24,32 @@ type McpCall = {
 
 export function McpPage() {
   const { t } = useTranslation();
-  const { message } = App.useApp();
-  const [tools, setTools] = useState<McpTool[]>([]);
-  const [allowlist, setAllowlist] = useState<string[]>([]);
-  const [calls, setCalls] = useState<McpCall[]>([]);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    setBusy(true);
-    try {
-      const [toolBody, auditBody] = await Promise.all([
-        adminApi.mcp.tools(),
-        adminApi.mcp.audit({ limit: 50 }),
-      ]);
-      setAllowlist(toolBody.allowlist || []);
-      setTools(toolBody.tools || []);
-      setCalls(auditBody.data || []);
-    } catch (error) {
-      message.error((error as Error).message || t("mcp.loadFailed"));
-    } finally {
-      setBusy(false);
-    }
-  }, [message, t]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const toolsQuery = useQuery({
+    queryKey: adminQueryKeys.mcp.tools(),
+    queryFn: adminApi.mcp.tools,
+    ...queryPolicy.reference,
+  });
+  const auditQuery = useQuery({
+    queryKey: adminQueryKeys.mcp.audit(),
+    queryFn: () => adminApi.mcp.audit({ limit: 50 }),
+    ...queryPolicy.page,
+  });
+  const { refetch: refetchTools } = toolsQuery;
+  const { refetch: refetchAudit } = auditQuery;
+  const busy = toolsQuery.isFetching || auditQuery.isFetching;
+  const reload = useCallback(async () => {
+    await Promise.all([refetchTools(), refetchAudit()]);
+  }, [refetchAudit, refetchTools]);
+  const tools = (toolsQuery.data?.tools ?? []) as McpTool[];
+  const allowlist = toolsQuery.data?.allowlist ?? [];
+  const calls = (auditQuery.data?.data ?? []) as McpCall[];
 
   return (
     <AdminPage
       title={t("mcp.title")}
       subtitle={t("mcp.subtitle")}
       extra={
-        <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={busy}>
+        <Button icon={<ReloadOutlined />} onClick={() => void reload()} loading={busy}>
           {t("mcp.refresh")}
         </Button>
       }
