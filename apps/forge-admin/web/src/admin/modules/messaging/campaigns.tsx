@@ -1,5 +1,8 @@
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { DIALOG_WIDTHS, newIdempotencyKey } from "@/admin";
+import { adminQueryKeys } from "@/admin/query/keys";
+import { queryPolicy } from "@/admin/query/policies";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   App,
   Button,
@@ -12,7 +15,7 @@ import {
   Table,
   Tag,
 } from "antd";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
@@ -62,13 +65,11 @@ function buildAudience(values: CampaignForm) {
 export function MessagingCampaignsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [previewText, setPreviewText] = useState<string | null>(null);
   const [draftId, setDraftId] = useState<string | null>(null);
-  const [smsEnabled, setSmsEnabled] = useState(true);
-  const [smsDisabledReason, setSmsDisabledReason] = useState<string | null>(null);
-  const [suppressions, setSuppressions] = useState<SuppressionRow[]>([]);
   const [suppressOpen, setSuppressOpen] = useState(false);
   const [suppressSaving, setSuppressSaving] = useState(false);
   const [page, setPage] = useState(1);
@@ -93,28 +94,25 @@ export function MessagingCampaignsPage() {
   const rows = resource.data.data ?? [];
   const total = resource.data.total ?? 0;
   const hasRows = rows.length > 0;
-
-  const loadSuppressions = useCallback(async () => {
-    try {
-      const body = await adminApi.messagingSuppressions({ start: 0, limit: 50 });
-      setSuppressions(body.data ?? []);
-    } catch {
-      /* optional permission */
-    }
-  }, []);
-
-  useEffect(() => {
-    void adminApi
-      .messagingChannels()
-      .then((body) => {
-        setSmsEnabled(body.data?.sms !== false);
-        setSmsDisabledReason(body.data?.sms_disabled_reason ?? null);
-      })
-      .catch(() => {
-        /* keep defaults */
-      });
-    void loadSuppressions();
-  }, [loadSuppressions]);
+  const channelsQuery = useQuery({
+    queryKey: adminQueryKeys.messaging.channels(),
+    queryFn: adminApi.messagingChannels,
+    ...queryPolicy.reference,
+  });
+  const suppressionsQuery = useQuery({
+    queryKey: adminQueryKeys.messaging.suppressions(),
+    queryFn: () => adminApi.messagingSuppressions({ start: 0, limit: 50 }),
+    ...queryPolicy.reference,
+  });
+  const smsEnabled = channelsQuery.data?.data?.sms !== false;
+  const smsDisabledReason =
+    channelsQuery.data?.data?.sms_disabled_reason ?? null;
+  const suppressions = (suppressionsQuery.data?.data ?? []) as SuppressionRow[];
+  const refreshSuppressions = useCallback(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: adminQueryKeys.messaging.suppressions(),
+    });
+  }, [queryClient]);
 
   const addSuppression = async () => {
     const values = await suppressForm.validateFields();
@@ -128,7 +126,7 @@ export function MessagingCampaignsPage() {
       message.success(t("messaging.suppressionAdded"));
       setSuppressOpen(false);
       suppressForm.resetFields();
-      await loadSuppressions();
+      await refreshSuppressions();
     } catch (error) {
       message.error((error as Error).message);
     } finally {
@@ -140,7 +138,7 @@ export function MessagingCampaignsPage() {
     try {
       await adminApi.removeMessagingSuppression(id);
       message.success(t("messaging.suppressionRemoved"));
-      await loadSuppressions();
+      await refreshSuppressions();
     } catch (error) {
       message.error((error as Error).message);
     }

@@ -102,6 +102,7 @@ import {
   useInvalidateCrudList,
 } from "./crud/use-crud-list";
 import { buildCrudOverflowActions } from "./crud/toolbar-actions";
+import { usePermissionCodes } from "./crud/use-permission-codes";
 
 type Row = Record<string, unknown>;
 type Mode = "create" | "edit";
@@ -388,15 +389,8 @@ function buildPermissionTree(
 function PermissionCodesField(props: { value?: string[]; onChange?: (value: string[]) => void }) {
   const { t } = useTranslation();
   const tr = t as unknown as (key: string, vars?: Record<string, string | number>) => string;
-  const [codes, setCodes] = useState<string[]>([]);
+  const { codes } = usePermissionCodes();
   const [keyword, setKeyword] = useState("");
-
-  useEffect(() => {
-    void client
-      .get<{ data: string[] }>("/admin/permission-codes")
-      .then((body) => setCodes(body.data ?? []))
-      .catch(() => setCodes([]));
-  }, []);
 
   const filtered = useMemo(() => {
     const needle = keyword.trim().toLowerCase();
@@ -499,14 +493,7 @@ function PermissionCodesField(props: { value?: string[]; onChange?: (value: stri
 function PermissionCodeField(props: { value?: string; onChange?: (value?: string) => void }) {
   const { t } = useTranslation();
   const tr = t as unknown as (key: string, vars?: Record<string, string | number>) => string;
-  const [codes, setCodes] = useState<string[]>([]);
-
-  useEffect(() => {
-    void client
-      .get<{ data: string[] }>("/admin/permission-codes")
-      .then((body) => setCodes(body.data ?? []))
-      .catch(() => setCodes([]));
-  }, []);
+  const { codes } = usePermissionCodes();
 
   const options = useMemo(
     () =>

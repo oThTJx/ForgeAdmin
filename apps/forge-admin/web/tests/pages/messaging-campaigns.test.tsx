@@ -1,12 +1,17 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
+import { Activity } from "react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
 import { MessagingCampaignsPage } from "../../src/admin/modules/messaging/campaigns";
 
 const listCampaigns = vi.fn(async () => ({ data: [], total: 0 }));
+const channelMocks = vi.hoisted(() => ({
+  channels: vi.fn(),
+  suppressions: vi.fn(),
+}));
 const sendCampaign = vi.fn(
   async (_body: unknown, _idempotencyKey?: string) => ({ data: { id: "campaign-1" } }),
 );
@@ -14,10 +19,8 @@ const sendCampaign = vi.fn(
 vi.mock("@/forge-client", () => ({
   adminApi: {
     messagingCampaigns: () => listCampaigns(),
-    messagingChannels: async () => ({
-      data: { in_app: true, email: true, sms: true, log: true },
-    }),
-    messagingSuppressions: async () => ({ data: [], total: 0 }),
+    messagingChannels: channelMocks.channels,
+    messagingSuppressions: channelMocks.suppressions,
     sendMessagingCampaign: (body: unknown, idempotencyKey?: string) =>
       sendCampaign(body, idempotencyKey),
   },
@@ -49,6 +52,13 @@ describe("MessagingCampaignsPage", () => {
   beforeEach(() => {
     listCampaigns.mockClear();
     sendCampaign.mockClear();
+    channelMocks.channels.mockReset().mockResolvedValue({
+      data: { in_app: true, email: true, sms: true, log: true },
+    });
+    channelMocks.suppressions.mockReset().mockResolvedValue({
+      data: [],
+      total: 0,
+    });
   });
 
   afterEach(() => {
@@ -90,4 +100,30 @@ describe("MessagingCampaignsPage", () => {
     },
     15_000,
   );
+
+  it("does not repeat campaign reference reads when an Activity pane resumes", async () => {
+    const queryClient = new QueryClient();
+    const tree = (mode: "visible" | "hidden") => (
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <ConfigProvider>
+            <App>
+              <Activity mode={mode}>
+                <MessagingCampaignsPage />
+              </Activity>
+            </App>
+          </ConfigProvider>
+        </I18nextProvider>
+      </QueryClientProvider>
+    );
+
+    const view = render(tree("visible"));
+    await waitFor(() => expect(channelMocks.suppressions).toHaveBeenCalledTimes(1));
+    view.rerender(tree("hidden"));
+    view.rerender(tree("visible"));
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(channelMocks.channels).toHaveBeenCalledTimes(1);
+    expect(channelMocks.suppressions).toHaveBeenCalledTimes(1);
+  });
 });
