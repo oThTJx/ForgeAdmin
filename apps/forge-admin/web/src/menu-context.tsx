@@ -7,8 +7,8 @@ import {
   type MenuItem,
   type MenuNode,
   type NavNode,
+  useIdentity,
 } from "@/admin";
-import { useGetIdentity } from "@refinedev/core";
 import {
   createContext,
   useCallback,
@@ -57,7 +57,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestSeq = useRef(0);
-  const { data: identity, isLoading: identityLoading } = useGetIdentity<{ id?: string }>();
+  const { data: identity, isLoading: identityLoading } = useIdentity<{ id?: string }>();
   const { i18n } = useTranslation();
   const locale = i18n.language as Locale;
   const userId = identity?.id;

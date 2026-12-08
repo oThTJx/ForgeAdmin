@@ -57,7 +57,7 @@ fn permission_codes() -> Vec<&'static str> {
     vec!["member.read", "member.update"]
 }
 
-fn menu_seeds() -> Vec<MenuSeed> {
+pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "member".into(),
@@ -70,6 +70,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 20,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:group-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "member.users".into(),
@@ -82,6 +84,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 1,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:group-line".into()),
+        ..MenuSeed::default()
         },
     ]
 }
@@ -134,7 +138,7 @@ impl ContributedModule for MemberModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
         Ok(ModuleContributions {
             migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
-            menus: MenuContribution::from_seeds(menu_seeds()),
+            menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             ..ModuleContributions::default()
         })

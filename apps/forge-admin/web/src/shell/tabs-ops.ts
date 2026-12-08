@@ -27,13 +27,13 @@ export function withActiveTab<T extends TabLike>(
   return base.some((tab) => tab.path === active.path) ? base : [...base, active];
 }
 
-/** Remove open tabs the current menu no longer permits; affix tabs stay. */
+/** Remove every open tab whose path is no longer allowed (including fixed). */
 export function retainAllowedTabs<T extends TabLike>(
   tabs: T[],
   allowedPaths: readonly string[],
 ): T[] {
   const allowed = new Set(allowedPaths);
-  const next = tabs.filter((tab) => !tab.closable || allowed.has(tab.path));
+  const next = tabs.filter((tab) => allowed.has(tab.path));
   return next.length === tabs.length ? tabs : next;
 }
 

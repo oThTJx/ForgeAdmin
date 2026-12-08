@@ -62,9 +62,18 @@ describe("tabs-ops", () => {
     expect(withActiveTab(tabs, tabs[1]!, tabs[0]!)).toBe(tabs);
   });
 
-  it("drops closable tabs that are no longer allowed but keeps affix tabs", () => {
+  it("drops every tab that is no longer allowed including fixed affix tabs", () => {
+    expect(retainAllowedTabs(tabs, ["/orders"]).map((tab) => tab.path)).toEqual([
+      "/orders",
+    ]);
     expect(
-      retainAllowedTabs(tabs, ["/orders"]).map((tab) => tab.path),
-    ).toEqual(["/dashboard", "/orders"]);
+      retainAllowedTabs(
+        [
+          { path: "/dashboard", closable: false },
+          { path: "/fixed", closable: false },
+        ],
+        ["/dashboard"],
+      ).map((tab) => tab.path),
+    ).toEqual(["/dashboard"]);
   });
 });

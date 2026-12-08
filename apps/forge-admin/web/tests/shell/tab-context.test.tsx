@@ -16,6 +16,7 @@ vi.mock("react-router", () => ({
 
 vi.mock("../../src/menu-context", () => ({
   useMenus: () => ({
+    tree: [],
     flat: [
       {
         path: "/dashboard",

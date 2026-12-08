@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,6 +21,10 @@ pub struct RoleRecord {
     pub remark: Option<String>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MenuRecord {
     #[serde(default)]
@@ -29,13 +33,181 @@ pub struct MenuRecord {
     pub title: String,
     #[serde(default)]
     pub title_i18n: BTreeMap<String, String>,
+    /// `dir` | `menu` | `link`
+    pub menu_type: String,
     pub path: Option<String>,
     pub component_key: Option<String>,
     pub permission: Option<String>,
-    pub menu_type: String,
-    pub sort: i32,
+    pub icon: Option<String>,
+    pub redirect: Option<String>,
+    pub active_path: Option<String>,
+    pub link_url: Option<String>,
+    #[serde(default)]
+    pub iframe: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
     pub visible: bool,
+    #[serde(default = "default_true")]
+    pub keep_alive: bool,
+    #[serde(default)]
+    pub fixed_tab: bool,
+    #[serde(default)]
+    pub hide_tab: bool,
+    #[serde(default = "default_true")]
+    pub always_show: bool,
+    #[serde(default)]
+    pub badge_dot: bool,
+    pub badge_text: Option<String>,
+    #[serde(default)]
+    pub query_params: BTreeMap<String, String>,
+    pub description: Option<String>,
+    #[serde(default)]
+    pub sort: i32,
     pub owner_id: Option<String>,
+    /// Internal: admin took ownership; seeds stop overwriting this id.
+    #[serde(skip)]
+    pub admin_edited: bool,
+}
+
+impl Default for MenuRecord {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            parent_id: None,
+            title: String::new(),
+            title_i18n: BTreeMap::new(),
+            menu_type: "menu".into(),
+            path: None,
+            component_key: None,
+            permission: None,
+            icon: None,
+            redirect: None,
+            active_path: None,
+            link_url: None,
+            iframe: false,
+            enabled: true,
+            visible: true,
+            keep_alive: true,
+            fixed_tab: false,
+            hide_tab: false,
+            always_show: true,
+            badge_dot: false,
+            badge_text: None,
+            query_params: BTreeMap::new(),
+            description: None,
+            sort: 0,
+            owner_id: None,
+            admin_edited: false,
+        }
+    }
+}
+
+/// Write boundary: no id / owner_id / admin_edited.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MenuWrite {
+    pub parent_id: Option<String>,
+    pub title: String,
+    #[serde(default)]
+    pub title_i18n: BTreeMap<String, String>,
+    pub menu_type: String,
+    pub path: Option<String>,
+    pub component_key: Option<String>,
+    pub permission: Option<String>,
+    pub icon: Option<String>,
+    pub redirect: Option<String>,
+    pub active_path: Option<String>,
+    pub link_url: Option<String>,
+    #[serde(default)]
+    pub iframe: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub visible: bool,
+    #[serde(default = "default_true")]
+    pub keep_alive: bool,
+    #[serde(default)]
+    pub fixed_tab: bool,
+    #[serde(default)]
+    pub hide_tab: bool,
+    #[serde(default = "default_true")]
+    pub always_show: bool,
+    #[serde(default)]
+    pub badge_dot: bool,
+    pub badge_text: Option<String>,
+    #[serde(default)]
+    pub query_params: BTreeMap<String, String>,
+    pub description: Option<String>,
+    #[serde(default)]
+    pub sort: i32,
+}
+
+impl MenuWrite {
+    pub fn into_record(
+        self,
+        id: String,
+        owner_id: Option<String>,
+        admin_edited: bool,
+    ) -> MenuRecord {
+        MenuRecord {
+            id,
+            parent_id: self.parent_id,
+            title: self.title,
+            title_i18n: self.title_i18n,
+            menu_type: self.menu_type,
+            path: self.path,
+            component_key: self.component_key,
+            permission: self.permission,
+            icon: self.icon,
+            redirect: self.redirect,
+            active_path: self.active_path,
+            link_url: self.link_url,
+            iframe: self.iframe,
+            enabled: self.enabled,
+            visible: self.visible,
+            keep_alive: self.keep_alive,
+            fixed_tab: self.fixed_tab,
+            hide_tab: self.hide_tab,
+            always_show: self.always_show,
+            badge_dot: self.badge_dot,
+            badge_text: self.badge_text,
+            query_params: self.query_params,
+            description: self.description,
+            sort: self.sort,
+            owner_id,
+            admin_edited,
+        }
+    }
+}
+
+impl MenuRecord {
+    pub fn into_write(&self) -> MenuWrite {
+        MenuWrite {
+            parent_id: self.parent_id.clone(),
+            title: self.title.clone(),
+            title_i18n: self.title_i18n.clone(),
+            menu_type: self.menu_type.clone(),
+            path: self.path.clone(),
+            component_key: self.component_key.clone(),
+            permission: self.permission.clone(),
+            icon: self.icon.clone(),
+            redirect: self.redirect.clone(),
+            active_path: self.active_path.clone(),
+            link_url: self.link_url.clone(),
+            iframe: self.iframe,
+            enabled: self.enabled,
+            visible: self.visible,
+            keep_alive: self.keep_alive,
+            fixed_tab: self.fixed_tab,
+            hide_tab: self.hide_tab,
+            always_show: self.always_show,
+            badge_dot: self.badge_dot,
+            badge_text: self.badge_text.clone(),
+            query_params: self.query_params.clone(),
+            description: self.description.clone(),
+            sort: self.sort,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -98,6 +270,13 @@ pub struct UserProfileExtra {
 pub type CatalogResult<T> = Result<T, String>;
 pub type CatalogFuture<'a, T> = Pin<Box<dyn Future<Output = CatalogResult<T>> + Send + 'a>>;
 
+#[derive(Debug, Clone, Default)]
+pub struct MenuSeedSyncReport {
+    pub upserted: u64,
+    pub deleted: u64,
+    pub role_links_removed: u64,
+}
+
 /// Persistence contract for roles / menus / org / dicts / params / login logs /
 /// user extras. Async so a database backend fits; implementations decide storage.
 pub trait CatalogStore: Send + Sync {
@@ -109,15 +288,21 @@ pub trait CatalogStore: Send + Sync {
     fn list_menus(&self) -> CatalogFuture<'_, Vec<MenuRecord>>;
     fn get_menu(&self, id: String) -> CatalogFuture<'_, Option<MenuRecord>>;
     fn save_menu(&self, menu: MenuRecord) -> CatalogFuture<'_, ()>;
+    /// Delete menu and strip id from all role `menu_ids` (atomic).
     fn delete_menu(&self, id: String) -> CatalogFuture<'_, ()>;
-    /// Seed insert: keep an existing row (user edits win over Module defaults).
+    /// Seed insert/update when `admin_edited` is false (same owner).
     fn upsert_menu_seed(&self, menu: MenuRecord) -> CatalogFuture<'_, ()>;
-    /// Fill `title_i18n` only when the stored map is empty (never overwrite edits).
-    fn backfill_menu_i18n(
+    fn reorder_menus(
         &self,
-        id: String,
-        map: BTreeMap<String, String>,
+        parent_id: Option<String>,
+        ordered_ids: Vec<String>,
     ) -> CatalogFuture<'_, ()>;
+    fn grant_all_enabled_menus_to_empty_non_wildcard_roles(&self) -> CatalogFuture<'_, u64>;
+    fn sync_menu_seeds(
+        &self,
+        active_owner_ids: &[String],
+        seeds: Vec<MenuRecord>,
+    ) -> CatalogFuture<'_, MenuSeedSyncReport>;
 
     fn list_depts(&self) -> CatalogFuture<'_, Vec<DeptRecord>>;
     fn get_dept(&self, id: String) -> CatalogFuture<'_, Option<DeptRecord>>;
@@ -267,28 +452,35 @@ impl CatalogStore for MemoryCatalog {
         Box::pin(async move { Ok(self.inner.lock().expect("poison").menus.get(&id).cloned()) })
     }
 
-    fn save_menu(&self, menu: MenuRecord) -> CatalogFuture<'_, ()> {
+    fn save_menu(&self, mut menu: MenuRecord) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
-            self.inner
-                .lock()
-                .expect("poison")
-                .menus
-                .insert(menu.id.clone(), menu);
+            let mut g = self.inner.lock().expect("poison");
+            if let Some(existing) = g.menus.get(&menu.id) {
+                menu.owner_id = existing.owner_id.clone();
+            }
+            menu.admin_edited = true;
+            g.menus.insert(menu.id.clone(), menu);
             Ok(())
         })
     }
 
     fn delete_menu(&self, id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
-            self.inner.lock().expect("poison").menus.remove(&id);
+            let mut g = self.inner.lock().expect("poison");
+            g.menus.remove(&id);
+            for role in g.roles.values_mut() {
+                role.menu_ids.retain(|mid| mid != &id);
+            }
             Ok(())
         })
     }
 
-    fn upsert_menu_seed(&self, menu: MenuRecord) -> CatalogFuture<'_, ()> {
+    fn upsert_menu_seed(&self, mut menu: MenuRecord) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
             let mut g = self.inner.lock().expect("poison");
+            menu.admin_edited = false;
             match g.menus.get(&menu.id) {
+                Some(existing) if existing.admin_edited => {}
                 Some(existing) if existing.owner_id != menu.owner_id => {}
                 _ => {
                     g.menus.insert(menu.id.clone(), menu);
@@ -298,19 +490,117 @@ impl CatalogStore for MemoryCatalog {
         })
     }
 
-    fn backfill_menu_i18n(
+    fn reorder_menus(
         &self,
-        id: String,
-        map: BTreeMap<String, String>,
+        parent_id: Option<String>,
+        ordered_ids: Vec<String>,
     ) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
             let mut g = self.inner.lock().expect("poison");
-            if let Some(m) = g.menus.get_mut(&id) {
-                if m.title_i18n.is_empty() {
-                    m.title_i18n = map;
+            let mut seen = HashSet::new();
+            for id in &ordered_ids {
+                if !seen.insert(id) {
+                    return Err("duplicate menu id in reorder".into());
+                }
+                let Some(menu) = g.menus.get(id) else {
+                    return Err(format!("menu not found: {id}"));
+                };
+                if menu.parent_id != parent_id {
+                    return Err("menu parent mismatch".into());
+                }
+            }
+            let siblings: HashSet<&String> = g
+                .menus
+                .values()
+                .filter(|m| m.parent_id == parent_id)
+                .map(|m| &m.id)
+                .collect();
+            let requested: HashSet<&String> = ordered_ids.iter().collect();
+            if siblings != requested {
+                return Err("ordered_ids must contain every sibling exactly once".into());
+            }
+            for (index, id) in ordered_ids.iter().enumerate() {
+                if let Some(menu) = g.menus.get_mut(id) {
+                    menu.sort = index as i32;
                 }
             }
             Ok(())
+        })
+    }
+
+    fn grant_all_enabled_menus_to_empty_non_wildcard_roles(&self) -> CatalogFuture<'_, u64> {
+        Box::pin(async move {
+            let mut g = self.inner.lock().expect("poison");
+            let enabled_ids: Vec<String> = g
+                .menus
+                .values()
+                .filter(|m| m.enabled)
+                .map(|m| m.id.clone())
+                .collect();
+            let mut touched = 0u64;
+            for role in g.roles.values_mut() {
+                let is_wild = role.permissions.iter().any(|p| p == "*");
+                if is_wild || !role.menu_ids.is_empty() {
+                    continue;
+                }
+                role.menu_ids = enabled_ids.clone();
+                touched += 1;
+            }
+            Ok(touched)
+        })
+    }
+
+    fn sync_menu_seeds(
+        &self,
+        active_owner_ids: &[String],
+        seeds: Vec<MenuRecord>,
+    ) -> CatalogFuture<'_, MenuSeedSyncReport> {
+        let active_owner_ids = active_owner_ids.to_vec();
+        Box::pin(async move {
+            let active: HashSet<String> = active_owner_ids.into_iter().collect();
+            let seed_ids: HashSet<String> = seeds.iter().map(|s| s.id.clone()).collect();
+            let mut report = MenuSeedSyncReport::default();
+            let mut g = self.inner.lock().expect("poison");
+
+            for mut seed in seeds {
+                seed.admin_edited = false;
+                match g.menus.get(&seed.id) {
+                    Some(existing) if existing.admin_edited => {}
+                    Some(existing) if existing.owner_id != seed.owner_id => {}
+                    _ => {
+                        g.menus.insert(seed.id.clone(), seed);
+                        report.upserted += 1;
+                    }
+                }
+            }
+
+            let stale: Vec<String> = g
+                .menus
+                .values()
+                .filter(|m| {
+                    let Some(owner) = m.owner_id.as_ref() else {
+                        return false;
+                    };
+                    if !active.contains(owner) {
+                        return true;
+                    }
+                    !seed_ids.contains(&m.id)
+                })
+                .map(|m| m.id.clone())
+                .collect();
+
+            for id in stale {
+                g.menus.remove(&id);
+                report.deleted += 1;
+                for role in g.roles.values_mut() {
+                    let before = role.menu_ids.len();
+                    role.menu_ids.retain(|mid| mid != &id);
+                    if role.menu_ids.len() != before {
+                        report.role_links_removed += 1;
+                    }
+                }
+            }
+            Ok(report)
         })
     }
 

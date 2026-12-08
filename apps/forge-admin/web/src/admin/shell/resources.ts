@@ -166,7 +166,6 @@ for (const [schemaId, menuKey] of Object.entries(SCHEMA_TO_MENU_KEY)) {
 
 export const usersResource = crudResources["system.users"];
 export const rolesResource = crudResources["system.roles"];
-export const menusResource = crudResources["system.menus"];
 export const deptsResource = crudResources["system.depts"];
 export const dictTypesResource = crudResources["system.dict_types"];
 export const dictItemsResource = crudResources["system.dict_items"];
@@ -199,7 +198,6 @@ export type PageKind =
 export const pageKindByComponentKey: Record<string, PageKind> = {
   "system.users": "crud",
   "system.roles": "crud",
-  "system.menus": "crud",
   "system.depts": "crud",
   "system.dicts": "dicts",
   "system.params": "crud",

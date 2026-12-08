@@ -9,15 +9,16 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useMenus } from "../menu-context";
-import { componentRegistry } from "../registry";
-import { TabActiveContext, useTabs, type AppTab } from "../tab-context";
 import { AdminState } from "../components/AdminState";
 import { PageSkeleton } from "../components/skeletons";
 import { resolveI18n } from "../i18n";
+import { useMenus } from "../menu-context";
+import { componentRegistry } from "../registry";
 import { pageArchetype } from "../shell/page-archetypes";
 import { retryComponent } from "../shell/lazy-page";
 import { addVisit, isPaneMounted, pruneVisits } from "../shell/tab-visits";
+import { TabActiveContext, useTabs, type AppTab } from "../tab-context";
+import { IframePane } from "./IframePane";
 import { TabErrorBoundary } from "./TabErrorBoundary";
 
 type KeepAlivePaneProps = {
@@ -34,8 +35,8 @@ const KeepAlivePane = memo(function KeepAlivePane({
   onRefresh,
 }: KeepAlivePaneProps) {
   const { t } = useTranslation();
-  const Comp = componentRegistry[tab.component_key];
   const label = resolveI18n(tab.title_i18n, tab.title);
+  const Comp = tab.iframe ? undefined : componentRegistry[tab.component_key];
   const retry = useCallback(() => {
     if (!Comp) return;
     retryComponent(Comp);
@@ -57,6 +58,26 @@ const KeepAlivePane = memo(function KeepAlivePane({
       ) : null,
     [Comp, remount, retry, tab.component_key, tab.path],
   );
+
+  if (tab.iframe) {
+    const src = tab.linkUrl || tab.path;
+    return (
+      <Activity mode={active ? "visible" : "hidden"}>
+        <div
+          className={`fa-tab-pane${active ? " is-current" : ""}`}
+          role="tabpanel"
+          aria-label={label}
+          aria-hidden={active ? undefined : true}
+          inert={!active}
+          data-tab-path={tab.path}
+        >
+          <TabActiveContext.Provider value={active}>
+            <IframePane key={`${tab.path}:${remount}`} src={src} title={label} />
+          </TabActiveContext.Provider>
+        </div>
+      </Activity>
+    );
+  }
 
   if (!Comp) {
     return (
@@ -169,7 +190,9 @@ export function TabKeepAlive() {
       ) : null}
       {tabs.map((tab) => {
         const remount = remountKeys[tab.path] ?? 0;
-        const isActive = tab.path === active;
+        const isActive = tab.path === active || tab.path.split("?")[0] === active;
+        // keep_alive=false: unmount when inactive so state resets on revisit.
+        if (!tab.keepAlive && !isActive) return null;
         // Restored tabs stay unmounted until first activation, so they do not
         // fire data requests on boot.
         if (!isPaneMounted(visited, tab.path, active)) return null;

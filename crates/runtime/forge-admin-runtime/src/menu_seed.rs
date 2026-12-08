@@ -6,7 +6,11 @@ use std::sync::Arc;
 
 use crate::AuditSink;
 
-/// Menu / button seed persisted by the system catalog.
+fn default_true() -> bool {
+    true
+}
+
+/// Menu seed persisted by the system catalog (public fields only; no `admin_edited`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MenuSeed {
     pub id: String,
@@ -15,16 +19,73 @@ pub struct MenuSeed {
     /// Per-locale titles; falls back to `title` when the locale is missing.
     #[serde(default)]
     pub title_i18n: BTreeMap<String, String>,
-    /// Route path for menu items (optional for dirs/buttons).
+    /// `dir` | `menu` | `link`
+    pub menu_type: String,
+    /// Route path for menu/link items (optional for dirs).
     pub path: Option<String>,
     /// Frontend component registry key (authority for page wiring).
     pub component_key: Option<String>,
     pub permission: Option<String>,
-    /// `dir` | `menu` | `button`
-    pub menu_type: String,
+    /// Iconify id (`ri:…` / `lucide:…`).
+    pub icon: Option<String>,
+    pub redirect: Option<String>,
+    pub active_path: Option<String>,
+    pub link_url: Option<String>,
+    #[serde(default)]
+    pub iframe: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub visible: bool,
+    #[serde(default = "default_true")]
+    pub keep_alive: bool,
+    #[serde(default)]
+    pub fixed_tab: bool,
+    #[serde(default)]
+    pub hide_tab: bool,
+    #[serde(default = "default_true")]
+    pub always_show: bool,
+    #[serde(default)]
+    pub badge_dot: bool,
+    pub badge_text: Option<String>,
+    #[serde(default)]
+    pub query_params: BTreeMap<String, String>,
+    pub description: Option<String>,
     pub sort: i32,
-    /// Stable owner module/extension id (`forge.module.*` / `forge.extension.*`).
+    /// Stable owner module/host id (`forge.module.*` / `forge.host.*`).
     pub owner_id: String,
+}
+
+impl Default for MenuSeed {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            parent_id: None,
+            title: String::new(),
+            title_i18n: BTreeMap::new(),
+            menu_type: "menu".into(),
+            path: None,
+            component_key: None,
+            permission: None,
+            icon: None,
+            redirect: None,
+            active_path: None,
+            link_url: None,
+            iframe: false,
+            enabled: true,
+            visible: true,
+            keep_alive: true,
+            fixed_tab: false,
+            hide_tab: false,
+            always_show: true,
+            badge_dot: false,
+            badge_text: None,
+            query_params: BTreeMap::new(),
+            description: None,
+            sort: 0,
+            owner_id: String::new(),
+        }
+    }
 }
 
 /// Build a per-locale title map (`zh-CN`, `en-US`).

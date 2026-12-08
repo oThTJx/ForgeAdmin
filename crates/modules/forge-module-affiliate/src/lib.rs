@@ -26,6 +26,11 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 pub const MODULE_ID: &str = "forge.module.affiliate";
+
+/// Host / CI fixture: menu seeds for this module.
+pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
+    AffiliateModule::menu_seeds()
+}
 pub const RESOURCE_ID: &str = "affiliate.settlement";
 pub const COMPONENT_KEY: &str = "biz.affiliate";
 pub const ADMIN_ROUTE_PREFIX: &str = "/admin/affiliate";
@@ -158,6 +163,8 @@ impl AffiliateModule {
             menu_type: "menu".into(),
             sort: 47,
             owner_id: MODULE_ID.into(),
+            icon: Some("ri:shake-hands-line".into()),
+            ..MenuSeed::default()
         }]
     }
 

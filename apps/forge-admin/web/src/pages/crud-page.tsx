@@ -32,14 +32,16 @@ import {
   newIdempotencyKey,
   resourcePermissionPrefix,
   tableColumns,
+  useIdentity,
   type ColumnDef,
   type AuditRow,
   type CrudResource,
   type FieldEditor,
+  type Locale,
+  type MenuNode,
   type SelectOption,
 } from "@/admin";
 import { shellManifest } from "../shell/manifest";
-import { useGetIdentity } from "@refinedev/core";
 import {
   App,
   Button,
@@ -59,6 +61,10 @@ import {
   Tree,
   type TreeDataNode,
 } from "antd";
+import {
+  MENUS_KEY,
+  toRoleTreeData,
+} from "./menus/menu-admin-model";
 import {
   useCallback,
   useEffect,
@@ -233,10 +239,10 @@ function renderCell(
           ? "geekblue"
           : value === "menu"
             ? "blue"
-            : value === "active"
-              ? "green"
-              : value === "button"
-                ? "purple"
+            : value === "link"
+              ? "purple"
+              : value === "active"
+                ? "green"
                 : value === "disabled" || value === "inactive" || value === "lost"
                   ? "red"
                   : "default";
@@ -527,47 +533,20 @@ function PermissionCodeField(props: { value?: string; onChange?: (value?: string
   );
 }
 
-type MenuRow = {
-  id: string;
-  parent_id?: string | null;
-  title: string;
-  title_i18n?: Record<string, string> | null;
-  menu_type?: string;
-  sort?: number;
-};
-
-function buildMenuTree(rows: MenuRow[], lang: string): TreeDataNode[] {
-  const byId = new Map<string, TreeDataNode & { parent_id?: string | null; sort?: number }>();
-  for (const row of rows) {
-    byId.set(row.id, {
-      key: row.id,
-      title: row.title_i18n?.[lang] ?? row.title_i18n?.["zh-CN"] ?? row.title,
-      parent_id: row.parent_id ?? null,
-      sort: row.sort ?? 0,
-      children: [],
-    });
-  }
-  const roots: TreeDataNode[] = [];
-  for (const node of byId.values()) {
-    const parent = node.parent_id ? byId.get(node.parent_id) : undefined;
-    if (parent && parent !== node) (parent.children as TreeDataNode[]).push(node);
-    else roots.push(node);
-  }
-  return roots;
-}
-
 function MenuTreeField(props: { value?: string[]; onChange?: (value: string[]) => void }) {
   const { i18n } = useTranslation();
-  const [rows, setRows] = useState<MenuRow[]>([]);
-
-  useEffect(() => {
-    void client
-      .get<{ data: MenuRow[] }>("/admin/menus?_limit=200")
-      .then((body) => setRows(body.data ?? []))
-      .catch(() => setRows([]));
-  }, []);
-
-  const treeData = useMemo(() => buildMenuTree(rows, i18n.language), [rows, i18n.language]);
+  const locale = (i18n.language === "en-US" ? "en-US" : "zh-CN") as Locale;
+  const { data: rows = [] } = useQuery({
+    queryKey: MENUS_KEY,
+    queryFn: async () => {
+      const body = await client.get<{ data: MenuNode[] }>("/admin/menus");
+      return body.data ?? [];
+    },
+  });
+  const treeData = useMemo(
+    () => toRoleTreeData(rows.filter((row) => row.enabled !== false), locale),
+    [locale, rows],
+  );
 
   return (
     <div className="fa-tree-box">
@@ -736,7 +715,7 @@ function CrudPage({
     [t],
   );
   const { message, modal } = useAppFeedback();
-  const { data: identity } = useGetIdentity<{ id?: string; permissions?: string[] }>();
+  const { data: identity } = useIdentity<{ id?: string; permissions?: string[] }>();
   const { compact } = useCompactLayout();
   const searchFormRef = useRef<ProFormInstance | undefined>(undefined);
   const importInputRef = useRef<HTMLInputElement>(null);

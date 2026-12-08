@@ -3,6 +3,7 @@
 use forge_module_system::{
     CatalogStore, LoginLogRecord, MemoryCatalog, MenuRecord, RoleRecord, UserProfileExtra,
 };
+use std::sync::Arc;
 
 fn log(id: &str, username: &str, message: &str) -> LoginLogRecord {
     LoginLogRecord {
@@ -41,51 +42,48 @@ async fn login_logs_page_search_and_slice() {
 }
 
 #[tokio::test]
-async fn menu_backfill_only_fills_empty_map() {
-    let cat = MemoryCatalog::new();
-    cat.upsert_menu_seed(MenuRecord {
-        id: "dashboard".into(),
-        parent_id: None,
-        title: "工作台".into(),
-        title_i18n: Default::default(),
-        path: Some("/dashboard".into()),
-        component_key: Some("dashboard".into()),
-        permission: None,
-        menu_type: "menu".into(),
-        sort: 0,
-        visible: true,
-        owner_id: None,
-    })
-    .await
-    .unwrap();
+async fn seed_sync_keeps_admin_edited_row_same_id_but_removes_stale_id() {
+    let cat = Arc::new(MemoryCatalog::new());
+    let store: &dyn CatalogStore = cat.as_ref();
 
-    cat.backfill_menu_i18n(
-        "dashboard".into(),
-        forge_module_system::i18n_map("工作台", "Dashboard"),
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        cat.get_menu("dashboard".into())
-            .await
-            .unwrap()
-            .unwrap()
-            .title_i18n["en-US"],
-        "Dashboard"
-    );
+    let mut keep = page_menu("keep", None, 0);
+    keep.owner_id = Some("forge.module.test".into());
+    keep.icon = Some("ri:old-line".into());
+    let mut stale = page_menu("stale", None, 1);
+    stale.owner_id = Some("forge.module.test".into());
+    store.upsert_menu_seed(keep.clone()).await.unwrap();
+    store.upsert_menu_seed(stale).await.unwrap();
 
-    // Must not overwrite a non-empty map.
-    cat.backfill_menu_i18n("dashboard".into(), forge_module_system::i18n_map("x", "y"))
+    let mut edited = store.get_menu("keep".into()).await.unwrap().unwrap();
+    edited.title = "admin-title".into();
+    store.save_menu(edited).await.unwrap();
+
+    store
+        .save_role(RoleRecord {
+            id: "r".into(),
+            name: "R".into(),
+            permissions: vec!["x".into()],
+            menu_ids: vec!["keep".into(), "stale".into()],
+            remark: None,
+        })
         .await
         .unwrap();
-    assert_eq!(
-        cat.get_menu("dashboard".into())
-            .await
-            .unwrap()
-            .unwrap()
-            .title_i18n["en-US"],
-        "Dashboard"
-    );
+
+    let mut seed_keep = keep.clone();
+    seed_keep.title = "seed-title".into();
+    seed_keep.icon = Some("ri:new-line".into());
+    store
+        .sync_menu_seeds(&["forge.module.test".into()], vec![seed_keep])
+        .await
+        .unwrap();
+
+    let row = store.get_menu("keep".into()).await.unwrap().unwrap();
+    assert_eq!(row.title, "admin-title");
+    assert_eq!(row.icon.as_deref(), Some("ri:old-line"));
+    assert!(row.admin_edited);
+    assert!(store.get_menu("stale".into()).await.unwrap().is_none());
+    let role = store.get_role("r".into()).await.unwrap().unwrap();
+    assert_eq!(role.menu_ids, vec!["keep".to_string()]);
 }
 
 #[tokio::test]
@@ -165,4 +163,195 @@ async fn dashboard_aggregates_beyond_detail_page_limits() {
         201
     );
     assert_eq!(dashboard["recent_logins"].as_array().unwrap().len(), 8);
+}
+
+fn page_menu(id: &str, parent: Option<&str>, sort: i32) -> MenuRecord {
+    MenuRecord {
+        id: id.into(),
+        parent_id: parent.map(str::to_string),
+        title: id.into(),
+        path: Some(format!("/{id}")),
+        component_key: Some(id.into()),
+        menu_type: "menu".into(),
+        sort,
+        ..MenuRecord::default()
+    }
+}
+
+#[tokio::test]
+async fn reorder_menus_rewrites_sibling_sort() {
+    let cat = Arc::new(MemoryCatalog::new());
+    let store: &dyn CatalogStore = cat.as_ref();
+    store.save_menu(page_menu("a", None, 0)).await.unwrap();
+    store.save_menu(page_menu("b", None, 1)).await.unwrap();
+    store
+        .reorder_menus(None, vec!["b".into(), "a".into()])
+        .await
+        .unwrap();
+    let menus = store.list_menus().await.unwrap();
+    assert_eq!(menus.iter().find(|m| m.id == "b").unwrap().sort, 0);
+    assert_eq!(menus.iter().find(|m| m.id == "a").unwrap().sort, 1);
+    assert!(store
+        .reorder_menus(None, vec!["a".into()])
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn delete_menu_removes_role_references() {
+    let cat = Arc::new(MemoryCatalog::new());
+    let store: &dyn CatalogStore = cat.as_ref();
+    store.save_menu(page_menu("m", None, 0)).await.unwrap();
+    store
+        .save_role(RoleRecord {
+            id: "r".into(),
+            name: "R".into(),
+            permissions: vec!["x".into()],
+            menu_ids: vec!["m".into(), "other".into()],
+            remark: None,
+        })
+        .await
+        .unwrap();
+    store.delete_menu("m".into()).await.unwrap();
+    let role = store.get_role("r".into()).await.unwrap().unwrap();
+    assert_eq!(role.menu_ids, vec!["other".to_string()]);
+}
+
+#[tokio::test]
+async fn seed_sync_deletes_stale_owner_rows_and_role_refs() {
+    let cat = Arc::new(MemoryCatalog::new());
+    let store: &dyn CatalogStore = cat.as_ref();
+    let mut keep = page_menu("keep", None, 0);
+    keep.owner_id = Some("forge.module.test".into());
+    let mut stale = page_menu("stale", None, 1);
+    stale.owner_id = Some("forge.module.test".into());
+    store.upsert_menu_seed(keep.clone()).await.unwrap();
+    store.upsert_menu_seed(stale).await.unwrap();
+    store
+        .save_role(RoleRecord {
+            id: "r".into(),
+            name: "R".into(),
+            permissions: vec!["x".into()],
+            menu_ids: vec!["keep".into(), "stale".into()],
+            remark: None,
+        })
+        .await
+        .unwrap();
+
+    let report = store
+        .sync_menu_seeds(&["forge.module.test".into()], vec![keep])
+        .await
+        .unwrap();
+    assert!(report.deleted >= 1);
+    assert!(store.get_menu("stale".into()).await.unwrap().is_none());
+    let role = store.get_role("r".into()).await.unwrap().unwrap();
+    assert!(!role.menu_ids.iter().any(|id| id == "stale"));
+}
+
+#[tokio::test]
+async fn v9_backfill_runs_after_new_seeds_exist() {
+    let cat = Arc::new(MemoryCatalog::new());
+    let store: &dyn CatalogStore = cat.as_ref();
+    store
+        .save_role(RoleRecord {
+            id: "ops".into(),
+            name: "Ops".into(),
+            permissions: vec!["biz.new.access".into()],
+            menu_ids: vec![],
+            remark: None,
+        })
+        .await
+        .unwrap();
+    store
+        .save_role(RoleRecord {
+            id: "admin".into(),
+            name: "Admin".into(),
+            permissions: vec!["*".into()],
+            menu_ids: vec![],
+            remark: None,
+        })
+        .await
+        .unwrap();
+
+    let mut seed = page_menu("biz.new", None, 0);
+    seed.owner_id = Some("forge.module.test".into());
+    seed.permission = Some("biz.new.access".into());
+    store
+        .sync_menu_seeds(&["forge.module.test".into()], vec![seed])
+        .await
+        .unwrap();
+    let granted = store
+        .grant_all_enabled_menus_to_empty_non_wildcard_roles()
+        .await
+        .unwrap();
+    assert!(granted >= 1);
+
+    let ops = store.get_role("ops".into()).await.unwrap().unwrap();
+    assert!(ops.menu_ids.iter().any(|id| id == "biz.new"));
+    let admin = store.get_role("admin".into()).await.unwrap().unwrap();
+    assert!(
+        admin.menu_ids.is_empty(),
+        "wildcard roles must not receive menu_ids backfill"
+    );
+}
+
+#[tokio::test]
+async fn seed_sync_deletes_admin_edited_stale_owner_row() {
+    let cat = Arc::new(MemoryCatalog::new());
+    let store: &dyn CatalogStore = cat.as_ref();
+    let mut keep = page_menu("keep", None, 0);
+    keep.owner_id = Some("forge.module.test".into());
+    let mut stale = page_menu("stale", None, 1);
+    stale.owner_id = Some("forge.module.test".into());
+    store.upsert_menu_seed(keep.clone()).await.unwrap();
+    store.upsert_menu_seed(stale).await.unwrap();
+
+    let mut edited = store.get_menu("stale".into()).await.unwrap().unwrap();
+    edited.title = "admin-kept-title".into();
+    store.save_menu(edited).await.unwrap();
+    assert!(store.get_menu("stale".into()).await.unwrap().unwrap().admin_edited);
+
+    store
+        .save_role(RoleRecord {
+            id: "r".into(),
+            name: "R".into(),
+            permissions: vec!["x".into()],
+            menu_ids: vec!["keep".into(), "stale".into()],
+            remark: None,
+        })
+        .await
+        .unwrap();
+
+    store
+        .sync_menu_seeds(&["forge.module.test".into()], vec![keep])
+        .await
+        .unwrap();
+
+    assert!(store.get_menu("stale".into()).await.unwrap().is_none());
+    let role = store.get_role("r".into()).await.unwrap().unwrap();
+    assert_eq!(role.menu_ids, vec!["keep".to_string()]);
+}
+
+#[tokio::test]
+async fn admin_edit_blocks_seed_overwrite() {
+    let cat = Arc::new(MemoryCatalog::new());
+    let store: &dyn CatalogStore = cat.as_ref();
+    let mut seed = page_menu("m", None, 0);
+    seed.owner_id = Some("forge.module.test".into());
+    seed.icon = Some("ri:old-line".into());
+    store.upsert_menu_seed(seed.clone()).await.unwrap();
+
+    let mut edited = store.get_menu("m".into()).await.unwrap().unwrap();
+    edited.title = "edited".into();
+    store.save_menu(edited).await.unwrap();
+
+    let mut newer = seed.clone();
+    newer.title = "seed-new".into();
+    newer.icon = Some("ri:new-line".into());
+    store.upsert_menu_seed(newer).await.unwrap();
+
+    let row = store.get_menu("m".into()).await.unwrap().unwrap();
+    assert_eq!(row.title, "edited");
+    assert_eq!(row.icon.as_deref(), Some("ri:old-line"));
+    assert!(row.admin_edited);
 }

@@ -711,6 +711,17 @@ checkPageOpenApiMatrix(
 );
 checkI18nParity();
 
+if (!expectFail) {
+  try {
+    execFileSync(process.execPath, [join(REPO_ROOT, "scripts/check-menu-icons.mjs")], {
+      cwd: REPO_ROOT,
+      stdio: "inherit",
+    });
+  } catch {
+    fail("check-menu-icons.mjs failed");
+  }
+}
+
 const failed = violations.length > 0;
 if (expectFail) {
   if (!failed) {

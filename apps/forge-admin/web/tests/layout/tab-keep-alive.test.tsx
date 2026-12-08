@@ -1,6 +1,6 @@
 import { I18nextProvider } from "react-i18next";
-import { render, screen } from "@testing-library/react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
 import { TabKeepAlive } from "../../src/layout/TabKeepAlive";
 
@@ -19,6 +19,11 @@ const tabState = vi.hoisted(() => ({
       title_i18n: null,
       component_key: "dashboard",
       closable: false,
+      hidden: false,
+      fixed: true,
+      keepAlive: true,
+      iframe: false,
+      badgeDot: false,
     },
     {
       path: "/system/users",
@@ -26,6 +31,11 @@ const tabState = vi.hoisted(() => ({
       title_i18n: null,
       component_key: "users",
       closable: true,
+      hidden: false,
+      fixed: false,
+      keepAlive: true,
+      iframe: false,
+      badgeDot: false,
     },
     {
       path: "/system/roles",
@@ -33,6 +43,11 @@ const tabState = vi.hoisted(() => ({
       title_i18n: null,
       component_key: "roles",
       closable: true,
+      hidden: false,
+      fixed: false,
+      keepAlive: true,
+      iframe: false,
+      badgeDot: false,
     },
   ],
   refreshTab: vi.fn(),
@@ -104,10 +119,59 @@ function renderTabShell() {
   );
 }
 
+const defaultTabs = () => [
+  {
+    path: "/dashboard",
+    title: "Dashboard",
+    title_i18n: null,
+    component_key: "dashboard",
+    closable: false,
+    hidden: false,
+    fixed: true,
+    keepAlive: true,
+    iframe: false,
+    badgeDot: false,
+  },
+  {
+    path: "/system/users",
+    title: "Users",
+    title_i18n: null,
+    component_key: "users",
+    closable: true,
+    hidden: false,
+    fixed: false,
+    keepAlive: true,
+    iframe: false,
+    badgeDot: false,
+  },
+  {
+    path: "/system/roles",
+    title: "Roles",
+    title_i18n: null,
+    component_key: "roles",
+    closable: true,
+    hidden: false,
+    fixed: false,
+    keepAlive: true,
+    iframe: false,
+    badgeDot: false,
+  },
+];
+
 describe("TabKeepAlive", () => {
   beforeAll(async () => {
     await i18n.changeLanguage("en-US");
   });
+
+  beforeEach(() => {
+    tabState.active = "/dashboard";
+    tabState.tabs = defaultTabs();
+    renderCounts.dashboard = 0;
+    renderCounts.users = 0;
+    renderCounts.roles = 0;
+  });
+
+  afterEach(cleanup);
 
   it("does not rerender cached page bodies when the active tab changes", () => {
     const { rerender } = render(renderTabShell());
@@ -130,5 +194,21 @@ describe("TabKeepAlive", () => {
     expect(renderCounts.dashboard).toBe(0);
     expect(renderCounts.users).toBe(0);
     expect(renderCounts.roles).toBe(0);
+  });
+
+  it("unmounts inactive keep_alive=false tabs", () => {
+    tabState.tabs = tabState.tabs.map((tab) =>
+      tab.path === "/system/users"
+        ? { ...tab, keepAlive: false }
+        : tab,
+    );
+    tabState.active = "/system/users";
+    const { rerender } = render(renderTabShell());
+    expect(screen.getByText("Users page")).toBeTruthy();
+
+    tabState.active = "/system/roles";
+    rerender(renderTabShell());
+    expect(screen.queryByText("Users page")).toBeNull();
+    expect(screen.getByText("Roles page")).toBeTruthy();
   });
 });

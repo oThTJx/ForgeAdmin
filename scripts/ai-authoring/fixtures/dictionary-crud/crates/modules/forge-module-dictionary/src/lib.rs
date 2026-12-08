@@ -34,6 +34,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
         menu_type: "menu".into(),
         sort: 50,
         owner_id: MODULE_ID.into(),
+    icon: Some("ri:book-2-line".into()),
+    ..MenuSeed::default()
     }]
 }
 

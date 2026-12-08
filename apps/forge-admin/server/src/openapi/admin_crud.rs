@@ -146,12 +146,71 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
                     "parent_id": { "type": "string", "nullable": true },
                     "title": { "type": "string" },
                     "title_i18n": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "menu_type": { "type": "string", "enum": ["dir", "menu", "link"] },
                     "path": { "type": "string", "nullable": true },
                     "component_key": { "type": "string", "nullable": true },
                     "permission": { "type": "string", "nullable": true },
-                    "menu_type": { "type": "string", "enum": ["dir", "menu", "button"] },
+                    "icon": { "type": "string", "nullable": true },
+                    "redirect": { "type": "string", "nullable": true },
+                    "active_path": { "type": "string", "nullable": true },
+                    "link_url": { "type": "string", "nullable": true },
+                    "iframe": { "type": "boolean" },
+                    "enabled": { "type": "boolean" },
+                    "visible": { "type": "boolean" },
+                    "keep_alive": { "type": "boolean" },
+                    "fixed_tab": { "type": "boolean" },
+                    "hide_tab": { "type": "boolean" },
+                    "always_show": { "type": "boolean" },
+                    "badge_dot": { "type": "boolean" },
+                    "badge_text": { "type": "string", "nullable": true },
+                    "query_params": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "description": { "type": "string", "nullable": true },
                     "sort": { "type": "integer" },
+                    "owner_id": { "type": "string", "nullable": true },
                     "children": { "type": "array", "items": { "$ref": "#/components/schemas/MenuNode" } }
+                }
+            }),
+        )
+        .with_schema(
+            "MenuWrite",
+            json!({
+                "type": "object",
+                "required": ["title", "menu_type"],
+                "properties": {
+                    "parent_id": { "type": "string", "nullable": true },
+                    "title": { "type": "string" },
+                    "title_i18n": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "menu_type": { "type": "string", "enum": ["dir", "menu", "link"] },
+                    "path": { "type": "string", "nullable": true },
+                    "component_key": { "type": "string", "nullable": true },
+                    "permission": { "type": "string", "nullable": true },
+                    "icon": { "type": "string", "nullable": true },
+                    "redirect": { "type": "string", "nullable": true },
+                    "active_path": { "type": "string", "nullable": true },
+                    "link_url": { "type": "string", "nullable": true },
+                    "iframe": { "type": "boolean" },
+                    "enabled": { "type": "boolean" },
+                    "visible": { "type": "boolean" },
+                    "keep_alive": { "type": "boolean" },
+                    "fixed_tab": { "type": "boolean" },
+                    "hide_tab": { "type": "boolean" },
+                    "always_show": { "type": "boolean" },
+                    "badge_dot": { "type": "boolean" },
+                    "badge_text": { "type": "string", "nullable": true },
+                    "query_params": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "description": { "type": "string", "nullable": true },
+                    "sort": { "type": "integer" }
+                }
+            }),
+        )
+        .with_schema(
+            "MenuReorderRequest",
+            json!({
+                "type": "object",
+                "required": ["ordered_ids"],
+                "properties": {
+                    "parent_id": { "type": "string", "nullable": true },
+                    "ordered_ids": { "type": "array", "items": { "type": "string" } }
                 }
             }),
         )

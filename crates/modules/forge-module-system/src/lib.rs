@@ -6,6 +6,9 @@ mod catalog;
 mod config_validate;
 pub mod dept_scope;
 pub mod enterprise_auth;
+pub mod menu_schema;
+pub mod menu_tree;
+pub mod menu_validate;
 mod notifications;
 mod paging;
 mod routes;
@@ -51,7 +54,13 @@ pub use saved_views::{PgSavedViewStore, PG_SAVED_VIEWS_SCHEMA_SQL};
 
 pub use catalog::{
     CatalogFuture, CatalogResult, CatalogStore, DeptRecord, DictItemRecord, DictTypeRecord,
-    LoginLogRecord, MemoryCatalog, MenuRecord, ParamRecord, RoleRecord, UserProfileExtra,
+    LoginLogRecord, MemoryCatalog, MenuRecord, MenuSeedSyncReport, MenuWrite, ParamRecord,
+    RoleRecord, UserProfileExtra,
+};
+pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
+pub use menu_schema::MENU_PRESENTATION_SQL;
+pub use menu_validate::{
+    canonicalize_menu_path, validate_menu, validate_menu_delete, MenuValidationError,
 };
 
 pub use enterprise_auth::{
@@ -66,9 +75,9 @@ pub use enterprise_auth::{PgApiKeyStore, PgMfaPendingStore, PgTotpStore, PgWebAu
 pub use pg_catalog::{PgCatalog, SCHEMA_SQL as PG_CATALOG_SCHEMA_SQL};
 
 pub use routes::{
-    protected_routes, public_routes, PeerAddr, SharedAdminRuntime, SharedCaptchas, SharedCatalog,
-    SharedHasher, SharedInvalidation, SharedPermissionCodes, SharedPublisher, SharedSessions,
-    SharedTotpVerifier, SharedUsers, SharedWebAuthn, SystemState,
+    protected_route_catalog, protected_routes, public_routes, PeerAddr, SharedAdminRuntime,
+    SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedPermissionCodes,
+    SharedPublisher, SharedSessions, SharedTotpVerifier, SharedUsers, SharedWebAuthn, SystemState,
 };
 
 use forge_admin_runtime::{AdminActionSpec, AdminFieldSpec, AdminResourceSpec, MenuSeed};
@@ -132,6 +141,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 0,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:dashboard-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system".into(),
@@ -144,6 +155,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 20,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:settings-3-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "business".into(),
@@ -156,6 +169,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 10,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:briefcase-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.users".into(),
@@ -168,6 +183,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 11,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:user-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.roles".into(),
@@ -180,6 +197,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 12,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:shield-user-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.menus".into(),
@@ -192,6 +211,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 13,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:menu-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.depts".into(),
@@ -204,6 +225,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 14,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:organization-chart".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.dicts".into(),
@@ -216,6 +239,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 15,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:book-2-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.params".into(),
@@ -228,6 +253,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 16,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:equalizer-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "monitor".into(),
@@ -240,6 +267,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 40,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:computer-line".into()),
+        ..MenuSeed::default()
         },
         // Parent for task / storage / messaging leaves (MineAdmin-style 运维分组).
         MenuSeed {
@@ -253,6 +282,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 30,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:tools-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "monitor.sessions".into(),
@@ -265,6 +296,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 21,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:user-shared-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "monitor.login_logs".into(),
@@ -277,6 +310,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 22,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:login-box-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "monitor.audit".into(),
@@ -289,6 +324,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 23,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:file-list-3-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "monitor.server".into(),
@@ -301,6 +338,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 24,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:server-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "profile".into(),
@@ -313,30 +352,53 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 90,
             owner_id: MODULE_ID.into(),
+            icon: Some("ri:user-settings-line".into()),
+            visible: false,
+            ..MenuSeed::default()
         },
     ]
 }
 
-/// Apply menu seeds into catalog (module-owned rows are refreshed on re-seed).
-pub async fn apply_menu_seeds(catalog: &dyn CatalogStore, seeds: &[MenuSeed]) -> CatalogResult<()> {
-    for s in seeds {
-        catalog
-            .upsert_menu_seed(MenuRecord {
-                id: s.id.clone(),
-                parent_id: s.parent_id.clone(),
-                title: s.title.clone(),
-                title_i18n: s.title_i18n.clone(),
-                path: s.path.clone(),
-                component_key: s.component_key.clone(),
-                permission: s.permission.clone(),
-                menu_type: s.menu_type.clone(),
-                sort: s.sort,
-                visible: true,
-                owner_id: Some(s.owner_id.clone()),
-            })
-            .await?;
+/// Convert a seed into a catalog row (owner always set; `admin_edited` false).
+pub fn menu_seed_to_record(seed: &MenuSeed) -> MenuRecord {
+    MenuRecord {
+        id: seed.id.clone(),
+        parent_id: seed.parent_id.clone(),
+        title: seed.title.clone(),
+        title_i18n: seed.title_i18n.clone(),
+        menu_type: seed.menu_type.clone(),
+        path: seed.path.clone(),
+        component_key: seed.component_key.clone(),
+        permission: seed.permission.clone(),
+        icon: seed.icon.clone(),
+        redirect: seed.redirect.clone(),
+        active_path: seed.active_path.clone(),
+        link_url: seed.link_url.clone(),
+        iframe: seed.iframe,
+        enabled: seed.enabled,
+        visible: seed.visible,
+        keep_alive: seed.keep_alive,
+        fixed_tab: seed.fixed_tab,
+        hide_tab: seed.hide_tab,
+        always_show: seed.always_show,
+        badge_dot: seed.badge_dot,
+        badge_text: seed.badge_text.clone(),
+        query_params: seed.query_params.clone(),
+        description: seed.description.clone(),
+        sort: seed.sort,
+        owner_id: Some(seed.owner_id.clone()),
+        admin_edited: false,
     }
-    Ok(())
+}
+
+/// Sync active menu seeds and prune stale owner rows (single catalog transaction).
+pub async fn apply_menu_seeds(
+    catalog: &dyn CatalogStore,
+    active_owner_ids: &[String],
+    seeds: &[MenuSeed],
+) -> CatalogResult<MenuSeedSyncReport> {
+    let records: Vec<MenuRecord> = seeds.iter().map(menu_seed_to_record).collect();
+    catalog.sync_menu_seeds(active_owner_ids, records).await
 }
 
 fn system_views(list: &[&str], form: &[&str]) -> ResourceViews {
@@ -466,27 +528,65 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     .field(AdminFieldSpec::text("parent_id"))
     .field(AdminFieldSpec::text("title").required())
     .field(AdminFieldSpec::json("title_i18n"))
+    .field(AdminFieldSpec::text("menu_type"))
     .field(AdminFieldSpec::text("path"))
     .field(AdminFieldSpec::text("component_key"))
     .field(AdminFieldSpec::text("permission"))
-    .field(AdminFieldSpec::text("menu_type"))
-    .field(AdminFieldSpec::int("sort"))
+    .field(AdminFieldSpec::text("icon"))
+    .field(AdminFieldSpec::text("redirect"))
+    .field(AdminFieldSpec::text("active_path"))
+    .field(AdminFieldSpec::text("link_url"))
+    .field(AdminFieldSpec::bool("iframe"))
+    .field(AdminFieldSpec::bool("enabled"))
     .field(AdminFieldSpec::bool("visible"))
+    .field(AdminFieldSpec::bool("keep_alive"))
+    .field(AdminFieldSpec::bool("fixed_tab"))
+    .field(AdminFieldSpec::bool("hide_tab"))
+    .field(AdminFieldSpec::bool("always_show"))
+    .field(AdminFieldSpec::bool("badge_dot"))
+    .field(AdminFieldSpec::text("badge_text"))
+    .field(AdminFieldSpec::json("query_params"))
+    .field(AdminFieldSpec::text("description"))
+    .field(AdminFieldSpec::int("sort"))
     .field(AdminFieldSpec::text("owner_id").read_only())
     .relation(RelationSpec::belongs_to("parent_id", "system.menus", "id"));
     let mut menus = menus;
     menus.views = system_views(
-        &["id", "parent_id", "title", "path", "sort", "visible"],
+        &[
+            "id",
+            "parent_id",
+            "title",
+            "menu_type",
+            "path",
+            "icon",
+            "enabled",
+            "visible",
+            "sort",
+        ],
         &[
             "parent_id",
             "title",
             "title_i18n",
+            "menu_type",
             "path",
             "component_key",
             "permission",
-            "menu_type",
-            "sort",
+            "icon",
+            "redirect",
+            "active_path",
+            "link_url",
+            "iframe",
+            "enabled",
             "visible",
+            "keep_alive",
+            "fixed_tab",
+            "hide_tab",
+            "always_show",
+            "badge_dot",
+            "badge_text",
+            "query_params",
+            "description",
+            "sort",
         ],
     );
 

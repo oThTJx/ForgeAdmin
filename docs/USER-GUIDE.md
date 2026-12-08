@@ -63,6 +63,28 @@ Enterprise deployments can expose TOTP MFA, WebAuthn passkeys as an Admin login 
 factor (scoped Stable: ES256, origin-bound; loopback soft enroll for demos), API keys,
 and security status. See [`ops/ENTERPRISE-AUTH.md`](ops/ENTERPRISE-AUTH.md).
 
+## Menus
+
+Open **Identity & access → Menus** (requires menu permissions). The dedicated
+tree page replaces the old generic CRUD dialog for menus.
+
+Operators can:
+
+1. Create a **directory**, **menu**, or **link** (external URL; optionally
+   iframe).
+2. Pick or clear an Iconify icon (Remix / Lucide).
+3. Toggle **enabled** (authorization / routing) vs **visible** (sider and
+   command palette only). Hidden menus remain reachable by URL when enabled and
+   granted.
+4. Configure tab behavior: keep-alive, fixed tab, hide from the tab strip.
+5. Drag siblings to reorder; cross-parent drops are rejected.
+6. Edit module-owned (built-in) rows; delete stays blocked — Modules remove
+   those entries through seed sync.
+
+On **Roles**, check menus in the shared tree (enabled rows only, including
+hidden). Empty `menu_ids` with no `*` permission yields an empty sider after
+upgrade until an admin grants menus or seeder v9 backfills empty roles once.
+
 ## Resource management
 
 Data resources are derived from the enable Admin schema. A resource page generally

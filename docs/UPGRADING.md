@@ -69,6 +69,35 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
 - Host version **15** remaps menu `owner_id` from `forge.extension.*` to
   `forge.module.*`. CRM fragments 100/101 keep historical names for checksums.
 - Module crates are named `forge-module-*` (ids remain `forge.module.*`).
+- Host version **19** is **additive only** for menu presentation columns
+  (`MENU_PRESENTATION_SQL`). Frozen `SCHEMA_SQL` is unchanged. Migration 19:
+  - adds presentation / runtime columns used by `MenuRecord`;
+  - converts historical `button` rows that have path+component into `menu`;
+  - deletes remaining `button` rows (and descendants) and cleans role
+    `menu_ids` references;
+  - fails closed on duplicate enabled paths, broken parents, cycles, or illegal
+    types — it does **not** invent fixes;
+  - does **not** backfill role `menu_ids` (that is seeder v9).
+
+## Menu management (2026-12-08)
+
+- **Seeder v9** (`forge.module.system.menus`): syncs all active Module/host
+  menu seeds via `sync_menu_seeds` (upsert + prune stale owner rows + clean
+  role links). Then once, grants all enabled menu ids to non-wildcard roles
+  whose `menu_ids` is still empty. Wildcard (`*`) roles stay empty.
+- First v9 run refreshes every non-`admin_edited` module-owned row to the new
+  full `MenuSeed` fields (icons, flags, …). Rows an admin has saved keep their
+  field values; seed lifecycle can still **delete** a row when the owning
+  Module drops it from active seeds / active owners.
+- Module-owned menus (`owner_id` set) cannot be deleted in the Admin UI; remove
+  them by shipping a Module/host seed change and letting sync reconcile.
+- **Authorization:** sidebar/tree requires `menu_ids ∩ permission` (fail
+  closed). `visible=false` stays in flat routes but not sider/command palette;
+  `enabled=false` is omitted from the authorized tree entirely.
+- **Client cache:** keys are `forge_menu_tree:v2:<userId>` only. Unversioned /
+  v1 keys are deleted on read/write and never parsed as trees.
+- **Removed:** `/admin/menus/all`, `backfill_menu_i18n`, semantic `iconKeyFor`,
+  `SIDEBAR_HIDDEN_KEYS`, dual CRUD `menusResource` editor path.
 
 ## Named routes and URL generation
 

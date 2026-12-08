@@ -5,7 +5,13 @@ import {
   ReloadOutlined,
   RocketOutlined,
 } from "@ant-design/icons";
-import { hasPermission, type JobSchedule, type JobsSnapshot, type JobEnvelope } from "@/admin";
+import {
+  hasPermission,
+  useIdentity,
+  type JobSchedule,
+  type JobsSnapshot,
+  type JobEnvelope,
+} from "@/admin";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
 import {
@@ -22,7 +28,6 @@ import {
   Tabs,
   Tag,
 } from "antd";
-import { useGetIdentity } from "@refinedev/core";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "../forge-client";
@@ -60,7 +65,7 @@ function formatNextRun(unix?: number | null): string {
 export function JobsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
-  const { data: identity } = useGetIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity<{ permissions?: string[] }>();
   const permissions = identity?.permissions ?? [];
   const allowEnqueue = hasPermission(permissions, "task", "enqueue");
   const allowSchedule = hasPermission(permissions, "task", "schedule");

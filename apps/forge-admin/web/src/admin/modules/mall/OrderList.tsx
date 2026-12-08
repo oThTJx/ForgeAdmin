@@ -1,7 +1,6 @@
 import { App, Button, Popconfirm, Space } from "antd";
-import { useGetIdentity } from "@refinedev/core";
 import { useTranslation } from "react-i18next";
-import { hasPermission } from "@/admin";
+import { hasPermission, useIdentity } from "@/admin";
 import { adminApi } from "../../../forge-client";
 import { CrudModalPage } from "../../../pages/crud-page";
 import type { CrudResource } from "../../shell/resources";
@@ -76,7 +75,7 @@ const mallOrderResource: CrudResource = {
 export function MallOrderList() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const { data: identity } = useGetIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity<{ permissions?: string[] }>();
   const permissions = identity?.permissions ?? [];
   const allowCancel = hasPermission(permissions, "mall.order", "cancel");
 

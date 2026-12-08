@@ -12,7 +12,6 @@ use forge_module_system::{
 fn menu() -> MenuRecord {
     MenuRecord {
         id: "t-menu".into(),
-        parent_id: None,
         title: "T menu".into(),
         title_i18n: forge_module_system::i18n_map("T menu", "T menu EN"),
         path: Some("/t".into()),
@@ -20,8 +19,8 @@ fn menu() -> MenuRecord {
         permission: Some("t.access".into()),
         menu_type: "menu".into(),
         sort: 1,
-        visible: true,
         owner_id: Some("test".into()),
+        ..MenuRecord::default()
     }
 }
 
@@ -164,4 +163,41 @@ async fn pg_catalog_roundtrip() {
     cat.delete_dict_type("t-dtype".into()).await.unwrap();
     cat.delete_dict_item("t-ditem".into()).await.unwrap();
     cat.delete_param("t-param".into()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires FORGE_DATABASE_URL"]
+async fn presentation_sql_rejects_parent_cycle() {
+    let url = match std::env::var("FORGE_DATABASE_URL") {
+        Ok(u) => u,
+        Err(_) => return,
+    };
+    let db = PgDatabase::connect(&url).await.expect("connect");
+    let cat = PgCatalog::new(db.clone());
+    cat.ensure_schema().await.expect("schema");
+
+    let _ = sqlx::query("DELETE FROM forge_menus WHERE id IN ('cycle-a', 'cycle-b')")
+        .execute(db.pool())
+        .await;
+    sqlx::query(
+        "INSERT INTO forge_menus (id, parent_id, title, menu_type, sort, enabled, visible)
+         VALUES ('cycle-a', 'cycle-b', 'A', 'dir', 0, TRUE, TRUE),
+                ('cycle-b', 'cycle-a', 'B', 'dir', 1, TRUE, TRUE)",
+    )
+    .execute(db.pool())
+    .await
+    .expect("insert cycle");
+
+    let err = cat
+        .ensure_schema()
+        .await
+        .expect_err("cycle must fail closed");
+    assert!(
+        err.contains("menu parent cycle"),
+        "unexpected ensure_schema error: {err}"
+    );
+
+    let _ = sqlx::query("DELETE FROM forge_menus WHERE id IN ('cycle-a', 'cycle-b')")
+        .execute(db.pool())
+        .await;
 }

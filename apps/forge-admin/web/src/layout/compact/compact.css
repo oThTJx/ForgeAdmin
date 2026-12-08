@@ -10,6 +10,17 @@
   min-height: 100dvh;
 }
 
+/* Keep the global compact shell from re-opening vertical page scroll on
+   narrow viewports after shell.css caps height at the `lg` breakpoint. */
+@media (max-width: 991px) {
+  .fa-shell {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow-x: clip;
+    overflow-y: hidden;
+  }
+}
+
 /* Opt-in full-bleed drawers only (CRUD forms / filters / settings).
    Do NOT target every .ant-drawer — ProLayout mobile menu must keep its own width. */
 .fa-overlay-shell.is-compact .ant-drawer-content-wrapper,

@@ -1,27 +1,3 @@
-import {
-  ApartmentOutlined,
-  ApiOutlined,
-  AppstoreOutlined,
-  AuditOutlined,
-  BookOutlined,
-  CloudServerOutlined,
-  ClusterOutlined,
-  ContactsOutlined,
-  ControlOutlined,
-  DashboardOutlined,
-  DatabaseOutlined,
-  FileOutlined,
-  FolderOutlined,
-  FundOutlined,
-  MailOutlined,
-  MenuOutlined,
-  MessageOutlined,
-  RobotOutlined,
-  SettingOutlined,
-  TeamOutlined,
-  ToolOutlined,
-  UserOutlined,
-} from "@ant-design/icons";
 import { menuTrail, type Locale, type NavNode } from "@/admin";
 import { ProLayout } from "@ant-design/pro-components";
 import { Breadcrumb, Grid, theme } from "antd";
@@ -37,11 +13,12 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
+import { MenuIcon } from "../components/icon";
+import { SchemaDriftBanner } from "../components/SchemaDriftBanner";
 import { useMenus } from "../menu-context";
+import { prefetchComponent } from "../shell/prefetch";
 import { useTabs } from "../tab-context";
 import { useThemeSettings } from "../theme-context";
-import { SchemaDriftBanner } from "../components/SchemaDriftBanner";
-import { prefetchComponent } from "../shell/prefetch";
 import { useCompactLayout } from "./compact";
 import { CommandPalette } from "./CommandPalette";
 import { HeaderActions } from "./HeaderActions";
@@ -63,63 +40,6 @@ const MENU_MOTION_OFF = {
   motionEnter: false,
   motionLeave: false,
 } as const;
-
-function navIcon(key: string): ReactNode {
-  switch (key) {
-    case "dashboard":
-      return <DashboardOutlined />;
-    case "system":
-      return <ControlOutlined />;
-    case "users":
-      return <UserOutlined />;
-    case "roles":
-      return <TeamOutlined />;
-    case "menus":
-      return <MenuOutlined />;
-    case "depts":
-      return <ApartmentOutlined />;
-    case "dicts":
-      return <BookOutlined />;
-    case "params":
-      return <SettingOutlined />;
-    case "sessions":
-      return <CloudServerOutlined />;
-    case "login-logs":
-      return <AuditOutlined />;
-    case "audit":
-      return <AuditOutlined />;
-    case "monitor":
-      return <FundOutlined />;
-    case "ops":
-      return <ToolOutlined />;
-    case "jobs":
-      return <DatabaseOutlined />;
-    case "files":
-      return <FileOutlined />;
-    case "messaging":
-      return <MessageOutlined />;
-    case "infra":
-      return <ClusterOutlined />;
-    case "ai":
-      return <RobotOutlined />;
-    case "mail":
-      return <MailOutlined />;
-    case "orders":
-      return <AppstoreOutlined />;
-    case "crm":
-      return <ContactsOutlined />;
-    case "members":
-      return <TeamOutlined />;
-    case "assistant":
-      return <ApiOutlined />;
-    case "business":
-      return <AppstoreOutlined />;
-    case "profile":
-      return <UserOutlined />;
-    default:
-      return <FolderOutlined />;
-  }
-}
 
 type ProRoute = {
   path?: string;
@@ -152,7 +72,7 @@ function toProRoutes(nodes: NavNode[], depth = 0): ProRoute[] {
     name: node.title,
     // Only first-level rows get glyphs. Children keep an empty icon rail for
     // alignment — do not invent fallback icons that do not match the entry.
-    icon: depth === 0 ? navIcon(node.iconKey) : undefined,
+    icon: depth === 0 ? <MenuIcon icon={node.icon} /> : undefined,
     routes: node.children?.length
       ? toProRoutes(node.children, depth + 1)
       : undefined,
@@ -212,7 +132,9 @@ export function AdminLayout() {
   const preloadByPath = useMemo(() => {
     const map = new Map<string, string>();
     for (const entry of flat ?? []) {
-      if (entry.path) map.set(entry.path, entry.componentKey);
+      if (entry.path && entry.componentKey) {
+        map.set(entry.path, entry.componentKey);
+      }
     }
     return map;
   }, [flat]);
@@ -237,7 +159,14 @@ export function AdminLayout() {
     [preload, preloadByMenuKey],
   );
 
-  const home = flat?.[0]?.path || "/dashboard";
+  const home = flat?.find((item) => item.visible !== false)?.path || flat?.[0]?.path || "/dashboard";
+
+  const selectedPath = useMemo(() => {
+    const current =
+      flat?.find((item) => item.path === location.pathname) ??
+      flat?.find((item) => item.path.split("?")[0] === location.pathname);
+    return current?.activePath || location.pathname;
+  }, [flat, location.pathname]);
 
   const trail = useMemo(() => {
     const items = menuTrail(tree, location.pathname, locale);
@@ -310,7 +239,7 @@ export function AdminLayout() {
             if (key) preloadMenu(key);
           },
         }}
-        location={{ pathname: location.pathname }}
+        location={{ pathname: selectedPath }}
         route={route}
         token={{
           bgLayout: "transparent",
@@ -349,26 +278,36 @@ export function AdminLayout() {
         subMenuItemRender={(item) => (
           <MenuLeafLabel icon={item.icon} name={item.name} />
         )}
-        menuItemRender={(item) => (
-          <a
-            href={
-              item.path && !item.path.startsWith("dir:") ? item.path : undefined
-            }
-            onMouseEnter={() => preload(item.path)}
-            onFocus={() => preload(item.path)}
-            onPointerDown={() => preload(item.path)}
-            onClick={(event) => {
-              event.preventDefault();
-              if (item.path && !item.path.startsWith("dir:")) {
-                const path = item.path;
-                openTab(path);
-                if (narrowNav) setMobileNavOpen(false);
+        menuItemRender={(item) => {
+          const path = item.path;
+          const external =
+            typeof path === "string" && /^https?:\/\//i.test(path);
+          return (
+            <a
+              href={
+                path && !path.startsWith("dir:") ? path : undefined
               }
-            }}
-          >
-            <MenuLeafLabel icon={item.icon} name={item.name} />
-          </a>
-        )}
+              target={external ? "_blank" : undefined}
+              rel={external ? "noopener noreferrer" : undefined}
+              onMouseEnter={() => preload(path)}
+              onFocus={() => preload(path)}
+              onPointerDown={() => preload(path)}
+              onClick={(event) => {
+                if (external) {
+                  if (narrowNav) setMobileNavOpen(false);
+                  return;
+                }
+                event.preventDefault();
+                if (path && !path.startsWith("dir:")) {
+                  openTab(path);
+                  if (narrowNav) setMobileNavOpen(false);
+                }
+              }}
+            >
+              <MenuLeafLabel icon={item.icon} name={item.name} />
+            </a>
+          );
+        }}
         actionsRender={
           isSide
             ? undefined

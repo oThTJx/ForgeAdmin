@@ -5,6 +5,7 @@ import {
   formatBytes,
   formatDateTime,
   hasPermission,
+  useIdentity,
   type FileRow,
 } from "@/admin";
 import {
@@ -18,7 +19,6 @@ import {
   Typography,
   Upload,
 } from "antd";
-import { useGetIdentity } from "@refinedev/core";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
@@ -31,7 +31,7 @@ import { useAsyncResource } from "../shell/use-async-resource";
 export function FilesPage() {
   const { t, i18n } = useTranslation();
   const { message, modal } = App.useApp();
-  const { data: identity } = useGetIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity<{ permissions?: string[] }>();
   const permissions = identity?.permissions ?? [];
   const allowUpload = hasPermission(permissions, "storage", "upload");
   const allowDelete = hasPermission(permissions, "storage", "delete");

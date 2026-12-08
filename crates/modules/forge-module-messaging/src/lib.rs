@@ -108,7 +108,7 @@ fn permission_codes() -> Vec<&'static str> {
     ]
 }
 
-fn menu_seeds() -> Vec<MenuSeed> {
+pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "ops.messaging".into(),
@@ -121,6 +121,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 40,
             owner_id: MODULE_ID.into(),
+            icon: Some("ri:mail-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "ops.messaging.inbox".into(),
@@ -133,6 +135,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 1,
             owner_id: MODULE_ID.into(),
+            icon: Some("ri:inbox-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "ops.messaging.campaigns".into(),
@@ -145,6 +149,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 2,
             owner_id: MODULE_ID.into(),
+            icon: Some("ri:megaphone-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "ops.messaging.deliveries".into(),
@@ -157,6 +163,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 3,
             owner_id: MODULE_ID.into(),
+            icon: Some("ri:send-plane-line".into()),
+            ..MenuSeed::default()
         },
     ]
 }
@@ -294,7 +302,7 @@ impl ContributedModule for MessagingModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
         Ok(ModuleContributions {
             migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
-            menus: MenuContribution::from_seeds(menu_seeds()),
+            menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(resource_definitions()),
             jobs: JobHandlerContribution::single(

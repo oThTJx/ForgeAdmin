@@ -15,6 +15,7 @@ fn input(seed_samples: bool) -> ProductSeedInput {
         hasher: default_hasher(),
         inbox: None,
         menus: Vec::new(),
+        active_owner_ids: Vec::new(),
         db,
         seed_samples,
     }

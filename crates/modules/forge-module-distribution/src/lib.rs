@@ -43,6 +43,11 @@ pub const COMPONENT_KEY: &str = "biz.distribution";
 pub const ADMIN_ROUTE_PREFIX: &str = "/admin/distribution";
 pub const TABLE_NAME: &str = "distribution_accrual";
 
+/// Host / CI fixture: menu seeds for this module.
+pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
+    DistributionModule::menu_seeds()
+}
+
 /// Capability surface list (conformance: every id must have a binding).
 pub struct DistributionModuleSurface;
 
@@ -235,6 +240,8 @@ impl DistributionModule {
             menu_type: "menu".into(),
             sort: 45,
             owner_id: MODULE_ID.into(),
+            icon: Some("ri:share-forward-line".into()),
+            ..MenuSeed::default()
         }]
     }
 

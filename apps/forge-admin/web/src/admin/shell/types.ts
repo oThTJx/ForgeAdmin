@@ -8,32 +8,13 @@ export function isLocale(value: unknown): value is Locale {
   return value === "zh-CN" || value === "en-US";
 }
 
-/** Menu tree node returned by `GET /admin/menus/tree`. */
-export type MenuNode = {
-  id: string;
-  parent_id?: string | null;
-  title: string;
-  title_i18n?: Record<string, string> | null;
-  path?: string | null;
-  component_key?: string | null;
-  permission?: string | null;
-  menu_type: "dir" | "menu" | "button" | string;
-  sort: number;
-  visible?: boolean;
-  owner_id?: string | null;
-  children?: MenuNode[];
-};
-
-export type MenuItem = {
-  path: string;
-  title: string;
-  titleI18n?: Record<string, string> | null;
-  componentKey: string;
-  iconKey: string;
-  parentPath?: string;
-  sort: number;
-  permission?: string | null;
-};
+export type {
+  MenuNode,
+  MenuTreeNode,
+  MenuType,
+  MenuWrite,
+} from "../menu/model";
+export type { MenuItem, NavNode } from "../menu/runtime";
 
 /** `GET /auth/me` plus session-derived fields. */
 export type Identity = {

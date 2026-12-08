@@ -115,7 +115,7 @@ fn permission_codes() -> Vec<&'static str> {
     vec!["task.access", "task.enqueue", "task.run", "task.schedule"]
 }
 
-fn menu_seeds() -> Vec<MenuSeed> {
+pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![MenuSeed {
         id: "ops.jobs".into(),
         parent_id: Some("ops".into()),
@@ -127,6 +127,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
         menu_type: "menu".into(),
         sort: 1,
         owner_id: MODULE_ID.into(),
+    icon: Some("ri:timer-flash-line".into()),
+    ..MenuSeed::default()
     }]
 }
 
@@ -236,7 +238,7 @@ impl ContributedModule for TaskModule {
                 JobDefinition::new("demo.echo").permission("task.run"),
                 Arc::new(EchoJob),
             ),
-            menus: MenuContribution::from_seeds(menu_seeds()),
+            menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(audit_resources()),
             ..ModuleContributions::default()

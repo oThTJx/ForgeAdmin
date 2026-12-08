@@ -61,6 +61,17 @@ pub(super) fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebErro
     }
 }
 
+pub(super) fn require_any_perm(user: &CurrentUser, codes: &[&str]) -> Result<(), WebError> {
+    let allowed = codes.iter().any(|code| {
+        permissions_grant(user.user.permissions.iter().map(String::as_str), code)
+    }) || permissions_grant(user.user.permissions.iter().map(String::as_str), "*");
+    if allowed {
+        Ok(())
+    } else {
+        Err(WebError::Forbidden("missing permission".into()))
+    }
+}
+
 pub(super) fn public_user(u: &UserAccount, extra: &UserProfileExtra) -> Value {
     json!({
         "id": u.id,
@@ -104,11 +115,9 @@ pub fn public_routes(state: SystemState) -> PublicRouterContribution {
     PublicRouterContribution::new(router, catalog)
 }
 
-/// Protected system routes (state already applied).
-///
-/// Admin CRUD meta/audit/saved-views are mounted by the host with `SharedAdmin`.
-pub fn protected_routes(state: SystemState) -> RouterContribution {
-    let catalog = RouteCatalog::new()
+/// Route metadata for protected system routes (also used by contract tests).
+pub fn protected_route_catalog() -> RouteCatalog {
+    RouteCatalog::new()
         .route(Method::GET, "/auth/me")
         .route(Method::POST, "/auth/logout")
         .route(Method::POST, "/auth/change-password")
@@ -144,6 +153,7 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
         .route(Method::POST, "/admin/menus")
         .route(Method::PUT, "/admin/menus/{id}")
         .route(Method::DELETE, "/admin/menus/{id}")
+        .route(Method::PUT, "/admin/menus/reorder")
         .route(Method::GET, "/admin/depts")
         .route(Method::POST, "/admin/depts")
         .route(Method::PUT, "/admin/depts/{id}")
@@ -162,7 +172,14 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
         .route(Method::DELETE, "/admin/params/{id}")
         .route(Method::GET, "/admin/login-logs")
         .route(Method::GET, "/admin/sessions")
-        .route(Method::DELETE, "/admin/sessions/{id}");
+        .route(Method::DELETE, "/admin/sessions/{id}")
+}
+
+/// Protected system routes (state already applied).
+///
+/// Admin CRUD meta/audit/saved-views are mounted by the host with `SharedAdmin`.
+pub fn protected_routes(state: SystemState) -> RouterContribution {
+    let catalog = protected_route_catalog();
 
     let router = Router::new()
         .route("/auth/me", get(auth::me))
@@ -224,6 +241,7 @@ pub fn protected_routes(state: SystemState) -> RouterContribution {
             "/admin/permission-codes",
             get(system::list_permission_codes),
         )
+        .route("/admin/menus/reorder", put(system::reorder_menus))
         .route(
             "/admin/menus",
             get(system::list_menus_admin).post(system::save_menu),

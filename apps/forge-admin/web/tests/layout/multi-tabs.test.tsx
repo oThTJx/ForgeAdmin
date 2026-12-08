@@ -24,18 +24,44 @@ const tabs = [
     title: "工作台",
     component_key: "dashboard",
     closable: false,
+    hidden: false,
+    fixed: true,
+    keepAlive: true,
+    iframe: false,
+    badgeDot: false,
   },
   {
     path: "/system/users",
     title: "用户管理",
     component_key: "system.users",
     closable: true,
+    hidden: false,
+    fixed: false,
+    keepAlive: true,
+    iframe: false,
+    badgeDot: false,
+  },
+  {
+    path: "/hidden",
+    title: "隐藏页签",
+    component_key: "hidden",
+    closable: true,
+    hidden: true,
+    fixed: false,
+    keepAlive: true,
+    iframe: false,
+    badgeDot: false,
   },
   {
     path: "/system/roles",
     title: "角色管理",
     component_key: "system.roles",
     closable: true,
+    hidden: false,
+    fixed: false,
+    keepAlive: true,
+    iframe: false,
+    badgeDot: false,
   },
 ];
 
@@ -93,6 +119,21 @@ describe("MultiTabs", () => {
     expect(document.activeElement).toBe(targetTab);
 
     expect(rail!.scrollLeft).toBe(300);
+  });
+
+  it("keeps hide_tab pages out of the tab strip", async () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ConfigProvider>
+          <App>
+            <MultiTabs />
+          </App>
+        </ConfigProvider>
+      </I18nextProvider>,
+    );
+
+    expect(await screen.findByRole("tab", { name: "用户管理" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "隐藏页签" })).toBeNull();
   });
 
   it("moves focus and activates the adjacent tab with arrow keys", async () => {

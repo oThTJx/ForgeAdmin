@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Menu management cutover: strict `MenuRecord` / `MenuWrite` / `MenuTreeNode`,
+  additive migration 19 + `MenusSeeder` v9 (`sync_menu_seeds` + one-shot empty
+  `menu_ids` backfill), Iconify seeds/icons, `forge_menu_tree:v2` cache, and a
+  dedicated Menus admin page (removed dual CRUD `menusResource` / `/admin/menus/all`
+  / `iconKeyFor` / `backfill_menu_i18n`).
+
 ### Fixed
 
 - `FORGE_TENANT_MODE=required` preflight now uses an explicit

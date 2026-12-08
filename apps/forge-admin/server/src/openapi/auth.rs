@@ -342,25 +342,24 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             "/admin/menus",
             protected(
                 "listMenus",
-                "List menus (admin)",
+                "List all menus (management; system.menu.access or system.role.access)",
                 "system",
-                "system.menu.access",
+                "system.menu.access|system.role.access",
             )
-            .refine_list_query()
             .json_response("200", "ListEnvelope"),
         )
         .operation(
             Method::POST,
             "/admin/menus",
             protected("createMenu", "Create menu", "system", "system.menu.update")
-                .json_request("RecordEnvelope")
+                .json_request("MenuWrite")
                 .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::PUT,
             "/admin/menus/{id}",
             protected("updateMenu", "Update menu", "system", "system.menu.update")
-                .json_request("RecordEnvelope")
+                .json_request("MenuWrite")
                 .json_response("200", "RecordEnvelope"),
         )
         .operation(
@@ -368,6 +367,18 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             "/admin/menus/{id}",
             protected("deleteMenu", "Delete menu", "system", "system.menu.delete")
                 .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/menus/reorder",
+            protected(
+                "reorderMenus",
+                "Reorder sibling menus",
+                "system",
+                "system.menu.update",
+            )
+            .json_request("MenuReorderRequest")
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::GET,

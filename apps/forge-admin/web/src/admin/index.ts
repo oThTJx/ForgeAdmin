@@ -41,9 +41,8 @@ export {
   type Identity,
   type LoginVars,
 } from "./auth/provider";
+export { useIdentity } from "./auth/identity";
 export { createAccessProvider, type AccessProvider } from "./access/access";
-
-export { fetchMenuTree } from "./menu/tree";
 
 export {
   checkRuntimeSchemaDrift,
@@ -117,17 +116,26 @@ export {
 } from "./shell/types";
 
 export {
+  buildMenuTree,
+  collectDescendantIds,
+  menuDefaults,
+  type MenuTreeNode,
+  type MenuType,
+  type MenuWrite,
+} from "./menu/model";
+export {
+  appendQuery,
+  fetchMenuTree,
   flattenMenus,
-  flattenMenusRaw,
   toNavTree,
   findHomePath,
   findMenuItem,
   menuTrail,
-  iconKeyFor,
+  normalizePath,
   type NavNode,
   type MenuItem,
   type MenuNode,
-} from "./shell/menus";
+} from "./menu/runtime";
 
 export {
   formatBytes,
@@ -166,7 +174,6 @@ export {
 export {
   usersResource,
   rolesResource,
-  menusResource,
   deptsResource,
   dictTypesResource,
   dictItemsResource,

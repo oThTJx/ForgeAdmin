@@ -11,7 +11,8 @@ import {
   TranslationOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { useGetIdentity, useLogout } from "@refinedev/core";
+import { useIdentity } from "@/admin";
+import { useLogout } from "@refinedev/core";
 import { Avatar, Button, Dropdown, Space, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import { useCallback, useEffect, useState } from "react";
@@ -38,7 +39,7 @@ export function HeaderActions({
   const { t } = useTranslation();
   const { openTab } = useTabs();
   const { mutate: logout } = useLogout();
-  const { data: identity } = useGetIdentity<{ name?: string; id?: string }>();
+  const { data: identity } = useIdentity<{ name?: string; id?: string }>();
   const { lock, effectiveDark, update } = useThemeSettings();
   const { compact: compactHook } = useCompactLayout();
   const compact = compactProp ?? compactHook;

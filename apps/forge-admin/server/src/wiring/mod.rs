@@ -22,6 +22,8 @@ pub mod jobs;
 pub mod kb_contrib;
 #[cfg(feature = "mcp-http")]
 pub mod mcp_contrib;
+pub mod menu_owners;
+pub mod menu_seeds_fixture;
 pub mod modules;
 pub mod outbox;
 pub mod providers;

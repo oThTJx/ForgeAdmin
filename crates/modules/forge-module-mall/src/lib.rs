@@ -38,6 +38,11 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 pub const MODULE_ID: &str = "forge.module.mall";
+
+/// Host / CI fixture: menu seeds for this module.
+pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
+    MallModule::menu_seeds()
+}
 pub const RESOURCE_ID: &str = "mall.order";
 pub const COMPONENT_KEY: &str = "biz.mall";
 pub const ADMIN_ROUTE_PREFIX: &str = "/admin/mall";
@@ -181,6 +186,8 @@ impl MallModule {
             menu_type: "menu".into(),
             sort: 46,
             owner_id: MODULE_ID.into(),
+            icon: Some("ri:store-2-line".into()),
+            ..MenuSeed::default()
         }]
     }
 

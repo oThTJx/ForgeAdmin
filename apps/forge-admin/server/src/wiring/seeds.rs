@@ -18,6 +18,7 @@ pub(crate) struct SeedRunInput<'a> {
     pub hasher: SharedHasher,
     pub inbox: Option<Arc<dyn InboxStore>>,
     pub menus: Vec<MenuSeed>,
+    pub active_owner_ids: Vec<String>,
 }
 
 pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
@@ -31,6 +32,7 @@ pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
         hasher,
         inbox,
         menus,
+        active_owner_ids,
     } = input;
     let seed_store = PgSeedStore::new(db.clone());
     seed_store
@@ -44,6 +46,7 @@ pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
         hasher,
         inbox,
         menus,
+        active_owner_ids,
         db: Arc::new(db.clone()),
         seed_samples,
     })

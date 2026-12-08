@@ -17,8 +17,8 @@ import {
   percentUsed,
   type DashboardStats,
   type MonitorSnapshot,
+  useIdentity,
 } from "@/admin";
-import { useGetIdentity } from "@refinedev/core";
 import { App, Button, Skeleton } from "antd";
 import {
   lazy,
@@ -32,7 +32,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { AdminState } from "../components/AdminState";
 import { ChartSkeleton, ListSkeleton } from "../components/skeletons";
-import { adminApi, authApi } from "../forge-client";
+import { adminApi } from "../forge-client";
 import { useTabs } from "../tab-context";
 import { dashboardViewData } from "./dashboard-view";
 
@@ -58,7 +58,7 @@ export function DashboardPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const { openTab } = useTabs();
-  const { data: identity } = useGetIdentity<{ name?: string; id?: string }>();
+  const { data: identity } = useIdentity<{ name?: string; id?: string }>();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [monitor, setMonitor] = useState<MonitorSnapshot | null>(null);
   const [dbOk, setDbOk] = useState<boolean | null>(null);
@@ -93,7 +93,6 @@ export function DashboardPage() {
 
   useEffect(() => {
     void load();
-    void authApi.me().catch(() => undefined);
   }, [load, identity?.id]);
 
   const view = useMemo(

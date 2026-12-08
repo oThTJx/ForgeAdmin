@@ -1,5 +1,5 @@
 import { LockOutlined } from "@ant-design/icons";
-import { useGetIdentity } from "@refinedev/core";
+import { useIdentity } from "@/admin";
 import { Alert, Button, Form, Input, Typography } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,7 +9,7 @@ import { useThemeSettings } from "../theme-context";
 export function LockScreen() {
   const { t } = useTranslation();
   const { locked, unlock } = useThemeSettings();
-  const { data: identity } = useGetIdentity<{ name?: string }>();
+  const { data: identity } = useIdentity<{ name?: string }>();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 

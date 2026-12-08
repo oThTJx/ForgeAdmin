@@ -2,7 +2,20 @@
 //! Binding to `apps/forge-admin/web/src/registry.tsx` is enforced by
 //! `scripts/check-admin-frontends.mjs` (+ missing-key fixture in CI).
 
-use forge_module_system::system_menu_seeds;
+use forge_module_system::{system_menu_seeds, MenuRecord};
+
+#[test]
+fn menu_record_defaults_keep_runtime_flags_on() {
+    let menu = MenuRecord::default();
+    assert!(menu.enabled);
+    assert!(menu.visible);
+    assert!(menu.keep_alive);
+    assert!(menu.always_show);
+    assert!(!menu.iframe);
+    assert!(!menu.fixed_tab);
+    assert!(!menu.hide_tab);
+    assert!(menu.query_params.is_empty());
+}
 
 #[test]
 fn every_leaf_menu_has_component_key() {

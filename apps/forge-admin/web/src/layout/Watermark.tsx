@@ -1,10 +1,10 @@
-import { useGetIdentity } from "@refinedev/core";
+import { useIdentity } from "@/admin";
 import { useThemeSettings } from "../theme-context";
 
 /** Non-interactive content watermark (username + date). */
 export function Watermark() {
   const { settings } = useThemeSettings();
-  const { data: identity } = useGetIdentity<{ name?: string }>();
+  const { data: identity } = useIdentity<{ name?: string }>();
   if (!settings.watermark) return null;
   const label = `${identity?.name || "Forge"} · ${new Date().toLocaleDateString()}`;
   return (

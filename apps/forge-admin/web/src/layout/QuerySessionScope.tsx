@@ -1,4 +1,4 @@
-import { useGetIdentity } from "@refinedev/core";
+import { useIdentity } from "@/admin";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
 import {
@@ -14,7 +14,7 @@ const QUERY_SCOPE_USER_KEY = "forge_query_scope_user";
  */
 export function QuerySessionScope({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const { data: identity, isLoading } = useGetIdentity<{ id?: string }>();
+  const { data: identity, isLoading } = useIdentity<{ id?: string }>();
 
   useEffect(() => {
     registerQueryClient(queryClient);

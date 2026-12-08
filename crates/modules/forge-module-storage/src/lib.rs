@@ -53,7 +53,7 @@ fn permission_codes() -> Vec<&'static str> {
     ]
 }
 
-fn menu_seeds() -> Vec<MenuSeed> {
+pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![MenuSeed {
         id: "ops.files".into(),
         parent_id: Some("ops".into()),
@@ -65,6 +65,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
         menu_type: "menu".into(),
         sort: 2,
         owner_id: MODULE_ID.into(),
+    icon: Some("ri:folder-3-line".into()),
+    ..MenuSeed::default()
     }]
 }
 
@@ -162,7 +164,7 @@ impl ContributedModule for StorageModule {
         };
         Ok(ModuleContributions {
             migrations: MigrationContribution::owner(MODULE_ID),
-            menus: MenuContribution::from_seeds(menu_seeds()),
+            menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(audit_resources()),
             ..ModuleContributions::default()

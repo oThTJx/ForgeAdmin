@@ -24,5 +24,8 @@ pub fn append(menus: &mut Vec<MenuSeed>, permission_codes: &mut Vec<String>) {
         menu_type: "menu".into(),
         sort: 36,
         owner_id: OWNER.into(),
+        icon: Some("ri:robot-2-line".into()),
+        visible: false,
+        ..MenuSeed::default()
     });
 }

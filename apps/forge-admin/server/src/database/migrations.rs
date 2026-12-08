@@ -177,6 +177,11 @@ fn host_migrations() -> Vec<Migration> {
         "assistant-postgres-fts",
         forge_assistant::PG_KB_SCHEMA_SQL.to_string(),
     ));
+    migrations.push(Migration::new(
+        19,
+        "menu-presentation-fields",
+        forge_module_system::MENU_PRESENTATION_SQL.to_string(),
+    ));
     migrations
 }
 

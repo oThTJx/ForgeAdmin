@@ -28,6 +28,8 @@ use std::sync::Arc;
 pub struct ModuleAssembly {
     /// Open registration: host binds remaining seams then `finish()`.
     pub registration: ModuleRegistration,
+    /// Enabled Module ids (for menu seed owner reconciliation).
+    pub module_ids: Vec<ModuleId>,
     pub menus: Vec<MenuSeed>,
     pub permission_codes: Vec<String>,
     pub public_routes: axum::Router,
@@ -140,6 +142,7 @@ pub fn build_modules(
 
     Ok(ModuleAssembly {
         registration,
+        module_ids,
         menus,
         permission_codes,
         public_routes: public.router,
@@ -210,6 +213,7 @@ pub async fn assemble(
     extra: ExtraAssembleSlots,
 ) -> Result<ModuleAssembly, String> {
     let executor: Arc<dyn Executor> = Arc::new(db.clone());
+    #[cfg_attr(not(feature = "module-distribution"), allow(unused_mut))]
     let mut host = HostServices {
         executor: Some(SharedExecutor(executor)),
         messaging,

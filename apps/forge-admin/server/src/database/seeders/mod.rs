@@ -24,6 +24,7 @@ pub struct ProductSeedInput {
     pub hasher: Arc<dyn PasswordHasher>,
     pub inbox: Option<Arc<dyn InboxStore>>,
     pub menus: Vec<MenuSeed>,
+    pub active_owner_ids: Vec<String>,
     pub db: Arc<dyn Executor>,
     /// When false (default), skip orders/CRM demo sample seeders.
     pub seed_samples: bool,
@@ -35,6 +36,7 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
     registry.register(Arc::new(MenusSeeder {
         catalog: input.catalog.clone(),
         menus: input.menus,
+        active_owner_ids: input.active_owner_ids,
     }))?;
     let seed_samples = input.seed_samples;
     let sample_password = input.admin_password.clone();

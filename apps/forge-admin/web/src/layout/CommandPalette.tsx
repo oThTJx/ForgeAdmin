@@ -6,7 +6,6 @@ import {
   ReloadOutlined,
   SearchOutlined,
   SettingOutlined,
-  UserOutlined,
 } from "@ant-design/icons";
 import type { MenuItem } from "@/admin";
 import { useLogout } from "@refinedev/core";
@@ -138,8 +137,9 @@ export function CommandPalette({
         },
       }));
 
-    const menus: PaletteItem[] = [
-      ...(flat ?? []).map((item: MenuItem) => ({
+    const menus: PaletteItem[] = (flat ?? [])
+      .filter((item: MenuItem) => item.visible !== false)
+      .map((item: MenuItem) => ({
         key: `menu:${item.path}`,
         label: item.title,
         hint: pageHint,
@@ -150,23 +150,7 @@ export function CommandPalette({
           openTab(item.path);
           onClose();
         },
-      })),
-      ...(flat?.some((item) => item.path === "/profile")
-        ? []
-        : [
-            {
-              key: "menu:/profile",
-              label: t("layout.profile"),
-              hint: pageHint,
-              group: "pages" as const,
-              icon: <UserOutlined />,
-              run: () => {
-                openTab("/profile");
-                onClose();
-              },
-            },
-          ]),
-    ];
+      }));
 
     const items = [...actions, ...openPages, ...menus];
     const needle = query.trim().toLowerCase();

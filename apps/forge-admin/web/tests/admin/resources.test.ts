@@ -71,6 +71,11 @@ describe("admin resource presentation metadata", () => {
   it("has translated labels for every visible table column after alias mapping", () => {
     const missing: string[] = [];
     for (const resource of Object.values(crudResources)) {
+      // Menus use a dedicated admin page; schema resource is authz-only.
+      if (resource.schemaId === "system.menus" || resource.key === "system.menus") {
+        expect(tableColumns(resource)).toEqual([]);
+        continue;
+      }
       for (const column of tableColumns(resource)) {
         if (!column.labelKey) continue;
         for (const locale of ["zh-CN", "en-US"] as const) {

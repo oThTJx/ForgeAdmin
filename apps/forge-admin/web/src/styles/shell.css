@@ -42,6 +42,39 @@
     width: min(236px, 86vw) !important;
     max-width: 86vw;
   }
+
+  /* Below `lg`, ProLayout keeps the global header in normal flow while
+     `.fa-content` still used full `100dvh`. That stacked to header+viewport
+     and produced a page scrollbar beside `.fa-tab-pane`. Cap the shell and
+     let content fill the remainder so only the tab pane scrolls. */
+  .fa-shell {
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .fa-shell .ant-pro-layout,
+  .fa-shell .ant-pro-layout > .ant-layout,
+  .fa-shell .ant-pro-layout-container {
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .fa-shell .ant-pro-layout-container {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .fa-shell .fa-content,
+  .fa-shell .fa-content.is-side,
+  .fa-shell .fa-content.is-top {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+  }
 }
 
 .fa-shell .ant-pro-sider {
@@ -742,6 +775,76 @@
 
 .fa-tab-pane.is-current {
   z-index: 2;
+}
+
+.fa-iframe-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: var(--fa-canvas);
+}
+
+.fa-iframe-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--fa-space-2);
+  padding: var(--fa-space-2) var(--fa-space-3);
+  border-bottom: 1px solid var(--fa-border);
+}
+
+.fa-iframe-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fa-text-2);
+  font-size: 0.8125rem;
+}
+
+.fa-iframe-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #fff;
+}
+
+.fa-icon-picker-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fa-icon-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 6px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--fa-border);
+  border-radius: 8px;
+}
+
+.fa-icon-picker-cell {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--fa-text);
+}
+
+.fa-icon-picker-cell:hover,
+.fa-icon-picker-cell.is-active {
+  border-color: var(--fa-border-strong, var(--fa-border));
+  background: var(--fa-menu-selected-bg);
 }
 
 .fa-app-footer {

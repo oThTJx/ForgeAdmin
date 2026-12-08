@@ -1,7 +1,11 @@
 import { LogoutOutlined, ReloadOutlined } from "@ant-design/icons";
-import { formatDateTime, hasPermission, type SessionRow } from "@/admin";
+import {
+  formatDateTime,
+  hasPermission,
+  useIdentity,
+  type SessionRow,
+} from "@/admin";
 import { App, Button, Popconfirm, Table, Tag, Tooltip, Typography } from "antd";
-import { useGetIdentity } from "@refinedev/core";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
@@ -14,7 +18,7 @@ import { useAsyncResource } from "../shell/use-async-resource";
 export function SessionsPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
-  const { data: identity } = useGetIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity<{ permissions?: string[] }>();
   const permissions = identity?.permissions ?? [];
   const allowKick = hasPermission(permissions, "system.session", "kick");
   const resource = useAsyncResource(

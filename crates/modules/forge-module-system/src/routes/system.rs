@@ -1,20 +1,23 @@
 //! System catalog routes: roles, menus, departments, dictionaries, parameters.
 
 use super::{
-    page_records, require_perm, SharedCatalog, SharedInvalidation, SharedPermissionCodes,
-    SharedUsers,
+    page_records, require_any_perm, require_perm, SharedCatalog, SharedInvalidation,
+    SharedPermissionCodes, SharedUsers,
 };
 use crate::catalog::{
-    DeptRecord, DictItemRecord, DictTypeRecord, MenuRecord, ParamRecord, RoleRecord,
+    DeptRecord, DictItemRecord, DictTypeRecord, MenuWrite, ParamRecord, RoleRecord,
 };
+use crate::menu_tree::authorized_menu_tree;
+use crate::menu_validate::{validate_menu, validate_menu_delete};
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
 use forge_web_axum::WebError;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 //    roles
@@ -161,75 +164,45 @@ pub(super) async fn list_permission_codes(
 pub(super) async fn list_menus_admin(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
-    Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "system.menu.access")?;
-    let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
-    let (data, total) = page_records(menus, &params);
-    Ok(Json(json!({ "data": data, "total": total })))
+    require_any_perm(&user, &["system.menu.access", "system.role.access"])?;
+    let mut menus = catalog.list_menus().await.map_err(WebError::Internal)?;
+    menus.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.id.cmp(&b.id)));
+    let total = menus.len();
+    Ok(Json(json!({ "data": menus, "total": total })))
 }
 
 pub(super) async fn menus_tree(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
 ) -> Result<Json<Value>, WebError> {
-    let all = catalog.list_menus().await.map_err(WebError::Internal)?;
-    let allowed: Vec<_> = all
-        .into_iter()
-        .filter(|m| {
-            if !m.visible {
-                return false;
-            }
-            match &m.permission {
-                None => true,
-                Some(p) => {
-                    permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), p)
-                        || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
-                }
-            }
-        })
+    let extra = catalog
+        .get_user_extra(user.user.id.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    let roles = catalog.list_roles().await.map_err(WebError::Internal)?;
+    let granted: BTreeSet<String> = roles
+        .iter()
+        .filter(|role| extra.role_ids.iter().any(|id| id == &role.id))
+        .flat_map(|role| role.menu_ids.iter().cloned())
         .collect();
-    Ok(Json(json!({ "data": build_tree(&allowed) })))
-}
-
-fn build_tree(menus: &[MenuRecord]) -> Vec<Value> {
-    fn children_of(menus: &[MenuRecord], parent: Option<&str>) -> Vec<Value> {
-        menus
-            .iter()
-            .filter(|m| m.parent_id.as_deref() == parent)
-            .map(|m| {
-                json!({
-                    "id": m.id,
-                    "parent_id": m.parent_id,
-                    "title": m.title,
-                    "title_i18n": m.title_i18n,
-                    "path": m.path,
-                    "component_key": m.component_key,
-                    "permission": m.permission,
-                    "menu_type": m.menu_type,
-                    "sort": m.sort,
-                    "children": children_of(menus, Some(&m.id)),
-                })
-            })
-            .collect()
-    }
-    children_of(menus, None)
+    let wildcard = permissions_grant(user.user.permissions.iter().map(String::as_str), "*");
+    let all = catalog.list_menus().await.map_err(WebError::Internal)?;
+    let tree = authorized_menu_tree(&user.user.permissions, &granted, wildcard, all);
+    Ok(Json(json!({ "data": tree })))
 }
 
 pub(super) async fn save_menu(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
     State(audit): State<SharedAudit>,
-    Json(mut menu): Json<MenuRecord>,
+    Json(write): Json<MenuWrite>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.menu.update")?;
-    if menu.id.is_empty() {
-        menu.id = Uuid::new_v4().to_string();
-    }
-    let before = catalog
-        .get_menu(menu.id.clone())
-        .await
-        .map_err(WebError::Internal)?;
+    let all = catalog.list_menus().await.map_err(WebError::Internal)?;
+    let id = Uuid::new_v4().to_string();
+    let menu = write.into_record(id, None, true);
+    validate_menu(&menu, &all).map_err(|e| WebError::BadRequest(e.code().into()))?;
     catalog
         .save_menu(menu.clone())
         .await
@@ -239,8 +212,40 @@ pub(super) async fn save_menu(
         Some(&user.user.id),
         "system.menus",
         Some(&menu.id),
-        if before.is_some() { "update" } else { "create" },
-        before.and_then(|o| serde_json::to_value(o).ok()),
+        "create",
+        None,
+        serde_json::to_value(&menu).ok(),
+    )
+    .await?;
+    Ok(Json(json!({ "data": menu })))
+}
+
+pub(super) async fn save_menu_put(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
+    Json(write): Json<MenuWrite>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "system.menu.update")?;
+    let all = catalog.list_menus().await.map_err(WebError::Internal)?;
+    let before = all.iter().find(|m| m.id == id).cloned();
+    let Some(existing) = before.clone() else {
+        return Err(WebError::NotFound);
+    };
+    let menu = write.into_record(id.clone(), existing.owner_id.clone(), true);
+    validate_menu(&menu, &all).map_err(|e| WebError::BadRequest(e.code().into()))?;
+    catalog
+        .save_menu(menu.clone())
+        .await
+        .map_err(WebError::Internal)?;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "system.menus",
+        Some(&menu.id),
+        "update",
+        serde_json::to_value(&existing).ok(),
         serde_json::to_value(&menu).ok(),
     )
     .await?;
@@ -254,10 +259,11 @@ pub(super) async fn delete_menu(
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.menu.delete")?;
-    let before = catalog
-        .get_menu(id.clone())
-        .await
-        .map_err(WebError::Internal)?;
+    let all = catalog.list_menus().await.map_err(WebError::Internal)?;
+    let Some(before) = all.iter().find(|m| m.id == id).cloned() else {
+        return Err(WebError::NotFound);
+    };
+    validate_menu_delete(&before, &all).map_err(|e| WebError::BadRequest(e.code().into()))?;
     catalog
         .delete_menu(id.clone())
         .await
@@ -268,8 +274,38 @@ pub(super) async fn delete_menu(
         "system.menus",
         Some(&id),
         "delete",
-        before.and_then(|o| serde_json::to_value(o).ok()),
+        serde_json::to_value(&before).ok(),
         None,
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct ReorderMenus {
+    pub parent_id: Option<String>,
+    pub ordered_ids: Vec<String>,
+}
+
+pub(super) async fn reorder_menus(
+    user: CurrentUser,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
+    Json(body): Json<ReorderMenus>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "system.menu.update")?;
+    catalog
+        .reorder_menus(body.parent_id.clone(), body.ordered_ids.clone())
+        .await
+        .map_err(WebError::BadRequest)?;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "system.menus",
+        None,
+        "reorder",
+        None,
+        serde_json::to_value(&body).ok(),
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
@@ -620,17 +656,6 @@ pub(super) async fn save_role_put(
         Json(role),
     )
     .await
-}
-
-pub(super) async fn save_menu_put(
-    user: CurrentUser,
-    Path(id): Path<String>,
-    State(catalog): State<SharedCatalog>,
-    State(audit): State<SharedAudit>,
-    Json(mut menu): Json<MenuRecord>,
-) -> Result<Json<Value>, WebError> {
-    menu.id = id;
-    save_menu(user, State(catalog), State(audit), Json(menu)).await
 }
 
 pub(super) async fn save_dept_put(

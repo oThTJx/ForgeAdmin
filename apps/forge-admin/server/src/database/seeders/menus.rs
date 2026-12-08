@@ -5,6 +5,7 @@ use forge_seed::{report, SeedContext, SeedFuture, SeedReport, Seeder};
 pub struct MenusSeeder {
     pub catalog: SharedCatalog,
     pub menus: Vec<MenuSeed>,
+    pub active_owner_ids: Vec<String>,
 }
 
 impl Seeder for MenusSeeder {
@@ -13,9 +14,8 @@ impl Seeder for MenusSeeder {
     }
 
     fn version(&self) -> u64 {
-        // Bump when Module/host menu contributions grow.
-        // v8: operator-domain navigation groups.
-        8
+        // v9: full MenuSeed fields + sync_menu_seeds + role menu_ids backfill.
+        9
     }
 
     fn order(&self) -> i32 {
@@ -23,24 +23,30 @@ impl Seeder for MenusSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v8-operator-domain-navigation"
+        "v9-menu-presentation-sync"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {
         Box::pin(async move {
-            apply_menu_seeds(self.catalog.as_ref(), &self.menus)
+            let sync = apply_menu_seeds(
+                self.catalog.as_ref(),
+                &self.active_owner_ids,
+                &self.menus,
+            )
+            .await
+            .map_err(|e| forge_seed::SeedError::RunFailed {
+                id: self.id().into(),
+                message: e,
+            })?;
+            let granted = self
+                .catalog
+                .grant_all_enabled_menus_to_empty_non_wildcard_roles()
                 .await
                 .map_err(|e| forge_seed::SeedError::RunFailed {
                     id: self.id().into(),
                     message: e,
                 })?;
-            for seed in &self.menus {
-                let _ = self
-                    .catalog
-                    .backfill_menu_i18n(seed.id.clone(), seed.title_i18n.clone())
-                    .await;
-            }
-            Ok(report(self.menus.len() as u64, 0))
+            Ok(report(sync.upserted + granted, sync.deleted))
         })
     }
 }

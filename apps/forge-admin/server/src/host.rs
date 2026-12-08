@@ -390,6 +390,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(feature = "agent-run")]
     crate::wiring::runs_contrib::append(&mut modules.menus, &mut modules.permission_codes);
     let menus = modules.menus.clone();
+    let active_owner_ids =
+        wiring::menu_owners::active_menu_owner_ids(&modules.module_ids, &menus);
     let seed_inbox = messaging_enabled.then(|| inbox_store.clone());
 
     let login_mfa = Arc::new(LoginMfaDeps {
@@ -568,6 +570,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             hasher: hasher_bind,
             inbox: seed_inbox,
             menus,
+            active_owner_ids,
         })
         .await?;
     }

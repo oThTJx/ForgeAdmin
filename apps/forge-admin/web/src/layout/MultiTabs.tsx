@@ -28,6 +28,7 @@ import type { MenuProps } from "antd";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -128,7 +129,7 @@ function SortableTab({
 
 export function MultiTabs() {
   const {
-    tabs,
+    tabs: allTabs,
     active,
     openTab,
     closeTab,
@@ -139,6 +140,10 @@ export function MultiTabs() {
     reorderTabs,
     refreshTab,
   } = useTabs();
+  const tabs = useMemo(
+    () => allTabs.filter((tab) => !tab.hidden),
+    [allTabs],
+  );
   const { t } = useTranslation();
   const tabsRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);

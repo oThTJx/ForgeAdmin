@@ -90,7 +90,7 @@ fn permission_codes() -> Vec<&'static str> {
     ]
 }
 
-fn menu_seeds() -> Vec<MenuSeed> {
+pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "system.infra".into(),
@@ -103,6 +103,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 10,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:links-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.mail".into(),
@@ -115,6 +117,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 1,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:links-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.sms".into(),
@@ -127,6 +131,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 2,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:links-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.storage".into(),
@@ -139,6 +145,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 3,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:folder-3-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.channels".into(),
@@ -151,6 +159,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 4,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:links-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.payment".into(),
@@ -163,6 +173,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 5,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:links-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.ai".into(),
@@ -175,6 +187,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 6,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:links-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.ai.providers".into(),
@@ -187,6 +201,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 1,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:links-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.ai.models".into(),
@@ -199,6 +215,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 2,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:links-line".into()),
+        ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.ai.routing".into(),
@@ -211,6 +229,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 3,
             owner_id: MODULE_ID.into(),
+        icon: Some("ri:links-line".into()),
+        ..MenuSeed::default()
         },
     ]
 }
@@ -287,7 +307,7 @@ impl ContributedModule for IntegrationsModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
         Ok(ModuleContributions {
             migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
-            menus: MenuContribution::from_seeds(menu_seeds()),
+            menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             ..ModuleContributions::default()
         })

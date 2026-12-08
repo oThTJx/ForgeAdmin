@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MenuNode } from "../../src/admin/shell/types";
+import type { MenuNode } from "@/admin/menu/model";
 import {
   clearCachedMenuTree,
   readCachedMenuTree,
@@ -25,25 +25,82 @@ function memoryStorage(): WebStorage {
   };
 }
 
-const tree = [
-  { id: "dashboard", title: "Dashboard", children: [] },
-] as unknown as MenuNode[];
+const tree: MenuNode[] = [
+  {
+    id: "dashboard",
+    title: "Dashboard",
+    menu_type: "menu",
+    sort: 0,
+    path: "/dashboard",
+    component_key: "dashboard",
+    enabled: true,
+    visible: true,
+    keep_alive: true,
+    iframe: false,
+    fixed_tab: false,
+    hide_tab: false,
+    always_show: true,
+    badge_dot: false,
+    children: [],
+  },
+];
 
 describe("menu-cache", () => {
-  it("round-trips the menu tree per user", () => {
+  it("ignores and removes the unversioned old cache", () => {
+    const storage = memoryStorage();
+    storage.setItem("forge_menu_tree:user-a", JSON.stringify([{ id: "old" }]));
+    expect(readCachedMenuTree(storage, "user-a")).toBeNull();
+    expect(storage.getItem("forge_menu_tree:user-a")).toBeNull();
+  });
+
+  it("round-trips only forge_menu_tree:v2", () => {
     const storage = memoryStorage();
     writeCachedMenuTree(storage, "user-a", tree);
-
+    expect(storage.getItem("forge_menu_tree:v2:user-a")).not.toBeNull();
     expect(readCachedMenuTree(storage, "user-a")).toEqual(tree);
     expect(readCachedMenuTree(storage, "user-b")).toBeNull();
   });
 
   it("ignores corrupt or non-array payloads", () => {
     const storage = memoryStorage();
-    storage.setItem("forge_menu_tree:user-a", "{not-json");
+    storage.setItem("forge_menu_tree:v2:user-a", "{not-json");
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
 
-    storage.setItem("forge_menu_tree:user-a", JSON.stringify({ id: "x" }));
+    storage.setItem("forge_menu_tree:v2:user-a", JSON.stringify({ id: "x" }));
+    expect(readCachedMenuTree(storage, "user-a")).toBeNull();
+  });
+
+  it("drops incomplete node shapes", () => {
+    const storage = memoryStorage();
+    storage.setItem(
+      "forge_menu_tree:v2:user-a",
+      JSON.stringify([{ id: "dashboard", title: "Dashboard" }]),
+    );
+    expect(readCachedMenuTree(storage, "user-a")).toBeNull();
+
+    storage.setItem(
+      "forge_menu_tree:v2:user-a",
+      JSON.stringify([
+        {
+          id: "dashboard",
+          title: "Dashboard",
+          menu_type: "menu",
+          sort: 0,
+        },
+      ]),
+    );
+    expect(readCachedMenuTree(storage, "user-a")).toBeNull();
+    expect(storage.getItem("forge_menu_tree:v2:user-a")).toBeNull();
+
+    storage.setItem(
+      "forge_menu_tree:v2:user-a",
+      JSON.stringify([
+        {
+          ...tree[0],
+          menu_type: "button",
+        },
+      ]),
+    );
     expect(readCachedMenuTree(storage, "user-a")).toBeNull();
   });
 

@@ -2,12 +2,12 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: a17d68ba00cdec929023932e58733b09b3829007969ac3f16c49f8fcfe381576
+ * SHA-256: 973cf7255fff20283fff565cbab3c0bf5ed3e60be460cda73c5156c834f0226e
  */
 
 export const ADMIN_SCHEMA_VERSION = 1 as const;
-export const ADMIN_SCHEMA_CHECKSUM = "751023801673a1f1" as const;
-export const ADMIN_SCHEMA_SHA256 = "a17d68ba00cdec929023932e58733b09b3829007969ac3f16c49f8fcfe381576" as const;
+export const ADMIN_SCHEMA_CHECKSUM = "44ac14ba6edccfd6" as const;
+export const ADMIN_SCHEMA_SHA256 = "973cf7255fff20283fff565cbab3c0bf5ed3e60be460cda73c5156c834f0226e" as const;
 
 export const RESOURCE_IDS = [
   "activities",
@@ -303,13 +303,27 @@ export type SystemLoginLogsInput = {
 };
 
 export type SystemMenusRow = {
+    active_path?: string;
+    always_show?: boolean;
+    badge_dot?: boolean;
+    badge_text?: string;
     component_key?: string;
+    description?: string;
+    enabled?: boolean;
+    fixed_tab?: boolean;
+    hide_tab?: boolean;
+    icon?: string;
     id: string;
+    iframe?: boolean;
+    keep_alive?: boolean;
+    link_url?: string;
     menu_type?: string;
     owner_id?: string;
     parent_id?: string;
     path?: string;
     permission?: string;
+    query_params?: unknown;
+    redirect?: string;
     sort?: number;
     title: string;
     title_i18n?: unknown;
@@ -317,11 +331,25 @@ export type SystemMenusRow = {
 };
 
 export type SystemMenusInput = {
+    active_path?: string;
+    always_show?: boolean;
+    badge_dot?: boolean;
+    badge_text?: string;
     component_key?: string;
+    description?: string;
+    enabled?: boolean;
+    fixed_tab?: boolean;
+    hide_tab?: boolean;
+    icon?: string;
+    iframe?: boolean;
+    keep_alive?: boolean;
+    link_url?: string;
     menu_type?: string;
     parent_id?: string;
     path?: string;
     permission?: string;
+    query_params?: unknown;
+    redirect?: string;
     sort?: number;
     title: string;
     title_i18n?: unknown;
@@ -557,7 +585,7 @@ export type ResourceTypeMap = {
     id: "system.menus";
     row: SystemMenusRow;
     input: SystemMenusInput;
-    fields: "component_key" | "id" | "menu_type" | "owner_id" | "parent_id" | "path" | "permission" | "sort" | "title" | "title_i18n" | "visible";
+    fields: "active_path" | "always_show" | "badge_dot" | "badge_text" | "component_key" | "description" | "enabled" | "fixed_tab" | "hide_tab" | "icon" | "id" | "iframe" | "keep_alive" | "link_url" | "menu_type" | "owner_id" | "parent_id" | "path" | "permission" | "query_params" | "redirect" | "sort" | "title" | "title_i18n" | "visible";
     actions: "create" | "delete" | "update";
     componentKeys: never;
   };
@@ -635,7 +663,7 @@ export const RESOURCES = {
   "system.dict_items": {"id":"system.dict_items","accessPermission":"system.dict.access","ownerId":"forge.module.system","fields":["id","label","label_i18n","sort","type_code","value"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.dict_types": {"id":"system.dict_types","accessPermission":"system.dict.access","ownerId":"forge.module.system","fields":["code","id","name"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.login_logs": {"id":"system.login_logs","accessPermission":"system.login_log.access","ownerId":"forge.module.system","fields":["at_unix","entry","id","message","success","user_id","username"],"actions":[],"componentKeys":[]} as const,
-  "system.menus": {"id":"system.menus","accessPermission":"system.menu.access","ownerId":"forge.module.system","fields":["component_key","id","menu_type","owner_id","parent_id","path","permission","sort","title","title_i18n","visible"],"actions":["create","delete","update"],"componentKeys":[]} as const,
+  "system.menus": {"id":"system.menus","accessPermission":"system.menu.access","ownerId":"forge.module.system","fields":["active_path","always_show","badge_dot","badge_text","component_key","description","enabled","fixed_tab","hide_tab","icon","id","iframe","keep_alive","link_url","menu_type","owner_id","parent_id","path","permission","query_params","redirect","sort","title","title_i18n","visible"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.monitor": {"id":"system.monitor","accessPermission":"system.monitor.access","ownerId":"forge.module.system","fields":["collected_at_unix","id","metrics"],"actions":[],"componentKeys":[]} as const,
   "system.params": {"id":"system.params","accessPermission":"system.param.access","ownerId":"forge.module.system","fields":["id","key","remark","value"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.roles": {"id":"system.roles","accessPermission":"system.role.access","ownerId":"forge.module.system","fields":["id","menu_ids","name","permissions","remark"],"actions":["create","delete","update"],"componentKeys":[]} as const,

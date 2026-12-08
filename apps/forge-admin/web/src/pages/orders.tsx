@@ -1,14 +1,13 @@
 import { App, Button, Popconfirm, Space } from "antd";
-import { useGetIdentity } from "@refinedev/core";
 import { useTranslation } from "react-i18next";
-import { hasPermission, ordersResource } from "@/admin";
+import { hasPermission, ordersResource, useIdentity } from "@/admin";
 import { adminApi } from "@/forge-client";
 import { CrudModalPage } from "./crud-page";
 
 export function OrderList() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const { data: identity } = useGetIdentity<{ permissions?: string[] }>();
+  const { data: identity } = useIdentity<{ permissions?: string[] }>();
   const permissions = identity?.permissions ?? [];
   const allowMarkPaid = hasPermission(permissions, "orders", "mark_paid");
   const allowCancel = hasPermission(permissions, "orders", "cancel");

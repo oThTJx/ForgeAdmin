@@ -43,7 +43,7 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .provides("agent.run.case_analysis")
 }
 
-fn menu_seeds() -> Vec<MenuSeed> {
+pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![MenuSeed {
         id: MENU_ID.into(),
         parent_id: None,
@@ -55,6 +55,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
         menu_type: "menu".into(),
         sort: 38,
         owner_id: MODULE_ID.into(),
+    icon: Some("ri:file-search-line".into()),
+    ..MenuSeed::default()
     }]
 }
 
@@ -90,7 +92,7 @@ impl ContributedModule for CaseAnalysisModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
         Ok(ModuleContributions {
             run_kinds: RunKindContribution::single(RUN_KIND),
-            menus: MenuContribution::from_seeds(menu_seeds()),
+            menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             ..ModuleContributions::default()
         })
     }

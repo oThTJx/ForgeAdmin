@@ -177,7 +177,7 @@ fn permission_codes() -> Vec<&'static str> {
     ]
 }
 
-fn menu_seeds() -> Vec<MenuSeed> {
+pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![MenuSeed {
         id: "biz.orders".into(),
         parent_id: Some("business".into()),
@@ -189,6 +189,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
         menu_type: "menu".into(),
         sort: 10,
         owner_id: MODULE_ID.into(),
+    icon: Some("ri:shopping-cart-line".into()),
+    ..MenuSeed::default()
     }]
 }
 
@@ -288,7 +290,7 @@ impl ContributedModule for OrdersModule {
         Ok(ModuleContributions {
             migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
             providers: ResourceProviderContribution::single(RESOURCE_ID, provider),
-            menus: MenuContribution::from_seeds(menu_seeds()),
+            menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(vec![resource_definition()]),
             jobs: JobHandlerContribution::single(
