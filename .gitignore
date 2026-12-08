@@ -52,3 +52,6 @@ scripts/check-docs-claims.fixtures/.run/
 # --- Agent worktrees ---
 .worktrees/
 
+# --- Local scratch / agent logs (never commit) ---
+.tmp/
+
