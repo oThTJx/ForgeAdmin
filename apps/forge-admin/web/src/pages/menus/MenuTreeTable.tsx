@@ -4,6 +4,7 @@ import {
   PlusOutlined,
   EditOutlined,
   DeleteOutlined,
+  ReloadOutlined,
 } from "@ant-design/icons";
 import type { DragEndEvent } from "@dnd-kit/core";
 import {
@@ -19,27 +20,33 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { App, Button, Space, Switch, Table, Tag, Tooltip } from "antd";
+import { App, Button, Input, Space, Switch, Table, Tag, Tooltip } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { useMemo, useState, type CSSProperties, type Key } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type Key } from "react";
 import { useTranslation } from "react-i18next";
+import { AdminState } from "../../components/AdminState";
 import { MenuIcon } from "../../components/icon";
-import { menuNodeToWrite, siblingIds } from "./menu-admin-model";
+import { filterMenuTree, menuNodeToWrite, siblingIds } from "./menu-admin-model";
 import { useMenuMutations } from "./use-menus-admin";
 
 type Row = MenuTreeNode & { children?: Row[] };
 
-function SortableHandle({ id }: { id: string }) {
+function SortableHandle({ id, disabled }: { id: string; disabled?: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id });
+    useSortable({ id, disabled });
   const style: CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
-    cursor: "grab",
-    opacity: isDragging ? 0.5 : 1,
+    cursor: disabled ? "not-allowed" : "grab",
+    opacity: disabled ? 0.35 : isDragging ? 0.5 : 1,
   };
   return (
-    <span ref={setNodeRef} style={style} {...attributes} {...listeners}>
+    <span
+      ref={setNodeRef}
+      style={style}
+      {...(disabled ? {} : attributes)}
+      {...(disabled ? {} : listeners)}
+    >
       <HolderOutlined />
     </span>
   );
@@ -47,17 +54,35 @@ function SortableHandle({ id }: { id: string }) {
 
 export type MenuTreeTableProps = {
   rows: MenuNode[];
+  refreshing?: boolean;
+  onRefresh?: () => void;
   onCreate: (parentId?: string | null) => void;
   onEdit: (row: MenuNode) => void;
 };
 
-export function MenuTreeTable({ rows, onCreate, onEdit }: MenuTreeTableProps) {
+export function MenuTreeTable({
+  rows,
+  refreshing = false,
+  onRefresh,
+  onCreate,
+  onEdit,
+}: MenuTreeTableProps) {
   const { t } = useTranslation();
   const { modal } = App.useApp();
   const { save, remove, reorder } = useMenuMutations();
   const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
-  const tree = useMemo(() => buildMenuTree(rows) as Row[], [rows]);
+  const [query, setQuery] = useState("");
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+
+  const fullTree = useMemo(() => buildMenuTree(rows) as Row[], [rows]);
+  const filtered = useMemo(() => filterMenuTree(fullTree, query), [fullTree, query]);
+  const tree = filtered.tree as Row[];
+  const searching = query.trim().length > 0;
+
+  useEffect(() => {
+    if (!searching) return;
+    setExpandedKeys(filtered.expandKeys);
+  }, [filtered.expandKeys, searching]);
 
   const flatById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
 
@@ -67,6 +92,7 @@ export function MenuTreeTable({ rows, onCreate, onEdit }: MenuTreeTableProps) {
   };
 
   const onDragEnd = (event: DragEndEvent) => {
+    if (searching) return;
     const activeId = String(event.active.id);
     const overId = event.over ? String(event.over.id) : null;
     if (!overId || activeId === overId) return;
@@ -89,11 +115,17 @@ export function MenuTreeTable({ rows, onCreate, onEdit }: MenuTreeTableProps) {
     void reorder.mutateAsync({ parent_id: parentId, ordered_ids: ordered });
   };
 
+  const typeTag = (type: string) => {
+    if (type === "dir") return <Tag color="blue">{t("menus.dir")}</Tag>;
+    if (type === "link") return <Tag color="purple">{t("menus.link", { defaultValue: "Link" })}</Tag>;
+    return <Tag>{t("menus.menu")}</Tag>;
+  };
+
   const columns: ColumnsType<Row> = [
     {
       title: "",
       width: 36,
-      render: (_, row) => <SortableHandle id={row.id} />,
+      render: (_, row) => <SortableHandle id={row.id} disabled={searching} />,
     },
     {
       title: t("menus.titleLabel"),
@@ -111,13 +143,8 @@ export function MenuTreeTable({ rows, onCreate, onEdit }: MenuTreeTableProps) {
     {
       title: t("menus.type"),
       dataIndex: "menu_type",
-      width: 90,
-      render: (type: string) =>
-        type === "dir"
-          ? t("menus.dir")
-          : type === "link"
-            ? t("menus.link", { defaultValue: "Link" })
-            : t("menus.menu"),
+      width: 100,
+      render: (type: string) => typeTag(type),
     },
     {
       title: t("menus.path"),
@@ -206,26 +233,70 @@ export function MenuTreeTable({ rows, onCreate, onEdit }: MenuTreeTableProps) {
   ];
 
   const sortableIds = useMemo(() => rows.map((row) => row.id), [rows]);
+  const expandTargetKeys = useMemo(() => {
+    if (!searching) return rows.map((row) => row.id);
+    const keys: string[] = [];
+    const walk = (nodes: Row[]) => {
+      for (const node of nodes) {
+        if (node.children?.length) {
+          keys.push(node.id);
+          walk(node.children as Row[]);
+        }
+      }
+    };
+    walk(tree);
+    return keys;
+  }, [rows, searching, tree]);
 
   return (
-    <div>
-      <Space style={{ marginBottom: 12 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => onCreate(null)}>
-          {t("common.create")}
-        </Button>
-        <Button
-          onClick={() =>
-            setExpandedKeys(
-              expandedKeys.length > 0 ? [] : rows.map((row) => row.id),
-            )
-          }
-        >
-          {expandedKeys.length > 0 ? t("menus.collapseAll") : t("menus.expandAll")}
-        </Button>
-      </Space>
+    <div className="fa-card fa-table-card">
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          marginBottom: 12,
+          width: "100%",
+        }}
+      >
+        <div className="fa-protable-toolbar-start">
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => onCreate(null)}>
+            {t("common.create")}
+          </Button>
+          <Button
+            onClick={() =>
+              setExpandedKeys(expandedKeys.length > 0 ? [] : expandTargetKeys)
+            }
+          >
+            {expandedKeys.length > 0 ? t("menus.collapseAll") : t("menus.expandAll")}
+          </Button>
+        </div>
+        <Space wrap style={{ marginInlineStart: "auto" }}>
+          <Input.Search
+            allowClear
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onSearch={setQuery}
+            placeholder={t("menus.searchPlaceholder")}
+            style={{ width: 240 }}
+          />
+          {onRefresh ? (
+            <Button
+              icon={<ReloadOutlined />}
+              loading={refreshing}
+              onClick={onRefresh}
+            >
+              {t("common.refresh")}
+            </Button>
+          ) : null}
+        </Space>
+      </div>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
           <Table<Row>
+            className="fa-protable"
             rowKey="id"
             size="middle"
             pagination={false}
@@ -234,6 +305,24 @@ export function MenuTreeTable({ rows, onCreate, onEdit }: MenuTreeTableProps) {
             expandable={{
               expandedRowKeys: expandedKeys,
               onExpandedRowsChange: (keys) => setExpandedKeys([...keys]),
+            }}
+            locale={{
+              emptyText: searching ? (
+                <AdminState
+                  title={t("states.noRecordsTitle")}
+                  description={t("menus.emptySearchBody")}
+                />
+              ) : (
+                <AdminState
+                  title={t("menus.emptyTitle")}
+                  description={t("menus.emptyBody")}
+                  action={
+                    <Button type="primary" icon={<PlusOutlined />} onClick={() => onCreate(null)}>
+                      {t("common.create")}
+                    </Button>
+                  }
+                />
+              ),
             }}
           />
         </SortableContext>

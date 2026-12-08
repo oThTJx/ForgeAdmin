@@ -311,3 +311,92 @@ export function siblingIds(
     .sort((a, b) => a.sort - b.sort || a.id.localeCompare(b.id))
     .map((row) => row.id);
 }
+
+function menuNodeMatchesQuery(node: MenuTreeNode, query: string): boolean {
+  const i18nTitles = Object.values(node.title_i18n ?? {}).filter(
+    (part): part is string => Boolean(part && String(part).trim()),
+  );
+  const haystack = [
+    node.title,
+    ...i18nTitles,
+    node.path,
+    node.component_key,
+    node.permission,
+    node.link_url,
+    node.redirect,
+    node.active_path,
+  ]
+    .filter((part): part is string => Boolean(part && String(part).trim()))
+    .join("\n")
+    .toLowerCase();
+  return haystack.includes(query);
+}
+
+export type FilteredMenuTree = {
+  tree: MenuTreeNode[];
+  /** Ancestor ids that should stay expanded so matches remain visible. */
+  expandKeys: string[];
+};
+
+/** Filter a menu forest by keyword; keep ancestors of matches and return expand keys. */
+export function filterMenuTree(
+  tree: readonly MenuTreeNode[],
+  query: string,
+): FilteredMenuTree {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    return { tree: tree as MenuTreeNode[], expandKeys: [] };
+  }
+  const expandKeys: string[] = [];
+  const walk = (nodes: readonly MenuTreeNode[]): MenuTreeNode[] => {
+    const out: MenuTreeNode[] = [];
+    for (const node of nodes) {
+      const children = walk(node.children);
+      if (menuNodeMatchesQuery(node, q) || children.length > 0) {
+        if (children.length > 0) expandKeys.push(node.id);
+        out.push({ ...node, children });
+      }
+    }
+    return out;
+  };
+  return { tree: walk(tree), expandKeys };
+}
+
+/** Map validation codes onto draft fields for Ant Form error placement. */
+export function menuFieldForCode(
+  code: MenuFieldCode,
+): keyof MenuDraft | "title" {
+  switch (code) {
+    case "menu.type.invalid":
+    case "menu.dir.invalid_field":
+      return "menu_type";
+    case "menu.title.required":
+    case "menu.title.too_long":
+      return "title";
+    case "menu.sort.invalid":
+      return "sort";
+    case "menu.menu.required_path":
+    case "menu.link.path_required":
+      return "path";
+    case "menu.menu.target_required":
+      return "component_key";
+    case "menu.menu.invalid_field":
+      // link_url control is unmounted for menu type — surface on path instead
+      return "path";
+    case "menu.link.invalid_url":
+      return "link_url";
+    case "menu.link.invalid_field":
+      return "component_key";
+    case "menu.tab.conflict":
+      return "fixed_tab";
+    case "menu.query.invalid":
+    case "menu.text.too_long":
+      // query_params has no dedicated control; keep errors on a visible field
+      return "description";
+    case "menu.parent.not_directory":
+    case "menu.parent.cycle":
+      return "parent_id";
+    default:
+      return "title";
+  }
+}
