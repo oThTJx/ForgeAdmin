@@ -97,9 +97,40 @@ describe("KbPage", () => {
     expect(mocks.status).toHaveBeenCalledTimes(1);
   });
 
+  it("lists indexed documents before the operator enters a query", async () => {
+    mocks.search.mockResolvedValue({
+      citations: [
+        {
+          path: "docs/kb/faq-public.md",
+          version: "0123456789abcdef",
+          snippet: "Customer-facing refund guidance.",
+          audience: "public",
+        },
+      ],
+    });
+
+    render(pageTree());
+
+    await waitFor(() =>
+      expect(mocks.search).toHaveBeenCalledWith({
+        q: "",
+        audience: "operator",
+        limit: 20,
+      }),
+    );
+    expect(await screen.findByText("docs/kb/faq-public.md")).toBeTruthy();
+  });
+
   it("refetches the current search and keys a different audience separately", async () => {
     render(pageTree());
     await waitFor(() => expect(mocks.status).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(mocks.search).toHaveBeenCalledWith({
+        q: "",
+        audience: "operator",
+        limit: 20,
+      }),
+    );
 
     const input = screen.getByPlaceholderText(i18n.t("kb.queryPlaceholder"));
     fireEvent.change(input, { target: { value: "pricing" } });
@@ -118,7 +149,7 @@ describe("KbPage", () => {
     );
 
     fireEvent.click(screen.getByText(i18n.t("kb.search")).closest("button")!);
-    await waitFor(() => expect(mocks.search).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mocks.search).toHaveBeenCalledTimes(3));
 
     const audience = document.querySelector(".ant-select-selector") as HTMLElement;
     fireEvent.mouseDown(audience);

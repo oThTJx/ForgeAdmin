@@ -339,6 +339,40 @@
   gap: 0;
 }
 
+.fa-menu-leaf-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fa-menu-badge,
+.fa-menu-badge-dot {
+  flex: none;
+  margin-inline-start: 6px;
+}
+
+.fa-menu-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--fa-brand);
+  color: var(--fa-control-fg);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.fa-menu-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fa-danger);
+}
+
 /* Icon rail: size the wrapper only — never also margin the inner .anticon
    (that doubled the gap between icon and label). */
 .fa-shell
@@ -812,39 +846,170 @@
   background: #fff;
 }
 
-.fa-icon-picker-current {
+.fa-icon-picker {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 360px;
+}
+
+.fa-icon-picker-trigger {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 10px 4px 6px;
+  border: 1px solid var(--fa-border);
+  border-radius: var(--fa-radius-sm);
+  background: var(--fa-card-bg);
+  color: var(--fa-text-1);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.fa-icon-picker-trigger:hover,
+.fa-icon-picker-trigger.is-open {
+  border-color: var(--fa-brand);
+}
+
+.fa-icon-picker-trigger.is-open {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fa-brand) 18%, transparent);
+}
+
+.fa-icon-picker-preview {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--fa-radius-xs);
+  background: color-mix(in srgb, var(--fa-ink) 4%, transparent);
+  color: var(--fa-text-1);
+}
+
+.fa-icon-picker-preview-empty {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px dashed var(--fa-border);
+}
+
+.fa-icon-picker-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  font-size: var(--fa-font-sm);
+  color: var(--fa-text-2);
+}
+
+.fa-icon-picker-trigger.has-value .fa-icon-picker-label {
+  color: var(--fa-text-1);
+  font-family: var(--fa-font-mono);
+  font-size: 12px;
+}
+
+.fa-icon-picker-caret {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--fa-text-3);
+}
+
+.fa-icon-picker-clear {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--fa-border);
+  border-radius: var(--fa-radius-xs);
+  background: var(--fa-card-bg);
+  color: var(--fa-text-3);
+  cursor: pointer;
+}
+
+.fa-icon-picker-clear:hover {
+  color: var(--fa-text-1);
+  border-color: var(--fa-border-strong, var(--fa-border));
+}
+
+.fa-icon-picker-overlay .ant-popover-inner {
+  padding: 12px;
+}
+
+.fa-icon-picker-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(360px, 72vw);
+}
+
+.fa-icon-picker-panel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+}
+
+.fa-icon-picker-meta {
+  font-size: var(--fa-font-xs);
+  color: var(--fa-text-3);
+  white-space: nowrap;
+}
+
+.fa-icon-picker-loading {
+  display: grid;
+  place-items: center;
+  min-height: 160px;
 }
 
 .fa-icon-picker-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
-  gap: 6px;
-  max-height: 240px;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+  max-height: 260px;
   overflow: auto;
   padding: 4px;
   border: 1px solid var(--fa-border);
-  border-radius: 8px;
+  border-radius: var(--fa-radius-sm);
+  background: color-mix(in srgb, var(--fa-ink) 2%, var(--fa-card-bg));
 }
 
 .fa-icon-picker-cell {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  aspect-ratio: 1;
+  min-height: 36px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--fa-radius-xs);
   background: transparent;
   cursor: pointer;
-  color: var(--fa-text);
+  color: var(--fa-text-1);
 }
 
-.fa-icon-picker-cell:hover,
+.fa-icon-picker-cell:hover {
+  background: color-mix(in srgb, var(--fa-ink) 6%, transparent);
+}
+
 .fa-icon-picker-cell.is-active {
-  border-color: var(--fa-border-strong, var(--fa-border));
-  background: var(--fa-menu-selected-bg);
+  border-color: var(--fa-brand);
+  background: color-mix(in srgb, var(--fa-brand) 12%, transparent);
+  color: var(--fa-brand);
+}
+
+.fa-icon-picker-more {
+  align-self: flex-start;
+  padding-inline: 0;
 }
 
 .fa-app-footer {
@@ -1075,7 +1240,8 @@
   color: var(--fa-text-2);
   font: inherit;
   text-align: start;
-  cursor: grab;
+  /* Match sider menu hover (pointer); grab only while dragging. */
+  cursor: pointer;
   /* Allow finger pan to scroll the strip; long-press (TouchSensor delay) reorders. */
   touch-action: pan-x;
   user-select: none;
@@ -1084,10 +1250,6 @@
 .fa-tab.is-active .fa-tab-main {
   color: var(--fa-text-1);
   font-weight: 600;
-}
-
-.fa-tab-main:active {
-  cursor: grabbing;
 }
 
 .fa-tab-main:focus-visible {
@@ -1154,6 +1316,31 @@
 
 .fa-tab-label > .anticon + span {
   margin-inline-start: 0;
+}
+
+.fa-tab-badge,
+.fa-tab-badge-dot {
+  flex: none;
+}
+
+.fa-tab-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--fa-brand);
+  color: var(--fa-control-fg);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.fa-tab-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fa-danger);
 }
 
 .fa-tab-drag-preview {

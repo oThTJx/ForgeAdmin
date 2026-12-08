@@ -3,6 +3,7 @@
 use forge_assistant::PgDocsToolSource;
 use forge_data_postgres::PgDatabase;
 use serde::Deserialize;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const PROFILE_TOML: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../profile.toml"));
@@ -41,18 +42,35 @@ fn knowledge_section() -> KnowledgeTable {
         })
 }
 
-fn resolve_kb_index_path(configured: &str) -> std::path::PathBuf {
-    let p = std::path::PathBuf::from(configured);
+fn resolve_kb_index_path_from(
+    configured: &str,
+    manifest_root: &Path,
+    cwd: &Path,
+    exists: impl Fn(&Path) -> bool,
+) -> PathBuf {
+    let p = PathBuf::from(configured);
     if p.is_absolute() {
         return p;
     }
-    let from_manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .join(configured);
-    if from_manifest.exists() {
+    let from_manifest = manifest_root.join(configured);
+    if exists(&from_manifest) {
         return from_manifest;
     }
-    p
+    let from_cwd = cwd.join(configured);
+    if exists(&from_cwd) {
+        return from_cwd;
+    }
+    // Keep a stable absolute path so a later rebuild can use the same location
+    // after the index is generated.
+    from_manifest
+}
+
+fn resolve_kb_index_path(configured: &str) -> PathBuf {
+    let manifest_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let cwd = std::env::current_dir().unwrap_or_else(|_| manifest_root.clone());
+    resolve_kb_index_path_from(configured, &manifest_root, &cwd, |candidate| {
+        candidate.exists()
+    })
 }
 
 pub async fn load_docs_source(
@@ -77,4 +95,32 @@ pub async fn load_docs_source(
     }
     let gateway = crate::http::KbGateway::pg(enabled, tool, index, src.clone());
     Ok((Arc::new(src), gateway))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_kb_index_path_from;
+    use std::path::{Path, PathBuf};
+
+    const INDEX: &str = "scripts/kb/out/index.json";
+
+    #[test]
+    fn resolves_a_relative_index_from_the_process_working_directory() {
+        let manifest_root = Path::new("/build/app");
+        let cwd = Path::new("/runtime/app");
+        let resolved = resolve_kb_index_path_from(INDEX, manifest_root, cwd, |candidate| {
+            candidate == cwd.join(INDEX)
+        });
+
+        assert_eq!(resolved, cwd.join(INDEX));
+    }
+
+    #[test]
+    fn keeps_the_expected_build_path_when_the_index_does_not_exist_yet() {
+        let manifest_root = Path::new("/build/app");
+        let cwd = Path::new("/runtime/app");
+        let resolved = resolve_kb_index_path_from(INDEX, manifest_root, cwd, |_| false);
+
+        assert_eq!(resolved, PathBuf::from("/build/app").join(INDEX));
+    }
 }

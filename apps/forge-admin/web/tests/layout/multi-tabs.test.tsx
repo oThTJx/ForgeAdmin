@@ -39,7 +39,8 @@ const tabs = [
     fixed: false,
     keepAlive: true,
     iframe: false,
-    badgeDot: false,
+    badgeDot: true,
+    badgeText: "9",
   },
   {
     path: "/hidden",
@@ -61,7 +62,7 @@ const tabs = [
     fixed: false,
     keepAlive: true,
     iframe: false,
-    badgeDot: false,
+    badgeDot: true,
   },
 ];
 
@@ -134,6 +135,24 @@ describe("MultiTabs", () => {
 
     expect(await screen.findByRole("tab", { name: "用户管理" })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "隐藏页签" })).toBeNull();
+  });
+
+  it("renders badge text and badge dots from menu configuration", async () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ConfigProvider>
+          <App>
+            <MultiTabs />
+          </App>
+        </ConfigProvider>
+      </I18nextProvider>,
+    );
+
+    const usersTab = await screen.findByRole("tab", { name: "用户管理" });
+    expect(usersTab.textContent).toContain("9");
+    expect(usersTab.querySelector(".fa-tab-badge")).not.toBeNull();
+    const rolesTab = screen.getByRole("tab", { name: "角色管理" });
+    expect(rolesTab.querySelector(".fa-tab-badge-dot")).not.toBeNull();
   });
 
   it("moves focus and activates the adjacent tab with arrow keys", async () => {

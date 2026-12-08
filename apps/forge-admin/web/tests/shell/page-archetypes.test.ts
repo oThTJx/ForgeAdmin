@@ -13,6 +13,7 @@ describe("page-archetypes", () => {
   it("resolves registered archetypes and falls back to the table layout", () => {
     expect(pageArchetype("dashboard")).toBe("dashboard");
     expect(pageArchetype("ops.assistant")).toBe("chat");
+    expect(pageArchetype("ops.kb")).toBe("table");
     expect(pageArchetype("profile")).toBe("form");
     expect(pageArchetype("system.infra.mail")).toBe("settings");
     expect(pageArchetype("unknown.page")).toBe("table");

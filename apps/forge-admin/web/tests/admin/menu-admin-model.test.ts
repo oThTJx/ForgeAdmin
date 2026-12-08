@@ -5,7 +5,9 @@ import {
   emptyDraft,
   filterMenuTree,
   menuFieldForCode,
+  menuDraftToWrite,
   menuNodeToWrite,
+  toRoleTreeData,
   validateMenuDraft,
 } from "../../src/pages/menus/menu-admin-model";
 
@@ -118,6 +120,99 @@ describe("menu-admin-model", () => {
     expect(menuFieldForCode("menu.tab.conflict")).toBe("fixed_tab");
     expect(menuFieldForCode("menu.menu.invalid_field")).toBe("path");
     expect(menuFieldForCode("menu.menu.target_required")).toBe("component_key");
-    expect(menuFieldForCode("menu.query.invalid")).toBe("description");
+    expect(menuFieldForCode("menu.query.invalid")).toBe("query_params");
+  });
+
+  it("writes badge and query parameter switches into the menu payload", () => {
+    const body = menuDraftToWrite({
+      ...emptyDraft(),
+      title: "Orders",
+      menu_type: "menu",
+      path: "/orders",
+      component_key: "biz.orders",
+      badge_dot: true,
+      badge_text: "NEW",
+      query_params: [{ key: "tab", value: "open" }],
+    });
+
+    expect(body.badge_dot).toBe(true);
+    expect(body.badge_text).toBe("NEW");
+    expect(body.query_params).toEqual({ tab: "open" });
+  });
+
+  it("rejects invalid and duplicate query parameter keys before submit", () => {
+    const base = {
+      ...emptyDraft(),
+      title: "Orders",
+      menu_type: "menu" as const,
+      path: "/orders",
+      component_key: "biz.orders",
+    };
+
+    expect(
+      validateMenuDraft(
+        undefined,
+        {
+          ...base,
+          query_params: [{ key: "bad key", value: "1" }],
+        },
+        rows,
+      ),
+    ).toContain("menu.query.invalid");
+    expect(
+      validateMenuDraft(
+        undefined,
+        {
+          ...base,
+          query_params: [
+            { key: "tab", value: "a" },
+            { key: "tab", value: "b" },
+          ],
+        },
+        rows,
+      ),
+    ).toContain("menu.query.invalid");
+  });
+
+  it("does not promote children of disabled role-tree directories", () => {
+    const roleRows = [
+      menuDefaults({
+        id: "disabled-dir",
+        title: "Disabled",
+        menu_type: "dir",
+        enabled: false,
+        sort: 0,
+      }),
+      menuDefaults({
+        id: "child",
+        parent_id: "disabled-dir",
+        title: "Child",
+        menu_type: "menu",
+        path: "/child",
+        component_key: "child",
+        sort: 1,
+      }),
+    ];
+
+    expect(toRoleTreeData(roleRows, "en-US")).toEqual([]);
+  });
+
+  it("clears the edited English title while preserving other locales", () => {
+    const body = menuDraftToWrite(
+      {
+        ...emptyDraft(),
+        title: "用户",
+        title_i18n_en: "   ",
+        menu_type: "menu",
+        path: "/users",
+        component_key: "system.users",
+      },
+      { "en-US": "Users", "ja-JP": "ユーザー" },
+    );
+
+    expect(body.title_i18n).toEqual({
+      "zh-CN": "用户",
+      "ja-JP": "ユーザー",
+    });
   });
 });

@@ -31,6 +31,10 @@ FORGE_CARGO_FEATURES=assistant
 docker compose up -d --build api web
 ```
 
+The API image builds `scripts/kb/out/index.json` from audienced Markdown under
+`docs/` during the Docker build and copies it into the runtime image. Rebuild
+the API image after changing documentation content or audience front matter.
+
 ## Realtime proxy (SSE / WSS)
 
 Forge binds plain HTTP/`ws://` on the API listener. Terminate **WSS** TLS at nginx,

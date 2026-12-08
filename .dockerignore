@@ -4,7 +4,6 @@
 .worktrees
 target
 data
-docs
 **/node_modules
 **/dist
 **/*.tsbuildinfo
@@ -12,8 +11,6 @@ docs
 .env.*
 !.env.example
 deploy/Jenkinsfile
-*.md
-!apps/forge-admin/README.md
 /.dev
 /references
 /apps/forge-admin/**/dist

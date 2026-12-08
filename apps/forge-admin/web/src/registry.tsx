@@ -54,6 +54,9 @@ const page_ops_files = createLazyPage(() =>
 const page_ops_jobs = createLazyPage(() =>
     import("./pages/jobs").then((m) => m.JobsPage),
   );
+const page_ops_kb = createLazyPage(() =>
+    import("./pages/kb").then((m) => m.KbPage),
+  );
 const page_ops_messaging_campaigns = createLazyPage(() =>
     import("./pages/messaging").then((m) => m.MessagingCampaignsPage),
   );
@@ -128,6 +131,7 @@ export const componentRegistry: Record<string, ComponentType> = {
   "ops.assistant": page_ops_assistant.Component,
   "ops.files": page_ops_files.Component,
   "ops.jobs": page_ops_jobs.Component,
+  "ops.kb": page_ops_kb.Component,
   "ops.messaging.campaigns": page_ops_messaging_campaigns.Component,
   "ops.messaging.deliveries": page_ops_messaging_deliveries.Component,
   "ops.messaging.inbox": page_ops_messaging_inbox.Component,
@@ -170,6 +174,7 @@ export const componentPreloaders: Record<string, () => Promise<void>> = {
   "ops.assistant": page_ops_assistant.preload,
   "ops.files": page_ops_files.preload,
   "ops.jobs": page_ops_jobs.preload,
+  "ops.kb": page_ops_kb.preload,
   "ops.messaging.campaigns": page_ops_messaging_campaigns.preload,
   "ops.messaging.deliveries": page_ops_messaging_deliveries.preload,
   "ops.messaging.inbox": page_ops_messaging_inbox.preload,

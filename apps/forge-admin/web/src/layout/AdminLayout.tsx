@@ -13,7 +13,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
-import { MenuIcon } from "../components/icon";
 import { SchemaDriftBanner } from "../components/SchemaDriftBanner";
 import { useMenus } from "../menu-context";
 import { prefetchComponent } from "../shell/prefetch";
@@ -28,6 +27,7 @@ import { SettingsDrawer } from "./SettingsDrawer";
 import { TabKeepAlive } from "./TabKeepAlive";
 import { Watermark } from "./Watermark";
 import { AdminFooter } from "./AdminFooter";
+import { toProRoutes } from "./pro-routes";
 
 const COLLAPSE_KEY = "forge_sider_collapsed";
 
@@ -41,17 +41,20 @@ const MENU_MOTION_OFF = {
   motionLeave: false,
 } as const;
 
-type ProRoute = {
-  path?: string;
-  name?: string;
-  icon?: ReactNode;
-  routes?: ProRoute[];
-};
-
 /** Rebuild leaf labels so every row keeps a fixed icon rail. Nested leaves
  *  omit a glyph on purpose — empty slot still reserves space under the parent
  *  label (Pro BaseMenu would otherwise collapse the rail at level > 0). */
-function MenuLeafLabel({ icon, name }: { icon?: ReactNode; name?: ReactNode }) {
+export function MenuLeafLabel({
+  icon,
+  name,
+  badgeDot,
+  badgeText,
+}: {
+  icon?: ReactNode;
+  name?: ReactNode;
+  badgeDot?: boolean;
+  badgeText?: string | null;
+}) {
   return (
     <div className="ant-pro-base-menu-inline-item-title fa-menu-leaf-title">
       <span
@@ -60,23 +63,18 @@ function MenuLeafLabel({ icon, name }: { icon?: ReactNode; name?: ReactNode }) {
       >
         {icon ?? null}
       </span>
-      <span className="ant-pro-base-menu-inline-item-text">{name}</span>
+      <span className="ant-pro-base-menu-inline-item-text fa-menu-leaf-text">
+        {name}
+      </span>
+      {badgeText?.trim() ? (
+        <span className="fa-menu-badge" aria-hidden>
+          {badgeText}
+        </span>
+      ) : badgeDot ? (
+        <span className="fa-menu-badge-dot" aria-hidden />
+      ) : null}
     </div>
   );
-}
-
-function toProRoutes(nodes: NavNode[], depth = 0): ProRoute[] {
-  return nodes.map((node) => ({
-    // Group nodes need a stable key for ProLayout; `dir:` paths are not navigable.
-    path: node.path ?? node.key,
-    name: node.title,
-    // Only first-level rows get glyphs. Children keep an empty icon rail for
-    // alignment — do not invent fallback icons that do not match the entry.
-    icon: depth === 0 ? <MenuIcon icon={node.icon} /> : undefined,
-    routes: node.children?.length
-      ? toProRoutes(node.children, depth + 1)
-      : undefined,
-  }));
 }
 
 function leafPaths(node: NavNode): string[] {
@@ -143,6 +141,18 @@ export function AdminLayout() {
     () => new Map(nav.map((node) => [node.key, leafPaths(node)])),
     [nav],
   );
+  const navByTarget = useMemo(() => {
+    const index = new Map<string, NavNode>();
+    const walk = (nodes: NavNode[]) => {
+      for (const node of nodes) {
+        index.set(node.key, node);
+        if (node.path) index.set(node.path, node);
+        if (node.children?.length) walk(node.children);
+      }
+    };
+    walk(nav);
+    return index;
+  }, [nav]);
 
   const preload = useCallback(
     (path?: string) => {
@@ -275,11 +285,20 @@ export function AdminLayout() {
         // Same icon-rail for leaves and nested submenu titles so siblings
         // (有下级 / 无下级) share one text column. Nested rows keep an empty
         // slot; only depth-0 routes pass a real glyph via toProRoutes.
-        subMenuItemRender={(item) => (
-          <MenuLeafLabel icon={item.icon} name={item.name} />
-        )}
+        subMenuItemRender={(item) => {
+          const node = navByTarget.get(String(item.path ?? ""));
+          return (
+            <MenuLeafLabel
+              icon={item.icon}
+              name={item.name}
+              badgeDot={node?.badgeDot}
+              badgeText={node?.badgeText}
+            />
+          );
+        }}
         menuItemRender={(item) => {
           const path = item.path;
+          const node = path ? navByTarget.get(path) : undefined;
           const external =
             typeof path === "string" && /^https?:\/\//i.test(path);
           return (
@@ -304,7 +323,12 @@ export function AdminLayout() {
                 }
               }}
             >
-              <MenuLeafLabel icon={item.icon} name={item.name} />
+              <MenuLeafLabel
+                icon={item.icon}
+                name={item.name}
+                badgeDot={node?.badgeDot}
+                badgeText={node?.badgeText}
+              />
             </a>
           );
         }}

@@ -36,6 +36,7 @@ export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
   "ops.files": "table",
   "ops.runs": "table",
   "ops.assistant": "chat",
+  "ops.kb": "table",
   "ops.messaging.inbox": "table",
   "ops.messaging.campaigns": "table",
   "ops.messaging.deliveries": "table",

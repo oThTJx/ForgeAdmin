@@ -1,6 +1,12 @@
 # Forge Admin API — multi-stage build.
 # syntax=docker/dockerfile:1
 # Optional: docker build --build-arg CARGO_FEATURES=otel .
+FROM node:22-alpine AS kb-index
+WORKDIR /app
+COPY scripts/kb/index-docs.mjs scripts/kb/index-docs.mjs
+COPY docs docs
+RUN node scripts/kb/index-docs.mjs
+
 FROM rust:bookworm AS build
 WORKDIR /app
 COPY . .
@@ -17,8 +23,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/target/release/forge-admin /usr/local/bin/forge-admin
 RUN useradd -r -u 10001 forge \
-    && mkdir -p /app/data/files \
+    && mkdir -p /app/data/files /app/scripts/kb/out \
     && chown -R forge:forge /app
+COPY --from=kb-index --chown=forge:forge /app/scripts/kb/out/index.json /app/scripts/kb/out/index.json
 USER forge
 WORKDIR /app
 ENV FORGE_HTTP_ADDR=0.0.0.0:3020 \

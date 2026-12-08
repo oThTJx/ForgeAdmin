@@ -37,6 +37,8 @@ export type NavNode = {
   activePath?: string | null;
   external?: boolean;
   iframe?: boolean;
+  badgeDot?: boolean;
+  badgeText?: string | null;
 };
 
 export function normalizePath(path: string): string {
@@ -69,7 +71,7 @@ export function fetchMenuTree(client: {
 
 function isRoutableLeaf(node: MenuNode): boolean {
   if (node.menu_type === "menu") {
-    return Boolean(node.path && node.component_key);
+    return Boolean(node.path && (node.component_key || node.redirect));
   }
   if (node.menu_type === "link") {
     return Boolean(node.link_url) || (Boolean(node.iframe) && Boolean(node.path));
@@ -176,6 +178,8 @@ export function toNavTree(
           permission: node.permission,
           activePath: node.active_path,
           iframe: true,
+          badgeDot: Boolean(node.badge_dot),
+          badgeText: node.badge_text,
         });
       } else if (node.link_url) {
         out.push({
@@ -185,14 +189,18 @@ export function toNavTree(
           icon: node.icon,
           permission: node.permission,
           external: true,
+          badgeDot: Boolean(node.badge_dot),
+          badgeText: node.badge_text,
         });
       }
       continue;
     }
 
     if (node.menu_type === "menu") {
-      if (!node.path || !node.component_key) continue;
-      if (isKnown && !isKnown(node.component_key)) continue;
+      if (!node.path || (!node.component_key && !node.redirect)) continue;
+      if (node.component_key && isKnown && !isKnown(node.component_key)) {
+        continue;
+      }
       out.push({
         key: normalizePath(node.path),
         path: appendQuery(normalizePath(node.path), node.query_params),
@@ -200,6 +208,8 @@ export function toNavTree(
         icon: node.icon,
         permission: node.permission,
         activePath: node.active_path,
+        badgeDot: Boolean(node.badge_dot),
+        badgeText: node.badge_text,
       });
       continue;
     }
@@ -219,6 +229,8 @@ export function toNavTree(
       icon: node.icon ?? children[0]?.icon,
       children,
       permission: node.permission,
+      badgeDot: Boolean(node.badge_dot),
+      badgeText: node.badge_text,
     });
   }
   return out;

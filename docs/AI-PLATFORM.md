@@ -199,6 +199,10 @@ Run:
 node scripts/kb/index-docs.mjs
 ```
 
+The Docker API build runs this indexer automatically and copies the generated
+index into the runtime image. Rebuild the API image after documentation content
+or audience front matter changes.
+
 The indexer scans `docs/` except `archive/` and includes only Markdown files with
 front matter:
 

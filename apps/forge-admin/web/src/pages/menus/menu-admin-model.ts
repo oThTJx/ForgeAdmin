@@ -140,6 +140,8 @@ export function menuDraftToWrite(
   title_i18n["zh-CN"] = values.title;
   if (values.title_i18n_en?.trim()) {
     title_i18n["en-US"] = values.title_i18n_en.trim();
+  } else {
+    delete title_i18n["en-US"];
   }
   return {
     parent_id: values.parent_id ?? null,
@@ -177,6 +179,10 @@ function hasValue(value: unknown): boolean {
   return true;
 }
 
+function validQueryKey(key: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(key);
+}
+
 export function validateMenuDraft(
   rowId: string | undefined,
   values: MenuDraft,
@@ -195,6 +201,16 @@ export function validateMenuDraft(
     codes.push("menu.text.too_long");
   }
   if ((values.query_params?.length ?? 0) > 16) codes.push("menu.query.invalid");
+  const queryKeys = (values.query_params ?? [])
+    .map((row) => row.key?.trim())
+    .filter((key): key is string => Boolean(key));
+  if (
+    queryKeys.some((key) => !validQueryKey(key)) ||
+    new Set(queryKeys).size !== queryKeys.length ||
+    (values.query_params ?? []).some((row) => (row.value?.length ?? 0) > 256)
+  ) {
+    codes.push("menu.query.invalid");
+  }
 
   if (type === "dir") {
     if (
@@ -289,7 +305,22 @@ export function toRoleTreeData(
   nodes: readonly MenuNode[],
   locale: Locale,
 ): DataNode[] {
-  const enabled = nodes.filter((node) => node.enabled !== false);
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const enabled = nodes.filter((node) => {
+    if (node.enabled === false) return false;
+    const seen = new Set<string>();
+    let parentId = node.parent_id ?? null;
+    while (parentId) {
+      if (seen.has(parentId)) return false;
+      seen.add(parentId);
+      const parent = byId.get(parentId);
+      if (!parent || parent.enabled === false || parent.menu_type !== "dir") {
+        return false;
+      }
+      parentId = parent.parent_id ?? null;
+    }
+    return true;
+  });
   const tree = buildMenuTree(enabled);
   const mapNode = (node: MenuTreeNode): DataNode => ({
     key: node.id,
@@ -390,8 +421,8 @@ export function menuFieldForCode(
     case "menu.tab.conflict":
       return "fixed_tab";
     case "menu.query.invalid":
+      return "query_params";
     case "menu.text.too_long":
-      // query_params has no dedicated control; keep errors on a visible field
       return "description";
     case "menu.parent.not_directory":
     case "menu.parent.cycle":

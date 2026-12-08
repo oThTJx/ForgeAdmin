@@ -75,6 +75,24 @@ describe("menu runtime", () => {
     expect(appendQuery("https://example.com/x", { q: "y" })).toContain("q=y");
   });
 
+  it("keeps redirect-only menus navigable so TabProvider can resolve them", () => {
+    const tree = [
+      menuNode({
+        id: "legacy",
+        path: "/legacy",
+        component_key: null,
+        redirect: "/dashboard",
+      }),
+    ];
+
+    expect(flattenMenus(tree, { locale: "zh-CN" })).toMatchObject([
+      { path: "/legacy", redirect: "/dashboard" },
+    ]);
+    expect(toNavTree(tree, "zh-CN")).toMatchObject([
+      { path: "/legacy" },
+    ]);
+  });
+
   it("keeps parentPath on flattened pages for search context", () => {
     const flat = flattenMenus(
       [
@@ -102,6 +120,61 @@ describe("menu runtime", () => {
       "zh-CN",
     );
     expect(nav.map((node) => node.path)).toEqual(["/business"]);
+  });
+
+  it("removes disabled nodes and their descendants from flat and nav", () => {
+    const tree = [
+      menuDefaults({
+        id: "disabled-dir",
+        title: "Disabled",
+        menu_type: "dir",
+        enabled: false,
+        sort: 1,
+        children: [menuNode({ id: "child", path: "/disabled/child" })],
+      }),
+    ];
+
+    expect(flattenMenus(tree, { locale: "zh-CN" })).toEqual([]);
+    expect(toNavTree(tree, "zh-CN")).toEqual([]);
+  });
+
+  it("maps active_path into navigation and flat metadata", () => {
+    const tree = [
+      menuNode({
+        id: "detail",
+        path: "/detail",
+        active_path: "/list",
+      }),
+    ];
+
+    expect(toNavTree(tree, "zh-CN")[0]?.activePath).toBe("/list");
+    expect(flattenMenus(tree, { locale: "zh-CN" })[0]?.activePath).toBe(
+      "/list",
+    );
+  });
+
+  it("carries badge configuration into navigation for directories and pages", () => {
+    const tree = [
+      menuDefaults({
+        id: "ops",
+        title: "Operations",
+        menu_type: "dir",
+        badge_dot: true,
+        badge_text: "3",
+        sort: 1,
+        children: [
+          menuNode({
+            id: "jobs",
+            path: "/ops/jobs",
+            badge_text: "NEW",
+          }),
+        ],
+      }),
+    ];
+
+    const nav = toNavTree(tree, "zh-CN");
+    expect(nav[0]).toMatchObject({ badgeDot: true, badgeText: "3" });
+    expect(nav[0]?.children?.[0]).toMatchObject({ badgeText: "NEW" });
   });
 
   it("drops unknown component keys from flatten when isKnown is set", () => {

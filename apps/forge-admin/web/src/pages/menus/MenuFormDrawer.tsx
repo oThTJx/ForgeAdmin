@@ -59,6 +59,9 @@ export function MenuFormDrawer({
   const [form] = Form.useForm<MenuDraft>();
   const { save } = useMenuMutations();
   const menuType = Form.useWatch("menu_type", form) ?? "menu";
+  const iframe = Boolean(Form.useWatch("iframe", form));
+  const supportsTabControls =
+    menuType === "menu" || (menuType === "link" && iframe);
   const hasChildren = Boolean(
     editing && rows.some((row) => row.parent_id === editing.id),
   );
@@ -85,13 +88,29 @@ export function MenuFormDrawer({
         iframe: false,
         query_params: [],
         redirect: null,
+        active_path: null,
+        keep_alive: true,
+        fixed_tab: false,
+        hide_tab: false,
       });
     }
     if (next === "menu") {
-      Object.assign(patch, { link_url: null, iframe: false });
+      Object.assign(patch, {
+        link_url: null,
+        iframe: false,
+        always_show: true,
+      });
     }
     if (next === "link") {
-      Object.assign(patch, { component_key: null, redirect: null });
+      Object.assign(patch, {
+        component_key: null,
+        redirect: null,
+        always_show: true,
+        active_path: null,
+        fixed_tab: false,
+        hide_tab: false,
+        keep_alive: true,
+      });
     }
     form.setFieldsValue(patch);
   };
@@ -214,9 +233,11 @@ export function MenuFormDrawer({
 
         {menuType !== "dir" ? (
           <FormSection title={t("menus.sectionRoute")}>
-            <Form.Item name="path" label={t("menus.path")} className="fa-form-span">
-              <Input placeholder="/path" />
-            </Form.Item>
+            {menuType === "menu" || iframe ? (
+              <Form.Item name="path" label={t("menus.path")} className="fa-form-span">
+                <Input placeholder="/path" />
+              </Form.Item>
+            ) : null}
             {menuType === "menu" ? (
               <>
                 <Form.Item name="component_key" label={t("menus.componentKey")} className="fa-form-span">
@@ -255,7 +276,11 @@ export function MenuFormDrawer({
                   label={t("menus.iframe", { defaultValue: "Iframe" })}
                   valuePropName="checked"
                 >
-                  <Switch />
+                  <Switch
+                    onChange={(checked) => {
+                      if (!checked) form.setFieldValue("path", null);
+                    }}
+                  />
                 </Form.Item>
               </>
             ) : null}
@@ -269,33 +294,52 @@ export function MenuFormDrawer({
           <Form.Item name="visible" label={t("menus.visible")} valuePropName="checked">
             <Switch />
           </Form.Item>
+          {supportsTabControls ? (
+            <>
+              <Form.Item
+                name="keep_alive"
+                label={t("menus.keepAlive", { defaultValue: "Keep alive" })}
+                valuePropName="checked"
+              >
+                <Switch />
+              </Form.Item>
+              <Form.Item
+                name="fixed_tab"
+                label={t("menus.fixedTab", { defaultValue: "Fixed tab" })}
+                valuePropName="checked"
+              >
+                <Switch />
+              </Form.Item>
+              <Form.Item
+                name="hide_tab"
+                label={t("menus.hideTab", { defaultValue: "Hide tab" })}
+                valuePropName="checked"
+              >
+                <Switch />
+              </Form.Item>
+            </>
+          ) : null}
+          {menuType === "dir" ? (
+            <Form.Item
+              name="always_show"
+              label={t("menus.alwaysShow", { defaultValue: "Always show" })}
+              valuePropName="checked"
+            >
+              <Switch />
+            </Form.Item>
+          ) : null}
           <Form.Item
-            name="keep_alive"
-            label={t("menus.keepAlive", { defaultValue: "Keep alive" })}
+            name="badge_dot"
+            label={t("menus.badgeDot", { defaultValue: "Badge dot" })}
             valuePropName="checked"
           >
             <Switch />
           </Form.Item>
           <Form.Item
-            name="fixed_tab"
-            label={t("menus.fixedTab", { defaultValue: "Fixed tab" })}
-            valuePropName="checked"
+            name="badge_text"
+            label={t("menus.badgeText", { defaultValue: "Badge text" })}
           >
-            <Switch />
-          </Form.Item>
-          <Form.Item
-            name="hide_tab"
-            label={t("menus.hideTab", { defaultValue: "Hide tab" })}
-            valuePropName="checked"
-          >
-            <Switch />
-          </Form.Item>
-          <Form.Item
-            name="always_show"
-            label={t("menus.alwaysShow", { defaultValue: "Always show" })}
-            valuePropName="checked"
-          >
-            <Switch />
+            <Input maxLength={16} />
           </Form.Item>
         </FormSection>
 
@@ -303,15 +347,71 @@ export function MenuFormDrawer({
           <Form.Item name="permission" label={t("menus.permission")}>
             <Input />
           </Form.Item>
-          <Form.Item
-            name="active_path"
-            label={t("menus.activePath", { defaultValue: "Active path" })}
-          >
-            <Input placeholder="/highlight" />
-          </Form.Item>
+          {supportsTabControls ? (
+            <Form.Item
+              name="active_path"
+              label={t("menus.activePath", { defaultValue: "Active path" })}
+            >
+              <Input placeholder="/highlight" />
+            </Form.Item>
+          ) : null}
           <Form.Item name="sort" label={t("menus.sort")}>
             <InputNumber min={0} style={{ width: "100%" }} />
           </Form.Item>
+          {menuType !== "dir" ? (
+            <Form.List name="query_params">
+              {(fields, { add, remove }) => (
+                <div className="fa-form-span">
+                  <Typography.Text
+                    strong
+                    style={{ display: "block", marginBottom: 8 }}
+                  >
+                    {t("menus.queryParams", {
+                      defaultValue: "Query parameters",
+                    })}
+                  </Typography.Text>
+                  <Space direction="vertical" size={8} style={{ width: "100%" }}>
+                    {fields.map((field) => (
+                      <Space.Compact key={field.key} block>
+                        <Form.Item name={[field.name, "key"]} noStyle>
+                          <Input
+                            placeholder={t("menus.queryKey", {
+                              defaultValue: "Key",
+                            })}
+                          />
+                        </Form.Item>
+                        <Form.Item name={[field.name, "value"]} noStyle>
+                          <Input
+                            placeholder={t("menus.queryValue", {
+                              defaultValue: "Value",
+                            })}
+                          />
+                        </Form.Item>
+                        <Button
+                          danger
+                          aria-label={t("menus.removeQueryParam", {
+                            defaultValue: "Remove query parameter",
+                          })}
+                          onClick={() => remove(field.name)}
+                        >
+                          ×
+                        </Button>
+                      </Space.Compact>
+                    ))}
+                    <Button
+                      type="dashed"
+                      block
+                      onClick={() => add({ key: "", value: "" })}
+                    >
+                      {t("menus.addQueryParam", {
+                        defaultValue: "Add query parameter",
+                      })}
+                    </Button>
+                  </Space>
+                </div>
+              )}
+            </Form.List>
+          ) : null}
           <Form.Item
             name="description"
             label={t("menus.description", { defaultValue: "Description" })}

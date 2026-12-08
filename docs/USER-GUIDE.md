@@ -76,9 +76,13 @@ Operators can:
 3. Toggle **enabled** (authorization / routing) vs **visible** (sider and
    command palette only). Hidden menus remain reachable by URL when enabled and
    granted.
-4. Configure tab behavior: keep-alive, fixed tab, hide from the tab strip.
-5. Drag siblings to reorder; cross-parent drops are rejected.
-6. Edit module-owned (built-in) rows; delete stays blocked — Modules remove
+4. Configure route query parameters, active-path highlighting, static text/dot
+   badges, and tab behavior (keep-alive, fixed, hidden). Badges render on the
+   sider and on an open tab; text takes precedence over a dot.
+5. The editor only shows controls valid for the selected type, and the server
+   enforces the same field contract.
+6. Drag siblings to reorder; cross-parent drops are rejected.
+7. Edit module-owned (built-in) rows; delete stays blocked — Modules remove
    those entries through seed sync.
 
 On **Roles**, check menus in the shared tree (enabled rows only, including

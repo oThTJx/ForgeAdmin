@@ -93,6 +93,7 @@ function SortableTab({
         type="button"
         role="tab"
         aria-selected={active}
+        aria-label={label}
         aria-disabled={undefined}
         aria-roledescription={tab.closable ? "sortable" : undefined}
         tabIndex={active ? 0 : -1}
@@ -108,6 +109,13 @@ function SortableTab({
           {index === 0 ? <HomeOutlined aria-hidden /> : null}
           <span>{label}</span>
         </span>
+        {tab.badgeText?.trim() ? (
+          <span className="fa-tab-badge" aria-hidden>
+            {tab.badgeText}
+          </span>
+        ) : tab.badgeDot ? (
+          <span className="fa-tab-badge-dot" aria-hidden />
+        ) : null}
       </button>
       {tab.closable ? (
         <button
@@ -443,6 +451,11 @@ export function MultiTabs() {
               <div className="fa-tab-drag-preview" aria-hidden>
                 {dragIndex === 0 ? <HomeOutlined /> : null}
                 <span>{resolveI18n(dragTab.title_i18n, dragTab.title)}</span>
+                {dragTab.badgeText?.trim() ? (
+                  <span className="fa-tab-badge">{dragTab.badgeText}</span>
+                ) : dragTab.badgeDot ? (
+                  <span className="fa-tab-badge-dot" />
+                ) : null}
                 {dragTab.closable ? <CloseOutlined /> : null}
               </div>
             ) : null}

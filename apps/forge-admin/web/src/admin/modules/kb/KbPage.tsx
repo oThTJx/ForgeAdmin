@@ -24,7 +24,10 @@ type SearchInput = {
 export function KbPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const [searchInput, setSearchInput] = useState<SearchInput | null>(null);
+  const [searchInput, setSearchInput] = useState<SearchInput>({
+    q: "",
+    audience: "operator",
+  });
   const [rebuilding, setRebuilding] = useState(false);
   const [form] = Form.useForm();
 
@@ -35,16 +38,15 @@ export function KbPage() {
   });
   const searchQuery = useQuery({
     queryKey: adminQueryKeys.kb.search(
-      searchInput?.q ?? "",
-      searchInput?.audience ?? "operator",
+      searchInput.q,
+      searchInput.audience,
     ),
     queryFn: () =>
       adminApi.kb.search({
-        q: searchInput!.q,
-        audience: searchInput!.audience,
+        q: searchInput.q,
+        audience: searchInput.audience,
         limit: 20,
       }),
-    enabled: searchInput !== null,
     ...queryPolicy.page,
   });
   const { refetch: refetchStatus } = statusQuery;
@@ -61,7 +63,7 @@ export function KbPage() {
     try {
       const res = await adminApi.kb.rebuild();
       message.success(t("kb.rebuilt", { count: res.document_count }));
-      await refetchStatus();
+      await Promise.all([refetchStatus(), refetchSearch()]);
     } catch (error) {
       message.error((error as Error).message || t("kb.rebuildFailed"));
     } finally {
@@ -71,8 +73,7 @@ export function KbPage() {
 
   const search = (values: SearchInput) => {
     const same =
-      searchInput?.q === values.q &&
-      searchInput.audience === values.audience;
+      searchInput.q === values.q && searchInput.audience === values.audience;
     setSearchInput(values);
     if (same) void refetchSearch();
   };
@@ -115,10 +116,7 @@ export function KbPage() {
           initialValues={{ audience: "operator", q: "" }}
           onFinish={search}
         >
-          <Form.Item
-            name="q"
-            rules={[{ required: true, message: t("kb.queryRequired") }]}
-          >
+          <Form.Item name="q">
             <Input
               placeholder={t("kb.queryPlaceholder")}
               style={{ width: 280 }}

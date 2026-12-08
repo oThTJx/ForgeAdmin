@@ -225,7 +225,12 @@ pub fn validate_menu(menu: &MenuRecord, all: &[MenuRecord]) -> Result<(), MenuVa
             } else if path.is_some() {
                 return Err(MenuValidationError::new("menu.link.invalid_field"));
             }
-            if !menu.iframe && (menu.fixed_tab || menu.hide_tab || menu.active_path.is_some()) {
+            if !menu.iframe
+                && (menu.keep_alive != true
+                    || menu.fixed_tab
+                    || menu.hide_tab
+                    || menu.active_path.is_some())
+            {
                 return Err(MenuValidationError::new("menu.link.invalid_field"));
             }
             if menu.always_show != true {
@@ -382,6 +387,16 @@ mod tests {
         link.path = Some("/outer".into());
         assert_eq!(
             validate_menu(&link, &[link.clone()]).unwrap_err().code(),
+            "menu.link.invalid_field"
+        );
+
+        let mut external_link = menu("le", "link");
+        external_link.link_url = Some("https://example.com".into());
+        external_link.keep_alive = false;
+        assert_eq!(
+            validate_menu(&external_link, &[external_link.clone()])
+                .unwrap_err()
+                .code(),
             "menu.link.invalid_field"
         );
 

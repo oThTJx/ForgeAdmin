@@ -220,6 +220,10 @@ const IMPORT_CATALOG = {
     importPath: "./pages/assistant",
     exportName: "AssistantPage",
   },
+  "ops.kb": {
+    importPath: "./pages/kb",
+    exportName: "KbPage",
+  },
   "ops.runs": {
     importPath: "./pages/runs",
     exportName: "RunsPage",
@@ -357,6 +361,7 @@ const SHELL_KEYS = [
   "ops.messaging.campaigns",
   "ops.messaging.deliveries",
   "ops.assistant",
+  "ops.kb",
   "ops.runs",
   "profile",
 ];
