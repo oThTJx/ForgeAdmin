@@ -14,6 +14,13 @@ export function useMenusList() {
       const body = await client.get<{ data: MenuNode[] }>("/admin/menus");
       return body.data ?? [];
     },
+    // Keep-alive tabs use React Activity: hidden panes pause Effects, and
+    // becoming active again re-runs them (observer remount). Default
+    // staleTime=0 would refetch on every tab switch. Mutations already
+    // invalidate; the page refresh button still calls refetch().
+    staleTime: Infinity,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
   });
 }
 

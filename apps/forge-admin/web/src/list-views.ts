@@ -11,8 +11,9 @@ import {
   type SavedListView,
   type SavedView,
 } from "@/admin";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { client } from "./forge-client";
 
@@ -25,6 +26,10 @@ export type UseListViewsOptions = {
    */
   remote?: boolean;
 };
+
+function savedViewsKey(resourceId: string) {
+  return ["admin", "saved-views", resourceId] as const;
+}
 
 function toLocalView(view: SavedView, defaults: string[]): SavedListView {
   const visible = view.columns.filter((key) => defaults.includes(key));
@@ -55,8 +60,17 @@ export function useListViews(
   const signature = defaults.join("|");
   const localKey = `resource:${resourceId}`;
   const [state, setState] = useState<ListViewsState>(() => loadListViews(localKey, defaults));
-  const [syncing, setSyncing] = useState(false);
   const provider = useMemo(() => createSavedViewProvider(client), []);
+  const queryClient = useQueryClient();
+  const queryKey = useMemo(() => savedViewsKey(resourceId), [resourceId]);
+  const savedViews = useQuery({
+    queryKey,
+    queryFn: () => provider.list(resourceId),
+    enabled: remote,
+    retry: false,
+    refetchOnMount: false,
+  });
+  const lastError = useRef<unknown>(null);
 
   useEffect(() => {
     setState(loadListViews(localKey, defaults));
@@ -64,35 +78,22 @@ export function useListViews(
   }, [localKey, signature]);
 
   useEffect(() => {
-    if (!remote) {
-      setSyncing(false);
-      return;
-    }
-    let cancelled = false;
-    setSyncing(true);
-    void provider
-      .list(resourceId)
-      .then((rows) => {
-        if (cancelled) return;
-        setState((prev) => {
-          const next: ListViewsState = {
-            ...prev,
-            views: rows.map((view) => toLocalView(view, defaults)),
-          };
-          saveListViews(localKey, next);
-          return next;
-        });
-      })
-      .catch(() => {
-        if (!cancelled) message.warning(t("listViews.syncFailed"));
-      })
-      .finally(() => {
-        if (!cancelled) setSyncing(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [defaults, localKey, message, provider, remote, resourceId, t]);
+    if (!remote || !savedViews.data) return;
+    setState((prev) => {
+      const next: ListViewsState = {
+        ...prev,
+        views: savedViews.data.map((view) => toLocalView(view, defaults)),
+      };
+      saveListViews(localKey, next);
+      return next;
+    });
+  }, [defaults, localKey, remote, savedViews.data]);
+
+  useEffect(() => {
+    if (!savedViews.error || savedViews.error === lastError.current) return;
+    lastError.current = savedViews.error;
+    message.warning(t("listViews.syncFailed"));
+  }, [message, savedViews.error, t]);
 
   const persistLocal = useCallback(
     (next: ListViewsState) => {
@@ -142,12 +143,29 @@ export function useListViews(
           ...state,
           views: [...state.views.filter((view) => view.name !== trimmed && view.id !== local.id), local],
         });
+        queryClient.setQueryData<SavedView[]>(queryKey, (previous = []) => [
+          created,
+          ...previous.filter(
+            (view) => view.name !== trimmed && view.id !== created.id,
+          ),
+        ]);
         message.success(t("listViews.saved"));
       } catch (error) {
         message.error((error as Error).message || t("listViews.saveFailed"));
       }
     },
-    [defaults, message, persistLocal, provider, remote, resourceId, state, t],
+    [
+      defaults,
+      message,
+      persistLocal,
+      provider,
+      queryClient,
+      queryKey,
+      remote,
+      resourceId,
+      state,
+      t,
+    ],
   );
 
   const applyView = useCallback(
@@ -168,8 +186,13 @@ export function useListViews(
         ...state,
         views: state.views.filter((view) => view.id !== id),
       });
+      if (remote) {
+        queryClient.setQueryData<SavedView[]>(queryKey, (previous = []) =>
+          previous.filter((view) => view.id !== id),
+        );
+      }
     },
-    [persistLocal, provider, remote, state],
+    [persistLocal, provider, queryClient, queryKey, remote, state],
   );
 
   const reset = useCallback(
@@ -190,7 +213,7 @@ export function useListViews(
     visible: state.visible,
     filters: state.filters,
     views: state.views,
-    syncing,
+    syncing: remote && savedViews.isFetching,
     setVisible,
     setFilters,
     toggle,

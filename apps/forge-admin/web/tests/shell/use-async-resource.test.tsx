@@ -3,9 +3,10 @@ import {
   QueryClientProvider,
   type QueryKey,
 } from "@tanstack/react-query";
-import { act, renderHook, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { Activity, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { ADMIN_QUERY_CLIENT_CONFIG } from "../../src/shell/query-client";
 import { useAsyncResource } from "../../src/shell/use-async-resource";
 
 function deferred<T>() {
@@ -18,7 +19,13 @@ function deferred<T>() {
 
 function queryHarness() {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      ...ADMIN_QUERY_CLIENT_CONFIG.defaultOptions,
+      queries: {
+        ...ADMIN_QUERY_CLIENT_CONFIG.defaultOptions?.queries,
+        retry: false,
+      },
+    },
   });
   return {
     client,
@@ -149,5 +156,36 @@ describe("useAsyncResource", () => {
     expect(second.result.current.data.value).toBe(3);
     expect(second.result.current.initialLoading).toBe(false);
     expect(client.getQueryData(["cache"])).toEqual({ value: 3 });
+  });
+
+  it("does not refetch when a hidden Activity becomes visible again", async () => {
+    const { client } = queryHarness();
+    const load = vi.fn().mockResolvedValue({ value: 1 });
+
+    function ResourceProbe() {
+      const resource = useAsyncResource(["activity"], load, { value: 0 });
+      return <span>{resource.data.value}</span>;
+    }
+
+    const tree = (mode: "visible" | "hidden") => (
+      <QueryClientProvider client={client}>
+        <Activity mode={mode}>
+          <ResourceProbe />
+        </Activity>
+      </QueryClientProvider>
+    );
+
+    const view = render(tree("visible"));
+    await waitFor(() => expect(screen.getByText("1")).toBeTruthy());
+
+    await act(async () => {
+      view.rerender(tree("hidden"));
+    });
+    await act(async () => {
+      view.rerender(tree("visible"));
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });

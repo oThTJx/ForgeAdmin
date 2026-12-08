@@ -42,7 +42,6 @@ export function useAsyncResource<T>(
     queryKey,
     queryFn: load,
     retry: false,
-    refetchOnMount: "always",
     staleTime: 30_000,
   });
 

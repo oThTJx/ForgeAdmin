@@ -7,15 +7,7 @@ import { TabProvider, useTabs } from "../../src/tab-context";
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   prefetchComponent: vi.fn(),
-}));
-
-vi.mock("react-router", () => ({
-  useLocation: () => ({ pathname: "/system/users" }),
-  useNavigate: () => mocks.navigate,
-}));
-
-vi.mock("../../src/menu-context", () => ({
-  useMenus: () => ({
+  menus: {
     tree: [],
     flat: [
       {
@@ -31,7 +23,16 @@ vi.mock("../../src/menu-context", () => ({
         componentKey: "system.users",
       },
     ],
-  }),
+  },
+}));
+
+vi.mock("react-router", () => ({
+  useLocation: () => ({ pathname: "/system/users" }),
+  useNavigate: () => mocks.navigate,
+}));
+
+vi.mock("../../src/menu-context", () => ({
+  useMenus: () => mocks.menus,
 }));
 
 vi.mock("../../src/shell/prefetch", () => ({

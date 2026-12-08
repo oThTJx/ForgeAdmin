@@ -54,4 +54,32 @@ describe("identity query", () => {
 
     expect(getIdentity).toHaveBeenCalledTimes(1);
   });
+
+  it("does not refetch a stale identity when an activity pane resumes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-08T00:00:00Z"));
+    try {
+      let calls = 0;
+      const getIdentity = vi.fn(async () => ({ name: `admin-${++calls}` }));
+      const tree = (mode: "visible" | "hidden") => (
+        <IdentityHost mode={mode} getIdentity={getIdentity} />
+      );
+      const view = render(tree("visible"));
+
+      await waitFor(() => expect(screen.getByText("admin-1")).toBeTruthy());
+
+      vi.setSystemTime(new Date("2026-12-08T00:06:00Z"));
+      await act(async () => {
+        view.rerender(tree("hidden"));
+      });
+      await act(async () => {
+        view.rerender(tree("visible"));
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      });
+
+      expect(getIdentity).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

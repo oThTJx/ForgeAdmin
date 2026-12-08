@@ -27,6 +27,7 @@ import { SchemaDriftProvider } from "./schema-drift-context";
 import { TabProvider } from "./tab-context";
 import { refineI18nProvider } from "./i18n/refine";
 import { QuerySessionScope } from "./layout/QuerySessionScope";
+import { ADMIN_QUERY_CLIENT_CONFIG } from "./shell/query-client";
 import "@refinedev/antd/dist/reset.css";
 
 function AuthenticatedShell() {
@@ -58,6 +59,9 @@ function AppRoot() {
         warnWhenUnsavedChanges: true,
         disableTelemetry: true,
         title: { text: "Forge Admin" },
+        reactQuery: {
+          clientConfig: ADMIN_QUERY_CLIENT_CONFIG,
+        },
       }}
     >
       <AppErrorBoundary>

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { ADMIN_QUERY_CLIENT_CONFIG } from "../../src/shell/query-client";
 import { useAsyncResource } from "../../src/shell/use-async-resource";
 
 function wrapper(client: QueryClient) {
@@ -13,9 +14,15 @@ function wrapper(client: QueryClient) {
 }
 
 describe("useAsyncResource with TanStack Query", () => {
-  it("hydrates a remount from the query cache while revalidating", async () => {
+  it("hydrates a remount from the query cache without an implicit refresh", async () => {
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+      defaultOptions: {
+        ...ADMIN_QUERY_CLIENT_CONFIG.defaultOptions,
+        queries: {
+          ...ADMIN_QUERY_CLIENT_CONFIG.defaultOptions?.queries,
+          retry: false,
+        },
+      },
     });
     const firstLoad = vi.fn().mockResolvedValue({ value: 1 });
     const first = renderHook(
@@ -33,6 +40,6 @@ describe("useAsyncResource with TanStack Query", () => {
 
     expect(second.result.current.data.value).toBe(1);
     expect(second.result.current.initialLoading).toBe(false);
-    expect(secondLoad).toHaveBeenCalledTimes(1);
+    expect(secondLoad).not.toHaveBeenCalled();
   });
 });

@@ -11,6 +11,7 @@ export function useIdentity<TData = Identity>() {
   return useGetIdentity<TData>({
     queryOptions: {
       staleTime: IDENTITY_STALE_TIME_MS,
+      refetchOnMount: false,
     },
   });
 }
