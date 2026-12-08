@@ -1,7 +1,9 @@
 import { defaultProTableOptions, DIALOG_WIDTHS } from "@/admin";
 import { ProTable, type ActionType, type ProColumns, type ProFormInstance } from "@ant-design/pro-components";
+import { adminQueryKeys } from "@/admin/query/keys";
+import { useProTableCache } from "@/admin/query/pro-table";
 import { App, Button, Drawer, Popconfirm, Space, Tag, Typography } from "antd";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminState } from "../components/AdminState";
 import { adminApi } from "@/forge-client";
@@ -17,6 +19,13 @@ type MemberRow = {
   avatar?: string;
   status?: string;
   last_login_at?: string | null;
+};
+
+type MemberListInput = {
+  start: number;
+  limit: number;
+  q?: string;
+  status?: string;
 };
 
 export function MembersPage() {
@@ -44,6 +53,50 @@ export function MembersPage() {
   );
   // Custom page — no AdminResourceSpec, so saved views stay local-only.
   const listViews = useListViews("member.users", viewColumns, { remote: false });
+  const selectMemberInput = useCallback(
+    (params: Record<string, unknown>): MemberListInput => {
+      const current = Number(params.current ?? 1);
+      const limit = Number(params.pageSize ?? 20);
+      const status =
+        params.status != null && params.status !== ""
+          ? String(params.status)
+          : listViews.filters.status != null
+            ? String(listViews.filters.status)
+            : undefined;
+      return {
+        start: (current - 1) * limit,
+        limit,
+        q: params.q ? String(params.q) : undefined,
+        status,
+      };
+    },
+    [listViews.filters.status],
+  );
+  const loadMemberPage = useCallback(async (input: MemberListInput) => {
+    const body = await adminApi.members.list({
+      start: input.start,
+      limit: input.limit,
+      q: input.q,
+      filters: input.status ? { status: input.status } : undefined,
+    });
+    return {
+      data: (body.data ?? []) as MemberRow[],
+      total: body.total ?? 0,
+    };
+  }, []);
+  const {
+    request: requestMemberPage,
+    hasCached: hasCachedMemberPage,
+    clearForReload: clearMemberPages,
+  } = useProTableCache<Record<string, unknown>, MemberListInput, MemberRow>({
+    keyPrefix: adminQueryKeys.members.list,
+    selectInput: selectMemberInput,
+    load: loadMemberPage,
+  });
+  const reloadMembers = useCallback(async () => {
+    clearMemberPages();
+    await actionRef.current?.reload();
+  }, [clearMemberPages]);
 
   const openDetail = async (id: string) => {
     setDetailLoading(true);
@@ -73,7 +126,7 @@ export function MembersPage() {
         await adminApi.members.revokeSessions(detail.id);
         message.success(t("members.revokeOk"));
       }
-      actionRef.current?.reload();
+      await reloadMembers();
     } catch (e) {
       message.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -146,7 +199,11 @@ export function MembersPage() {
         rowKey="id"
         columns={columns}
         search={{ labelWidth: "auto", defaultCollapsed: true }}
-        options={defaultProTableOptions()}
+        options={defaultProTableOptions({
+          reload: () => {
+            void reloadMembers();
+          },
+        })}
         cardBordered
         cardProps={{ className: "fa-data-card" }}
         scroll={{ x: "max-content" }}
@@ -175,27 +232,17 @@ export function MembersPage() {
           />,
         ]}
         request={async (params) => {
-          const current = Number(params.current ?? 1);
-          const limit = Number(params.pageSize ?? 20);
+          const requestParams = params as Record<string, unknown>;
+          const input = selectMemberInput(requestParams);
+          const limit = input.limit;
           setPageSize(limit);
-          setListPending(true);
           try {
-            const status =
-              params.status != null && params.status !== ""
-                ? String(params.status)
-                : listViews.filters.status != null
-                  ? String(listViews.filters.status)
-                  : undefined;
-            const body = await adminApi.members.list({
-              start: (current - 1) * limit,
-              limit,
-              q: params.q ? String(params.q) : undefined,
-              filters: status ? { status } : undefined,
-            });
-            const data = (body.data ?? []) as MemberRow[];
+            if (!hasCachedMemberPage(requestParams)) setListPending(true);
+            const page = await requestMemberPage(requestParams);
+            const data = page.data;
             setLoadError(null);
             setHasRows(data.length > 0);
-            return { data, total: body.total ?? 0, success: true };
+            return { data, total: page.total, success: true };
           } catch (error) {
             const text = error instanceof Error ? error.message : String(error);
             setLoadError(text);
@@ -220,7 +267,7 @@ export function MembersPage() {
                     type="primary"
                     onClick={() => {
                       setLoadError(null);
-                      actionRef.current?.reload();
+                      void reloadMembers();
                     }}
                   >
                     {t("common.retry")}

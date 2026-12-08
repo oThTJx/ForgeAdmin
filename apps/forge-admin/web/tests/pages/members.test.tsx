@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
+import { Activity } from "react";
 import { I18nextProvider } from "react-i18next";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
 import { MembersPage } from "../../src/pages/members";
 
@@ -52,15 +54,22 @@ describe("MembersPage", () => {
     await i18n.changeLanguage("en-US");
   });
 
+  beforeEach(() => {
+    listMembers.mockClear();
+  });
+
   it("loads the requested server page instead of paginating only the first page locally", async () => {
+    const queryClient = new QueryClient();
     render(
-      <I18nextProvider i18n={i18n}>
-        <ConfigProvider>
-          <App>
-            <MembersPage />
-          </App>
-        </ConfigProvider>
-      </I18nextProvider>,
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <ConfigProvider>
+            <App>
+              <MembersPage />
+            </App>
+          </ConfigProvider>
+        </I18nextProvider>
+      </QueryClientProvider>,
     );
 
     await screen.findByText("Member 1");
@@ -78,5 +87,36 @@ describe("MembersPage", () => {
       ),
     );
     expect(await screen.findByText("Member 21")).toBeTruthy();
+  });
+
+  it("does not reload members when a hidden Activity becomes visible", async () => {
+    const queryClient = new QueryClient();
+    const tree = (mode: "visible" | "hidden") => (
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <ConfigProvider>
+            <App>
+              <Activity mode={mode}>
+                <MembersPage />
+              </Activity>
+            </App>
+          </ConfigProvider>
+        </I18nextProvider>
+      </QueryClientProvider>
+    );
+
+    const view = render(tree("visible"));
+    await screen.findByText("Member 1");
+    expect(listMembers).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      view.rerender(tree("hidden"));
+    });
+    await act(async () => {
+      view.rerender(tree("visible"));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    });
+
+    expect(listMembers).toHaveBeenCalledTimes(1);
   });
 });
