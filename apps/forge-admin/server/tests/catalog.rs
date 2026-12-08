@@ -2,7 +2,7 @@ use forge_admin_server::catalog;
 use forge_compose::{resolve_embedded, EmbeddedProfile};
 
 #[test]
-fn describe_uses_link_time_registry() {
+fn describe_uses_generated_registry() {
     let desc = catalog::describe("forge.module.system").expect("system compiled");
     assert_eq!(desc.id.as_str(), "forge.module.system");
     assert!(catalog::describe("forge.module.nope").is_none());

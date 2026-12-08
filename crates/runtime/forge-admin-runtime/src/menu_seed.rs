@@ -48,7 +48,7 @@ pub async fn append_audit(
     action: &str,
     before: Option<serde_json::Value>,
     after: Option<serde_json::Value>,
-) -> Result<(), forge_web::WebError> {
+) -> Result<(), forge_web_axum::WebError> {
     use crate::AuditEntry;
     sink.append(AuditEntry::new(
         actor_user_id.map(str::to_string),
@@ -59,5 +59,5 @@ pub async fn append_audit(
         after,
     ))
     .await
-    .map_err(forge_web::WebError::Internal)
+    .map_err(forge_web_axum::WebError::Internal)
 }

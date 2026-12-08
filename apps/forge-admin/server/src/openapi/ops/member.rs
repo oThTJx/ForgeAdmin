@@ -1,6 +1,7 @@
 //! OpenAPI route docs for host product surfaces.
 
-use forge_web::{Method, OpenApiBuilder};
+use forge_web_axum::OpenApiBuilder;
+use http::Method;
 
 use crate::openapi::common::{protected, public_op};
 

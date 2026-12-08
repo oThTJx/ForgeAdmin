@@ -2,7 +2,6 @@ use super::error::{ModuleError, ModuleResult};
 use super::registry::ModuleRegistry;
 use super::{Module, ModuleInitContext, ModuleShutdownContext};
 use crate::core::ModuleId;
-use crate::di::{Container, ContainerBuilder};
 use crate::lifecycle::{ApplicationState, ResourceJournal, ShutdownCoordinator, ShutdownReport};
 use std::sync::Arc;
 
@@ -13,25 +12,13 @@ pub struct StartupReport {
 
 pub struct ModuleAppBuilder {
     modules: Vec<Arc<dyn Module>>,
-    services: ContainerBuilder,
 }
 
 impl ModuleAppBuilder {
     pub fn new() -> Self {
         Self {
             modules: Vec::new(),
-            services: ContainerBuilder::new(),
         }
-    }
-
-    /// Seed host foundations (e.g. `Executor`) before module `register`.
-    pub fn with_services(mut self, services: ContainerBuilder) -> Self {
-        self.services = services;
-        self
-    }
-
-    pub fn services_mut(&mut self) -> &mut ContainerBuilder {
-        &mut self.services
     }
 
     pub fn module(mut self, module: impl Module) -> Self {
@@ -44,22 +31,16 @@ impl ModuleAppBuilder {
         self
     }
 
-    /// Describe → validate Module versions (semver) → resolve DAG → register contributions
-    /// into the open ContainerBuilder.
+    /// Describe → validate Module versions (semver) → resolve DAG.
     ///
     /// Capability ids are not part of [`ModuleDescriptor`]; ownership comes from the
     /// Module that contributes a CapabilityContribution (contracts crate). Kernel stays
     /// free of `forge-contracts`.
-    ///
-    /// Host may bind additional seams on [`ModuleRegistration::services_mut`] before
-    /// [`ModuleRegistration::finish`].
     pub fn register(self) -> ModuleResult<ModuleRegistration> {
         let registry = ModuleRegistry::from_modules(self.modules)?;
-        let services = self.services;
 
         Ok(ModuleRegistration {
             registry,
-            services,
             state: ApplicationState::Built,
             initialized: Vec::new(),
             journals: Vec::new(),
@@ -67,7 +48,7 @@ impl ModuleAppBuilder {
         })
     }
 
-    /// Register modules and immediately seal the DI container (tests / simple hosts).
+    /// Register modules and produce a [`ModuleApp`] (tests / simple hosts).
     pub fn build(self) -> ModuleResult<ModuleApp> {
         self.register()?.finish()
     }
@@ -79,10 +60,9 @@ impl Default for ModuleAppBuilder {
     }
 }
 
-/// Post-register, pre-seal assembly: contributions frozen, ContainerBuilder still open.
+/// Post-register assembly: contributions frozen; host may `start` then `finish`.
 pub struct ModuleRegistration {
     registry: ModuleRegistry,
-    services: ContainerBuilder,
     state: ApplicationState,
     initialized: Vec<ModuleId>,
     journals: Vec<(ModuleId, ResourceJournal)>,
@@ -90,15 +70,11 @@ pub struct ModuleRegistration {
 }
 
 impl ModuleRegistration {
-    pub fn services_mut(&mut self) -> &mut ContainerBuilder {
-        &mut self.services
-    }
-
     pub fn shutdown_coordinator(&self) -> Arc<ShutdownCoordinator> {
         self.shutdown.clone()
     }
 
-    /// Run module `initialize` hooks (does not require a sealed Container).
+    /// Run module `initialize` hooks.
     pub async fn start(&mut self) -> ModuleResult<StartupReport> {
         self.state = self.state.transition(ApplicationState::Starting)?;
         let order: Vec<ModuleId> = self.registry.order().to_vec();
@@ -141,12 +117,10 @@ impl ModuleRegistration {
         self.initialized.clear();
     }
 
-    /// Seal DI and produce a running [`ModuleApp`].
+    /// Produce a running [`ModuleApp`].
     pub fn finish(self) -> ModuleResult<ModuleApp> {
-        let container = self.services.build()?;
         Ok(ModuleApp {
             registry: self.registry,
-            container,
             state: self.state,
             initialized: self.initialized,
             journals: self.journals,
@@ -157,7 +131,6 @@ impl ModuleRegistration {
 
 pub struct ModuleApp {
     registry: ModuleRegistry,
-    container: Container,
     state: ApplicationState,
     initialized: Vec<ModuleId>,
     journals: Vec<(ModuleId, ResourceJournal)>,
@@ -167,10 +140,6 @@ pub struct ModuleApp {
 impl ModuleApp {
     pub fn state(&self) -> ApplicationState {
         self.state
-    }
-
-    pub fn container(&self) -> &Container {
-        &self.container
     }
 
     pub fn shutdown_coordinator(&self) -> Arc<ShutdownCoordinator> {
@@ -258,8 +227,6 @@ impl ModuleApp {
 
         let cancel = self.shutdown.cancellation();
         cancel.cancel();
-        // Run module hooks + journal release *before* flipping DI shut_down so
-        // shutdown hooks can still resolve services.
 
         let work = async {
             let mut failed = Vec::new();
@@ -315,7 +282,6 @@ impl ModuleApp {
             work.await
         };
 
-        self.container.shut_down();
         self.state = ApplicationState::Stopped;
         Ok(ShutdownReport {
             released_resources,

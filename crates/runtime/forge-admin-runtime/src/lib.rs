@@ -116,4 +116,7 @@ pub use action_http::mount_resource_actions;
 #[cfg(feature = "auth-web")]
 pub use http::{
     mount_access_check, mount_admin_meta, mount_audit_log, mount_resource_crud, mount_saved_views,
+    SharedAdmin,
 };
+#[cfg(feature = "auth-web")]
+pub use saved_view_http::{SavedViewsState, SharedSavedViews};

@@ -11,7 +11,7 @@ use forge_jobs::{
     JobWorker,
 };
 use forge_module_system::SharedUsers;
-use forge_web::{record_domain_failure, DOMAIN_JOB};
+use forge_web_axum::{record_domain_failure, DOMAIN_JOB};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

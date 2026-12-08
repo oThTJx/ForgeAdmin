@@ -7,12 +7,15 @@ mod store;
 #[cfg(feature = "postgres")]
 mod pg_store;
 
-pub use auth::assert_member_active;
+pub use auth::{
+    assert_member_active, protected_routes as member_protected_routes,
+    public_routes as member_public_routes, MemberProtectedState, MemberPublicState,
+};
 pub use schema::{MEMBERS_V2_SQL, MEMBERS_V3_SQL, SCHEMA_SQL};
 pub use store::{
     oauth_dry_run, sms_dry_run, Member, MemberStore, MemoryMemberStore, SharedMembers,
-    SharedSmsCodes, SharedSmsLimiter, SmsCodeRepository, SmsCodeStore, SmsCodesSlot,
-    SmsSendLimiter, WeChatLogin, WeChatLoginSlot,
+    SharedSmsCodes, SharedSmsLimiter, SharedWeChatLogin, SmsCodeRepository, SmsCodeStore,
+    SmsCodesSlot, SmsSendLimiter, WeChatLogin, WeChatLoginSlot,
 };
 
 #[cfg(feature = "postgres")]
@@ -24,20 +27,20 @@ use forge_admin_runtime::{
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
-    Module, ModuleBuildContext, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use forge_module_messaging_api::SmsTransport;
-use forge_web::{PublicRouterContribution, RouterContribution};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
 pub const MODULE_ID: &str = "forge.module.member";
 
+#[derive(Clone)]
 pub struct MemberStoreSlot(pub Arc<dyn MemberStore>);
 
 /// Host-injected SMS transport for login codes.
+#[derive(Clone)]
 pub struct MemberSmsSlot(pub Arc<dyn SmsTransport>);
 
 pub type SharedMemberSms = Arc<dyn SmsTransport>;
@@ -83,12 +86,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
     ]
 }
 
-pub struct MemberModule {
-    store: Arc<dyn MemberStore>,
-    wechat: Arc<dyn WeChatLogin>,
-    sms: Arc<dyn SmsTransport>,
-    sms_codes: SharedSmsCodes,
-}
+/// Lifecycle / Contribution owner. HTTP mounts use host `Member*State`.
+pub struct MemberModule;
 
 impl MemberModule {
     pub fn catalog_descriptor() -> ModuleDescriptor {
@@ -98,42 +97,17 @@ impl MemberModule {
             .provides("member.auth")
             .requires("integrations.vault")
     }
-
-    pub fn new(
-        store: Arc<dyn MemberStore>,
-        wechat: Arc<dyn WeChatLogin>,
-        sms: Arc<dyn SmsTransport>,
-        sms_codes: SharedSmsCodes,
-    ) -> Self {
-        Self {
-            store,
-            wechat,
-            sms,
-            sms_codes,
-        }
-    }
 }
 
-pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
-    let slot = ctx.require::<MemberStoreSlot>()?;
-    let wechat = ctx
-        .require::<WeChatLoginSlot>()
-        .map(|s| s.0.clone())
-        .unwrap_or_else(|_| Arc::new(store::DevWeChatLogin) as Arc<dyn WeChatLogin>);
-    let sms = ctx
-        .require::<MemberSmsSlot>()
-        .map(|s| s.0.clone())
-        .unwrap_or_else(|_| Arc::new(store::LogMemberSms) as Arc<dyn SmsTransport>);
-    let sms_codes = ctx
-        .require::<SmsCodesSlot>()
-        .map(|s| s.0.clone())
-        .unwrap_or_else(|_| Arc::new(SmsCodeStore::new()) as SharedSmsCodes);
-    Ok(Arc::new(MemberModule::new(
-        slot.0.clone(),
-        wechat,
-        sms,
-        sms_codes,
-    )))
+pub fn build(
+    members: MemberStoreSlot,
+    wechat: WeChatLoginSlot,
+    sms: MemberSmsSlot,
+    sms_codes: SmsCodesSlot,
+) -> ModuleResult<Arc<dyn ContributedModule>> {
+    // Slots required so host fail-closed; request path uses host-mounted State.
+    let _ = (members, wechat, sms, sms_codes);
+    Ok(Arc::new(MemberModule))
 }
 
 impl Module for MemberModule {
@@ -158,36 +132,11 @@ impl Module for MemberModule {
 
 impl ContributedModule for MemberModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        let mut contributions = ModuleContributions::default();
-        contributions.migrations =
-            MigrationContribution::from_fragments(MODULE_ID, migration_fragments());
-        contributions.menus = MenuContribution::from_seeds(menu_seeds());
-        contributions.permissions = PermissionContribution::from_codes(permission_codes());
-        contributions.public_routes = PublicRouterContribution::from_router(auth::public_routes());
-        contributions.protected_routes = RouterContribution::from_router(auth::protected_routes());
-        Ok(contributions)
-    }
-
-    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
-        let store = self.store.clone();
-        services
-            .singleton::<SharedMembers>(move || Ok(store.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let wechat = self.wechat.clone();
-        services
-            .singleton::<store::SharedWeChatLogin>(move || Ok(wechat.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let sms = self.sms.clone();
-        services
-            .singleton::<SharedMemberSms>(move || Ok(sms.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let sms_codes = self.sms_codes.clone();
-        services
-            .singleton::<SharedSmsCodes>(move || Ok(sms_codes.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        services
-            .singleton::<SharedSmsLimiter>(|| Ok(Arc::new(SmsSendLimiter::default())))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        Ok(())
+        Ok(ModuleContributions {
+            migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
+            menus: MenuContribution::from_seeds(menu_seeds()),
+            permissions: PermissionContribution::from_codes(permission_codes()),
+            ..ModuleContributions::default()
+        })
     }
 }

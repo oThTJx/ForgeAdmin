@@ -48,9 +48,6 @@ pub enum ModuleError {
     Frozen,
 
     #[error(transparent)]
-    Di(#[from] crate::di::DiError),
-
-    #[error(transparent)]
     Lifecycle(#[from] crate::lifecycle::LifecycleError),
 
     #[error("required service missing: {0}")]

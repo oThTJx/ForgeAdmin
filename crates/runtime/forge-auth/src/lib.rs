@@ -74,7 +74,8 @@ pub use extract::{memory_auth, BearerToken, CurrentUser, DefaultAuthService};
 
 #[cfg(feature = "web")]
 pub use middleware::{
-    auth_session_optional, auth_session_required, AuthSession, AuthSessionMiddleware,
+    auth_session_optional, auth_session_required, session_credential_from_headers, AuthSession,
+    AuthSessionOptionalLayer, AuthSessionRequiredLayer,
 };
 
 #[cfg(feature = "postgres")]

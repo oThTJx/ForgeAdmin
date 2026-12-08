@@ -1,6 +1,6 @@
 use forge_admin_runtime::AdminError;
 use forge_contracts::data::DataError;
-use forge_web::WebError;
+use forge_web_axum::WebError;
 
 fn status_for(err: AdminError) -> u16 {
     let web: WebError = err.into();

@@ -14,7 +14,7 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | R2 | explicit Module registry + feature fail-closed | 已落地 | `apps/forge-admin/server/src/module_registry.rs`；`scripts/check-registry-matrix.*` |
 | R3 | 单一 host：`--profile` / `--role`（Admin \| Minimal） | 已落地 | `apps/forge-admin/server`；`apps/api-minimal` / `apps/worker` 为 profile 目录 |
 | R4 | 启动期 DI 校验 | 已落地 | host `build` 缺绑定失败 |
-| R5 | SQL 错误分类 + CJK query decode | 已落地 | `forge-admin-runtime` / `forge-web` / axum adapter tests |
+| R5 | SQL 错误分类 + CJK query decode | 已落地 | `forge-admin-runtime` / `forge-web-axum` tests |
 | R6 | schema 派生 Admin 资源表 | 已落地 | `web/src/admin/resources/derive.ts` + i18n coverage |
 | R7 | 文档叙事与门禁诚实化 | 已落地 | `scripts/check-docs-links.mjs`；本文件；`scripts/ci.sh` |
 | R8 | 登录锁定按 `(username, IP)` + 硬锁升级 | 已落地 | `forge-auth` `login_lockout`；`PeerAddr` |

@@ -12,6 +12,5 @@ fn descriptor_is_canonical_and_provides_health_seam() {
 #[tokio::test]
 async fn app_contributes_health_router() {
     let contributions = HealthModule.contribute().expect("health contribution");
-    let router = contributions.protected_routes.router;
-    assert_eq!(router.routes().len(), 1);
+    assert_eq!(contributions.protected_routes.catalog.routes().len(), 1);
 }

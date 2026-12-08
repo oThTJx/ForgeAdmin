@@ -15,7 +15,7 @@ forge-module-distribution-api = { path = "../forge-module-distribution-api" }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-analytics = { workspace = true }
 forge-data = { workspace = true }
-forge-web = { workspace = true }
+axum = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }

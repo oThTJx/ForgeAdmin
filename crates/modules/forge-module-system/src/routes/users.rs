@@ -1,22 +1,21 @@
 //! User management routes.
 
 use super::{
-    public_user, require_perm, SharedCatalog, SharedHasher, SharedInvalidation, SharedUsers,
-    LIST_PAGE,
+    public_user, require_perm, SharedCatalog, SharedHasher, SharedInvalidation, SharedPublisher,
+    SharedUsers, LIST_PAGE,
 };
 use crate::catalog::UserProfileExtra;
+use axum::extract::{Path, Query, State};
+use axum::Json;
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::{CurrentUser, UserAccount, UserStatus};
 use forge_kernel::core::{IdempotencyKey, ModuleContext, ModuleId};
-use forge_module_messaging_api::{MessageCategory, MessagePublisher, NotifyRequest};
-use forge_web::{Inject, Json, Path, Query, WebError};
+use forge_module_messaging_api::{MessageCategory, NotifyRequest};
+use forge_web_axum::WebError;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use uuid::Uuid;
-
-type SharedPublisher = Arc<dyn MessagePublisher>;
 
 fn system_ctx() -> ModuleContext {
     ModuleContext::system(
@@ -27,8 +26,8 @@ fn system_ctx() -> ModuleContext {
 
 pub(super) async fn list_users(
     user: CurrentUser,
-    Inject(users): Inject<SharedUsers>,
-    Inject(catalog): Inject<SharedCatalog>,
+    State(users): State<SharedUsers>,
+    State(catalog): State<SharedCatalog>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.access")?;
@@ -62,11 +61,11 @@ pub(super) struct UserWrite {
 
 pub(super) async fn create_user(
     user: CurrentUser,
-    Inject(users): Inject<SharedUsers>,
-    Inject(hasher): Inject<SharedHasher>,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(publisher): Inject<SharedPublisher>,
-    Inject(audit): Inject<SharedAudit>,
+    State(users): State<SharedUsers>,
+    State(hasher): State<SharedHasher>,
+    State(catalog): State<SharedCatalog>,
+    State(publisher): State<SharedPublisher>,
+    State(audit): State<SharedAudit>,
     Json(input): Json<UserWrite>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.create")?;
@@ -118,7 +117,7 @@ pub(super) async fn create_user(
             attrs.insert(k, v);
         }
     }
-    sync_dept_scope(&mut attrs, &**catalog, dept_id.as_deref()).await?;
+    sync_dept_scope(&mut attrs, &*catalog, dept_id.as_deref()).await?;
     let account = UserAccount {
         id: id.clone(),
         username: input.username,
@@ -152,7 +151,7 @@ pub(super) async fn create_user(
     let _ = publisher.notify_user(&system_ctx(), &key, welcome).await;
     let data = public_user(&account, &extra);
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.users",
         Some(&id),
@@ -167,11 +166,11 @@ pub(super) async fn create_user(
 pub(super) async fn update_user(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(users): Inject<SharedUsers>,
-    Inject(hasher): Inject<SharedHasher>,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(inv): Inject<SharedInvalidation>,
-    Inject(audit): Inject<SharedAudit>,
+    State(users): State<SharedUsers>,
+    State(hasher): State<SharedHasher>,
+    State(catalog): State<SharedCatalog>,
+    State(inv): State<SharedInvalidation>,
+    State(audit): State<SharedAudit>,
     Json(input): Json<UserWrite>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.update")?;
@@ -282,7 +281,7 @@ pub(super) async fn update_user(
         account.attrs = attrs;
     }
     // Dept may change independently of attrs; keep both denormalized keys fresh.
-    sync_dept_scope(&mut account.attrs, &**catalog, extra.dept_id.as_deref()).await?;
+    sync_dept_scope(&mut account.attrs, &*catalog, extra.dept_id.as_deref()).await?;
     users.save(account.clone()).await.map_err(WebError::from)?;
     catalog
         .set_user_extra(id.clone(), extra.clone())
@@ -293,7 +292,7 @@ pub(super) async fn update_user(
     }
     let after = public_user(&account, &extra);
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.users",
         Some(&id),
@@ -308,9 +307,9 @@ pub(super) async fn update_user(
 pub(super) async fn delete_user(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(users): Inject<SharedUsers>,
-    Inject(inv): Inject<SharedInvalidation>,
-    Inject(audit): Inject<SharedAudit>,
+    State(users): State<SharedUsers>,
+    State(inv): State<SharedInvalidation>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.delete")?;
     let mut account = users
@@ -323,7 +322,7 @@ pub(super) async fn delete_user(
     users.save(account).await.map_err(WebError::from)?;
     let _ = inv.revoke_user_sessions(&id).await;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.users",
         Some(&id),
@@ -357,11 +356,11 @@ async fn sync_dept_scope(
 pub(super) async fn reset_password(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(users): Inject<SharedUsers>,
-    Inject(hasher): Inject<SharedHasher>,
-    Inject(inv): Inject<SharedInvalidation>,
-    Inject(publisher): Inject<SharedPublisher>,
-    Inject(audit): Inject<SharedAudit>,
+    State(users): State<SharedUsers>,
+    State(hasher): State<SharedHasher>,
+    State(inv): State<SharedInvalidation>,
+    State(publisher): State<SharedPublisher>,
+    State(audit): State<SharedAudit>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.user.update")?;
@@ -401,7 +400,7 @@ pub(super) async fn reset_password(
         .map_err(|e| WebError::BadRequest(e.to_string()))?;
     let _ = publisher.notify_user(&system_ctx(), &key, note).await;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.users",
         Some(&id),

@@ -8,20 +8,22 @@ description = "Auth capability: sessions, perm_version, authoritative status che
 
 [features]
 default = ["web"]
-web = ["dep:forge-web", "dep:http", "dep:axum"]
+web = ["dep:forge-web-axum", "dep:http", "dep:axum", "dep:tower", "dep:futures-util"]
 postgres = ["dep:forge-data-postgres", "dep:sqlx"]
-# Optional bridge: UserDirectory ?? JobActorValidator (does not reverse-depend from forge-jobs).
+# Optional bridge: UserDirectory → JobActorValidator (does not reverse-depend from forge-jobs).
 jobs = ["dep:forge-jobs"]
 # Redis-backed sessions + login lockout (multi-instance shared state).
 redis = ["dep:redis", "dep:serde"]
 
 [dependencies]
 forge-kernel = { workspace = true }
-forge-web = { workspace = true, optional = true }
+forge-web-axum = { workspace = true, optional = true }
 forge-jobs = { workspace = true, optional = true }
 forge-data-postgres = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }
+tower = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
 serde_json = { workspace = true }
 serde = { workspace = true, optional = true }
 sqlx = { version = "0.8", default-features = false, features = [
@@ -49,3 +51,5 @@ bytes = { workspace = true }
 http = { workspace = true }
 serde_json = { workspace = true }
 forge-web-axum = { workspace = true }
+tower = { workspace = true, features = ["util"] }
+axum = { workspace = true }

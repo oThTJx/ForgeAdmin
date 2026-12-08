@@ -14,10 +14,8 @@ use forge_compose::{
 };
 use forge_kernel::module::ModuleDescriptor;
 use forge_kernel::runtime::ProcessRole;
-use forge_web::{
-    HandlerFn, Json, Method, OpenApiBuilder, OpenApiError, OpenApiInfo, OperationDoc, Router,
-};
-use serde_json::json;
+use forge_web_axum::{OpenApiBuilder, OpenApiError, OpenApiInfo, OperationDoc, RouteCatalog};
+use http::Method;
 use std::str::FromStr;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,29 +34,29 @@ impl CheckReport {
     }
 }
 
-async fn ok_handler() -> Json<serde_json::Value> {
-    Json(json!({}))
-}
-
 /// Validate route uniqueness using the same OpenAPI checked builder as host startup.
 pub fn check_routes(paths: &[(&str, Method)]) -> CheckReport {
-    let mut router = Router::new();
+    let mut catalog = RouteCatalog::new();
     let mut builder = OpenApiBuilder::new(OpenApiInfo::new("forge-check", "0.1.0"));
+    let mut seen = std::collections::BTreeSet::new();
     for (i, (path, method)) in paths.iter().enumerate() {
-        let handler = HandlerFn::new(ok_handler);
-        router = match method {
-            &Method::GET => router.get(*path, handler),
-            &Method::POST => router.post(*path, handler),
-            &Method::PUT => router.put(*path, handler),
-            &Method::PATCH => router.patch(*path, handler),
-            &Method::DELETE => router.delete(*path, handler),
+        match method {
+            &Method::GET | &Method::POST | &Method::PUT | &Method::PATCH | &Method::DELETE => {}
             other => {
                 return CheckReport {
                     ok: false,
                     errors: vec![format!("unsupported method for check: {other:?}")],
                 };
             }
-        };
+        }
+        let key = format!("{method} {path}");
+        if !seen.insert(key) {
+            return CheckReport {
+                ok: false,
+                errors: vec![format!("duplicate route {method} {path}")],
+            };
+        }
+        catalog = catalog.route(method.clone(), *path);
         builder = builder.operation(
             method.clone(),
             *path,
@@ -67,7 +65,7 @@ pub fn check_routes(paths: &[(&str, Method)]) -> CheckReport {
                 .summary(format!("check {path}")),
         );
     }
-    match builder.build_checked(&router) {
+    match builder.build_checked(&catalog) {
         Ok(_) => CheckReport {
             ok: true,
             errors: Vec::new(),

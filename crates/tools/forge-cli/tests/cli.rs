@@ -1,7 +1,7 @@
 use forge_cli::commands::{check, doctor, inspect, migrate, schema};
 use forge_cli::{CliError, INCOMPATIBLE_STATE, VALIDATION};
 use forge_compose::ModuleRow;
-use forge_web::Method;
+use http::Method;
 use std::fs;
 use tempfile::tempdir;
 

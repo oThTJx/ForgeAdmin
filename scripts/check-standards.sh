@@ -178,7 +178,8 @@ done
 for p in \
   apps/forge-admin/server/src/wiring/mod.rs \
   apps/forge-admin/server/src/wiring/modules.rs \
-  apps/forge-admin/server/src/wiring/di.rs \
+  apps/forge-admin/server/src/host_services.rs \
+  apps/forge-admin/server/src/module_builds.rs \
   crates/kernel/forge-kernel/src/module/graph.rs \
   crates/runtime/forge-jobs/src/contribution.rs
 do

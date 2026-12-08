@@ -1,11 +1,12 @@
-//! End-to-end: query percent-decoding preserves CJK through forge-web extractors.
+//! End-to-end: query percent-decoding preserves CJK through Axum extractors.
 
-use forge_kernel::di::ContainerBuilder;
-use forge_web::{request_env, HandlerFn, Json, Query, RequestParts, Router, WebError};
-use forge_web_axum::execute_request;
-use http::{Method, StatusCode, Uri};
+use axum::extract::Query;
+use axum::routing::get;
+use axum::{Json, Router};
+use http::{Request, StatusCode};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
+use tower::ServiceExt;
 
 #[derive(Debug, Deserialize)]
 struct Search {
@@ -14,27 +15,21 @@ struct Search {
 
 #[tokio::test]
 async fn query_echoes_cjk_percent_encoded_value() {
-    let router = Router::new().get(
+    let app = Router::new().route(
         "/search",
-        HandlerFn::new(|Query(s): Query<Search>| async move {
-            Ok::<_, WebError>(Json(json!({ "q": s.q })))
-        }),
+        get(|Query(s): Query<Search>| async move { Json(json!({ "q": s.q })) }),
     );
 
-    let container = ContainerBuilder::new().build().expect("empty di");
-    let parts = RequestParts {
-        method: Method::GET,
-        uri: Uri::from_static("/search?q=%E8%AE%A2%E5%8D%95"),
-        headers: Default::default(),
-        path_params: Default::default(),
-        peer: None,
-    };
-    let env = request_env(container.clone(), parts, bytes::Bytes::new()).expect("env");
-    let resp = execute_request(&container, &router, env).await;
-    assert_eq!(resp.status, StatusCode::OK);
-    let body = match resp.body {
-        forge_web::ResponseBody::Bytes(b) => String::from_utf8(b.to_vec()).expect("utf8"),
-        other => panic!("unexpected body: {other:?}"),
-    };
-    assert!(body.contains("订单"), "body={body}");
+    let req = Request::builder()
+        .method("GET")
+        .uri("/search?q=%E8%AE%A2%E5%8D%95")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    let body: Value = serde_json::from_slice(&bytes).expect("json");
+    assert_eq!(body["q"], "订单");
 }

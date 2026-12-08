@@ -1,16 +1,20 @@
 //! TOTP / WebAuthn MFA enroll + login challenge.
 
+use super::PeerAddr;
 use super::{SharedHasher, SharedSessions, SharedUsers};
 use crate::enterprise_auth::{
     SharedMfaPending, SharedTotpStore, SharedWebAuthnCreds, MFA_PENDING_TTL_SECS,
 };
+use axum::extract::{Path, State};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
 use forge_auth::{
     expiry_from_ttl, new_session_id, set_session_cookie, unix_now, AssertionFinish, CurrentUser,
     RegistrationFinish, SessionRecord, TotpVerifier, WebAuthnAssertionRequest,
     WebAuthnRegistration, WebAuthnService, WebAuthnTestAuthenticator,
 };
 use forge_kernel::is_loopback_bind;
-use forge_web::{Inject, Json, Path, PeerAddr, WebError, WebResponse};
+use forge_web_axum::WebError;
 use http::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -22,6 +26,16 @@ pub type SharedTotpVerifier = Arc<TotpVerifier>;
 pub type SharedWebAuthn = Arc<WebAuthnService>;
 
 const DEFAULT_SESSION_TTL: Duration = Duration::from_secs(60 * 60 * 12);
+
+fn json_response_with_cookie(
+    status: StatusCode,
+    value: &Value,
+    cookie: http::HeaderValue,
+) -> Result<Response, WebError> {
+    let mut headers = http::HeaderMap::new();
+    headers.insert(http::header::SET_COOKIE, cookie);
+    Ok((status, headers, axum::Json(value.clone())).into_response())
+}
 
 #[derive(Deserialize)]
 pub(super) struct TotpConfirmIn {
@@ -43,8 +57,8 @@ pub(super) struct MfaChallengeIn {
 
 pub(super) async fn totp_enroll(
     user: CurrentUser,
-    Inject(store): Inject<SharedTotpStore>,
-    Inject(verifier): Inject<SharedTotpVerifier>,
+    State(store): State<SharedTotpStore>,
+    State(verifier): State<SharedTotpVerifier>,
 ) -> Result<Json<Value>, WebError> {
     if store
         .is_enabled(&user.user.id)
@@ -69,8 +83,8 @@ pub(super) async fn totp_enroll(
 
 pub(super) async fn totp_confirm(
     user: CurrentUser,
-    Inject(store): Inject<SharedTotpStore>,
-    Inject(verifier): Inject<SharedTotpVerifier>,
+    State(store): State<SharedTotpStore>,
+    State(verifier): State<SharedTotpVerifier>,
     Json(input): Json<TotpConfirmIn>,
 ) -> Result<Json<Value>, WebError> {
     let mut account = store
@@ -90,10 +104,10 @@ pub(super) async fn totp_confirm(
 
 pub(super) async fn totp_disable(
     user: CurrentUser,
-    Inject(store): Inject<SharedTotpStore>,
-    Inject(verifier): Inject<SharedTotpVerifier>,
-    Inject(users): Inject<SharedUsers>,
-    Inject(hasher): Inject<SharedHasher>,
+    State(store): State<SharedTotpStore>,
+    State(verifier): State<SharedTotpVerifier>,
+    State(users): State<SharedUsers>,
+    State(hasher): State<SharedHasher>,
     Json(input): Json<TotpDisableIn>,
 ) -> Result<Json<Value>, WebError> {
     let mut account = store
@@ -129,8 +143,8 @@ pub(super) async fn totp_disable(
 
 pub(super) async fn mfa_status(
     user: CurrentUser,
-    Inject(totp): Inject<SharedTotpStore>,
-    Inject(creds): Inject<SharedWebAuthnCreds>,
+    State(totp): State<SharedTotpStore>,
+    State(creds): State<SharedWebAuthnCreds>,
 ) -> Result<Json<Value>, WebError> {
     let totp_on = totp
         .is_enabled(&user.user.id)
@@ -152,14 +166,14 @@ pub(super) async fn mfa_status(
 }
 
 pub(super) async fn mfa_challenge(
-    Inject(pending): Inject<SharedMfaPending>,
-    Inject(totp): Inject<SharedTotpStore>,
-    Inject(verifier): Inject<SharedTotpVerifier>,
-    Inject(users): Inject<SharedUsers>,
-    Inject(sessions): Inject<SharedSessions>,
+    State(pending): State<SharedMfaPending>,
+    State(totp): State<SharedTotpStore>,
+    State(verifier): State<SharedTotpVerifier>,
+    State(users): State<SharedUsers>,
+    State(sessions): State<SharedSessions>,
     PeerAddr(peer): PeerAddr,
     Json(input): Json<MfaChallengeIn>,
-) -> Result<WebResponse, WebError> {
+) -> Result<Response, WebError> {
     let client_ip = peer.map(|addr| addr.ip().to_string());
     let ticket = pending
         .consume(&input.pending_token, unix_now(), client_ip.as_deref())
@@ -226,22 +240,15 @@ pub(super) async fn issue_pending_for_login(
     Ok(ticket)
 }
 
-fn session_response(session_id: &str, expires_at: Option<u64>) -> Result<WebResponse, WebError> {
+fn session_response(session_id: &str, expires_at: Option<u64>) -> Result<Response, WebError> {
     let max_age = expires_at
-        .map(|exp| exp.saturating_sub(unix_now()))
-        .unwrap_or(DEFAULT_SESSION_TTL.as_secs());
-    let mut resp = WebResponse::json(
+        .map(|exp| exp.saturating_sub(forge_auth::unix_now()))
+        .unwrap_or(60 * 60 * 12);
+    json_response_with_cookie(
         StatusCode::OK,
-        &json!({
-            "token": session_id,
-            "expires_at": expires_at,
-        }),
-    )?;
-    resp.headers.insert(
-        http::header::SET_COOKIE,
+        &json!({ "token": session_id, "expires_at": expires_at }),
         set_session_cookie(session_id, max_age),
-    );
-    Ok(resp)
+    )
 }
 
 #[derive(Deserialize)]
@@ -267,7 +274,7 @@ fn b64(s: &str) -> Result<Vec<u8>, WebError> {
 
 pub(super) async fn webauthn_register_begin(
     user: CurrentUser,
-    Inject(wa): Inject<SharedWebAuthn>,
+    State(wa): State<SharedWebAuthn>,
 ) -> Result<Json<Value>, WebError> {
     let reg = wa
         .begin_registration(&user.user.id)
@@ -286,8 +293,8 @@ pub(super) async fn webauthn_register_begin(
 
 pub(super) async fn webauthn_register_finish(
     user: CurrentUser,
-    Inject(wa): Inject<SharedWebAuthn>,
-    Inject(store): Inject<SharedWebAuthnCreds>,
+    State(wa): State<SharedWebAuthn>,
+    State(store): State<SharedWebAuthnCreds>,
     Json(input): Json<WebAuthnRegFinishIn>,
 ) -> Result<Json<Value>, WebError> {
     let challenge = b64(&input.challenge_b64)?;
@@ -320,7 +327,7 @@ pub(super) async fn webauthn_register_finish(
 
 pub(super) async fn webauthn_revoke(
     user: CurrentUser,
-    Inject(store): Inject<SharedWebAuthnCreds>,
+    State(store): State<SharedWebAuthnCreds>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, WebError> {
     store
@@ -334,8 +341,8 @@ pub(super) async fn webauthn_revoke(
 /// attestation mapping is not the product ceremony yet).
 pub(super) async fn webauthn_register_soft(
     user: CurrentUser,
-    Inject(wa): Inject<SharedWebAuthn>,
-    Inject(store): Inject<SharedWebAuthnCreds>,
+    State(wa): State<SharedWebAuthn>,
+    State(store): State<SharedWebAuthnCreds>,
 ) -> Result<Json<Value>, WebError> {
     if !is_loopback_bind() {
         return Err(WebError::Forbidden(
@@ -414,9 +421,9 @@ async fn load_active_webauthn_creds(
 
 /// Begin WebAuthn assertion during MFA login (public; peeks pending ticket).
 pub(super) async fn webauthn_assert_begin(
-    Inject(wa): Inject<SharedWebAuthn>,
-    Inject(creds): Inject<SharedWebAuthnCreds>,
-    Inject(pending): Inject<SharedMfaPending>,
+    State(wa): State<SharedWebAuthn>,
+    State(creds): State<SharedWebAuthnCreds>,
+    State(pending): State<SharedMfaPending>,
     PeerAddr(peer): PeerAddr,
     Json(input): Json<WebAuthnAssertBeginIn>,
 ) -> Result<Json<Value>, WebError> {
@@ -443,14 +450,14 @@ pub(super) async fn webauthn_assert_begin(
 
 /// Finish WebAuthn assertion during MFA login (public; consumes pending on success).
 pub(super) async fn webauthn_assert_finish(
-    Inject(wa): Inject<SharedWebAuthn>,
-    Inject(creds): Inject<SharedWebAuthnCreds>,
-    Inject(pending): Inject<SharedMfaPending>,
-    Inject(users): Inject<SharedUsers>,
-    Inject(sessions): Inject<SharedSessions>,
+    State(wa): State<SharedWebAuthn>,
+    State(creds): State<SharedWebAuthnCreds>,
+    State(pending): State<SharedMfaPending>,
+    State(users): State<SharedUsers>,
+    State(sessions): State<SharedSessions>,
     PeerAddr(peer): PeerAddr,
     Json(input): Json<WebAuthnAssertFinishIn>,
-) -> Result<WebResponse, WebError> {
+) -> Result<Response, WebError> {
     let client_ip = peer.map(|addr| addr.ip().to_string());
     let ticket =
         peek_webauthn_pending(&pending, &input.pending_token, client_ip.as_deref()).await?;
@@ -522,13 +529,16 @@ mod webauthn_assert_tests {
     use crate::enterprise_auth::{
         MemoryMfaPendingStore, MemoryWebAuthnCredStore, MfaPendingStore, WebAuthnCredStore,
     };
+    use axum::body::to_bytes;
+    use axum::extract::State;
+    use axum::response::Response;
+    use axum::Json;
     use forge_auth::{
         plaintext_hasher, MemorySessionStore, MemoryUserDirectory, UserAccount, UserStatus,
         WebAuthnAssertionRequest,
     };
     use forge_kernel::core::{AttrMap, EntryId, Identity};
     use forge_kernel::install_bind_context;
-    use forge_web::{Inject, Json, PeerAddr, ResponseBody};
     use std::sync::OnceLock;
     use tokio::sync::Mutex;
 
@@ -537,11 +547,9 @@ mod webauthn_assert_tests {
         LOCK.get_or_init(|| Mutex::new(()))
     }
 
-    fn body_json(resp: &WebResponse) -> Value {
-        match &resp.body {
-            ResponseBody::Bytes(bytes) => serde_json::from_slice(bytes).expect("json body"),
-            other => panic!("expected bytes body, got {other:?}"),
-        }
+    async fn body_json(resp: Response) -> Value {
+        let bytes = to_bytes(resp.into_body(), usize::MAX).await.expect("body");
+        serde_json::from_slice(&bytes).expect("json body")
     }
 
     fn encode(bytes: &[u8]) -> String {
@@ -576,9 +584,7 @@ mod webauthn_assert_tests {
                 perm_version: 1,
             },
         };
-        let err = match webauthn_register_soft(user, Inject(Arc::new(wa)), Inject(Arc::new(store)))
-            .await
-        {
+        let err = match webauthn_register_soft(user, State(wa), State(store)).await {
             Ok(_) => panic!("must forbid"),
             Err(e) => e,
         };
@@ -630,9 +636,9 @@ mod webauthn_assert_tests {
                 .expect("pending");
 
         let begin = webauthn_assert_begin(
-            Inject(Arc::new(wa.clone())),
-            Inject(Arc::new(store.clone())),
-            Inject(Arc::new(pending.clone())),
+            State(wa.clone()),
+            State(store.clone()),
+            State(pending.clone()),
             PeerAddr(None),
             Json(WebAuthnAssertBeginIn {
                 pending_token: ticket.token.clone(),
@@ -669,11 +675,11 @@ mod webauthn_assert_tests {
             authenticator.client_assertion_parts(&assertion, next_count);
 
         let resp = webauthn_assert_finish(
-            Inject(Arc::new(wa)),
-            Inject(Arc::new(store.clone())),
-            Inject(Arc::new(pending.clone())),
-            Inject(Arc::new(users)),
-            Inject(Arc::new(sessions)),
+            State(wa),
+            State(store.clone()),
+            State(pending.clone()),
+            State(users),
+            State(sessions),
             PeerAddr(None),
             Json(WebAuthnAssertFinishIn {
                 pending_token: ticket.token.clone(),
@@ -690,9 +696,9 @@ mod webauthn_assert_tests {
         .await
         .expect("assert finish");
 
-        let body = body_json(&resp);
+        assert!(resp.headers().contains_key(http::header::SET_COOKIE));
+        let body = body_json(resp).await;
         assert!(body["token"].as_str().is_some());
-        assert!(resp.headers.contains_key(http::header::SET_COOKIE));
 
         let updated = WebAuthnCredStore::get(store.as_ref(), &cred.id)
             .await

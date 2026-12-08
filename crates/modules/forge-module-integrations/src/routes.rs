@@ -3,13 +3,17 @@
 use crate::catalog::{self, catalog_json};
 use crate::payment_events::SharedPaymentEvents;
 use crate::vault::{ConnectionRow, ConnectionStore};
-use crate::webhooks::SharedPaymentJobQueue;
+use crate::webhooks::{SharedPaymentJobQueue, SharedPaymentMemberAuth};
 use crate::SharedApply;
+use axum::extract::{Path, Query, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_jobs::JobEnvelope;
 use forge_kernel::core::permissions_grant;
-use forge_web::{HandlerFn, HandlerFnBody, Inject, Json, Path, Query, Router, WebError};
+use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
+use http::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -92,7 +96,7 @@ fn mask_row(row: &ConnectionRow) -> Value {
 
 async fn list_catalog(
     user: CurrentUser,
-    Inject(store): Inject<SharedConnections>,
+    State(store): State<SharedConnections>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.access")?;
     let rows = store.list().await.map_err(WebError::Internal)?;
@@ -123,7 +127,7 @@ async fn list_catalog(
 async fn get_one(
     user: CurrentUser,
     Path(provider_key): Path<String>,
-    Inject(store): Inject<SharedConnections>,
+    State(store): State<SharedConnections>,
 ) -> Result<Json<Value>, WebError> {
     let def = catalog::find(&provider_key).ok_or(WebError::NotFound)?;
     require_kind_or_umbrella(&user, def.kind)?;
@@ -153,9 +157,9 @@ struct UpsertIn {
 async fn put_one(
     user: CurrentUser,
     Path(provider_key): Path<String>,
-    Inject(store): Inject<SharedConnections>,
-    Inject(apply): Inject<SharedApply>,
-    Inject(audit): Inject<SharedAudit>,
+    State(store): State<SharedConnections>,
+    State(apply): State<SharedApply>,
+    State(audit): State<SharedAudit>,
     Json(body): Json<UpsertIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
@@ -204,7 +208,7 @@ async fn put_one(
                 .await
                 .map_err(WebError::Internal)?;
             append_audit(
-                &**audit,
+                &*audit,
                 Some(&user.user.id),
                 "integrations.connection",
                 Some(&provider_key),
@@ -226,7 +230,7 @@ async fn put_one(
         .map(|r| mask_row(&r))
         .unwrap_or_else(|| mask_row(&row));
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "integrations.connection",
         Some(&provider_key),
@@ -244,9 +248,9 @@ async fn put_one(
 async fn disable_one(
     user: CurrentUser,
     Path(provider_key): Path<String>,
-    Inject(store): Inject<SharedConnections>,
-    Inject(apply): Inject<SharedApply>,
-    Inject(audit): Inject<SharedAudit>,
+    State(store): State<SharedConnections>,
+    State(apply): State<SharedApply>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
     let def = catalog::find(&provider_key).ok_or(WebError::NotFound)?;
@@ -273,7 +277,7 @@ async fn disable_one(
                 .await
                 .map_err(WebError::Internal)?;
             append_audit(
-                &**audit,
+                &*audit,
                 Some(&user.user.id),
                 "integrations.connection",
                 Some(&provider_key),
@@ -288,7 +292,7 @@ async fn disable_one(
         }
     }
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "integrations.connection",
         Some(&provider_key),
@@ -309,8 +313,8 @@ struct TestIn {
 async fn test_one(
     user: CurrentUser,
     Path(provider_key): Path<String>,
-    Inject(store): Inject<SharedConnections>,
-    Inject(apply): Inject<SharedApply>,
+    State(store): State<SharedConnections>,
+    State(apply): State<SharedApply>,
     Json(body): Json<TestIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
@@ -355,7 +359,7 @@ async fn test_one(
 
 async fn list_payment_events(
     user: CurrentUser,
-    Inject(events): Inject<SharedPaymentEvents>,
+    State(events): State<SharedPaymentEvents>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.payment.access")?;
@@ -386,7 +390,7 @@ struct PaymentEventPath {
 async fn get_payment_event(
     user: CurrentUser,
     Path(path): Path<PaymentEventPath>,
-    Inject(events): Inject<SharedPaymentEvents>,
+    State(events): State<SharedPaymentEvents>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.payment.access")?;
     let row = events
@@ -400,8 +404,8 @@ async fn get_payment_event(
 async fn redrive_payment_event(
     user: CurrentUser,
     Path(path): Path<PaymentEventPath>,
-    Inject(events): Inject<SharedPaymentEvents>,
-    Inject(queue): Inject<SharedPaymentJobQueue>,
+    State(events): State<SharedPaymentEvents>,
+    State(queue): State<SharedPaymentJobQueue>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.payment.access")?;
     let row = events
@@ -447,32 +451,66 @@ async fn redrive_payment_event(
     }
 }
 
-pub(crate) fn protected_routes() -> Router {
-    Router::new()
-        .get("/admin/integrations", HandlerFn::new(list_catalog))
-        .get(
-            "/admin/integrations/{provider_key}",
-            HandlerFn::new(get_one),
-        )
-        .put(
-            "/admin/integrations/{provider_key}",
-            HandlerFnBody::new(put_one),
-        )
-        .post(
-            "/admin/integrations/{provider_key}/disable",
-            HandlerFn::new(disable_one),
-        )
-        .post(
-            "/admin/integrations/{provider_key}/test",
-            HandlerFnBody::new(test_one),
-        )
-        .get("/admin/payment-events", HandlerFn::new(list_payment_events))
-        .get(
-            "/admin/payment-events/{provider}/{event_id}",
-            HandlerFn::new(get_payment_event),
-        )
-        .post(
+#[derive(Clone)]
+pub struct IntegrationsHttpState {
+    pub connections: SharedConnections,
+    pub apply: SharedApply,
+    pub audit: SharedAudit,
+    pub events: SharedPaymentEvents,
+    pub queue: SharedPaymentJobQueue,
+    pub member_auth: SharedPaymentMemberAuth,
+}
+
+macro_rules! integ_from_ref {
+    ($field:ident, $ty:ty) => {
+        impl axum::extract::FromRef<IntegrationsHttpState> for $ty {
+            fn from_ref(state: &IntegrationsHttpState) -> Self {
+                state.$field.clone()
+            }
+        }
+    };
+}
+integ_from_ref!(connections, SharedConnections);
+integ_from_ref!(apply, SharedApply);
+integ_from_ref!(audit, SharedAudit);
+integ_from_ref!(events, SharedPaymentEvents);
+integ_from_ref!(queue, SharedPaymentJobQueue);
+integ_from_ref!(member_auth, SharedPaymentMemberAuth);
+
+/// Protected integrations routes (state already applied).
+pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
+    let catalog = RouteCatalog::new()
+        .route(Method::GET, "/admin/integrations")
+        .route(Method::GET, "/admin/integrations/{provider_key}")
+        .route(Method::PUT, "/admin/integrations/{provider_key}")
+        .route(Method::POST, "/admin/integrations/{provider_key}/disable")
+        .route(Method::POST, "/admin/integrations/{provider_key}/test")
+        .route(Method::GET, "/admin/payment-events")
+        .route(Method::GET, "/admin/payment-events/{provider}/{event_id}")
+        .route(
+            Method::POST,
             "/admin/payment-events/{provider}/{event_id}/redrive",
-            HandlerFn::new(redrive_payment_event),
+        );
+    let router = Router::new()
+        .route("/admin/integrations", get(list_catalog))
+        .route(
+            "/admin/integrations/{provider_key}",
+            get(get_one).put(put_one),
         )
+        .route(
+            "/admin/integrations/{provider_key}/disable",
+            post(disable_one),
+        )
+        .route("/admin/integrations/{provider_key}/test", post(test_one))
+        .route("/admin/payment-events", get(list_payment_events))
+        .route(
+            "/admin/payment-events/{provider}/{event_id}",
+            get(get_payment_event),
+        )
+        .route(
+            "/admin/payment-events/{provider}/{event_id}/redrive",
+            post(redrive_payment_event),
+        )
+        .with_state(state);
+    RouterContribution::new(router, catalog)
 }

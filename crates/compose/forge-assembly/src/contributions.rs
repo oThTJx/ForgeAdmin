@@ -5,11 +5,10 @@ use forge_admin_runtime::{
 use forge_analytics::MetricContribution;
 use forge_contracts::capability::CapabilityContribution;
 use forge_jobs::JobHandlerContribution;
-use forge_kernel::di::ContainerBuilder;
 use forge_kernel::module::{Module, ModuleResult};
 use forge_module_distribution_api::DistributionHook;
 use forge_run::RunKindContribution;
-use forge_web::{PublicRouterContribution, RouterContribution};
+use forge_web_axum::{PublicRouterContribution, RouterContribution};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -87,11 +86,6 @@ impl ModuleContributions {
 /// A Module that contributes the fixed aggregate.
 pub trait ContributedModule: Module {
     fn contribute(&self) -> ModuleResult<ModuleContributions>;
-
-    /// Transitional startup binding while request handlers migrate off `Inject`.
-    fn bind_services(&self, _services: &mut ContainerBuilder) -> ModuleResult<()> {
-        Ok(())
-    }
 }
 
 fn merge_resources(

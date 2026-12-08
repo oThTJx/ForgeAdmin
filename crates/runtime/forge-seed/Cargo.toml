@@ -12,7 +12,6 @@ default = []
 postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 
 [dependencies]
-forge-kernel = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }

@@ -5,6 +5,9 @@ use crate::ai_policy::{
     SharedModelGateway,
 };
 use crate::wiring::ai::reload_model_gateway;
+use axum::extract::{Path, State};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
 use forge_model::{
@@ -12,7 +15,8 @@ use forge_model::{
     Purpose, Requirements,
 };
 use forge_module_integrations::{SharedAiVault, SharedConnections};
-use forge_web::{Inject, Json, Path, WebError};
+use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
+use http::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -84,9 +88,9 @@ async fn configured_providers(
 
 pub async fn get_policy(
     user: CurrentUser,
-    Inject(ai): Inject<SharedAiConfig>,
-    Inject(store): Inject<SharedConnections>,
-    Inject(policy_store): Inject<Arc<AiPolicyStore>>,
+    State(ai): State<SharedAiConfig>,
+    State(store): State<SharedConnections>,
+    State(policy_store): State<Arc<AiPolicyStore>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.ai.access")
         .or_else(|_| require_perm(&user, "integrations.access"))?;
@@ -101,7 +105,7 @@ pub async fn get_policy(
         "profile"
     };
     let doc = document_from_live(live.as_ref());
-    let providers = configured_providers(store.as_ref(), &doc.providers).await?;
+    let providers = configured_providers(&store, &doc.providers).await?;
     Ok(Json(json!({
         "source": source,
         "enabled": live.enabled(),
@@ -128,11 +132,11 @@ pub struct ProvidersPut {
 
 pub async fn put_providers(
     user: CurrentUser,
-    Inject(ai): Inject<SharedAiConfig>,
-    Inject(gw): Inject<SharedModelGateway>,
-    Inject(store): Inject<SharedConnections>,
-    Inject(vault): Inject<SharedAiVault>,
-    Inject(policy_store): Inject<Arc<AiPolicyStore>>,
+    State(ai): State<SharedAiConfig>,
+    State(gw): State<SharedModelGateway>,
+    State(store): State<SharedConnections>,
+    State(vault): State<SharedAiVault>,
+    State(policy_store): State<Arc<AiPolicyStore>>,
     Json(body): Json<ProvidersPut>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
@@ -203,10 +207,10 @@ pub struct ModelsPut {
 
 pub async fn put_models(
     user: CurrentUser,
-    Inject(ai): Inject<SharedAiConfig>,
-    Inject(gw): Inject<SharedModelGateway>,
-    Inject(vault): Inject<SharedAiVault>,
-    Inject(policy_store): Inject<Arc<AiPolicyStore>>,
+    State(ai): State<SharedAiConfig>,
+    State(gw): State<SharedModelGateway>,
+    State(vault): State<SharedAiVault>,
+    State(policy_store): State<Arc<AiPolicyStore>>,
     Json(body): Json<ModelsPut>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
@@ -237,10 +241,10 @@ pub struct RoutingPut {
 
 pub async fn put_routing(
     user: CurrentUser,
-    Inject(ai): Inject<SharedAiConfig>,
-    Inject(gw): Inject<SharedModelGateway>,
-    Inject(vault): Inject<SharedAiVault>,
-    Inject(policy_store): Inject<Arc<AiPolicyStore>>,
+    State(ai): State<SharedAiConfig>,
+    State(gw): State<SharedModelGateway>,
+    State(vault): State<SharedAiVault>,
+    State(policy_store): State<Arc<AiPolicyStore>>,
     Json(body): Json<RoutingPut>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
@@ -275,7 +279,7 @@ pub struct ResolveIn {
 
 pub async fn resolve_purpose(
     user: CurrentUser,
-    Inject(ai): Inject<SharedAiConfig>,
+    State(ai): State<SharedAiConfig>,
     Json(body): Json<ResolveIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.ai.access")
@@ -310,11 +314,11 @@ pub async fn resolve_purpose(
 
 pub async fn reset_policy(
     user: CurrentUser,
-    Inject(ai): Inject<SharedAiConfig>,
-    Inject(gw): Inject<SharedModelGateway>,
-    Inject(vault): Inject<SharedAiVault>,
-    Inject(policy_store): Inject<Arc<AiPolicyStore>>,
-    Inject(baseline): Inject<Arc<AiConfig>>,
+    State(ai): State<SharedAiConfig>,
+    State(gw): State<SharedModelGateway>,
+    State(vault): State<SharedAiVault>,
+    State(policy_store): State<Arc<AiPolicyStore>>,
+    State(baseline): State<Arc<AiConfig>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
     policy_store
@@ -329,9 +333,9 @@ pub async fn reset_policy(
 pub async fn test_provider(
     user: CurrentUser,
     Path(name): Path<String>,
-    Inject(ai): Inject<SharedAiConfig>,
-    Inject(store): Inject<SharedConnections>,
-    Inject(vault): Inject<SharedAiVault>,
+    State(ai): State<SharedAiConfig>,
+    State(store): State<SharedConnections>,
+    State(vault): State<SharedAiVault>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
     let live = ai.get();
@@ -402,4 +406,53 @@ pub async fn test_provider(
         "http_status": status,
         "api_key_configured": true,
     })))
+}
+
+/// Typed state for `/admin/ai/*` routes.
+#[derive(Clone)]
+pub struct AiPolicyHttpState {
+    pub ai: SharedAiConfig,
+    pub gw: SharedModelGateway,
+    pub store: SharedConnections,
+    pub vault: SharedAiVault,
+    pub policy_store: Arc<AiPolicyStore>,
+    pub baseline: Arc<AiConfig>,
+}
+
+macro_rules! ai_from_ref {
+    ($field:ident, $ty:ty) => {
+        impl axum::extract::FromRef<AiPolicyHttpState> for $ty {
+            fn from_ref(state: &AiPolicyHttpState) -> Self {
+                state.$field.clone()
+            }
+        }
+    };
+}
+ai_from_ref!(ai, SharedAiConfig);
+ai_from_ref!(gw, SharedModelGateway);
+ai_from_ref!(store, SharedConnections);
+ai_from_ref!(vault, SharedAiVault);
+ai_from_ref!(policy_store, Arc<AiPolicyStore>);
+ai_from_ref!(baseline, Arc<AiConfig>);
+
+/// Protected AI policy routes (state already applied).
+pub fn protected_routes(state: AiPolicyHttpState) -> RouterContribution {
+    let catalog = RouteCatalog::new()
+        .route(Method::GET, "/admin/ai/policy")
+        .route(Method::PUT, "/admin/ai/providers")
+        .route(Method::PUT, "/admin/ai/models")
+        .route(Method::PUT, "/admin/ai/routing")
+        .route(Method::POST, "/admin/ai/resolve")
+        .route(Method::POST, "/admin/ai/reset")
+        .route(Method::POST, "/admin/ai/providers/{id}/test");
+    let router = Router::new()
+        .route("/admin/ai/policy", get(get_policy))
+        .route("/admin/ai/providers", put(put_providers))
+        .route("/admin/ai/models", put(put_models))
+        .route("/admin/ai/routing", put(put_routing))
+        .route("/admin/ai/resolve", post(resolve_purpose))
+        .route("/admin/ai/reset", post(reset_policy))
+        .route("/admin/ai/providers/{id}/test", post(test_provider))
+        .with_state(state);
+    RouterContribution::new(router, catalog)
 }

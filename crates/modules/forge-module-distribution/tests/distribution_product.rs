@@ -137,7 +137,11 @@ fn module_contributes_provider_when_db_present() {
             "missing permission {code}"
         );
     }
-    assert!(!contributions.protected_routes.router.routes().is_empty());
+    assert!(contributions
+        .resources
+        .resources
+        .iter()
+        .any(|resource| resource.id == RESOURCE_ID));
 }
 
 #[test]

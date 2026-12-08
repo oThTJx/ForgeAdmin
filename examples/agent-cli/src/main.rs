@@ -84,7 +84,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(result.steps[0].output, json!({ "hello": "forge" }));
     assert_eq!(result.steps[1].output, json!({ "ping": true }));
 
-    // Compile-time / Cargo proof: this binary must not link forge-web.
+    // Compile-time / Cargo proof: this binary stays agent-only (no HTTP runtime).
     let _unused: Option<Value> = None;
     Ok(())
 }

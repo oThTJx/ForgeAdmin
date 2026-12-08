@@ -8,14 +8,14 @@ description = "In-memory platform test helpers: TestApp, fake clock, and test tr
 
 [features]
 default = []
-web = ["dep:forge-web"]
+web = ["dep:forge-web-axum"]
 data = ["dep:forge-data"]
 auth = ["dep:forge-auth"]
 agent = ["dep:forge-agent"]
 
 [dependencies]
 forge-kernel = { workspace = true }
-forge-web = { workspace = true, optional = true }
+forge-web-axum = { workspace = true, optional = true }
 forge-data = { workspace = true, optional = true }
 forge-auth = { workspace = true, optional = true, features = ["web"] }
 forge-agent = { workspace = true, optional = true }

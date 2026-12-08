@@ -1,11 +1,13 @@
 //! Minimal health Module used by non-Admin Profiles.
 
+use axum::routing::get;
+use axum::{Json, Router};
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
-    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
-use forge_web::{HandlerFn, Json, Router, RouterContribution, WebError};
+use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
+use http::Method;
 use serde_json::json;
 use std::future::Future;
 use std::pin::Pin;
@@ -23,7 +25,7 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .provides("http.health")
 }
 
-pub fn build(_ctx: &ModuleBuildContext) -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
+pub fn build() -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
     Ok(std::sync::Arc::new(HealthModule))
 }
 
@@ -51,14 +53,17 @@ impl Module for HealthModule {
     }
 }
 
+async fn health() -> Result<Json<serde_json::Value>, WebError> {
+    Ok(Json(json!({ "ok": true })))
+}
+
 impl ContributedModule for HealthModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        let mut contributions = ModuleContributions::default();
-        let router = Router::new().get(
-            "/health",
-            HandlerFn::new(|| async move { Ok::<_, WebError>(Json(json!({ "ok": true }))) }),
-        );
-        contributions.protected_routes = RouterContribution::from_router(router);
-        Ok(contributions)
+        let catalog = RouteCatalog::new().route(Method::GET, "/health");
+        let router = Router::new().route("/health", get(health));
+        Ok(ModuleContributions {
+            protected_routes: RouterContribution::new(router, catalog),
+            ..ModuleContributions::default()
+        })
     }
 }

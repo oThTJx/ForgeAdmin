@@ -11,7 +11,7 @@ mod value;
 pub use error::{DataError, DataResult};
 pub use executor::{ExecutionResult, Executor, Transaction};
 
-/// Typed handle Module factories pull from [`forge_kernel::module::ModuleBuildContext`].
+/// Typed executor handle passed into Module factories via host `HostServices`.
 #[derive(Clone)]
 pub struct SharedExecutor(pub std::sync::Arc<dyn Executor>);
 pub use memory::{MemoryDatabase, MemoryTransaction};

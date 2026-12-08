@@ -1,128 +1,91 @@
+use axum::body::Body;
+use axum::routing::get;
+use axum::{Json, Router};
 use forge_auth::{
-    shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, CurrentUser, MemorySessionStore,
-    MemoryUserDirectory, UserAccount, UserStatus,
+    auth_session_optional, auth_session_required, memory_auth, CurrentUser, UserAccount, UserStatus,
 };
-use forge_kernel::core::AttrMap;
-use forge_kernel::di::ContainerBuilder;
-use forge_web::{HandlerFn, Json, RequestIdMiddleware, RequestParts, Router};
-use forge_web_axum::execute_request;
-use http::{HeaderMap, HeaderValue, Method, StatusCode};
-use std::sync::Arc;
-
-async fn public() -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "ok": true }))
-}
+use http::{Request, StatusCode};
+use serde_json::json;
+use tower::ServiceExt;
 
 async fn me(user: CurrentUser) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "user_id": user.user.id }))
+    Json(json!({ "id": user.user.id, "username": user.user.username }))
 }
 
-fn env_req(
-    container: &forge_kernel::di::Container,
-    path: &str,
-    headers: HeaderMap,
-) -> forge_web::RequestEnv {
-    forge_web::RequestEnv::new(
-        RequestParts {
-            method: Method::GET,
-            uri: path.parse().unwrap(),
-            headers,
-            path_params: Default::default(),
-            peer: None,
-        },
-        bytes::Bytes::new(),
-        container.clone(),
-    )
+async fn public() -> Json<serde_json::Value> {
+    Json(json!({ "ok": true }))
 }
 
 #[tokio::test]
-async fn optional_middleware_attaches_session_for_current_user() {
-    let users = Arc::new(MemoryUserDirectory::new());
-    let sessions = Arc::new(MemorySessionStore::new());
-    let svc = AuthService::new(users.clone(), sessions);
-    let password = svc.hash_password("secret").unwrap();
+async fn required_rejects_missing_session() {
+    let (_users, _sessions, _svc, auth) = memory_auth();
+    let app = Router::new()
+        .route("/me", get(me))
+        .layer(auth_session_required(auth));
+
+    let response = app
+        .oneshot(Request::builder().uri("/me").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn optional_allows_anonymous() {
+    let (_users, _sessions, _svc, auth) = memory_auth();
+    let app = Router::new()
+        .route("/public", get(public))
+        .layer(auth_session_optional(auth));
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/public")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn required_accepts_valid_bearer() {
+    let (users, _sessions, svc, auth) = memory_auth();
+    let password = svc.hash_password("pw").unwrap();
     users
         .upsert(UserAccount {
             id: "u1".into(),
             username: "alice".into(),
             password,
             status: UserStatus::Active,
-            permissions: vec!["*".into()],
+            permissions: vec![],
             perm_version: 1,
-            deleted: false,
-            attrs: AttrMap::new(),
+            attrs: Default::default(),
             allowed_entries: vec![],
-            locale: "zh-CN".into(),
+            locale: String::new(),
+            deleted: false,
         })
         .await
         .unwrap();
-    let auth = shared_auth(svc);
-    let session = auth.login("alice", "secret").await.unwrap();
+    let session = svc.login("alice", "pw").await.unwrap();
 
-    let mut b = ContainerBuilder::new();
-    b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
-    let container = b.build().unwrap();
+    let app = Router::new()
+        .route("/me", get(me))
+        .layer(auth_session_required(auth));
 
-    let router = Router::new()
-        .layer(Arc::new(AuthSessionMiddleware::optional()))
-        .get("/me", HandlerFn::new(me));
-
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        http::header::AUTHORIZATION,
-        HeaderValue::from_str(&format!("Bearer {}", session.session_id)).unwrap(),
-    );
-    let response = execute_request(&container, &router, env_req(&container, "/me", headers)).await;
-    assert_eq!(response.status, StatusCode::OK);
-}
-
-#[tokio::test]
-async fn required_middleware_rejects_anonymous() {
-    let users = Arc::new(MemoryUserDirectory::new());
-    let sessions = Arc::new(MemorySessionStore::new());
-    let auth = shared_auth(AuthService::new(users, sessions));
-    let mut b = ContainerBuilder::new();
-    b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
-    let container = b.build().unwrap();
-
-    let router = Router::new()
-        .layer(Arc::new(RequestIdMiddleware::new()))
-        .layer(Arc::new(AuthSessionMiddleware::required()))
-        .get("/public", HandlerFn::new(public));
-
-    let response = execute_request(
-        &container,
-        &router,
-        env_req(&container, "/public", HeaderMap::new()),
-    )
-    .await;
-    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
-    let body = match &response.body {
-        forge_web::ResponseBody::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
-        _ => String::new(),
-    };
-    assert!(body.contains("unauthorized"));
-    assert!(body.contains("\"code\""));
-}
-
-#[tokio::test]
-async fn optional_allows_anonymous_public() {
-    let users = Arc::new(MemoryUserDirectory::new());
-    let sessions = Arc::new(MemorySessionStore::new());
-    let auth = shared_auth(AuthService::new(users, sessions));
-    let mut b = ContainerBuilder::new();
-    b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
-    let container = b.build().unwrap();
-
-    let router = Router::new()
-        .layer(Arc::new(AuthSessionMiddleware::optional()))
-        .get("/public", HandlerFn::new(public));
-
-    let response = execute_request(
-        &container,
-        &router,
-        env_req(&container, "/public", HeaderMap::new()),
-    )
-    .await;
-    assert_eq!(response.status, StatusCode::OK);
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/me")
+                .header(
+                    http::header::AUTHORIZATION,
+                    format!("Bearer {}", session.session_id),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
 }

@@ -4,7 +4,9 @@
 #![cfg(feature = "postgres")]
 
 use forge_data_postgres::PgDatabase;
-use forge_web::{Claim, IdempotencyFuture, IdempotencyStore, StoredResponse, COMPLETED_TTL, LEASE};
+use forge_web_axum::{
+    Claim, IdempotencyFuture, IdempotencyStore, StoredResponse, COMPLETED_TTL, LEASE,
+};
 
 pub const SCHEMA_SQL: &str = "CREATE TABLE IF NOT EXISTS forge_idempotency_keys (
     key TEXT PRIMARY KEY,

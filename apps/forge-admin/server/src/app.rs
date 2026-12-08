@@ -8,7 +8,7 @@ use crate::runtime;
 use forge_compose::HostKind;
 use forge_data_postgres::PgDatabase;
 use forge_kernel::runtime::RuntimeRolePlan;
-use forge_web_axum::ForgeAxumState;
+use forge_web_axum::prepare_router;
 
 /// Assemble the product host and run until shutdown.
 ///
@@ -49,7 +49,7 @@ async fn run_admin(config: AppConfig) -> Result<(), String> {
     })
     .await?;
 
-    let state = ForgeAxumState::new(built.container, built.router).max_body_bytes(max_body);
+    let router = prepare_router(built.router, max_body);
     if role_plan.http {
         println!("Forge Admin on http://{addr} (role={})", process_role);
         if expose_docs {
@@ -65,7 +65,7 @@ async fn run_admin(config: AppConfig) -> Result<(), String> {
     runtime::serve_http_or_idle(
         &role_plan,
         addr,
-        state,
+        router,
         built.module_app,
         built.runtime_roles,
         shutdown_signal(),

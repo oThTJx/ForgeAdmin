@@ -1,15 +1,16 @@
 //! Custom action HTTP routes under a resource CRUD prefix.
 
-use crate::http::principal;
+use crate::http::{principal, SharedAdmin};
 use crate::policy::AdminPolicy;
-use crate::provider::AdminRuntime;
+use axum::extract::{Path, State};
+use axum::routing::post;
+use axum::{Json, Router};
 use forge_auth::CurrentUser;
-use forge_web::{HandlerFnBody, Headers, Inject, Json, Path, Router, WebError};
+use forge_web_axum::WebError;
+use http::HeaderMap;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
-
-type SharedAdmin<P> = Arc<AdminRuntime<P>>;
 
 #[derive(Debug, Deserialize)]
 struct RecordActionPath {
@@ -32,7 +33,7 @@ struct BulkBody {
     extra: Value,
 }
 
-fn idempotency_key(headers: &http::HeaderMap) -> Option<String> {
+fn idempotency_key(headers: &HeaderMap) -> Option<String> {
     headers
         .get("idempotency-key")
         .or_else(|| headers.get("Idempotency-Key"))
@@ -81,12 +82,10 @@ fn bulk_ids_and_input(body: BulkBody) -> (Vec<String>, Value) {
     (ids, input)
 }
 
-/// Mount record / page / bulk action routes under `prefix` for `resource_id`.
-///
-/// - `POST {prefix}/{id}/actions/{action}`
-/// - `POST {prefix}/actions/{action}`
-/// - `POST {prefix}/bulk-actions/{action}`
-pub fn mount_resource_actions<P>(prefix: impl AsRef<str>, resource_id: impl Into<String>) -> Router
+pub fn mount_resource_actions<P>(
+    prefix: impl AsRef<str>,
+    resource_id: impl Into<String>,
+) -> Router<SharedAdmin<P>>
 where
     P: AdminPolicy + 'static,
 {
@@ -96,92 +95,93 @@ where
     let page_path = format!("{prefix}/actions/{{action}}");
     let bulk_path = format!("{prefix}/bulk-actions/{{action}}");
 
-    let record = {
-        let rid = resource_id.clone();
-        HandlerFnBody::new(
-            move |Path(path): Path<RecordActionPath>,
-                  user: CurrentUser,
-                  Inject(admin): Inject<SharedAdmin<P>>,
-                  Headers(headers): Headers,
-                  Json(body): Json<Value>| {
-                let rid = rid.clone();
-                async move {
-                    let key = idempotency_key(&headers);
-                    let result = admin
-                        .invoke_record_action(
-                            &principal(&user),
-                            rid.as_str(),
-                            &path.id,
-                            &path.action,
-                            body,
-                            key.as_deref(),
-                        )
-                        .await
-                        .map_err(WebError::from)?;
-                    Ok::<_, WebError>(Json(json!({ "data": result })))
-                }
-            },
-        )
-    };
-
-    let page = {
-        let rid = resource_id.clone();
-        HandlerFnBody::new(
-            move |Path(path): Path<NamedActionPath>,
-                  user: CurrentUser,
-                  Inject(admin): Inject<SharedAdmin<P>>,
-                  Headers(headers): Headers,
-                  Json(body): Json<Value>| {
-                let rid = rid.clone();
-                async move {
-                    let key = idempotency_key(&headers);
-                    let result = admin
-                        .invoke_page_action(
-                            &principal(&user),
-                            rid.as_str(),
-                            &path.action,
-                            body,
-                            key.as_deref(),
-                        )
-                        .await
-                        .map_err(WebError::from)?;
-                    Ok::<_, WebError>(Json(json!({ "data": result })))
-                }
-            },
-        )
-    };
-
-    let bulk = {
-        let rid = resource_id.clone();
-        HandlerFnBody::new(
-            move |Path(path): Path<NamedActionPath>,
-                  user: CurrentUser,
-                  Inject(admin): Inject<SharedAdmin<P>>,
-                  Headers(headers): Headers,
-                  Json(body): Json<BulkBody>| {
-                let rid = rid.clone();
-                async move {
-                    let key = idempotency_key(&headers);
-                    let (ids, input) = bulk_ids_and_input(body);
-                    let result = admin
-                        .invoke_bulk_action(
-                            &principal(&user),
-                            rid.as_str(),
-                            &path.action,
-                            &ids,
-                            input,
-                            key.as_deref(),
-                        )
-                        .await
-                        .map_err(WebError::from)?;
-                    Ok::<_, WebError>(Json(json!({ "data": result })))
-                }
-            },
-        )
-    };
+    let record_rid = resource_id.clone();
+    let page_rid = resource_id.clone();
+    let bulk_rid = resource_id;
 
     Router::new()
-        .post(record_path, record)
-        .post(page_path, page)
-        .post(bulk_path, bulk)
+        .route(
+            &record_path,
+            post({
+                let rid = record_rid;
+                move |Path(path): Path<RecordActionPath>,
+                      user: CurrentUser,
+                      State(admin): State<SharedAdmin<P>>,
+                      headers: HeaderMap,
+                      Json(body): Json<Value>| {
+                    let rid = rid.clone();
+                    async move {
+                        let key = idempotency_key(&headers);
+                        let result = admin
+                            .invoke_record_action(
+                                &principal(&user),
+                                rid.as_str(),
+                                &path.id,
+                                &path.action,
+                                body,
+                                key.as_deref(),
+                            )
+                            .await
+                            .map_err(WebError::from)?;
+                        Ok::<_, WebError>(Json(json!({ "data": result })))
+                    }
+                }
+            }),
+        )
+        .route(
+            &page_path,
+            post({
+                let rid = page_rid;
+                move |Path(path): Path<NamedActionPath>,
+                      user: CurrentUser,
+                      State(admin): State<SharedAdmin<P>>,
+                      headers: HeaderMap,
+                      Json(body): Json<Value>| {
+                    let rid = rid.clone();
+                    async move {
+                        let key = idempotency_key(&headers);
+                        let result = admin
+                            .invoke_page_action(
+                                &principal(&user),
+                                rid.as_str(),
+                                &path.action,
+                                body,
+                                key.as_deref(),
+                            )
+                            .await
+                            .map_err(WebError::from)?;
+                        Ok::<_, WebError>(Json(json!({ "data": result })))
+                    }
+                }
+            }),
+        )
+        .route(
+            &bulk_path,
+            post({
+                let rid = bulk_rid;
+                move |Path(path): Path<NamedActionPath>,
+                      user: CurrentUser,
+                      State(admin): State<SharedAdmin<P>>,
+                      headers: HeaderMap,
+                      Json(body): Json<BulkBody>| {
+                    let rid = rid.clone();
+                    async move {
+                        let key = idempotency_key(&headers);
+                        let (ids, input) = bulk_ids_and_input(body);
+                        let result = admin
+                            .invoke_bulk_action(
+                                &principal(&user),
+                                rid.as_str(),
+                                &path.action,
+                                &ids,
+                                input,
+                                key.as_deref(),
+                            )
+                            .await
+                            .map_err(WebError::from)?;
+                        Ok::<_, WebError>(Json(json!({ "data": result })))
+                    }
+                }
+            }),
+        )
 }

@@ -221,24 +221,22 @@ mod postgres {
 }
 
 mod http {
-    use crate::support::storage_router;
+    use crate::support::{body_json, call, storage_app};
+    use axum::Router;
     use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
     use forge_auth::{
-        shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
-        MemoryUserDirectory, UserAccount, UserStatus, SESSION_COOKIE_NAME,
+        shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory, UserAccount, UserStatus,
     };
     use forge_contracts::storage::{
         ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
         SignDownloadRequest, SignUploadRequest, SignedDownload, SignedUpload,
     };
     use forge_kernel::core::AttrMap;
-    use forge_kernel::di::ContainerBuilder;
     use forge_module_storage::{
         FileStore, FileUploadIntent, MemoryFileStore, SharedStorage, StorageConfig, StorageState,
     };
-    use forge_web::{RequestParts, Router};
-    use forge_web_axum::execute_request;
-    use http::{HeaderMap, HeaderValue, Method, StatusCode};
+    use http::StatusCode;
+    use serde_json::Value;
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
@@ -339,7 +337,6 @@ mod http {
     }
 
     struct Fx {
-        container: forge_kernel::di::Container,
         router: Router,
         objects: Arc<FakeObjectStore>,
         metadata: Arc<MemoryFileStore>,
@@ -400,65 +397,13 @@ mod http {
             objects.clone(),
         ));
         let audit: SharedAudit = MemoryAuditLog::shared();
-        let mut b = ContainerBuilder::new();
-        b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
-        b.singleton::<SharedStorage>(move || Ok(storage.clone()))
-            .unwrap();
-        b.singleton::<SharedAudit>(move || Ok(audit.clone()))
-            .unwrap();
-        let container = b.build().unwrap();
-        let router = Router::new()
-            .layer(Arc::new(AuthSessionMiddleware::required()))
-            .merge(storage_router());
+        let router = storage_app(auth, storage, audit);
         Fx {
-            container,
             router,
             objects,
             metadata,
             alice,
             bob,
-        }
-    }
-
-    fn env(
-        container: &forge_kernel::di::Container,
-        method: Method,
-        path: &str,
-        cookie: &str,
-        body: bytes::Bytes,
-    ) -> forge_web::RequestEnv {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            http::header::COOKIE,
-            HeaderValue::from_str(&format!("{SESSION_COOKIE_NAME}={cookie}")).unwrap(),
-        );
-        if !body.is_empty() {
-            headers.insert(
-                http::header::CONTENT_TYPE,
-                HeaderValue::from_static("application/json"),
-            );
-        }
-        forge_web::RequestEnv::new(
-            RequestParts {
-                method,
-                uri: path.parse().unwrap(),
-                headers,
-                path_params: Default::default(),
-                peer: None,
-            },
-            body,
-            container.clone(),
-        )
-    }
-
-    fn json_body(v: &serde_json::Value) -> bytes::Bytes {
-        bytes::Bytes::from(serde_json::to_vec(v).unwrap())
-    }
-
-    fn response_json(response: &forge_web::WebResponse) -> serde_json::Value {
-        match &response.body {
-            forge_web::ResponseBody::Bytes(b) => serde_json::from_slice(b).unwrap_or_default(),
-            _ => serde_json::Value::Null,
         }
     }
 
@@ -468,25 +413,16 @@ mod http {
             "content_type": "image/png",
             "expected_size": 5
         });
-        let response = execute_request(
-            &fx.container,
+        let response = call(
             &fx.router,
-            env(
-                &fx.container,
-                Method::POST,
-                "/admin/files/upload-url",
-                &fx.alice,
-                json_body(&body),
-            ),
+            "POST",
+            "/admin/files/upload-url",
+            &fx.alice,
+            body,
         )
         .await;
-        assert_eq!(
-            response.status,
-            StatusCode::OK,
-            "{:?}",
-            response_json(&response)
-        );
-        let v = response_json(&response);
+        assert_eq!(response.status(), StatusCode::OK);
+        let v = body_json(response).await;
         (
             v["intent_id"].as_str().unwrap().to_string(),
             v["key"].as_str().unwrap().to_string(),
@@ -501,19 +437,15 @@ mod http {
             "content_type": "image/png",
             "expected_size": 5
         });
-        let response = execute_request(
-            &fx.container,
+        let response = call(
             &fx.router,
-            env(
-                &fx.container,
-                Method::POST,
-                "/admin/files/upload-url",
-                &fx.alice,
-                json_body(&body),
-            ),
+            "POST",
+            "/admin/files/upload-url",
+            &fx.alice,
+            body,
         )
         .await;
-        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
@@ -528,20 +460,16 @@ mod http {
             })
             .await
             .unwrap();
-        let response = execute_request(
-            &fx.container,
+        let response = call(
             &fx.router,
-            env(
-                &fx.container,
-                Method::POST,
-                &format!("/admin/files/{intent_id}/complete"),
-                &fx.alice,
-                bytes::Bytes::new(),
-            ),
+            "POST",
+            &format!("/admin/files/{intent_id}/complete"),
+            &fx.alice,
+            Value::Null,
         )
         .await;
-        assert_eq!(response.status, StatusCode::OK);
-        let v = response_json(&response);
+        assert_eq!(response.status(), StatusCode::OK);
+        let v = body_json(response).await;
         assert_eq!(v["data"]["stored_name"], key);
         assert_eq!(v["download"]["url"], "https://example.test/presigned-get");
         assert!(fx.objects.get_count() >= 1);
@@ -559,19 +487,15 @@ mod http {
             })
             .await
             .unwrap();
-        let response = execute_request(
-            &fx.container,
+        let response = call(
             &fx.router,
-            env(
-                &fx.container,
-                Method::POST,
-                &format!("/admin/files/{intent_id}/complete"),
-                &fx.bob,
-                bytes::Bytes::new(),
-            ),
+            "POST",
+            &format!("/admin/files/{intent_id}/complete"),
+            &fx.bob,
+            Value::Null,
         )
         .await;
-        assert_eq!(response.status, StatusCode::FORBIDDEN);
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
@@ -588,38 +512,30 @@ mod http {
             completed_at_unix: None,
         };
         fx.metadata.create_upload_intent(intent).await.unwrap();
-        let response = execute_request(
-            &fx.container,
+        let response = call(
             &fx.router,
-            env(
-                &fx.container,
-                Method::POST,
-                "/admin/files/expired/complete",
-                &fx.alice,
-                bytes::Bytes::new(),
-            ),
+            "POST",
+            "/admin/files/expired/complete",
+            &fx.alice,
+            Value::Null,
         )
         .await;
-        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
     async fn missing_object_fails() {
         let fx = fx(true).await;
         let (intent_id, _) = issue_intent(&fx).await;
-        let response = execute_request(
-            &fx.container,
+        let response = call(
             &fx.router,
-            env(
-                &fx.container,
-                Method::POST,
-                &format!("/admin/files/{intent_id}/complete"),
-                &fx.alice,
-                bytes::Bytes::new(),
-            ),
+            "POST",
+            &format!("/admin/files/{intent_id}/complete"),
+            &fx.alice,
+            Value::Null,
         )
         .await;
-        assert_eq!(response.status, StatusCode::NOT_FOUND);
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
@@ -635,19 +551,15 @@ mod http {
             .await
             .unwrap();
         let before = fx.objects.get_count();
-        let response = execute_request(
-            &fx.container,
+        let response = call(
             &fx.router,
-            env(
-                &fx.container,
-                Method::POST,
-                &format!("/admin/files/{intent_id}/complete"),
-                &fx.alice,
-                bytes::Bytes::new(),
-            ),
+            "POST",
+            &format!("/admin/files/{intent_id}/complete"),
+            &fx.alice,
+            Value::Null,
         )
         .await;
-        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(fx.objects.get_count(), before, "must not call get_bytes");
         assert!(fx.objects.deleted().iter().any(|k| k == &key));
     }
@@ -664,19 +576,15 @@ mod http {
             })
             .await
             .unwrap();
-        let response = execute_request(
-            &fx.container,
+        let response = call(
             &fx.router,
-            env(
-                &fx.container,
-                Method::POST,
-                &format!("/admin/files/{intent_id}/complete"),
-                &fx.alice,
-                bytes::Bytes::new(),
-            ),
+            "POST",
+            &format!("/admin/files/{intent_id}/complete"),
+            &fx.alice,
+            Value::Null,
         )
         .await;
-        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert!(fx.objects.deleted().iter().any(|k| k == &key));
     }
 
@@ -692,31 +600,23 @@ mod http {
             })
             .await
             .unwrap();
-        let first = execute_request(
-            &fx.container,
+        let first = call(
             &fx.router,
-            env(
-                &fx.container,
-                Method::POST,
-                &format!("/admin/files/{intent_id}/complete"),
-                &fx.alice,
-                bytes::Bytes::new(),
-            ),
+            "POST",
+            &format!("/admin/files/{intent_id}/complete"),
+            &fx.alice,
+            Value::Null,
         )
         .await;
-        assert_eq!(first.status, StatusCode::OK);
-        let second = execute_request(
-            &fx.container,
+        assert_eq!(first.status(), StatusCode::OK);
+        let second = call(
             &fx.router,
-            env(
-                &fx.container,
-                Method::POST,
-                &format!("/admin/files/{intent_id}/complete"),
-                &fx.alice,
-                bytes::Bytes::new(),
-            ),
+            "POST",
+            &format!("/admin/files/{intent_id}/complete"),
+            &fx.alice,
+            Value::Null,
         )
         .await;
-        assert_eq!(second.status, StatusCode::BAD_REQUEST);
+        assert_eq!(second.status(), StatusCode::BAD_REQUEST);
     }
 }

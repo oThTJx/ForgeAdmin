@@ -4,7 +4,7 @@
 
 | 分级 | 含义 | 示例 |
 |------|------|------|
-| **stable-intent** | 0.1 起尽量保持形状；破坏需 ADR + CHANGELOG | `AdminPolicy` 四维、`Executor`、`Router`/`HandlerFn`、错误 envelope `code` |
+| **stable-intent** | 0.1 起尽量保持形状；破坏需 ADR + CHANGELOG | `AdminPolicy` 四维、`Executor`、Axum `Router` / `WebError` envelope `code` |
 | **experimental** | 可随时改 | `forge-agent` Planner、`forge-obs` OTLP、OpenAPI 字段细节、CLI 生成模板 |
 | **product-i18n** | 前端 i18next + 菜单/字典 `*_i18n` 已接入；词条可持续补齐 | `apps/forge-admin/web/src/i18n`、`MenuSeed.title_i18n` |
 | **adapter** | 随上游库升级 | `forge-web-axum`、`forge-data-postgres`、sqlx/axum 版本 |
@@ -127,5 +127,5 @@ Seed IDs are stable (`forge.host.admin`, `forge.module.system.menus`, extension 
 | Surface | Level | Notes |
 |---------|-------|-------|
 | W3C `traceparent` + `capability.id` on capability attempt spans | **Stable-intent** | Deny-before-execute has no handler span |
-| `forge_http_requests_total` / `forge_capability_calls_total` | **Stable-intent** | Registered once in `forge-web::Metrics` |
+| `forge_http_requests_total` / `forge_capability_calls_total` | **Stable-intent** | Registered once in `forge-web-axum::Metrics` |
 | Doctor codes `CONTRACT_VERSION` / `FEATURE_MISSING` / `STARTUP_DI` / `RUNTIME_DOWN` | **Stable-intent** | Machine code ≠ human hint text |

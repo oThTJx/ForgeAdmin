@@ -18,6 +18,7 @@ pub struct SettlementNotice {
     pub trade_state: String,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn parse_public_key(pem_or_raw: &str) -> Result<RsaPublicKey, String> {
     let trimmed = pem_or_raw.trim();
     if trimmed.contains("BEGIN") {
@@ -46,6 +47,7 @@ fn parse_public_key(pem_or_raw: &str) -> Result<RsaPublicKey, String> {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn verify_sha256_rsa(public_pem: &str, message: &[u8], signature_b64: &str) -> Result<(), String> {
     let key = parse_public_key(public_pem)?;
     let sig = base64::engine::general_purpose::STANDARD
@@ -57,6 +59,7 @@ fn verify_sha256_rsa(public_pem: &str, message: &[u8], signature_b64: &str) -> R
 }
 
 /// WeChat Pay v3: `timestamp\nnonce\nbody\n` signed with platform cert.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn verify_wechat_pay_v3(
     platform_public_key_pem: &str,
     timestamp: &str,
@@ -225,6 +228,7 @@ pub fn assert_amount_match(
 }
 
 /// Alipay RSA2: sorted `k=v&…` (excluding sign/sign_type) signed with alipay public key.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn verify_alipay_rsa2(
     alipay_public_key: &str,
     params: &std::collections::BTreeMap<String, String>,

@@ -1,4 +1,3 @@
-use forge_kernel::di::ContainerBuilder;
 use forge_seed::{
     context, MemorySeedLedger, SeedContext, SeedError, SeedFuture, SeedRegistry, SeedReport,
     SeedRunOutcome, SeedRunner, Seeder,
@@ -62,7 +61,7 @@ impl Seeder for RecordingSeeder {
 }
 
 fn empty_ctx() -> SeedContext {
-    context(ContainerBuilder::new().build().unwrap())
+    context()
 }
 
 #[tokio::test]

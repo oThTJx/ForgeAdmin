@@ -55,7 +55,7 @@ pub fn report(inserted: u64, updated: u64) -> SeedReport {
     SeedReport { inserted, updated }
 }
 
-/// Empty context constructor used by hosts that already built a DI container.
-pub fn context(container: forge_kernel::di::Container) -> SeedContext {
-    SeedContext { container }
+/// Empty context constructor for hosts/tests.
+pub fn context() -> SeedContext {
+    SeedContext::default()
 }

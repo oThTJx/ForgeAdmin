@@ -4,16 +4,18 @@
 use crate::store::{
     guess_content_type, sha256_hex, validate_upload, FileRecord, FileUploadIntent, StorageState,
 };
+use axum::extract::{Path, Query, State};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_contracts::storage::{
     ObjectKey, ObjectStoreError, PutObject, SignDownloadRequest, SignUploadRequest,
 };
 use forge_kernel::core::permissions_grant;
-use forge_web::{
-    HandlerFn, HandlerFnBody, Inject, Json, Path, Query, ResponseBody, Router, WebError,
-    WebResponse,
-};
+use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
+use http::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -79,7 +81,7 @@ async fn enforce_quota(
 
 async fn list_files(
     user: CurrentUser,
-    Inject(state): Inject<SharedStorage>,
+    State(state): State<SharedStorage>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.access")?;
@@ -138,7 +140,7 @@ async fn list_files(
 
 async fn storage_capabilities(
     user: CurrentUser,
-    Inject(state): Inject<SharedStorage>,
+    State(state): State<SharedStorage>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.access")?;
     Ok(Json(json!({
@@ -159,8 +161,8 @@ struct UploadIn {
 
 async fn upload_file(
     user: CurrentUser,
-    Inject(state): Inject<SharedStorage>,
-    Inject(audit): Inject<SharedAudit>,
+    State(state): State<SharedStorage>,
+    State(audit): State<SharedAudit>,
     Json(input): Json<UploadIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
@@ -207,7 +209,7 @@ async fn upload_file(
         return Err(WebError::Internal(err));
     }
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "storage.files",
         Some(&record.id),
@@ -222,8 +224,8 @@ async fn upload_file(
 async fn download_file(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(state): Inject<SharedStorage>,
-) -> Result<WebResponse, WebError> {
+    State(state): State<SharedStorage>,
+) -> Result<Response, WebError> {
     require_perm(&user, "storage.access")?;
     let record = state
         .store()
@@ -253,18 +255,14 @@ async fn download_file(
     if let Ok(v) = http::HeaderValue::from_str(&disposition) {
         headers.insert(http::header::CONTENT_DISPOSITION, v);
     }
-    Ok(WebResponse {
-        status: http::StatusCode::OK,
-        headers,
-        body: ResponseBody::Bytes(bytes::Bytes::from(bytes)),
-    })
+    Ok((http::StatusCode::OK, headers, bytes::Bytes::from(bytes)).into_response())
 }
 
 async fn delete_file(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(state): Inject<SharedStorage>,
-    Inject(audit): Inject<SharedAudit>,
+    State(state): State<SharedStorage>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.delete")?;
     let record = state
@@ -289,7 +287,7 @@ async fn delete_file(
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "storage.files",
         Some(&id),
@@ -324,7 +322,7 @@ struct UploadUrlIn {
 
 async fn create_upload_url(
     user: CurrentUser,
-    Inject(state): Inject<SharedStorage>,
+    State(state): State<SharedStorage>,
     Json(input): Json<UploadUrlIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
@@ -393,8 +391,8 @@ async fn create_upload_url(
 async fn complete_upload(
     user: CurrentUser,
     Path(intent_id): Path<String>,
-    Inject(state): Inject<SharedStorage>,
-    Inject(audit): Inject<SharedAudit>,
+    State(state): State<SharedStorage>,
+    State(audit): State<SharedAudit>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
@@ -488,7 +486,7 @@ async fn complete_upload(
     }
 
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "storage.files",
         Some(&record.id),
@@ -520,8 +518,8 @@ async fn complete_upload(
 
 async fn reaper_expired_intents(
     user: CurrentUser,
-    Inject(state): Inject<SharedStorage>,
-    Inject(audit): Inject<SharedAudit>,
+    State(state): State<SharedStorage>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.delete")?;
     let now = forge_auth::unix_now();
@@ -531,7 +529,7 @@ async fn reaper_expired_intents(
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "storage.files",
         None,
@@ -543,26 +541,44 @@ async fn reaper_expired_intents(
     Ok(Json(json!({ "ok": true, "purged": purged })))
 }
 
-pub(super) fn routes() -> Router {
-    Router::new()
-        .get("/admin/files", HandlerFn::new(list_files))
-        .get(
-            "/admin/files/capabilities",
-            HandlerFn::new(storage_capabilities),
-        )
-        .post("/admin/files", HandlerFnBody::new(upload_file))
-        .post(
-            "/admin/files/upload-url",
-            HandlerFnBody::new(create_upload_url),
-        )
-        .post(
-            "/admin/files/reaper",
-            HandlerFn::new(reaper_expired_intents),
-        )
-        .post(
-            "/admin/files/{intent_id}/complete",
-            HandlerFn::new(complete_upload),
-        )
-        .get("/admin/files/{id}/download", HandlerFn::new(download_file))
-        .delete("/admin/files/{id}", HandlerFn::new(delete_file))
+#[derive(Clone)]
+pub struct StorageHttpState {
+    pub storage: SharedStorage,
+    pub audit: SharedAudit,
+}
+
+impl axum::extract::FromRef<StorageHttpState> for SharedStorage {
+    fn from_ref(state: &StorageHttpState) -> Self {
+        state.storage.clone()
+    }
+}
+
+impl axum::extract::FromRef<StorageHttpState> for SharedAudit {
+    fn from_ref(state: &StorageHttpState) -> Self {
+        state.audit.clone()
+    }
+}
+
+/// Protected storage routes (state already applied).
+pub fn protected_routes(state: StorageHttpState) -> RouterContribution {
+    let catalog = RouteCatalog::new()
+        .route(Method::GET, "/admin/files")
+        .route(Method::GET, "/admin/files/capabilities")
+        .route(Method::POST, "/admin/files")
+        .route(Method::POST, "/admin/files/upload-url")
+        .route(Method::POST, "/admin/files/reaper")
+        .route(Method::POST, "/admin/files/{intent_id}/complete")
+        .route(Method::GET, "/admin/files/{id}/download")
+        .route(Method::DELETE, "/admin/files/{id}");
+    let router = Router::new()
+        .route("/admin/files", get(list_files))
+        .route("/admin/files/capabilities", get(storage_capabilities))
+        .route("/admin/files", post(upload_file))
+        .route("/admin/files/upload-url", post(create_upload_url))
+        .route("/admin/files/reaper", post(reaper_expired_intents))
+        .route("/admin/files/{intent_id}/complete", post(complete_upload))
+        .route("/admin/files/{id}/download", get(download_file))
+        .route("/admin/files/{id}", delete(delete_file))
+        .with_state(state);
+    RouterContribution::new(router, catalog)
 }

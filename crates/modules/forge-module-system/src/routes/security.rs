@@ -1,6 +1,7 @@
 //! Enterprise auth surface status (Beta runtimes → Admin discoverability).
 
-use forge_web::{Json, WebError};
+use axum::Json;
+use forge_web_axum::WebError;
 use serde_json::{json, Value};
 
 /// GET /admin/security/status — what Admin UX / host wiring exposes today.

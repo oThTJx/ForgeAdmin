@@ -1,13 +1,14 @@
 //! Unified Forge kernel (composition primitives only — no HTTP/SQL/plugins).
 //!
-//! Modules mirror the former crates `forge-core`, `forge-di`, `forge-lifecycle`,
+//! Modules mirror the former crates `forge-core`, `forge-lifecycle`,
 //! `forge-module`, `forge-config`, and `forge-context`.
+//! Typed startup services live on the host (`HostServices`); there is no
+//! kernel DI / service-locator layer (ADR-025).
 
 pub mod config;
 pub mod context;
 pub mod core;
 pub mod dev_mode;
-pub mod di;
 pub mod hot_swap;
 pub mod lifecycle;
 pub mod module;

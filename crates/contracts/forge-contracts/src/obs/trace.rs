@@ -117,7 +117,7 @@ impl TraceContext {
         }
     }
 
-    /// Inject W3C fields into a mutable string map carrier.
+    /// Write W3C fields into a mutable string map carrier.
     pub fn inject_headers(&self, headers: &mut BTreeMap<String, String>) {
         headers.insert("traceparent".into(), self.traceparent.clone());
     }

@@ -2,20 +2,20 @@
 
 #![cfg(feature = "agent-run")]
 
-use forge_admin_server::http::{start_run, RunExecutor, RunsGateway};
+use axum::Router;
+use forge_admin_server::http::runs::protected_routes;
+use forge_admin_server::http::{RunExecutor, RunsGateway};
 use forge_auth::{
-    shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
-    MemoryUserDirectory, UserAccount, UserStatus, SESSION_COOKIE_NAME,
+    auth_session_required, shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory,
+    UserAccount, UserStatus, SESSION_COOKIE_NAME,
 };
 use forge_kernel::core::{AttrMap, Identity};
-use forge_kernel::di::ContainerBuilder;
 #[cfg(feature = "module-case-analysis")]
 use forge_module_case_analysis::{CaseAnalysisTracer, RUN_KIND};
 use forge_run::{MemoryDedupe, MemoryRunStore, RunId, RunTrigger};
 #[cfg(feature = "module-case-analysis")]
 use forge_run::{RunArtifactStore, RunStatus, RunStore};
-use forge_web::{HandlerFnBody, Method, Router};
-use forge_web_axum::{serve_with_shutdown, ForgeAxumState};
+use forge_web_axum::serve_with_shutdown;
 use http::{header, StatusCode};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
@@ -94,24 +94,13 @@ async fn boot(
         executor: Some(Arc::new(NoopRunExecutor)),
     };
 
-    let mut b = ContainerBuilder::new();
-    b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
-    b.singleton::<RunsGateway>(move || Ok(gateway.clone()))
-        .unwrap();
-    let container = b.build().unwrap();
-
+    let mounted = protected_routes(gateway);
     let router = Router::new()
-        .layer(Arc::new(AuthSessionMiddleware::required()))
-        .named(
-            "host.runs.start",
-            Method::POST,
-            "/admin/runs",
-            HandlerFnBody::new(start_run),
-        );
+        .merge(mounted.router)
+        .layer(auth_session_required(auth));
     let addr = free_addr().await;
-    let state = ForgeAxumState::new(container, router);
     let handle = tokio::spawn(async move {
-        serve_with_shutdown(addr, state, async {
+        serve_with_shutdown(addr, router, async {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
         })
         .await

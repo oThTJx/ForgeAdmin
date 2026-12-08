@@ -34,7 +34,7 @@ Normative layout: [`STANDARDS.md`](STANDARDS.md), [`AGENTS.md`](../AGENTS.md),
 - [ ] Hand-written second Seam / catalog map beside `Module::descriptor`
 - [ ] Generated files as the source of truth (schemas are derived + checked in)
 - [ ] `forge generate` / Filament Form DSL / mini ORM revival
-- [ ] Second request DI `ContainerBuilder` beside ModuleApp
+- [ ] `forge_kernel::di` / `Container` / `Inject` / TypeId service locator revival
 - [ ] Hard-coded model names (use Plan 3A Purpose routing when assistant lands)
 - [ ] MCP / Agent tools that bypass `AdminPolicy` / Capability binding audit
 

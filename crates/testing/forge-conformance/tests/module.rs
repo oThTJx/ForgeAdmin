@@ -157,12 +157,13 @@ impl Module for UndeclaredJobsModule {
 
 impl ContributedModule for UndeclaredJobsModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        let mut contributions = ModuleContributions::default();
-        contributions.jobs = JobHandlerContribution::single(
-            JobDefinition::new("ghost.echo").permission("task.run"),
-            Arc::new(Echo),
-        );
-        Ok(contributions)
+        Ok(ModuleContributions {
+            jobs: JobHandlerContribution::single(
+                JobDefinition::new("ghost.echo").permission("task.run"),
+                Arc::new(Echo),
+            ),
+            ..ModuleContributions::default()
+        })
     }
 }
 

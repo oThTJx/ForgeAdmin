@@ -1,15 +1,21 @@
-//! Router assembly, OpenAPI document, URL generator.
+//! Axum router assembly, OpenAPI document, URL generator.
 
 use crate::config::AppConfig;
-use crate::openapi;
+use axum::extract::{Query, State};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
 use forge_admin_runtime::AdminResourceSpec;
-use forge_auth::AuthSessionMiddleware;
+use forge_auth::{auth_session_required, SharedAuth};
+use forge_contracts::storage::ObjectStore;
 use forge_data_postgres::PgDatabase;
+use forge_jobs::JobQueue;
 use forge_module_system::PgIdempotencyStore;
-use forge_web::{
-    AccessLogMiddleware, CorsMiddleware, HandlerFn, Method, OpenApiBuilder, OpenApiInfo,
-    RateLimitMiddleware, RequestIdMiddleware, Router, SecurityHeadersMiddleware, TimeoutMiddleware,
-    TracingAccessLog, UrlGenerator,
+use forge_web_axum::{
+    access_log_middleware, cors_middleware, idempotency_middleware, install_metrics,
+    rate_limit_middleware, request_id_middleware, security_headers_middleware, timeout_middleware,
+    CorsConfig, IdempotencyStore, Metrics, OpenApiBuilder, OpenApiInfo, RateLimitConfig,
+    RouteCatalog, TracingAccessLog, UrlGenerator,
 };
 use serde_json::Value;
 use std::sync::Arc;
@@ -17,249 +23,64 @@ use std::time::Duration;
 
 pub struct HttpBundle {
     pub router: Router,
-    pub openapi_value: Value,
-    pub http_metrics: Arc<forge_web::Metrics>,
-    pub urls: Arc<UrlGenerator>,
 }
 
-/// Owners whose CRUD OpenAPI is emitted from Contribution specs (not dual-defined).
-fn openapi_business_specs(resources: &[AdminResourceSpec]) -> Vec<AdminResourceSpec> {
-    const OWNERS: &[&str] = &[
-        "forge.module.orders",
-        "forge.module.crm",
-        "forge.module.mall",
-        "forge.module.distribution",
-        "forge.module.affiliate",
-    ];
-    resources
-        .iter()
-        .filter(|spec| OWNERS.iter().any(|o| *o == spec.owner_id))
-        .cloned()
-        .collect()
+#[derive(Clone)]
+struct HostHttpState {
+    openapi: Arc<Value>,
+    metrics: Arc<Metrics>,
+    metrics_token: Option<String>,
+    ready: crate::http::ReadyDeps,
 }
 
-pub fn assemble(
-    config: &AppConfig,
-    db: &PgDatabase,
-    public_routes: Router,
-    protected_routes: Router,
-    realtime_hub: forge_module_messaging::SharedRealtimeHub,
-    // When false, omit messaging OpenAPI ops so `build_checked` matches routes.
-    messaging_enabled: bool,
-    // Admin resources from Module contributions (OpenAPI CRUD for business owners).
-    contributed_resources: &[AdminResourceSpec],
-) -> Result<HttpBundle, String> {
-    let trust_forwarded = config.trust_forwarded;
-    let login_limit =
-        RateLimitMiddleware::new(120, Duration::from_secs(60)).trust_forwarded(trust_forwarded);
-    let login_routes = Router::new()
-        .layer(Arc::new(login_limit))
-        .merge(public_routes);
-    let _hub_for_future_layers = realtime_hub;
-    let protected = Router::new()
-        .layer(Arc::new(AuthSessionMiddleware::required()))
-        .layer(Arc::new(forge_web::IdempotencyMiddleware::new(Arc::new(
-            PgIdempotencyStore::new(db.clone()),
-        ))))
-        .named(
-            "host.realtime.ws",
-            Method::GET,
-            "/realtime/ws",
-            HandlerFn::new(crate::http::realtime_ws),
-        )
-        .named(
-            "host.ai.policy",
-            Method::GET,
-            "/admin/ai/policy",
-            HandlerFn::new(crate::http::ai_policy::get_policy),
-        )
-        .named(
-            "host.ai.providers.put",
-            Method::PUT,
-            "/admin/ai/providers",
-            forge_web::HandlerFnBody::new(crate::http::ai_policy::put_providers),
-        )
-        .named(
-            "host.ai.models.put",
-            Method::PUT,
-            "/admin/ai/models",
-            forge_web::HandlerFnBody::new(crate::http::ai_policy::put_models),
-        )
-        .named(
-            "host.ai.routing.put",
-            Method::PUT,
-            "/admin/ai/routing",
-            forge_web::HandlerFnBody::new(crate::http::ai_policy::put_routing),
-        )
-        .named(
-            "host.ai.resolve",
-            Method::POST,
-            "/admin/ai/resolve",
-            forge_web::HandlerFnBody::new(crate::http::ai_policy::resolve_purpose),
-        )
-        .named(
-            "host.ai.reset",
-            Method::POST,
-            "/admin/ai/reset",
-            HandlerFn::new(crate::http::ai_policy::reset_policy),
-        )
-        .named(
-            "host.ai.providers.test",
-            Method::POST,
-            "/admin/ai/providers/{id}/test",
-            HandlerFn::new(crate::http::ai_policy::test_provider),
-        );
-    #[cfg(feature = "mcp-http")]
-    let protected = protected
-        .named(
-            "host.mcp",
-            Method::POST,
-            "/mcp",
-            forge_web::HandlerFnBody::new(crate::http::mcp_http),
-        )
-        .named(
-            "host.mcp.tools",
-            Method::GET,
-            "/admin/mcp/tools",
-            forge_web::HandlerFn::new(crate::http::mcp_tools),
-        )
-        .named(
-            "host.mcp.audit",
-            Method::GET,
-            "/admin/mcp/audit",
-            forge_web::HandlerFn::new(crate::http::mcp_audit),
-        );
-    #[cfg(feature = "assistant")]
-    let protected = protected
-        .named(
-            "host.assistant.chat",
-            Method::POST,
-            "/admin/assistant/chat",
-            forge_web::HandlerFnBody::new(crate::http::assistant_chat),
-        )
-        .named(
-            "host.kb.status",
-            Method::GET,
-            "/admin/kb/status",
-            forge_web::HandlerFn::new(crate::http::kb_status),
-        )
-        .named(
-            "host.kb.rebuild",
-            Method::POST,
-            "/admin/kb/rebuild",
-            forge_web::HandlerFn::new(crate::http::kb_rebuild),
-        )
-        .named(
-            "host.kb.search",
-            Method::GET,
-            "/admin/kb/search",
-            forge_web::HandlerFn::new(crate::http::kb_search),
-        );
-    #[cfg(feature = "agent-run")]
-    let protected = protected
-        .named(
-            "host.runs.list",
-            Method::GET,
-            "/admin/runs",
-            forge_web::HandlerFn::new(crate::http::list_runs),
-        )
-        .named(
-            "host.runs.kinds",
-            Method::GET,
-            "/admin/runs/kinds",
-            forge_web::HandlerFn::new(crate::http::list_run_kinds),
-        )
-        .named(
-            "host.runs.start",
-            Method::POST,
-            "/admin/runs",
-            forge_web::HandlerFnBody::new(crate::http::start_run),
-        )
-        .named(
-            "host.runs.get",
-            Method::GET,
-            "/admin/runs/{id}",
-            forge_web::HandlerFn::new(crate::http::get_run),
-        )
-        .named(
-            "host.runs.steps",
-            Method::GET,
-            "/admin/runs/{id}/steps",
-            forge_web::HandlerFn::new(crate::http::get_run_steps),
-        )
-        .named(
-            "host.runs.artifacts",
-            Method::GET,
-            "/admin/runs/{id}/artifacts",
-            forge_web::HandlerFn::new(crate::http::get_run_artifacts),
-        )
-        .named(
-            "host.runs.review",
-            Method::POST,
-            "/admin/runs/{id}/review",
-            forge_web::HandlerFnBody::new(crate::http::review_run),
-        )
-        .named(
-            "host.runs.restart",
-            Method::POST,
-            "/admin/runs/{id}/restart",
-            forge_web::HandlerFn::new(crate::http::restart_run),
-        );
-    // Customer assistant is public HTTP surface (customer session injected by host).
-    #[cfg(feature = "assistant")]
-    let login_routes = login_routes
-        .named(
-            "host.customer.assistant.chat",
-            Method::POST,
-            "/assistant/chat",
-            forge_web::HandlerFnBody::new(crate::http::customer_assistant_chat),
-        )
-        .named(
-            "host.customer.assistant.escalate",
-            Method::POST,
-            "/assistant/escalate",
-            forge_web::HandlerFnBody::new(crate::http::customer_assistant_escalate),
-        );
-    let protected = protected.merge(protected_routes);
+pub struct AssembleHttpInput<'a> {
+    pub config: &'a AppConfig,
+    pub db: &'a PgDatabase,
+    pub auth: SharedAuth,
+    pub public_routes: Router,
+    pub public_catalog: RouteCatalog,
+    pub protected_routes: Router,
+    pub protected_catalog: RouteCatalog,
+    pub objects: Arc<dyn ObjectStore>,
+    pub job_queue: Arc<dyn JobQueue>,
+    pub messaging_enabled: bool,
+    pub integrations_enabled: bool,
+    pub resources: &'a [AdminResourceSpec],
+}
 
-    let http_metrics = Arc::new(forge_web::Metrics::new());
-    let mut cors = CorsMiddleware::new();
-    if !config.member_cors_origins.is_empty() {
-        cors = cors.allow_origins(config.member_cors_origins.clone());
-    }
-    let mut api = Router::new()
-        .layer(Arc::new(AccessLogMiddleware::new(Arc::new(
-            TracingAccessLog,
-        ))))
-        .layer(Arc::new(RequestIdMiddleware::new()))
-        .layer(Arc::new(cors))
-        .layer(Arc::new(SecurityHeadersMiddleware::new()))
-        .layer(Arc::new(TimeoutMiddleware::new(Duration::from_secs(30))))
-        .named(
-            "host.health",
-            Method::GET,
-            "/health",
-            HandlerFn::new(crate::http::health),
-        )
-        .named(
-            "host.ready",
-            Method::GET,
-            "/ready",
-            HandlerFn::new(crate::http::ready),
-        )
-        .named(
-            "host.metrics",
-            Method::GET,
-            "/metrics",
-            HandlerFn::new(crate::http::metrics),
-        );
+pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
+    let AssembleHttpInput {
+        config,
+        db,
+        auth,
+        public_routes,
+        public_catalog,
+        protected_routes,
+        protected_catalog,
+        objects,
+        job_queue,
+        messaging_enabled,
+        integrations_enabled,
+        resources,
+    } = input;
+
+    let http_metrics = Arc::new(Metrics::new());
+    install_metrics(http_metrics.clone());
+
+    let mut catalog = RouteCatalog::new();
+    catalog.merge(public_catalog);
+    catalog.merge(protected_catalog);
+    catalog = catalog
+        .route(http::Method::GET, "/health")
+        .route(http::Method::GET, "/ready")
+        .route(http::Method::GET, "/metrics");
     if config.expose_docs {
-        api = api.get("/docs", HandlerFn::new(crate::http::docs));
+        catalog = catalog
+            .route(http::Method::GET, "/docs")
+            .route(http::Method::GET, "/openapi.json");
     }
-    let api = api.nest("", login_routes).nest("", protected);
 
-    #[cfg_attr(not(any(feature = "orders", feature = "crm")), allow(unused_mut))]
-    let mut openapi_docs = openapi::with_product_schemas(
+    let mut openapi_docs = crate::openapi::with_product_schemas(
         OpenApiBuilder::new(
             OpenApiInfo::new("forge-admin", "0.1.0")
                 .description("Forge Admin product host (Module / Bundle / Profile)"),
@@ -267,47 +88,194 @@ pub fn assemble(
         .with_bearer_auth()
         .with_error_envelope(),
     );
-    openapi_docs = openapi::document_host_ops(openapi_docs, config.expose_docs);
-    openapi_docs = openapi::document_system_routes(openapi_docs);
+    openapi_docs = crate::openapi::document_host_ops(openapi_docs, config.expose_docs);
+    openapi_docs = crate::openapi::document_system_routes(openapi_docs);
     if messaging_enabled {
-        openapi_docs = openapi::document_messaging_routes(openapi_docs);
+        openapi_docs = crate::openapi::document_messaging_routes(openapi_docs);
     }
-    openapi_docs = openapi::document_integrations_routes(openapi_docs);
-    openapi_docs = openapi::document_ai_policy_routes(openapi_docs);
-    #[cfg(feature = "member")]
+    if integrations_enabled {
+        openapi_docs = crate::openapi::document_integrations_routes(openapi_docs);
+    }
+    openapi_docs = crate::openapi::document_ai_policy_routes(openapi_docs);
+    if catalog_has_prefix(&catalog, "/member/auth/")
+        || catalog_has_prefix(&catalog, "/admin/members")
     {
-        openapi_docs = openapi::document_member_routes(openapi_docs);
+        #[cfg(feature = "member")]
+        {
+            openapi_docs = crate::openapi::document_member_routes(openapi_docs);
+        }
     }
-    openapi_docs = openapi::document_task_routes(openapi_docs);
-    openapi_docs = openapi::document_storage_routes(openapi_docs);
-    {
-        let business = openapi_business_specs(contributed_resources);
-        openapi_docs = openapi::document_admin_specs_crud(openapi_docs, &business);
+    if catalog_has_prefix(&catalog, "/admin/jobs") {
+        openapi_docs = crate::openapi::document_task_routes(openapi_docs);
     }
+    if catalog_has_prefix(&catalog, "/admin/files") {
+        openapi_docs = crate::openapi::document_storage_routes(openapi_docs);
+    }
+    let business_resources: Vec<AdminResourceSpec> = resources
+        .iter()
+        .filter(|spec| {
+            matches!(
+                spec.owner_id.as_str(),
+                "forge.module.orders"
+                    | "forge.module.crm"
+                    | "forge.module.mall"
+                    | "forge.module.distribution"
+                    | "forge.module.affiliate"
+            )
+        })
+        .cloned()
+        .collect();
+    openapi_docs = crate::openapi::document_admin_specs_crud(openapi_docs, &business_resources);
+    openapi_docs = openapi_docs.retain_catalog_routes(&catalog);
 
     let openapi_value = openapi_docs
-        .build_checked(&api)
+        .build_checked(&catalog)
         .map_err(|e| format!("openapi verified against assembled routes: {e}"))?;
 
-    let router = if config.expose_docs {
-        api.get("/openapi.json", HandlerFn::new(crate::http::openapi))
-            .with_metrics(http_metrics.clone())
-    } else {
-        api.with_metrics(http_metrics.clone())
+    let host_state = HostHttpState {
+        openapi: Arc::new(openapi_value.clone()),
+        metrics: http_metrics.clone(),
+        metrics_token: config.metrics_token.clone(),
+        ready: crate::http::ReadyDeps {
+            db: db.clone(),
+            objects,
+            queue: job_queue,
+        },
     };
 
-    let mut urls =
-        UrlGenerator::try_from_router(&router).map_err(|e| format!("named route URL map: {e}"))?;
+    let login_limit = Arc::new(
+        RateLimitConfig::new(120, Duration::from_secs(60)).trust_forwarded(config.trust_forwarded),
+    );
+    let public = public_routes.layer(axum::middleware::from_fn({
+        let login_limit = login_limit.clone();
+        move |req, next| {
+            let login_limit = login_limit.clone();
+            async move { rate_limit_middleware(login_limit, req, next).await }
+        }
+    }));
+    let idempotency: Arc<dyn IdempotencyStore> = Arc::new(PgIdempotencyStore::new(db.clone()));
+    let protected = protected_routes
+        .layer(axum::middleware::from_fn({
+            let idempotency = idempotency.clone();
+            move |req, next| {
+                let idempotency = idempotency.clone();
+                async move { idempotency_middleware(idempotency, req, next).await }
+            }
+        }))
+        .layer(auth_session_required(auth));
+
+    let mut cors = CorsConfig::default();
+    if !config.member_cors_origins.is_empty() {
+        cors = cors.allow_origins(config.member_cors_origins.clone());
+    }
+    let cors = cors;
+    let access_log = Arc::new(TracingAccessLog);
+
+    let mut host_routes = Router::new()
+        .route("/health", get(crate::http::health))
+        .route("/ready", get(ready_handler))
+        .route("/metrics", get(metrics_handler));
+    if config.expose_docs {
+        host_routes = host_routes
+            .route("/docs", get(crate::http::docs))
+            .route("/openapi.json", get(openapi_handler));
+    }
+    let host_routes = host_routes.with_state(host_state);
+
+    let api = Router::new()
+        .merge(host_routes)
+        .merge(public)
+        .merge(protected)
+        .layer(axum::middleware::from_fn({
+            let access_log = access_log.clone();
+            move |req, next| {
+                let access_log = access_log.clone();
+                async move { access_log_middleware(access_log, req, next).await }
+            }
+        }))
+        .layer(axum::middleware::from_fn(request_id_middleware))
+        .layer(axum::middleware::from_fn({
+            let cors = cors.clone();
+            move |req, next| {
+                let cors = cors.clone();
+                async move { cors_middleware(cors, req, next).await }
+            }
+        }))
+        .layer(axum::middleware::from_fn(security_headers_middleware))
+        .layer(axum::middleware::from_fn(|req, next| async move {
+            timeout_middleware(Duration::from_secs(30), req, next).await
+        }));
+
+    // Fail closed on named-route catalog / public URL shape (no request-time locator).
+    let mut urls = UrlGenerator::try_from_catalog(&catalog)
+        .map_err(|e| format!("named route URL map: {e}"))?;
     if let Some(base) = config.public_url.as_deref() {
         urls = urls
             .with_base(base)
             .map_err(|e| format!("FORGE_PUBLIC_URL: {e}"))?;
     }
+    let _urls = urls;
 
-    Ok(HttpBundle {
-        router,
-        openapi_value,
-        http_metrics,
-        urls: Arc::new(urls),
+    Ok(HttpBundle { router: api })
+}
+
+fn catalog_has_prefix(catalog: &RouteCatalog, prefix: &str) -> bool {
+    catalog.routes().keys().any(|key| {
+        key.split_once(' ')
+            .is_some_and(|(_, path)| path.starts_with(prefix))
     })
+}
+
+async fn openapi_handler(State(state): State<HostHttpState>) -> Json<Value> {
+    Json((*state.openapi).clone())
+}
+
+async fn metrics_handler(
+    State(state): State<HostHttpState>,
+    Query(query): Query<crate::http::MetricsQuery>,
+) -> Result<Response, forge_web_axum::WebError> {
+    if let Some(expected) = &state.metrics_token {
+        if query.token.as_deref() != Some(expected.as_str()) {
+            return Err(forge_web_axum::WebError::Unauthorized(
+                "metrics token required".into(),
+            ));
+        }
+    }
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"),
+    );
+    Ok((http::StatusCode::OK, headers, state.metrics.render()).into_response())
+}
+
+async fn ready_handler(State(state): State<HostHttpState>) -> Response {
+    let db_ok = state.ready.db.ping().await.is_ok();
+    let store_ok = match forge_contracts::storage::ObjectKey::new("forge/ready-probe") {
+        Ok(key) => match state.ready.objects.head(&key).await {
+            Ok(_) => true,
+            Err(forge_contracts::storage::ObjectStoreError::NotFound(_)) => true,
+            Err(_) => false,
+        },
+        Err(_) => false,
+    };
+    let queue_ok = state.ready.queue.stats().await.is_ok();
+    let ready = db_ok && store_ok && queue_ok;
+    let status = if ready {
+        http::StatusCode::OK
+    } else {
+        http::StatusCode::SERVICE_UNAVAILABLE
+    };
+    (
+        status,
+        Json(serde_json::json!({
+            "ready": ready,
+            "checks": {
+                "db": db_ok,
+                "object_store": store_ok,
+                "job_queue": queue_ok,
+            }
+        })),
+    )
+        .into_response()
 }

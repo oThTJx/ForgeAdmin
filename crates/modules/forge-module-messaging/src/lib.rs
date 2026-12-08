@@ -23,7 +23,8 @@ pub use hub::{RealtimeHub, SharedRealtimeHub};
 pub use inbox::{InboxRecord, InboxStore, MemoryInboxStore};
 pub use publisher::{MessagingService, FANOUT_CHUNK_SIZE};
 pub use routes::{
-    require_audience_scope, SharedCampaigns, SharedInbox, SharedPublisher, SharedSuppressions,
+    protected_routes as messaging_protected_routes, require_audience_scope, MessagingHttpState,
+    SharedCampaigns, SharedInbox, SharedPublisher, SharedSuppressions,
 };
 pub use suppress::{
     new_suppression_id, MemorySuppressionStore, SuppressionRecord, SuppressionStore, SCHEMA_SQL_V3,
@@ -43,40 +44,47 @@ use forge_admin_runtime::{
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_jobs::JobHandlerContribution;
 use forge_kernel::module::{
-    Module, ModuleBuildContext, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use forge_module_messaging_api::{
     AudienceResolver, EmailTransport, RecipientDirectory, SmsTransport,
 };
-use forge_web::RouterContribution;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
 pub const MODULE_ID: &str = forge_module_messaging_api::MODULE_ID;
 
-/// Newtype so ModuleBuildContext can require a typed audience resolver.
+/// Newtype so host typed slots can hand an audience resolver to the Module factory.
+#[derive(Clone)]
 pub struct AudienceResolverSlot(pub Arc<dyn AudienceResolver>);
 
 /// Host-built inbox / campaign / hub slots (single store instances).
+#[derive(Clone)]
 pub struct InboxStoreSlot(pub Arc<dyn InboxStore>);
+#[derive(Clone)]
 pub struct CampaignStoreSlot(pub Arc<dyn CampaignStore>);
+#[derive(Clone)]
 pub struct RealtimeHubSlot(pub Arc<RealtimeHub>);
 
 /// Host-selected email driver (`LogEmailTransport` or SMTP adapter).
+#[derive(Clone)]
 pub struct EmailTransportSlot(pub Arc<dyn EmailTransport>);
 
 /// Host-selected SMS driver (`LogSmsTransport` or vendor adapter).
+#[derive(Clone)]
 pub struct SmsTransportSlot(pub Arc<dyn SmsTransport>);
 
 /// Host-built email/phone lookup (profile attrs / contact source).
+#[derive(Clone)]
 pub struct RecipientDirectorySlot(pub Arc<dyn RecipientDirectory>);
 
 /// Host-built opt-out / suppression list.
+#[derive(Clone)]
 pub struct SuppressionStoreSlot(pub Arc<dyn SuppressionStore>);
 
 /// Optional job queue for channel fan-out (inserted by host when available).
+#[derive(Clone)]
 pub struct JobQueueSlot(pub Option<Arc<dyn forge_jobs::JobQueue>>);
 
 pub fn migration_fragments() -> Vec<MigrationFragment> {
@@ -183,9 +191,13 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
 }
 
 pub struct MessagingModule {
+    /// Kept so the publisher graph stays rooted for job handlers.
+    #[allow(dead_code)]
     inbox: Arc<dyn InboxStore>,
     campaigns: Arc<dyn CampaignStore>,
+    #[allow(dead_code)]
     suppressions: Arc<dyn SuppressionStore>,
+    #[allow(dead_code)]
     publisher: Arc<MessagingService>,
     email: Arc<dyn EmailTransport>,
     sms: Arc<dyn SmsTransport>,
@@ -234,26 +246,27 @@ impl MessagingModule {
     }
 }
 
-pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
-    let audience = ctx.require::<AudienceResolverSlot>()?;
-    let inbox = ctx.require::<InboxStoreSlot>()?;
-    let campaigns = ctx.require::<CampaignStoreSlot>()?;
-    let recipients = ctx.require::<RecipientDirectorySlot>()?;
-    let suppressions = ctx.require::<SuppressionStoreSlot>()?;
-    let hub = ctx.require::<RealtimeHubSlot>()?;
-    let email = ctx.require::<EmailTransportSlot>()?;
-    let sms = ctx.require::<SmsTransportSlot>()?;
-    let queue = ctx.require::<JobQueueSlot>()?.0.clone();
+pub fn build(
+    audience: AudienceResolverSlot,
+    inbox: InboxStoreSlot,
+    campaigns: CampaignStoreSlot,
+    recipients: RecipientDirectorySlot,
+    suppressions: SuppressionStoreSlot,
+    hub: RealtimeHubSlot,
+    email: EmailTransportSlot,
+    sms: SmsTransportSlot,
+    job_queue: JobQueueSlot,
+) -> ModuleResult<Arc<dyn ContributedModule>> {
     Ok(Arc::new(MessagingModule::from_parts(
-        inbox.0.clone(),
-        campaigns.0.clone(),
-        audience.0.clone(),
-        recipients.0.clone(),
-        suppressions.0.clone(),
-        hub.0.clone(),
-        queue,
-        email.0.clone(),
-        sms.0.clone(),
+        inbox.0,
+        campaigns.0,
+        audience.0,
+        recipients.0,
+        suppressions.0,
+        hub.0,
+        job_queue.0,
+        email.0,
+        sms.0,
     )))
 }
 
@@ -279,42 +292,20 @@ impl Module for MessagingModule {
 
 impl ContributedModule for MessagingModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        let mut contributions = ModuleContributions::default();
-        contributions.migrations =
-            MigrationContribution::from_fragments(MODULE_ID, migration_fragments());
-        contributions.menus = MenuContribution::from_seeds(menu_seeds());
-        contributions.permissions = PermissionContribution::from_codes(permission_codes());
-        contributions.resources = AdminResourceContribution::from_resources(resource_definitions());
-        contributions.protected_routes =
-            RouterContribution::from_router(routes::protected_routes());
-        contributions.jobs = JobHandlerContribution::single(
-            jobs::deliver_definition(),
-            Arc::new(jobs::DeliverJob::new(
-                self.campaigns.clone(),
-                self.email.clone(),
-                self.sms.clone(),
-            )),
-        );
-        Ok(contributions)
-    }
-
-    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
-        let inbox = self.inbox.clone();
-        services
-            .singleton::<SharedInbox>(move || Ok(inbox.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let campaigns = self.campaigns.clone();
-        services
-            .singleton::<SharedCampaigns>(move || Ok(campaigns.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let publisher: SharedPublisher = self.publisher.clone();
-        services
-            .singleton::<SharedPublisher>(move || Ok(publisher.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let suppressions = self.suppressions.clone();
-        services
-            .singleton::<SharedSuppressions>(move || Ok(suppressions.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        Ok(())
+        Ok(ModuleContributions {
+            migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
+            menus: MenuContribution::from_seeds(menu_seeds()),
+            permissions: PermissionContribution::from_codes(permission_codes()),
+            resources: AdminResourceContribution::from_resources(resource_definitions()),
+            jobs: JobHandlerContribution::single(
+                jobs::deliver_definition(),
+                Arc::new(jobs::DeliverJob::new(
+                    self.campaigns.clone(),
+                    self.email.clone(),
+                    self.sms.clone(),
+                )),
+            ),
+            ..ModuleContributions::default()
+        })
     }
 }

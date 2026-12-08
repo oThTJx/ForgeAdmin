@@ -61,19 +61,19 @@ async fn mall_and_distribution_compose_in_module_app() {
     let dist_mod = DistributionModule::memory();
     let dist_svc = dist_mod.service();
     let mall = MallModule::new(Arc::clone(&dist_svc) as Arc<dyn DistributionService>);
-    let mut builder = ModuleAppBuilder::new();
-    dist_mod
-        .bind_services(builder.services_mut())
-        .expect("bind distribution");
-    mall.bind_services(builder.services_mut())
-        .expect("bind mall");
-    let app = builder
+    let _app = ModuleAppBuilder::new()
         .module(dist_mod)
         .module(mall)
         .build()
         .expect("compose");
-    let _ = app
-        .container()
-        .resolve::<dyn DistributionService>()
-        .expect("distribution in DI");
+    // Typed services stay on module instances; Contribution no longer binds DI.
+    let contributed = ContributedModule::contribute(&MallModule::new(
+        Arc::clone(&dist_svc) as Arc<dyn DistributionService>
+    ))
+    .expect("contribute mall");
+    assert!(contributed
+        .resources
+        .resources
+        .iter()
+        .any(|r| r.id == forge_module_mall::RESOURCE_ID));
 }

@@ -14,18 +14,15 @@ use forge_admin_runtime::{
     i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
     AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
     MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
-    ResourceProviderContribution, TableResourceProvider,
+    ResourceProviderContribution, SharedAdmin, TableResourceProvider,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{FieldKind, FieldValidation, ResourceViews, ViewKind, ViewSpec};
 use forge_data::{Executor, Statement};
 use forge_jobs::{JobDefinition, JobHandlerContribution};
-use forge_kernel::module::ModuleError;
 use forge_kernel::module::{
-    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
-use forge_web::{Router, RouterContribution};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -195,7 +192,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
     }]
 }
 
-fn routes() -> Router {
+/// CRUD router for host mounting after [`AdminRuntime`] is built (`.with_state(admin)`).
+pub fn routes() -> axum::Router<SharedAdmin<PermissionPolicy>> {
     mount_resource_crud::<PermissionPolicy>("/admin/orders", RESOURCE_ID)
 }
 
@@ -259,9 +257,8 @@ impl OrdersModule {
     }
 }
 
-pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
-    let exec = ctx.require::<forge_data::SharedExecutor>()?;
-    Ok(Arc::new(OrdersModule::new(exec.0.clone())))
+pub fn build(exec: forge_data::SharedExecutor) -> ModuleResult<Arc<dyn ContributedModule>> {
+    Ok(Arc::new(OrdersModule::new(exec.0)))
 }
 
 impl Module for OrdersModule {
@@ -287,30 +284,22 @@ impl Module for OrdersModule {
 impl ContributedModule for OrdersModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
         let provider = Self::build_provider(self.db.clone());
-        let mut contributions = ModuleContributions::default();
-        contributions.migrations =
-            MigrationContribution::from_fragments(MODULE_ID, migration_fragments());
-        contributions.providers = ResourceProviderContribution::single(RESOURCE_ID, provider);
-        contributions.menus = MenuContribution::from_seeds(menu_seeds());
-        contributions.permissions = PermissionContribution::from_codes(permission_codes());
-        contributions.resources =
-            AdminResourceContribution::from_resources(vec![resource_definition()]);
-        contributions.protected_routes = RouterContribution::from_router(routes());
-        contributions.jobs = JobHandlerContribution::single(
-            JobDefinition::new(JOB_PAYMENT_SETTLED)
-                .permission("orders.mark_paid")
-                .max_attempts(5)
-                .retryable(true),
-            Arc::new(MarkOrderPaidJob::new(self.db.clone())),
-        );
-        Ok(contributions)
-    }
-
-    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
-        let provider = Self::build_provider(self.db.clone());
-        services
-            .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || Ok(provider))
-            .map_err(|e| ModuleError::Message(e.to_string()))
+        // CRUD HTTP is mounted by the host after AdminRuntime exists (SharedAdmin state).
+        Ok(ModuleContributions {
+            migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
+            providers: ResourceProviderContribution::single(RESOURCE_ID, provider),
+            menus: MenuContribution::from_seeds(menu_seeds()),
+            permissions: PermissionContribution::from_codes(permission_codes()),
+            resources: AdminResourceContribution::from_resources(vec![resource_definition()]),
+            jobs: JobHandlerContribution::single(
+                JobDefinition::new(JOB_PAYMENT_SETTLED)
+                    .permission("orders.mark_paid")
+                    .max_attempts(5)
+                    .retryable(true),
+                Arc::new(MarkOrderPaidJob::new(self.db.clone())),
+            ),
+            ..ModuleContributions::default()
+        })
     }
 }
 

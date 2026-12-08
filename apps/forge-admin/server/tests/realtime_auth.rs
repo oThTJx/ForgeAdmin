@@ -1,16 +1,15 @@
 //! Realtime WebSocket auth + Origin gates (host route shape).
 
 use axum::response::IntoResponse;
-use forge_admin_server::http as host_http;
+use axum::Router;
+use forge_admin_server::http::{realtime, RealtimeState};
 use forge_auth::{
-    shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
-    MemoryUserDirectory, UserAccount, UserStatus, SESSION_COOKIE_NAME,
+    auth_session_required, shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory,
+    UserAccount, UserStatus, SESSION_COOKIE_NAME,
 };
 use forge_kernel::core::AttrMap;
-use forge_kernel::di::ContainerBuilder;
-use forge_module_messaging::{RealtimeHub, SharedRealtimeHub};
-use forge_web::{HandlerFn, Method, OriginPolicy, Router};
-use forge_web_axum::{build_router, serve_with_shutdown, ForgeAxumState};
+use forge_module_messaging::RealtimeHub;
+use forge_web_axum::{serve_with_shutdown, OriginPolicy};
 use futures_util::StreamExt;
 use http::{HeaderValue, Request, StatusCode};
 use std::net::SocketAddr;
@@ -21,15 +20,14 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 use tower::ServiceExt;
 
-fn host_shaped_router() -> Router {
+fn app(auth: forge_auth::SharedAuth, hub: Arc<RealtimeHub>) -> Router {
+    let mounted = realtime::protected_routes(RealtimeState {
+        hub,
+        policy: Arc::new(OriginPolicy::same_origin()),
+    });
     Router::new()
-        .layer(Arc::new(AuthSessionMiddleware::required()))
-        .named(
-            "host.realtime.ws",
-            Method::GET,
-            "/realtime/ws",
-            HandlerFn::new(host_http::realtime_ws),
-        )
+        .merge(mounted.router)
+        .layer(auth_session_required(auth))
 }
 
 async fn free_addr() -> SocketAddr {
@@ -39,7 +37,7 @@ async fn free_addr() -> SocketAddr {
     addr
 }
 
-async fn authed_container() -> (forge_kernel::di::Container, String) {
+async fn authed() -> (forge_auth::SharedAuth, String, Arc<RealtimeHub>) {
     let users = Arc::new(MemoryUserDirectory::new());
     let sessions = Arc::new(MemorySessionStore::new());
     let svc = AuthService::new(users.clone(), sessions);
@@ -61,25 +59,17 @@ async fn authed_container() -> (forge_kernel::di::Container, String) {
         .unwrap();
     let auth = shared_auth(svc);
     let session = auth.login("alice", "secret123").await.unwrap();
-
-    let mut b = ContainerBuilder::new();
-    b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
-    b.singleton::<Arc<OriginPolicy>>(|| Ok(Arc::new(OriginPolicy::same_origin())))
-        .unwrap();
-    // Handler injects SharedRealtimeHub; product host binds it in wiring/di.
-    b.singleton::<SharedRealtimeHub>(|| Ok(Arc::new(RealtimeHub::new())))
-        .unwrap();
-    (b.build().unwrap(), session.session_id)
+    (auth, session.session_id, Arc::new(RealtimeHub::new()))
 }
 
 #[tokio::test]
 async fn missing_cookie_returns_401() {
-    let (container, _) = authed_container().await;
+    let (auth, _, hub) = authed().await;
     let addr = free_addr().await;
-    let state = ForgeAxumState::new(container, host_shaped_router());
+    let router = app(auth, hub);
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     let serve = tokio::spawn(async move {
-        serve_with_shutdown(addr, state, async move {
+        serve_with_shutdown(addr, router, async move {
             let _ = shutdown_rx.await;
         })
         .await
@@ -100,12 +90,12 @@ async fn missing_cookie_returns_401() {
 
 #[tokio::test]
 async fn foreign_origin_returns_403_before_upgrade() {
-    let (container, token) = authed_container().await;
+    let (auth, token, hub) = authed().await;
     let addr = free_addr().await;
-    let state = ForgeAxumState::new(container, host_shaped_router());
+    let router = app(auth, hub);
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     let serve = tokio::spawn(async move {
-        serve_with_shutdown(addr, state, async move {
+        serve_with_shutdown(addr, router, async move {
             let _ = shutdown_rx.await;
         })
         .await
@@ -136,12 +126,12 @@ async fn foreign_origin_returns_403_before_upgrade() {
 
 #[tokio::test]
 async fn valid_session_cookie_upgrades() {
-    let (container, token) = authed_container().await;
+    let (auth, token, hub) = authed().await;
     let addr = free_addr().await;
-    let state = ForgeAxumState::new(container, host_shaped_router());
+    let router = app(auth, hub);
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     let serve = tokio::spawn(async move {
-        serve_with_shutdown(addr, state, async move {
+        serve_with_shutdown(addr, router, async move {
             let _ = shutdown_rx.await;
         })
         .await
@@ -161,7 +151,6 @@ async fn valid_session_cookie_upgrades() {
     let (mut ws, _) = tokio_tungstenite::connect_async(req)
         .await
         .expect("authed same-origin upgrade");
-    // Product hub greets with realtime.hello (text ping is not echoed).
     let hello = ws.next().await.unwrap().unwrap();
     let Message::Text(body) = hello else {
         panic!("expected text hello, got {hello:?}");
@@ -177,8 +166,8 @@ async fn valid_session_cookie_upgrades() {
 
 #[tokio::test]
 async fn invalid_cookie_returns_401_via_http_probe() {
-    let (container, _) = authed_container().await;
-    let state = ForgeAxumState::new(container, host_shaped_router());
+    let (auth, _, hub) = authed().await;
+    let router = app(auth, hub);
     let req = Request::builder()
         .method("GET")
         .uri("/realtime/ws")
@@ -187,10 +176,6 @@ async fn invalid_cookie_returns_401_via_http_probe() {
         .header(http::header::COOKIE, format!("{SESSION_COOKIE_NAME}=bad"))
         .body(axum::body::Body::empty())
         .unwrap();
-    let response = build_router(state)
-        .oneshot(req)
-        .await
-        .unwrap()
-        .into_response();
+    let response = router.oneshot(req).await.unwrap().into_response();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }

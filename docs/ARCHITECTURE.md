@@ -12,15 +12,15 @@ Forge = **可裁剪 Kernel** + **Module / Bundle / Profile 组合** + **薄 Prof
 │   worker · optional: case-analysis                                   │
 │ Compose: crates/compose/forge-compose (resolve + seam preflight)       │
 ├──────────────┬──────────────┬──────────────────┬─────────────────────┤
-│ forge-web    │ forge-auth   │ forge-admin-runtime │ forge-jobs         │
-│ forge-data   │ forge-agent  │ forge-contracts     │ forge-obs / events │
+│ forge-web-axum │ forge-auth │ forge-admin-runtime │ forge-jobs         │
+│ forge-data     │ forge-agent│ forge-contracts     │ forge-obs / events │
 │ forge-workflow (engine-neutral) + Temporal adapter (optional)          │
 ├──────────────┴──────────────┴─────────────────────┴───────────────────┤
 │ Kernel: forge-kernel                                                   │
-│   DI · lifecycle · Module · Contribution · Seam topo                   │
-│   ModuleAppBuilder → ModuleRegistration → finish(Container)            │
+│   lifecycle · Module · Seam topo (no DI / service locator)             │
+│   ModuleAppBuilder → ModuleRegistration → finish()                     │
 ├──────────────────────────────────────────────────────────────────────┤
-│ Adapters: axum · postgres · oidc/saml · agent-rig · obs-langfuse(OTLP) │
+│ Adapters: axum helpers · postgres · oidc/saml · agent-rig · obs-langfuse│
 │ Frontend: apps/forge-admin/web (src/spec → src/admin → UI)              │
 │ examples/* = slices（非产品入口）                                      │
 └──────────────────────────────────────────────────────────────────────┘
@@ -31,11 +31,11 @@ Forge = **可裁剪 Kernel** + **Module / Bundle / Profile 组合** + **薄 Prof
 ```text
 profile.toml + bundles
   → resolve_profile + require_feature + preflight_seams(catalog=Module.descriptor)
-  → ModuleAppBuilder (seed Executor) → register (Contribution + bind*)
+  → HostServices (typed slots) → module_builds → ModuleAppBuilder → register
   → MigrationContribution fragments → host ledger up
   → ModuleRegistration::start
   → install JobHandlerContribution / AdminRuntime from Resource* Contribution
-  → bind Shared* → finish() → single Container → HTTP
+  → mount Axum State/FromRef → finish() → HTTP
 ```
 
 ## Contracts / runtimes / adapters
@@ -45,7 +45,7 @@ profile.toml + bundles
 | `forge-contracts` | Stable DTOs (Admin spec, Agent run, jobs enqueue, events, obs; CapabilityDescriptor / Binding in Plan 1+) | I/O; Seam topo |
 | `crates/runtime/*` | Runtime behavior (authz, queues, agent runner, Admin CRUD) | Product wiring; Capability catalog authority |
 | `crates/adapters/*` | Drivers (Postgres, Axum, Temporal, Rig, OTLP) | Business rules |
-| `crates/modules/forge-module-*` | Module Contributions (menus, routes, resources, migrations, jobs; future CapabilityContribution) | Host process |
+| `crates/modules/forge-module-*` | Fixed typed ModuleContributions (menus, routes, resources, migrations, jobs, capabilities, hooks) | Host process |
 | `forge-compose` | Bundle/Profile resolve, seam preflight, Capability catalog from Contributions (Plan 1+) | Module business logic |
 | `apps/forge-admin/server` | Profile resolve, wiring slices, host ledger, OpenAPI / projections | Framework internals |
 | `apps/api-minimal` / `apps/worker` | Non-Admin Profile proofs | Admin modules |

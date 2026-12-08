@@ -1,7 +1,7 @@
 # Typed runtime cutover design
 
-**Status:** Approved by the user's explicit "continue and remove the old
-compatibility path" request.
+**Status:** Implemented (ADR-025). Approved by the user's explicit "continue and
+remove the old compatibility path" request.
 
 **Date:** 2026-12-08
 

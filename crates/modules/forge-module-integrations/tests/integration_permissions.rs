@@ -6,7 +6,7 @@ use forge_module_integrations::{
     kind_access_perm, probe_kind_requires_target, require_kind_write, ConnectionStore,
     IntegrationApply, MemoryConnectionStore,
 };
-use forge_web::WebError;
+use forge_web_axum::WebError;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::Arc;

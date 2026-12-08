@@ -74,12 +74,12 @@ pub type SharedWebAuthnCreds = Arc<dyn WebAuthnCredStore>;
 
 pub type SharedSessions = Arc<dyn SessionStore>;
 
-/// Bundled MFA seams for login (keeps HandlerFnBody arity ≤ 6).
+/// Bundled MFA seams for login (Totp / pending / sessions / WebAuthn creds).
 pub struct LoginMfaDeps {
     pub totp: SharedTotpStore,
     pub pending: SharedMfaPending,
     pub sessions: SharedSessions,
-    /// Credential store only. Assertion ceremonies inject `SharedWebAuthn` separately.
+    /// Credential store only. Assertion ceremonies take `SharedWebAuthn` separately.
     pub webauthn_creds: SharedWebAuthnCreds,
 }
 

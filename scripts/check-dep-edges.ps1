@@ -99,7 +99,7 @@ function Get-PackageRuleViolations {
     )
 
     $capability = @(
-        "forge-web", "forge-web-axum", "forge-config", "forge-admin-runtime", "forge-agent",
+        "forge-web-axum", "forge-config", "forge-admin-runtime", "forge-agent",
         "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs", "forge-obs",
         "forge-analytics", "forge-model"
     )
@@ -126,15 +126,15 @@ function Get-PackageRuleViolations {
     $rules = @{
         "forge-contracts"      = $capability + $adapters + $adminModules + $profileModules + $apps + $dbDrivers + $uiFrameworks + $extensionDead + @("forge-testkit", "forge-compose")
         "forge-kernel"         = $frameworkNoHost + $adapters + $apps + $extensionDead
-        "forge-compose"        = $adminModules + $apps + $extensionDead + @("forge-web", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data", "forge-model")
-        "forge-model"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data") + $adminModules + $extensionDead
-        "forge-web"            = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
-        "forge-config"         = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $apps + $extensionDead
-        "forge-data"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres", "forge-obs") + $adminModules + $extensionDead
-        "forge-data-postgres"  = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-obs") + $adminModules + $extensionDead
-        "forge-agent"          = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
-        "forge-jobs"           = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-obs") + $adminModules + $extensionDead
-        "forge-obs"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $extensionDead
+        "forge-compose"        = $adminModules + $apps + $extensionDead + @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data", "forge-model")
+        "forge-model"          = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data") + $adminModules + $extensionDead
+        "forge-web-axum"       = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
+        "forge-config"         = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $apps + $extensionDead
+        "forge-data"           = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres", "forge-obs") + $adminModules + $extensionDead
+        "forge-data-postgres"  = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-obs") + $adminModules + $extensionDead
+        "forge-agent"          = @("forge-web-axum", "forge-admin-runtime", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
+        "forge-jobs"           = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-obs") + $adminModules + $extensionDead
+        "forge-obs"            = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-auth", "forge-data", "forge-data-postgres") + $adminModules + $extensionDead
         "forge-auth"           = @("forge-admin-runtime", "forge-agent", "forge-jobs", "forge-obs") + $adminModules + $extensionDead
         "forge-admin-runtime"  = $adminModules + $extensionDead
         "forge-module-system"  = @("forge-module-orders", "forge-module-crm", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-admin-server") + $extensionDead
@@ -148,10 +148,10 @@ function Get-PackageRuleViolations {
         "forge-module-crm"     = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-admin-server") + $extensionDead
         "forge-module-health"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-module-crm", "forge-module-worker", "forge-admin-server") + $extensionDead
         "forge-module-worker"  = @("forge-module-system", "forge-module-task", "forge-module-storage", "forge-module-messaging", "forge-module-integrations", "forge-module-member", "forge-module-orders", "forge-module-crm", "forge-module-health", "forge-admin-server") + $extensionDead
-        "agent-cli"            = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-jobs") + $adminModules + $extensionDead
-        "jobs-cli"             = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent") + $adminModules + $extensionDead
-        "minimal-kernel"       = @("forge-web", "forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $adminModules + $extensionDead
-        "forge-api"            = @("forge-web", "forge-web-axum", "forge-auth", "forge-data", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres") + $adminModules + $extensionDead
+        "agent-cli"            = @("forge-web-axum", "forge-admin-runtime", "forge-jobs") + $adminModules + $extensionDead
+        "jobs-cli"             = @("forge-web-axum", "forge-admin-runtime", "forge-agent") + $adminModules + $extensionDead
+        "minimal-kernel"       = @("forge-web-axum", "forge-admin-runtime", "forge-agent", "forge-auth", "forge-data", "forge-data-postgres", "forge-jobs") + $adminModules + $extensionDead
+        "forge-api"            = @("forge-web-axum", "forge-auth", "forge-data", "forge-admin-runtime", "forge-agent", "forge-jobs", "forge-data-postgres") + $adminModules + $extensionDead
         "forge-mcp"            = $adminModules + $apps + $extensionDead + @("forge-agent", "forge-jobs", "forge-obs", "forge-compose", "forge-capability-catalog", "forge-capabilities")
     }
 

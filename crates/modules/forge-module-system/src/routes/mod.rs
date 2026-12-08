@@ -5,12 +5,14 @@
 
 use crate::captcha::CaptchaSettings;
 use crate::catalog::{CatalogStore, UserProfileExtra};
-use forge_admin_runtime::{mount_admin_meta, mount_audit_log, mount_saved_views, PermissionPolicy};
+use axum::routing::{delete, get, post, put};
+use axum::Router;
 use forge_auth::{
     CurrentUser, PasswordHasher, SessionStore, UserAccount, UserDirectory, UserStatus,
 };
 use forge_kernel::core::{permissions_grant, SessionInvalidation};
-use forge_web::{HandlerFn, HandlerFnBody, Router, WebError};
+use forge_web_axum::{PublicRouterContribution, RouteCatalog, RouterContribution, WebError};
+use http::Method;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -27,10 +29,14 @@ mod auth;
 mod mfa;
 mod monitor;
 mod security;
+mod state;
 mod system;
 mod users;
 
 pub use mfa::{SharedTotpVerifier, SharedWebAuthn};
+pub use state::{
+    PeerAddr, SharedAdminRuntime, SharedPermissionCodes, SharedPublisher, SystemState,
+};
 
 pub(super) const LIST_PAGE: u64 = 20;
 
@@ -70,168 +76,197 @@ pub(super) fn public_user(u: &UserAccount, extra: &UserProfileExtra) -> Value {
     })
 }
 
-/// Public auth routes (contributed via [`super::SystemModule`]; not a host free-function API).
-pub(super) fn public_routes() -> Router {
-    Router::new()
-        .get("/auth/login-config", HandlerFn::new(auth::login_config))
-        .get("/auth/captcha", HandlerFn::new(auth::captcha))
-        .post(
-            "/auth/captcha/verify",
-            HandlerFnBody::new(auth::captcha_verify),
-        )
-        .post("/auth/login", HandlerFnBody::new(auth::login))
-        .post(
-            "/auth/mfa/challenge",
-            HandlerFnBody::new(mfa::mfa_challenge),
-        )
-        .post(
+/// Public auth routes (state already applied).
+pub fn public_routes(state: SystemState) -> PublicRouterContribution {
+    let catalog = RouteCatalog::new()
+        .route(Method::GET, "/auth/login-config")
+        .route(Method::GET, "/auth/captcha")
+        .route(Method::POST, "/auth/captcha/verify")
+        .route(Method::POST, "/auth/login")
+        .route(Method::POST, "/auth/mfa/challenge")
+        .route(Method::POST, "/auth/mfa/webauthn/assert/begin")
+        .route(Method::POST, "/auth/mfa/webauthn/assert/finish");
+    let router = Router::new()
+        .route("/auth/login-config", get(auth::login_config))
+        .route("/auth/captcha", get(auth::captcha))
+        .route("/auth/captcha/verify", post(auth::captcha_verify))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/mfa/challenge", post(mfa::mfa_challenge))
+        .route(
             "/auth/mfa/webauthn/assert/begin",
-            HandlerFnBody::new(mfa::webauthn_assert_begin),
+            post(mfa::webauthn_assert_begin),
         )
-        .post(
+        .route(
             "/auth/mfa/webauthn/assert/finish",
-            HandlerFnBody::new(mfa::webauthn_assert_finish),
+            post(mfa::webauthn_assert_finish),
         )
+        .with_state(state);
+    PublicRouterContribution::new(router, catalog)
 }
 
-pub(super) fn protected_routes() -> Router {
-    Router::new()
-        .get("/auth/me", HandlerFn::new(auth::me))
-        .post("/auth/logout", HandlerFn::new(auth::logout))
-        .post(
-            "/auth/change-password",
-            HandlerFnBody::new(auth::change_password),
-        )
-        .post("/auth/reauth", HandlerFnBody::new(auth::reauth))
-        .post("/auth/locale", HandlerFnBody::new(auth::set_locale))
-        .get("/auth/mfa/status", HandlerFn::new(mfa::mfa_status))
-        .post("/auth/mfa/totp/enroll", HandlerFn::new(mfa::totp_enroll))
-        .post(
-            "/auth/mfa/totp/confirm",
-            HandlerFnBody::new(mfa::totp_confirm),
-        )
-        .post(
-            "/auth/mfa/totp/disable",
-            HandlerFnBody::new(mfa::totp_disable),
-        )
-        .post(
+/// Protected system routes (state already applied).
+///
+/// Admin CRUD meta/audit/saved-views are mounted by the host with `SharedAdmin`.
+pub fn protected_routes(state: SystemState) -> RouterContribution {
+    let catalog = RouteCatalog::new()
+        .route(Method::GET, "/auth/me")
+        .route(Method::POST, "/auth/logout")
+        .route(Method::POST, "/auth/change-password")
+        .route(Method::POST, "/auth/reauth")
+        .route(Method::POST, "/auth/locale")
+        .route(Method::GET, "/auth/mfa/status")
+        .route(Method::POST, "/auth/mfa/totp/enroll")
+        .route(Method::POST, "/auth/mfa/totp/confirm")
+        .route(Method::POST, "/auth/mfa/totp/disable")
+        .route(Method::POST, "/auth/mfa/webauthn/register/begin")
+        .route(Method::POST, "/auth/mfa/webauthn/register/finish")
+        .route(Method::POST, "/auth/mfa/webauthn/register/soft")
+        .route(Method::DELETE, "/auth/mfa/webauthn/{id}")
+        .route(Method::GET, "/admin/security/api-keys")
+        .route(Method::POST, "/admin/security/api-keys")
+        .route(Method::DELETE, "/admin/security/api-keys/{id}")
+        .route(Method::GET, "/admin/access")
+        .route(Method::GET, "/admin/menus/tree")
+        .route(Method::GET, "/admin/dashboard")
+        .route(Method::GET, "/admin/system/monitor")
+        .route(Method::GET, "/admin/security/status")
+        .route(Method::GET, "/admin/users")
+        .route(Method::POST, "/admin/users")
+        .route(Method::PUT, "/admin/users/{id}")
+        .route(Method::DELETE, "/admin/users/{id}")
+        .route(Method::POST, "/admin/users/{id}/reset-password")
+        .route(Method::GET, "/admin/roles")
+        .route(Method::POST, "/admin/roles")
+        .route(Method::PUT, "/admin/roles/{id}")
+        .route(Method::DELETE, "/admin/roles/{id}")
+        .route(Method::GET, "/admin/permission-codes")
+        .route(Method::GET, "/admin/menus")
+        .route(Method::POST, "/admin/menus")
+        .route(Method::PUT, "/admin/menus/{id}")
+        .route(Method::DELETE, "/admin/menus/{id}")
+        .route(Method::GET, "/admin/depts")
+        .route(Method::POST, "/admin/depts")
+        .route(Method::PUT, "/admin/depts/{id}")
+        .route(Method::DELETE, "/admin/depts/{id}")
+        .route(Method::GET, "/admin/dict-types")
+        .route(Method::POST, "/admin/dict-types")
+        .route(Method::PUT, "/admin/dict-types/{id}")
+        .route(Method::DELETE, "/admin/dict-types/{id}")
+        .route(Method::GET, "/admin/dict-items")
+        .route(Method::POST, "/admin/dict-items")
+        .route(Method::PUT, "/admin/dict-items/{id}")
+        .route(Method::DELETE, "/admin/dict-items/{id}")
+        .route(Method::GET, "/admin/params")
+        .route(Method::POST, "/admin/params")
+        .route(Method::PUT, "/admin/params/{id}")
+        .route(Method::DELETE, "/admin/params/{id}")
+        .route(Method::GET, "/admin/login-logs")
+        .route(Method::GET, "/admin/sessions")
+        .route(Method::DELETE, "/admin/sessions/{id}");
+
+    let router = Router::new()
+        .route("/auth/me", get(auth::me))
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/change-password", post(auth::change_password))
+        .route("/auth/reauth", post(auth::reauth))
+        .route("/auth/locale", post(auth::set_locale))
+        .route("/auth/mfa/status", get(mfa::mfa_status))
+        .route("/auth/mfa/totp/enroll", post(mfa::totp_enroll))
+        .route("/auth/mfa/totp/confirm", post(mfa::totp_confirm))
+        .route("/auth/mfa/totp/disable", post(mfa::totp_disable))
+        .route(
             "/auth/mfa/webauthn/register/begin",
-            HandlerFn::new(mfa::webauthn_register_begin),
+            post(mfa::webauthn_register_begin),
         )
-        .post(
+        .route(
             "/auth/mfa/webauthn/register/finish",
-            HandlerFnBody::new(mfa::webauthn_register_finish),
+            post(mfa::webauthn_register_finish),
         )
-        .post(
+        .route(
             "/auth/mfa/webauthn/register/soft",
-            HandlerFn::new(mfa::webauthn_register_soft),
+            post(mfa::webauthn_register_soft),
         )
-        .delete(
-            "/auth/mfa/webauthn/{id}",
-            HandlerFn::new(mfa::webauthn_revoke),
-        )
-        .get(
+        .route("/auth/mfa/webauthn/{id}", delete(mfa::webauthn_revoke))
+        .route(
             "/admin/security/api-keys",
-            HandlerFn::new(api_keys::list_keys),
+            get(api_keys::list_keys).post(api_keys::issue_key),
         )
-        .post(
-            "/admin/security/api-keys",
-            HandlerFnBody::new(api_keys::issue_key),
-        )
-        .delete(
+        .route(
             "/admin/security/api-keys/{id}",
-            HandlerFn::new(api_keys::revoke_key),
+            delete(api_keys::revoke_key),
         )
-        .get(
-            "/admin/access",
-            HandlerFn::new(monitor::access_check_handler),
+        .route("/admin/access", get(monitor::access_check_handler))
+        .route("/admin/menus/tree", get(system::menus_tree))
+        .route("/admin/dashboard", get(monitor::dashboard))
+        .route("/admin/system/monitor", get(monitor::system_monitor))
+        .route("/admin/security/status", get(security::security_status))
+        .route(
+            "/admin/users",
+            get(users::list_users).post(users::create_user),
         )
-        .get("/admin/menus/tree", HandlerFn::new(system::menus_tree))
-        .get("/admin/dashboard", HandlerFn::new(monitor::dashboard))
-        .get(
-            "/admin/system/monitor",
-            HandlerFn::new(monitor::system_monitor),
+        .route(
+            "/admin/users/{id}",
+            put(users::update_user).delete(users::delete_user),
         )
-        .get(
-            "/admin/security/status",
-            HandlerFn::new(security::security_status),
-        )
-        .get("/admin/users", HandlerFn::new(users::list_users))
-        .post("/admin/users", HandlerFnBody::new(users::create_user))
-        .put("/admin/users/{id}", HandlerFnBody::new(users::update_user))
-        .delete("/admin/users/{id}", HandlerFn::new(users::delete_user))
-        .post(
+        .route(
             "/admin/users/{id}/reset-password",
-            HandlerFnBody::new(users::reset_password),
+            post(users::reset_password),
         )
-        .get("/admin/roles", HandlerFn::new(system::list_roles))
-        .post("/admin/roles", HandlerFnBody::new(system::save_role))
-        .put(
+        .route(
+            "/admin/roles",
+            get(system::list_roles).post(system::save_role),
+        )
+        .route(
             "/admin/roles/{id}",
-            HandlerFnBody::new(system::save_role_put),
+            put(system::save_role_put).delete(system::delete_role),
         )
-        .delete("/admin/roles/{id}", HandlerFn::new(system::delete_role))
-        .get(
+        .route(
             "/admin/permission-codes",
-            HandlerFn::new(system::list_permission_codes),
+            get(system::list_permission_codes),
         )
-        .get("/admin/menus", HandlerFn::new(system::list_menus_admin))
-        .post("/admin/menus", HandlerFnBody::new(system::save_menu))
-        .put(
+        .route(
+            "/admin/menus",
+            get(system::list_menus_admin).post(system::save_menu),
+        )
+        .route(
             "/admin/menus/{id}",
-            HandlerFnBody::new(system::save_menu_put),
+            put(system::save_menu_put).delete(system::delete_menu),
         )
-        .delete("/admin/menus/{id}", HandlerFn::new(system::delete_menu))
-        .get("/admin/depts", HandlerFn::new(system::list_depts))
-        .post("/admin/depts", HandlerFnBody::new(system::save_dept))
-        .put(
+        .route(
+            "/admin/depts",
+            get(system::list_depts).post(system::save_dept),
+        )
+        .route(
             "/admin/depts/{id}",
-            HandlerFnBody::new(system::save_dept_put),
+            put(system::save_dept_put).delete(system::delete_dept),
         )
-        .delete("/admin/depts/{id}", HandlerFn::new(system::delete_dept))
-        .get("/admin/dict-types", HandlerFn::new(system::list_dict_types))
-        .post(
+        .route(
             "/admin/dict-types",
-            HandlerFnBody::new(system::save_dict_type),
+            get(system::list_dict_types).post(system::save_dict_type),
         )
-        .put(
+        .route(
             "/admin/dict-types/{id}",
-            HandlerFnBody::new(system::save_dict_type_put),
+            put(system::save_dict_type_put).delete(system::delete_dict_type),
         )
-        .delete(
-            "/admin/dict-types/{id}",
-            HandlerFn::new(system::delete_dict_type),
-        )
-        .get("/admin/dict-items", HandlerFn::new(system::list_dict_items))
-        .post(
+        .route(
             "/admin/dict-items",
-            HandlerFnBody::new(system::save_dict_item),
+            get(system::list_dict_items).post(system::save_dict_item),
         )
-        .put(
+        .route(
             "/admin/dict-items/{id}",
-            HandlerFnBody::new(system::save_dict_item_put),
+            put(system::save_dict_item_put).delete(system::delete_dict_item),
         )
-        .delete(
-            "/admin/dict-items/{id}",
-            HandlerFn::new(system::delete_dict_item),
+        .route(
+            "/admin/params",
+            get(system::list_params).post(system::save_param),
         )
-        .get("/admin/params", HandlerFn::new(system::list_params))
-        .post("/admin/params", HandlerFnBody::new(system::save_param))
-        .put(
+        .route(
             "/admin/params/{id}",
-            HandlerFnBody::new(system::save_param_put),
+            put(system::save_param_put).delete(system::delete_param),
         )
-        .delete("/admin/params/{id}", HandlerFn::new(system::delete_param))
-        .get(
-            "/admin/login-logs",
-            HandlerFn::new(monitor::list_login_logs),
-        )
-        .get("/admin/sessions", HandlerFn::new(monitor::list_sessions))
-        .delete(
-            "/admin/sessions/{id}",
-            HandlerFn::new(monitor::kick_session),
-        )
-        .merge(mount_audit_log::<PermissionPolicy>())
-        .merge(mount_admin_meta::<PermissionPolicy>())
-        .merge(mount_saved_views::<PermissionPolicy>())
+        .route("/admin/login-logs", get(monitor::list_login_logs))
+        .route("/admin/sessions", get(monitor::list_sessions))
+        .route("/admin/sessions/{id}", delete(monitor::kick_session))
+        .with_state(state);
+    RouterContribution::new(router, catalog)
 }

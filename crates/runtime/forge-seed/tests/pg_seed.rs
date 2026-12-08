@@ -2,7 +2,6 @@
 #![cfg(feature = "postgres")]
 
 use forge_data_postgres::PgDatabase;
-use forge_kernel::di::ContainerBuilder;
 use forge_seed::{
     context, PgSeedStore, SeedContext, SeedError, SeedFuture, SeedLedger, SeedRegistry, SeedReport,
     SeedRunOutcome, SeedRunner, Seeder, DEFAULT_SEED_LOCK_KEY,
@@ -66,7 +65,7 @@ async fn open_store() -> Option<PgSeedStore> {
 }
 
 fn empty_ctx() -> SeedContext {
-    context(ContainerBuilder::new().build().unwrap())
+    context()
 }
 
 #[tokio::test]

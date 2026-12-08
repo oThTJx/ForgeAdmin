@@ -16,7 +16,8 @@ forge-kernel = { workspace = true }
 forge-assembly = { workspace = true }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-auth = { workspace = true, features = ["web"] }
-forge-web = { workspace = true }
+forge-web-axum = { workspace = true }
+axum = { workspace = true }
 forge-data = { workspace = true }
 forge-jobs = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }

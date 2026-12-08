@@ -84,7 +84,7 @@ impl JobHandler for DeliverJob {
                     )
                     .await
                     .map_err(forge_jobs::JobError::Message)?;
-                forge_web::record_domain_failure(forge_web::DOMAIN_DELIVERY);
+                forge_web_axum::record_domain_failure(forge_web_axum::DOMAIN_DELIVERY);
                 return Err(forge_jobs::JobError::Message(reason));
             }
 
@@ -94,7 +94,7 @@ impl JobHandler for DeliverJob {
                     .update_delivery_status(delivery_id, "failed", Some(err.clone()), attempts, now)
                     .await
                     .map_err(forge_jobs::JobError::Message)?;
-                forge_web::record_domain_failure(forge_web::DOMAIN_DELIVERY);
+                forge_web_axum::record_domain_failure(forge_web_axum::DOMAIN_DELIVERY);
                 return Err(forge_jobs::JobError::Message(err));
             };
 
@@ -124,7 +124,7 @@ impl JobHandler for DeliverJob {
                         )
                         .await
                         .map_err(forge_jobs::JobError::Message)?;
-                    forge_web::record_domain_failure(forge_web::DOMAIN_DELIVERY);
+                    forge_web_axum::record_domain_failure(forge_web_axum::DOMAIN_DELIVERY);
                     Err(forge_jobs::JobError::Message(e.to_string()))
                 }
             }

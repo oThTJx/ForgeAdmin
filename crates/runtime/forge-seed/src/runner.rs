@@ -21,10 +21,10 @@ pub trait Seeder: Send + Sync {
     fn run<'a>(&'a self, ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport>;
 }
 
-#[derive(Clone)]
-pub struct SeedContext {
-    pub container: forge_kernel::di::Container,
-}
+/// Host-provided seed context. Product seeders carry deps by value on the
+/// seeder structs; this remains for the `Seeder` trait shape.
+#[derive(Clone, Default)]
+pub struct SeedContext {}
 
 pub trait SeedLedger: Send + Sync {
     fn get(&self, id: &str) -> SeedFuture<'_, Option<(u64, String)>>;

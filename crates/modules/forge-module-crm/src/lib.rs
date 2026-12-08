@@ -9,16 +9,14 @@ use forge_admin_runtime::{
     belongs_to_labeled, has_many_writable, i18n_map, mount_resource_crud, AdminActionSpec,
     AdminFieldSpec, AdminResourceContribution, AdminResourceSpec, ColumnType, MenuContribution,
     MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution, PermissionPolicy,
-    ResourceDataProvider, ResourceProviderContribution, TableResourceProvider,
+    ResourceDataProvider, ResourceProviderContribution, SharedAdmin, TableResourceProvider,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{FieldKind, FieldValidation, ResourceViews, ViewKind, ViewSpec};
 use forge_data::{Executor, Statement};
 use forge_kernel::module::{
-    Module, ModuleBuildContext, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
-use forge_web::{Router, RouterContribution};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -383,7 +381,8 @@ fn menu_seeds() -> Vec<MenuSeed> {
     ]
 }
 
-fn routes() -> Router {
+/// CRUD router for host mounting after [`AdminRuntime`] is built (`.with_state(admin)`).
+pub fn routes() -> axum::Router<SharedAdmin<PermissionPolicy>> {
     mount_resource_crud::<PermissionPolicy>("/admin/customers", "customers")
         .merge(mount_resource_crud::<PermissionPolicy>(
             "/admin/contacts",
@@ -595,9 +594,8 @@ impl CrmModule {
     }
 }
 
-pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
-    let exec = ctx.require::<forge_data::SharedExecutor>()?;
-    Ok(Arc::new(CrmModule::new(exec.0.clone())))
+pub fn build(exec: forge_data::SharedExecutor) -> ModuleResult<Arc<dyn ContributedModule>> {
+    Ok(Arc::new(CrmModule::new(exec.0)))
 }
 
 impl Module for CrmModule {
@@ -634,31 +632,15 @@ impl ContributedModule for CrmModule {
         .into_iter()
         .collect();
 
-        let mut contributions = ModuleContributions::default();
-        contributions.migrations = migration_contribution();
-        contributions.providers = ResourceProviderContribution::from_map(provider_map);
-        contributions.menus = MenuContribution::from_seeds(menu_seeds());
-        contributions.permissions = PermissionContribution::from_codes(permission_codes());
-        contributions.resources = AdminResourceContribution::from_resources(defs);
-        contributions.protected_routes = RouterContribution::from_router(routes());
-        Ok(contributions)
-    }
-
-    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
-        let providers = providers_from_db(self.db.clone());
-        let definitions = resource_definitions();
-        for (id, provider) in [
-            (definitions[0].id.clone(), providers.customers),
-            (definitions[1].id.clone(), providers.contacts),
-            (definitions[2].id.clone(), providers.opportunities),
-            (definitions[3].id.clone(), providers.activities),
-            (definitions[4].id.clone(), providers.products),
-        ] {
-            services
-                .bind_named::<dyn ResourceDataProvider>(id, move || Ok(provider.clone()))
-                .map_err(|e| ModuleError::Message(e.to_string()))?;
-        }
-        Ok(())
+        // CRUD HTTP is mounted by the host after AdminRuntime exists (SharedAdmin state).
+        Ok(ModuleContributions {
+            migrations: migration_contribution(),
+            providers: ResourceProviderContribution::from_map(provider_map),
+            menus: MenuContribution::from_seeds(menu_seeds()),
+            permissions: PermissionContribution::from_codes(permission_codes()),
+            resources: AdminResourceContribution::from_resources(defs),
+            ..ModuleContributions::default()
+        })
     }
 }
 

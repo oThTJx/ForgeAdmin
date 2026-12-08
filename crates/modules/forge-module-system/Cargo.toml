@@ -20,7 +20,8 @@ forge-module-system-api = { workspace = true }
 forge-module-messaging-api = { workspace = true }
 forge-auth = { workspace = true, features = ["web"] }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
-forge-web = { workspace = true }
+forge-web-axum = { workspace = true }
+axum = { workspace = true }
 http = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

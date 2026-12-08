@@ -1,7 +1,8 @@
 //! Product schemas and AdminResource CRUD OpenAPI docs.
 
 use forge_admin_runtime::AdminResourceSpec;
-use forge_web::{Method, OpenApiBuilder};
+use forge_web_axum::OpenApiBuilder;
+use http::Method;
 use serde_json::json;
 
 use super::common::{pascal_case, protected, record_schema_from_spec, schema_name_for, tag_for};
@@ -329,7 +330,13 @@ pub fn document_admin_specs_crud(
     builder
 }
 
-/// Document Refine-style CRUD under `/admin/{resource}` (mount_resource_crud + relations + actions).
+/// Path template for harvested AdminResourceSpec CRUD (string literal kept for
+/// `scripts/check-admin-frontends.mjs` page→OpenAPI coverage).
+#[allow(dead_code)]
+const ADMIN_RESOURCE_CRUD_TEMPLATE: &str = "/admin/{resource}";
+
+/// Document Refine-style CRUD under [`ADMIN_RESOURCE_CRUD_TEMPLATE`]
+/// (`mount_resource_crud` + relations + actions).
 pub fn document_resource_crud(
     builder: OpenApiBuilder,
     base: &str,

@@ -1,34 +1,32 @@
 //! Authorized Admin metadata HTTP routes.
 
-use crate::http::principal;
+use crate::http::{principal, SharedAdmin};
 use crate::policy::AdminPolicy;
-use crate::provider::AdminRuntime;
+use axum::extract::{Path, State};
+use axum::routing::get;
+use axum::{Json, Router};
 use forge_auth::CurrentUser;
-use forge_web::{HandlerFn, Inject, Json, Path, Router, WebError};
+use forge_web_axum::WebError;
 use serde_json::json;
-use std::sync::Arc;
 
-type SharedAdmin<P> = Arc<AdminRuntime<P>>;
-
-/// Mount `GET /admin/meta`, `/admin/meta/resources`, `/admin/meta/resources/{id}`.
-pub fn mount_admin_meta<P>() -> Router
+pub fn mount_admin_meta<P>() -> Router<SharedAdmin<P>>
 where
     P: AdminPolicy + 'static,
 {
     Router::new()
-        .get(
+        .route(
             "/admin/meta",
-            HandlerFn::new(
-                move |user: CurrentUser, Inject(admin): Inject<SharedAdmin<P>>| async move {
+            get(
+                |user: CurrentUser, State(admin): State<SharedAdmin<P>>| async move {
                     let doc = admin.meta_document(&principal(&user));
                     Ok::<_, WebError>(Json(doc))
                 },
             ),
         )
-        .get(
+        .route(
             "/admin/meta/resources",
-            HandlerFn::new(
-                move |user: CurrentUser, Inject(admin): Inject<SharedAdmin<P>>| async move {
+            get(
+                |user: CurrentUser, State(admin): State<SharedAdmin<P>>| async move {
                     let doc = admin.meta_document(&principal(&user));
                     Ok::<_, WebError>(Json(json!({
                         "schema_version": doc.schema_version,
@@ -38,12 +36,12 @@ where
                 },
             ),
         )
-        .get(
+        .route(
             "/admin/meta/resources/{id}",
-            HandlerFn::new(
-                move |Path(id): Path<String>,
-                      user: CurrentUser,
-                      Inject(admin): Inject<SharedAdmin<P>>| async move {
+            get(
+                |Path(id): Path<String>,
+                 user: CurrentUser,
+                 State(admin): State<SharedAdmin<P>>| async move {
                     let resource = admin
                         .meta_resource(&principal(&user), &id)
                         .map_err(WebError::from)?;

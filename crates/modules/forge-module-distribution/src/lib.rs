@@ -11,7 +11,8 @@ use forge_admin_runtime::{
     i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
     AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
     MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
-    ResourceProviderContribution, TableResourceProvider, UiSlotContribution, UiSlotSpec,
+    ResourceProviderContribution, SharedAdmin, TableResourceProvider, UiSlotContribution,
+    UiSlotSpec,
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_assembly::{ContributedModule, ModuleContributions};
@@ -24,14 +25,12 @@ use forge_contracts::capability::{
 use forge_data::Executor;
 use forge_kernel::core::{ActorKind, Identity, ModuleContext, ModuleId};
 use forge_kernel::module::{
-    Module, ModuleBuildContext, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use forge_module_distribution_api::{
     assert_unique_hook_codes, AccrualId, DistributionHook, DistributionHooks, DistributionService,
     DistributionSurface, SharedDistributionService, METRIC_COMMISSION, MODULE_ID,
 };
-use forge_web::{Router, RouterContribution};
 use serde_json::{json, Value};
 use std::future::Future;
 use std::pin::Pin;
@@ -250,7 +249,8 @@ impl DistributionModule {
         )
     }
 
-    pub fn routes() -> Router {
+    /// CRUD router for host mounting after [`AdminRuntime`] is built (`.with_state(admin)`).
+    pub fn routes() -> axum::Router<SharedAdmin<PermissionPolicy>> {
         mount_resource_crud::<PermissionPolicy>(ADMIN_ROUTE_PREFIX, RESOURCE_ID)
     }
 
@@ -445,21 +445,18 @@ impl CapabilityInvoker for AccrueInvoker {
     }
 }
 
-pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
-    let exec = ctx.require::<forge_data::SharedExecutor>()?;
+pub fn build(
+    exec: forge_data::SharedExecutor,
+    memory: Option<Arc<MemoryDistributionService>>,
+    shared: Option<SharedDistributionService>,
+) -> ModuleResult<Arc<dyn ContributedModule>> {
     // Prefer host-seeded shared service so mall/affiliate see the same instance.
-    let service = if let Ok(shared) = ctx.require::<SharedDistributionService>() {
-        // Reconstruct typed handle when host also seeded MemoryDistributionService.
-        if let Ok(mem) = ctx.require::<MemoryDistributionService>() {
-            mem
-        } else {
-            // Trait-only seed: wrap a fresh memory store (hooks still installable).
-            let _ = shared;
-            let mem = Arc::new(MemoryDistributionService::new());
-            mem.set_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)));
-            mem
-        }
-    } else if let Ok(mem) = ctx.require::<MemoryDistributionService>() {
+    let service = if let Some(mem) = memory {
+        mem
+    } else if let Some(shared) = shared {
+        let _ = shared;
+        let mem = Arc::new(MemoryDistributionService::new());
+        mem.set_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)));
         mem
     } else {
         let mem = Arc::new(MemoryDistributionService::new());
@@ -496,58 +493,38 @@ impl Module for DistributionModule {
 
 impl ContributedModule for DistributionModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        let mut contributions = ModuleContributions::default();
-        contributions
-            .distribution_hooks
-            .push(Arc::new(DefaultCommissionHook));
-        contributions.capabilities.push(
-            CapabilityContribution::try_new(
-                ModuleId::new(MODULE_ID),
-                Self::bindings(Arc::clone(&self.service), self.db.clone()),
-            )
-            .map_err(|e| ModuleError::Message(e.to_string()))?,
-        );
-        contributions.migrations = Self::migration_contribution();
-        contributions.menus = MenuContribution::from_seeds(Self::menu_seeds());
-        contributions.permissions = PermissionContribution::from_codes([
-            "distribution.plan.access",
-            "distribution.plan.accrue",
-            "distribution.plan.create",
-            "distribution.plan.delete",
-        ]);
-        contributions.resources =
-            AdminResourceContribution::from_resources(vec![Self::resource_definition()]);
-        contributions.protected_routes = RouterContribution::from_router(Self::routes());
-        if let Some(db) = self.db.clone() {
-            contributions.providers =
-                ResourceProviderContribution::single(RESOURCE_ID, Self::build_provider(db));
-        }
-        contributions.ui_slots = UiSlotContribution::single(UiSlotSpec::new(
-            "mall.order.detail",
-            "biz.distribution.commission",
-            10,
-        ));
-        contributions.metrics = Self::metric_contribution();
-        Ok(contributions)
-    }
-
-    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
-        let service = Arc::clone(&self.service);
-        services
-            .bind::<dyn DistributionService>(move || Ok(service.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let shared =
-            SharedDistributionService(Arc::clone(&self.service) as Arc<dyn DistributionService>);
-        services
-            .singleton::<SharedDistributionService>(move || Ok(shared.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        if let Some(db) = self.db.clone() {
-            let provider = Self::build_provider(db);
-            services
-                .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || Ok(provider.clone()))
-                .map_err(|e| ModuleError::Message(e.to_string()))?;
-        }
-        Ok(())
+        let capability = CapabilityContribution::try_new(
+            ModuleId::new(MODULE_ID),
+            Self::bindings(Arc::clone(&self.service), self.db.clone()),
+        )
+        .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let providers = self
+            .db
+            .clone()
+            .map(|db| ResourceProviderContribution::single(RESOURCE_ID, Self::build_provider(db)))
+            .unwrap_or_default();
+        // CRUD HTTP is mounted by the host after AdminRuntime exists (SharedAdmin state).
+        Ok(ModuleContributions {
+            migrations: Self::migration_contribution(),
+            menus: MenuContribution::from_seeds(Self::menu_seeds()),
+            permissions: PermissionContribution::from_codes([
+                "distribution.plan.access",
+                "distribution.plan.accrue",
+                "distribution.plan.create",
+                "distribution.plan.delete",
+            ]),
+            resources: AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
+            providers,
+            ui_slots: UiSlotContribution::single(UiSlotSpec::new(
+                "mall.order.detail",
+                "biz.distribution.commission",
+                10,
+            )),
+            metrics: Self::metric_contribution(),
+            capabilities: vec![capability],
+            distribution_hooks: vec![Arc::new(DefaultCommissionHook)],
+            ..ModuleContributions::default()
+        })
     }
 }
 

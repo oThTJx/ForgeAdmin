@@ -13,11 +13,6 @@ pub mod core {
 }
 
 #[cfg(feature = "kernel")]
-pub mod di {
-    pub use forge_kernel::di::*;
-}
-
-#[cfg(feature = "kernel")]
 pub mod lifecycle {
     pub use forge_kernel::lifecycle::*;
 }
@@ -39,11 +34,6 @@ pub mod context {
 
 #[cfg(feature = "web")]
 pub mod web {
-    pub use forge_web::*;
-}
-
-#[cfg(feature = "web")]
-pub mod web_axum {
     pub use forge_web_axum::*;
 }
 

@@ -1,10 +1,9 @@
 //! Module assembly: DAG, registrar, contributions (ADR-001/003/004).
 //!
-//! Does not depend on forge-web / forge-admin-runtime / forge-agent.
+//! Does not depend on forge-web-axum / forge-admin-runtime / forge-agent.
 
 mod descriptor;
 mod error;
-mod factory;
 mod graph;
 mod hook;
 mod registry;
@@ -14,7 +13,6 @@ pub use descriptor::{
     DependencyKind, ModuleDependency, ModuleDependencyKind, ModuleDescriptor, SeamName,
 };
 pub use error::{ModuleError, ModuleResult};
-pub use factory::{ModuleBuildContext, ServiceBag};
 pub use graph::topological_order;
 pub use hook::HookSet;
 pub use registry::ModuleRegistry;

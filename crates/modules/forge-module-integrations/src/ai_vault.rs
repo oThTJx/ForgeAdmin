@@ -35,6 +35,7 @@ impl AiVaultState {
 /// Process-wide replaceable AI credentials from Admin vault / AI policy.
 pub type SharedAiVault = Arc<HotSwap<AiVaultState>>;
 
+#[derive(Clone)]
 pub struct AiVaultSlot(pub SharedAiVault);
 
 pub fn empty_ai_vault() -> SharedAiVault {

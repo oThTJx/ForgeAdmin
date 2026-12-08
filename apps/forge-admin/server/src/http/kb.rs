@@ -1,9 +1,13 @@
 //! Knowledge-base operator API (Task 28) — feature `assistant-kb`.
 
+use axum::extract::{Query, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use forge_assistant::{Audience, DocHit, DocsToolSource, PgDocsToolSource};
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
-use forge_web::{Inject, Json, Query, WebError};
+use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
+use http::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::PathBuf;
@@ -140,7 +144,7 @@ fn require_kb(user: &CurrentUser) -> Result<(), WebError> {
 /// `GET /admin/kb/status`
 pub async fn kb_status(
     user: CurrentUser,
-    Inject(gateway): Inject<KbGateway>,
+    State(gateway): State<KbGateway>,
 ) -> Result<Json<serde_json::Value>, WebError> {
     require_kb(&user)?;
     Ok(Json(gateway.status_json().await))
@@ -149,7 +153,7 @@ pub async fn kb_status(
 /// `POST /admin/kb/rebuild`
 pub async fn kb_rebuild(
     user: CurrentUser,
-    Inject(gateway): Inject<KbGateway>,
+    State(gateway): State<KbGateway>,
 ) -> Result<Json<serde_json::Value>, WebError> {
     require_kb(&user)?;
     let count = gateway.rebuild().await.map_err(WebError::BadRequest)?;
@@ -178,7 +182,7 @@ struct Citation {
 /// `GET /admin/kb/search?q=&audience=operator|customer&limit=`
 pub async fn kb_search(
     user: CurrentUser,
-    Inject(gateway): Inject<KbGateway>,
+    State(gateway): State<KbGateway>,
     Query(query): Query<KbSearchQuery>,
 ) -> Result<Json<serde_json::Value>, WebError> {
     require_kb(&user)?;
@@ -218,4 +222,18 @@ pub async fn kb_search(
         },
         "citations": citations,
     })))
+}
+
+/// Protected KB operator routes (state already applied).
+pub fn protected_routes(gateway: KbGateway) -> RouterContribution {
+    let catalog = RouteCatalog::new()
+        .route(Method::GET, "/admin/kb/status")
+        .route(Method::POST, "/admin/kb/rebuild")
+        .route(Method::GET, "/admin/kb/search");
+    let router = Router::new()
+        .route("/admin/kb/status", get(kb_status))
+        .route("/admin/kb/rebuild", post(kb_rebuild))
+        .route("/admin/kb/search", get(kb_search))
+        .with_state(gateway);
+    RouterContribution::new(router, catalog)
 }

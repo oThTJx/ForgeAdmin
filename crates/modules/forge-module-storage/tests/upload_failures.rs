@@ -3,28 +3,26 @@
 
 mod support;
 
+use axum::Router;
 use forge_admin_runtime::{AuditSink, MemoryAuditLog, SharedAudit};
 use forge_auth::{
-    shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
-    MemoryUserDirectory, UserAccount, UserStatus, SESSION_COOKIE_NAME,
+    shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory, UserAccount, UserStatus,
 };
 use forge_contracts::storage::{
     ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
     SignDownloadRequest, SignUploadRequest, SignedDownload, SignedUpload,
 };
 use forge_kernel::core::AttrMap;
-use forge_kernel::di::ContainerBuilder;
 use forge_module_storage::{
     sha256_hex, FileRecord, FileStore, FileUploadIntent, MemoryFileStore, SharedStorage,
     StorageConfig, StorageState,
 };
-use forge_web::{RequestParts, Router};
-use forge_web_axum::execute_request;
-use http::{HeaderMap, HeaderValue, Method, StatusCode};
+use http::StatusCode;
+use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use support::storage_router;
+use support::{body_json, call, storage_app};
 
 #[derive(Default)]
 struct FakeObjects {
@@ -122,7 +120,6 @@ impl ObjectStore for FakeObjects {
 }
 
 struct Fx {
-    container: forge_kernel::di::Container,
     router: Router,
     objects: Arc<FakeObjects>,
     metadata: Arc<MemoryFileStore>,
@@ -172,61 +169,13 @@ async fn fixture(quota: u64) -> Fx {
         metadata.clone(),
         objects.clone(),
     ));
-    let mut b = ContainerBuilder::new();
-    b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
-    b.singleton::<SharedStorage>(move || Ok(storage.clone()))
-        .unwrap();
-    b.singleton::<SharedAudit>(move || Ok(audit.clone()))
-        .unwrap();
-    let container = b.build().unwrap();
-    let router = Router::new()
-        .layer(Arc::new(AuthSessionMiddleware::required()))
-        .merge(storage_router());
+    let router = storage_app(auth, storage, audit);
     Fx {
-        container,
         router,
         objects,
         metadata,
         audit: audit_log,
         session,
-    }
-}
-
-fn env(
-    container: &forge_kernel::di::Container,
-    method: Method,
-    path: &str,
-    cookie: &str,
-    body: bytes::Bytes,
-) -> forge_web::RequestEnv {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        http::header::COOKIE,
-        HeaderValue::from_str(&format!("{SESSION_COOKIE_NAME}={cookie}")).unwrap(),
-    );
-    if !body.is_empty() {
-        headers.insert(
-            http::header::CONTENT_TYPE,
-            HeaderValue::from_static("application/json"),
-        );
-    }
-    forge_web::RequestEnv::new(
-        RequestParts {
-            method,
-            uri: path.parse().unwrap(),
-            headers,
-            path_params: Default::default(),
-            peer: None,
-        },
-        body,
-        container.clone(),
-    )
-}
-
-fn body_json(response: &forge_web::WebResponse) -> serde_json::Value {
-    match &response.body {
-        forge_web::ResponseBody::Bytes(b) => serde_json::from_slice(b).unwrap_or_default(),
-        _ => serde_json::Value::Null,
     }
 }
 
@@ -248,19 +197,15 @@ async fn delete_missing_object_still_removes_metadata_and_audits() {
         .unwrap();
     *fx.objects.force_not_found_on_delete.lock().unwrap() = true;
 
-    let res = execute_request(
-        &fx.container,
+    let res = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::DELETE,
-            "/admin/files/orphan",
-            &fx.session,
-            bytes::Bytes::new(),
-        ),
+        "DELETE",
+        "/admin/files/orphan",
+        &fx.session,
+        Value::Null,
     )
     .await;
-    assert_eq!(res.status, StatusCode::OK);
+    assert_eq!(res.status(), StatusCode::OK);
     assert!(fx.metadata.get("orphan".into()).await.unwrap().is_none());
     let rows = fx.audit.list_recent(10).await;
     assert!(rows
@@ -293,19 +238,15 @@ async fn expired_intent_rejected_on_complete() {
         .await
         .unwrap();
 
-    let res = execute_request(
-        &fx.container,
+    let res = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::POST,
-            "/admin/files/exp/complete",
-            &fx.session,
-            bytes::Bytes::new(),
-        ),
+        "POST",
+        "/admin/files/exp/complete",
+        &fx.session,
+        Value::Null,
     )
     .await;
-    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -333,19 +274,15 @@ async fn size_mismatch_on_complete() {
         .await
         .unwrap();
 
-    let res = execute_request(
-        &fx.container,
+    let res = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::POST,
-            "/admin/files/sz/complete",
-            &fx.session,
-            bytes::Bytes::new(),
-        ),
+        "POST",
+        "/admin/files/sz/complete",
+        &fx.session,
+        Value::Null,
     )
     .await;
-    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -373,19 +310,15 @@ async fn hash_mismatch_query_rejected() {
         .await
         .unwrap();
 
-    let res = execute_request(
-        &fx.container,
+    let res = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::POST,
-            "/admin/files/hash/complete?expected_sha256=deadbeef",
-            &fx.session,
-            bytes::Bytes::new(),
-        ),
+        "POST",
+        "/admin/files/hash/complete?expected_sha256=deadbeef",
+        &fx.session,
+        Value::Null,
     )
     .await;
-    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -397,19 +330,8 @@ async fn quota_blocks_upload() {
         "filename": "big.txt",
         "content_base64": payload,
     });
-    let res = execute_request(
-        &fx.container,
-        &fx.router,
-        env(
-            &fx.container,
-            Method::POST,
-            "/admin/files",
-            &fx.session,
-            bytes::Bytes::from(serde_json::to_vec(&body).unwrap()),
-        ),
-    )
-    .await;
-    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    let res = call(&fx.router, "POST", "/admin/files", &fx.session, body).await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -428,25 +350,21 @@ async fn reaper_purges_expired_intents() {
         })
         .await
         .unwrap();
-    let res = execute_request(
-        &fx.container,
+    let res = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::POST,
-            "/admin/files/reaper",
-            &fx.session,
-            bytes::Bytes::new(),
-        ),
+        "POST",
+        "/admin/files/reaper",
+        &fx.session,
+        Value::Null,
     )
     .await;
-    assert_eq!(res.status, StatusCode::OK);
+    assert_eq!(res.status(), StatusCode::OK);
     assert!(fx
         .metadata
         .get_upload_intent("old".into())
         .await
         .unwrap()
         .is_none());
-    let body = body_json(&res);
+    let body = body_json(res).await;
     assert_eq!(body["purged"], 1);
 }

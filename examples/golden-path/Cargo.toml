@@ -19,13 +19,13 @@ postgres = [
 
 [dependencies]
 forge-kernel = { workspace = true }
-forge-web = { workspace = true }
 forge-web-axum = { workspace = true }
 forge-data = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }
 forge-auth = { workspace = true, features = ["web"] }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-obs = { workspace = true }
+axum = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

@@ -11,18 +11,16 @@ use forge_admin_runtime::{
     i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
     AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
     MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
-    ResourceProviderContribution, TableResourceProvider,
+    ResourceProviderContribution, SharedAdmin, TableResourceProvider,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
 use forge_data::Executor;
 use forge_kernel::core::ModuleId;
 use forge_kernel::module::{
-    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use forge_module_distribution_api::{DistributionHook, MODULE_ID as DISTRIBUTION_MODULE_ID};
-use forge_web::{Router, RouterContribution};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -163,7 +161,8 @@ impl AffiliateModule {
         }]
     }
 
-    pub fn routes() -> Router {
+    /// CRUD router for host mounting after [`AdminRuntime`] is built (`.with_state(admin)`).
+    pub fn routes() -> axum::Router<SharedAdmin<PermissionPolicy>> {
         mount_resource_crud::<PermissionPolicy>(ADMIN_ROUTE_PREFIX, RESOURCE_ID)
     }
 
@@ -210,8 +209,7 @@ impl Default for AffiliateModule {
     }
 }
 
-pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
-    let exec = ctx.require::<forge_data::SharedExecutor>()?;
+pub fn build(exec: forge_data::SharedExecutor) -> ModuleResult<Arc<dyn ContributedModule>> {
     Ok(Arc::new(
         AffiliateModule::new().with_db(Arc::clone(&exec.0)),
     ))
@@ -239,40 +237,32 @@ impl Module for AffiliateModule {
 
 impl ContributedModule for AffiliateModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        let mut contributions = ModuleContributions::default();
-        contributions.distribution_hooks.push(Arc::new(self.rule));
-        contributions.migrations = MigrationContribution::from_fragments(
-            MODULE_ID,
-            vec![MigrationFragment::new(
-                220,
-                "forge.module.affiliate:settlement-init",
-                AFFILIATE_SETTLEMENT_SCHEMA_SQL,
-            )],
-        );
-        contributions.menus = MenuContribution::from_seeds(Self::menu_seeds());
-        contributions.permissions = PermissionContribution::from_codes([
-            "affiliate.settlement.access",
-            "affiliate.settlement.create",
-            "affiliate.settlement.delete",
-        ]);
-        contributions.resources =
-            AdminResourceContribution::from_resources(vec![Self::resource_definition()]);
-        contributions.protected_routes = RouterContribution::from_router(Self::routes());
-        if let Some(db) = self.db.clone() {
-            contributions.providers =
-                ResourceProviderContribution::single(RESOURCE_ID, Self::build_provider(db));
-        }
-        Ok(contributions)
-    }
-
-    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
-        if let Some(db) = self.db.clone() {
-            let provider = Self::build_provider(db);
-            services
-                .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || Ok(provider.clone()))
-                .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
-        }
-        Ok(())
+        let providers = self
+            .db
+            .clone()
+            .map(|db| ResourceProviderContribution::single(RESOURCE_ID, Self::build_provider(db)))
+            .unwrap_or_default();
+        // CRUD HTTP is mounted by the host after AdminRuntime exists (SharedAdmin state).
+        Ok(ModuleContributions {
+            migrations: MigrationContribution::from_fragments(
+                MODULE_ID,
+                vec![MigrationFragment::new(
+                    220,
+                    "forge.module.affiliate:settlement-init",
+                    AFFILIATE_SETTLEMENT_SCHEMA_SQL,
+                )],
+            ),
+            menus: MenuContribution::from_seeds(Self::menu_seeds()),
+            permissions: PermissionContribution::from_codes([
+                "affiliate.settlement.access",
+                "affiliate.settlement.create",
+                "affiliate.settlement.delete",
+            ]),
+            resources: AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
+            providers,
+            distribution_hooks: vec![Arc::new(self.rule)],
+            ..ModuleContributions::default()
+        })
     }
 }
 
@@ -305,14 +295,13 @@ impl Module for DuplicateCpsModule {
 
 impl ContributedModule for DuplicateCpsModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        let mut contributions = ModuleContributions::default();
-        contributions
-            .distribution_hooks
-            .push(Arc::new(CpsRule { bps: 1200 }));
-        contributions
-            .distribution_hooks
-            .push(Arc::new(CpsRule { bps: 1300 }));
-        Ok(contributions)
+        Ok(ModuleContributions {
+            distribution_hooks: vec![
+                Arc::new(CpsRule { bps: 1200 }),
+                Arc::new(CpsRule { bps: 1300 }),
+            ],
+            ..ModuleContributions::default()
+        })
     }
 }
 

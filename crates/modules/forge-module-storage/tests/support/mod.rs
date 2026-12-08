@@ -1,11 +1,74 @@
-use forge_assembly::ContributedModule;
-use forge_module_storage::StorageModule;
-use forge_web::Router;
+use axum::body::Body;
+use axum::response::Response;
+use axum::Router;
+use forge_admin_runtime::SharedAudit;
+use forge_auth::{auth_session_required, SharedAuth, SESSION_COOKIE_NAME};
+use forge_module_storage::{storage_protected_routes, SharedStorage, StorageHttpState};
+use http::Request;
+use serde_json::Value;
+use tower::ServiceExt;
 
-pub fn storage_router() -> Router {
-    StorageModule
-        .contribute()
-        .expect("storage route contribution")
-        .protected_routes
-        .router
+pub fn storage_app(auth: SharedAuth, storage: SharedStorage, audit: SharedAudit) -> Router {
+    let mounted = storage_protected_routes(StorageHttpState { storage, audit });
+    Router::new()
+        .merge(mounted.router)
+        .layer(auth_session_required(auth))
+}
+
+pub async fn call(
+    router: &Router,
+    method: &str,
+    path: &str,
+    cookie: &str,
+    body: Value,
+) -> Response {
+    let bytes = if body.is_null() {
+        Vec::new()
+    } else {
+        serde_json::to_vec(&body).unwrap()
+    };
+    let mut builder = Request::builder().method(method).uri(path).header(
+        http::header::COOKIE,
+        format!("{SESSION_COOKIE_NAME}={cookie}"),
+    );
+    if !bytes.is_empty() {
+        builder = builder.header(http::header::CONTENT_TYPE, "application/json");
+    }
+    let req = builder.body(Body::from(bytes)).unwrap();
+    router.clone().oneshot(req).await.unwrap()
+}
+
+#[allow(dead_code)]
+pub async fn call_raw(
+    router: &Router,
+    method: &str,
+    path: &str,
+    cookie: &str,
+    body: Vec<u8>,
+    content_type: Option<&str>,
+) -> Response {
+    let mut builder = Request::builder().method(method).uri(path).header(
+        http::header::COOKIE,
+        format!("{SESSION_COOKIE_NAME}={cookie}"),
+    );
+    if let Some(ct) = content_type {
+        builder = builder.header(http::header::CONTENT_TYPE, ct);
+    }
+    let req = builder.body(Body::from(body)).unwrap();
+    router.clone().oneshot(req).await.unwrap()
+}
+
+pub async fn body_json(response: Response) -> Value {
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap_or_default();
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+#[allow(dead_code)]
+pub async fn body_bytes(response: Response) -> Vec<u8> {
+    axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap_or_default()
+        .to_vec()
 }

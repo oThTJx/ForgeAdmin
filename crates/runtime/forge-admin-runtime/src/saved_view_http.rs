@@ -1,89 +1,103 @@
 //! Saved view HTTP routes under `/admin/saved-views`.
 
-use crate::http::principal;
+use crate::http::{principal, SharedAdmin};
 use crate::policy::AdminPolicy;
-use crate::provider::AdminRuntime;
 use crate::saved_view::{SavedViewCreate, SavedViewPatch, SavedViewStore};
+use axum::extract::{Path, Query, State};
+use axum::routing::{get, patch};
+use axum::{Json, Router};
 use forge_auth::CurrentUser;
-use forge_web::{HandlerFn, HandlerFnBody, Inject, Json, Path, Query, Router, WebError};
+use forge_web_axum::WebError;
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
 
-type SharedAdmin<P> = Arc<AdminRuntime<P>>;
-type SharedSavedViews = Arc<dyn SavedViewStore>;
+pub type SharedSavedViews = Arc<dyn SavedViewStore>;
+
+pub struct SavedViewsState<P: AdminPolicy + 'static> {
+    pub admin: SharedAdmin<P>,
+    pub store: SharedSavedViews,
+}
+
+impl<P: AdminPolicy + 'static> Clone for SavedViewsState<P> {
+    fn clone(&self) -> Self {
+        Self {
+            admin: Arc::clone(&self.admin),
+            store: Arc::clone(&self.store),
+        }
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct ListQuery {
     resource: String,
 }
 
-/// Mount saved-view CRUD endpoints.
-pub fn mount_saved_views<P>() -> Router
+async fn list_views<P: AdminPolicy + 'static>(
+    user: CurrentUser,
+    State(state): State<SavedViewsState<P>>,
+    Query(q): Query<ListQuery>,
+) -> Result<Json<serde_json::Value>, WebError> {
+    let rows = state
+        .admin
+        .list_saved_views(state.store.as_ref(), &principal(&user), &q.resource)
+        .await
+        .map_err(WebError::from)?;
+    Ok(Json(json!({ "data": rows })))
+}
+
+async fn create_view<P: AdminPolicy + 'static>(
+    user: CurrentUser,
+    State(state): State<SavedViewsState<P>>,
+    Json(body): Json<SavedViewCreate>,
+) -> Result<Json<serde_json::Value>, WebError> {
+    let view = state
+        .admin
+        .create_saved_view(state.store.as_ref(), &principal(&user), body)
+        .await
+        .map_err(WebError::from)?;
+    Ok(Json(json!({ "data": view })))
+}
+
+async fn patch_view<P: AdminPolicy + 'static>(
+    Path(id): Path<String>,
+    user: CurrentUser,
+    State(state): State<SavedViewsState<P>>,
+    Json(body): Json<SavedViewPatch>,
+) -> Result<Json<serde_json::Value>, WebError> {
+    let view = state
+        .admin
+        .patch_saved_view(state.store.as_ref(), &principal(&user), &id, body)
+        .await
+        .map_err(WebError::from)?;
+    Ok(Json(json!({ "data": view })))
+}
+
+async fn delete_view<P: AdminPolicy + 'static>(
+    Path(id): Path<String>,
+    user: CurrentUser,
+    State(state): State<SavedViewsState<P>>,
+) -> Result<Json<serde_json::Value>, WebError> {
+    state
+        .admin
+        .delete_saved_view(state.store.as_ref(), &principal(&user), &id)
+        .await
+        .map_err(WebError::from)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Mount saved-view CRUD endpoints. Apply `.with_state(SavedViewsState { .. })`.
+pub fn mount_saved_views<P>() -> Router<SavedViewsState<P>>
 where
     P: AdminPolicy + 'static,
 {
     Router::new()
-        .get(
+        .route(
             "/admin/saved-views",
-            HandlerFn::new(
-                move |user: CurrentUser,
-                      Inject(admin): Inject<SharedAdmin<P>>,
-                      Inject(store): Inject<SharedSavedViews>,
-                      Query(q): Query<ListQuery>| async move {
-                    // Inject<Arc<dyn Trait>> yields Arc<Arc<dyn Trait>>; peel both layers.
-                    let rows = admin
-                        .list_saved_views(store.as_ref().as_ref(), &principal(&user), &q.resource)
-                        .await
-                        .map_err(WebError::from)?;
-                    Ok::<_, WebError>(Json(json!({ "data": rows })))
-                },
-            ),
+            get(list_views::<P>).post(create_view::<P>),
         )
-        .post(
-            "/admin/saved-views",
-            HandlerFnBody::new(
-                move |user: CurrentUser,
-                      Inject(admin): Inject<SharedAdmin<P>>,
-                      Inject(store): Inject<SharedSavedViews>,
-                      Json(body): Json<SavedViewCreate>| async move {
-                    let view = admin
-                        .create_saved_view(store.as_ref().as_ref(), &principal(&user), body)
-                        .await
-                        .map_err(WebError::from)?;
-                    Ok::<_, WebError>(Json(json!({ "data": view })))
-                },
-            ),
-        )
-        .patch(
+        .route(
             "/admin/saved-views/{id}",
-            HandlerFnBody::new(
-                move |Path(id): Path<String>,
-                      user: CurrentUser,
-                      Inject(admin): Inject<SharedAdmin<P>>,
-                      Inject(store): Inject<SharedSavedViews>,
-                      Json(body): Json<SavedViewPatch>| async move {
-                    let view = admin
-                        .patch_saved_view(store.as_ref().as_ref(), &principal(&user), &id, body)
-                        .await
-                        .map_err(WebError::from)?;
-                    Ok::<_, WebError>(Json(json!({ "data": view })))
-                },
-            ),
-        )
-        .delete(
-            "/admin/saved-views/{id}",
-            HandlerFn::new(
-                move |Path(id): Path<String>,
-                      user: CurrentUser,
-                      Inject(admin): Inject<SharedAdmin<P>>,
-                      Inject(store): Inject<SharedSavedViews>| async move {
-                    admin
-                        .delete_saved_view(store.as_ref().as_ref(), &principal(&user), &id)
-                        .await
-                        .map_err(WebError::from)?;
-                    Ok::<_, WebError>(Json(json!({ "ok": true })))
-                },
-            ),
+            patch(patch_view::<P>).delete(delete_view::<P>),
         )
 }

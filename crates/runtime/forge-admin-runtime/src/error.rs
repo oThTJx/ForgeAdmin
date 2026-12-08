@@ -75,20 +75,20 @@ impl From<DataError> for AdminError {
 }
 
 #[cfg(feature = "web")]
-impl From<AdminError> for forge_web::WebError {
+impl From<AdminError> for forge_web_axum::WebError {
     fn from(value: AdminError) -> Self {
         match value {
-            AdminError::Forbidden(code) => forge_web::WebError::Forbidden(code.to_string()),
+            AdminError::Forbidden(code) => forge_web_axum::WebError::Forbidden(code.to_string()),
             AdminError::ResourceNotFound(_) | AdminError::RecordNotFound => {
-                forge_web::WebError::NotFound
+                forge_web_axum::WebError::NotFound
             }
-            AdminError::Conflict(m) => forge_web::WebError::Conflict(m),
+            AdminError::Conflict(m) => forge_web_axum::WebError::Conflict(m),
             AdminError::UnknownAction(a) | AdminError::BadRequest(a) => {
-                forge_web::WebError::BadRequest(a)
+                forge_web_axum::WebError::BadRequest(a)
             }
-            AdminError::Validation(issues) => forge_web::WebError::Validation(issues),
-            AdminError::Unavailable(m) => forge_web::WebError::Unavailable(m),
-            AdminError::Message(m) => forge_web::WebError::Internal(m),
+            AdminError::Validation(issues) => forge_web_axum::WebError::Validation(issues),
+            AdminError::Unavailable(m) => forge_web_axum::WebError::Unavailable(m),
+            AdminError::Message(m) => forge_web_axum::WebError::Internal(m),
         }
     }
 }

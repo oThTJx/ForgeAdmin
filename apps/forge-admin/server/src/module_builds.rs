@@ -1,0 +1,98 @@
+//! Host-side Module factory adapters over [`HostServices`] (ADR-025).
+
+use crate::host_services::HostServices;
+use forge_assembly::ContributedModule;
+use forge_kernel::module::ModuleResult;
+use std::sync::Arc;
+
+pub fn forge_module_system(_host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    forge_module_system::build()
+}
+
+pub fn forge_module_task(_host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    forge_module_task::build()
+}
+
+pub fn forge_module_storage(_host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    forge_module_storage::build()
+}
+
+pub fn forge_module_messaging(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let slots = host.require_messaging()?;
+    forge_module_messaging::build(
+        slots.audience.clone(),
+        slots.inbox.clone(),
+        slots.campaigns.clone(),
+        slots.recipients.clone(),
+        slots.suppressions.clone(),
+        slots.hub.clone(),
+        slots.email.clone(),
+        slots.sms.clone(),
+        slots.job_queue.clone(),
+    )
+}
+
+pub fn forge_module_integrations(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let slots = host.require_integrations()?;
+    forge_module_integrations::build(
+        slots.connections.clone(),
+        slots.apply.clone(),
+        slots.payment_events.clone(),
+        slots.payment_member_auth.clone(),
+        slots.payment_job_queue.clone(),
+        slots.ai_vault.clone(),
+    )
+}
+
+#[cfg(feature = "member")]
+pub fn forge_module_member(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let slots = host.require_member()?;
+    forge_module_member::build(
+        slots.members.clone(),
+        slots.wechat.clone(),
+        slots.sms.clone(),
+        slots.sms_codes.clone(),
+    )
+}
+
+#[cfg(feature = "orders")]
+pub fn forge_module_orders(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let exec = host.require_executor()?;
+    forge_module_orders::build(exec)
+}
+
+#[cfg(feature = "crm")]
+pub fn forge_module_crm(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let exec = host.require_executor()?;
+    forge_module_crm::build(exec)
+}
+
+#[cfg(feature = "module-distribution")]
+pub fn forge_module_distribution(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let exec = host.require_executor()?;
+    forge_module_distribution::build(
+        exec,
+        host.distribution_memory.clone(),
+        host.distribution_shared.clone(),
+    )
+}
+
+#[cfg(feature = "module-mall")]
+pub fn forge_module_mall(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let exec = host.require_executor()?;
+    let shared = host.require_distribution_shared()?;
+    forge_module_mall::build(exec, shared)
+}
+
+#[cfg(feature = "module-affiliate")]
+pub fn forge_module_affiliate(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let exec = host.require_executor()?;
+    forge_module_affiliate::build(exec)
+}
+
+#[cfg(feature = "module-case-analysis")]
+pub fn forge_module_case_analysis(
+    _host: &HostServices,
+) -> ModuleResult<Arc<dyn ContributedModule>> {
+    forge_module_case_analysis::build()
+}

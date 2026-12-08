@@ -2,7 +2,7 @@
 
 use forge_admin_runtime::AdminResourceSpec;
 use forge_contracts::admin::{FieldKind, FieldSpec};
-use forge_web::OperationDoc;
+use forge_web_axum::OperationDoc;
 use serde_json::{json, Value};
 
 pub(crate) fn field_json_schema(field: &FieldSpec) -> Value {

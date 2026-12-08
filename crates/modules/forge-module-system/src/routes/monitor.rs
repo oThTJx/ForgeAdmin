@@ -1,13 +1,16 @@
 //! Monitoring routes: login logs, sessions, dashboard, server telemetry, access checks.
 
-use super::{require_perm, SharedCatalog, SharedSessions, SharedUsers, LIST_PAGE};
-use forge_admin_runtime::{AdminPrincipal, AdminRuntime, PermissionPolicy};
+use super::{
+    require_perm, SharedAdminRuntime, SharedCatalog, SharedSessions, SharedUsers, LIST_PAGE,
+};
+use axum::extract::{Path, Query, State};
+use axum::Json;
+use forge_admin_runtime::AdminPrincipal;
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
-use forge_web::{Inject, Json, Path, Query, WebError};
+use forge_web_axum::WebError;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 /// Host CPU/memory/disk/process snapshot (server monitoring page).
 pub(super) async fn system_monitor(user: CurrentUser) -> Result<Json<Value>, WebError> {
@@ -19,7 +22,7 @@ pub(super) async fn system_monitor(user: CurrentUser) -> Result<Json<Value>, Web
 
 pub(super) async fn list_login_logs(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
+    State(catalog): State<SharedCatalog>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.login_log.access")?;
@@ -34,7 +37,7 @@ pub(super) async fn list_login_logs(
 
 pub(super) async fn list_sessions(
     user: CurrentUser,
-    Inject(sessions): Inject<SharedSessions>,
+    State(sessions): State<SharedSessions>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.session.access")?;
     let data = sessions.list_sessions().await.map_err(WebError::from)?;
@@ -57,7 +60,7 @@ pub(super) async fn list_sessions(
 pub(super) async fn kick_session(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(sessions): Inject<SharedSessions>,
+    State(sessions): State<SharedSessions>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.session.kick")?;
     sessions.delete(&id).await.map_err(WebError::from)?;
@@ -66,9 +69,9 @@ pub(super) async fn kick_session(
 
 pub(super) async fn dashboard(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(users): Inject<SharedUsers>,
-    Inject(sessions): Inject<SharedSessions>,
+    State(catalog): State<SharedCatalog>,
+    State(users): State<SharedUsers>,
+    State(sessions): State<SharedSessions>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.monitor.access")?;
     let uc = users.list().await.map_err(WebError::from)?.len();
@@ -87,7 +90,7 @@ pub(super) async fn dashboard(
 pub(super) async fn access_check_handler(
     user: CurrentUser,
     Query(q): Query<BTreeMap<String, String>>,
-    Inject(admin): Inject<Arc<AdminRuntime<PermissionPolicy>>>,
+    State(admin): State<SharedAdminRuntime>,
 ) -> Result<Json<Value>, WebError> {
     // Permission-code checks (system pages) and Refine resource/action checks.
     if let Some(code) = q.get("permission") {

@@ -13,10 +13,10 @@ This file is the **dependency-layer authority**. Do not invent parallel
 | Crate | Owns |
 |-------|------|
 | `forge-contracts` | Versioned DTOs, schemas, query plans, authz outcomes, job/agent wire shapes; **CapabilityDescriptor / CapabilityBinding DTOs** (Plan 1+) |
-| `forge-kernel` | Module lifecycle, DI, Contribution slots (generic), Seam descriptor fields, process roles — **no** Capability DTO dependency |
+| `forge-kernel` | Module lifecycle, Module descriptors / Seams, process roles — no runtime DI container or Contribution registry; no Capability DTO dependency |
 | `forge-compose` | Bundle/Profile TOML, patch-by-id, seam preflight; **Capability catalog** built from Module Contribution observations (Plan 1+) |
-| Runtime crates (`forge-web`, `forge-data`, `forge-auth`, …) | Implement contracts; may re-export stable types for convenience |
-| `crates/modules/*` | First-class Modules; own Contributions (incl. future CapabilityContribution) and Seam `provides`/`requires` |
+| Runtime crates (`forge-web-axum`, `forge-data`, `forge-auth`, …) | Implement contracts; may re-export stable types for convenience |
+| `crates/modules/*` | First-class Modules; return the fixed typed `forge_assembly::ModuleContributions` aggregate (including CapabilityContribution) and declare Seam `provides`/`requires` |
 | Profile hosts (`apps/*`) | Resolve Profile/Bundle, assemble Modules, run catalog/preflight before migrations/listeners; projections (HTTP/Admin/MCP) |
 | `forge-config` | Multi-source typed config, `SecretString`, schema validation |
 | `forge-testkit` | In-memory `TestApp` / `TestClock` / `TestTrace` (+ optional memory providers) |
@@ -82,13 +82,14 @@ Hard edges ignore optional / dev / build dependencies.
 
 ## Runtime implementation authority
 
-- Axum's `Router` is the canonical HTTP route tree. `forge_web::Router` is a
-  route/document collection consumed by the Axum adapter; production request
-  matching must not linearly scan route patterns.
-- The service container is an immutable singleton registry built during module
-  assembly. Service factories execute at registration so construction failures
-  fail startup. Do not add scoped/transient lifetimes or a parallel dependency
-  graph unless a concrete runtime requirement proves they are needed.
+- Axum's `Router` is the canonical HTTP route tree. `forge-web-axum` provides
+  shared helpers (`WebError`, `RouteCatalog`, middleware, OpenAPI); production
+  request matching must not linearly scan route patterns.
+- Startup services are typed host values (`HostServices` + Axum `State` /
+  `FromRef`). Missing required slots fail closed at Module build time. Do not
+  reintroduce a TypeId service locator, `Inject`, scoped/transient lifetimes, or
+  a parallel dependency graph unless a concrete runtime requirement proves they
+  are needed.
 - TanStack Query is the canonical frontend cache for page resources. Explicit
   query keys replace custom resource-cache entries and manual invalidation maps.
 - `forge-assembly` owns the fixed typed Module Contribution aggregate. Kernel

@@ -1,7 +1,8 @@
 //! Feature-gated explicit Module registry for the product host.
 
+use crate::host_services::HostServices;
 use forge_assembly::ContributedModule;
-use forge_kernel::module::{ModuleBuildContext, ModuleDescriptor, ModuleResult};
+use forge_kernel::module::{ModuleDescriptor, ModuleResult};
 use std::sync::Arc;
 
 mod generated {
@@ -9,10 +10,16 @@ mod generated {
 }
 
 #[derive(Clone, Copy)]
+pub enum ModuleBuild {
+    Host(fn(&HostServices) -> ModuleResult<Arc<dyn ContributedModule>>),
+    Hostless(fn() -> ModuleResult<Arc<dyn ContributedModule>>),
+}
+
+#[derive(Clone, Copy)]
 pub struct ModuleEntry {
     pub id: &'static str,
     pub descriptor: fn() -> ModuleDescriptor,
-    pub build: fn(&ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>>,
+    pub build: ModuleBuild,
 }
 
 pub fn entry(id: &str) -> Option<&'static ModuleEntry> {
@@ -25,10 +32,12 @@ pub fn ids() -> Vec<&'static str> {
     ids
 }
 
-pub fn build(id: &str, ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
-    entry(id)
-        .ok_or_else(|| {
-            forge_kernel::module::ModuleError::Message(format!("module not compiled: {id}"))
-        })
-        .map(|entry| (entry.build)(ctx))?
+pub fn build(id: &str, host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let entry = entry(id).ok_or_else(|| {
+        forge_kernel::module::ModuleError::Message(format!("module not compiled: {id}"))
+    })?;
+    match entry.build {
+        ModuleBuild::Host(build) => build(host),
+        ModuleBuild::Hostless(build) => build(),
+    }
 }

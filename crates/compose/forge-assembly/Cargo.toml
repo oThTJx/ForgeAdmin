@@ -9,7 +9,8 @@ description = "Fixed typed Module contribution aggregate"
 [dependencies]
 forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }
-forge-web = { workspace = true }
+forge-web-axum = { workspace = true }
+axum = { workspace = true }
 forge-admin-runtime = { workspace = true, features = ["web"] }
 forge-jobs = { workspace = true }
 forge-run = { workspace = true }

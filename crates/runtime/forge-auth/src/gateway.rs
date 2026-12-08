@@ -1,7 +1,7 @@
-//! Type-erased auth surface for Web Inject (ADR-015).
+//! Type-erased auth surface shared into Axum state (ADR-015 / ADR-025).
 //!
 //! Handlers / `CurrentUser` depend on `Arc<dyn AuthGateway>` so Memory and
-//! Postgres-backed `AuthService` share one extractor path.
+//! Postgres-backed `AuthService` share one Tower/Axum path.
 
 use crate::error::AuthResult;
 use crate::service::AuthService;
@@ -85,7 +85,7 @@ where
     }
 }
 
-/// DI-friendly handle registered via `ContainerBuilder::bind`.
+/// Type-erased auth handle shared into Axum state / host wiring.
 pub type SharedAuth = Arc<dyn AuthGateway>;
 
 pub fn shared_auth<U, S>(auth: AuthService<U, S>) -> SharedAuth

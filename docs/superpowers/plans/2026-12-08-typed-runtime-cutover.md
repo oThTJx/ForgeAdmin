@@ -73,11 +73,11 @@
 - Delete: `Inject<T>` and all `Inject<...>` handler parameters
 - Test: host binding and feature-trim tests
 
-- [ ] Add a failing test proving missing required module services fail before migration/start.
-- [ ] Define concrete host service fields and per-module state structs.
-- [ ] Construct modules and routers after all required services exist.
-- [ ] Remove runtime `Any`/`TypeId` service lookup and scoped request access.
-- [ ] Run host, module, auth, Admin runtime, worker, and minimal profile tests.
+- [x] Add a failing test proving missing required module services fail before migration/start.
+- [x] Define concrete host service fields and per-module state structs.
+- [x] Construct modules and routers after all required services exist.
+- [x] Remove runtime `Any`/`TypeId` service lookup and scoped request access.
+- [x] Run host, module, auth, Admin runtime, worker, and minimal profile tests.
 
 ### Task 4: Native Axum/Tower HTTP cutover
 
@@ -89,12 +89,12 @@
 - Delete: tests that only exercise the deleted Forge framework
 - Test: adapter contract, auth, idempotency, metrics, openapi, SSE, WebSocket
 
-- [ ] Add failing integration tests for native route precedence, unsupported-method `Allow`, body limit, auth, and WebSocket through the final Axum tree.
-- [ ] Convert handlers to Axum extractors and `IntoResponse`.
-- [ ] Convert middleware to Tower/Axum middleware.
-- [ ] Keep route docs/named URLs as metadata checks over the native Axum tree.
-- [ ] Delete the custom request environment and linear matcher.
-- [ ] Run all HTTP, host, module, and example suites.
+- [x] Add failing integration tests for native route precedence, unsupported-method `Allow`, body limit, auth, and WebSocket through the final Axum tree.
+- [x] Convert handlers to Axum extractors and `IntoResponse`.
+- [x] Convert middleware to Tower/Axum middleware.
+- [x] Keep route docs/named URLs as metadata checks over the native Axum tree.
+- [x] Delete the custom request environment and linear matcher.
+- [x] Run all HTTP, host, module, and example suites.
 
 ### Task 5: TanStack Query CRUD cutover
 
@@ -119,8 +119,8 @@
 **Files:**
 - Modify: ADR-025, STANDARDS, PLATFORM-CONTRACTS, FRONTENDS, AGENTS if needed.
 
-- [ ] Run `cargo fmt --all --check`.
-- [ ] Run the affected Rust suites and `cargo check -p forge-admin-server`.
-- [ ] Run `pnpm test`, `pnpm lint`, `pnpm typecheck`, and `pnpm build`.
-- [ ] Run standards, dependency, module registry, frontend, strip-matrix and docs checks.
-- [ ] Search production source for every deleted symbol and record zero matches.
+- [x] Run `cargo fmt --all --check`.
+- [x] Run the affected Rust suites and `cargo check -p forge-admin-server`.
+- [x] Run `pnpm test`, `pnpm lint`, `pnpm typecheck`, and `pnpm build`.
+- [x] Run standards, dependency, module registry, frontend, strip-matrix and docs checks.
+- [x] Search production source for every deleted symbol and record zero matches.

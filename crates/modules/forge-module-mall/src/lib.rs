@@ -14,7 +14,7 @@ use forge_admin_runtime::{
     i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
     AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
     MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
-    ResourceProviderContribution, TableResourceProvider,
+    ResourceProviderContribution, SharedAdmin, TableResourceProvider,
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_assembly::{ContributedModule, ModuleContributions};
@@ -27,13 +27,11 @@ use forge_contracts::capability::{
 use forge_data::Executor;
 use forge_kernel::core::{ActorKind, Identity, ModuleContext, ModuleId};
 use forge_kernel::module::{
-    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use forge_module_distribution_api::{
     DistributionService, SharedDistributionService, MODULE_ID as DISTRIBUTION_MODULE_ID,
 };
-use forge_web::{Router, RouterContribution};
 use serde_json::{json, Value};
 use std::future::Future;
 use std::pin::Pin;
@@ -186,7 +184,8 @@ impl MallModule {
         }]
     }
 
-    pub fn routes() -> Router {
+    /// CRUD router for host mounting after [`AdminRuntime`] is built (`.with_state(admin)`).
+    pub fn routes() -> axum::Router<SharedAdmin<PermissionPolicy>> {
         mount_resource_crud::<PermissionPolicy>(ADMIN_ROUTE_PREFIX, RESOURCE_ID)
     }
 
@@ -313,9 +312,10 @@ impl CapabilityInvoker for CreateOrderInvoker {
     }
 }
 
-pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
-    let exec = ctx.require::<forge_data::SharedExecutor>()?;
-    let shared = ctx.require::<SharedDistributionService>()?;
+pub fn build(
+    exec: forge_data::SharedExecutor,
+    shared: SharedDistributionService,
+) -> ModuleResult<Arc<dyn ContributedModule>> {
     Ok(Arc::new(
         MallModule::new(Arc::clone(&shared.0)).with_db(Arc::clone(&exec.0)),
     ))
@@ -343,52 +343,39 @@ impl Module for MallModule {
 
 impl ContributedModule for MallModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        let mut contributions = ModuleContributions::default();
-        contributions.capabilities.push(
-            CapabilityContribution::try_new(
-                ModuleId::new(MODULE_ID),
-                Self::bindings(Arc::clone(&self.orders)),
-            )
-            .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?,
-        );
-        contributions.migrations = MigrationContribution::from_fragments(
-            MODULE_ID,
-            vec![MigrationFragment::new(
-                210,
-                "forge.module.mall:order-init",
-                MALL_ORDER_SCHEMA_SQL,
-            )],
-        );
-        contributions.menus = MenuContribution::from_seeds(Self::menu_seeds());
-        contributions.permissions = PermissionContribution::from_codes([
-            "mall.order.access",
-            "mall.order.create",
-            "mall.order.delete",
-            "mall.order.cancel",
-        ]);
-        contributions.resources =
-            AdminResourceContribution::from_resources(vec![Self::resource_definition()]);
-        if let Some(db) = self.db.clone() {
-            contributions.providers =
-                ResourceProviderContribution::single(RESOURCE_ID, Self::build_provider(db));
-        }
-        contributions.protected_routes = RouterContribution::from_router(Self::routes());
-        contributions.metrics = Self::metric_contribution();
-        Ok(contributions)
-    }
-
-    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
-        let orders = Arc::clone(&self.orders);
-        services
-            .bind::<MallOrderService>(move || Ok(Arc::clone(&orders)))
-            .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
-        if let Some(db) = self.db.clone() {
-            let provider = Self::build_provider(db);
-            services
-                .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || Ok(provider.clone()))
-                .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
-        }
-        Ok(())
+        let capability = CapabilityContribution::try_new(
+            ModuleId::new(MODULE_ID),
+            Self::bindings(Arc::clone(&self.orders)),
+        )
+        .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
+        let providers = self
+            .db
+            .clone()
+            .map(|db| ResourceProviderContribution::single(RESOURCE_ID, Self::build_provider(db)))
+            .unwrap_or_default();
+        // CRUD HTTP is mounted by the host after AdminRuntime exists (SharedAdmin state).
+        Ok(ModuleContributions {
+            migrations: MigrationContribution::from_fragments(
+                MODULE_ID,
+                vec![MigrationFragment::new(
+                    210,
+                    "forge.module.mall:order-init",
+                    MALL_ORDER_SCHEMA_SQL,
+                )],
+            ),
+            menus: MenuContribution::from_seeds(Self::menu_seeds()),
+            permissions: PermissionContribution::from_codes([
+                "mall.order.access",
+                "mall.order.create",
+                "mall.order.delete",
+                "mall.order.cancel",
+            ]),
+            resources: AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
+            providers,
+            metrics: Self::metric_contribution(),
+            capabilities: vec![capability],
+            ..ModuleContributions::default()
+        })
     }
 }
 

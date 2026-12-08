@@ -2,18 +2,15 @@
 
 #![cfg(feature = "assistant")]
 
-use forge_admin_server::http::{
-    customer_assistant_chat, customer_assistant_escalate, CustomerAssistantGateway,
-    CustomerSessionSigner,
-};
+use axum::Router;
+use forge_admin_server::http::customer_assistant::public_routes;
+use forge_admin_server::http::{CustomerAssistantGateway, CustomerSessionSigner};
 use forge_assistant::{
     load_profiles_from_toml, tool_call, AssistantRuntime, HandoffLog, MemoryConversationStore,
     ModelStep, ScriptedModel, ToolCall, ToolDefinition, ToolResult, ToolSource, ToolSourceError,
 };
 use forge_kernel::core::{ActorKind, AttrMap, Identity, ModuleContext};
-use forge_kernel::di::ContainerBuilder;
-use forge_web::{HandlerFnBody, Method, Router};
-use forge_web_axum::{serve_with_shutdown, ForgeAxumState};
+use forge_web_axum::serve_with_shutdown;
 use http::StatusCode;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
@@ -108,28 +105,11 @@ handoff_queue = "support"
         handoffs: handoffs.clone(),
     };
 
-    let mut b = ContainerBuilder::new();
-    b.singleton::<CustomerAssistantGateway>(move || Ok(gateway.clone()))
-        .unwrap();
-    let container = b.build().unwrap();
-
-    let router = Router::new()
-        .named(
-            "host.customer.assistant.chat",
-            Method::POST,
-            "/assistant/chat",
-            HandlerFnBody::new(customer_assistant_chat),
-        )
-        .named(
-            "host.customer.assistant.escalate",
-            Method::POST,
-            "/assistant/escalate",
-            HandlerFnBody::new(customer_assistant_escalate),
-        );
+    let mounted = public_routes(gateway);
+    let router = Router::new().merge(mounted.router);
     let addr = free_addr().await;
-    let state = ForgeAxumState::new(container, router);
     let handle = tokio::spawn(async move {
-        serve_with_shutdown(addr, state, async {
+        serve_with_shutdown(addr, router, async {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
         })
         .await

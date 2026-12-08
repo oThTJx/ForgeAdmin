@@ -18,8 +18,7 @@ use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::run::RunStore;
 use forge_kernel::core::ModuleContext;
 use forge_kernel::module::{
-    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use forge_run::{
     Citation, LocalRunner, MemoryRunStore, NewArtifact, NewRun, ReviewItem, ReviewQueue,
@@ -59,7 +58,7 @@ fn menu_seeds() -> Vec<MenuSeed> {
     }]
 }
 
-pub fn build(_ctx: &ModuleBuildContext) -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
+pub fn build() -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
     Ok(std::sync::Arc::new(CaseAnalysisModule))
 }
 
@@ -89,10 +88,11 @@ impl Module for CaseAnalysisModule {
 
 impl ContributedModule for CaseAnalysisModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        let mut contributions = ModuleContributions::default();
-        contributions.run_kinds = RunKindContribution::single(RUN_KIND);
-        contributions.menus = MenuContribution::from_seeds(menu_seeds());
-        Ok(contributions)
+        Ok(ModuleContributions {
+            run_kinds: RunKindContribution::single(RUN_KIND),
+            menus: MenuContribution::from_seeds(menu_seeds()),
+            ..ModuleContributions::default()
+        })
     }
 }
 

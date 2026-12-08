@@ -189,7 +189,7 @@ async fn chunked_fan_out_covers_large_audience() {
 fn scope_all_and_dept_enforced() {
     use forge_auth::{CurrentUser, UserAccount, UserStatus};
     use forge_kernel::core::AttrMap;
-    use forge_web::WebError;
+    use forge_web_axum::WebError;
 
     fn user_with(perms: &[&str]) -> CurrentUser {
         CurrentUser {

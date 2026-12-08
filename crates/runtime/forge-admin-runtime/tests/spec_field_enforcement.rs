@@ -1,3 +1,4 @@
+use axum::response::IntoResponse;
 use forge_admin_runtime::{
     export_fields, import_fields, project_for_view, validate_create, validate_filter,
     validate_search_field, validate_sort_field, validate_update, AdminError, AdminPrincipal,
@@ -6,7 +7,7 @@ use forge_admin_runtime::{
 };
 use forge_contracts::admin::{FieldSpec, FieldValidation, FieldVisibility};
 use forge_data::{FilterExpr, FilterOperator, Value as DataValue};
-use forge_web::{ResponseBody, WebError, WebResponse};
+use forge_web_axum::WebError;
 use http::StatusCode;
 use serde_json::json;
 use std::sync::Arc;
@@ -316,11 +317,11 @@ async fn validation_maps_to_structured_web_envelope() {
         .await
         .expect_err("missing title");
     let web: WebError = err.into();
-    let response = WebResponse::from_error(&web);
-    assert_eq!(response.status, StatusCode::BAD_REQUEST);
-    let ResponseBody::Bytes(bytes) = response.body else {
-        panic!("expected JSON body");
-    };
+    let response = web.into_response();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
     let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(body["code"], "validation_failed");
     assert_eq!(body["error"], "validation failed");

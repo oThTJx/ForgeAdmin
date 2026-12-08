@@ -8,7 +8,6 @@ use forge_kernel::module::{
 };
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 struct SeqModule {
@@ -236,10 +235,7 @@ fn capability_contract_default_module_version_is_semver() {
 }
 
 #[tokio::test]
-async fn di_service_bound_by_host() {
-    use std::sync::Arc as StdArc;
-
-    struct Counter(AtomicUsize);
+async fn module_app_builds_without_service_locator() {
     struct CounterModule;
     impl Module for CounterModule {
         fn descriptor(&self) -> ModuleDescriptor {
@@ -259,13 +255,12 @@ async fn di_service_bound_by_host() {
         }
     }
 
-    let mut builder = ModuleAppBuilder::new();
-    builder
-        .services_mut()
-        .singleton(|| Ok(Counter(AtomicUsize::new(0))))
+    let mut app = ModuleAppBuilder::new()
+        .module(CounterModule)
+        .build()
         .unwrap();
-    let app = builder.module(CounterModule).build().unwrap();
-    let c: StdArc<Counter> = app.container().resolve().unwrap();
-    c.0.fetch_add(1, Ordering::SeqCst);
-    assert_eq!(c.0.load(Ordering::SeqCst), 1);
+    app.start().await.unwrap();
+    assert_eq!(app.state(), ApplicationState::Running);
+    app.shutdown().await.unwrap();
+    assert_eq!(app.state(), ApplicationState::Stopped);
 }

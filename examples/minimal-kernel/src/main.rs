@@ -1,4 +1,4 @@
-//! Smallest consumer app: Kernel only   no Web / Admin / Agent (ADR-004).
+//! Smallest consumer app: Kernel only — no Web / Admin / Agent (ADR-004 / ADR-025).
 
 use forge_kernel::config::{load_from_str, ConfigError, Validate};
 use forge_kernel::context::ExecutionContext;
@@ -65,18 +65,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let exec = ExecutionContext::new();
     assert!(!exec.is_cancelled());
 
-    let mut builder = ModuleAppBuilder::new();
-    let app_name = cfg.app.name.clone();
-    builder
-        .services_mut()
-        .singleton(move || Ok(app_name.clone()))?;
-    let mut app = builder.module(AppModule).build()?;
+    let mut app = ModuleAppBuilder::new().module(AppModule).build()?;
 
     app.start().await?;
     assert_eq!(app.state(), ApplicationState::Running);
 
-    let name = app.container().resolve::<String>()?;
-    println!("running app={name} exec={}", exec.execution_id.0);
+    println!("running app={} exec={}", cfg.app.name, exec.execution_id.0);
 
     app.shutdown().await?;
     assert_eq!(app.state(), ApplicationState::Stopped);

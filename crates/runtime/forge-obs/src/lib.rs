@@ -1,6 +1,6 @@
 //! Observability adapters (ADR-001).
 //!
-//! Runtimes emit via [`tracing`] (see `forge_web::TracingAccessLog`). This crate
+//! Runtimes emit via [`tracing`] (see `forge_web_axum::TracingAccessLog`). This crate
 //! installs subscribers, owns W3C [`TraceContext`] helpers / redaction, and optional
 //! OTLP export. Langfuse stays **external**.
 
@@ -79,7 +79,7 @@ impl ObsError {
     }
 }
 
-/// Inject the current span's W3C `traceparent` into outgoing HTTP headers.
+/// Propagate the current span's W3C `traceparent` into outgoing HTTP headers.
 ///
 /// Call inside an active request span (e.g. before a plugin calls an external
 /// API). No-op when no OpenTelemetry layer is active.

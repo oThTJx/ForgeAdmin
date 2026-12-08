@@ -1,7 +1,7 @@
 //! Task 21: admin lifecycle — disable blocks login paths; revoke invalidates sessions.
 
 use forge_module_member::{assert_member_active, MemberStore, MemoryMemberStore, SmsCodeStore};
-use forge_web::WebError;
+use forge_web_axum::WebError;
 use std::time::Duration;
 
 #[tokio::test]

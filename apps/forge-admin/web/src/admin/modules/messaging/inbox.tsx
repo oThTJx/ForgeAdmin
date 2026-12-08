@@ -60,7 +60,7 @@ export function MessagingInboxPage() {
       }
       void resource.reload();
     }
-    if (row.link) navigate(row.link, { viewTransition: true });
+    if (row.link) navigate(row.link);
   };
 
   const markSelectedRead = async () => {

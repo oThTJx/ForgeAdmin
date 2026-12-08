@@ -350,9 +350,12 @@ pub trait WeChatLogin: Send + Sync {
     async fn oa_login(&self, code: &str) -> Result<(String, Option<String>), String>;
 }
 
+#[derive(Clone)]
 pub struct WeChatLoginSlot(pub Arc<dyn WeChatLogin>);
 
 /// Dev fallback when host does not bind a WeChatLogin.
+/// Dev/test WeChat login when host does not bind a real provider.
+#[allow(dead_code)]
 pub struct DevWeChatLogin;
 
 #[async_trait::async_trait]
@@ -369,6 +372,8 @@ impl WeChatLogin for DevWeChatLogin {
 pub type SharedWeChatLogin = Arc<dyn WeChatLogin>;
 
 /// Fallback SMS transport that only logs (used when host forgets to bind).
+/// Log-only SMS transport for local/dev hosts.
+#[allow(dead_code)]
 pub struct LogMemberSms;
 
 impl forge_module_messaging_api::SmsTransport for LogMemberSms {
@@ -435,6 +440,7 @@ impl Default for SmsCodeStore {
 
 pub type SharedSmsCodes = Arc<dyn SmsCodeRepository>;
 
+#[derive(Clone)]
 pub struct SmsCodesSlot(pub SharedSmsCodes);
 
 pub use forge_kernel::{oauth_dry_run, sms_dry_run};

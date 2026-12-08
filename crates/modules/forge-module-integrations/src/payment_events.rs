@@ -213,6 +213,7 @@ impl PaymentEventStore for MemoryPaymentEventStore {
 
 pub type SharedPaymentEvents = Arc<dyn PaymentEventStore>;
 
+#[derive(Clone)]
 pub struct PaymentEventStoreSlot(pub Arc<dyn PaymentEventStore>);
 
 /// Keep Value available for summary JSON helpers.

@@ -41,6 +41,7 @@ Thumbs.db
 
 # --- Local dev stack (disposable) ---
 /.dev/
+**/.dev/
 # Local compose port overrides (machine-specific; never commit)
 /docker-compose.override.yml
 /deploy/compose.override.local.yml

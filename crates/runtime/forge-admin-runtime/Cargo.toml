@@ -8,7 +8,7 @@ description = "Admin capability: Resource, Action, Record Scope, Field (ADR-008/
 
 [features]
 default = ["web", "auth-web"]
-web = ["dep:forge-web"]
+web = ["dep:forge-web-axum", "dep:axum"]
 # HTTP CRUD extractors need CurrentUser from forge-auth.
 auth-web = ["web", "dep:forge-auth", "forge-auth/web"]
 postgres = ["dep:forge-data-postgres", "dep:sqlx"]
@@ -18,7 +18,8 @@ forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }
 forge-compose = { workspace = true }
 forge-data = { workspace = true }
-forge-web = { workspace = true, optional = true }
+forge-web-axum = { workspace = true, optional = true }
+axum = { workspace = true, optional = true }
 forge-auth = { workspace = true, optional = true }
 forge-data-postgres = { workspace = true, optional = true }
 semver = { workspace = true }
@@ -43,7 +44,9 @@ bytes.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 forge-data-postgres = { workspace = true }
-forge-web = { workspace = true }
+forge-web-axum = { workspace = true }
+axum = { workspace = true }
+http = { workspace = true }
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
     "postgres",

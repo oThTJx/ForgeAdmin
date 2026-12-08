@@ -7,7 +7,7 @@ mod store;
 #[cfg(feature = "postgres")]
 mod pg_store;
 
-pub use routes::SharedStorage;
+pub use routes::{protected_routes as storage_protected_routes, SharedStorage, StorageHttpState};
 pub use store::{
     guess_content_type, sha256_hex, validate_upload, FileFuture, FileRecord, FileResult, FileStore,
     FileUploadIntent, MemoryFileStore, StorageConfig, StorageState,
@@ -22,8 +22,7 @@ pub use pg_store::{
 use forge_admin_runtime::{i18n_map, AdminResourceSpec, MenuSeed};
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
-    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use std::future::Future;
 use std::pin::Pin;
@@ -41,7 +40,7 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .requires("admin.system")
 }
 
-pub fn build(_ctx: &ModuleBuildContext) -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
+pub fn build() -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
     Ok(std::sync::Arc::new(StorageModule))
 }
 
@@ -161,14 +160,12 @@ impl ContributedModule for StorageModule {
             AdminResourceContribution, MenuContribution, MigrationContribution,
             PermissionContribution,
         };
-        use forge_web::RouterContribution;
-
-        let mut contributions = ModuleContributions::default();
-        contributions.migrations = MigrationContribution::owner(MODULE_ID);
-        contributions.menus = MenuContribution::from_seeds(menu_seeds());
-        contributions.permissions = PermissionContribution::from_codes(permission_codes());
-        contributions.resources = AdminResourceContribution::from_resources(audit_resources());
-        contributions.protected_routes = RouterContribution::from_router(routes::routes());
-        Ok(contributions)
+        Ok(ModuleContributions {
+            migrations: MigrationContribution::owner(MODULE_ID),
+            menus: MenuContribution::from_seeds(menu_seeds()),
+            permissions: PermissionContribution::from_codes(permission_codes()),
+            resources: AdminResourceContribution::from_resources(audit_resources()),
+            ..ModuleContributions::default()
+        })
     }
 }

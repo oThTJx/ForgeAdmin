@@ -1,22 +1,26 @@
 //! System catalog routes: roles, menus, departments, dictionaries, parameters.
 
-use super::{page_records, require_perm, SharedCatalog, SharedInvalidation, SharedUsers};
+use super::{
+    page_records, require_perm, SharedCatalog, SharedInvalidation, SharedPermissionCodes,
+    SharedUsers,
+};
 use crate::catalog::{
     DeptRecord, DictItemRecord, DictTypeRecord, MenuRecord, ParamRecord, RoleRecord,
 };
+use axum::extract::{Path, Query, State};
+use axum::Json;
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
-use forge_web::{Inject, Json, Path, Query, WebError};
+use forge_web_axum::WebError;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use uuid::Uuid;
 
 //    roles
 pub(super) async fn list_roles(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
+    State(catalog): State<SharedCatalog>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.access")?;
@@ -27,11 +31,11 @@ pub(super) async fn list_roles(
 
 pub(super) async fn save_role(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(users): Inject<SharedUsers>,
-    Inject(inv): Inject<SharedInvalidation>,
-    Inject(published): Inject<Arc<Vec<String>>>,
-    Inject(audit): Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(users): State<SharedUsers>,
+    State(inv): State<SharedInvalidation>,
+    State(published): State<SharedPermissionCodes>,
+    State(audit): State<SharedAudit>,
     Json(mut role): Json<RoleRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.update")?;
@@ -79,7 +83,7 @@ pub(super) async fn save_role(
         }
     }
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.roles",
         Some(&role.id),
@@ -94,10 +98,10 @@ pub(super) async fn save_role(
 pub(super) async fn delete_role(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(users): Inject<SharedUsers>,
-    Inject(inv): Inject<SharedInvalidation>,
-    Inject(audit): Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(users): State<SharedUsers>,
+    State(inv): State<SharedInvalidation>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.delete")?;
     let before = catalog
@@ -133,7 +137,7 @@ pub(super) async fn delete_role(
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.roles",
         Some(&id),
@@ -147,7 +151,7 @@ pub(super) async fn delete_role(
 
 pub(super) async fn list_permission_codes(
     user: CurrentUser,
-    Inject(codes): Inject<Arc<Vec<String>>>,
+    State(codes): State<SharedPermissionCodes>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.role.access")?;
     Ok(Json(json!({ "data": codes.as_slice() })))
@@ -156,7 +160,7 @@ pub(super) async fn list_permission_codes(
 //    menus
 pub(super) async fn list_menus_admin(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
+    State(catalog): State<SharedCatalog>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.menu.access")?;
@@ -167,7 +171,7 @@ pub(super) async fn list_menus_admin(
 
 pub(super) async fn menus_tree(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
+    State(catalog): State<SharedCatalog>,
 ) -> Result<Json<Value>, WebError> {
     let all = catalog.list_menus().await.map_err(WebError::Internal)?;
     let allowed: Vec<_> = all
@@ -214,8 +218,8 @@ fn build_tree(menus: &[MenuRecord]) -> Vec<Value> {
 
 pub(super) async fn save_menu(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(audit): Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
     Json(mut menu): Json<MenuRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.menu.update")?;
@@ -231,7 +235,7 @@ pub(super) async fn save_menu(
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.menus",
         Some(&menu.id),
@@ -246,8 +250,8 @@ pub(super) async fn save_menu(
 pub(super) async fn delete_menu(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(audit): Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.menu.delete")?;
     let before = catalog
@@ -259,7 +263,7 @@ pub(super) async fn delete_menu(
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.menus",
         Some(&id),
@@ -274,7 +278,7 @@ pub(super) async fn delete_menu(
 //    depts
 pub(super) async fn list_depts(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
+    State(catalog): State<SharedCatalog>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dept.access")?;
@@ -285,9 +289,9 @@ pub(super) async fn list_depts(
 
 pub(super) async fn save_dept(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(users): Inject<SharedUsers>,
-    Inject(audit): Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(users): State<SharedUsers>,
+    State(audit): State<SharedAudit>,
     Json(mut dept): Json<DeptRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dept.update")?;
@@ -302,9 +306,9 @@ pub(super) async fn save_dept(
         .save_dept(dept.clone())
         .await
         .map_err(WebError::Internal)?;
-    refresh_dept_scopes(&**catalog, &**users).await?;
+    refresh_dept_scopes(&*catalog, &*users).await?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.depts",
         Some(&dept.id),
@@ -319,9 +323,9 @@ pub(super) async fn save_dept(
 pub(super) async fn delete_dept(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(users): Inject<SharedUsers>,
-    Inject(audit): Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(users): State<SharedUsers>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dept.delete")?;
     let before = catalog
@@ -332,9 +336,9 @@ pub(super) async fn delete_dept(
         .delete_dept(id.clone())
         .await
         .map_err(WebError::Internal)?;
-    refresh_dept_scopes(&**catalog, &**users).await?;
+    refresh_dept_scopes(&*catalog, &*users).await?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.depts",
         Some(&id),
@@ -382,7 +386,7 @@ async fn refresh_dept_scopes(
 //    dicts
 pub(super) async fn list_dict_types(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
+    State(catalog): State<SharedCatalog>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dict.access")?;
@@ -400,8 +404,8 @@ pub(super) async fn list_dict_types(
 
 pub(super) async fn save_dict_type(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(audit): Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
     Json(mut row): Json<DictTypeRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dict.update")?;
@@ -416,7 +420,7 @@ pub(super) async fn save_dict_type(
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.dict_types",
         Some(&row.id),
@@ -431,8 +435,8 @@ pub(super) async fn save_dict_type(
 pub(super) async fn delete_dict_type(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(audit): Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dict.delete")?;
     catalog
@@ -440,7 +444,7 @@ pub(super) async fn delete_dict_type(
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.dict_types",
         Some(&id),
@@ -454,7 +458,7 @@ pub(super) async fn delete_dict_type(
 
 pub(super) async fn list_dict_items(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
+    State(catalog): State<SharedCatalog>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dict.access")?;
@@ -472,8 +476,8 @@ pub(super) async fn list_dict_items(
 
 pub(super) async fn save_dict_item(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(audit): Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
     Json(mut row): Json<DictItemRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dict.update")?;
@@ -489,7 +493,7 @@ pub(super) async fn save_dict_item(
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.dict_items",
         Some(&row.id),
@@ -504,8 +508,8 @@ pub(super) async fn save_dict_item(
 pub(super) async fn delete_dict_item(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(audit): Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dict.delete")?;
     catalog
@@ -513,7 +517,7 @@ pub(super) async fn delete_dict_item(
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.dict_items",
         Some(&id),
@@ -528,7 +532,7 @@ pub(super) async fn delete_dict_item(
 //    params
 pub(super) async fn list_params(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
+    State(catalog): State<SharedCatalog>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.param.access")?;
@@ -543,8 +547,8 @@ pub(super) async fn list_params(
 
 pub(super) async fn save_param(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(audit): Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
     Json(mut row): Json<ParamRecord>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.param.update")?;
@@ -558,7 +562,7 @@ pub(super) async fn save_param(
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.params",
         Some(&row.id),
@@ -573,8 +577,8 @@ pub(super) async fn save_param(
 pub(super) async fn delete_param(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(audit): Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.param.delete")?;
     catalog
@@ -582,7 +586,7 @@ pub(super) async fn delete_param(
         .await
         .map_err(WebError::Internal)?;
     append_audit(
-        &**audit,
+        &*audit,
         Some(&user.user.id),
         "system.params",
         Some(&id),
@@ -598,69 +602,78 @@ pub(super) async fn delete_param(
 pub(super) async fn save_role_put(
     user: CurrentUser,
     Path(id): Path<String>,
-    catalog: Inject<SharedCatalog>,
-    users: Inject<SharedUsers>,
-    inv: Inject<SharedInvalidation>,
-    published: Inject<Arc<Vec<String>>>,
-    audit: Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(users): State<SharedUsers>,
+    State(inv): State<SharedInvalidation>,
+    State(published): State<SharedPermissionCodes>,
+    State(audit): State<SharedAudit>,
     Json(mut role): Json<RoleRecord>,
 ) -> Result<Json<Value>, WebError> {
     role.id = id;
-    save_role(user, catalog, users, inv, published, audit, Json(role)).await
+    save_role(
+        user,
+        State(catalog),
+        State(users),
+        State(inv),
+        State(published),
+        State(audit),
+        Json(role),
+    )
+    .await
 }
 
 pub(super) async fn save_menu_put(
     user: CurrentUser,
     Path(id): Path<String>,
-    catalog: Inject<SharedCatalog>,
-    audit: Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
     Json(mut menu): Json<MenuRecord>,
 ) -> Result<Json<Value>, WebError> {
     menu.id = id;
-    save_menu(user, catalog, audit, Json(menu)).await
+    save_menu(user, State(catalog), State(audit), Json(menu)).await
 }
 
 pub(super) async fn save_dept_put(
     user: CurrentUser,
     Path(id): Path<String>,
-    catalog: Inject<SharedCatalog>,
-    users: Inject<SharedUsers>,
-    audit: Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(users): State<SharedUsers>,
+    State(audit): State<SharedAudit>,
     Json(mut dept): Json<DeptRecord>,
 ) -> Result<Json<Value>, WebError> {
     dept.id = id;
-    save_dept(user, catalog, users, audit, Json(dept)).await
+    save_dept(user, State(catalog), State(users), State(audit), Json(dept)).await
 }
 
 pub(super) async fn save_dict_type_put(
     user: CurrentUser,
     Path(id): Path<String>,
-    catalog: Inject<SharedCatalog>,
-    audit: Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
     Json(mut row): Json<DictTypeRecord>,
 ) -> Result<Json<Value>, WebError> {
     row.id = id;
-    save_dict_type(user, catalog, audit, Json(row)).await
+    save_dict_type(user, State(catalog), State(audit), Json(row)).await
 }
 
 pub(super) async fn save_dict_item_put(
     user: CurrentUser,
     Path(id): Path<String>,
-    catalog: Inject<SharedCatalog>,
-    audit: Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
     Json(mut row): Json<DictItemRecord>,
 ) -> Result<Json<Value>, WebError> {
     row.id = id;
-    save_dict_item(user, catalog, audit, Json(row)).await
+    save_dict_item(user, State(catalog), State(audit), Json(row)).await
 }
 
 pub(super) async fn save_param_put(
     user: CurrentUser,
     Path(id): Path<String>,
-    catalog: Inject<SharedCatalog>,
-    audit: Inject<SharedAudit>,
+    State(catalog): State<SharedCatalog>,
+    State(audit): State<SharedAudit>,
     Json(mut row): Json<ParamRecord>,
 ) -> Result<Json<Value>, WebError> {
     row.id = id;
-    save_param(user, catalog, audit, Json(row)).await
+    save_param(user, State(catalog), State(audit), Json(row)).await
 }

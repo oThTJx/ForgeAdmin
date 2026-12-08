@@ -1,21 +1,36 @@
 //! Auth routes: login, me, logout, change password, locale.
 
+use super::PeerAddr;
 use super::{
     mfa, public_user, SharedCaptchas, SharedCatalog, SharedHasher, SharedSessions, SharedUsers,
 };
 use crate::captcha::{CaptchaChallenge, CAPTCHA_TTL_SECS, PASS_MARK};
 use crate::catalog::LoginLogRecord;
 use crate::enterprise_auth::SharedTotpStore;
-use forge_auth::{
-    clear_session_cookie, set_session_cookie, unix_now, AuthGateway, CurrentUser, SharedAuth,
-};
-use forge_web::{Inject, Json, PeerAddr, WebError, WebResponse};
+use axum::extract::State;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use forge_auth::{clear_session_cookie, set_session_cookie, unix_now, CurrentUser, SharedAuth};
+use forge_module_system_api::SharedLoginMfa;
+use forge_web_axum::{record_domain_failure, WebError, DOMAIN_LOGIN};
 use http::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use forge_module_system_api::SharedLoginMfa;
+fn json_response(status: StatusCode, value: &Value) -> Result<Response, WebError> {
+    Ok((status, axum::Json(value.clone())).into_response())
+}
+
+fn json_response_with_cookie(
+    status: StatusCode,
+    value: &Value,
+    cookie: http::HeaderValue,
+) -> Result<Response, WebError> {
+    let mut headers = http::HeaderMap::new();
+    headers.insert(http::header::SET_COOKIE, cookie);
+    Ok((status, headers, axum::Json(value.clone())).into_response())
+}
 
 /// Recovery is a login factor only when the confirmed TOTP account still has codes.
 async fn totp_has_recovery_codes(totp: &SharedTotpStore, user_id: &str) -> Result<bool, WebError> {
@@ -40,14 +55,14 @@ pub(super) struct CaptchaVerifyIn {
 
 /// Announces whether the login form must include a captcha (public).
 pub(super) async fn login_config(
-    Inject(captchas): Inject<SharedCaptchas>,
+    State(captchas): State<SharedCaptchas>,
 ) -> Result<Json<Value>, WebError> {
     Ok(Json(json!({ "captcha_required": captchas.required })))
 }
 
 /// Issues a single-use slider captcha (public; behind the login rate limit).
 pub(super) async fn captcha(
-    Inject(captchas): Inject<SharedCaptchas>,
+    State(captchas): State<SharedCaptchas>,
 ) -> Result<Json<Value>, WebError> {
     let challenge = crate::new_slider_challenge()
         .ok_or_else(|| WebError::Internal("captcha render failed".into()))?;
@@ -77,7 +92,7 @@ pub(super) async fn captcha(
 
 /// Validate slider offset and mint a one-time login ticket (public).
 pub(super) async fn captcha_verify(
-    Inject(captchas): Inject<SharedCaptchas>,
+    State(captchas): State<SharedCaptchas>,
     Json(input): Json<CaptchaVerifyIn>,
 ) -> Result<Json<Value>, WebError> {
     let now = unix_now();
@@ -106,13 +121,13 @@ pub(super) async fn captcha_verify(
 }
 
 pub(super) async fn login(
-    Inject(auth): Inject<SharedAuth>,
-    Inject(catalog): Inject<SharedCatalog>,
-    Inject(captchas): Inject<SharedCaptchas>,
-    Inject(mfa): Inject<SharedLoginMfa>,
+    State(auth): State<SharedAuth>,
+    State(catalog): State<SharedCatalog>,
+    State(captchas): State<SharedCaptchas>,
+    State(mfa): State<SharedLoginMfa>,
     PeerAddr(peer): PeerAddr,
     Json(input): Json<LoginIn>,
-) -> Result<WebResponse, WebError> {
+) -> Result<Response, WebError> {
     if captchas.required {
         let valid = match (input.captcha_id.as_deref(), input.captcha_code.as_deref()) {
             (Some(id), Some(code)) if !code.trim().is_empty() => captchas
@@ -126,7 +141,7 @@ pub(super) async fn login(
             _ => false,
         };
         if !valid {
-            forge_web::record_domain_failure(forge_web::DOMAIN_LOGIN);
+            record_domain_failure(DOMAIN_LOGIN);
             let _ = catalog
                 .append_login_log(LoginLogRecord {
                     id: Uuid::new_v4().to_string(),
@@ -196,7 +211,7 @@ pub(super) async fn login(
                         entry: input.entry,
                     })
                     .await;
-                return WebResponse::json(
+                return json_response(
                     StatusCode::OK,
                     &json!({
                         "mfa_required": true,
@@ -220,22 +235,18 @@ pub(super) async fn login(
                 .expires_at_unix
                 .map(|exp| exp.saturating_sub(unix_now()))
                 .unwrap_or(60 * 60 * 12);
-            let mut resp = WebResponse::json(
+            json_response_with_cookie(
                 StatusCode::OK,
                 &json!({
                     // Token still returned for M2M / CLI; SPA uses HttpOnly cookie.
                     "token": session.session_id,
                     "expires_at": session.expires_at_unix,
                 }),
-            )?;
-            resp.headers.insert(
-                http::header::SET_COOKIE,
                 set_session_cookie(&session.session_id, max_age),
-            );
-            Ok(resp)
+            )
         }
         Err(e) => {
-            forge_web::record_domain_failure(forge_web::DOMAIN_LOGIN);
+            record_domain_failure(DOMAIN_LOGIN);
             let _ = catalog
                 .append_login_log(LoginLogRecord {
                     id: Uuid::new_v4().to_string(),
@@ -254,7 +265,7 @@ pub(super) async fn login(
 
 pub(super) async fn me(
     user: CurrentUser,
-    Inject(catalog): Inject<SharedCatalog>,
+    State(catalog): State<SharedCatalog>,
 ) -> Result<Json<Value>, WebError> {
     let extra = catalog
         .get_user_extra(user.user.id.clone())
@@ -265,15 +276,16 @@ pub(super) async fn me(
 
 pub(super) async fn logout(
     user: CurrentUser,
-    Inject(auth): Inject<dyn AuthGateway>,
-) -> Result<WebResponse, WebError> {
+    State(auth): State<SharedAuth>,
+) -> Result<Response, WebError> {
     auth.logout(&user.session_id)
         .await
         .map_err(WebError::from)?;
-    let mut resp = WebResponse::json(StatusCode::OK, &json!({ "ok": true }))?;
-    resp.headers
-        .insert(http::header::SET_COOKIE, clear_session_cookie());
-    Ok(resp)
+    json_response_with_cookie(
+        StatusCode::OK,
+        &json!({ "ok": true }),
+        clear_session_cookie(),
+    )
 }
 
 #[derive(Deserialize)]
@@ -284,9 +296,9 @@ pub(super) struct ChangePasswordIn {
 
 pub(super) async fn change_password(
     user: CurrentUser,
-    Inject(users): Inject<SharedUsers>,
-    Inject(hasher): Inject<SharedHasher>,
-    Inject(sessions): Inject<SharedSessions>,
+    State(users): State<SharedUsers>,
+    State(hasher): State<SharedHasher>,
+    State(sessions): State<SharedSessions>,
     Json(input): Json<ChangePasswordIn>,
 ) -> Result<Json<Value>, WebError> {
     let mut account = users
@@ -334,8 +346,8 @@ fn verify_account_password(
 /// Used by the admin lock screen.
 pub(super) async fn reauth(
     user: CurrentUser,
-    Inject(users): Inject<SharedUsers>,
-    Inject(hasher): Inject<SharedHasher>,
+    State(users): State<SharedUsers>,
+    State(hasher): State<SharedHasher>,
     Json(input): Json<ReauthIn>,
 ) -> Result<Json<Value>, WebError> {
     let account = users
@@ -343,8 +355,8 @@ pub(super) async fn reauth(
         .await
         .map_err(WebError::from)?
         .ok_or(WebError::NotFound)?;
-    // Inject<SharedHasher> → Arc<Arc<dyn PasswordHasher>>; double-deref to the trait object.
-    verify_account_password(&account.password, &**hasher, &input.password)?;
+    // SharedHasher is Arc<Arc<dyn PasswordHasher>>; double-deref to the trait object.
+    verify_account_password(&account.password, &*hasher, &input.password)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -355,7 +367,7 @@ pub(super) struct LocaleIn {
 
 pub(super) async fn set_locale(
     user: CurrentUser,
-    Inject(users): Inject<SharedUsers>,
+    State(users): State<SharedUsers>,
     Json(input): Json<LocaleIn>,
 ) -> Result<Json<Value>, WebError> {
     let locale = match input.locale.as_str() {
@@ -374,27 +386,28 @@ pub(super) async fn set_locale(
 
 #[cfg(test)]
 mod login_mfa_gate_tests {
-    use super::{login, LoginIn};
+    use super::{login, LoginIn, PeerAddr};
     use crate::captcha::{CaptchaSettings, MemoryCaptchaStore};
     use crate::catalog::MemoryCatalog;
     use crate::enterprise_auth::{
         MemoryMfaPendingStore, MemoryTotpStore, MemoryWebAuthnCredStore, WebAuthnCredStore,
     };
     use crate::routes::{SharedCaptchas, SharedCatalog};
+    use axum::body::to_bytes;
+    use axum::extract::State;
+    use axum::response::Response;
+    use axum::Json;
     use forge_auth::{
         plaintext_hasher, shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory,
         UserAccount, UserStatus, WebAuthnCredential,
     };
     use forge_kernel::core::AttrMap;
     use forge_module_system_api::{LoginMfaDeps, SharedLoginMfa};
-    use forge_web::{Inject, Json, PeerAddr, ResponseBody, WebResponse};
     use std::sync::Arc;
 
-    fn body_json(resp: &WebResponse) -> serde_json::Value {
-        match &resp.body {
-            ResponseBody::Bytes(bytes) => serde_json::from_slice(bytes).expect("json body"),
-            other => panic!("expected bytes body, got {other:?}"),
-        }
+    async fn body_json(resp: Response) -> serde_json::Value {
+        let bytes = to_bytes(resp.into_body(), usize::MAX).await.expect("body");
+        serde_json::from_slice(&bytes).expect("json body")
     }
 
     #[tokio::test]
@@ -446,10 +459,10 @@ mod login_mfa_gate_tests {
         ));
 
         let resp = login(
-            Inject(Arc::new(shared_auth(auth))),
-            Inject(Arc::new(catalog)),
-            Inject(Arc::new(captchas)),
-            Inject(Arc::new(mfa)),
+            State(shared_auth(auth)),
+            State(catalog),
+            State(captchas),
+            State(mfa),
             PeerAddr(None),
             Json(LoginIn {
                 username: "ada".into(),
@@ -462,7 +475,7 @@ mod login_mfa_gate_tests {
         .await
         .expect("login");
 
-        let body = body_json(&resp);
+        let body = body_json(resp).await;
         assert_eq!(body["mfa_required"], true);
         let factors = body["factors"].as_array().expect("factors array");
         assert_eq!(factors, &vec![serde_json::json!("webauthn")]);
@@ -476,7 +489,7 @@ mod login_mfa_gate_tests {
 mod reauth_tests {
     use super::verify_account_password;
     use forge_auth::plaintext_hasher;
-    use forge_web::WebError;
+    use forge_web_axum::WebError;
 
     #[test]
     fn reauth_accepts_matching_password() {

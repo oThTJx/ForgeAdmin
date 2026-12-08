@@ -2,27 +2,25 @@
 
 mod support;
 
+use axum::Router;
 use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
 use forge_auth::{
-    shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
-    MemoryUserDirectory, UserAccount, UserStatus, SESSION_COOKIE_NAME,
+    shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory, UserAccount, UserStatus,
 };
 use forge_contracts::storage::{
     ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
     SignDownloadRequest, SignUploadRequest, SignedDownload, SignedUpload,
 };
 use forge_kernel::core::AttrMap;
-use forge_kernel::di::ContainerBuilder;
 use forge_module_storage::{
     FileRecord, FileStore, MemoryFileStore, SharedStorage, StorageConfig, StorageState,
 };
-use forge_web::{RequestParts, Router};
-use forge_web_axum::execute_request;
-use http::{HeaderMap, HeaderValue, Method, StatusCode};
+use http::StatusCode;
+use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use support::storage_router;
+use support::{body_bytes, body_json, call, storage_app};
 
 #[derive(Default)]
 struct FakeObjectStore {
@@ -149,7 +147,6 @@ impl ObjectStore for FakeObjectStore {
 }
 
 struct Fixture {
-    container: forge_kernel::di::Container,
     router: Router,
     objects: Arc<FakeObjectStore>,
     metadata: Arc<MemoryFileStore>,
@@ -216,62 +213,14 @@ async fn fixture() -> Fixture {
     ));
 
     let audit: SharedAudit = MemoryAuditLog::shared();
-    let mut b = ContainerBuilder::new();
-    b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
-    b.singleton::<SharedStorage>(move || Ok(storage.clone()))
-        .unwrap();
-    b.singleton::<SharedAudit>(move || Ok(audit.clone()))
-        .unwrap();
-    let container = b.build().unwrap();
-    let router = Router::new()
-        .layer(Arc::new(AuthSessionMiddleware::required()))
-        .merge(storage_router());
+    let router = storage_app(auth, storage, audit);
 
     Fixture {
-        container,
         router,
         objects,
         metadata,
         session,
         other_session,
-    }
-}
-
-fn env(
-    container: &forge_kernel::di::Container,
-    method: Method,
-    path: &str,
-    cookie: &str,
-    body: bytes::Bytes,
-) -> forge_web::RequestEnv {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        http::header::COOKIE,
-        HeaderValue::from_str(&format!("{SESSION_COOKIE_NAME}={cookie}")).unwrap(),
-    );
-    if !body.is_empty() {
-        headers.insert(
-            http::header::CONTENT_TYPE,
-            HeaderValue::from_static("application/json"),
-        );
-    }
-    forge_web::RequestEnv::new(
-        RequestParts {
-            method,
-            uri: path.parse().unwrap(),
-            headers,
-            path_params: Default::default(),
-            peer: None,
-        },
-        body,
-        container.clone(),
-    )
-}
-
-fn body_json(response: &forge_web::WebResponse) -> serde_json::Value {
-    match &response.body {
-        forge_web::ResponseBody::Bytes(b) => serde_json::from_slice(b).unwrap_or_default(),
-        _ => serde_json::Value::Null,
     }
 }
 
@@ -284,21 +233,10 @@ async fn base64_upload_calls_object_put() {
         "filename": "a.png",
         "content_base64": payload
     });
-    let response = execute_request(
-        &fx.container,
-        &fx.router,
-        env(
-            &fx.container,
-            Method::POST,
-            "/admin/files",
-            &fx.session,
-            bytes::Bytes::from(serde_json::to_vec(&body).unwrap()),
-        ),
-    )
-    .await;
-    assert_eq!(response.status, StatusCode::OK);
+    let response = call(&fx.router, "POST", "/admin/files", &fx.session, body).await;
+    assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(fx.objects.put_count(), 1);
-    let data = body_json(&response)["data"].clone();
+    let data = body_json(response).await["data"].clone();
     assert_eq!(data["name"], "a.png");
     assert!(fx
         .metadata
@@ -335,39 +273,29 @@ async fn download_uses_get_bytes_after_authz() {
         .await
         .unwrap();
 
-    let denied = execute_request(
-        &fx.container,
+    let denied = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::GET,
-            "/admin/files/f1/download",
-            &fx.other_session,
-            bytes::Bytes::new(),
-        ),
+        "GET",
+        "/admin/files/f1/download",
+        &fx.other_session,
+        Value::Null,
     )
     .await;
-    assert_eq!(denied.status, StatusCode::FORBIDDEN);
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     assert_eq!(fx.objects.get_count(), 0, "authz must run before get_bytes");
 
-    let ok = execute_request(
-        &fx.container,
+    let ok = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::GET,
-            "/admin/files/f1/download",
-            &fx.session,
-            bytes::Bytes::new(),
-        ),
+        "GET",
+        "/admin/files/f1/download",
+        &fx.session,
+        Value::Null,
     )
     .await;
-    assert_eq!(ok.status, StatusCode::OK);
+    assert_eq!(ok.status(), StatusCode::OK);
     assert_eq!(fx.objects.get_count(), 1);
-    match ok.body {
-        forge_web::ResponseBody::Bytes(b) => assert_eq!(&b[..], b"payload"),
-        _ => panic!("expected bytes body"),
-    }
+    let b = body_bytes(ok).await;
+    assert_eq!(&b[..], b"payload");
 }
 
 #[tokio::test]
@@ -396,34 +324,26 @@ async fn delete_calls_object_delete_after_authz() {
         .await
         .unwrap();
 
-    let denied = execute_request(
-        &fx.container,
+    let denied = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::DELETE,
-            "/admin/files/f-del",
-            &fx.other_session,
-            bytes::Bytes::new(),
-        ),
+        "DELETE",
+        "/admin/files/f-del",
+        &fx.other_session,
+        Value::Null,
     )
     .await;
-    assert_eq!(denied.status, StatusCode::FORBIDDEN);
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     assert_eq!(fx.objects.delete_count(), 0);
 
-    let ok = execute_request(
-        &fx.container,
+    let ok = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::DELETE,
-            "/admin/files/f-del",
-            &fx.session,
-            bytes::Bytes::new(),
-        ),
+        "DELETE",
+        "/admin/files/f-del",
+        &fx.session,
+        Value::Null,
     )
     .await;
-    assert_eq!(ok.status, StatusCode::OK);
+    assert_eq!(ok.status(), StatusCode::OK);
     assert_eq!(fx.objects.delete_count(), 1);
     assert!(fx.metadata.get("f-del".into()).await.unwrap().is_none());
 }
@@ -446,23 +366,16 @@ async fn backend_inconsistency_returns_500_without_metadata_leak() {
         .unwrap();
     fx.objects.force_get_fail(true);
 
-    let response = execute_request(
-        &fx.container,
+    let response = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::GET,
-            "/admin/files/orphan/download",
-            &fx.session,
-            bytes::Bytes::new(),
-        ),
+        "GET",
+        "/admin/files/orphan/download",
+        &fx.session,
+        Value::Null,
     )
     .await;
-    assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
-    let body = match &response.body {
-        forge_web::ResponseBody::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
-        _ => String::new(),
-    };
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let body = String::from_utf8_lossy(&body_bytes(response).await).into_owned();
     assert!(
         !body.contains("missing.png"),
         "must not leak object key: {body}"

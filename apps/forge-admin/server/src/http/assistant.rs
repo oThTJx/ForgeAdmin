@@ -1,11 +1,15 @@
 //! `POST /admin/assistant/chat` — operator/customer assistant (feature `assistant`).
 
+use axum::extract::State;
+use axum::routing::post;
+use axum::{Json, Router};
 use forge_assistant::{
     chat, AssistantRuntime, AssistantSession, ChatInput, ChatReply, SessionId, ToolCall,
 };
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
-use forge_web::{Inject, Json, WebError};
+use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
+use http::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -42,7 +46,7 @@ pub enum ChatResponseBody {
 /// Session-authenticated assistant chat. Feature-gated; requires `[ai]` + `assistant`.
 pub async fn assistant_chat(
     user: CurrentUser,
-    Inject(gateway): Inject<AssistantGateway>,
+    State(gateway): State<AssistantGateway>,
     Json(body): Json<ChatRequestBody>,
 ) -> Result<Json<serde_json::Value>, WebError> {
     if !permissions_grant(
@@ -98,6 +102,15 @@ fn scoped_session_id(
         return Err("invalid assistant session id".into());
     }
     Ok(format!("{user_id}:{label}"))
+}
+
+/// Protected operator assistant routes (state already applied).
+pub fn protected_routes(gateway: AssistantGateway) -> RouterContribution {
+    let catalog = RouteCatalog::new().route(Method::POST, "/admin/assistant/chat");
+    let router = Router::new()
+        .route("/admin/assistant/chat", post(assistant_chat))
+        .with_state(gateway);
+    RouterContribution::new(router, catalog)
 }
 
 #[cfg(test)]

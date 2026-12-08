@@ -1,14 +1,20 @@
 //! `POST /mcp` — streamable HTTP MCP transport (Plan 3B Task 8, feature `mcp-http`).
 //! Admin surfaces: `GET /admin/mcp/tools`, `GET /admin/mcp/audit` (Task 28).
 
+use axum::extract::{Query, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use forge_admin_runtime::AdminPrincipal;
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
 use forge_mcp::{handle_rpc_as, FixtureServer};
-use forge_web::{Headers, Inject, Json, OriginPolicy, PeerAddr, Query, WebError};
+use forge_module_system::PeerAddr;
+use forge_web_axum::{OriginPolicy, RouteCatalog, RouterContribution, WebError};
+use http::{HeaderMap, Method};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -78,10 +84,10 @@ impl SessionRateLimit {
 /// `POST /mcp` — session cookie auth (middleware), same-origin, per-session rate limit.
 pub async fn mcp_http(
     user: CurrentUser,
-    Headers(headers): Headers,
+    headers: HeaderMap,
     peer: PeerAddr,
-    Inject(policy): Inject<std::sync::Arc<OriginPolicy>>,
-    Inject(gateway): Inject<McpHttpGateway>,
+    State(policy): State<std::sync::Arc<OriginPolicy>>,
+    State(gateway): State<McpHttpGateway>,
     Json(req): Json<Value>,
 ) -> Result<Json<Value>, WebError> {
     policy.check(
@@ -127,7 +133,7 @@ fn require_mcp_view(user: &CurrentUser) -> Result<(), WebError> {
 /// `GET /admin/mcp/tools` — allowlisted tool list for operators.
 pub async fn mcp_tools(
     user: CurrentUser,
-    Inject(gateway): Inject<McpHttpGateway>,
+    State(gateway): State<McpHttpGateway>,
 ) -> Result<Json<Value>, WebError> {
     require_mcp_view(&user)?;
     let listed = gateway.server.tools_list();
@@ -145,7 +151,7 @@ pub struct McpAuditQuery {
 /// `GET /admin/mcp/audit` — recent MCP tool calls (newest first).
 pub async fn mcp_audit(
     user: CurrentUser,
-    Inject(gateway): Inject<McpHttpGateway>,
+    State(gateway): State<McpHttpGateway>,
     Query(query): Query<McpAuditQuery>,
 ) -> Result<Json<Value>, WebError> {
     require_mcp_view(&user)?;
@@ -166,4 +172,37 @@ pub async fn mcp_audit(
         })
         .collect();
     Ok(Json(json!({ "data": calls, "total": calls.len() })))
+}
+
+#[derive(Clone)]
+pub struct McpHttpState {
+    pub gateway: McpHttpGateway,
+    pub policy: Arc<OriginPolicy>,
+}
+
+impl axum::extract::FromRef<McpHttpState> for McpHttpGateway {
+    fn from_ref(state: &McpHttpState) -> Self {
+        state.gateway.clone()
+    }
+}
+
+impl axum::extract::FromRef<McpHttpState> for Arc<OriginPolicy> {
+    fn from_ref(state: &McpHttpState) -> Self {
+        state.policy.clone()
+    }
+}
+
+/// MCP public POST + admin tools/audit (state already applied).
+/// `POST /mcp` is mounted on the protected (session) router by the host.
+pub fn protected_routes(state: McpHttpState) -> RouterContribution {
+    let catalog = RouteCatalog::new()
+        .route(Method::POST, "/mcp")
+        .route(Method::GET, "/admin/mcp/tools")
+        .route(Method::GET, "/admin/mcp/audit");
+    let router = Router::new()
+        .route("/mcp", post(mcp_http))
+        .route("/admin/mcp/tools", get(mcp_tools))
+        .route("/admin/mcp/audit", get(mcp_audit))
+        .with_state(state);
+    RouterContribution::new(router, catalog)
 }

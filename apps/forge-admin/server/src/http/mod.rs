@@ -11,6 +11,7 @@ pub mod handlers;
 pub mod kb;
 #[cfg(feature = "mcp-http")]
 pub mod mcp;
+pub mod realtime;
 #[cfg(feature = "agent-run")]
 pub mod runs;
 
@@ -21,13 +22,12 @@ pub use customer_assistant::{
     customer_assistant_chat, customer_assistant_escalate, CustomerAssistantGateway,
     CustomerPrincipal, CustomerSessionSigner, CUSTOMER_SESSION_SECRET_ENV,
 };
-pub use handlers::{
-    docs, health, metrics, openapi, ready, realtime_ws, DbPing, MetricsDoc, OpenApiDoc, ReadyDeps,
-};
+pub use handlers::{docs, health, DbPing, MetricsDoc, MetricsQuery, OpenApiDoc, ReadyDeps};
 #[cfg(feature = "assistant")]
 pub use kb::{kb_rebuild, kb_search, kb_status, KbGateway};
 #[cfg(feature = "mcp-http")]
 pub use mcp::{mcp_audit, mcp_http, mcp_tools, McpHttpGateway};
+pub use realtime::{realtime_ws, RealtimeState};
 #[cfg(feature = "agent-run")]
 pub use runs::{
     get_run, get_run_artifacts, get_run_steps, list_run_kinds, list_runs, restart_run, review_run,

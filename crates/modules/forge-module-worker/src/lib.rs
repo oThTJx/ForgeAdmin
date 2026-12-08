@@ -3,8 +3,7 @@
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_jobs::{JobDefinition, JobFuture, JobHandler, JobHandlerContribution, JobInvokeContext};
 use forge_kernel::module::{
-    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use std::future::Future;
 use std::pin::Pin;
@@ -32,7 +31,7 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .provides("jobs.worker")
 }
 
-pub fn build(_ctx: &ModuleBuildContext) -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
+pub fn build() -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
     Ok(std::sync::Arc::new(WorkerModule))
 }
 
@@ -62,11 +61,12 @@ impl Module for WorkerModule {
 
 impl ContributedModule for WorkerModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        let mut contributions = ModuleContributions::default();
-        contributions.jobs = JobHandlerContribution::single(
-            JobDefinition::new(ECHO_JOB_NAME).permission("task.run"),
-            Arc::new(EchoJob),
-        );
-        Ok(contributions)
+        Ok(ModuleContributions {
+            jobs: JobHandlerContribution::single(
+                JobDefinition::new(ECHO_JOB_NAME).permission("task.run"),
+                Arc::new(EchoJob),
+            ),
+            ..ModuleContributions::default()
+        })
     }
 }

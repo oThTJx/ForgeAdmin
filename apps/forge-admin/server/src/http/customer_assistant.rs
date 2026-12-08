@@ -1,5 +1,10 @@
 //! Customer-facing assistant routes (feature `assistant`).
 
+use axum::extract::FromRequestParts;
+use axum::extract::State;
+use axum::http::request::Parts;
+use axum::routing::post;
+use axum::{Json, Router};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use forge_assistant::{
@@ -7,13 +12,12 @@ use forge_assistant::{
     ChatReply, HandoffLog, SessionId, ToolCall,
 };
 use forge_kernel::core::{AttrMap, Identity};
-use forge_web::{FromRequestParts, Headers, Inject, Json, RequestEnv, WebError, WebResult};
+use forge_web_axum::{PublicRouterContribution, RouteCatalog, WebError};
 use hmac::{Hmac, Mac};
+use http::{HeaderMap, Method};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::Sha256;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -126,32 +130,34 @@ impl CustomerPrincipal {
     }
 }
 
-impl FromRequestParts for CustomerPrincipal {
-    fn from_parts<'a>(
-        env: &'a RequestEnv,
-    ) -> Pin<Box<dyn Future<Output = WebResult<Self>> + Send + 'a>> {
-        Box::pin(async move {
-            let Headers(headers) = Headers::from_parts(env).await?;
-            let authorization = headers
-                .get(http::header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.strip_prefix("Bearer "))
-                .ok_or_else(|| WebError::Unauthorized("missing customer bearer token".into()))?;
-            let secret = std::env::var(CUSTOMER_SESSION_SECRET_ENV).map_err(|_| {
-                WebError::Unauthorized("customer session auth is not configured".into())
-            })?;
-            let signer = CustomerSessionSigner::new(&secret).map_err(|_| {
-                WebError::Unauthorized("customer session auth is misconfigured".into())
-            })?;
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_err(|_| WebError::Unauthorized("invalid system clock".into()))?
-                .as_secs();
-            let claims = signer
-                .verify(authorization, now)
-                .map_err(WebError::Unauthorized)?;
-            Ok(CustomerPrincipal::from_user_id(claims.sub))
-        })
+impl<S> FromRequestParts<S> for CustomerPrincipal
+where
+    S: Send + Sync,
+{
+    type Rejection = WebError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let headers = HeaderMap::from_request_parts(parts, _state)
+            .await
+            .map_err(|_| WebError::Unauthorized("missing headers".into()))?;
+        let authorization = headers
+            .get(http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .ok_or_else(|| WebError::Unauthorized("missing customer bearer token".into()))?;
+        let secret = std::env::var(CUSTOMER_SESSION_SECRET_ENV).map_err(|_| {
+            WebError::Unauthorized("customer session auth is not configured".into())
+        })?;
+        let signer = CustomerSessionSigner::new(&secret)
+            .map_err(|_| WebError::Unauthorized("customer session auth is misconfigured".into()))?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| WebError::Unauthorized("invalid system clock".into()))?
+            .as_secs();
+        let claims = signer
+            .verify(authorization, now)
+            .map_err(WebError::Unauthorized)?;
+        Ok(CustomerPrincipal::from_user_id(claims.sub))
     }
 }
 
@@ -185,7 +191,7 @@ pub struct EscalateBody {
 /// `POST /assistant/chat` — requires a signed customer bearer token.
 pub async fn customer_assistant_chat(
     principal: CustomerPrincipal,
-    Inject(gateway): Inject<CustomerAssistantGateway>,
+    State(gateway): State<CustomerAssistantGateway>,
     Json(body): Json<CustomerChatBody>,
 ) -> Result<Json<serde_json::Value>, WebError> {
     require_customer(&gateway.profile).map_err(WebError::Forbidden)?;
@@ -229,7 +235,7 @@ pub async fn customer_assistant_chat(
 /// `POST /assistant/escalate` — write one handoff record.
 pub async fn customer_assistant_escalate(
     principal: CustomerPrincipal,
-    Inject(gateway): Inject<CustomerAssistantGateway>,
+    State(gateway): State<CustomerAssistantGateway>,
     Json(body): Json<EscalateBody>,
 ) -> Result<Json<serde_json::Value>, WebError> {
     require_customer(&gateway.profile).map_err(WebError::Forbidden)?;
@@ -258,6 +264,18 @@ fn customer_scoped_session_id(
         return Err("invalid customer assistant session id".into());
     }
     Ok(format!("cust:{customer_id}:{label}"))
+}
+
+/// Public customer assistant routes (state already applied).
+pub fn public_routes(gateway: CustomerAssistantGateway) -> PublicRouterContribution {
+    let catalog = RouteCatalog::new()
+        .route(Method::POST, "/assistant/chat")
+        .route(Method::POST, "/assistant/escalate");
+    let router = Router::new()
+        .route("/assistant/chat", post(customer_assistant_chat))
+        .route("/assistant/escalate", post(customer_assistant_escalate))
+        .with_state(gateway);
+    PublicRouterContribution::new(router, catalog)
 }
 
 #[cfg(test)]

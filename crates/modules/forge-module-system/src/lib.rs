@@ -66,16 +66,16 @@ pub use enterprise_auth::{PgApiKeyStore, PgMfaPendingStore, PgTotpStore, PgWebAu
 pub use pg_catalog::{PgCatalog, SCHEMA_SQL as PG_CATALOG_SCHEMA_SQL};
 
 pub use routes::{
-    SharedCaptchas, SharedCatalog, SharedHasher, SharedInvalidation, SharedSessions,
-    SharedTotpVerifier, SharedUsers, SharedWebAuthn,
+    protected_routes, public_routes, PeerAddr, SharedAdminRuntime, SharedCaptchas, SharedCatalog,
+    SharedHasher, SharedInvalidation, SharedPermissionCodes, SharedPublisher, SharedSessions,
+    SharedTotpVerifier, SharedUsers, SharedWebAuthn, SystemState,
 };
 
 use forge_admin_runtime::{AdminActionSpec, AdminFieldSpec, AdminResourceSpec, MenuSeed};
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{RelationKind, RelationSpec, ResourceViews, ViewKind, ViewSpec};
 use forge_kernel::module::{
-    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use std::future::Future;
 use std::pin::Pin;
@@ -667,7 +667,7 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .provides("permissions")
 }
 
-pub fn build(_ctx: &ModuleBuildContext) -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
+pub fn build() -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
     Ok(std::sync::Arc::new(SystemModule))
 }
 
@@ -710,21 +710,18 @@ impl ContributedModule for SystemModule {
             AdminResourceContribution, MenuContribution, MigrationContribution,
             PermissionContribution,
         };
-        use forge_web::{PublicRouterContribution, RouterContribution};
-        use routes::{protected_routes, public_routes};
 
-        let mut contributions = ModuleContributions::default();
-        contributions.migrations = MigrationContribution::from_fragments(
-            MODULE_ID,
-            enterprise_auth::migration_fragments(),
-        );
-        contributions.menus = MenuContribution::from_seeds(menu_seeds());
-        contributions.permissions = PermissionContribution::from_codes(permission_codes());
-        contributions.resources =
-            AdminResourceContribution::from_resources(system_audit_resources());
-        contributions.public_routes = PublicRouterContribution::from_router(public_routes());
-        contributions.protected_routes = RouterContribution::from_router(protected_routes());
-        Ok(contributions)
+        // HTTP routers are mounted by the host after SystemState / SharedAdmin exist.
+        Ok(ModuleContributions {
+            migrations: MigrationContribution::from_fragments(
+                MODULE_ID,
+                enterprise_auth::migration_fragments(),
+            ),
+            menus: MenuContribution::from_seeds(menu_seeds()),
+            permissions: PermissionContribution::from_codes(permission_codes()),
+            resources: AdminResourceContribution::from_resources(system_audit_resources()),
+            ..ModuleContributions::default()
+        })
     }
 }
 

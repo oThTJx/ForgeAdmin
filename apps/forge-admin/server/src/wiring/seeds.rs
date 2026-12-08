@@ -1,9 +1,8 @@
-//! Product seed runner (ledger-backed) using the sealed ModuleApp Container.
+//! Product seed runner (ledger-backed).
 
 use crate::database::seeders::{product_seed_registry, ProductSeedInput};
 use forge_admin_runtime::MenuSeed;
 use forge_data_postgres::PgDatabase;
-use forge_kernel::di::Container;
 use forge_module_messaging::InboxStore;
 use forge_module_system::{SharedCatalog, SharedHasher, SharedUsers};
 use forge_seed::{context, PgSeedStore, SeedRunner, DEFAULT_SEED_LOCK_KEY};
@@ -19,7 +18,6 @@ pub(crate) struct SeedRunInput<'a> {
     pub hasher: SharedHasher,
     pub inbox: Option<Arc<dyn InboxStore>>,
     pub menus: Vec<MenuSeed>,
-    pub container: Container,
 }
 
 pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
@@ -33,7 +31,6 @@ pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
         hasher,
         inbox,
         menus,
-        container,
     } = input;
     let seed_store = PgSeedStore::new(db.clone());
     seed_store
@@ -51,7 +48,7 @@ pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
         seed_samples,
     })
     .map_err(|e| format!("product seed registry: {e}"))?;
-    let runner_ctx = context(container);
+    let runner_ctx = context();
     let ledger = Arc::new(seed_store.clone());
     seed_store
         .run_locked(DEFAULT_SEED_LOCK_KEY, async move |_db| {

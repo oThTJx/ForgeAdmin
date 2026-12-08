@@ -8,6 +8,8 @@ use forge_admin_server::host::{self, HostBuildInput};
 use forge_data_postgres::PgDatabase;
 use forge_seed::{PgSeedStore, SeedLedger};
 
+static SEED_DB_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn open_db() -> Option<(String, PgDatabase)> {
     let Some(url) = support::database_url_from_env() else {
         eprintln!("FORGE_DATABASE_URL unset -- explicit Postgres skip");
@@ -28,6 +30,7 @@ fn test_config(database_url: &str, run_seeds: bool, seed_samples: bool) -> AppCo
 
 #[tokio::test]
 async fn startup_twice_is_idempotent() {
+    let _db_guard = SEED_DB_LOCK.lock().await;
     let Some((url, db)) = open_db().await else {
         return;
     };
@@ -62,6 +65,7 @@ async fn startup_twice_is_idempotent() {
 
 #[tokio::test]
 async fn disabled_seeding_writes_nothing() {
+    let _db_guard = SEED_DB_LOCK.lock().await;
     let Some((url, db)) = open_db().await else {
         return;
     };
@@ -84,6 +88,7 @@ async fn disabled_seeding_writes_nothing() {
 
 #[tokio::test]
 async fn samples_opt_in_default_off() {
+    let _db_guard = SEED_DB_LOCK.lock().await;
     let Some((url, db)) = open_db().await else {
         return;
     };

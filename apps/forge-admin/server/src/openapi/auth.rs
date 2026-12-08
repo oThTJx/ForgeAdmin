@@ -1,6 +1,7 @@
 //! System auth / session / admin OpenAPI routes.
 
-use forge_web::{Method, OpenApiBuilder};
+use forge_web_axum::OpenApiBuilder;
+use http::Method;
 
 use super::common::{protected, public_op};
 

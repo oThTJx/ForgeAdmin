@@ -52,8 +52,8 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
   `profile.toml` + `bundles/*.bundle.toml`.
 - Hosts must consume Contribution slots from `ModuleApp` / `ModuleRegistration`,
   not free-function seed/route bypass APIs.
-- Request DI is the sealed ModuleApp Container (host seeds + module `bind*` +
-  host Shared* on `ModuleRegistration::services_mut`); do not build a second graph.
+- Startup services are typed `HostServices` + Axum `State`/`FromRef`. There is
+  no `forge_kernel::di` / `Inject` / TypeId locator (ADR-025).
 - Profiles proving non-Admin base: `apps/api-minimal`, `apps/worker`.
 
 ## Migrations

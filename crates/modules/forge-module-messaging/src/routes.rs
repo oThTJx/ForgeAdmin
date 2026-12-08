@@ -3,16 +3,18 @@
 use crate::campaign::CampaignStore;
 use crate::inbox::InboxStore;
 use crate::suppress::{new_suppression_id, SuppressionRecord, SuppressionStore};
+use axum::extract::{Path, Query, State};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use forge_admin_runtime::{AuditEntry, SharedAudit};
 use forge_auth::{unix_now, CurrentUser};
 use forge_kernel::core::{permissions_grant, ActorKind, IdempotencyKey, Identity, ModuleContext};
 use forge_module_messaging_api::{
     Audience, CampaignRequest, Channel, MessagePublisher, NotifyRequest,
 };
-use forge_web::{
-    HandlerFn, HandlerFnBody, Headers, Inject, Json, Path, Query, ResponseBody, Router, WebError,
-    WebResponse,
-};
+use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
+use http::{HeaderMap, Method};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -92,11 +94,10 @@ fn parse_page(params: &BTreeMap<String, String>) -> (u64, u64) {
 }
 
 fn client_idempotency_key(
-    headers: &Headers,
+    headers: &HeaderMap,
     body_key: Option<&str>,
 ) -> Result<IdempotencyKey, WebError> {
     let from_header = headers
-        .0
         .get(IDEMPOTENCY_HEADER)
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
@@ -122,7 +123,7 @@ fn map_api(err: forge_module_messaging_api::ApiError) -> WebError {
 
 async fn list_inbox(
     user: CurrentUser,
-    Inject(store): Inject<SharedInbox>,
+    State(store): State<SharedInbox>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
@@ -145,7 +146,7 @@ struct ReadIn {
 
 async fn mark_read(
     user: CurrentUser,
-    Inject(store): Inject<SharedInbox>,
+    State(store): State<SharedInbox>,
     Json(input): Json<ReadIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
@@ -158,7 +159,7 @@ async fn mark_read(
 
 async fn mark_unread(
     user: CurrentUser,
-    Inject(store): Inject<SharedInbox>,
+    State(store): State<SharedInbox>,
     Json(input): Json<ReadIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
@@ -177,7 +178,7 @@ struct AssignIn {
 
 async fn assign_inbox(
     user: CurrentUser,
-    Inject(store): Inject<SharedInbox>,
+    State(store): State<SharedInbox>,
     Json(input): Json<AssignIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
@@ -196,7 +197,7 @@ async fn assign_inbox(
 
 async fn read_all(
     user: CurrentUser,
-    Inject(store): Inject<SharedInbox>,
+    State(store): State<SharedInbox>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.inbox.read")?;
     let updated = store
@@ -287,7 +288,7 @@ fn into_request(input: CampaignIn) -> CampaignRequest {
 
 async fn preview_campaign(
     user: CurrentUser,
-    Inject(publisher): Inject<SharedPublisher>,
+    State(publisher): State<SharedPublisher>,
     Json(input): Json<CampaignIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.create")
@@ -308,7 +309,7 @@ async fn preview_campaign(
 
 async fn save_draft(
     user: CurrentUser,
-    Inject(publisher): Inject<SharedPublisher>,
+    State(publisher): State<SharedPublisher>,
     Json(input): Json<CampaignIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.create")?;
@@ -323,8 +324,8 @@ async fn save_draft(
 
 async fn send_campaign(
     user: CurrentUser,
-    headers: Headers,
-    Inject(publisher): Inject<SharedPublisher>,
+    headers: HeaderMap,
+    State(publisher): State<SharedPublisher>,
     Json(input): Json<CampaignIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.send")?;
@@ -341,7 +342,7 @@ async fn send_campaign(
 async fn cancel_campaign(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(publisher): Inject<SharedPublisher>,
+    State(publisher): State<SharedPublisher>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.send")
         .or_else(|_| require_perm(&user, "messaging.campaign.create"))?;
@@ -356,7 +357,7 @@ async fn cancel_campaign(
 
 async fn list_suppressions(
     user: CurrentUser,
-    Inject(store): Inject<SharedSuppressions>,
+    State(store): State<SharedSuppressions>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.suppression.manage")
@@ -375,8 +376,8 @@ struct SuppressIn {
 
 async fn add_suppression(
     user: CurrentUser,
-    Inject(store): Inject<SharedSuppressions>,
-    Inject(audit): Inject<SharedAudit>,
+    State(store): State<SharedSuppressions>,
+    State(audit): State<SharedAudit>,
     Json(input): Json<SuppressIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.suppression.manage")?;
@@ -418,8 +419,8 @@ async fn add_suppression(
 async fn remove_suppression(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(store): Inject<SharedSuppressions>,
-    Inject(audit): Inject<SharedAudit>,
+    State(store): State<SharedSuppressions>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.suppression.manage")?;
     let removed = store.remove(&id).await.map_err(WebError::Internal)?;
@@ -441,7 +442,7 @@ async fn remove_suppression(
 
 async fn channel_capabilities(
     user: CurrentUser,
-    Inject(publisher): Inject<SharedPublisher>,
+    State(publisher): State<SharedPublisher>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.read")
         .or_else(|_| require_perm(&user, "messaging.campaign.send"))
@@ -452,7 +453,7 @@ async fn channel_capabilities(
 
 async fn list_campaigns(
     user: CurrentUser,
-    Inject(store): Inject<SharedCampaigns>,
+    State(store): State<SharedCampaigns>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.read")?;
@@ -467,7 +468,7 @@ async fn list_campaigns(
 async fn get_campaign(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(store): Inject<SharedCampaigns>,
+    State(store): State<SharedCampaigns>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.read")?;
     let row = store
@@ -480,7 +481,7 @@ async fn get_campaign(
 
 async fn list_deliveries(
     user: CurrentUser,
-    Inject(store): Inject<SharedCampaigns>,
+    State(store): State<SharedCampaigns>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.delivery.read")?;
@@ -524,9 +525,9 @@ fn deliveries_to_csv(rows: &[crate::campaign::DeliveryRecord]) -> String {
 
 async fn export_deliveries(
     user: CurrentUser,
-    Inject(store): Inject<SharedCampaigns>,
+    State(store): State<SharedCampaigns>,
     Query(params): Query<BTreeMap<String, String>>,
-) -> Result<WebResponse, WebError> {
+) -> Result<Response, WebError> {
     require_perm(&user, "messaging.delivery.read")?;
     let campaign_id = params.get("campaign_id").map(String::as_str);
     let (rows, _) = store
@@ -543,18 +544,14 @@ async fn export_deliveries(
         http::header::CONTENT_DISPOSITION,
         http::HeaderValue::from_static("attachment; filename=\"deliveries.csv\""),
     );
-    Ok(WebResponse {
-        status: http::StatusCode::OK,
-        headers,
-        body: ResponseBody::Bytes(bytes::Bytes::from(csv)),
-    })
+    Ok((http::StatusCode::OK, headers, bytes::Bytes::from(csv)).into_response())
 }
 
 /// Test/helper: notify a single user (requires campaign.send for now).
 async fn notify_user(
     user: CurrentUser,
-    headers: Headers,
-    Inject(publisher): Inject<SharedPublisher>,
+    headers: HeaderMap,
+    State(publisher): State<SharedPublisher>,
     Json(input): Json<NotifyRequest>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "messaging.campaign.send")?;
@@ -570,60 +567,80 @@ async fn notify_user(
     Ok(Json(json!({ "data": { "id": id } })))
 }
 
-pub(crate) fn protected_routes() -> Router {
-    Router::new()
-        .get("/admin/messaging/inbox", HandlerFn::new(list_inbox))
-        .post("/admin/messaging/inbox/read", HandlerFnBody::new(mark_read))
-        .post(
-            "/admin/messaging/inbox/unread",
-            HandlerFnBody::new(mark_unread),
-        )
-        .post(
-            "/admin/messaging/inbox/assign",
-            HandlerFnBody::new(assign_inbox),
-        )
-        .post("/admin/messaging/inbox/read-all", HandlerFn::new(read_all))
-        .get(
-            "/admin/messaging/channels",
-            HandlerFn::new(channel_capabilities),
-        )
-        .get(
+#[derive(Clone)]
+pub struct MessagingHttpState {
+    pub inbox: SharedInbox,
+    pub campaigns: SharedCampaigns,
+    pub publisher: SharedPublisher,
+    pub suppressions: SharedSuppressions,
+    pub audit: SharedAudit,
+}
+
+macro_rules! msg_from_ref {
+    ($field:ident, $ty:ty) => {
+        impl axum::extract::FromRef<MessagingHttpState> for $ty {
+            fn from_ref(state: &MessagingHttpState) -> Self {
+                state.$field.clone()
+            }
+        }
+    };
+}
+msg_from_ref!(inbox, SharedInbox);
+msg_from_ref!(campaigns, SharedCampaigns);
+msg_from_ref!(publisher, SharedPublisher);
+msg_from_ref!(suppressions, SharedSuppressions);
+msg_from_ref!(audit, SharedAudit);
+
+/// Protected messaging routes (state already applied).
+pub fn protected_routes(state: MessagingHttpState) -> RouterContribution {
+    let catalog = RouteCatalog::new()
+        .route(Method::GET, "/admin/messaging/inbox")
+        .route(Method::POST, "/admin/messaging/inbox/read")
+        .route(Method::POST, "/admin/messaging/inbox/unread")
+        .route(Method::POST, "/admin/messaging/inbox/assign")
+        .route(Method::POST, "/admin/messaging/inbox/read-all")
+        .route(Method::GET, "/admin/messaging/channels")
+        .route(Method::GET, "/admin/messaging/suppressions")
+        .route(Method::POST, "/admin/messaging/suppressions")
+        .route(Method::POST, "/admin/messaging/suppressions/{id}/delete")
+        .route(Method::GET, "/admin/messaging/campaigns")
+        .route(Method::POST, "/admin/messaging/campaigns")
+        .route(Method::GET, "/admin/messaging/campaigns/{id}")
+        .route(Method::POST, "/admin/messaging/campaigns/preview")
+        .route(Method::POST, "/admin/messaging/campaigns/send")
+        .route(Method::POST, "/admin/messaging/campaigns/{id}/cancel")
+        .route(Method::GET, "/admin/messaging/deliveries")
+        .route(Method::GET, "/admin/messaging/deliveries/export")
+        .route(Method::POST, "/admin/messaging/notify");
+    let router = Router::new()
+        .route("/admin/messaging/inbox", get(list_inbox))
+        .route("/admin/messaging/inbox/read", post(mark_read))
+        .route("/admin/messaging/inbox/unread", post(mark_unread))
+        .route("/admin/messaging/inbox/assign", post(assign_inbox))
+        .route("/admin/messaging/inbox/read-all", post(read_all))
+        .route("/admin/messaging/channels", get(channel_capabilities))
+        .route(
             "/admin/messaging/suppressions",
-            HandlerFn::new(list_suppressions),
+            get(list_suppressions).post(add_suppression),
         )
-        .post(
-            "/admin/messaging/suppressions",
-            HandlerFnBody::new(add_suppression),
-        )
-        .post(
+        .route(
             "/admin/messaging/suppressions/{id}/delete",
-            HandlerFn::new(remove_suppression),
+            post(remove_suppression),
         )
-        .get("/admin/messaging/campaigns", HandlerFn::new(list_campaigns))
-        .post("/admin/messaging/campaigns", HandlerFnBody::new(save_draft))
-        .get(
-            "/admin/messaging/campaigns/{id}",
-            HandlerFn::new(get_campaign),
+        .route(
+            "/admin/messaging/campaigns",
+            get(list_campaigns).post(save_draft),
         )
-        .post(
-            "/admin/messaging/campaigns/preview",
-            HandlerFnBody::new(preview_campaign),
-        )
-        .post(
-            "/admin/messaging/campaigns/send",
-            HandlerFnBody::new(send_campaign),
-        )
-        .post(
+        .route("/admin/messaging/campaigns/{id}", get(get_campaign))
+        .route("/admin/messaging/campaigns/preview", post(preview_campaign))
+        .route("/admin/messaging/campaigns/send", post(send_campaign))
+        .route(
             "/admin/messaging/campaigns/{id}/cancel",
-            HandlerFn::new(cancel_campaign),
+            post(cancel_campaign),
         )
-        .get(
-            "/admin/messaging/deliveries",
-            HandlerFn::new(list_deliveries),
-        )
-        .get(
-            "/admin/messaging/deliveries/export",
-            HandlerFn::new(export_deliveries),
-        )
-        .post("/admin/messaging/notify", HandlerFnBody::new(notify_user))
+        .route("/admin/messaging/deliveries", get(list_deliveries))
+        .route("/admin/messaging/deliveries/export", get(export_deliveries))
+        .route("/admin/messaging/notify", post(notify_user))
+        .with_state(state);
+    RouterContribution::new(router, catalog)
 }

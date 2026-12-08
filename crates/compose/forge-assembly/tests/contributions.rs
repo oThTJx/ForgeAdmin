@@ -76,10 +76,14 @@ fn merges_fixed_fields_and_keeps_empty_families_distinct() {
 
 #[test]
 fn duplicate_job_names_fail_closed() {
-    let mut left = ModuleContributions::default();
-    left.jobs = JobHandlerContribution::single(JobDefinition::new("demo.echo"), Arc::new(EchoJob));
-    let mut right = ModuleContributions::default();
-    right.jobs = JobHandlerContribution::single(JobDefinition::new("demo.echo"), Arc::new(EchoJob));
+    let mut left = ModuleContributions {
+        jobs: JobHandlerContribution::single(JobDefinition::new("demo.echo"), Arc::new(EchoJob)),
+        ..ModuleContributions::default()
+    };
+    let right = ModuleContributions {
+        jobs: JobHandlerContribution::single(JobDefinition::new("demo.echo"), Arc::new(EchoJob)),
+        ..ModuleContributions::default()
+    };
 
     let error = left.merge(right).expect_err("duplicate job");
     assert!(error.to_string().contains("demo.echo"));

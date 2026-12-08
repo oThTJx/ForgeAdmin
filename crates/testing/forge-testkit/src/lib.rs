@@ -13,7 +13,7 @@ pub use trace::{TestTrace, TraceEvent};
 
 #[cfg(feature = "web")]
 pub mod web {
-    pub use forge_web::MemoryIdempotencyStore;
+    pub use forge_web_axum::MemoryIdempotencyStore;
 }
 
 #[cfg(feature = "data")]

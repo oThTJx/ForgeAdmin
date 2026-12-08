@@ -19,15 +19,16 @@ created avoidable Rust-specific problems:
 
 ## Decision
 
-1. **Axum owns HTTP matching.** The Axum adapter builds a native route tree from
-   Forge's route metadata collection. Production request routing must not
-   linearly scan patterns. `forge_web::Router` is a route/document collection
-   only; it has no request matcher or linear `dispatch` fallback.
-2. **Services are immutable startup singletons.** Service factories execute
-   during module assembly, fail startup on construction errors, and resolve
-   synchronously after the registry is sealed. Do not add scoped/transient
-   lifetimes or a parallel dependency graph without a concrete runtime
-   requirement and a new ADR.
+1. **Axum owns HTTP matching.** Production hosts and Modules mount native
+   `axum::Router` trees. `forge-web-axum` keeps shared helpers
+   (`WebError`, `RouteCatalog`, Tower middleware, OpenAPI builder). There is no
+   separate Forge request matcher, `RequestEnv`, or linear `dispatch` fallback.
+2. **Services are typed startup values.** The host builds an immutable
+   `HostServices` (and per-module state) before Module factories run. Missing
+   required slots fail closed at build time. Handlers take concrete Axum
+   `State` / `FromRef` extractors. Do not reintroduce a TypeId service locator,
+   `Inject`, scoped/transient lifetimes, or a parallel dependency graph without
+   a concrete runtime requirement and a new ADR.
 3. **TanStack Query owns page-resource caching.** Query keys encode every input
    that changes the response. Do not add resource-level memory caches, race
    counters, or manual invalidation maps beside QueryClient.

@@ -4,6 +4,8 @@ Process and composition primitives. Must not depend on HTTP, SQL, or product plu
 
 | Crate | Responsibility |
 |-------|----------------|
-| `forge-kernel` | Unified kernel: `core` (errors, cancel, authz), `di`, `lifecycle`, `module`, `config`, `context` |
+| `forge-kernel` | Unified kernel: `core` (errors, cancel, authz), `lifecycle`, `module`, `config`, `context`, `hot_swap`, `runtime` |
 
-Import modules as `forge_kernel::core`, `forge_kernel::di`, etc.
+Import modules as `forge_kernel::core`, `forge_kernel::module`, etc.
+
+Typed startup services are host-owned (`HostServices`); there is no kernel DI layer (ADR-025).

@@ -6,12 +6,16 @@
 //! - `POST /admin/runs/{id}/review` — approve/reject (`runs.review`, no self-approval)
 //! - `POST /admin/runs/{id}/restart` — recover pending/waiting execution
 
+use axum::extract::{Path, Query, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
 use forge_run::{
     AgentRun, RunId, RunLifecycleStore, RunStatus, RunTrigger, TriggerError, TriggerRequest,
 };
-use forge_web::{Inject, Json, Path, Query, WebError};
+use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
+use http::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -117,7 +121,7 @@ pub struct StartRunResponse {
 
 pub async fn start_run(
     user: CurrentUser,
-    Inject(gateway): Inject<RunsGateway>,
+    State(gateway): State<RunsGateway>,
     Json(body): Json<StartRunBody>,
 ) -> Result<Json<Value>, WebError> {
     require_create(&user, &gateway)?;
@@ -167,7 +171,7 @@ pub struct ReviewRunBody {
 pub async fn review_run(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(gateway): Inject<RunsGateway>,
+    State(gateway): State<RunsGateway>,
     Json(body): Json<ReviewRunBody>,
 ) -> Result<Json<Value>, WebError> {
     require_review(&user, &gateway)?;
@@ -211,7 +215,7 @@ pub async fn review_run(
 
 pub async fn list_runs(
     user: CurrentUser,
-    Inject(gateway): Inject<RunsGateway>,
+    State(gateway): State<RunsGateway>,
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
     require_create(&user, &gateway)?;
@@ -244,7 +248,7 @@ pub async fn list_runs(
 /// Executable run kinds contributed by enabled Modules (fail-closed when empty).
 pub async fn list_run_kinds(
     user: CurrentUser,
-    Inject(gateway): Inject<RunsGateway>,
+    State(gateway): State<RunsGateway>,
 ) -> Result<Json<Value>, WebError> {
     require_create(&user, &gateway)?;
     Ok(Json(json!({
@@ -256,7 +260,7 @@ pub async fn list_run_kinds(
 pub async fn get_run(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(gateway): Inject<RunsGateway>,
+    State(gateway): State<RunsGateway>,
 ) -> Result<Json<Value>, WebError> {
     require_create(&user, &gateway)?;
     let run = gateway.store.load(&RunId(id)).map_err(|e| match e {
@@ -269,7 +273,7 @@ pub async fn get_run(
 pub async fn get_run_steps(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(gateway): Inject<RunsGateway>,
+    State(gateway): State<RunsGateway>,
 ) -> Result<Json<Value>, WebError> {
     require_create(&user, &gateway)?;
     let run = gateway.store.load(&RunId(id)).map_err(|e| match e {
@@ -288,7 +292,7 @@ pub async fn get_run_steps(
 pub async fn get_run_artifacts(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(gateway): Inject<RunsGateway>,
+    State(gateway): State<RunsGateway>,
 ) -> Result<Json<Value>, WebError> {
     require_create(&user, &gateway)?;
     let run = gateway.store.load(&RunId(id)).map_err(|e| match e {
@@ -301,7 +305,7 @@ pub async fn get_run_artifacts(
 pub async fn restart_run(
     user: CurrentUser,
     Path(id): Path<String>,
-    Inject(gateway): Inject<RunsGateway>,
+    State(gateway): State<RunsGateway>,
 ) -> Result<Json<Value>, WebError> {
     require_create(&user, &gateway)?;
     let run_id = RunId(id);
@@ -320,6 +324,29 @@ pub async fn restart_run(
     }
     gateway.spawn_execute(run_id.clone(), run.kind.clone());
     Ok(Json(json!({ "ok": true, "run_id": run_id.0 })))
+}
+
+/// Protected durable-run operator routes (state already applied).
+pub fn protected_routes(gateway: RunsGateway) -> RouterContribution {
+    let catalog = RouteCatalog::new()
+        .route(Method::GET, "/admin/runs")
+        .route(Method::POST, "/admin/runs")
+        .route(Method::GET, "/admin/runs/kinds")
+        .route(Method::GET, "/admin/runs/{id}")
+        .route(Method::GET, "/admin/runs/{id}/steps")
+        .route(Method::GET, "/admin/runs/{id}/artifacts")
+        .route(Method::POST, "/admin/runs/{id}/review")
+        .route(Method::POST, "/admin/runs/{id}/restart");
+    let router = Router::new()
+        .route("/admin/runs", get(list_runs).post(start_run))
+        .route("/admin/runs/kinds", get(list_run_kinds))
+        .route("/admin/runs/{id}", get(get_run))
+        .route("/admin/runs/{id}/steps", get(get_run_steps))
+        .route("/admin/runs/{id}/artifacts", get(get_run_artifacts))
+        .route("/admin/runs/{id}/review", post(review_run))
+        .route("/admin/runs/{id}/restart", post(restart_run))
+        .with_state(gateway);
+    RouterContribution::new(router, catalog)
 }
 
 #[cfg(feature = "module-case-analysis")]

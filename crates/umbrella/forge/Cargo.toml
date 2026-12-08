@@ -9,7 +9,7 @@ description = "Umbrella re-exports with feature gates"
 [features]
 default = ["kernel"]
 kernel = ["dep:forge-kernel"]
-web = ["kernel", "dep:forge-web", "dep:forge-web-axum"]
+web = ["kernel", "dep:forge-web-axum"]
 data = ["kernel", "dep:forge-data"]
 postgres = ["data", "dep:forge-data-postgres"]
 auth = ["kernel", "dep:forge-auth"]
@@ -45,7 +45,6 @@ full = [
 
 [dependencies]
 forge-kernel = { workspace = true, optional = true }
-forge-web = { workspace = true, optional = true }
 forge-web-axum = { workspace = true, optional = true }
 forge-data = { workspace = true, optional = true }
 forge-data-postgres = { workspace = true, optional = true }

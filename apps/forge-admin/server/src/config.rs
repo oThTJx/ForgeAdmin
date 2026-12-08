@@ -5,7 +5,7 @@
 use forge_auth::validate_password;
 use forge_kernel::runtime::ProcessRole;
 use forge_module_storage::StorageConfig;
-use forge_web::{HttpListenConfig, OriginPolicy};
+use forge_web_axum::{HttpListenConfig, OriginPolicy};
 use http::Uri;
 use std::str::FromStr;
 use std::time::Duration;
@@ -775,31 +775,23 @@ mod tests {
 
     #[test]
     fn missing_public_url_leaves_relatives_usable() {
-        use forge_web::{HandlerFn, Method, Router, UrlGenerator};
-        use serde_json::json;
-
-        async fn ok() -> forge_web::Json<serde_json::Value> {
-            forge_web::Json(json!({ "ok": true }))
-        }
+        use forge_web_axum::{RouteCatalog, UrlGenerator};
+        use http::Method;
 
         let cfg = AppConfig::for_test("postgres://x");
         assert!(cfg.public_url.is_none());
-        let router = Router::new().named("host.health", Method::GET, "/health", HandlerFn::new(ok));
-        let gen = UrlGenerator::try_from_router(&router).unwrap();
+        let catalog = RouteCatalog::new().named("host.health", Method::GET, "/health");
+        let gen = UrlGenerator::try_from_catalog(&catalog).unwrap();
         assert_eq!(gen.relative("host.health", &[]).unwrap(), "/health");
     }
 
     #[test]
     fn valid_public_url_yields_absolute() {
-        use forge_web::{HandlerFn, Method, Router, UrlGenerator};
-        use serde_json::json;
+        use forge_web_axum::{RouteCatalog, UrlGenerator};
+        use http::Method;
 
-        async fn ok() -> forge_web::Json<serde_json::Value> {
-            forge_web::Json(json!({ "ok": true }))
-        }
-
-        let router = Router::new().named("host.ready", Method::GET, "/ready", HandlerFn::new(ok));
-        let gen = UrlGenerator::try_from_router(&router)
+        let catalog = RouteCatalog::new().named("host.ready", Method::GET, "/ready");
+        let gen = UrlGenerator::try_from_catalog(&catalog)
             .unwrap()
             .with_base("https://example.com/app/")
             .unwrap();

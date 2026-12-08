@@ -1,27 +1,27 @@
 //! Testable host assembly — orchestrates wiring slices without binding TCP.
 
 use crate::config::AppConfig;
-use crate::wiring::{self, di::DiInputs};
+use crate::wiring;
 use forge_admin_runtime::{AdminRuntime, AdminUnitOfWork, AuditSink, PermissionPolicy, PgAuditLog};
 use forge_auth::{
     default_hasher, PgLoginAttemptStore, PgSessionStore, PgUserDirectory, RedisLoginAttemptStore,
     RedisSessionStore,
 };
 use forge_data_postgres::PgDatabase;
-use forge_kernel::di::Container;
 use forge_kernel::module::ModuleApp;
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_messaging::{
     AudienceResolverSlot, CampaignStoreSlot, DisabledSmsTransport, EmailTransportSlot,
-    InboxStoreSlot, LogEmailTransport, PgCampaignStore, PgInboxStore, PgSuppressionStore,
-    RealtimeHub, RealtimeHubSlot, RecipientDirectorySlot, SmsTransportSlot, SuppressionStoreSlot,
+    InboxStoreSlot, LogEmailTransport, MessagingHttpState, MessagingService, PgCampaignStore,
+    PgInboxStore, PgSuppressionStore, RealtimeHub, RealtimeHubSlot, RecipientDirectorySlot,
+    SmsTransportSlot, SuppressionStoreSlot,
 };
 use forge_module_messaging_api::{EmailTransport, SmsTransport};
 use forge_module_system::{
     CaptchaSettings, CaptchaStore, PgCaptchaStore, PgCatalog, PgSavedViewStore, RedisCaptchaStore,
     SharedCatalog, SharedHasher, SharedSavedViews, SharedSessions, SharedUsers,
 };
-use forge_web::Router;
+use forge_module_system_api::LoginMfaDeps;
 use std::sync::Arc;
 
 type AppAdmin = Arc<AdminRuntime<PermissionPolicy>>;
@@ -34,15 +34,14 @@ pub struct HostBuildInput {
 
 /// Assembled host services ready for tests or `app::run` bind/serve.
 pub struct BuiltHost {
-    pub container: Container,
-    pub router: Router,
+    pub router: axum::Router,
     pub admin: Arc<AdminRuntime<PermissionPolicy>>,
     pub runtime_roles: crate::runtime::RoleRuntime,
     /// Owned module lifecycle for graceful shutdown in `app::run`.
     pub(crate) module_app: ModuleApp,
 }
 
-/// Build services, router, and the unified ModuleApp DI container.
+/// Build services, router, and the sealed ModuleApp lifecycle.
 pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let HostBuildInput {
         config,
@@ -168,7 +167,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     // `requires("jobs.queue")` with the same instance workers later claim from.
     let shared_job_queue: Arc<dyn forge_jobs::JobQueue> =
         Arc::new(forge_jobs::PgJobQueue::new(db.clone()));
-    let messaging_slots = if messaging_enabled {
+    let (messaging_slots, messaging_route_parts, messaging_publisher) = if messaging_enabled {
         let audience = Arc::new(wiring::audience::CatalogAudienceResolver::new(
             users.clone(),
             catalog.clone(),
@@ -178,23 +177,44 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         ));
         let suppressions: Arc<dyn forge_module_messaging::SuppressionStore> =
             Arc::new(PgSuppressionStore::new(db.clone()));
-        Some(wiring::modules::MessagingAssembleSlots {
-            audience: AudienceResolverSlot(audience),
-            inbox: InboxStoreSlot(inbox_store.clone()),
-            campaigns: CampaignStoreSlot(campaign_store.clone()),
-            recipients: RecipientDirectorySlot(recipients),
-            suppressions: SuppressionStoreSlot(suppressions),
-            hub: RealtimeHubSlot(realtime_hub.clone()),
-            email: EmailTransportSlot(email_driver),
-            sms: SmsTransportSlot(sms_driver),
-            job_queue: forge_module_messaging::JobQueueSlot(Some(shared_job_queue.clone())),
-        })
+        let publisher = Arc::new(MessagingService::new(
+            inbox_store.clone(),
+            campaign_store.clone(),
+            audience.clone(),
+            recipients.clone(),
+            suppressions.clone(),
+            realtime_hub.clone(),
+            Some(shared_job_queue.clone()),
+            email_driver.clone(),
+            sms_driver.clone(),
+        ));
+        let publisher_dyn: forge_module_system::SharedPublisher = publisher.clone();
+        (
+            Some(wiring::modules::MessagingAssembleSlots {
+                audience: AudienceResolverSlot(audience),
+                inbox: InboxStoreSlot(inbox_store.clone()),
+                campaigns: CampaignStoreSlot(campaign_store.clone()),
+                recipients: RecipientDirectorySlot(recipients),
+                suppressions: SuppressionStoreSlot(suppressions.clone()),
+                hub: RealtimeHubSlot(realtime_hub.clone()),
+                email: EmailTransportSlot(email_driver),
+                sms: SmsTransportSlot(sms_driver),
+                job_queue: forge_module_messaging::JobQueueSlot(Some(shared_job_queue.clone())),
+            }),
+            Some((
+                inbox_store.clone(),
+                campaign_store.clone(),
+                publisher.clone(),
+                suppressions,
+            )),
+            Some(publisher_dyn),
+        )
     } else {
-        None
+        (None, None, None)
     };
 
     #[cfg(feature = "member")]
-    let (member_slots, payment_member_auth) = if member_enabled {
+    let (member_slots, payment_member_auth, member_route_parts) = if member_enabled {
         let store: Arc<dyn forge_module_member::MemberStore> =
             Arc::new(forge_module_member::PgMemberStore::new(db.clone()));
         let wechat: Arc<dyn forge_module_member::WeChatLogin> = Arc::new(HostWeChatLogin {
@@ -206,6 +226,16 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             });
         let sms_codes: forge_module_member::SharedSmsCodes =
             Arc::new(forge_module_member::PgSmsCodeStore::new(db.clone()));
+        let limiter = Arc::new(forge_module_member::SmsSendLimiter::new(
+            20, 40, 10, 40, 600,
+        ));
+        let route_parts = (
+            store.clone(),
+            wechat.clone(),
+            sms_for_member.clone(),
+            sms_codes.clone(),
+            limiter,
+        );
         (
             Some(wiring::modules::MemberAssembleSlots {
                 members: forge_module_member::MemberStoreSlot(store),
@@ -214,9 +244,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 sms_codes: forge_module_member::SmsCodesSlot(sms_codes),
             }),
             Some(auth),
+            Some(route_parts),
         )
     } else {
-        (None, None)
+        (None, None, None)
     };
     #[cfg(feature = "member")]
     let member_slots = member_slots;
@@ -225,13 +256,23 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(not(feature = "member"))]
     let _ = (vault_for_wechat, sms_for_member);
 
+    let integrations_route_parts = integrations_slots
+        .as_ref()
+        .map(|(store, apply, events, _)| {
+            (
+                store.clone(),
+                apply.clone(),
+                events.clone(),
+                Some(shared_job_queue.clone()),
+            )
+        });
     let integrations_slots = integrations_slots.map(|(store, apply, payment_events, ai_vault)| {
         wiring::modules::IntegrationsAssembleSlots {
             connections: forge_module_integrations::ConnectionStoreSlot(store),
             apply: forge_module_integrations::OptionalApplySlot(Some(apply)),
             payment_events: forge_module_integrations::PaymentEventStoreSlot(payment_events),
             payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot(
-                payment_member_auth,
+                payment_member_auth.clone(),
             ),
             payment_job_queue: forge_module_integrations::PaymentJobQueueSlot(Some(
                 shared_job_queue.clone(),
@@ -351,65 +392,171 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let menus = modules.menus.clone();
     let seed_inbox = messaging_enabled.then(|| inbox_store.clone());
 
-    let http = wiring::http::assemble(
-        &config,
+    let login_mfa = Arc::new(LoginMfaDeps {
+        totp: enterprise.totp.clone(),
+        pending: enterprise.mfa_pending.clone(),
+        sessions: sessions_dyn.clone(),
+        webauthn_creds: enterprise.webauthn_creds.clone(),
+    });
+    let publisher: forge_module_system::SharedPublisher =
+        messaging_publisher.unwrap_or_else(|| Arc::new(wiring::route_mount::NoopMessagePublisher));
+    let permission_codes = Arc::new(modules.permission_codes.clone());
+    let messaging_http =
+        messaging_route_parts.map(|(inbox, campaigns, publisher, suppressions)| {
+            MessagingHttpState {
+                inbox,
+                campaigns,
+                publisher,
+                suppressions,
+                audit: audit.clone(),
+            }
+        });
+    let integrations_http =
+        integrations_route_parts
+            .as_ref()
+            .map(|(connections, apply, events, queue)| {
+                forge_module_integrations::IntegrationsHttpState {
+                    connections: connections.clone(),
+                    apply: apply.clone(),
+                    audit: audit.clone(),
+                    events: events.clone(),
+                    queue: queue.clone(),
+                    member_auth: payment_member_auth.clone(),
+                }
+            });
+    #[cfg(feature = "member")]
+    let (member_public, member_protected) = match member_route_parts {
+        Some((members, wechat, sms, codes, limiter)) => (
+            Some(forge_module_member::MemberPublicState {
+                members: members.clone(),
+                sms,
+                codes,
+                limiter,
+                wechat,
+            }),
+            Some(forge_module_member::MemberProtectedState {
+                members,
+                audit: audit.clone(),
+            }),
+        ),
+        None => (None, None),
+    };
+    let ai_handles = wiring::ai::build_ai_policy(&db, ai_vault.clone()).await?;
+    let ai_connections: forge_module_integrations::SharedConnections =
+        match &integrations_route_parts {
+            Some((store, _, _, _)) => store.clone(),
+            None => Arc::new(
+                forge_module_integrations::MemoryConnectionStore::with_pepper(b"forge-ai-dev")
+                    .expect("dev connection store"),
+            ),
+        };
+    #[cfg(feature = "assistant")]
+    let assistant_handles = wiring::ai::build_assistant(
         &db,
+        &modules.capability_catalog,
+        ai_handles.ai.clone(),
+        ai_handles.gw.clone(),
+    )
+    .await?;
+    #[cfg(feature = "mcp-http")]
+    let mcp_gateway = crate::http::McpHttpGateway::from_admin(admin.clone(), audit.clone());
+    let objects = storage.object_store().clone();
+    #[cfg(feature = "agent-run")]
+    let runs_gateway = {
+        let handles =
+            wiring::ai::build_agent_runs(&db, objects.clone(), modules.run_kinds.clone()).await?;
+        // Retention workers build their own SharedRunStore in wiring/jobs.
+        let _ = handles.shared_store;
+        handles.gateway
+    };
+    let ai_policy_http = crate::http::ai_policy::AiPolicyHttpState {
+        ai: ai_handles.ai,
+        gw: ai_handles.gw,
+        store: ai_connections,
+        vault: ai_vault,
+        policy_store: ai_handles.policy_store,
+        baseline: ai_handles.baseline,
+    };
+    let mounted = wiring::route_mount::mount_product_routes(
         modules.public_routes,
+        modules.public_catalog,
         modules.protected_routes,
-        realtime_hub.clone(),
+        modules.protected_catalog,
+        wiring::route_mount::RouteMountInput {
+            auth: auth.clone(),
+            users: users_dyn.clone(),
+            sessions: sessions_dyn,
+            hasher: hasher_bind.clone(),
+            catalog: catalog.clone(),
+            captchas,
+            invalidation,
+            audit,
+            permission_codes,
+            publisher,
+            admin: admin.clone(),
+            login_mfa,
+            totp: enterprise.totp,
+            totp_verifier: enterprise.totp_verifier,
+            mfa_pending: enterprise.mfa_pending,
+            webauthn: enterprise.webauthn,
+            webauthn_creds: enterprise.webauthn_creds,
+            api_keys: enterprise.api_keys,
+            saved_views,
+            resources: openapi_resources.clone(),
+            storage: Some(storage),
+            job_admin: Some(jobs.job_admin),
+            messaging: messaging_http,
+            integrations: integrations_http,
+            ai_policy: Some(ai_policy_http),
+            realtime: Some(crate::http::RealtimeState {
+                hub: realtime_hub,
+                policy: Arc::new(config.ws_origins.clone()),
+            }),
+            #[cfg(feature = "member")]
+            member_public,
+            #[cfg(feature = "member")]
+            member_protected,
+            #[cfg(feature = "assistant")]
+            assistant: Some(assistant_handles.operator),
+            #[cfg(feature = "assistant")]
+            customer_assistant: assistant_handles.customer,
+            #[cfg(all(feature = "assistant", feature = "assistant-kb"))]
+            kb: assistant_handles.kb,
+            #[cfg(feature = "mcp-http")]
+            mcp: Some(crate::http::mcp::McpHttpState {
+                gateway: mcp_gateway,
+                policy: Arc::new(config.ws_origins.clone()),
+            }),
+            #[cfg(feature = "agent-run")]
+            runs: Some(runs_gateway),
+        },
+    );
+
+    let http = wiring::http::assemble(wiring::http::AssembleHttpInput {
+        config: &config,
+        db: &db,
+        auth,
+        public_routes: mounted.public,
+        public_catalog: mounted.public_catalog,
+        protected_routes: mounted.protected,
+        protected_catalog: mounted.protected_catalog,
+        objects,
+        job_queue: shared_job_queue,
         messaging_enabled,
-        &openapi_resources,
-    )?;
+        integrations_enabled,
+        resources: &openapi_resources,
+    })?;
 
     let run_seeds = config.run_seeds;
     let seed_force = config.seed_force;
     let seed_samples = config.seed_samples;
     let admin_password = config.admin_password.clone();
 
-    wiring::di::bind_all(
-        modules.registration.services_mut(),
-        DiInputs {
-            config,
-            db: db.clone(),
-            auth,
-            invalidation,
-            catalog: catalog.clone(),
-            users: users_dyn.clone(),
-            sessions: sessions_dyn,
-            hasher: hasher_bind.clone(),
-            captchas,
-            saved_views,
-            audit: audit.clone(),
-            admin: admin.clone(),
-            permission_codes: Arc::new(modules.permission_codes),
-            job_admin: jobs.job_admin,
-            storage,
-            job_queue: shared_job_queue.clone(),
-            openapi_value: http.openapi_value,
-            http_metrics: http.http_metrics,
-            urls: http.urls,
-            capability_catalog: modules.capability_catalog.clone(),
-            realtime_hub: realtime_hub.clone(),
-            totp: enterprise.totp,
-            totp_verifier: enterprise.totp_verifier,
-            mfa_pending: enterprise.mfa_pending,
-            webauthn_creds: enterprise.webauthn_creds,
-            webauthn: enterprise.webauthn,
-            api_keys: enterprise.api_keys,
-            ai_vault,
-            #[cfg(feature = "agent-run")]
-            run_kinds: modules.run_kinds,
-        },
-    )
-    .await?;
-
     let module_app = modules
         .registration
         .finish()
-        .map_err(|e| format!("seal module DI: {e}"))?;
-    let container = module_app.container().clone();
+        .map_err(|e| format!("seal module app: {e}"))?;
 
-    // Seed after DI seal so SeedContext shares the ModuleApp Container.
     if run_seeds {
         wiring::seeds::run(wiring::seeds::SeedRunInput {
             db: &db,
@@ -421,13 +568,11 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             hasher: hasher_bind,
             inbox: seed_inbox,
             menus,
-            container: container.clone(),
         })
         .await?;
     }
 
     Ok(BuiltHost {
-        container,
         router: http.router,
         admin,
         runtime_roles: jobs.role_runtime,
@@ -455,7 +600,6 @@ fn resolve_integrations_pepper(
     Err("FORGE_INTEGRATIONS_PEPPER is required for non-loopback binds".into())
 }
 
-#[cfg(feature = "member")]
 #[cfg(feature = "member")]
 struct HostPaymentMemberAuth {
     store: Arc<dyn forge_module_member::MemberStore>,

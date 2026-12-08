@@ -88,18 +88,25 @@ fn surface_capability_ids_each_have_a_binding() {
     }
 }
 
-#[tokio::test]
-async fn module_registers_distribution_service_in_di() {
-    let module = DistributionModule::memory();
-    let mut builder = ModuleAppBuilder::new();
-    module.bind_services(builder.services_mut()).expect("bind");
-    let app = builder.module(module).build().expect("build");
-    let svc = app
-        .container()
-        .resolve::<dyn DistributionService>()
-        .expect("DistributionService bound");
-    let plan = svc
+#[test]
+fn typed_build_wires_memory_distribution_service() {
+    use forge_data::{Executor, SharedExecutor};
+    use forge_module_distribution::api::SharedDistributionService;
+
+    let mem = Arc::new(MemoryDistributionService::new());
+    mem.set_hooks(forge_module_distribution_api::DistributionHooks::new(
+        Arc::new(forge_module_distribution::DefaultCommissionHook),
+    ));
+    let shared = SharedDistributionService(Arc::clone(&mem) as Arc<dyn DistributionService>);
+    let exec = SharedExecutor(Arc::new(forge_data::MemoryDatabase::new()) as Arc<dyn Executor>);
+    let module = forge_module_distribution::build(exec, Some(mem.clone()), Some(shared))
+        .expect("typed build");
+    let _ = ModuleAppBuilder::new()
+        .module_arc(module)
+        .build()
+        .expect("lifecycle build");
+    let plan = mem
         .plan_for(&test_user_ctx(), "b1", 500)
-        .expect("plan via DI");
+        .expect("plan via typed service");
     assert_eq!(plan.commission_bps, 1000);
 }

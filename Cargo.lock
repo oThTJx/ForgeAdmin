@@ -1790,7 +1790,6 @@ dependencies = [
  "forge-kernel",
  "forge-obs",
  "forge-seed",
- "forge-web",
  "forge-web-axum",
 ]
 
@@ -1798,6 +1797,7 @@ dependencies = [
 name = "forge-admin-runtime"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "base64 0.23.1",
  "bytes",
  "calamine",
@@ -1807,7 +1807,7 @@ dependencies = [
  "forge-data",
  "forge-data-postgres",
  "forge-kernel",
- "forge-web",
+ "forge-web-axum",
  "http 1.6.0",
  "regex",
  "rust_xlsxwriter",
@@ -1867,7 +1867,6 @@ dependencies = [
  "forge-seed",
  "forge-storage",
  "forge-storage-s3",
- "forge-web",
  "forge-web-axum",
  "futures-util",
  "hmac 0.12.1",
@@ -1953,6 +1952,7 @@ dependencies = [
 name = "forge-assembly"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "forge-admin-runtime",
  "forge-analytics",
  "forge-contracts",
@@ -1960,7 +1960,7 @@ dependencies = [
  "forge-kernel",
  "forge-module-distribution-api",
  "forge-run",
- "forge-web",
+ "forge-web-axum",
  "serde_json",
  "tokio",
 ]
@@ -1999,8 +1999,8 @@ dependencies = [
  "forge-data-postgres",
  "forge-jobs",
  "forge-kernel",
- "forge-web",
  "forge-web-axum",
+ "futures-util",
  "hmac 0.12.1",
  "http 1.6.0",
  "p256 0.13.2",
@@ -2013,6 +2013,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "totp-rs",
+ "tower 0.5.3",
  "uuid",
 ]
 
@@ -2091,7 +2092,8 @@ dependencies = [
  "forge-data",
  "forge-kernel",
  "forge-module-distribution",
- "forge-web",
+ "forge-web-axum",
+ "http 1.6.0",
  "serde",
  "serde_json",
  "tempfile",
@@ -2277,6 +2279,7 @@ dependencies = [
 name = "forge-module-affiliate"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "forge-admin-runtime",
  "forge-assembly",
  "forge-contracts",
@@ -2284,7 +2287,6 @@ dependencies = [
  "forge-kernel",
  "forge-module-distribution",
  "forge-module-distribution-api",
- "forge-web",
  "serde",
  "serde_json",
  "tokio",
@@ -2311,12 +2313,12 @@ dependencies = [
 name = "forge-module-crm"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "forge-admin-runtime",
  "forge-assembly",
  "forge-contracts",
  "forge-data",
  "forge-kernel",
- "forge-web",
  "rust_xlsxwriter",
  "serde_json",
  "tokio",
@@ -2326,6 +2328,7 @@ dependencies = [
 name = "forge-module-distribution"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "forge-admin-runtime",
  "forge-analytics",
  "forge-assembly",
@@ -2334,7 +2337,6 @@ dependencies = [
  "forge-data",
  "forge-kernel",
  "forge-module-distribution-api",
- "forge-web",
  "serde",
  "serde_json",
  "tokio",
@@ -2355,9 +2357,11 @@ dependencies = [
 name = "forge-module-health"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "forge-assembly",
  "forge-kernel",
- "forge-web",
+ "forge-web-axum",
+ "http 1.6.0",
  "serde_json",
  "tokio",
 ]
@@ -2368,6 +2372,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "async-trait",
+ "axum 0.8.9",
  "base64 0.22.1",
  "bytes",
  "forge-admin-runtime",
@@ -2377,7 +2382,7 @@ dependencies = [
  "forge-data-postgres",
  "forge-jobs",
  "forge-kernel",
- "forge-web",
+ "forge-web-axum",
  "http 1.6.0",
  "rsa",
  "serde",
@@ -2393,6 +2398,7 @@ dependencies = [
 name = "forge-module-mall"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "forge-admin-runtime",
  "forge-analytics",
  "forge-assembly",
@@ -2401,7 +2407,6 @@ dependencies = [
  "forge-kernel",
  "forge-module-distribution",
  "forge-module-distribution-api",
- "forge-web",
  "serde",
  "serde_json",
  "tokio",
@@ -2413,6 +2418,7 @@ name = "forge-module-member"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum 0.8.9",
  "forge-admin-runtime",
  "forge-assembly",
  "forge-auth",
@@ -2420,7 +2426,7 @@ dependencies = [
  "forge-data-postgres",
  "forge-kernel",
  "forge-module-messaging-api",
- "forge-web",
+ "forge-web-axum",
  "hex",
  "http 1.6.0",
  "serde",
@@ -2436,6 +2442,7 @@ dependencies = [
 name = "forge-module-messaging"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "bytes",
  "forge-admin-runtime",
  "forge-assembly",
@@ -2446,7 +2453,7 @@ dependencies = [
  "forge-jobs",
  "forge-kernel",
  "forge-module-messaging-api",
- "forge-web",
+ "forge-web-axum",
  "http 1.6.0",
  "serde",
  "serde_json",
@@ -2471,13 +2478,13 @@ name = "forge-module-orders"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum 0.8.9",
  "forge-admin-runtime",
  "forge-assembly",
  "forge-contracts",
  "forge-data",
  "forge-jobs",
  "forge-kernel",
- "forge-web",
  "serde_json",
  "tokio",
  "tracing",
@@ -2488,6 +2495,7 @@ dependencies = [
 name = "forge-module-storage"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "base64 0.22.1",
  "bytes",
  "forge-admin-runtime",
@@ -2496,7 +2504,6 @@ dependencies = [
  "forge-contracts",
  "forge-data-postgres",
  "forge-kernel",
- "forge-web",
  "forge-web-axum",
  "http 1.6.0",
  "serde",
@@ -2504,6 +2511,7 @@ dependencies = [
  "sha2 0.10.9",
  "sqlx",
  "tokio",
+ "tower 0.5.3",
  "uuid",
 ]
 
@@ -2511,6 +2519,7 @@ dependencies = [
 name = "forge-module-system"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "base64 0.22.1",
  "forge-admin-runtime",
  "forge-assembly",
@@ -2520,7 +2529,7 @@ dependencies = [
  "forge-kernel",
  "forge-module-messaging-api",
  "forge-module-system-api",
- "forge-web",
+ "forge-web-axum",
  "hmac 0.12.1",
  "http 1.6.0",
  "image",
@@ -2549,6 +2558,7 @@ dependencies = [
 name = "forge-module-task"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "forge-admin-runtime",
  "forge-assembly",
  "forge-auth",
@@ -2556,7 +2566,8 @@ dependencies = [
  "forge-data-postgres",
  "forge-jobs",
  "forge-kernel",
- "forge-web",
+ "forge-web-axum",
+ "http 1.6.0",
  "serde",
  "serde_json",
  "sqlx",
@@ -2627,7 +2638,6 @@ name = "forge-seed"
 version = "0.1.0"
 dependencies = [
  "forge-data-postgres",
- "forge-kernel",
  "sqlx",
  "thiserror",
  "tokio",
@@ -2674,29 +2684,9 @@ dependencies = [
  "forge-auth",
  "forge-data",
  "forge-kernel",
- "forge-web",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "forge-web"
-version = "0.1.0"
-dependencies = [
- "axum 0.8.9",
- "bytes",
- "forge-contracts",
- "forge-kernel",
  "forge-web-axum",
- "futures-util",
- "http 1.6.0",
- "percent-encoding",
- "serde",
  "serde_json",
- "thiserror",
  "tokio",
- "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -2705,19 +2695,22 @@ version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
  "bytes",
- "forge-kernel",
- "forge-web",
+ "forge-contracts",
  "futures-util",
  "http 1.6.0",
  "http-body 1.1.0",
  "opentelemetry",
+ "percent-encoding",
+ "serde",
  "serde_json",
+ "thiserror",
  "tokio",
  "tokio-tungstenite 0.26.2",
  "tower 0.5.3",
  "tower-http",
  "tracing",
  "tracing-opentelemetry",
+ "uuid",
 ]
 
 [[package]]
@@ -2913,13 +2906,13 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 name = "golden-path"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "forge-admin-runtime",
  "forge-auth",
  "forge-data",
  "forge-data-postgres",
  "forge-kernel",
  "forge-obs",
- "forge-web",
  "forge-web-axum",
  "http 1.6.0",
  "serde",

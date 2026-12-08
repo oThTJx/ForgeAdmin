@@ -25,7 +25,8 @@ forge-contracts = { workspace = true }
 forge-data = { workspace = true }
 forge-kernel = { workspace = true }
 forge-module-distribution = { workspace = true }
-forge-web = { workspace = true }
+forge-web-axum = { workspace = true }
+http = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
@@ -35,3 +36,4 @@ toml = { workspace = true }
 serde_json = { workspace = true }
 tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+http = { workspace = true }

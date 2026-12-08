@@ -1,5 +1,6 @@
 //! Role-aware process orchestration for API / Worker / Scheduler.
 
+use axum::Router;
 use forge_auth::DirectoryJobActorValidator;
 use forge_jobs::{JobEnvelope, JobPrincipal, JobQueue, JobRegistry, JobWorker};
 use forge_kernel::core::Cancellation;
@@ -7,7 +8,7 @@ use forge_kernel::module::ModuleApp;
 use forge_kernel::runtime::RuntimeRolePlan;
 use forge_module_system::SharedUsers;
 use forge_module_task::{PgScheduleStore, ScheduleStore, SharedJobAdmin};
-use forge_web_axum::{serve_with_shutdown, ForgeAxumState};
+use forge_web_axum::serve_with_shutdown;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -196,7 +197,7 @@ pub fn start_scheduler(
 pub async fn serve_http_or_idle(
     plan: &RuntimeRolePlan,
     addr: SocketAddr,
-    state: ForgeAxumState,
+    router: Router,
     mut module_app: ModuleApp,
     mut roles: RoleRuntime,
     shutdown_signal: impl std::future::Future<Output = ()> + Send + 'static,
@@ -224,13 +225,12 @@ pub async fn serve_http_or_idle(
     };
 
     if plan.http {
-        serve_with_shutdown(addr, state, shutdown)
+        serve_with_shutdown(addr, router, shutdown)
             .await
             .expect("serve");
     } else {
         tracing::info!("process role: HTTP disabled (no bind on {addr})");
-        // Keep DI/state alive for workers/scheduler until shutdown.
-        let _state = state;
+        let _router = router;
         shutdown.await;
     }
 }

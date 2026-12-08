@@ -4,26 +4,30 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Axum adapter for forge-web (optional Capability)"
+description = "Axum/Tower HTTP runtime for Forge"
 
 [features]
-# W3C `traceparent` extraction ?? span parenting ?? `x-trace-id` response header.
-otel = ["dep:opentelemetry", "dep:tracing-opentelemetry", "dep:tracing"]
+# W3C `traceparent` extraction → span parenting → `x-trace-id` response header.
+otel = ["dep:opentelemetry", "dep:tracing-opentelemetry"]
 
 [dependencies]
-axum = { workspace = true }
+axum = { workspace = true, features = ["ws", "macros"] }
 bytes = { workspace = true }
-forge-kernel = { workspace = true }
-forge-web = { workspace = true }
+forge-contracts = { workspace = true }
 futures-util = { workspace = true }
 http = { workspace = true }
 http-body = "1"
-tokio = { workspace = true, features = ["net", "signal"] }
-tower-http = { version = "0.6", features = ["compression-gzip"] }
+percent-encoding = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net", "signal", "time", "macros"] }
 tower = { workspace = true }
+tower-http = { version = "0.6", features = ["compression-gzip"] }
+tracing = { workspace = true }
+uuid = { workspace = true }
 opentelemetry = { version = "0.28", optional = true }
 tracing-opentelemetry = { version = "0.29", optional = true }
-tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
 futures-util = { workspace = true }
@@ -31,3 +35,4 @@ http-body = "1"
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net", "signal"] }
 tokio-tungstenite = "0.26"
+tower = { workspace = true, features = ["util"] }

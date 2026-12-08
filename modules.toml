@@ -1,6 +1,8 @@
 # Single module table (Plan 2). Authoritative for id / crate / feature / contract.
 # `feature` empty = always linked into forge-admin-server (not optional).
 # `api` empty until the module gains a `*-api` contract crate.
+# `build = "hostless"` uses the Module's zero-service builder directly from the
+# generated registry; omitted means the host adapter in `module_builds.rs`.
 
 [[module]]
 id = "forge.module.system"
@@ -108,6 +110,7 @@ api = ""
 descriptor = "catalog_descriptor"
 contract_version = "0.1.0"
 feature = "profile-health"
+build = "hostless"
 requires = []
 
 [[module]]
@@ -117,6 +120,7 @@ api = ""
 descriptor = "catalog_descriptor"
 contract_version = "0.1.0"
 feature = "profile-worker"
+build = "hostless"
 requires = []
 
 [[module]]

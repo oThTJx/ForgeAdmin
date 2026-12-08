@@ -3,8 +3,7 @@
 
 mod support;
 
-use forge_admin_runtime::PermissionPolicy;
-use forge_admin_runtime::{parse_refine_query, AdminPrincipal, AdminRuntime, RecordId};
+use forge_admin_runtime::{parse_refine_query, AdminPrincipal, RecordId};
 use forge_admin_server::config::{parse_tenant_unscoped_allow, TenantMode};
 use forge_admin_server::database::migrations;
 use forge_admin_server::host::{self, HostBuildInput};
@@ -53,10 +52,7 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
     .await
     .expect("host::build with tenant required + samples");
 
-    let admin = built
-        .container
-        .resolve::<Arc<AdminRuntime<PermissionPolicy>>>()
-        .expect("AdminRuntime");
+    let admin = Arc::clone(&built.admin);
 
     let params = BTreeMap::new();
     let page_default = admin

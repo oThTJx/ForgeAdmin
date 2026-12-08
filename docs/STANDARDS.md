@@ -98,14 +98,17 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 1. Bundle = `bundles/*.bundle.toml`（patch-by-id）。
 2. Profile = `apps/<name>/profile.toml` + 薄宿主：`resolve_profile` → assemble Modules → Contribution。
 3. Admin host 组装主干：
-   `ModuleAppBuilder`（可预绑定 `Executor` 等）→ `register()` → `ModuleRegistration` → 应用迁移 → `start` → 绑定 Shared* → `finish()` 密封 **同一** Container。
+   构造 typed `HostServices` → `ModuleAppBuilder` → `register()` →
+   `ModuleRegistration` → 应用迁移 → `start` → 挂载 Axum `State`/`FromRef` →
+   `finish()`。模块工厂经 `module_builds` 从 `HostServices` 取具体槽位，禁止
+   TypeId 服务定位器。
 4. Host `wiring/` 按关注点拆分；`host::build` **只编排**，禁止重新长成 God Assembler。
    Soft LOC budgets and OpenAPI shard rules: [ADR-024](ADR/024-host-thinness-budget.md)
    （`wiring/*.rs` ≤ 400；`openapi/*.rs` ≤ 800；Admin CRUD OpenAPI 仅从
    `AdminResourceContribution` 收获）。
-5. **禁止**为请求路径再 `ContainerBuilder::new()` 建第二套服务注册表；SeedContext
-   使用密封后的 ModuleApp 单例注册表。HTTP 路由匹配以 Axum 原生路由树为准；
-   页面缓存以 TanStack Query 为准。详见 ADR-025。
+5. **禁止** `forge_kernel::di` / `Container` / `Inject` / 请求路径服务查找。
+   Seeders 自带依赖；HTTP 用 Axum extractors。页面缓存以 TanStack Query 为准。
+   详见 ADR-025。
 
 ### 2.5 Contribution 槽（现行）
 

@@ -2,22 +2,19 @@
 
 #![cfg(feature = "agent-run")]
 
-use forge_admin_server::http::{
-    get_run, get_run_artifacts, get_run_steps, list_runs, restart_run, review_run, start_run,
-    RunExecutor, RunsGateway,
-};
+use axum::Router;
+use forge_admin_server::http::runs::protected_routes;
+use forge_admin_server::http::{RunExecutor, RunsGateway};
 use forge_admin_server::ops::invoke_retention;
 use forge_auth::{
-    shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
-    MemoryUserDirectory, UserAccount, UserStatus, SESSION_COOKIE_NAME,
+    auth_session_required, shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory,
+    UserAccount, UserStatus, SESSION_COOKIE_NAME,
 };
 use forge_kernel::core::{AttrMap, Identity};
-use forge_kernel::di::ContainerBuilder;
 use forge_run::{
     MemoryDedupe, MemoryRunStore, NewRun, RunId, RunLifecycleStore, RunStatus, RunStore, RunTrigger,
 };
-use forge_web::{HandlerFn, HandlerFnBody, Method, Router};
-use forge_web_axum::{serve_with_shutdown, ForgeAxumState};
+use forge_web_axum::serve_with_shutdown;
 use http::{header, StatusCode};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
@@ -144,61 +141,13 @@ async fn boot() -> Fixture {
         executor: Some(executor.clone()),
     };
 
-    let mut b = ContainerBuilder::new();
-    b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
-    b.singleton::<RunsGateway>(move || Ok(gateway.clone()))
-        .unwrap();
-    let container = b.build().unwrap();
-
+    let mounted = protected_routes(gateway);
     let router = Router::new()
-        .layer(Arc::new(AuthSessionMiddleware::required()))
-        .named(
-            "host.runs.list",
-            Method::GET,
-            "/admin/runs",
-            HandlerFn::new(list_runs),
-        )
-        .named(
-            "host.runs.start",
-            Method::POST,
-            "/admin/runs",
-            HandlerFnBody::new(start_run),
-        )
-        .named(
-            "host.runs.get",
-            Method::GET,
-            "/admin/runs/{id}",
-            HandlerFn::new(get_run),
-        )
-        .named(
-            "host.runs.steps",
-            Method::GET,
-            "/admin/runs/{id}/steps",
-            HandlerFn::new(get_run_steps),
-        )
-        .named(
-            "host.runs.artifacts",
-            Method::GET,
-            "/admin/runs/{id}/artifacts",
-            HandlerFn::new(get_run_artifacts),
-        )
-        .named(
-            "host.runs.review",
-            Method::POST,
-            "/admin/runs/{id}/review",
-            HandlerFnBody::new(review_run),
-        )
-        .named(
-            "host.runs.restart",
-            Method::POST,
-            "/admin/runs/{id}/restart",
-            HandlerFn::new(restart_run),
-        );
-
+        .merge(mounted.router)
+        .layer(auth_session_required(auth));
     let addr = free_addr().await;
-    let state = ForgeAxumState::new(container, router);
     let handle = tokio::spawn(async move {
-        serve_with_shutdown(addr, state, async {
+        serve_with_shutdown(addr, router, async {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
         })
         .await
@@ -368,23 +317,13 @@ async fn star_only_user_can_start_and_review() {
         supported_kinds: vec!["demo.run".into()],
         executor: Some(executor),
     };
-    let mut b = ContainerBuilder::new();
-    b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
-    b.singleton::<RunsGateway>(move || Ok(gateway.clone()))
-        .unwrap();
-    let container = b.build().unwrap();
+    let mounted = protected_routes(gateway);
     let router = Router::new()
-        .layer(Arc::new(AuthSessionMiddleware::required()))
-        .named(
-            "host.runs.start",
-            Method::POST,
-            "/admin/runs",
-            HandlerFnBody::new(start_run),
-        );
+        .merge(mounted.router)
+        .layer(auth_session_required(auth));
     let addr = free_addr().await;
-    let state = ForgeAxumState::new(container, router);
     let _h = tokio::spawn(async move {
-        serve_with_shutdown(addr, state, async {
+        serve_with_shutdown(addr, router, async {
             tokio::time::sleep(std::time::Duration::from_secs(10)).await;
         })
         .await

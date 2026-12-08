@@ -7,6 +7,7 @@ use forge_admin_server::host::{self, HostBuildInput};
 use forge_data_postgres::PgDatabase;
 use std::net::TcpListener;
 use std::sync::Arc;
+use tower::ServiceExt;
 
 #[tokio::test]
 async fn host_build_constructs_runtime_without_tcp_bind() {
@@ -25,7 +26,7 @@ async fn host_build_constructs_runtime_without_tcp_bind() {
     drop(probe);
 
     let mut config = AppConfig::for_test(database_url);
-    config.listen = forge_web::HttpListenConfig::new("127.0.0.1", port);
+    config.listen = forge_web_axum::HttpListenConfig::new("127.0.0.1", port);
     let database = PgDatabase::connect(config.database_url.as_deref().expect("test database_url"))
         .await
         .expect("connect Postgres for host_bindings");
@@ -37,16 +38,20 @@ async fn host_build_constructs_runtime_without_tcp_bind() {
         .await
         .expect("host::build");
 
-    assert!(
-        !built.router.routes().is_empty(),
-        "assembled router metadata must be non-empty"
-    );
+    let response = built
+        .router
+        .clone()
+        .oneshot(
+            http::Request::builder()
+                .uri("/health")
+                .body(axum::body::Body::empty())
+                .expect("health request"),
+        )
+        .await
+        .expect("assembled router response");
+    assert_eq!(response.status(), http::StatusCode::OK);
 
-    let admin_di = built
-        .container
-        .resolve::<Arc<AdminRuntime<PermissionPolicy>>>()
-        .expect("AdminRuntime registered in container");
-    assert!(Arc::ptr_eq(&built.admin, admin_di.as_ref()));
+    let _admin: Arc<AdminRuntime<PermissionPolicy>> = Arc::clone(&built.admin);
 
     // If build bound the listen port, reclaiming it would fail.
     let reclaim = TcpListener::bind(format!("127.0.0.1:{port}"));

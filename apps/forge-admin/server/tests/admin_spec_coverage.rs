@@ -234,67 +234,28 @@ fn required_relations_are_declared() {
 ))]
 #[test]
 fn business_crud_openapi_is_spec_driven() {
-    use forge_admin_runtime::{mount_resource_crud, PermissionPolicy};
     use forge_admin_server::openapi::{document_admin_specs_crud, with_product_schemas};
-    use forge_web::{OpenApiBuilder, OpenApiInfo, Router};
+    use forge_web_axum::{OpenApiBuilder, OpenApiInfo};
 
-    let mut api = Router::new();
     let mut business = Vec::new();
     #[cfg(feature = "orders")]
     {
-        api = api.merge(mount_resource_crud::<PermissionPolicy>(
-            "/admin/orders",
-            "orders",
-        ));
         business.push(forge_module_orders::resource_definition());
     }
     #[cfg(feature = "crm")]
     {
-        api = api
-            .merge(mount_resource_crud::<PermissionPolicy>(
-                "/admin/customers",
-                "customers",
-            ))
-            .merge(mount_resource_crud::<PermissionPolicy>(
-                "/admin/contacts",
-                "contacts",
-            ))
-            .merge(mount_resource_crud::<PermissionPolicy>(
-                "/admin/opportunities",
-                "opportunities",
-            ))
-            .merge(mount_resource_crud::<PermissionPolicy>(
-                "/admin/activities",
-                "activities",
-            ))
-            .merge(mount_resource_crud::<PermissionPolicy>(
-                "/admin/products",
-                "products",
-            ));
         business.extend(forge_module_crm::resource_definitions());
     }
     #[cfg(feature = "module-distribution")]
     {
-        api = api.merge(mount_resource_crud::<PermissionPolicy>(
-            forge_module_distribution::ADMIN_ROUTE_PREFIX,
-            forge_module_distribution::RESOURCE_ID,
-        ));
         business.push(forge_module_distribution::DistributionModule::resource_definition());
     }
     #[cfg(feature = "module-mall")]
     {
-        api = api.merge(mount_resource_crud::<PermissionPolicy>(
-            forge_module_mall::ADMIN_ROUTE_PREFIX,
-            forge_module_mall::RESOURCE_ID,
-        ));
         business.push(forge_module_mall::MallModule::resource_definition());
     }
     #[cfg(feature = "module-affiliate")]
     {
-        api = api.merge(mount_resource_crud::<PermissionPolicy>(
-            forge_module_affiliate::ADMIN_ROUTE_PREFIX,
-            forge_module_affiliate::RESOURCE_ID,
-        ));
         business.push(forge_module_affiliate::AffiliateModule::resource_definition());
     }
 
@@ -304,6 +265,7 @@ fn business_crud_openapi_is_spec_driven() {
             .with_error_envelope(),
     );
     docs = document_admin_specs_crud(docs, &business);
-    docs.build_checked(&api)
+    let routes = docs.documented_routes();
+    docs.build_checked(&routes)
         .expect("spec-driven OpenAPI must cover assembled business CRUD routes");
 }

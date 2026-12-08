@@ -2,27 +2,27 @@
 
 #![cfg(feature = "crm")]
 
+use axum::body::Body;
+use axum::response::Response;
+use axum::Router;
 use forge_admin_runtime::{
     mount_resource_crud, AdminRuntime, MemoryKvProvider, PermissionPolicy, ResourceDataProvider,
 };
 use forge_auth::{
-    shared_auth, AuthGateway, AuthService, AuthSessionMiddleware, MemorySessionStore,
-    MemoryUserDirectory, UserAccount, UserStatus, SESSION_COOKIE_NAME,
+    auth_session_required, shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory,
+    UserAccount, UserStatus, SESSION_COOKIE_NAME,
 };
 use forge_data::MemoryDatabase;
 use forge_kernel::core::AttrMap;
-use forge_kernel::di::ContainerBuilder;
 use forge_module_crm::resource_definitions;
-use forge_web::{RequestParts, Router};
-use forge_web_axum::execute_request;
-use http::{HeaderMap, HeaderValue, Method, StatusCode};
+use http::{Request, StatusCode};
 use serde_json::{json, Value};
 use std::sync::Arc;
+use tower::ServiceExt;
 
 type SharedAdmin = Arc<AdminRuntime<PermissionPolicy>>;
 
 struct Fixture {
-    container: forge_kernel::di::Container,
     router: Router,
     session: String,
 }
@@ -71,14 +71,7 @@ async fn fixture() -> Fixture {
     }
     let admin: SharedAdmin = Arc::new(runtime);
 
-    let mut b = ContainerBuilder::new();
-    b.bind::<dyn AuthGateway>(move || Ok(auth.clone())).unwrap();
-    b.singleton::<SharedAdmin>(move || Ok(admin.clone()))
-        .unwrap();
-    let container = b.build().unwrap();
-
-    let router = Router::new()
-        .layer(Arc::new(AuthSessionMiddleware::required()))
+    let crud = Router::new()
         .merge(mount_resource_crud::<PermissionPolicy>(
             "/admin/customers",
             "customers",
@@ -86,51 +79,36 @@ async fn fixture() -> Fixture {
         .merge(mount_resource_crud::<PermissionPolicy>(
             "/admin/opportunities",
             "opportunities",
-        ));
+        ))
+        .with_state(admin);
 
-    Fixture {
-        container,
-        router,
-        session,
-    }
+    let router = Router::new().merge(crud).layer(auth_session_required(auth));
+
+    Fixture { router, session }
 }
 
-fn env(
-    container: &forge_kernel::di::Container,
-    method: Method,
-    path: &str,
-    cookie: &str,
-    body: bytes::Bytes,
-) -> forge_web::RequestEnv {
-    let mut headers = HeaderMap::new();
-    headers.insert(
+async fn call(router: &Router, method: &str, path: &str, cookie: &str, body: Value) -> Response {
+    let bytes = if body.is_null() {
+        Vec::new()
+    } else {
+        serde_json::to_vec(&body).unwrap()
+    };
+    let mut builder = Request::builder().method(method).uri(path).header(
         http::header::COOKIE,
-        HeaderValue::from_str(&format!("{SESSION_COOKIE_NAME}={cookie}")).unwrap(),
+        format!("{SESSION_COOKIE_NAME}={cookie}"),
     );
-    if !body.is_empty() {
-        headers.insert(
-            http::header::CONTENT_TYPE,
-            HeaderValue::from_static("application/json"),
-        );
+    if !bytes.is_empty() {
+        builder = builder.header(http::header::CONTENT_TYPE, "application/json");
     }
-    forge_web::RequestEnv::new(
-        RequestParts {
-            method,
-            uri: path.parse().unwrap(),
-            headers,
-            path_params: Default::default(),
-            peer: None,
-        },
-        body,
-        container.clone(),
-    )
+    let req = builder.body(Body::from(bytes)).unwrap();
+    router.clone().oneshot(req).await.unwrap()
 }
 
-fn body_json(response: &forge_web::WebResponse) -> Value {
-    match &response.body {
-        forge_web::ResponseBody::Bytes(b) => serde_json::from_slice(b).unwrap_or_default(),
-        _ => Value::Null,
-    }
+async fn body_json(response: Response) -> Value {
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap_or_default();
+    serde_json::from_slice(&bytes).unwrap_or_default()
 }
 
 #[tokio::test]
@@ -143,20 +121,16 @@ async fn http_create_and_edit_customer() {
         "status": "active",
         "industry": "saas",
     });
-    let created = execute_request(
-        &fx.container,
+    let created = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::POST,
-            "/admin/customers",
-            &fx.session,
-            bytes::Bytes::from(serde_json::to_vec(&create_body).unwrap()),
-        ),
+        "POST",
+        "/admin/customers",
+        &fx.session,
+        create_body,
     )
     .await;
-    assert_eq!(created.status, StatusCode::OK, "{:?}", body_json(&created));
-    let data = body_json(&created)["data"].clone();
+    assert_eq!(created.status(), StatusCode::OK);
+    let data = body_json(created).await["data"].clone();
     assert_eq!(data["name"], "HTTP Co");
     assert_eq!(data["status"], "active");
 
@@ -167,20 +141,16 @@ async fn http_create_and_edit_customer() {
         "industry": "saas",
         "version": data["version"],
     });
-    let updated = execute_request(
-        &fx.container,
+    let updated = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::PATCH,
-            "/admin/customers/c-http-1",
-            &fx.session,
-            bytes::Bytes::from(serde_json::to_vec(&patch).unwrap()),
-        ),
+        "PATCH",
+        "/admin/customers/c-http-1",
+        &fx.session,
+        patch,
     )
     .await;
-    assert_eq!(updated.status, StatusCode::OK, "{:?}", body_json(&updated));
-    let edited = body_json(&updated)["data"].clone();
+    assert_eq!(updated.status(), StatusCode::OK);
+    let edited = body_json(updated).await["data"].clone();
     assert_eq!(edited["name"], "HTTP Co Renamed");
     assert_eq!(edited["status"], "inactive");
 }
@@ -189,24 +159,16 @@ async fn http_create_and_edit_customer() {
 async fn http_create_opportunity_uses_title_and_stage() {
     let fx = fixture().await;
 
-    // Parent customer first.
-    let _ = execute_request(
-        &fx.container,
+    let _ = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::POST,
-            "/admin/customers",
-            &fx.session,
-            bytes::Bytes::from(
-                serde_json::to_vec(&json!({
-                    "id": "c-opp",
-                    "name": "Parent",
-                    "status": "active",
-                }))
-                .unwrap(),
-            ),
-        ),
+        "POST",
+        "/admin/customers",
+        &fx.session,
+        json!({
+            "id": "c-opp",
+            "name": "Parent",
+            "status": "active",
+        }),
     )
     .await;
 
@@ -217,49 +179,38 @@ async fn http_create_opportunity_uses_title_and_stage() {
         "stage": "propose",
         "amount": 42,
     });
-    let created = execute_request(
-        &fx.container,
+    let created = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::POST,
-            "/admin/opportunities",
-            &fx.session,
-            bytes::Bytes::from(serde_json::to_vec(&body).unwrap()),
-        ),
+        "POST",
+        "/admin/opportunities",
+        &fx.session,
+        body,
     )
     .await;
-    assert_eq!(created.status, StatusCode::OK, "{:?}", body_json(&created));
-    let data = body_json(&created)["data"].clone();
+    assert_eq!(created.status(), StatusCode::OK);
+    let data = body_json(created).await["data"].clone();
     assert_eq!(data["title"], "Annual renew");
     assert_eq!(data["stage"], "propose");
     assert!(data.get("name").is_none() || data["name"].is_null());
 
-    let bad = execute_request(
-        &fx.container,
+    let bad = call(
         &fx.router,
-        env(
-            &fx.container,
-            Method::POST,
-            "/admin/opportunities",
-            &fx.session,
-            bytes::Bytes::from(
-                serde_json::to_vec(&json!({
-                    "id": "opp-bad",
-                    "customer_id": "c-opp",
-                    "title": "Nope",
-                    "stage": "lead",
-                    "amount": 1,
-                }))
-                .unwrap(),
-            ),
-        ),
+        "POST",
+        "/admin/opportunities",
+        &fx.session,
+        json!({
+            "id": "opp-bad",
+            "customer_id": "c-opp",
+            "title": "Nope",
+            "stage": "lead",
+            "amount": 1,
+        }),
     )
     .await;
     assert!(
-        bad.status.is_client_error(),
+        bad.status().is_client_error(),
         "invalid stage must fail, got {} {:?}",
-        bad.status,
-        body_json(&bad)
+        bad.status(),
+        body_json(bad).await
     );
 }

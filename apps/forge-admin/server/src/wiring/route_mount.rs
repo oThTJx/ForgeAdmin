@@ -1,0 +1,291 @@
+//! Mount system / Admin CRUD / meta routes after typed services exist.
+
+use forge_admin_runtime::{
+    mount_admin_meta, mount_audit_log, mount_resource_crud, mount_saved_views, PermissionPolicy,
+    SavedViewsState, SharedAdmin, SharedSavedViews,
+};
+use forge_auth::SharedAuth;
+use forge_kernel::core::SessionInvalidation;
+use forge_module_integrations::IntegrationsHttpState;
+use forge_module_messaging::MessagingHttpState;
+use forge_module_messaging_api::{
+    ApiError, CampaignPreview, CampaignRequest, ChannelCapabilities, MessagePublisher, MsgFuture,
+    NotifyRequest,
+};
+use forge_module_storage::{SharedStorage, StorageHttpState};
+use forge_module_system::{
+    protected_routes, public_routes, SharedAdminRuntime, SharedApiKeys, SharedCaptchas,
+    SharedCatalog, SharedHasher, SharedInvalidation, SharedMfaPending, SharedPermissionCodes,
+    SharedPublisher, SharedSessions, SharedTotpStore, SharedTotpVerifier, SharedUsers,
+    SharedWebAuthn, SharedWebAuthnCreds, SystemState,
+};
+use forge_module_system_api::{LoginMfaDeps, SharedLoginMfa};
+use forge_module_task::{SharedJobAdmin, TaskHttpState};
+use forge_web_axum::RouteCatalog;
+use std::sync::Arc;
+
+/// Inputs required to close [`SystemState`] and Admin SharedAdmin mounts.
+pub struct RouteMountInput {
+    pub auth: SharedAuth,
+    pub users: SharedUsers,
+    pub sessions: SharedSessions,
+    pub hasher: SharedHasher,
+    pub catalog: SharedCatalog,
+    pub captchas: SharedCaptchas,
+    pub invalidation: SharedInvalidation,
+    pub audit: forge_admin_runtime::SharedAudit,
+    pub permission_codes: SharedPermissionCodes,
+    pub publisher: SharedPublisher,
+    pub admin: SharedAdminRuntime,
+    pub login_mfa: SharedLoginMfa,
+    pub totp: SharedTotpStore,
+    pub totp_verifier: SharedTotpVerifier,
+    pub mfa_pending: SharedMfaPending,
+    pub webauthn: SharedWebAuthn,
+    pub webauthn_creds: SharedWebAuthnCreds,
+    pub api_keys: SharedApiKeys,
+    pub saved_views: SharedSavedViews,
+    pub resources: Vec<forge_admin_runtime::AdminResourceSpec>,
+    pub storage: Option<SharedStorage>,
+    pub job_admin: Option<SharedJobAdmin>,
+    pub messaging: Option<MessagingHttpState>,
+    pub integrations: Option<IntegrationsHttpState>,
+    pub ai_policy: Option<crate::http::ai_policy::AiPolicyHttpState>,
+    pub realtime: Option<crate::http::RealtimeState>,
+    #[cfg(feature = "member")]
+    pub member_public: Option<forge_module_member::MemberPublicState>,
+    #[cfg(feature = "member")]
+    pub member_protected: Option<forge_module_member::MemberProtectedState>,
+    #[cfg(feature = "assistant")]
+    pub assistant: Option<crate::http::AssistantGateway>,
+    #[cfg(feature = "assistant")]
+    pub customer_assistant: Option<crate::http::CustomerAssistantGateway>,
+    #[cfg(all(feature = "assistant", feature = "assistant-kb"))]
+    pub kb: Option<crate::http::KbGateway>,
+    #[cfg(feature = "mcp-http")]
+    pub mcp: Option<crate::http::mcp::McpHttpState>,
+    #[cfg(feature = "agent-run")]
+    pub runs: Option<crate::http::RunsGateway>,
+}
+
+pub struct MountedRoutes {
+    pub public: axum::Router,
+    pub public_catalog: RouteCatalog,
+    pub protected: axum::Router,
+    pub protected_catalog: RouteCatalog,
+}
+
+/// No-op publisher when messaging Module is off (notify failures are ignored by callers).
+#[derive(Default)]
+pub struct NoopMessagePublisher;
+
+impl MessagePublisher for NoopMessagePublisher {
+    fn notify_user<'a>(
+        &'a self,
+        _ctx: &'a forge_kernel::core::ModuleContext,
+        _key: &'a forge_kernel::core::IdempotencyKey,
+        _req: NotifyRequest,
+    ) -> MsgFuture<'a, String> {
+        Box::pin(async { Ok(String::new()) })
+    }
+
+    fn publish_campaign<'a>(
+        &'a self,
+        _ctx: &'a forge_kernel::core::ModuleContext,
+        _key: &'a forge_kernel::core::IdempotencyKey,
+        _req: CampaignRequest,
+    ) -> MsgFuture<'a, String> {
+        Box::pin(async { Err(ApiError::Invalid("messaging disabled".into())) })
+    }
+
+    fn preview_campaign<'a>(
+        &'a self,
+        _ctx: &'a forge_kernel::core::ModuleContext,
+        _req: &'a CampaignRequest,
+    ) -> MsgFuture<'a, CampaignPreview> {
+        Box::pin(async { Err(ApiError::Invalid("messaging disabled".into())) })
+    }
+
+    fn channel_capabilities(&self) -> ChannelCapabilities {
+        ChannelCapabilities::default()
+    }
+}
+
+pub fn build_system_state(input: &RouteMountInput) -> SystemState {
+    SystemState {
+        auth: input.auth.clone(),
+        users: input.users.clone(),
+        sessions: input.sessions.clone(),
+        hasher: input.hasher.clone(),
+        catalog: input.catalog.clone(),
+        captchas: input.captchas.clone(),
+        invalidation: input.invalidation.clone(),
+        audit: input.audit.clone(),
+        permission_codes: input.permission_codes.clone(),
+        publisher: input.publisher.clone(),
+        admin: input.admin.clone(),
+        login_mfa: input.login_mfa.clone(),
+        totp: input.totp.clone(),
+        totp_verifier: input.totp_verifier.clone(),
+        mfa_pending: input.mfa_pending.clone(),
+        webauthn: input.webauthn.clone(),
+        webauthn_creds: input.webauthn_creds.clone(),
+        api_keys: input.api_keys.clone(),
+    }
+}
+
+pub fn login_mfa_from(
+    totp: SharedTotpStore,
+    pending: SharedMfaPending,
+    sessions: SharedSessions,
+    webauthn_creds: SharedWebAuthnCreds,
+) -> SharedLoginMfa {
+    Arc::new(LoginMfaDeps {
+        totp,
+        pending,
+        sessions,
+        webauthn_creds,
+    })
+}
+
+/// Merge Module contribution routers with system + Admin CRUD/meta mounts.
+pub fn mount_product_routes(
+    mut public: axum::Router,
+    mut public_catalog: RouteCatalog,
+    mut protected: axum::Router,
+    mut protected_catalog: RouteCatalog,
+    input: RouteMountInput,
+) -> MountedRoutes {
+    let system = build_system_state(&input);
+    let pub_sys = public_routes(system.clone());
+    public = public.merge(pub_sys.router);
+    public_catalog.merge(pub_sys.catalog);
+
+    let prot_sys = protected_routes(system);
+    protected = protected.merge(prot_sys.router);
+    protected_catalog.merge(prot_sys.catalog);
+
+    let admin: SharedAdmin<PermissionPolicy> = input.admin.clone();
+    let mut crud = axum::Router::new()
+        .merge(mount_admin_meta::<PermissionPolicy>())
+        .merge(mount_audit_log::<PermissionPolicy>());
+
+    for spec in &input.resources {
+        let prefix = spec.admin_route_prefix();
+        crud = crud.merge(mount_resource_crud::<PermissionPolicy>(
+            prefix,
+            spec.id.clone(),
+        ));
+    }
+
+    let crud = crud.with_state(admin.clone());
+    protected = protected.merge(crud);
+
+    let saved = mount_saved_views::<PermissionPolicy>().with_state(SavedViewsState {
+        admin,
+        store: input.saved_views,
+    });
+    protected = protected.merge(saved);
+
+    if let Some(storage) = input.storage {
+        let mounted = forge_module_storage::storage_protected_routes(StorageHttpState {
+            storage,
+            audit: input.audit.clone(),
+        });
+        protected = protected.merge(mounted.router);
+        protected_catalog.merge(mounted.catalog);
+    }
+
+    if let Some(job_admin) = input.job_admin {
+        let mounted = forge_module_task::task_protected_routes(TaskHttpState {
+            admin: job_admin,
+            audit: input.audit.clone(),
+        });
+        protected = protected.merge(mounted.router);
+        protected_catalog.merge(mounted.catalog);
+    }
+
+    if let Some(messaging) = input.messaging {
+        let mounted = forge_module_messaging::messaging_protected_routes(messaging);
+        protected = protected.merge(mounted.router);
+        protected_catalog.merge(mounted.catalog);
+    }
+
+    if let Some(integrations) = input.integrations {
+        let public_mounted =
+            forge_module_integrations::integrations_public_routes(integrations.clone());
+        public = public.merge(public_mounted.router);
+        public_catalog.merge(public_mounted.catalog);
+        let mounted = forge_module_integrations::integrations_protected_routes(integrations);
+        protected = protected.merge(mounted.router);
+        protected_catalog.merge(mounted.catalog);
+    }
+
+    if let Some(ai_policy) = input.ai_policy {
+        let mounted = crate::http::ai_policy::protected_routes(ai_policy);
+        protected = protected.merge(mounted.router);
+        protected_catalog.merge(mounted.catalog);
+    }
+
+    if let Some(realtime) = input.realtime {
+        let mounted = crate::http::realtime::protected_routes(realtime);
+        protected = protected.merge(mounted.router);
+        protected_catalog.merge(mounted.catalog);
+    }
+
+    #[cfg(feature = "member")]
+    if let Some(member_public) = input.member_public {
+        let mounted = forge_module_member::member_public_routes(member_public);
+        public = public.merge(mounted.router);
+        public_catalog.merge(mounted.catalog);
+    }
+    #[cfg(feature = "member")]
+    if let Some(member_protected) = input.member_protected {
+        let mounted = forge_module_member::member_protected_routes(member_protected);
+        protected = protected.merge(mounted.router);
+        protected_catalog.merge(mounted.catalog);
+    }
+
+    #[cfg(feature = "assistant")]
+    if let Some(assistant) = input.assistant {
+        let mounted = crate::http::assistant::protected_routes(assistant);
+        protected = protected.merge(mounted.router);
+        protected_catalog.merge(mounted.catalog);
+    }
+    #[cfg(feature = "assistant")]
+    if let Some(customer) = input.customer_assistant {
+        let mounted = crate::http::customer_assistant::public_routes(customer);
+        public = public.merge(mounted.router);
+        public_catalog.merge(mounted.catalog);
+    }
+    #[cfg(all(feature = "assistant", feature = "assistant-kb"))]
+    if let Some(kb) = input.kb {
+        let mounted = crate::http::kb::protected_routes(kb);
+        protected = protected.merge(mounted.router);
+        protected_catalog.merge(mounted.catalog);
+    }
+    #[cfg(feature = "mcp-http")]
+    if let Some(mcp) = input.mcp {
+        let mounted = crate::http::mcp::protected_routes(mcp);
+        protected = protected.merge(mounted.router);
+        protected_catalog.merge(mounted.catalog);
+    }
+    #[cfg(feature = "agent-run")]
+    if let Some(runs) = input.runs {
+        let mounted = crate::http::runs::protected_routes(runs);
+        protected = protected.merge(mounted.router);
+        protected_catalog.merge(mounted.catalog);
+    }
+
+    MountedRoutes {
+        public,
+        public_catalog,
+        protected,
+        protected_catalog,
+    }
+}
+
+/// Convenience: typed invalidation handle.
+pub fn as_invalidation(inv: Arc<dyn SessionInvalidation>) -> SharedInvalidation {
+    inv
+}

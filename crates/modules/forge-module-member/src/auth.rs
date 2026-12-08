@@ -5,8 +5,13 @@ use crate::store::{
     SharedWeChatLogin,
 };
 use crate::SharedMemberSms;
+use axum::extract::{Path, Query, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use forge_admin_runtime::SharedAudit;
 use forge_module_messaging_api::SmsMessage;
-use forge_web::{HandlerFn, HandlerFnBody, Headers, Inject, Json, Router, WebError};
+use forge_web_axum::{PublicRouterContribution, RouteCatalog, RouterContribution, WebError};
+use http::{HeaderMap, Method};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -97,8 +102,8 @@ fn client_ip(headers: &http::HeaderMap) -> String {
 }
 
 async fn me(
-    Headers(headers): Headers,
-    Inject(store): Inject<SharedMembers>,
+    headers: HeaderMap,
+    State(store): State<SharedMembers>,
 ) -> Result<Json<Value>, WebError> {
     let token = extract_bearer(&headers)
         .await?
@@ -118,10 +123,10 @@ struct SmsSendIn {
 }
 
 async fn sms_send(
-    Headers(headers): Headers,
-    Inject(sms): Inject<SharedMemberSms>,
-    Inject(codes): Inject<SharedSmsCodes>,
-    Inject(limiter): Inject<SharedSmsLimiter>,
+    headers: HeaderMap,
+    State(sms): State<SharedMemberSms>,
+    State(codes): State<SharedSmsCodes>,
+    State(limiter): State<SharedSmsLimiter>,
     Json(body): Json<SmsSendIn>,
 ) -> Result<Json<Value>, WebError> {
     let mobile = body.mobile.trim().to_string();
@@ -158,10 +163,10 @@ struct SmsLoginIn {
 }
 
 async fn sms_login(
-    Headers(headers): Headers,
-    Inject(store): Inject<SharedMembers>,
-    Inject(codes): Inject<SharedSmsCodes>,
-    Inject(limiter): Inject<SharedSmsLimiter>,
+    headers: HeaderMap,
+    State(store): State<SharedMembers>,
+    State(codes): State<SharedSmsCodes>,
+    State(limiter): State<SharedSmsLimiter>,
     Json(body): Json<SmsLoginIn>,
 ) -> Result<Json<Value>, WebError> {
     let mobile = body.mobile.trim().to_string();
@@ -202,8 +207,8 @@ struct MnpLoginIn {
 }
 
 async fn wechat_mnp_login(
-    Inject(store): Inject<SharedMembers>,
-    Inject(wx): Inject<SharedWeChatLogin>,
+    State(store): State<SharedMembers>,
+    State(wx): State<SharedWeChatLogin>,
     Json(body): Json<MnpLoginIn>,
 ) -> Result<Json<Value>, WebError> {
     if body.code.trim().is_empty() {
@@ -274,8 +279,8 @@ struct OaLoginIn {
 }
 
 async fn wechat_oa_login(
-    Inject(store): Inject<SharedMembers>,
-    Inject(wx): Inject<SharedWeChatLogin>,
+    State(store): State<SharedMembers>,
+    State(wx): State<SharedWeChatLogin>,
     Json(body): Json<OaLoginIn>,
 ) -> Result<Json<Value>, WebError> {
     if body.code.trim().is_empty() {
@@ -338,9 +343,9 @@ struct BindMobileIn {
 }
 
 async fn bind_mobile(
-    Headers(headers): Headers,
-    Inject(store): Inject<SharedMembers>,
-    Inject(codes): Inject<SharedSmsCodes>,
+    headers: HeaderMap,
+    State(store): State<SharedMembers>,
+    State(codes): State<SharedSmsCodes>,
     Json(body): Json<BindMobileIn>,
 ) -> Result<Json<Value>, WebError> {
     let token = extract_bearer(&headers)
@@ -375,8 +380,8 @@ struct OAuthStartQuery {
 }
 
 async fn oauth_start(
-    forge_web::Path(provider): forge_web::Path<String>,
-    forge_web::Query(q): forge_web::Query<OAuthStartQuery>,
+    Path(provider): Path<String>,
+    Query(q): Query<OAuthStartQuery>,
 ) -> Result<Json<Value>, WebError> {
     let provider = provider.trim().to_lowercase();
     if provider.is_empty() {
@@ -409,8 +414,8 @@ struct OAuthCallbackIn {
 }
 
 async fn oauth_callback(
-    forge_web::Path(provider): forge_web::Path<String>,
-    Inject(store): Inject<SharedMembers>,
+    Path(provider): Path<String>,
+    State(store): State<SharedMembers>,
     Json(body): Json<OAuthCallbackIn>,
 ) -> Result<Json<Value>, WebError> {
     let provider = provider.trim().to_lowercase();
@@ -453,8 +458,8 @@ async fn oauth_callback(
 }
 
 async fn logout(
-    Headers(headers): Headers,
-    Inject(store): Inject<SharedMembers>,
+    headers: HeaderMap,
+    State(store): State<SharedMembers>,
 ) -> Result<Json<Value>, WebError> {
     let token = extract_bearer(&headers)
         .await?
@@ -473,8 +478,8 @@ struct ProfileIn {
 }
 
 async fn update_profile(
-    Headers(headers): Headers,
-    Inject(store): Inject<SharedMembers>,
+    headers: HeaderMap,
+    State(store): State<SharedMembers>,
     Json(body): Json<ProfileIn>,
 ) -> Result<Json<Value>, WebError> {
     let token = extract_bearer(&headers)
@@ -502,38 +507,85 @@ async fn update_profile(
     Ok(Json(json!({ "member": member_json(&updated) })))
 }
 
-pub(crate) fn public_routes() -> Router {
-    Router::new()
-        .get("/member/auth/me", HandlerFn::new(me))
-        .post("/member/auth/logout", HandlerFn::new(logout))
-        .post("/member/auth/profile", HandlerFnBody::new(update_profile))
-        .post("/member/auth/sms/send", HandlerFnBody::new(sms_send))
-        .post("/member/auth/sms/login", HandlerFnBody::new(sms_login))
-        .post(
-            "/member/auth/wechat/mnp/login",
-            HandlerFnBody::new(wechat_mnp_login),
-        )
-        .post(
-            "/member/auth/wechat/oa/login",
-            HandlerFnBody::new(wechat_oa_login),
-        )
-        .post("/member/auth/bind/mobile", HandlerFnBody::new(bind_mobile))
-        .get(
-            "/member/auth/oauth/{provider}/start",
-            HandlerFn::new(oauth_start),
-        )
-        .post(
-            "/member/auth/oauth/{provider}/callback",
-            HandlerFnBody::new(oauth_callback),
-        )
+#[derive(Clone)]
+pub struct MemberPublicState {
+    pub members: SharedMembers,
+    pub sms: SharedMemberSms,
+    pub codes: SharedSmsCodes,
+    pub limiter: SharedSmsLimiter,
+    pub wechat: SharedWeChatLogin,
 }
 
-/// Admin list / detail / enable / disable / revoke (protected).
-pub(crate) fn protected_routes() -> Router {
+macro_rules! member_pub_from_ref {
+    ($field:ident, $ty:ty) => {
+        impl axum::extract::FromRef<MemberPublicState> for $ty {
+            fn from_ref(state: &MemberPublicState) -> Self {
+                state.$field.clone()
+            }
+        }
+    };
+}
+member_pub_from_ref!(members, SharedMembers);
+member_pub_from_ref!(sms, SharedMemberSms);
+member_pub_from_ref!(codes, SharedSmsCodes);
+member_pub_from_ref!(limiter, SharedSmsLimiter);
+member_pub_from_ref!(wechat, SharedWeChatLogin);
+
+/// Public `/member/auth/*` routes (state already applied).
+pub fn public_routes(state: MemberPublicState) -> PublicRouterContribution {
+    let catalog = RouteCatalog::new()
+        .route(Method::GET, "/member/auth/me")
+        .route(Method::POST, "/member/auth/logout")
+        .route(Method::POST, "/member/auth/profile")
+        .route(Method::POST, "/member/auth/sms/send")
+        .route(Method::POST, "/member/auth/sms/login")
+        .route(Method::POST, "/member/auth/wechat/mnp/login")
+        .route(Method::POST, "/member/auth/wechat/oa/login")
+        .route(Method::POST, "/member/auth/bind/mobile")
+        .route(Method::GET, "/member/auth/oauth/{provider}/start")
+        .route(Method::POST, "/member/auth/oauth/{provider}/callback");
+    let router = Router::new()
+        .route("/member/auth/me", get(me))
+        .route("/member/auth/logout", post(logout))
+        .route("/member/auth/profile", post(update_profile))
+        .route("/member/auth/sms/send", post(sms_send))
+        .route("/member/auth/sms/login", post(sms_login))
+        .route("/member/auth/wechat/mnp/login", post(wechat_mnp_login))
+        .route("/member/auth/wechat/oa/login", post(wechat_oa_login))
+        .route("/member/auth/bind/mobile", post(bind_mobile))
+        .route("/member/auth/oauth/{provider}/start", get(oauth_start))
+        .route(
+            "/member/auth/oauth/{provider}/callback",
+            post(oauth_callback),
+        )
+        .with_state(state);
+    PublicRouterContribution::new(router, catalog)
+}
+
+#[derive(Clone)]
+pub struct MemberProtectedState {
+    pub members: SharedMembers,
+    pub audit: SharedAudit,
+}
+
+impl axum::extract::FromRef<MemberProtectedState> for SharedMembers {
+    fn from_ref(state: &MemberProtectedState) -> Self {
+        state.members.clone()
+    }
+}
+
+impl axum::extract::FromRef<MemberProtectedState> for SharedAudit {
+    fn from_ref(state: &MemberProtectedState) -> Self {
+        state.audit.clone()
+    }
+}
+
+/// Admin member list / detail / enable / disable / revoke (state already applied).
+pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
+    use axum::extract::{Path, Query};
     use forge_admin_runtime::{append_audit, SharedAudit};
     use forge_auth::CurrentUser;
     use forge_kernel::core::permissions_grant;
-    use forge_web::{Path, Query};
     use std::collections::BTreeMap;
 
     fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
@@ -548,7 +600,7 @@ pub(crate) fn protected_routes() -> Router {
 
     async fn list_members(
         user: CurrentUser,
-        Inject(store): Inject<SharedMembers>,
+        State(store): State<SharedMembers>,
         Query(params): Query<BTreeMap<String, String>>,
     ) -> Result<Json<Value>, WebError> {
         require_perm(&user, "member.read")?;
@@ -582,7 +634,7 @@ pub(crate) fn protected_routes() -> Router {
     async fn get_member(
         user: CurrentUser,
         Path(id): Path<String>,
-        Inject(store): Inject<SharedMembers>,
+        State(store): State<SharedMembers>,
     ) -> Result<Json<Value>, WebError> {
         require_perm(&user, "member.read")?;
         let member = store
@@ -596,8 +648,8 @@ pub(crate) fn protected_routes() -> Router {
     async fn disable_member(
         user: CurrentUser,
         Path(id): Path<String>,
-        Inject(store): Inject<SharedMembers>,
-        Inject(audit): Inject<SharedAudit>,
+        State(store): State<SharedMembers>,
+        State(audit): State<SharedAudit>,
     ) -> Result<Json<Value>, WebError> {
         require_perm(&user, "member.update")?;
         let before = store
@@ -614,7 +666,7 @@ pub(crate) fn protected_routes() -> Router {
             .await
             .map_err(WebError::Internal)?;
         append_audit(
-            &**audit,
+            &*audit,
             Some(&user.user.id),
             "member",
             Some(&id),
@@ -632,8 +684,8 @@ pub(crate) fn protected_routes() -> Router {
     async fn enable_member(
         user: CurrentUser,
         Path(id): Path<String>,
-        Inject(store): Inject<SharedMembers>,
-        Inject(audit): Inject<SharedAudit>,
+        State(store): State<SharedMembers>,
+        State(audit): State<SharedAudit>,
     ) -> Result<Json<Value>, WebError> {
         require_perm(&user, "member.update")?;
         let before = store
@@ -646,7 +698,7 @@ pub(crate) fn protected_routes() -> Router {
             .await
             .map_err(WebError::Internal)?;
         append_audit(
-            &**audit,
+            &*audit,
             Some(&user.user.id),
             "member",
             Some(&id),
@@ -661,8 +713,8 @@ pub(crate) fn protected_routes() -> Router {
     async fn revoke_member_sessions(
         user: CurrentUser,
         Path(id): Path<String>,
-        Inject(store): Inject<SharedMembers>,
-        Inject(audit): Inject<SharedAudit>,
+        State(store): State<SharedMembers>,
+        State(audit): State<SharedAudit>,
     ) -> Result<Json<Value>, WebError> {
         require_perm(&user, "member.update")?;
         let before = store
@@ -675,7 +727,7 @@ pub(crate) fn protected_routes() -> Router {
             .await
             .map_err(WebError::Internal)?;
         append_audit(
-            &**audit,
+            &*audit,
             Some(&user.user.id),
             "member",
             Some(&id),
@@ -687,16 +739,21 @@ pub(crate) fn protected_routes() -> Router {
         Ok(Json(json!({ "ok": true, "sessions_revoked": revoked })))
     }
 
-    Router::new()
-        .get("/admin/members", HandlerFn::new(list_members))
-        .get("/admin/members/{id}", HandlerFn::new(get_member))
-        .post(
-            "/admin/members/{id}/disable",
-            HandlerFn::new(disable_member),
-        )
-        .post("/admin/members/{id}/enable", HandlerFn::new(enable_member))
-        .post(
+    let catalog = RouteCatalog::new()
+        .route(Method::GET, "/admin/members")
+        .route(Method::GET, "/admin/members/{id}")
+        .route(Method::POST, "/admin/members/{id}/enable")
+        .route(Method::POST, "/admin/members/{id}/disable")
+        .route(Method::POST, "/admin/members/{id}/revoke-sessions");
+    let router = Router::new()
+        .route("/admin/members", get(list_members))
+        .route("/admin/members/{id}", get(get_member))
+        .route("/admin/members/{id}/enable", post(enable_member))
+        .route("/admin/members/{id}/disable", post(disable_member))
+        .route(
             "/admin/members/{id}/revoke-sessions",
-            HandlerFn::new(revoke_member_sessions),
+            post(revoke_member_sessions),
         )
+        .with_state(state);
+    RouterContribution::new(router, catalog)
 }

@@ -212,9 +212,10 @@ foreach ($h in @($copyHits)) {
     Add-Violation "superseded Extension vocabulary in ${rel}:$($h.LineNumber)"
 }
 
-# 9) No public host-assembly free functions on modules
+# 9) No public host-assembly free functions on modules (route helpers that return
+# RouterContribution are allowed — host mounts typed Axum trees after services exist).
 $bypassHits = Get-ChildItem "crates/modules" -Recurse -Include *.rs -ErrorAction SilentlyContinue |
-    Select-String -Pattern '^\s*pub fn (menu_seeds|permission_codes|protected_routes|public_routes|audit_resources|default_menu_seeds|system_permission_codes)\b' -ErrorAction SilentlyContinue
+    Select-String -Pattern '^\s*pub fn (menu_seeds|permission_codes|audit_resources|default_menu_seeds|system_permission_codes)\b' -ErrorAction SilentlyContinue
 foreach ($h in @($bypassHits)) {
     $rel = $h.Path.Substring((Get-Location).Path.Length + 1)
     Add-Violation "public assembly bypass in ${rel}:$($h.LineNumber) — $($h.Line.Trim())"
@@ -235,7 +236,8 @@ foreach ($name in $allowed) {
 foreach ($p in @(
         "apps/forge-admin/server/src/wiring/mod.rs",
         "apps/forge-admin/server/src/wiring/modules.rs",
-        "apps/forge-admin/server/src/wiring/di.rs",
+        "apps/forge-admin/server/src/host_services.rs",
+        "apps/forge-admin/server/src/module_builds.rs",
         "crates/kernel/forge-kernel/src/module/graph.rs",
         "crates/runtime/forge-jobs/src/contribution.rs"
     )) {
@@ -340,8 +342,8 @@ node scripts/check-module-registry.mjs
 if ($LASTEXITCODE -ne 0) {
     Add-Violation "generated module registry drift"
 }
-$forbiddenRuntime = Get-ChildItem "crates/kernel/forge-kernel/src/module","crates/runtime/forge-web/src" -Recurse -Filter "*.rs" -ErrorAction SilentlyContinue |
-    Select-String -Pattern 'ContributionRegistry|ModuleRegistrar|pub async fn dispatch\(' -ErrorAction SilentlyContinue
+$forbiddenRuntime = Get-ChildItem "crates/kernel/forge-kernel/src/module","crates/adapters/forge-web-axum/src" -Recurse -Filter "*.rs" -ErrorAction SilentlyContinue |
+    Select-String -Pattern 'ContributionRegistry|ModuleRegistrar|pub async fn dispatch\(|RequestEnv|ForgeAxumState' -ErrorAction SilentlyContinue
 foreach ($hit in @($forbiddenRuntime)) {
     $rel = $hit.Path.Substring((Get-Location).Path.Length + 1)
     Add-Violation "deleted dynamic contribution/routing mechanism remains: ${rel}:$($hit.LineNumber)"

@@ -2,9 +2,11 @@
 
 use super::{require_perm, SharedUsers};
 use crate::enterprise_auth::SharedApiKeys;
+use axum::extract::{Path, State};
+use axum::Json;
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
-use forge_web::{Inject, Json, Path, WebError};
+use forge_web_axum::WebError;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -28,7 +30,7 @@ fn can_manage_others(user: &CurrentUser) -> bool {
 
 pub(super) async fn list_keys(
     user: CurrentUser,
-    Inject(keys): Inject<SharedApiKeys>,
+    State(keys): State<SharedApiKeys>,
 ) -> Result<Json<Value>, WebError> {
     let rows = keys
         .list_for_actor(&user.user.id)
@@ -47,8 +49,8 @@ pub(super) async fn list_keys(
 
 pub(super) async fn issue_key(
     user: CurrentUser,
-    Inject(keys): Inject<SharedApiKeys>,
-    Inject(users): Inject<SharedUsers>,
+    State(keys): State<SharedApiKeys>,
+    State(users): State<SharedUsers>,
     Json(input): Json<IssueIn>,
 ) -> Result<Json<Value>, WebError> {
     let actor = if let Some(other) = input.actor.as_deref() {
@@ -110,7 +112,7 @@ pub(super) async fn issue_key(
 
 pub(super) async fn revoke_key(
     user: CurrentUser,
-    Inject(keys): Inject<SharedApiKeys>,
+    State(keys): State<SharedApiKeys>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, WebError> {
     let actor_filter = if can_manage_others(&user) {
