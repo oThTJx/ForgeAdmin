@@ -5,10 +5,13 @@ import {
   EditOutlined,
   DeleteOutlined,
   ReloadOutlined,
+  RightOutlined,
+  DownOutlined,
 } from "@ant-design/icons";
-import type { DragEndEvent } from "@dnd-kit/core";
+import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core";
 import {
   DndContext,
+  DragOverlay,
   PointerSensor,
   closestCenter,
   useSensor,
@@ -22,7 +25,17 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { App, Button, Input, Space, Switch, Table, Tag, Tooltip } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { useEffect, useMemo, useState, type CSSProperties, type Key } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type HTMLAttributes,
+  type Key,
+} from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { AdminState } from "../../components/AdminState";
 import { MenuIcon } from "../../components/icon";
@@ -31,24 +44,68 @@ import { useMenuMutations } from "./use-menus-admin";
 
 type Row = MenuTreeNode & { children?: Row[] };
 
-function SortableHandle({ id, disabled }: { id: string; disabled?: boolean }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id, disabled });
-  const style: CSSProperties = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    cursor: disabled ? "not-allowed" : "grab",
-    opacity: disabled ? 0.35 : isDragging ? 0.5 : 1,
-  };
+type RowDragContextValue = {
+  setActivatorNodeRef?: (element: HTMLElement | null) => void;
+  listeners?: ReturnType<typeof useSortable>["listeners"];
+};
+
+const RowDragContext = createContext<RowDragContextValue>({});
+const MenuTreeDnDContext = createContext({ dragDisabled: false });
+
+function DragHandle() {
+  const { t } = useTranslation();
+  const { setActivatorNodeRef, listeners } = useContext(RowDragContext);
+  const { dragDisabled } = useContext(MenuTreeDnDContext);
   return (
-    <span
-      ref={setNodeRef}
-      style={style}
-      {...(disabled ? {} : attributes)}
-      {...(disabled ? {} : listeners)}
+    <button
+      type="button"
+      className={`fa-menu-drag-handle${dragDisabled ? " is-disabled" : ""}`}
+      ref={dragDisabled ? undefined : setActivatorNodeRef}
+      title={dragDisabled ? t("menus.reorderDisabled") : t("menus.reorder")}
+      aria-label={t("menus.reorder")}
+      disabled={dragDisabled}
+      {...(dragDisabled ? {} : listeners)}
     >
       <HolderOutlined />
-    </span>
+    </button>
+  );
+}
+
+function SortableBodyRow({
+  children,
+  ...props
+}: HTMLAttributes<HTMLTableRowElement> & { "data-row-key"?: string }) {
+  const id = String(props["data-row-key"] ?? "");
+  const { dragDisabled } = useContext(MenuTreeDnDContext);
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id, disabled: !id || dragDisabled });
+
+  const style: CSSProperties = {
+    ...props.style,
+    transform: CSS.Translate.toString(transform),
+    transition,
+    ...(isDragging
+      ? {
+          position: "relative",
+          zIndex: 20,
+          opacity: 0.4,
+        }
+      : null),
+  };
+
+  return (
+    <RowDragContext.Provider value={{ setActivatorNodeRef, listeners }}>
+      <tr {...props} ref={setNodeRef} style={style} {...attributes}>
+        {children}
+      </tr>
+    </RowDragContext.Provider>
   );
 }
 
@@ -72,31 +129,61 @@ export function MenuTreeTable({
   const { save, remove, reorder } = useMenuMutations();
   const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
   const [query, setQuery] = useState("");
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+  );
 
   const fullTree = useMemo(() => buildMenuTree(rows) as Row[], [rows]);
   const filtered = useMemo(() => filterMenuTree(fullTree, query), [fullTree, query]);
   const tree = filtered.tree as Row[];
   const searching = query.trim().length > 0;
 
+  const depthById = useMemo(() => {
+    const map = new Map<string, number>();
+    const walk = (nodes: Row[], depth: number) => {
+      for (const node of nodes) {
+        map.set(node.id, depth);
+        if (node.children?.length) walk(node.children as Row[], depth + 1);
+      }
+    };
+    walk(tree, 0);
+    return map;
+  }, [tree]);
+
+  const flatById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
+  const activeRow = activeId ? flatById.get(activeId) ?? null : null;
+
   useEffect(() => {
     if (!searching) return;
     setExpandedKeys(filtered.expandKeys);
   }, [filtered.expandKeys, searching]);
-
-  const flatById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
 
   const toggleField = async (row: MenuNode, field: "enabled" | "visible", checked: boolean) => {
     const body = menuNodeToWrite({ ...row, [field]: checked });
     await save.mutateAsync({ id: row.id, body });
   };
 
-  const onDragEnd = (event: DragEndEvent) => {
+  const toggleExpand = (row: Row) => {
+    setExpandedKeys((keys) =>
+      keys.includes(row.id) ? keys.filter((key) => key !== row.id) : [...keys, row.id],
+    );
+  };
+
+  const onDragStart = (event: DragStartEvent) => {
     if (searching) return;
-    const activeId = String(event.active.id);
+    setActiveId(String(event.active.id));
+  };
+
+  const onDragCancel = () => setActiveId(null);
+
+  const onDragEnd = (event: DragEndEvent) => {
+    setActiveId(null);
+    if (searching) return;
+    const activeDragId = String(event.active.id);
     const overId = event.over ? String(event.over.id) : null;
-    if (!overId || activeId === overId) return;
-    const active = flatById.get(activeId);
+    if (!overId || activeDragId === overId) return;
+    const active = flatById.get(activeDragId);
     const over = flatById.get(overId);
     if (!active || !over) return;
     if ((active.parent_id ?? null) !== (over.parent_id ?? null)) {
@@ -108,10 +195,10 @@ export function MenuTreeTable({
       return;
     }
     const parentId = active.parent_id ?? null;
-    const ordered = siblingIds(rows, parentId).filter((id) => id !== activeId);
+    const ordered = siblingIds(rows, parentId).filter((id) => id !== activeDragId);
     const insertAt = ordered.indexOf(overId);
     if (insertAt < 0) return;
-    ordered.splice(insertAt, 0, activeId);
+    ordered.splice(insertAt, 0, activeDragId);
     void reorder.mutateAsync({ parent_id: parentId, ordered_ids: ordered });
   };
 
@@ -123,22 +210,42 @@ export function MenuTreeTable({
 
   const columns: ColumnsType<Row> = [
     {
-      title: "",
-      width: 36,
-      render: (_, row) => <SortableHandle id={row.id} disabled={searching} />,
-    },
-    {
       title: t("menus.titleLabel"),
       dataIndex: "title",
-      render: (title: string, row) => (
-        <Space>
-          <MenuIcon icon={row.icon} width={16} height={16} />
-          <span>{title}</span>
-          {row.owner_id ? (
-            <Tag>{t("menus.builtin", { defaultValue: "Built-in" })}</Tag>
-          ) : null}
-        </Space>
-      ),
+      className: "fa-menu-title-col",
+      render: (title: string, row) => {
+        const depth = depthById.get(row.id) ?? 0;
+        const hasChildren = Boolean(row.children?.length);
+        const expanded = expandedKeys.includes(row.id);
+        return (
+          <div className="fa-menu-title-cell" style={{ paddingInlineStart: depth * 20 }}>
+            <DragHandle />
+            {hasChildren ? (
+              <button
+                type="button"
+                className={`fa-menu-expand-btn${expanded ? " is-expanded" : ""}`}
+                aria-label={expanded ? t("menus.collapseRow") : t("menus.expandRow")}
+                aria-expanded={expanded}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  toggleExpand(row);
+                }}
+              >
+                {expanded ? <DownOutlined /> : <RightOutlined />}
+              </button>
+            ) : (
+              <span className="fa-menu-expand-spacer" aria-hidden />
+            )}
+            <span className="fa-menu-title-main">
+              <MenuIcon icon={row.icon} width={16} height={16} />
+              <span className="fa-menu-title-text">{title}</span>
+              {row.owner_id ? (
+                <Tag>{t("menus.builtin", { defaultValue: "Built-in" })}</Tag>
+              ) : null}
+            </span>
+          </div>
+        );
+      },
     },
     {
       title: t("menus.type"),
@@ -180,7 +287,7 @@ export function MenuTreeTable({
     },
     {
       title: t("common.operations"),
-      width: 180,
+      width: 140,
       render: (_, row) => {
         const builtin = Boolean(row.owner_id);
         return (
@@ -293,40 +400,78 @@ export function MenuTreeTable({
           ) : null}
         </Space>
       </div>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-        <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
-          <Table<Row>
-            className="fa-protable"
-            rowKey="id"
-            size="middle"
-            pagination={false}
-            columns={columns}
-            dataSource={tree}
-            expandable={{
-              expandedRowKeys: expandedKeys,
-              onExpandedRowsChange: (keys) => setExpandedKeys([...keys]),
-            }}
-            locale={{
-              emptyText: searching ? (
-                <AdminState
-                  title={t("states.noRecordsTitle")}
-                  description={t("menus.emptySearchBody")}
-                />
-              ) : (
-                <AdminState
-                  title={t("menus.emptyTitle")}
-                  description={t("menus.emptyBody")}
-                  action={
-                    <Button type="primary" icon={<PlusOutlined />} onClick={() => onCreate(null)}>
-                      {t("common.create")}
-                    </Button>
-                  }
-                />
-              ),
-            }}
-          />
-        </SortableContext>
-      </DndContext>
+      <MenuTreeDnDContext.Provider value={{ dragDisabled: searching }}>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={onDragStart}
+          onDragCancel={onDragCancel}
+          onDragEnd={onDragEnd}
+        >
+          <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
+            <Table<Row>
+              className="fa-protable fa-menu-tree-table"
+              rowKey="id"
+              size="middle"
+              pagination={false}
+              columns={columns}
+              dataSource={tree}
+              components={{
+                body: {
+                  row: SortableBodyRow,
+                },
+              }}
+              onRow={(record) =>
+                ({
+                  className:
+                    activeId === record.id ? "fa-menu-row is-dragging" : "fa-menu-row",
+                }) as HTMLAttributes<HTMLElement>
+              }
+              expandable={{
+                showExpandColumn: false,
+                expandedRowKeys: expandedKeys,
+                onExpandedRowsChange: (keys) => setExpandedKeys([...keys]),
+              }}
+              locale={{
+                emptyText: searching ? (
+                  <AdminState
+                    title={t("states.noRecordsTitle")}
+                    description={t("menus.emptySearchBody")}
+                  />
+                ) : (
+                  <AdminState
+                    title={t("menus.emptyTitle")}
+                    description={t("menus.emptyBody")}
+                    action={
+                      <Button
+                        type="primary"
+                        icon={<PlusOutlined />}
+                        onClick={() => onCreate(null)}
+                      >
+                        {t("common.create")}
+                      </Button>
+                    }
+                  />
+                ),
+              }}
+            />
+          </SortableContext>
+          {createPortal(
+            <DragOverlay
+              dropAnimation={{ duration: 160, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }}
+            >
+              {activeRow ? (
+                <div className="fa-menu-drag-preview" aria-hidden>
+                  <HolderOutlined />
+                  <MenuIcon icon={activeRow.icon} width={16} height={16} />
+                  <span>{activeRow.title}</span>
+                </div>
+              ) : null}
+            </DragOverlay>,
+            document.body,
+          )}
+        </DndContext>
+      </MenuTreeDnDContext.Provider>
     </div>
   );
 }

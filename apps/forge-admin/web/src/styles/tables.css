@@ -410,3 +410,103 @@
 .fa-filter-form {
   row-gap: var(--fa-space-3);
 }
+
+/* ---------- menu tree table (DnD + expand) ---------- */
+
+.fa-menu-tree-table .fa-menu-title-col {
+  min-width: 220px;
+}
+
+.fa-menu-title-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fa-menu-drag-handle,
+.fa-menu-expand-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fa-radius-xs);
+  background: transparent;
+  color: var(--fa-text-3);
+  line-height: 1;
+  cursor: grab;
+}
+
+.fa-menu-expand-btn {
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.fa-menu-drag-handle:hover,
+.fa-menu-expand-btn:hover {
+  color: var(--fa-text-1);
+  background: color-mix(in srgb, var(--fa-ink) 6%, transparent);
+}
+
+.fa-menu-drag-handle:active {
+  cursor: grabbing;
+}
+
+.fa-menu-drag-handle.is-disabled,
+.fa-menu-drag-handle:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.fa-menu-expand-spacer {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+}
+
+.fa-menu-title-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fa-menu-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fa-menu-row.is-dragging td {
+  background: color-mix(in srgb, var(--fa-brand) 6%, var(--fa-card-bg)) !important;
+}
+
+.fa-menu-drag-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 320px;
+  padding: 8px 12px;
+  border: 1px solid var(--fa-border);
+  border-radius: var(--fa-radius-sm);
+  background: var(--fa-card-bg);
+  box-shadow: var(--fa-shadow-card);
+  color: var(--fa-text-1);
+  font-size: var(--fa-font-sm);
+  cursor: grabbing;
+}
+
+.fa-menu-drag-preview > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fa-menu-drag-preview > .anticon {
+  color: var(--fa-text-3);
+}
