@@ -188,4 +188,39 @@ describe("useAsyncResource", () => {
 
     expect(load).toHaveBeenCalledTimes(1);
   });
+
+  it("retains tab data beyond the default query garbage-collection window", async () => {
+    const { client } = queryHarness();
+    const load = vi.fn().mockResolvedValue({ value: 1 });
+
+    function ResourceProbe() {
+      const resource = useAsyncResource(["retained"], load, { value: 0 });
+      return <span>{resource.data.value}</span>;
+    }
+
+    const tree = (mode: "visible" | "hidden") => (
+      <QueryClientProvider client={client}>
+        <Activity mode={mode}>
+          <ResourceProbe />
+        </Activity>
+      </QueryClientProvider>
+    );
+
+    const view = render(tree("visible"));
+    await waitFor(() => expect(screen.getByText("1")).toBeTruthy());
+    vi.useFakeTimers();
+    try {
+      view.rerender(tree("hidden"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6 * 60_000);
+      });
+      view.rerender(tree("visible"));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

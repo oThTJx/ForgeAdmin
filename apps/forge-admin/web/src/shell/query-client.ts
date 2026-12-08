@@ -10,6 +10,7 @@ export const ADMIN_QUERY_CLIENT_CONFIG: QueryClientConfig = {
   defaultOptions: {
     queries: {
       refetchOnMount: false,
+      gcTime: Infinity,
     },
   },
 };

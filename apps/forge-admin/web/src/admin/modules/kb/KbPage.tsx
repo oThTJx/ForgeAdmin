@@ -1,6 +1,7 @@
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { adminQueryKeys } from "@/admin/query/keys";
 import { queryPolicy } from "@/admin/query/policies";
+import { useQueryErrorNotice } from "@/shell/use-query-error-notice";
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Form, Input, Select, Space, Table, Typography } from "antd";
 import { useState } from "react";
@@ -50,6 +51,10 @@ export function KbPage() {
   const { refetch: refetchSearch } = searchQuery;
   const status = statusQuery.data ?? null;
   const citations = (searchQuery.data?.citations ?? []) as Citation[];
+  useQueryErrorNotice(
+    statusQuery.error ?? searchQuery.error,
+    message.error,
+  );
 
   const rebuild = async () => {
     setRebuilding(true);

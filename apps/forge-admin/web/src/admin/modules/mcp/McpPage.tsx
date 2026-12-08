@@ -1,8 +1,9 @@
 import { ReloadOutlined } from "@ant-design/icons";
 import { adminQueryKeys } from "@/admin/query/keys";
 import { queryPolicy } from "@/admin/query/policies";
+import { useQueryErrorNotice } from "@/shell/use-query-error-notice";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Space, Table, Tag, Typography } from "antd";
+import { App, Button, Space, Table, Tag, Typography } from "antd";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
@@ -24,6 +25,7 @@ type McpCall = {
 
 export function McpPage() {
   const { t } = useTranslation();
+  const { message } = App.useApp();
   const toolsQuery = useQuery({
     queryKey: adminQueryKeys.mcp.tools(),
     queryFn: adminApi.mcp.tools,
@@ -43,6 +45,10 @@ export function McpPage() {
   const tools = (toolsQuery.data?.tools ?? []) as McpTool[];
   const allowlist = toolsQuery.data?.allowlist ?? [];
   const calls = (auditQuery.data?.data ?? []) as McpCall[];
+  useQueryErrorNotice(
+    toolsQuery.error ?? auditQuery.error,
+    message.error,
+  );
 
   return (
     <AdminPage
