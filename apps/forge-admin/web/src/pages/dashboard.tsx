@@ -19,14 +19,15 @@ import {
   type MonitorSnapshot,
   useIdentity,
 } from "@/admin";
-import { App, Button, Skeleton } from "antd";
+import { adminQueryKeys } from "@/admin/query/keys";
+import { queryPolicy } from "@/admin/query/policies";
+import { useQuery } from "@tanstack/react-query";
+import { Button, Skeleton } from "antd";
 import {
   lazy,
   Suspense,
   useCallback,
-  useEffect,
   useMemo,
-  useState,
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -56,44 +57,47 @@ function clampPercent(value: number): number {
 
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
-  const { message } = App.useApp();
   const { openTab } = useTabs();
   const { data: identity } = useIdentity<{ name?: string; id?: string }>();
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [monitor, setMonitor] = useState<MonitorSnapshot | null>(null);
-  const [dbOk, setDbOk] = useState<boolean | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
   const locale = i18n.language as "zh-CN" | "en-US";
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    const [dashboard, snapshot, ready] = await Promise.allSettled([
-      adminApi.dashboard(),
-      adminApi.monitor(),
-      adminApi.ready(),
+  const dashboardQuery = useQuery({
+    queryKey: adminQueryKeys.dashboard.stats(),
+    queryFn: adminApi.dashboard,
+    ...queryPolicy.page,
+  });
+  const monitorQuery = useQuery({
+    queryKey: adminQueryKeys.dashboard.monitor(),
+    queryFn: adminApi.monitor,
+    ...queryPolicy.live,
+  });
+  const readyQuery = useQuery({
+    queryKey: adminQueryKeys.dashboard.ready(),
+    queryFn: adminApi.ready,
+    ...queryPolicy.page,
+  });
+  const { refetch: refetchDashboard } = dashboardQuery;
+  const { refetch: refetchMonitor } = monitorQuery;
+  const { refetch: refetchReady } = readyQuery;
+  const stats = dashboardQuery.data?.data ?? null;
+  const monitor: MonitorSnapshot | null = monitorQuery.data ?? null;
+  const dbOk = readyQuery.isError ? false : readyQuery.isSuccess ? true : null;
+  const loading =
+    dashboardQuery.isFetching ||
+    monitorQuery.isFetching ||
+    readyQuery.isFetching;
+  const loadError = dashboardQuery.error
+    ? dashboardQuery.error instanceof Error
+      ? dashboardQuery.error.message
+      : String(dashboardQuery.error)
+    : null;
+  const lastLoadedAt = dashboardQuery.dataUpdatedAt || null;
+  const reload = useCallback(async () => {
+    await Promise.all([
+      refetchDashboard(),
+      refetchMonitor(),
+      refetchReady(),
     ]);
-    if (dashboard.status === "fulfilled") {
-      setStats(dashboard.value.data);
-      setLastLoadedAt(Date.now());
-    } else {
-      const reason =
-        dashboard.reason instanceof Error
-          ? dashboard.reason.message
-          : t("dashboard.loadFailed");
-      setLoadError(reason);
-      message.error(reason);
-    }
-    setMonitor(snapshot.status === "fulfilled" ? snapshot.value : null);
-    setDbOk(ready.status === "fulfilled");
-    setLoading(false);
-  }, [message, t]);
-
-  useEffect(() => {
-    void load();
-  }, [load, identity?.id]);
+  }, [refetchDashboard, refetchMonitor, refetchReady]);
 
   const view = useMemo(
     () =>
@@ -198,7 +202,7 @@ export function DashboardPage() {
             className="fa-refresh-button"
             icon={<ReloadOutlined />}
             loading={loading}
-            onClick={() => void load()}
+            onClick={() => void reload()}
           >
             {t("common.refresh")}
           </Button>
@@ -260,7 +264,7 @@ export function DashboardPage() {
           title={t("dashboard.loadFailed")}
           description={loadError}
           action={
-            <Button onClick={() => void load()}>{t("common.retry")}</Button>
+            <Button onClick={() => void reload()}>{t("common.retry")}</Button>
           }
         />
       ) : null}
@@ -299,7 +303,7 @@ export function DashboardPage() {
                 title={t("dashboard.loadFailed")}
                 description={loadError}
                 action={
-                  <Button onClick={() => void load()}>{t("common.retry")}</Button>
+                  <Button onClick={() => void reload()}>{t("common.retry")}</Button>
                 }
               />
             ) : (
@@ -439,7 +443,7 @@ export function DashboardPage() {
                 title={t("dashboard.loadFailed")}
                 description={loadError}
                 action={
-                  <Button onClick={() => void load()}>{t("common.retry")}</Button>
+                    <Button onClick={() => void reload()}>{t("common.retry")}</Button>
                 }
               />
             ) : (
