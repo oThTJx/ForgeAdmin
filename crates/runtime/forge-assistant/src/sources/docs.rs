@@ -20,7 +20,33 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::profile::{AssistantProfile, Audience};
+use crate::sources::AUDIENCE_ATTR;
 use crate::tool_source::{ToolCall, ToolResult, ToolSource, ToolSourceError};
+
+/// Resolve caller audience for `docs.search`.
+/// Prefer the session attr injected by chat; allow an explicit arg; never let
+/// customer sessions elevate to operator.
+fn resolve_docs_caller_audience(
+    call: &ToolCall,
+    ctx: &ModuleContext,
+) -> Result<Audience, ToolSourceError> {
+    let session = ctx
+        .identity
+        .attrs
+        .get(AUDIENCE_ATTR)
+        .and_then(|raw| Audience::parse(raw));
+    let requested = call
+        .arguments
+        .get("audience")
+        .and_then(|value| value.as_str())
+        .and_then(Audience::parse);
+    match (session, requested) {
+        (Some(Audience::Customer), Some(Audience::Operator)) => Ok(Audience::Customer),
+        (Some(_), Some(audience)) | (None, Some(audience)) => Ok(audience),
+        (Some(audience), None) => Ok(audience),
+        (None, None) => Err(ToolSourceError::Invalid("audience required".into())),
+    }
+}
 
 /// Document ACL tag from front matter (`operator | customer | public`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -264,7 +290,7 @@ impl ToolSource for DocsToolSource {
 
     fn invoke<'a>(
         &'a self,
-        _ctx: ModuleContext,
+        ctx: ModuleContext,
         call: ToolCall,
     ) -> Pin<Box<dyn Future<Output = Result<ToolResult, ToolSourceError>> + Send + 'a>> {
         Box::pin(async move {
@@ -280,16 +306,7 @@ impl ToolSource for DocsToolSource {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            let audience = call
-                .arguments
-                .get("audience")
-                .and_then(|v| v.as_str())
-                .and_then(|s| match s {
-                    "operator" => Some(Audience::Operator),
-                    "customer" => Some(Audience::Customer),
-                    _ => None,
-                })
-                .ok_or_else(|| ToolSourceError::Invalid("audience required".into()))?;
+            let audience = resolve_docs_caller_audience(&call, &ctx)?;
             let limit = call
                 .arguments
                 .get("limit")
@@ -501,7 +518,7 @@ impl ToolSource for PgDocsToolSource {
 
     fn invoke<'a>(
         &'a self,
-        _ctx: ModuleContext,
+        ctx: ModuleContext,
         call: ToolCall,
     ) -> Pin<Box<dyn Future<Output = Result<ToolResult, ToolSourceError>> + Send + 'a>> {
         Box::pin(async move {
@@ -516,16 +533,7 @@ impl ToolSource for PgDocsToolSource {
                 .get("query")
                 .and_then(|value| value.as_str())
                 .unwrap_or_default();
-            let audience = call
-                .arguments
-                .get("audience")
-                .and_then(|value| value.as_str())
-                .and_then(|raw| match raw {
-                    "operator" => Some(Audience::Operator),
-                    "customer" => Some(Audience::Customer),
-                    _ => None,
-                })
-                .ok_or_else(|| ToolSourceError::Invalid("audience required".into()))?;
+            let audience = resolve_docs_caller_audience(&call, &ctx)?;
             let limit = call
                 .arguments
                 .get("limit")

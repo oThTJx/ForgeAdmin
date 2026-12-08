@@ -10,6 +10,23 @@ pub enum Audience {
     Customer,
 }
 
+impl Audience {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Operator => "operator",
+            Self::Customer => "customer",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "operator" => Some(Self::Operator),
+            "customer" => Some(Self::Customer),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EscalationPolicy {
     pub max_turns: u32,

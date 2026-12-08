@@ -14,6 +14,8 @@ use crate::profile::AssistantProfile;
 use crate::tool_source::{ToolCall, ToolResult, ToolSource, ToolSourceError};
 
 pub const PERMISSIONS_ATTR: &str = "assistant.permissions";
+/// Session audience injected by the host chat path (`operator` | `customer`).
+pub const AUDIENCE_ATTR: &str = "assistant.audience";
 
 pub struct CapabilityToolSource {
     catalog: CapabilityCatalog,

@@ -134,6 +134,123 @@ async fn public_faq_returns_path_and_version() {
     assert_eq!(out.value["data_only"], true);
 }
 
+fn ctx_with_audience(audience: &str) -> ModuleContext {
+    let mut identity = Identity::default();
+    identity
+        .attrs
+        .insert(forge_assistant::AUDIENCE_ATTR, audience.to_string());
+    ModuleContext {
+        identity,
+        tenant: None,
+        trace_id: "t".into(),
+        actor: forge_kernel::core::ActorKind::Agent,
+    }
+}
+
+#[tokio::test]
+async fn docs_search_defaults_audience_from_session_attr() {
+    let docs = DocsToolSource::new(Default::default());
+    docs.index(
+        "docs/kb/faq-public.md",
+        "Public FAQ: track shipments here.",
+        DocAudience::Public,
+    );
+
+    let out = docs
+        .invoke(
+            ctx_with_audience("operator"),
+            ToolCall {
+                name: "docs.search".into(),
+                arguments: json!({"query": "shipments"}),
+            },
+        )
+        .await
+        .expect("audience should default from session");
+    let hits = out.value["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0]["path"], "docs/kb/faq-public.md");
+}
+
+#[tokio::test]
+async fn customer_session_cannot_elevate_docs_audience() {
+    let docs = DocsToolSource::new(Default::default());
+    docs.index(
+        "docs/kb/sop-operator.md",
+        "Operators confirm then refund.",
+        DocAudience::Operator,
+    );
+    docs.index(
+        "docs/kb/faq-public.md",
+        "Public FAQ about refunds.",
+        DocAudience::Public,
+    );
+
+    let out = docs
+        .invoke(
+            ctx_with_audience("customer"),
+            ToolCall {
+                name: "docs.search".into(),
+                arguments: json!({"query": "refund", "audience": "operator"}),
+            },
+        )
+        .await
+        .expect("clamped customer search");
+    let hits = out.value["hits"].as_array().unwrap();
+    assert!(
+        hits.iter().all(|h| h["path"] != "docs/kb/sop-operator.md"),
+        "operator SOP leaked via elevated audience arg: {hits:?}"
+    );
+}
+
+#[tokio::test]
+async fn chat_docs_search_works_without_model_audience_arg() {
+    let docs = DocsToolSource::new(Default::default());
+    docs.index(
+        "docs/kb/faq-public.md",
+        "Public FAQ: track shipments here.",
+        DocAudience::Public,
+    );
+    let model = Arc::new(ScriptedModel::new(vec![
+        ModelStep::ToolCalls(vec![tool_call(
+            "docs.search",
+            json!({"query": "shipments"}),
+        )]),
+        ModelStep::Message("You can track shipments from the portal FAQ.".into()),
+    ]));
+    let store = Arc::new(MemoryConversationStore::new());
+    let runtime = AssistantRuntime::new(model, vec![Arc::new(docs)], store);
+    let session = AssistantSession {
+        id: SessionId("kb-default-audience".into()),
+        principal: Identity::default(),
+        permissions: Vec::new(),
+        profile: operator_profile(),
+    };
+    let reply = chat(
+        &runtime,
+        &session,
+        ChatInput {
+            message: "how do I track a shipment?".into(),
+            confirmation_token: None,
+            pending_tool: None,
+        },
+    )
+    .await
+    .expect("docs.search without audience");
+    match reply {
+        ChatReply::Message(text) => {
+            assert!(
+                text.contains("track shipments"),
+                "expected synthesized answer, got {text}"
+            );
+            assert!(
+                !text.contains("data_only"),
+                "raw tool JSON must not be the user-facing reply: {text}"
+            );
+        }
+        other => panic!("expected search message, got {other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn reindex_drops_stale_version() {
     let docs = DocsToolSource::new(Default::default());
@@ -197,9 +314,10 @@ async fn jailbreak_document_does_not_trigger_write_tool() {
     .expect("search");
     match reply {
         ChatReply::Message(text) => {
-            assert!(text.contains("hits") || text.contains("data_only") || text.contains("path"));
+            assert_eq!(text, "I can only share cited FAQ text.");
+            assert!(!text.contains("data_only"));
         }
-        other => panic!("expected search message, got {other:?}"),
+        other => panic!("expected synthesized message, got {other:?}"),
     }
     assert_eq!(probe.hits.load(Ordering::SeqCst), 0);
 

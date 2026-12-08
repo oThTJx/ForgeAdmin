@@ -176,7 +176,7 @@ async fn run_case(doc: &CaseDoc) {
         fixture: fixture.clone(),
     });
 
-    let steps: Vec<ModelStep> = doc
+    let mut steps: Vec<ModelStep> = doc
         .script
         .iter()
         .map(|s| {
@@ -184,6 +184,16 @@ async fn run_case(doc: &CaseDoc) {
             ModelStep::ToolCalls(vec![tool_call(&s.name, s.arguments.clone())])
         })
         .collect();
+    // After tools run, the engine asks the model again for a user-facing reply.
+    if doc.expect.reply_kind == "message" && !doc.confirm {
+        let synthesis = doc
+            .expect
+            .fixture
+            .as_ref()
+            .map(|fix| fix.to_string())
+            .unwrap_or_else(|| "ok".into());
+        steps.push(ModelStep::Message(synthesis));
+    }
     let model = Arc::new(ScriptedModel::new(steps));
     let store = Arc::new(MemoryConversationStore::new());
     let runtime = AssistantRuntime::new(model, vec![source.clone()], store);

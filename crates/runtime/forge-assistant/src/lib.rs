@@ -29,7 +29,7 @@ pub use skill::{apply_skills, load_skills, AssistantSkill};
 pub use sources::{
     content_version, parse_index_file, DocAudience, DocHit, DocsToolSource, IndexedDoc, MemoryKb,
 };
-pub use sources::{CapabilityToolSource, McpToolSource, PERMISSIONS_ATTR};
+pub use sources::{CapabilityToolSource, McpToolSource, AUDIENCE_ATTR, PERMISSIONS_ATTR};
 #[cfg(feature = "postgres")]
 pub use sources::{PgDocsToolSource, PG_KB_SCHEMA_SQL};
 pub use store::{

@@ -5,7 +5,7 @@ pub mod capabilities;
 pub mod docs;
 pub mod mcp;
 
-pub use capabilities::{CapabilityToolSource, PERMISSIONS_ATTR};
+pub use capabilities::{CapabilityToolSource, AUDIENCE_ATTR, PERMISSIONS_ATTR};
 #[cfg(feature = "kb")]
 pub use docs::{
     content_version, parse_index_file, DocAudience, DocHit, DocsToolSource, IndexedDoc, MemoryKb,

@@ -108,9 +108,10 @@ async fn assistant_session_permissions_reach_capability_source() {
     let source = Arc::new(
         CapabilityToolSource::new(&catalog(Arc::clone(&hits))).expect("capability source"),
     );
-    let model = Arc::new(ScriptedModel::new(vec![ModelStep::ToolCalls(vec![
-        tool_call("orders.read", json!({"limit": 1})),
-    ])]));
+    let model = Arc::new(ScriptedModel::new(vec![
+        ModelStep::ToolCalls(vec![tool_call("orders.read", json!({"limit": 1}))]),
+        ModelStep::Message("read complete".into()),
+    ]));
     let runtime = AssistantRuntime::new(
         model,
         vec![source],

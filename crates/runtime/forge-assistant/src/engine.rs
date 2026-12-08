@@ -126,12 +126,15 @@ impl AssistantRuntime {
     }
 }
 
+/// Max non-mutating tool hops before forcing a no-tools synthesis turn.
+const MAX_TOOL_HOPS: u32 = 3;
+
 pub async fn chat(
     runtime: &AssistantRuntime,
     session: &AssistantSession,
     input: ChatInput,
 ) -> Result<ChatReply, AssistantError> {
-    // Confirmation path: execute mutating tool once.
+    // Confirmation path: execute mutating tool once, then synthesize a reply.
     if let Some(token) = &input.confirmation_token {
         let call = input.pending_tool.clone().ok_or_else(|| {
             AssistantError::Invalid("pending_tool required with confirmation".into())
@@ -140,7 +143,8 @@ pub async fn chat(
             .confirmations
             .take(token, &session.id.0, &call.name, &call.arguments)
             .map_err(AssistantError::Invalid)?;
-        return execute_tool(runtime, session, call, true).await;
+        run_tool(runtime, session, call, true).await?;
+        return continue_model_loop(runtime, session, 0).await;
     }
 
     runtime
@@ -170,67 +174,82 @@ pub async fn chat(
             .map_err(|e| AssistantError::Store(e.to_string()))?;
     }
 
-    let state = runtime
-        .store
-        .load(&session.id)
-        .map_err(|e| AssistantError::Store(e.to_string()))?
-        .unwrap_or_default();
-    let prompt = assemble_prompt(&session.profile, &state, runtime.budget);
-    let tools = runtime.allowed_tools(&session.profile);
-    let step = runtime
-        .model
-        .next(&prompt, &tools)
-        .await
-        .map_err(AssistantError::Model)?;
+    continue_model_loop(runtime, session, 0).await
+}
 
-    match step {
-        ModelStep::Message(text) => {
-            runtime
-                .store
-                .append(
-                    &session.id,
-                    Turn {
-                        role: TurnRole::Assistant,
-                        content: text.clone(),
-                    },
-                )
-                .map_err(|e| AssistantError::Store(e.to_string()))?;
-            Ok(ChatReply::Message(text))
-        }
-        ModelStep::ToolCalls(calls) => {
-            let call = calls
-                .into_iter()
-                .next()
-                .ok_or_else(|| AssistantError::Invalid("empty tool calls".into()))?;
-            let src = runtime
-                .find_source(&session.profile, &call.name)
-                .ok_or(AssistantError::Forbidden)?;
-            if src.is_mutating(&call.name) {
-                let pending =
-                    runtime
-                        .confirmations
-                        .issue(&session.id.0, &call.name, &call.arguments);
-                runtime.audit.lock().expect("poison").push(AuditRow {
-                    kind: "assistant.tool_call".into(),
-                    tool: call.name.clone(),
-                    decision: "pending_confirmation".into(),
-                });
-                return Ok(ChatReply::PendingConfirmation {
-                    token: pending.token,
-                    pending_tool: call,
-                });
+async fn continue_model_loop(
+    runtime: &AssistantRuntime,
+    session: &AssistantSession,
+    mut tool_hops: u32,
+) -> Result<ChatReply, AssistantError> {
+    loop {
+        let state = runtime
+            .store
+            .load(&session.id)
+            .map_err(|e| AssistantError::Store(e.to_string()))?
+            .unwrap_or_default();
+        let prompt = assemble_prompt(&session.profile, &state, runtime.budget);
+        let tools = if tool_hops >= MAX_TOOL_HOPS {
+            Vec::new()
+        } else {
+            runtime.allowed_tools(&session.profile)
+        };
+        let step = runtime
+            .model
+            .next(&prompt, &tools)
+            .await
+            .map_err(AssistantError::Model)?;
+
+        match step {
+            ModelStep::Message(text) => {
+                runtime
+                    .store
+                    .append(
+                        &session.id,
+                        Turn {
+                            role: TurnRole::Assistant,
+                            content: text.clone(),
+                        },
+                    )
+                    .map_err(|e| AssistantError::Store(e.to_string()))?;
+                return Ok(ChatReply::Message(text));
             }
-            execute_tool(runtime, session, call, false).await
+            ModelStep::ToolCalls(calls) => {
+                let call = calls
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| AssistantError::Invalid("empty tool calls".into()))?;
+                let src = runtime
+                    .find_source(&session.profile, &call.name)
+                    .ok_or(AssistantError::Forbidden)?;
+                if src.is_mutating(&call.name) {
+                    let pending =
+                        runtime
+                            .confirmations
+                            .issue(&session.id.0, &call.name, &call.arguments);
+                    runtime.audit.lock().expect("poison").push(AuditRow {
+                        kind: "assistant.tool_call".into(),
+                        tool: call.name.clone(),
+                        decision: "pending_confirmation".into(),
+                    });
+                    return Ok(ChatReply::PendingConfirmation {
+                        token: pending.token,
+                        pending_tool: call,
+                    });
+                }
+                run_tool(runtime, session, call, false).await?;
+                tool_hops = tool_hops.saturating_add(1);
+            }
         }
     }
 }
 
-async fn execute_tool(
+async fn run_tool(
     runtime: &AssistantRuntime,
     session: &AssistantSession,
     call: ToolCall,
     confirmed: bool,
-) -> Result<ChatReply, AssistantError> {
+) -> Result<(), AssistantError> {
     let src = runtime
         .find_source(&session.profile, &call.name)
         .ok_or(AssistantError::Forbidden)?;
@@ -238,6 +257,10 @@ async fn execute_tool(
     identity.attrs.insert(
         crate::sources::PERMISSIONS_ATTR,
         serde_json::to_string(&session.permissions).unwrap_or_else(|_| "[]".into()),
+    );
+    identity.attrs.insert(
+        crate::sources::AUDIENCE_ATTR,
+        session.profile.audience.as_str().to_string(),
     );
     let ctx = ModuleContext {
         identity,
@@ -265,9 +288,9 @@ async fn execute_tool(
             &session.id,
             Turn {
                 role: TurnRole::Tool,
-                content: text.clone(),
+                content: text,
             },
         )
         .map_err(|e| AssistantError::Store(e.to_string()))?;
-    Ok(ChatReply::Message(text))
+    Ok(())
 }
