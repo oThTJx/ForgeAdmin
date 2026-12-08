@@ -1,16 +1,55 @@
 import { defaultProTableOptions, formatDateTime, type LoginLogRow } from "@/admin";
+import { adminQueryKeys } from "@/admin/query/keys";
+import { useProTableCache } from "@/admin/query/pro-table";
 import { ProTable, type ActionType, type ProColumns } from "@ant-design/pro-components";
 import { App, Button, Tag, Typography } from "antd";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminState } from "../components/AdminState";
 import { adminApi } from "../forge-client";
+
+type LoginLogInput = {
+  start: number;
+  limit: number;
+  q?: string;
+};
 
 export function LoginLogsPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const actionRef = useRef<ActionType>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const selectLoginLogInput = useCallback(
+    (params: Record<string, unknown>): LoginLogInput => {
+      const current = Number(params.current ?? 1);
+      const limit = Number(params.pageSize ?? 20);
+      return {
+        start: (current - 1) * limit,
+        limit,
+        q: params.q ? String(params.q) : undefined,
+      };
+    },
+    [],
+  );
+  const loadLoginLogPage = useCallback(async (input: LoginLogInput) => {
+    const body = await adminApi.loginLogs(input);
+    return {
+      data: body.data ?? [],
+      total: body.total ?? 0,
+    };
+  }, []);
+  const {
+    request: requestLoginLogPage,
+    clearForReload: clearLoginLogPages,
+  } = useProTableCache<Record<string, unknown>, LoginLogInput, LoginLogRow>({
+    keyPrefix: adminQueryKeys.loginLogs.list,
+    selectInput: selectLoginLogInput,
+    load: loadLoginLogPage,
+  });
+  const reloadLoginLogs = useCallback(async () => {
+    clearLoginLogPages();
+    await actionRef.current?.reload();
+  }, [clearLoginLogPages]);
 
   const columns: ProColumns<LoginLogRow>[] = [
     { title: t("common.search"), dataIndex: "q", hideInTable: true },
@@ -65,19 +104,19 @@ export function LoginLogsPage() {
       rowKey="id"
       columns={columns}
       search={{ labelWidth: "auto", defaultCollapsed: true }}
-      options={defaultProTableOptions()}
+      options={defaultProTableOptions({
+        reload: () => {
+          void reloadLoginLogs();
+        },
+      })}
       pagination={{ pageSize: 20, showSizeChanger: true, showTotal: (total) => t("common.total", { total }) }}
       request={async (params) => {
-        const current = Number(params.current ?? 1);
-        const limit = Number(params.pageSize ?? 20);
         try {
-          const body = await adminApi.loginLogs({
-            start: (current - 1) * limit,
-            limit,
-            q: params.q ? String(params.q) : undefined,
-          });
+          const page = await requestLoginLogPage(
+            params as Record<string, unknown>,
+          );
           setLoadError(null);
-          return { data: body.data ?? [], total: body.total ?? 0, success: true };
+          return { ...page, success: true };
         } catch (error) {
           setLoadError((error as Error).message);
           message.error((error as Error).message);
@@ -96,7 +135,7 @@ export function LoginLogsPage() {
                 type="primary"
                 onClick={() => {
                   setLoadError(null);
-                  actionRef.current?.reload();
+                  void reloadLoginLogs();
                 }}
               >
                 {t("common.retry")}
