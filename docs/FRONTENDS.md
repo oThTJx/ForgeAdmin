@@ -27,7 +27,18 @@ package 手写 `manualChunks`。按包分组会把所有路由使用到的 Ant D
 页面异步资源使用 TanStack Query。query key 必须包含页码、页大小、已提交筛选
 条件和其他会改变响应的业务输入；不得再为同一资源建立第二套内存缓存、竞态序号
 或手写失效表。`useAsyncResource` 只负责把 TanStack Query 状态适配为 Admin
-的首次加载 / 可见刷新 / 静默刷新契约。
+的首次加载 / 可见刷新 / 静默刷新契约。React `Activity` 从隐藏恢复时会重新
+订阅 Query observer；QueryClient 默认使用 `refetchOnMount: false`，所以已打开
+页签切换不产生隐式请求。首次无数据加载、手动 `refetch`、刷新页签和 mutation
+后的 `invalidateQueries` 仍按原行为请求。
+
+所有页面服务端读取统一从 `src/admin/query/keys.ts` 取 query key，并使用
+`src/admin/query/policies.ts` 的数据类别策略。页面组件不得在 `useEffect` 中
+调用 `adminApi.*` 或 `client.get` 获取展示数据；登录引导、验证码、签名上传、
+AI 对话和显式命令型调用属于例外，必须在调用处标注
+`query-boundary-exception:`。分页 ProTable 必须通过
+`src/admin/query/pro-table.ts` 的 `useProTableCache` 读取；显式刷新先清对应
+缓存前缀再 reload。`npm run check:query-boundaries` 是结构性门禁。
 
 CRUD `ProTable` 只保留展示层控制器（树模式、行操作与保存视图）。列表读取、
 分页/筛选/排序键、失效和关联选项都使用 TanStack Query；不得再引入独立内存缓存
