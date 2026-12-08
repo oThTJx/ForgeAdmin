@@ -1,6 +1,8 @@
 import { LockOutlined, SafetyCertificateOutlined, UserOutlined } from "@ant-design/icons";
-import type { Identity } from "@/admin";
+import { adminQueryKeys } from "@/admin/query/keys";
+import { queryPolicy } from "@/admin/query/policies";
 import { useLogout } from "@refinedev/core";
+import { useQuery } from "@tanstack/react-query";
 import {
   App,
   Avatar,
@@ -20,7 +22,7 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { authApi, client } from "../forge-client";
@@ -55,16 +57,7 @@ export function ProfilePage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const { mutate: logout } = useLogout();
-  const [me, setMe] = useState<Identity | null>(null);
-  const [depts, setDepts] = useState<Record<string, string>>({});
-  const [roles, setRoles] = useState<Record<string, string>>({});
-  const [security, setSecurity] = useState<SecurityStatus | null>(null);
   const [saving, setSaving] = useState(false);
-  const [totpOn, setTotpOn] = useState(false);
-  const [webauthnCreds, setWebauthnCreds] = useState<
-    Array<{ id: string; sign_count?: number; origin?: string }>
-  >([]);
-  const [apiKeys, setApiKeys] = useState<ApiKeyRow[]>([]);
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [keyOpen, setKeyOpen] = useState(false);
   const [keyMode, setKeyMode] = useState<"scoped" | "inherit">("scoped");
@@ -75,55 +68,75 @@ export function ProfilePage() {
   const [confirmCode, setConfirmCode] = useState("");
   const [form] = Form.useForm<PasswordForm>();
 
+  const identityQuery = useQuery({
+    queryKey: adminQueryKeys.profile.identity(),
+    queryFn: () => authApi.me(true),
+    ...queryPolicy.reference,
+  });
+  const deptsQuery = useQuery({
+    queryKey: adminQueryKeys.profile.depts(),
+    queryFn: () =>
+      client
+        .get<{ data: Array<{ id: string; name: string }> }>(
+          "/admin/depts?_limit=200",
+        )
+        .then((body) => body.data ?? []),
+    ...queryPolicy.reference,
+  });
+  const rolesQuery = useQuery({
+    queryKey: adminQueryKeys.profile.roles(),
+    queryFn: () =>
+      client
+        .get<{ data: Array<{ id: string; name: string }> }>(
+          "/admin/roles?_limit=200",
+        )
+        .then((body) => body.data ?? []),
+    ...queryPolicy.reference,
+  });
+  const securityQuery = useQuery({
+    queryKey: adminQueryKeys.profile.security(),
+    queryFn: () =>
+      client
+        .get<{ data: SecurityStatus }>("/admin/security/status")
+        .then((body) => body.data ?? null),
+    ...queryPolicy.reference,
+  });
+  const security = securityQuery.data ?? null;
+  const totpWired = security?.totp_mfa?.admin_ux === "wired";
+  const webauthnWired =
+    security?.webauthn?.admin_ux === "wired" ||
+    security?.webauthn?.admin_ux === "partial";
+  const keysWired = security?.api_keys?.admin_ux === "wired";
+  const mfaQuery = useQuery({
+    queryKey: adminQueryKeys.profile.mfa(),
+    queryFn: authApi.mfaStatus,
+    enabled: totpWired || webauthnWired,
+    ...queryPolicy.reference,
+  });
+  const keysQuery = useQuery({
+    queryKey: adminQueryKeys.profile.apiKeys(),
+    queryFn: authApi.listApiKeys,
+    enabled: keysWired,
+    ...queryPolicy.reference,
+  });
+  const { refetch: refetchMfa } = mfaQuery;
+  const { refetch: refetchKeysQuery } = keysQuery;
+  const me = identityQuery.data ?? null;
+  const depts = Object.fromEntries(
+    (deptsQuery.data ?? []).map((row) => [row.id, row.name]),
+  );
+  const roles = Object.fromEntries(
+    (rolesQuery.data ?? []).map((row) => [row.id, row.name]),
+  );
+  const totpOn = Boolean(mfaQuery.data?.totp);
+  const webauthnCreds = mfaQuery.data?.webauthn ?? [];
+  const apiKeys = (keysQuery.data?.data ?? []) as ApiKeyRow[];
   const refreshMfa = useCallback(async () => {
-    try {
-      const status = await authApi.mfaStatus();
-      setTotpOn(Boolean(status.totp));
-      setWebauthnCreds(status.webauthn ?? []);
-    } catch {
-      /* optional until DI binds */
-    }
-  }, []);
-
+    await refetchMfa();
+  }, [refetchMfa]);
   const refreshKeys = useCallback(async () => {
-    try {
-      const body = await authApi.listApiKeys();
-      setApiKeys(body.data ?? []);
-    } catch {
-      setApiKeys([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    void authApi.me(true).then(async (identity) => {
-      setMe(identity);
-      const [deptRows, roleRows, securityBody] = await Promise.all([
-        client
-          .get<{ data: Array<{ id: string; name: string }> }>("/admin/depts?_limit=200")
-          .then((body) => body.data ?? [])
-          .catch(() => []),
-        client
-          .get<{ data: Array<{ id: string; name: string }> }>("/admin/roles?_limit=200")
-          .then((body) => body.data ?? [])
-          .catch(() => []),
-        client
-          .get<{ data: SecurityStatus }>("/admin/security/status")
-          .then((body) => body.data ?? null)
-          .catch(() => null),
-      ]);
-      setDepts(Object.fromEntries(deptRows.map((row) => [row.id, row.name])));
-      setRoles(Object.fromEntries(roleRows.map((row) => [row.id, row.name])));
-      setSecurity(securityBody);
-      if (
-        securityBody?.totp_mfa?.admin_ux === "wired" ||
-        securityBody?.webauthn?.admin_ux === "wired" ||
-        securityBody?.webauthn?.admin_ux === "partial"
-      ) {
-        void refreshMfa();
-      }
-      if (securityBody?.api_keys?.admin_ux === "wired") void refreshKeys();
-    });
-  }, [refreshKeys, refreshMfa]);
+    await refetchKeysQuery();
+  }, [refetchKeysQuery]);
 
   const changePassword = async () => {
     const values = await form.validateFields();
@@ -224,11 +237,6 @@ export function ProfilePage() {
   const name = String(me?.username ?? "user");
   const roleIds = Array.isArray(me?.role_ids) ? me!.role_ids : [];
   const deptId = me?.dept_id ? String(me.dept_id) : "";
-  const totpWired = security?.totp_mfa?.admin_ux === "wired";
-  const webauthnWired =
-    security?.webauthn?.admin_ux === "wired" || security?.webauthn?.admin_ux === "partial";
-  const keysWired = security?.api_keys?.admin_ux === "wired";
-
   const enrollWebauthnSoft = async () => {
     try {
       const body = await authApi.webauthnRegisterSoft();
