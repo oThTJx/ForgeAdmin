@@ -1,5 +1,6 @@
 use forge_kernel::di::ContainerBuilder;
-use forge_web::{execute_request, HandlerFn, Json, RequestParts, Router, WebError};
+use forge_web::{HandlerFn, Json, RequestParts, Router, WebError};
+use forge_web_axum::execute_request;
 use http::{HeaderMap, Method, StatusCode};
 
 async fn ok() -> Json<serde_json::Value> {

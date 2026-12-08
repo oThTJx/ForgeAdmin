@@ -12,6 +12,7 @@ postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 
 [dependencies]
 forge-kernel = { workspace = true }
+forge-assembly = { workspace = true }
 forge-contracts = { workspace = true }
 forge-auth = { workspace = true, features = ["web"] }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
@@ -33,3 +34,4 @@ sqlx = { version = "0.8", default-features = false, features = [
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+forge-web-axum = { workspace = true }

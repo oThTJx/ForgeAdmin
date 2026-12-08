@@ -11,6 +11,7 @@ publish = false
 forge-agent = { workspace = true }
 forge-agent-rig = { workspace = true }
 forge-compose = { workspace = true }
+forge-assembly = { workspace = true }
 forge-contracts = { workspace = true }
 forge-jobs = { workspace = true }
 forge-kernel = { workspace = true }

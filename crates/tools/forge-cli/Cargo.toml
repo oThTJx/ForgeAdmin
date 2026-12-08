@@ -20,6 +20,7 @@ clap = { version = "4", features = ["derive"] }
 forge-admin-runtime = { workspace = true }
 forge-analytics = { workspace = true }
 forge-compose = { workspace = true }
+forge-assembly = { workspace = true }
 forge-contracts = { workspace = true }
 forge-data = { workspace = true }
 forge-kernel = { workspace = true }

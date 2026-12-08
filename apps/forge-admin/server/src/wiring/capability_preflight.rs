@@ -3,7 +3,6 @@
 use forge_compose::{preflight_capabilities, CapabilityCatalog, CapabilityObservation};
 use forge_contracts::capability::CapabilityContribution;
 use forge_kernel::core::ModuleId;
-use forge_kernel::module::ModuleRegistration;
 
 /// Markers that must stay false when capability preflight fails.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -12,16 +11,13 @@ pub struct SideEffectMarkers {
     pub listener: bool,
 }
 
-/// Collect Capability observations from the Contribution bag.
-pub fn observations_from_registration(
-    registration: &ModuleRegistration,
+/// Collect Capability observations from the fixed contribution aggregate.
+pub fn observations_from_contributions(
+    contributions: &[CapabilityContribution],
 ) -> Vec<CapabilityObservation> {
-    let Some(contrib) = registration.contributions().get::<CapabilityContribution>() else {
-        return Vec::new();
-    };
-    contrib
-        .entries()
+    contributions
         .iter()
+        .flat_map(|contrib| contrib.entries())
         .map(|e| CapabilityObservation {
             module_id: e.module_id.clone(),
             binding: e.binding.clone(),

@@ -2,12 +2,10 @@ use crate::handler::ErasedHandler;
 use crate::metrics::Metrics;
 use crate::middleware::{Middleware, Next};
 use crate::request::Method;
-use crate::response::{ResponseBody, WebResponse};
+use crate::response::WebResponse;
 use crate::RequestEnv;
-use crate::WebError;
 use forge_contracts::web::RouteDoc;
-use http::{HeaderValue, StatusCode};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -193,145 +191,6 @@ impl Router {
         }
         response
     }
-
-    pub async fn dispatch(&self, env: &mut RequestEnv) -> WebResponse {
-        let path = env.parts.uri.path();
-        let mut allowed: Vec<Method> = Vec::new();
-
-        // Static segments win over `{param}` segments regardless of registration
-        // order: `/users/me` must not be shadowed by `/users/{id}`.
-        for static_pass in [true, false] {
-            for route in &self.routes {
-                if has_params(&route.pattern) == static_pass {
-                    continue;
-                }
-                let Some(params) = match_path(&route.pattern, path) else {
-                    continue;
-                };
-                if route.method == env.parts.method {
-                    env.parts.path_params = params;
-                    let started = Instant::now();
-                    if let Some(m) = self.metrics.as_ref() {
-                        m.request_started();
-                    }
-                    let method = route.method.as_str().to_string();
-                    let pattern = route.pattern.clone();
-                    let next = Next {
-                        layers: &self.middleware,
-                        index: 0,
-                        handler: route.handler.as_ref(),
-                    };
-                    let response = next.run(env).await;
-                    if let Some(m) = self.metrics.as_ref() {
-                        m.request_finished(
-                            &method,
-                            &pattern,
-                            response.status.as_u16(),
-                            started.elapsed(),
-                        );
-                    }
-                    return response;
-                }
-                if !allowed.contains(&route.method) {
-                    allowed.push(route.method.clone());
-                }
-            }
-        }
-
-        // OPTIONS preflight (ADR-018): path exists under another method → run middleware
-        // so CorsMiddleware can short-circuit before NotFound / 405.
-        if env.parts.method == Method::OPTIONS && !allowed.is_empty() {
-            let candidate = self
-                .routes
-                .iter()
-                .find(|r| !has_params(&r.pattern) && match_path(&r.pattern, path).is_some())
-                .or_else(|| {
-                    self.routes
-                        .iter()
-                        .find(|r| match_path(&r.pattern, path).is_some())
-                });
-            if let Some(route) = candidate {
-                if let Some(params) = match_path(&route.pattern, path) {
-                    env.parts.path_params = params;
-                }
-            }
-            let pattern = candidate
-                .map(|r| r.pattern.to_string())
-                .unwrap_or_else(|| UNMATCHED.to_string());
-            let started = Instant::now();
-            if let Some(m) = self.metrics.as_ref() {
-                m.request_started();
-            }
-            let next = Next {
-                layers: &self.middleware,
-                index: 0,
-                handler: &OPTIONS_FALLBACK,
-            };
-            let mut response = next.run(env).await;
-            attach_allow(&mut response, &allowed);
-            if let Some(m) = self.metrics.as_ref() {
-                m.request_finished(
-                    "OPTIONS",
-                    &pattern,
-                    response.status.as_u16(),
-                    started.elapsed(),
-                );
-            }
-            return response;
-        }
-
-        // ADR-026: path matched other methods → 405 + Allow.
-        if !allowed.is_empty() {
-            let started = Instant::now();
-            let response = method_not_allowed_response(&allowed);
-            if let Some(m) = self.metrics.as_ref() {
-                m.request_started();
-                m.request_finished(
-                    env.parts.method.as_str(),
-                    UNMATCHED,
-                    response.status.as_u16(),
-                    started.elapsed(),
-                );
-            }
-            return response;
-        }
-
-        let started = Instant::now();
-        let response = WebResponse::from_error(&WebError::NotFound);
-        if let Some(m) = self.metrics.as_ref() {
-            m.request_started();
-            m.request_finished(
-                env.parts.method.as_str(),
-                UNMATCHED,
-                response.status.as_u16(),
-                started.elapsed(),
-            );
-        }
-        response
-    }
-}
-
-const UNMATCHED: &str = "(unmatched)";
-
-fn has_params(pattern: &str) -> bool {
-    pattern.contains('{')
-}
-
-fn method_not_allowed_response(allowed: &[Method]) -> WebResponse {
-    let mut response = WebResponse::from_error(&WebError::MethodNotAllowed);
-    attach_allow(&mut response, allowed);
-    response
-}
-
-fn attach_allow(response: &mut WebResponse, allowed: &[Method]) {
-    let allow = allowed
-        .iter()
-        .map(|m| m.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    if let Ok(value) = HeaderValue::from_str(&allow) {
-        response.headers.insert(http::header::ALLOW, value);
-    }
 }
 
 /// Runs a middleware stack then an inner handler (used by [`Router::nest`]).
@@ -356,26 +215,6 @@ impl ErasedHandler for LayeredHandler {
     }
 }
 
-/// Fallback when OPTIONS reaches the handler (no CorsMiddleware short-circuit).
-struct OptionsFallback;
-
-impl ErasedHandler for OptionsFallback {
-    fn call<'a>(
-        &'a self,
-        _env: &'a mut RequestEnv,
-    ) -> Pin<Box<dyn Future<Output = WebResponse> + Send + 'a>> {
-        Box::pin(async move {
-            WebResponse {
-                status: StatusCode::METHOD_NOT_ALLOWED,
-                headers: Default::default(),
-                body: ResponseBody::Empty,
-            }
-        })
-    }
-}
-
-static OPTIONS_FALLBACK: OptionsFallback = OptionsFallback;
-
 fn join_path(prefix: &str, child: &str) -> Arc<str> {
     let p = prefix.trim_matches('/');
     let c = child.trim_matches('/');
@@ -389,34 +228,6 @@ fn join_path(prefix: &str, child: &str) -> Arc<str> {
         format!("/{p}/{c}")
     };
     Arc::from(joined)
-}
-
-fn match_path(pattern: &str, path: &str) -> Option<HashMap<String, String>> {
-    let pat: Vec<&str> = pattern
-        .trim_matches('/')
-        .split('/')
-        .filter(|s| !s.is_empty())
-        .collect();
-    let seg: Vec<&str> = path
-        .trim_matches('/')
-        .split('/')
-        .filter(|s| !s.is_empty())
-        .collect();
-    if pat.len() != seg.len() {
-        if pat.is_empty() && seg.is_empty() {
-            return Some(HashMap::new());
-        }
-        return None;
-    }
-    let mut params = HashMap::new();
-    for (p, s) in pat.iter().zip(seg.iter()) {
-        if let Some(name) = p.strip_prefix('{').and_then(|x| x.strip_suffix('}')) {
-            params.insert(name.to_string(), (*s).to_string());
-        } else if *p != *s {
-            return None;
-        }
-    }
-    Some(params)
 }
 
 #[cfg(test)]

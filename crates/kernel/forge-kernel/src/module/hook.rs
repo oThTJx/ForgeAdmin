@@ -10,8 +10,8 @@
 //!
 //! Work that needs IO belongs in an **event consumer** or a normal Module
 //! dependency (`-api` call with [`crate::core::ModuleContext`]), not in a hook.
-//! Providers expose hook traits; consumers contribute implementations via
-//! [`super::ModuleRegistrar::add_hook`].
+//! Providers expose hook traits; consumers add implementations to the fixed
+//! assembly Contribution aggregate.
 
 /// Ordered set of hook implementations of the same type.
 #[derive(Debug, Clone)]

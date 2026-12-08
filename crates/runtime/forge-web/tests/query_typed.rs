@@ -1,8 +1,7 @@
 //! Query<T> must parse typed values and percent-decode, not string-only maps.
 
-use forge_web::{
-    execute_request, request_env, HandlerFn, Json, Method, Query, RequestParts, Router,
-};
+use forge_web::{request_env, HandlerFn, Json, Method, Query, RequestParts, Router};
+use forge_web_axum::execute_request;
 use http::Uri;
 use serde::Deserialize;
 

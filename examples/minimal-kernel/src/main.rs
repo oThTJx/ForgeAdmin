@@ -5,7 +5,7 @@ use forge_kernel::context::ExecutionContext;
 use forge_kernel::core::ModuleId;
 use forge_kernel::lifecycle::ApplicationState;
 use forge_kernel::module::{
-    Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use serde::Deserialize;
@@ -31,21 +31,11 @@ impl Validate for AppConfig {
     }
 }
 
-struct AppModule {
-    name: String,
-}
+struct AppModule;
 
 impl Module for AppModule {
     fn descriptor(&self) -> ModuleDescriptor {
         ModuleDescriptor::new(ModuleId::new("app.main"))
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        let name = self.name.clone();
-        registrar
-            .services()
-            .singleton::<String>(move || Ok(name.clone()))?;
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -75,11 +65,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let exec = ExecutionContext::new();
     assert!(!exec.is_cancelled());
 
-    let mut app = ModuleAppBuilder::new()
-        .module(AppModule {
-            name: cfg.app.name.clone(),
-        })
-        .build()?;
+    let mut builder = ModuleAppBuilder::new();
+    let app_name = cfg.app.name.clone();
+    builder
+        .services_mut()
+        .singleton(move || Ok(app_name.clone()))?;
+    let mut app = builder.module(AppModule).build()?;
 
     app.start().await?;
     assert_eq!(app.state(), ApplicationState::Running);

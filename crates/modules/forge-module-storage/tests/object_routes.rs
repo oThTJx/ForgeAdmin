@@ -16,7 +16,8 @@ use forge_kernel::di::ContainerBuilder;
 use forge_module_storage::{
     FileRecord, FileStore, MemoryFileStore, SharedStorage, StorageConfig, StorageState,
 };
-use forge_web::{execute_request, RequestParts, Router};
+use forge_web::{RequestParts, Router};
+use forge_web_axum::execute_request;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use std::collections::HashMap;
 use std::path::PathBuf;

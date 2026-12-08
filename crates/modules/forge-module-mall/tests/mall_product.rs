@@ -9,10 +9,10 @@ use forge_admin_runtime::{
     AdminError, AdminPrincipal, AdminRuntime, AuditSink, MemoryAuditLog, MemoryKvProvider,
     PermissionPolicy, Record, RecordId, UserQuery,
 };
-use forge_contracts::capability::{CapabilityContribution, CapabilityInvokeContext};
+use forge_assembly::ContributedModule;
+use forge_contracts::capability::CapabilityInvokeContext;
 use forge_data::{DataResult, ExecutionResult, Executor, MemoryDatabase, Row, Statement, Value};
 use forge_kernel::core::Identity;
-use forge_kernel::module::ModuleAppBuilder;
 use forge_module_distribution::{
     DefaultCommissionHook, DistributionModule, MemoryDistributionService,
 };
@@ -104,35 +104,26 @@ fn module_contributes_provider_menu_permissions() {
     let dist = dist_mod.service();
     let db: Arc<dyn Executor> = Arc::new(RecordingExec::new());
     let module = MallModule::new(Arc::clone(&dist) as Arc<dyn DistributionService>).with_db(db);
-    let app = ModuleAppBuilder::new()
-        .module(dist_mod)
-        .module(module)
-        .build()
-        .expect("build");
-    let providers = app
-        .contributions()
-        .get::<forge_admin_runtime::ResourceProviderContribution>()
-        .expect("providers");
-    assert!(providers.providers.contains_key(RESOURCE_ID));
-    let menus = app
-        .contributions()
-        .get::<forge_admin_runtime::MenuContribution>()
-        .expect("menus");
-    assert!(menus
+    let mut contributions = dist_mod.contribute().expect("distribution");
+    contributions
+        .merge(module.contribute().expect("mall"))
+        .expect("compose");
+    assert!(contributions.providers.providers.contains_key(RESOURCE_ID));
+    assert!(contributions
+        .menus
         .seeds
         .iter()
         .any(|m| m.component_key.as_deref() == Some(COMPONENT_KEY)));
-    let perms = app
-        .contributions()
-        .get::<forge_admin_runtime::PermissionContribution>()
-        .expect("perms");
     for code in [
         "mall.order.access",
         "mall.order.create",
         "mall.order.delete",
         "mall.order.cancel",
     ] {
-        assert!(perms.codes.iter().any(|c| c == code), "missing {code}");
+        assert!(
+            contributions.permissions.codes.iter().any(|c| c == code),
+            "missing {code}"
+        );
     }
     assert_eq!(MODULE_ID, "forge.module.mall");
 }
@@ -198,14 +189,19 @@ async fn capability_create_persists_mall_order() {
     let db = Arc::new(RecordingExec::new());
     let mall = MallModule::new(Arc::clone(&dist) as Arc<dyn DistributionService>)
         .with_db(db.clone() as Arc<dyn Executor>);
-    let app = ModuleAppBuilder::new()
-        .module(dist_mod)
-        .module(mall)
-        .build()
+    let mut contributions = dist_mod.contribute().expect("distribution");
+    contributions
+        .merge(mall.contribute().expect("mall"))
         .expect("compose");
-    let contrib = app
-        .contributions()
-        .get::<CapabilityContribution>()
+    let contrib = contributions
+        .capabilities
+        .iter()
+        .find(|entries| {
+            entries
+                .entries()
+                .iter()
+                .any(|entry| entry.module_id.to_string() == MODULE_ID)
+        })
         .expect("caps");
     let create = contrib
         .entries()

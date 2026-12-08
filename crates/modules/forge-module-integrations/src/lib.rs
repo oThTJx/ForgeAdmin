@@ -46,8 +46,9 @@ use forge_admin_runtime::{
     i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
     PermissionContribution,
 };
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use forge_web::{PublicRouterContribution, RouterContribution};
@@ -262,102 +263,42 @@ impl IntegrationsModule {
     }
 }
 
-forge_kernel::forge_module_registration!(
-    MODULE_ID,
-    IntegrationsModule::catalog_descriptor,
-    |ctx| {
-        let slot = ctx.require::<ConnectionStoreSlot>()?;
-        let apply = ctx
-            .require::<OptionalApplySlot>()
-            .ok()
-            .and_then(|s| s.0.clone())
-            .unwrap_or_else(|| Arc::new(NoopApply) as Arc<dyn IntegrationApply>);
-        let payment_events = ctx
-            .require::<PaymentEventStoreSlot>()
-            .map(|s| s.0.clone())
-            .unwrap_or_else(|_| {
-                Arc::new(MemoryPaymentEventStore::new()) as Arc<dyn PaymentEventStore>
-            });
-        let payment_member_auth = ctx
-            .require::<PaymentMemberAuthSlot>()
-            .map(|s| s.0.clone())
-            .unwrap_or(None);
-        let payment_job_queue = ctx
-            .require::<PaymentJobQueueSlot>()
-            .map(|s| s.0.clone())
-            .unwrap_or(None);
-        let ai_vault = ctx
-            .require::<AiVaultSlot>()
-            .map(|s| s.0.clone())
-            .unwrap_or_else(|_| empty_ai_vault());
-        Ok(Arc::new(IntegrationsModule::new(
-            slot.0.clone(),
-            apply,
-            payment_events,
-            payment_member_auth,
-            payment_job_queue,
-            ai_vault,
-        )) as Arc<dyn Module>)
-    }
-);
+pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let slot = ctx.require::<ConnectionStoreSlot>()?;
+    let apply = ctx
+        .require::<OptionalApplySlot>()
+        .ok()
+        .and_then(|s| s.0.clone())
+        .unwrap_or_else(|| Arc::new(NoopApply) as Arc<dyn IntegrationApply>);
+    let payment_events = ctx
+        .require::<PaymentEventStoreSlot>()
+        .map(|s| s.0.clone())
+        .unwrap_or_else(|_| Arc::new(MemoryPaymentEventStore::new()) as Arc<dyn PaymentEventStore>);
+    let payment_member_auth = ctx
+        .require::<PaymentMemberAuthSlot>()
+        .map(|s| s.0.clone())
+        .unwrap_or(None);
+    let payment_job_queue = ctx
+        .require::<PaymentJobQueueSlot>()
+        .map(|s| s.0.clone())
+        .unwrap_or(None);
+    let ai_vault = ctx
+        .require::<AiVaultSlot>()
+        .map(|s| s.0.clone())
+        .unwrap_or_else(|_| empty_ai_vault());
+    Ok(Arc::new(IntegrationsModule::new(
+        slot.0.clone(),
+        apply,
+        payment_events,
+        payment_member_auth,
+        payment_job_queue,
+        ai_vault,
+    )))
+}
 
 impl Module for IntegrationsModule {
     fn descriptor(&self) -> ModuleDescriptor {
         Self::catalog_descriptor()
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        let store = self.store.clone();
-        registrar
-            .services()
-            .singleton::<SharedConnections>(move || Ok(store.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let apply = self.apply.clone();
-        registrar
-            .services()
-            .singleton::<SharedApply>(move || Ok(apply.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let payment_events = self.payment_events.clone();
-        registrar
-            .services()
-            .singleton::<SharedPaymentEvents>(move || Ok(payment_events.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let payment_member_auth = self.payment_member_auth.clone();
-        registrar
-            .services()
-            .singleton::<SharedPaymentMemberAuth>(move || Ok(payment_member_auth.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let payment_job_queue = self.payment_job_queue.clone();
-        registrar
-            .services()
-            .singleton::<SharedPaymentJobQueue>(move || Ok(payment_job_queue.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let ai_vault = self.ai_vault.clone();
-        registrar
-            .services()
-            .singleton::<SharedAiVault>(move || Ok(ai_vault.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-
-        registrar.contribute_merge(
-            MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
-            dst.merge(src)
-        })?;
-        registrar.contribute_merge(
-            PermissionContribution::from_codes(permission_codes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            RouterContribution::from_router(routes::protected_routes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            PublicRouterContribution::from_router(webhooks::public_routes()),
-            |dst, src| dst.merge(src),
-        )?;
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -372,5 +313,48 @@ impl Module for IntegrationsModule {
         _ctx: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for IntegrationsModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let mut contributions = ModuleContributions::default();
+        contributions.migrations =
+            MigrationContribution::from_fragments(MODULE_ID, migration_fragments());
+        contributions.menus = MenuContribution::from_seeds(menu_seeds());
+        contributions.permissions = PermissionContribution::from_codes(permission_codes());
+        contributions.protected_routes =
+            RouterContribution::from_router(routes::protected_routes());
+        contributions.public_routes =
+            PublicRouterContribution::from_router(webhooks::public_routes());
+        Ok(contributions)
+    }
+
+    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
+        let store = self.store.clone();
+        services
+            .singleton::<SharedConnections>(move || Ok(store.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let apply = self.apply.clone();
+        services
+            .singleton::<SharedApply>(move || Ok(apply.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let payment_events = self.payment_events.clone();
+        services
+            .singleton::<SharedPaymentEvents>(move || Ok(payment_events.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let payment_member_auth = self.payment_member_auth.clone();
+        services
+            .singleton::<SharedPaymentMemberAuth>(move || Ok(payment_member_auth.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let payment_job_queue = self.payment_job_queue.clone();
+        services
+            .singleton::<SharedPaymentJobQueue>(move || Ok(payment_job_queue.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let ai_vault = self.ai_vault.clone();
+        services
+            .singleton::<SharedAiVault>(move || Ok(ai_vault.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        Ok(())
     }
 }

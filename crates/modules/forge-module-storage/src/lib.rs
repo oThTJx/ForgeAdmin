@@ -20,8 +20,9 @@ pub use pg_store::{
 };
 
 use forge_admin_runtime::{i18n_map, AdminResourceSpec, MenuSeed};
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use std::future::Future;
@@ -40,9 +41,9 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .requires("admin.system")
 }
 
-forge_kernel::forge_module_registration!(MODULE_ID, catalog_descriptor, |_| Ok(
-    std::sync::Arc::new(StorageModule) as std::sync::Arc<dyn Module>
-));
+pub fn build(_ctx: &ModuleBuildContext) -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
+    Ok(std::sync::Arc::new(StorageModule))
+}
 
 fn permission_codes() -> Vec<&'static str> {
     vec![
@@ -139,34 +140,6 @@ impl Module for StorageModule {
         catalog_descriptor()
     }
 
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        use forge_admin_runtime::{
-            AdminResourceContribution, MenuContribution, MigrationContribution,
-            PermissionContribution,
-        };
-        use forge_web::RouterContribution;
-
-        registrar.contribute_merge(MigrationContribution::owner(MODULE_ID), |dst, src| {
-            dst.merge(src)
-        })?;
-        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
-            dst.merge(src)
-        })?;
-        registrar.contribute_merge(
-            PermissionContribution::from_codes(permission_codes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            AdminResourceContribution::from_resources(audit_resources()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            RouterContribution::from_router(routes::routes()),
-            |dst, src| dst.merge(src),
-        )?;
-        Ok(())
-    }
-
     fn initialize<'a>(
         &'a self,
         _ctx: &'a ModuleInitContext,
@@ -179,5 +152,23 @@ impl Module for StorageModule {
         _ctx: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for StorageModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        use forge_admin_runtime::{
+            AdminResourceContribution, MenuContribution, MigrationContribution,
+            PermissionContribution,
+        };
+        use forge_web::RouterContribution;
+
+        let mut contributions = ModuleContributions::default();
+        contributions.migrations = MigrationContribution::owner(MODULE_ID);
+        contributions.menus = MenuContribution::from_seeds(menu_seeds());
+        contributions.permissions = PermissionContribution::from_codes(permission_codes());
+        contributions.resources = AdminResourceContribution::from_resources(audit_resources());
+        contributions.protected_routes = RouterContribution::from_router(routes::routes());
+        Ok(contributions)
     }
 }

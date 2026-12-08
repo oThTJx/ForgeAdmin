@@ -4,11 +4,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_assembly::ContributedModule;
 use forge_jobs::{
-    JobDefinition, JobError, JobFuture, JobHandler, JobHandlerContribution, JobInvokeContext,
-    JobPrincipal, JobQueue, JobQueueFuture, JobRegistry, JobWorker, MemoryJobQueue,
+    JobDefinition, JobError, JobFuture, JobHandler, JobInvokeContext, JobPrincipal, JobQueue,
+    JobQueueFuture, JobRegistry, JobWorker, MemoryJobQueue,
 };
-use forge_kernel::module::ModuleAppBuilder;
 use forge_module_worker::{WorkerModule, ECHO_JOB_NAME};
 use serde_json::json;
 
@@ -43,15 +43,7 @@ impl JobQueue for CountingQueue {
 
 #[tokio::test]
 async fn worker_module_installs_demo_echo_once() {
-    let mut app = ModuleAppBuilder::new()
-        .module(WorkerModule)
-        .build()
-        .expect("build");
-    app.start().await.expect("start");
-    let contrib = app
-        .contributions_mut()
-        .take::<JobHandlerContribution>()
-        .expect("job handlers");
+    let contrib = WorkerModule.contribute().expect("job handlers").jobs;
     assert_eq!(contrib.entries.len(), 1);
     assert_eq!(contrib.entries[0].definition.name, ECHO_JOB_NAME);
 }

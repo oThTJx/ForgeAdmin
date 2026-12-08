@@ -4,7 +4,8 @@ use forge_auth::{
 };
 use forge_kernel::core::AttrMap;
 use forge_kernel::di::ContainerBuilder;
-use forge_web::{execute_request, HandlerFn, Json, RequestIdMiddleware, RequestParts, Router};
+use forge_web::{HandlerFn, Json, RequestIdMiddleware, RequestParts, Router};
+use forge_web_axum::execute_request;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use std::sync::Arc;
 

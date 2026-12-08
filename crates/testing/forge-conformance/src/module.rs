@@ -6,16 +6,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_compose::{preflight_seams, ResolvedProfile};
-use forge_contracts::capability::CapabilityContribution;
-use forge_jobs::JobHandlerContribution;
 use forge_kernel::module::{
     topological_order, Module, ModuleAppBuilder, ModuleDescriptor, ModuleError,
 };
 
 /// Input for [`assert_module_conformance`] / [`check_module_conformance`].
 pub struct ModuleConformanceInput {
-    pub modules: Vec<Arc<dyn Module>>,
+    pub modules: Vec<Arc<dyn ContributedModule>>,
     pub profiles: Vec<ResolvedProfile>,
     pub expected_capabilities: Vec<String>,
 }
@@ -84,20 +83,37 @@ pub fn check_module_conformance(
         })?;
     }
 
+    let mut contributions = ModuleContributions::default();
+    for module in &input.modules {
+        contributions
+            .merge(module.contribute().map_err(|e| ModuleConformanceError {
+                code: CODE_BUILD,
+                message: e.to_string(),
+            })?)
+            .map_err(|e| ModuleConformanceError {
+                code: CODE_CONTRIBUTION,
+                message: e.to_string(),
+            })?;
+    }
+    contributions
+        .validate()
+        .map_err(|e| ModuleConformanceError {
+            code: CODE_CONTRIBUTION,
+            message: e.to_string(),
+        })?;
+
     let mut builder = ModuleAppBuilder::new();
     for module in &input.modules {
-        builder = builder.module_arc(Arc::clone(module));
+        let contributed = Arc::clone(module);
+        let lifecycle: Arc<dyn Module> = contributed;
+        builder = builder.module_arc(lifecycle);
     }
     let mut app = builder.build().map_err(|e| ModuleConformanceError {
         code: CODE_BUILD,
         message: e.to_string(),
     })?;
 
-    let has_jobs = app
-        .contributions()
-        .get::<JobHandlerContribution>()
-        .map(|c| !c.entries.is_empty())
-        .unwrap_or(false);
+    let has_jobs = !contributions.jobs.entries.is_empty();
     if has_jobs {
         let ok = descriptors.iter().any(|d| {
             d.provides
@@ -113,16 +129,12 @@ pub fn check_module_conformance(
     }
 
     if !input.expected_capabilities.is_empty() {
-        let contributed: Vec<String> = app
-            .contributions()
-            .get::<CapabilityContribution>()
-            .map(|c| {
-                c.entries()
-                    .iter()
-                    .map(|e| e.binding.descriptor().id.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let contributed: Vec<String> = contributions
+            .capabilities
+            .iter()
+            .flat_map(|c| c.entries())
+            .map(|e| e.binding.descriptor().id.clone())
+            .collect();
         for expected in &input.expected_capabilities {
             if !contributed.iter().any(|id| id == expected) {
                 return Err(ModuleConformanceError {

@@ -15,9 +15,11 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 - Seam `provides`/`requires` drive activation topo (and compose preflight). Catalog `describe` must use real `Module::descriptor` — no hand-written second map.
 - Profile enable without Cargo feature → **fail closed**. Feature only trims the binary.
 - Contributions only (Menu / Permission / Router / AdminResource / ResourceProvider / Migration / JobHandler). No public host-assembly free functions on modules.
+- Contributions merge through the fixed typed `forge_assembly::ModuleContributions` aggregate. Do not reintroduce `TypeId -> Box<dyn Any>` contribution bags.
 - Immutable startup service registry: seed → module `bind*` → host Shared* on `ModuleRegistration` → `finish()`. Factories construct eagerly; no scoped/transient lifetimes or parallel dependency graph without a new ADR.
 - Axum owns production HTTP matching. Build a native Axum route tree from route metadata; do not reintroduce linear pattern scanning into the request path.
 - Module discovery is an explicit Cargo-feature-gated host registry. Do not reintroduce hidden link-time inventory registration.
+- Generate and drift-check the explicit host registry from `modules.toml`; do not hand-edit the generated module table.
 - TanStack Query owns page-resource caching and invalidation. New page surfaces use explicit query keys; do not add another resource cache.
 - Prefer conventions + AI-authored code; do not revive `forge generate` / `--wire`. `forge new app` is optional host scaffold only.
 - `apps/forge-admin` = Admin profile (`server` + single `web`) and the **only** product host binary. Frontend: `web/src/spec` → `web/src/admin` → UI. No root `packages/`, no multi-shell `web-*`.

@@ -10,6 +10,12 @@
 
 **Spec:** `docs/ADR/021-module-bundle-profile.md` and the architecture review in this conversation.
 
+> **Superseded for unfinished work by
+> `docs/superpowers/plans/2026-12-08-typed-runtime-cutover.md`.** Tasks 1–3
+> describe the first-stage migration only; the compatibility exception for
+> `forge_web::Router` and the specialized CRUD controller is no longer a
+> target.
+
 ## Global Constraints
 
 - Preserve Module / Bundle / Profile / Seam / Contribution vocabulary.

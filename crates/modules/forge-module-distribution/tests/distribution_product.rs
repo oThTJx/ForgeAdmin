@@ -9,10 +9,10 @@ use forge_admin_runtime::{
     AdminError, AdminPrincipal, AdminRuntime, AuditSink, MemoryAuditLog, MemoryKvProvider,
     PermissionPolicy, Record, RecordId, UserQuery,
 };
-use forge_contracts::capability::{CapabilityContribution, CapabilityInvokeContext};
+use forge_assembly::ContributedModule;
+use forge_contracts::capability::CapabilityInvokeContext;
 use forge_data::{DataResult, ExecutionResult, Executor, MemoryDatabase, Row, Statement, Value};
 use forge_kernel::core::{IdempotencyKey, Identity};
-use forge_kernel::module::ModuleAppBuilder;
 use forge_module_distribution::api::{DistributionService, MODULE_ID};
 use forge_module_distribution::{
     test_user_ctx, DistributionModule, MemoryDistributionService, ADMIN_ROUTE_PREFIX,
@@ -113,33 +113,19 @@ fn resource_menu_and_route_markers() {
 fn module_contributes_provider_when_db_present() {
     let db: Arc<dyn Executor> = Arc::new(RecordingExec::new());
     let module = DistributionModule::memory().with_db(db);
-    let app = ModuleAppBuilder::new()
-        .module(module)
-        .build()
-        .expect("build");
-    let providers = app
-        .contributions()
-        .get::<forge_admin_runtime::ResourceProviderContribution>()
-        .expect("ResourceProviderContribution");
+    let contributions = module.contribute().expect("contributions");
     assert!(
-        providers.providers.contains_key(RESOURCE_ID),
+        contributions.providers.providers.contains_key(RESOURCE_ID),
         "missing provider for {RESOURCE_ID}"
     );
-    let menus = app
-        .contributions()
-        .get::<forge_admin_runtime::MenuContribution>()
-        .expect("menus");
     assert!(
-        menus
+        contributions
+            .menus
             .seeds
             .iter()
             .any(|m| m.component_key.as_deref() == Some(COMPONENT_KEY)),
         "menu missing {COMPONENT_KEY}"
     );
-    let perms = app
-        .contributions()
-        .get::<forge_admin_runtime::PermissionContribution>()
-        .expect("perms");
     for code in [
         "distribution.plan.access",
         "distribution.plan.create",
@@ -147,14 +133,11 @@ fn module_contributes_provider_when_db_present() {
         "distribution.plan.accrue",
     ] {
         assert!(
-            perms.codes.iter().any(|c| c == code),
+            contributions.permissions.codes.iter().any(|c| c == code),
             "missing permission {code}"
         );
     }
-    assert!(app
-        .contributions()
-        .get::<forge_web::RouterContribution>()
-        .is_some());
+    assert!(!contributions.protected_routes.router.routes().is_empty());
 }
 
 #[test]
@@ -236,17 +219,11 @@ async fn accrue_dual_writes_distribution_accrual() {
     let db = Arc::new(RecordingExec::new());
     let module = DistributionModule::memory().with_db(db.clone() as Arc<dyn Executor>);
     let svc = module.service();
-    let app = ModuleAppBuilder::new()
-        .module(module)
-        .build()
-        .expect("build");
-    let contrib = app
-        .contributions()
-        .get::<CapabilityContribution>()
-        .expect("caps");
-    let accrue = contrib
-        .entries()
+    let contributions = module.contribute().expect("contributions");
+    let accrue = contributions
+        .capabilities
         .iter()
+        .flat_map(|entry| entry.entries())
         .find(|e| e.binding.descriptor().id.as_str() == "distribution.accrue")
         .expect("accrue binding");
 

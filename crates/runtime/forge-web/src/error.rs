@@ -113,3 +113,20 @@ impl WebError {
 }
 
 pub type WebResult<T> = Result<T, WebError>;
+
+impl axum::response::IntoResponse for WebError {
+    fn into_response(self) -> axum::response::Response {
+        if matches!(self, Self::Internal(_) | Self::Di(_)) {
+            tracing::error!(detail = %self.detail(), "request failed with internal error");
+        }
+        let mut body = serde_json::json!({
+            "error": self.message(),
+            "code": self.code(),
+            "message": self.message(),
+        });
+        if let Some(issues) = self.validation_issues() {
+            body["details"] = serde_json::json!({ "validation": issues });
+        }
+        (self.status(), axum::Json(body)).into_response()
+    }
+}

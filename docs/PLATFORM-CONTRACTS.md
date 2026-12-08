@@ -91,3 +91,7 @@ Hard edges ignore optional / dev / build dependencies.
   graph unless a concrete runtime requirement proves they are needed.
 - TanStack Query is the canonical frontend cache for page resources. Explicit
   query keys replace custom resource-cache entries and manual invalidation maps.
+- `forge-assembly` owns the fixed typed Module Contribution aggregate. Kernel
+  contributions are not a `TypeId`/`Any` bag.
+- `modules.toml` is the generated source for the feature-gated product module
+  registry; a drift check rejects hand-edited output.

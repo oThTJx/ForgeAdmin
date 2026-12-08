@@ -1,5 +1,6 @@
 use forge_kernel::di::ContainerBuilder;
-use forge_web::{execute_request, HandlerFn, Json, Metrics, RequestParts, Router};
+use forge_web::{HandlerFn, Json, Metrics, RequestParts, Router};
+use forge_web_axum::execute_request;
 use http::{HeaderMap, Method, StatusCode};
 use std::sync::Arc;
 

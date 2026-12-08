@@ -14,6 +14,7 @@ use forge_admin_runtime::{
     ResourceProviderContribution, TableResourceProvider, UiSlotContribution, UiSlotSpec,
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
 use forge_contracts::analytics::{LocalizedText, MetricAgg, MetricDescriptor, MetricUnit};
 use forge_contracts::capability::{
@@ -22,9 +23,8 @@ use forge_contracts::capability::{
 };
 use forge_data::Executor;
 use forge_kernel::core::{ActorKind, Identity, ModuleContext, ModuleId};
-use forge_kernel::module::ContributionRegistry;
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use forge_module_distribution_api::{
@@ -80,15 +80,14 @@ impl DistributionModule {
         Arc::clone(&self.service)
     }
 
-    /// Apply merged `HookSet<Arc<dyn DistributionHook>>` from contributions.
+    /// Apply the fixed Contribution hook list.
     pub fn install_contribution_hooks(
         service: &MemoryDistributionService,
-        contributions: &ContributionRegistry,
+        hooks: &[Arc<dyn DistributionHook>],
     ) -> ModuleResult<()> {
-        let hooks = contributions
-            .get::<DistributionHooks>()
-            .cloned()
-            .unwrap_or_default();
+        let hooks = DistributionHooks {
+            items: hooks.to_vec(),
+        };
         assert_unique_hook_codes(&hooks).map_err(|e| ModuleError::Message(e.to_string()))?;
         service.set_hooks(hooks);
         Ok(())
@@ -446,114 +445,35 @@ impl CapabilityInvoker for AccrueInvoker {
     }
 }
 
-forge_kernel::forge_module_registration!(
-    MODULE_ID,
-    DistributionModule::catalog_descriptor,
-    |ctx| {
-        let exec = ctx.require::<forge_data::SharedExecutor>()?;
-        // Prefer host-seeded shared service so mall/affiliate see the same instance.
-        let service = if let Ok(shared) = ctx.require::<SharedDistributionService>() {
-            // Reconstruct typed handle when host also seeded MemoryDistributionService.
-            if let Ok(mem) = ctx.require::<MemoryDistributionService>() {
-                mem
-            } else {
-                // Trait-only seed: wrap a fresh memory store (hooks still installable).
-                let _ = shared;
-                let mem = Arc::new(MemoryDistributionService::new());
-                mem.set_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)));
-                mem
-            }
-        } else if let Ok(mem) = ctx.require::<MemoryDistributionService>() {
+pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let exec = ctx.require::<forge_data::SharedExecutor>()?;
+    // Prefer host-seeded shared service so mall/affiliate see the same instance.
+    let service = if let Ok(shared) = ctx.require::<SharedDistributionService>() {
+        // Reconstruct typed handle when host also seeded MemoryDistributionService.
+        if let Ok(mem) = ctx.require::<MemoryDistributionService>() {
             mem
         } else {
+            // Trait-only seed: wrap a fresh memory store (hooks still installable).
+            let _ = shared;
             let mem = Arc::new(MemoryDistributionService::new());
             mem.set_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)));
             mem
-        };
-        Ok(
-            Arc::new(DistributionModule::from_service(service).with_db(Arc::clone(&exec.0)))
-                as Arc<dyn Module>,
-        )
-    }
-);
+        }
+    } else if let Ok(mem) = ctx.require::<MemoryDistributionService>() {
+        mem
+    } else {
+        let mem = Arc::new(MemoryDistributionService::new());
+        mem.set_hooks(DistributionHooks::new(Arc::new(DefaultCommissionHook)));
+        mem
+    };
+    Ok(Arc::new(
+        DistributionModule::from_service(service).with_db(Arc::clone(&exec.0)),
+    ))
+}
 
 impl Module for DistributionModule {
     fn descriptor(&self) -> ModuleDescriptor {
         Self::catalog_descriptor()
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        let service = Arc::clone(&self.service);
-        let service_di = service.clone();
-        registrar
-            .services()
-            .bind::<dyn DistributionService>(move || {
-                Ok(Arc::clone(&service_di) as Arc<dyn DistributionService>)
-            })
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let shared =
-            SharedDistributionService(Arc::clone(&self.service) as Arc<dyn DistributionService>);
-        registrar
-            .services()
-            .singleton::<SharedDistributionService>(move || Ok(shared.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-
-        registrar.add_hook::<Arc<dyn DistributionHook>>(Arc::new(DefaultCommissionHook))?;
-
-        let contrib = CapabilityContribution::try_new(
-            ModuleId::new(MODULE_ID),
-            Self::bindings(Arc::clone(&self.service), self.db.clone()),
-        )
-        .map_err(|e| ModuleError::Message(e.to_string()))?;
-        registrar.contribute_merge(contrib, |dst, src| dst.merge(src))?;
-
-        registrar.contribute_merge(Self::migration_contribution(), |dst, src| dst.merge(src))?;
-        registrar.contribute_merge(
-            MenuContribution::from_seeds(Self::menu_seeds()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            PermissionContribution::from_codes([
-                "distribution.plan.access",
-                "distribution.plan.accrue",
-                "distribution.plan.create",
-                "distribution.plan.delete",
-            ]),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            RouterContribution::from_router(Self::routes()),
-            |dst, src| dst.merge(src),
-        )?;
-        if let Some(db) = self.db.clone() {
-            let provider = Self::build_provider(db);
-            let provider_di = provider.clone();
-            registrar
-                .services()
-                .bind_named::<dyn ResourceDataProvider>(
-                    RESOURCE_ID,
-                    move || Ok(provider_di.clone()),
-                )
-                .map_err(|e| ModuleError::Message(e.to_string()))?;
-            registrar.contribute_merge(
-                ResourceProviderContribution::single(RESOURCE_ID, provider),
-                |dst, src| dst.merge(src),
-            )?;
-        }
-        registrar.contribute_merge(
-            UiSlotContribution::single(UiSlotSpec::new(
-                "mall.order.detail",
-                "biz.distribution.commission",
-                10,
-            )),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(Self::metric_contribution(), |dst, src| dst.merge(src))?;
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -571,6 +491,63 @@ impl Module for DistributionModule {
         _: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for DistributionModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let mut contributions = ModuleContributions::default();
+        contributions
+            .distribution_hooks
+            .push(Arc::new(DefaultCommissionHook));
+        contributions.capabilities.push(
+            CapabilityContribution::try_new(
+                ModuleId::new(MODULE_ID),
+                Self::bindings(Arc::clone(&self.service), self.db.clone()),
+            )
+            .map_err(|e| ModuleError::Message(e.to_string()))?,
+        );
+        contributions.migrations = Self::migration_contribution();
+        contributions.menus = MenuContribution::from_seeds(Self::menu_seeds());
+        contributions.permissions = PermissionContribution::from_codes([
+            "distribution.plan.access",
+            "distribution.plan.accrue",
+            "distribution.plan.create",
+            "distribution.plan.delete",
+        ]);
+        contributions.resources =
+            AdminResourceContribution::from_resources(vec![Self::resource_definition()]);
+        contributions.protected_routes = RouterContribution::from_router(Self::routes());
+        if let Some(db) = self.db.clone() {
+            contributions.providers =
+                ResourceProviderContribution::single(RESOURCE_ID, Self::build_provider(db));
+        }
+        contributions.ui_slots = UiSlotContribution::single(UiSlotSpec::new(
+            "mall.order.detail",
+            "biz.distribution.commission",
+            10,
+        ));
+        contributions.metrics = Self::metric_contribution();
+        Ok(contributions)
+    }
+
+    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
+        let service = Arc::clone(&self.service);
+        services
+            .bind::<dyn DistributionService>(move || Ok(service.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let shared =
+            SharedDistributionService(Arc::clone(&self.service) as Arc<dyn DistributionService>);
+        services
+            .singleton::<SharedDistributionService>(move || Ok(shared.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        if let Some(db) = self.db.clone() {
+            let provider = Self::build_provider(db);
+            services
+                .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || Ok(provider.clone()))
+                .map_err(|e| ModuleError::Message(e.to_string()))?;
+        }
+        Ok(())
     }
 }
 

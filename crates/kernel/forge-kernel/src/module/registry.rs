@@ -1,11 +1,8 @@
-use super::contribution::ContributionRegistry;
 use super::descriptor::ModuleDescriptor;
 use super::error::{ModuleError, ModuleResult};
 use super::graph;
-use super::registrar::ModuleRegistrar;
 use super::Module;
 use crate::core::ModuleId;
-use crate::di::ContainerBuilder;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -37,27 +34,5 @@ impl ModuleRegistry {
 
     pub fn get(&self, id: &ModuleId) -> Option<&Arc<dyn Module>> {
         self.by_id.get(id)
-    }
-
-    pub fn register_all(
-        &self,
-        services: &mut ContainerBuilder,
-        contributions: &mut ContributionRegistry,
-    ) -> ModuleResult<()> {
-        for id in &self.order {
-            let module = self.by_id.get(id).expect("ordered id present");
-            let mut registrar = ModuleRegistrar {
-                services,
-                contributions,
-            };
-            module.register(&mut registrar).map_err(|e| match e {
-                ModuleError::Register { .. } => e,
-                other => ModuleError::Register {
-                    module: id.clone(),
-                    message: other.to_string(),
-                },
-            })?;
-        }
-        Ok(())
     }
 }

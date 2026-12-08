@@ -1,9 +1,8 @@
 //! End-to-end: query percent-decoding preserves CJK through forge-web extractors.
 
 use forge_kernel::di::ContainerBuilder;
-use forge_web::{
-    execute_request, request_env, HandlerFn, Json, Query, RequestParts, Router, WebError,
-};
+use forge_web::{request_env, HandlerFn, Json, Query, RequestParts, Router, WebError};
+use forge_web_axum::execute_request;
 use http::{Method, StatusCode, Uri};
 use serde::Deserialize;
 use serde_json::json;

@@ -83,22 +83,23 @@ import {
   useCompactLayout,
   type ResourceCardField,
 } from "../layout/compact";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  relationOptionsKey,
+  type ResourceListInput,
+  type ResourceSort,
+} from "../admin/query/resource-keys";
 import { ListSurfacePending } from "../shell/list-surface";
 import { tableLoading } from "../shell/table-loading";
 import {
-  invalidateListSurface,
-  readListSurfaceSeed,
-  useListSurface,
-} from "../shell/use-list-surface";
+  useCrudList,
+  useInvalidateCrudList,
+} from "./crud/use-crud-list";
 import { buildCrudOverflowActions } from "./crud/toolbar-actions";
 
 type Row = Record<string, unknown>;
 type Mode = "create" | "edit";
 
-function listCacheKey(listPath: string, query: string): string {
-  return `${listPath}${query}`;
-}
 type DetailState = {
   open: boolean;
   loading: boolean;
@@ -114,8 +115,6 @@ type DetailState = {
   }>;
 };
 
-const optionCache = new Map<string, Promise<SelectOption[]>>();
-
 const RELATION_COLUMN_PRIORITY = ["name", "title", "subject", "sku", "id"];
 
 function relationColumns(resource: CrudResource): ColumnDef[] {
@@ -129,10 +128,6 @@ function relationColumns(resource: CrudResource): ColumnDef[] {
       return leftRank - rightRank;
     })
     .slice(0, 3);
-}
-
-function clearRelationCache() {
-  optionCache.clear();
 }
 
 function editorOptions(editor: FieldEditor | undefined): SelectOption[] {
@@ -152,51 +147,61 @@ function filterTreeRows(
   );
 }
 
-function loadRelationOptions(editor: FieldEditor): Promise<SelectOption[]> {
+async function loadRelationOptions(editor: FieldEditor): Promise<SelectOption[]> {
   if (editor.type !== "asyncSelect" || !editor.endpoint) return Promise.resolve([]);
-  const key = `${editor.endpoint}|${editor.labelField ?? ""}|${editor.valueField ?? "id"}`;
-  let pending = optionCache.get(key);
-  if (!pending) {
-    pending = client.get<{ data: unknown[] }>(`${editor.endpoint}?_limit=200`).then((body) =>
-      (body.data ?? []).map((item) => {
-        if (typeof item === "string") return { label: item, value: item };
-        const row = item as Row;
-        const value = editor.valueField ? row[editor.valueField] : row.id;
-        const label = editor.labelField ? row[editor.labelField] : value;
-        return {
-          value: (value ?? "") as string | number,
-          label: label == null ? String(value ?? "") : String(label),
-        };
-      }),
-    );
-    pending.catch(() => optionCache.delete(key));
-    optionCache.set(key, pending);
-  }
-  return pending;
+  const body = await client.get<{ data: unknown[] }>(`${editor.endpoint}?_limit=200`);
+  return (body.data ?? []).map((item) => {
+    if (typeof item === "string") return { label: item, value: item };
+    const row = item as Row;
+    const value = editor.valueField ? row[editor.valueField] : row.id;
+    const label = editor.labelField ? row[editor.labelField] : value;
+    return {
+      value: (value ?? "") as string | number,
+      label: label == null ? String(value ?? "") : String(label),
+    };
+  });
 }
 
 function useRelationLabels(resource: CrudResource) {
-  const [labels, setLabels] = useState<Record<string, Map<string, string>>>({});
-
-  useEffect(() => {
-    let cancelled = false;
-    const entries = resource.columns.filter(
-      (column) => column.editor?.type === "asyncSelect" && !column.hideInTable,
-    );
-    void Promise.all(
-      entries.map(async (column) => {
-        const options = await loadRelationOptions(column.editor!).catch(() => []);
-        return [column.key, new Map(options.map((option) => [String(option.value), option.label ?? String(option.value)]))] as const;
-      }),
-    ).then((pairs) => {
-      if (!cancelled) setLabels(Object.fromEntries(pairs));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [resource]);
-
-  return labels;
+  const entries = useMemo(
+    () =>
+      resource.columns.filter(
+        (column) =>
+          column.editor?.type === "asyncSelect" &&
+          Boolean(column.editor.endpoint) &&
+          !column.hideInTable,
+      ),
+    [resource.columns],
+  );
+  const queries = useQueries({
+    queries: entries.map((column) => {
+      const editor = column.editor!;
+      return {
+        queryKey: relationOptionsKey(
+          editor.endpoint!,
+          editor.labelField,
+          editor.valueField,
+        ),
+        queryFn: () => loadRelationOptions(editor),
+        retry: false,
+      };
+    }),
+  });
+  return useMemo(
+    () =>
+      Object.fromEntries(
+        entries.map((column, index) => [
+          column.key,
+          new Map(
+            (queries[index]?.data ?? []).map((option) => [
+              String(option.value),
+              option.label ?? String(option.value),
+            ]),
+          ),
+        ]),
+      ),
+    [entries, queries],
+  );
 }
 
 function useAppFeedback() {
@@ -311,34 +316,27 @@ function AsyncSelectField({
   onChange,
 }: { editor: FieldEditor } & FieldBinding) {
   const { t } = useTranslation();
-  const [options, setOptions] = useState<SelectOption[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    void loadRelationOptions(editor)
-      .then((next) => {
-        if (!cancelled) setOptions(next);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [editor]);
+  const query = useQuery({
+    queryKey: relationOptionsKey(
+      editor.endpoint!,
+      editor.labelField,
+      editor.valueField,
+    ),
+    queryFn: () => loadRelationOptions(editor),
+    retry: false,
+    enabled: editor.type === "asyncSelect" && Boolean(editor.endpoint),
+  });
 
   return (
     <Select
       value={value as string | string[] | undefined}
       onChange={onChange}
       showSearch
-      loading={loading}
+      loading={query.isFetching}
       optionFilterProp="label"
       allowClear={editor.allowClear ?? true}
       mode={editor.multiple ? "multiple" : undefined}
-      options={options}
+      options={query.data ?? []}
       placeholder={t("common.select")}
     />
   );
@@ -751,38 +749,6 @@ function CrudPage({
   });
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
-  const defaultListQuery = tree
-    ? "?tree=1"
-    : buildListQueryString({
-        start: 0,
-        limit: resource.pageSize,
-        q: undefined,
-        filters: { ...(fixedFilters ?? {}) },
-      });
-  const listSeed = readListSurfaceSeed<Row>(
-    queryClient,
-    listCacheKey(resource.listPath, defaultListQuery),
-  );
-  const list = useListSurface<Row>({
-    initialPageSize: resource.pageSize,
-    seed: listSeed,
-  });
-  const {
-    rows: listRows,
-    total: listTotal,
-    page: listPage,
-    setPage: setListPage,
-    fetching: listFetching,
-    ready: listReady,
-    pending: listPending,
-    error: listError,
-    setError: setListError,
-    hydrate: hydrateList,
-    begin: beginList,
-    beginSilent: beginListSilent,
-    commit: commitList,
-    fail: failList,
-  } = list;
   const [recycle, setRecycle] = useState<{ open: boolean; loading: boolean; rows: Row[] }>({
     open: false,
     loading: false,
@@ -797,12 +763,6 @@ function CrudPage({
     audit: [],
     related: [],
   });
-  const lastQuery = useRef<{
-    q?: string;
-    filters?: Record<string, string | number | boolean>;
-  }>({});
-  const sortRef = useRef<{ key?: string; order?: "ascend" | "descend" }>({});
-
   const resourceName = useMemo(
     () => resource.listPath.replace(/^\/admin\//, "").split(/[/?]/)[0] ?? resource.listPath,
     [resource.listPath],
@@ -830,21 +790,67 @@ function CrudPage({
   }, [columns, listViews.visible]);
   const relations = useRelationLabels(resource);
 
-  const bustListCache = useCallback(() => {
-    void invalidateListSurface(queryClient, resource.listPath);
-  }, [queryClient, resource.listPath]);
+  const [listInput, setListInput] = useState<ResourceListInput>(() => ({
+    page: 1,
+    pageSize: resource.pageSize,
+    filters: { ...(fixedFilters ?? {}) },
+    tree,
+  }));
+  const loadList = useCallback(
+    async (input: ResourceListInput) => {
+      if (tree) {
+        const body = await client.get<{ data: Row[] }>(`${resource.listPath}?_limit=200`);
+        let rows = body.data ?? [];
+        if (input.q) {
+          const needle = input.q.toLowerCase();
+          rows = rows.filter((row) =>
+            columns.some((column) =>
+              String(row[column.key] ?? "").toLowerCase().includes(needle),
+            ),
+          );
+        } else {
+          rows = buildTree(rows, resource.idField, parentField);
+        }
+        rows = filterTreeRows(rows, input.filters ?? {});
+        return { rows, total: rows.length };
+      }
 
-  const fetchList = useCallback(
-    async (overrides?: {
+      const queryText = buildListQueryString({
+        start: (input.page - 1) * input.pageSize,
+        limit: input.pageSize,
+        q: input.q,
+        filters: input.filters,
+        sort: input.sort?.field,
+        order: input.sort?.direction,
+      });
+      const body = await client.get<{ data: Row[]; total: number }>(
+        `${resource.listPath}${queryText}`,
+      );
+      return { rows: body.data ?? [], total: body.total ?? 0 };
+    },
+    [columns, parentField, resource.idField, resource.listPath, tree],
+  );
+  const list = useCrudList<Row>({
+    resourceId: resource.schemaId,
+    input: listInput,
+    load: loadList,
+  });
+  const invalidateList = useInvalidateCrudList(resource.schemaId);
+  const listPage = { current: listInput.page, pageSize: listInput.pageSize };
+  const listRows = list.rows;
+  const listTotal = list.total;
+  const listFetching = list.fetching;
+  const listPending = list.initialLoading;
+  const listReady = !list.initialLoading;
+  const listError = list.error;
+
+  const updateList = useCallback(
+    (overrides?: {
       current?: number;
       pageSize?: number;
-      silent?: boolean;
       formValues?: Record<string, unknown>;
+      sort?: ResourceSort;
     }) => {
-      const current = overrides?.current ?? listPage.current;
-      const pageSize = overrides?.pageSize ?? listPage.pageSize;
-      const silent = overrides?.silent ?? false;
-
       const formValues =
         overrides?.formValues ??
         (compact
@@ -860,122 +866,33 @@ function CrudPage({
         ...listRequestFilters(searchColumns, filters),
         ...(fixedFilters ?? {}),
       };
-      lastQuery.current = { q, filters: queryFilters };
       listViews.setFilters(filters);
-
-      const runTreeNetwork = async () => {
-        const body = await client.get<{ data: Row[] }>(`${resource.listPath}?_limit=200`);
-        let rows = body.data ?? [];
-        if (q) {
-          const needle = q.toLowerCase();
-          rows = rows.filter((row) =>
-            columns.some((column) =>
-              String(row[column.key] ?? "").toLowerCase().includes(needle),
-            ),
-          );
-        } else {
-          rows = buildTree(rows, resource.idField, parentField);
-        }
-        return filterTreeRows(rows, filters);
-      };
-
-      if (tree) {
-        const treeKey = listCacheKey(resource.listPath, "?tree=1");
-        const canUseTreeCache = !q && Object.keys(filters).length === 0;
-        if (!silent && canUseTreeCache && hydrateList(treeKey)) {
-          const revalidateSeq = beginListSilent();
-          void runTreeNetwork()
-            .then((rows) =>
-              commitList(revalidateSeq, { rows, total: rows.length }, treeKey),
-            )
-            .catch(() => undefined);
-          return;
-        }
-        const seq = silent ? beginListSilent() : beginList();
-        try {
-          const rows = await runTreeNetwork();
-          commitList(
-            seq,
-            { rows, total: rows.length },
-            canUseTreeCache ? treeKey : undefined,
-          );
-        } catch (error) {
-          const text = (error as Error).message || t("errors.generic");
-          failList(seq, text, !silent);
-          if (!silent) message.error(text);
-        }
-        return;
-      }
-
-      const sorter = sortRef.current;
-      const queryText = buildListQueryString({
-        start: (current - 1) * pageSize,
-        limit: pageSize,
+      setListInput((previous) => ({
+        page: overrides?.current ?? (overrides?.formValues ? 1 : previous.page),
+        pageSize: overrides?.pageSize ?? previous.pageSize,
         q,
         filters: queryFilters,
-        sort: sorter.key,
-        order: sorter.order === "descend" ? "desc" : "asc",
-      });
-      const cacheKey = listCacheKey(resource.listPath, queryText);
-      if (!silent && hydrateList(cacheKey)) {
-        const revalidateSeq = beginListSilent();
-        void client
-          .get<{ data: Row[]; total: number }>(`${resource.listPath}${queryText}`)
-          .then((body) => {
-            commitList(
-              revalidateSeq,
-              { rows: body.data ?? [], total: body.total ?? 0 },
-              cacheKey,
-            );
-          })
-          .catch(() => undefined);
-        return;
-      }
-
-      const seq = silent ? beginListSilent() : beginList();
-      try {
-        const body = await client.get<{ data: Row[]; total: number }>(
-          `${resource.listPath}${queryText}`,
-        );
-        commitList(seq, { rows: body.data ?? [], total: body.total ?? 0 }, cacheKey);
-      } catch (error) {
-        const text = (error as Error).message || t("errors.generic");
-        failList(seq, text, !silent);
-        if (!silent) message.error(text);
-      }
+        sort: overrides?.sort,
+        tree,
+      }));
     },
-    [
-      beginList,
-      beginListSilent,
-      columns,
-      commitList,
-      compact,
-      failList,
-      filterForm,
-      fixedFilters,
-      hydrateList,
-      listPage,
-      listViews,
-      message,
-      parentField,
-      resource.idField,
-      resource.listPath,
-      searchColumns,
-      t,
-      tree,
-    ],
+    [compact, filterForm, fixedFilters, listViews, searchColumns, tree],
+  );
+
+  const setListPage = useCallback(
+    (next: { current: number; pageSize: number }) => {
+      setListInput((previous) => ({
+        ...previous,
+        page: next.current,
+        pageSize: next.pageSize,
+      }));
+    },
+    [],
   );
 
   const reload = useCallback(() => {
-    bustListCache();
-    void fetchList({ silent: false });
-  }, [bustListCache, fetchList]);
-
-  useEffect(() => {
-    void fetchList({ silent: Boolean(listSeed) });
-    // Cold/warm mount for this resource only — query identity changes go through UI handlers.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resource.listPath, tree, resource.pageSize]);
+    void invalidateList();
+  }, [invalidateList]);
 
   const openDetails = useCallback(
     async (row: Row) => {
@@ -1236,7 +1153,9 @@ function CrudPage({
         await client.post(resource.writePath, payload, { idempotencyKey: key });
       }
       message.success(t("common.saved"));
-      clearRelationCache();
+      void queryClient.removeQueries({
+        queryKey: ["admin", "relation-options"],
+      });
       setDrawer((prev) => ({ ...prev, open: false }));
       reload();
     } catch (error) {
@@ -1251,13 +1170,25 @@ function CrudPage({
   const exportXlsx = useCallback(async () => {
     try {
       const blob = await client.blob(
-        `${resource.writePath}/export.xlsx${buildListQueryString(lastQuery.current)}`,
+        `${resource.writePath}/export.xlsx${buildListQueryString({
+          q: listInput.q,
+          filters: listInput.filters,
+          sort: listInput.sort?.field,
+          order: listInput.sort?.direction,
+        })}`,
       );
       downloadBlob(blob, `${resource.key}.xlsx`);
     } catch (error) {
       message.error((error as Error).message);
     }
-  }, [message, resource.key, resource.writePath]);
+  }, [
+    listInput.filters,
+    listInput.q,
+    listInput.sort,
+    message,
+    resource.key,
+    resource.writePath,
+  ]);
 
   const importXlsx = useCallback(async (file: File) => {
     try {
@@ -1426,8 +1357,7 @@ function CrudPage({
         <Button
           type="primary"
           onClick={() => {
-            setListError(null);
-            reload();
+            void list.reload();
           }}
         >
           {t("common.retry")}
@@ -1454,15 +1384,13 @@ function CrudPage({
               const values = filterForm.getFieldsValue(true) as Record<string, unknown>;
               searchFormRef.current?.setFieldsValue(values);
               recountFilters();
-              setListPage((prev) => ({ ...prev, current: 1 }));
-              void fetchList({ current: 1 });
+              updateList({ current: 1 });
             }}
             onReset={() => {
               filterForm.resetFields();
               searchFormRef.current?.resetFields();
               recountFilters();
-              setListPage((prev) => ({ ...prev, current: 1 }));
-              void fetchList({ current: 1 });
+              updateList({ current: 1, formValues: {} });
             }}
           >
             <Form form={filterForm} layout="vertical">
@@ -1505,12 +1433,12 @@ function CrudPage({
           onApply={(filters) => {
             filterForm.setFieldsValue({ q: undefined, ...filters });
             searchFormRef.current?.setFieldsValue({ q: undefined, ...filters });
-            void fetchList({ current: 1 });
+            updateList({ current: 1 });
           }}
           onReset={() => {
             filterForm.resetFields();
             searchFormRef.current?.resetFields();
-            void fetchList({ current: 1 });
+            updateList({ current: 1, formValues: {} });
           }}
         />
         <ActionOverflow compact actions={overflowActions} moreLabel={t("common.more")} />
@@ -1546,7 +1474,6 @@ function CrudPage({
           showTotal={(total) => t("common.total", { total })}
           onChange={(current, pageSize) => {
             setListPage({ current, pageSize });
-            void fetchList({ current, pageSize });
           }}
         />
       )}
@@ -1602,15 +1529,13 @@ function CrudPage({
         }
         search={compact || hideSearch ? false : { labelWidth: "auto", defaultCollapsed: true }}
         onSubmit={(values) => {
-          setListPage((prev) => ({ ...prev, current: 1 }));
-          void fetchList({
+          updateList({
             current: 1,
             formValues: values as Record<string, unknown>,
           });
         }}
         onReset={() => {
-          setListPage((prev) => ({ ...prev, current: 1 }));
-          void fetchList({ current: 1, formValues: {} });
+          updateList({ current: 1, formValues: {} });
         }}
         onChange={(pagination, _filters, sorter) => {
           if (compact || tree) return;
@@ -1620,24 +1545,18 @@ function CrudPage({
             next && "order" in next
               ? (next.order as "ascend" | "descend" | undefined)
               : undefined;
-          const sortChanged =
-            sortRef.current.key !== (key || undefined) || sortRef.current.order !== order;
-          if (sortChanged) {
-            sortRef.current = { key: key || undefined, order };
-          }
-
           const current = Number(pagination.current ?? listPage.current);
           const pageSize = Number(pagination.pageSize ?? listPage.pageSize);
-          const pageChanged =
-            current !== listPage.current || pageSize !== listPage.pageSize;
-          if (pageChanged) {
-            setListPage({ current, pageSize });
-          }
-          if (!sortChanged && !pageChanged) return;
-          void fetchList({
+          updateList({
             current,
             pageSize,
-            silent: listRows.length > 0 && !pageChanged,
+            sort:
+              key && order
+                ? {
+                    field: key,
+                    direction: order === "descend" ? "desc" : "asc",
+                  }
+                : undefined,
           });
         }}
         options={
@@ -1681,13 +1600,11 @@ function CrudPage({
                   api={listViews}
                   onApply={(filters) => {
                     searchFormRef.current?.setFieldsValue({ q: undefined, ...filters });
-                    setListPage((prev) => ({ ...prev, current: 1 }));
-                    void fetchList({ current: 1 });
+                    updateList({ current: 1 });
                   }}
                   onReset={() => {
                     searchFormRef.current?.resetFields();
-                    setListPage((prev) => ({ ...prev, current: 1 }));
-                    void fetchList({ current: 1, formValues: {} });
+                    updateList({ current: 1, formValues: {} });
                   }}
                 />,
               ]

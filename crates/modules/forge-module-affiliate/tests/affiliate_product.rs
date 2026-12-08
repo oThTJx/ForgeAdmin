@@ -6,9 +6,9 @@ use forge_admin_runtime::{
     AdminError, AdminPrincipal, AdminRuntime, AuditSink, MemoryAuditLog, MemoryKvProvider,
     PermissionPolicy, Record, RecordId, UserQuery,
 };
+use forge_assembly::ContributedModule;
 use forge_data::{Executor, MemoryDatabase};
 use forge_kernel::core::IdempotencyKey;
-use forge_kernel::module::ModuleAppBuilder;
 use forge_module_affiliate::{AffiliateModule, COMPONENT_KEY, MODULE_ID, RESOURCE_ID, TABLE_NAME};
 use forge_module_distribution::api::DistributionService;
 use forge_module_distribution::{test_user_ctx, DistributionModule};
@@ -19,12 +19,12 @@ fn cps_hook_raises_commission_via_distribution() {
     let dist = DistributionModule::memory();
     let svc = dist.service();
     let aff = AffiliateModule::new();
-    let app = ModuleAppBuilder::new()
-        .module(dist)
-        .module(aff)
-        .build()
+    let mut contributions = dist.contribute().expect("distribution");
+    contributions
+        .merge(aff.contribute().expect("affiliate"))
         .expect("compose");
-    DistributionModule::install_contribution_hooks(&svc, app.contributions()).expect("hooks");
+    DistributionModule::install_contribution_hooks(&svc, &contributions.distribution_hooks)
+        .expect("hooks");
     let ctx = test_user_ctx();
     let plan = svc.plan_for(&ctx, "buyer-1", 10_000).expect("plan");
     assert_eq!(plan.commission_bps, 1200);
@@ -38,34 +38,25 @@ fn module_contributes_settlement_surface() {
     let dist = DistributionModule::memory();
     let db: Arc<dyn Executor> = Arc::new(MemoryDatabase::new());
     let aff = AffiliateModule::new().with_db(db);
-    let app = ModuleAppBuilder::new()
-        .module(dist)
-        .module(aff)
-        .build()
+    let mut contributions = dist.contribute().expect("distribution");
+    contributions
+        .merge(aff.contribute().expect("affiliate"))
         .expect("compose");
-    let providers = app
-        .contributions()
-        .get::<forge_admin_runtime::ResourceProviderContribution>()
-        .expect("providers");
-    assert!(providers.providers.contains_key(RESOURCE_ID));
-    let menus = app
-        .contributions()
-        .get::<forge_admin_runtime::MenuContribution>()
-        .expect("menus");
-    assert!(menus
+    assert!(contributions.providers.providers.contains_key(RESOURCE_ID));
+    assert!(contributions
+        .menus
         .seeds
         .iter()
         .any(|m| m.component_key.as_deref() == Some(COMPONENT_KEY)));
-    let perms = app
-        .contributions()
-        .get::<forge_admin_runtime::PermissionContribution>()
-        .expect("perms");
     for code in [
         "affiliate.settlement.access",
         "affiliate.settlement.create",
         "affiliate.settlement.delete",
     ] {
-        assert!(perms.codes.iter().any(|c| c == code), "missing {code}");
+        assert!(
+            contributions.permissions.codes.iter().any(|c| c == code),
+            "missing {code}"
+        );
     }
     assert_eq!(MODULE_ID, "forge.module.affiliate");
     assert_eq!(TABLE_NAME, "affiliate_settlement");

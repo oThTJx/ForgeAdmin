@@ -1,5 +1,5 @@
-use forge_jobs::JobHandlerContribution;
-use forge_kernel::module::{Module, ModuleAppBuilder};
+use forge_assembly::ContributedModule;
+use forge_kernel::module::Module;
 use forge_module_worker::{WorkerModule, ECHO_JOB_NAME, MODULE_ID};
 
 #[test]
@@ -11,15 +11,7 @@ fn descriptor_is_canonical_and_provides_worker_seam() {
 
 #[tokio::test]
 async fn app_contributes_demo_job_handler() {
-    let mut app = ModuleAppBuilder::new()
-        .module(WorkerModule)
-        .build()
-        .unwrap();
-    app.start().await.unwrap();
-    let jobs = app
-        .contributions_mut()
-        .take::<JobHandlerContribution>()
-        .expect("job handler contribution");
+    let jobs = WorkerModule.contribute().expect("job contribution").jobs;
     assert!(jobs
         .entries
         .iter()

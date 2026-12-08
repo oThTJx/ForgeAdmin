@@ -14,10 +14,11 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use forge_admin_runtime::{i18n_map, MenuContribution, MenuSeed};
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::run::RunStore;
 use forge_kernel::core::ModuleContext;
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use forge_run::{
@@ -58,9 +59,9 @@ fn menu_seeds() -> Vec<MenuSeed> {
     }]
 }
 
-forge_kernel::forge_module_registration!(MODULE_ID, catalog_descriptor, |_| Ok(
-    std::sync::Arc::new(CaseAnalysisModule) as std::sync::Arc<dyn Module>
-));
+pub fn build(_ctx: &ModuleBuildContext) -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
+    Ok(std::sync::Arc::new(CaseAnalysisModule))
+}
 
 pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
     (module_id == MODULE_ID).then(catalog_descriptor)
@@ -69,18 +70,6 @@ pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
 impl Module for CaseAnalysisModule {
     fn descriptor(&self) -> ModuleDescriptor {
         catalog_descriptor()
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        // Advertise the durable run kind this Module owns. The host installs a
-        // matching executor only when this Contribution is present (module enabled).
-        registrar.contribute_merge(RunKindContribution::single(RUN_KIND), |dst, src| {
-            dst.merge(src)
-        })?;
-        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
-            dst.merge(src)
-        })?;
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -95,6 +84,15 @@ impl Module for CaseAnalysisModule {
         _ctx: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for CaseAnalysisModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let mut contributions = ModuleContributions::default();
+        contributions.run_kinds = RunKindContribution::single(RUN_KIND);
+        contributions.menus = MenuContribution::from_seeds(menu_seeds());
+        Ok(contributions)
     }
 }
 

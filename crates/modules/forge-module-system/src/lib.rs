@@ -71,9 +71,10 @@ pub use routes::{
 };
 
 use forge_admin_runtime::{AdminActionSpec, AdminFieldSpec, AdminResourceSpec, MenuSeed};
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{RelationKind, RelationSpec, ResourceViews, ViewKind, ViewSpec};
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use std::future::Future;
@@ -666,9 +667,9 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .provides("permissions")
 }
 
-forge_kernel::forge_module_registration!(MODULE_ID, catalog_descriptor, |_| Ok(
-    std::sync::Arc::new(SystemModule) as std::sync::Arc<dyn Module>
-));
+pub fn build(_ctx: &ModuleBuildContext) -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
+    Ok(std::sync::Arc::new(SystemModule))
+}
 
 fn permission_codes() -> Vec<&'static str> {
     system_permission_codes()
@@ -688,43 +689,6 @@ impl Module for SystemModule {
         catalog_descriptor()
     }
 
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        use forge_admin_runtime::{
-            AdminResourceContribution, MenuContribution, MigrationContribution,
-            PermissionContribution,
-        };
-        use forge_web::{PublicRouterContribution, RouterContribution};
-        use routes::{protected_routes, public_routes};
-
-        registrar.contribute_merge(
-            MigrationContribution::from_fragments(
-                MODULE_ID,
-                enterprise_auth::migration_fragments(),
-            ),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
-            dst.merge(src)
-        })?;
-        registrar.contribute_merge(
-            PermissionContribution::from_codes(permission_codes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            AdminResourceContribution::from_resources(system_audit_resources()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            PublicRouterContribution::from_router(public_routes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            RouterContribution::from_router(protected_routes()),
-            |dst, src| dst.merge(src),
-        )?;
-        Ok(())
-    }
-
     fn initialize<'a>(
         &'a self,
         _ctx: &'a ModuleInitContext,
@@ -737,6 +701,30 @@ impl Module for SystemModule {
         _ctx: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for SystemModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        use forge_admin_runtime::{
+            AdminResourceContribution, MenuContribution, MigrationContribution,
+            PermissionContribution,
+        };
+        use forge_web::{PublicRouterContribution, RouterContribution};
+        use routes::{protected_routes, public_routes};
+
+        let mut contributions = ModuleContributions::default();
+        contributions.migrations = MigrationContribution::from_fragments(
+            MODULE_ID,
+            enterprise_auth::migration_fragments(),
+        );
+        contributions.menus = MenuContribution::from_seeds(menu_seeds());
+        contributions.permissions = PermissionContribution::from_codes(permission_codes());
+        contributions.resources =
+            AdminResourceContribution::from_resources(system_audit_resources());
+        contributions.public_routes = PublicRouterContribution::from_router(public_routes());
+        contributions.protected_routes = RouterContribution::from_router(protected_routes());
+        Ok(contributions)
     }
 }
 

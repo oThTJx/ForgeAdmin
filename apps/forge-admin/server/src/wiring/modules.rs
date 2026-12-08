@@ -5,14 +5,11 @@
 
 use crate::catalog;
 use crate::wiring::capability_preflight::{
-    observations_from_registration, run_capability_preflight,
+    observations_from_contributions, run_capability_preflight,
 };
-use forge_admin_runtime::{
-    AdminResourceContribution, AdminResourceSpec, MenuContribution, MenuSeed,
-    MigrationContribution, MigrationFragment, PermissionContribution, ResourceDataProvider,
-    ResourceProviderContribution,
-};
-use forge_analytics::{AnalyticsCapabilitySet, AnalyticsRegistry, MetricContribution};
+use forge_admin_runtime::{AdminResourceSpec, MenuSeed, MigrationFragment, ResourceDataProvider};
+use forge_analytics::{AnalyticsCapabilitySet, AnalyticsRegistry};
+use forge_assembly::ModuleContributions;
 use forge_compose::{
     dump_profile, preflight_seams, CapabilityCatalog, CapabilityObservation, HostKind,
     ResolvedProfile,
@@ -24,11 +21,9 @@ use forge_jobs::JobHandlerContribution;
 use forge_kernel::core::ModuleId;
 use forge_kernel::di::ContainerBuilder;
 use forge_kernel::module::{
-    ModuleAppBuilder, ModuleBuildContext, ModuleRegistration, ServiceBag,
+    Module, ModuleAppBuilder, ModuleBuildContext, ModuleRegistration, ServiceBag,
 };
-#[cfg(feature = "agent-run")]
-use forge_run::RunKindContribution;
-use forge_web::{PublicRouterContribution, Router, RouterContribution};
+use forge_web::Router;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -66,8 +61,10 @@ pub fn build_modules(
     catalog::require_feature(resolved)?;
     preflight_seams(resolved, catalog::describe).map_err(|e| format!("profile preflight: {e}"))?;
 
-    let mut module_builder = ModuleAppBuilder::new().with_services(services);
+    let mut services = services;
     let mut module_ids = Vec::new();
+    let mut contributed = ModuleContributions::default();
+    let mut lifecycle_modules: Vec<Arc<dyn Module>> = Vec::new();
     for row in &resolved.modules {
         if !row.enable {
             continue;
@@ -75,19 +72,34 @@ pub fn build_modules(
         let entry = crate::module_registry::entry(&row.module)
             .ok_or_else(|| format!("module not compiled: {}", row.module))?;
         let module = (entry.build)(ctx).map_err(|e| format!("build module {}: {e}", row.module))?;
+        module
+            .bind_services(&mut services)
+            .map_err(|e| format!("bind module {} services: {e}", row.module))?;
         module_ids.push(module.descriptor().id.clone());
+        contributed
+            .merge(
+                module
+                    .contribute()
+                    .map_err(|e| format!("contribute module {}: {e}", row.module))?,
+            )
+            .map_err(|e| format!("merge contributions: {e}"))?;
+        let lifecycle: Arc<dyn Module> = module;
+        lifecycle_modules.push(lifecycle);
+    }
+    let mut module_builder = ModuleAppBuilder::new().with_services(services);
+    for module in lifecycle_modules {
         module_builder = module_builder.module_arc(module);
     }
+    contributed
+        .validate()
+        .map_err(|e| format!("validate contributions: {e}"))?;
 
-    let mut registration = module_builder
+    let registration = module_builder
         .register()
         .map_err(|e| format!("assemble modules: {e}"))?;
 
     // Install analytics Query capabilities from Module MetricContribution batches.
-    let metric_contrib = registration
-        .contributions_mut()
-        .take::<MetricContribution>()
-        .unwrap_or_default();
+    let metric_contrib = std::mem::take(&mut contributed.metrics);
     let registry = AnalyticsRegistry::new();
     for batch in metric_contrib.into_batches() {
         registry.install(batch.metrics, batch.handler);
@@ -101,7 +113,7 @@ pub fn build_modules(
     module_ids.push(ModuleId::new("forge.runtime.analytics"));
 
     // Capability catalog preflight: after Contributions, before migrations/listeners.
-    let mut observations = observations_from_registration(&registration);
+    let mut observations = observations_from_contributions(&contributed.capabilities);
     observations.extend(
         analytics_caps
             .entries()
@@ -116,62 +128,21 @@ pub fn build_modules(
     // Menu / Permission / PublicRouter stay optional (Missing → empty).
     // Admin host: Router / AdminResource / Migration / JobHandler must be present
     // (Empty batch is OK; Missing contribution fails closed).
-    let menus = registration
-        .contributions_mut()
-        .take::<MenuContribution>()
-        .unwrap_or_default()
-        .seeds;
-    let permission_codes = registration
-        .contributions_mut()
-        .take::<PermissionContribution>()
-        .unwrap_or_default()
-        .codes;
-    let public_routes = registration
-        .contributions_mut()
-        .take::<PublicRouterContribution>()
-        .unwrap_or_default()
-        .router;
-    let providers = registration
-        .contributions_mut()
-        .take::<ResourceProviderContribution>()
-        .unwrap_or_default()
-        .providers;
+    let menus = std::mem::take(&mut contributed.menus).seeds;
+    let permission_codes = std::mem::take(&mut contributed.permissions).codes;
+    let public_routes = std::mem::take(&mut contributed.public_routes).router;
+    let providers = std::mem::take(&mut contributed.providers).providers;
 
     let admin_required = resolved.kind == HostKind::Admin;
-    let (protected_routes, resources, migrations, job_handlers) = if admin_required {
-        let bag = registration.contributions_mut();
-        let protected_routes = bag
-            .take_required::<RouterContribution>("router")
-            .map_err(|e| format!("assemble contributions: {e}"))?
-            .router;
-        let resources = bag
-            .take_required::<AdminResourceContribution>("admin.resource")
-            .map_err(|e| format!("assemble contributions: {e}"))?
-            .resources;
-        let migrations = bag
-            .take_required::<MigrationContribution>("migration")
-            .map_err(|e| format!("assemble contributions: {e}"))?;
-        let job_handlers = bag
-            .take_required::<JobHandlerContribution>("job.handler")
-            .map_err(|e| format!("assemble contributions: {e}"))?;
-        (protected_routes, resources, migrations, job_handlers)
-    } else {
-        let bag = registration.contributions_mut();
-        (
-            bag.take::<RouterContribution>().unwrap_or_default().router,
-            bag.take::<AdminResourceContribution>()
-                .unwrap_or_default()
-                .resources,
-            bag.take::<MigrationContribution>().unwrap_or_default(),
-            bag.take::<JobHandlerContribution>().unwrap_or_default(),
-        )
-    };
+    if admin_required && contributed.migrations.owners.is_empty() {
+        return Err("Admin profile requires at least one migration contribution".into());
+    }
+    let protected_routes = std::mem::take(&mut contributed.protected_routes).router;
+    let resources = std::mem::take(&mut contributed.resources).resources;
+    let migrations = std::mem::take(&mut contributed.migrations);
+    let job_handlers = std::mem::take(&mut contributed.jobs);
     #[cfg(feature = "agent-run")]
-    let run_kinds = registration
-        .contributions_mut()
-        .take::<RunKindContribution>()
-        .unwrap_or_default()
-        .kinds;
+    let run_kinds = std::mem::take(&mut contributed.run_kinds).kinds;
 
     Ok(ModuleAssembly {
         registration,

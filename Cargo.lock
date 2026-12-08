@@ -1831,6 +1831,7 @@ dependencies = [
  "bytes",
  "forge-admin-runtime",
  "forge-analytics",
+ "forge-assembly",
  "forge-assistant",
  "forge-auth",
  "forge-cache",
@@ -1949,6 +1950,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-assembly"
+version = "0.1.0"
+dependencies = [
+ "forge-admin-runtime",
+ "forge-analytics",
+ "forge-contracts",
+ "forge-jobs",
+ "forge-kernel",
+ "forge-module-distribution-api",
+ "forge-run",
+ "forge-web",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "forge-assistant"
 version = "0.1.0"
 dependencies = [
@@ -1975,6 +1992,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "argon2",
+ "axum 0.8.9",
  "base64 0.22.1",
  "bytes",
  "forge-data",
@@ -1982,6 +2000,7 @@ dependencies = [
  "forge-jobs",
  "forge-kernel",
  "forge-web",
+ "forge-web-axum",
  "hmac 0.12.1",
  "http 1.6.0",
  "p256 0.13.2",
@@ -2066,6 +2085,7 @@ dependencies = [
  "clap",
  "forge-admin-runtime",
  "forge-analytics",
+ "forge-assembly",
  "forge-compose",
  "forge-contracts",
  "forge-data",
@@ -2110,6 +2130,7 @@ version = "0.1.0"
 dependencies = [
  "forge-agent",
  "forge-agent-rig",
+ "forge-assembly",
  "forge-compose",
  "forge-contracts",
  "forge-jobs",
@@ -2257,6 +2278,7 @@ name = "forge-module-affiliate"
 version = "0.1.0"
 dependencies = [
  "forge-admin-runtime",
+ "forge-assembly",
  "forge-contracts",
  "forge-data",
  "forge-kernel",
@@ -2274,6 +2296,7 @@ name = "forge-module-case-analysis"
 version = "0.1.0"
 dependencies = [
  "forge-admin-runtime",
+ "forge-assembly",
  "forge-contracts",
  "forge-kernel",
  "forge-run",
@@ -2289,6 +2312,7 @@ name = "forge-module-crm"
 version = "0.1.0"
 dependencies = [
  "forge-admin-runtime",
+ "forge-assembly",
  "forge-contracts",
  "forge-data",
  "forge-kernel",
@@ -2304,6 +2328,7 @@ version = "0.1.0"
 dependencies = [
  "forge-admin-runtime",
  "forge-analytics",
+ "forge-assembly",
  "forge-compose",
  "forge-contracts",
  "forge-data",
@@ -2330,6 +2355,7 @@ dependencies = [
 name = "forge-module-health"
 version = "0.1.0"
 dependencies = [
+ "forge-assembly",
  "forge-kernel",
  "forge-web",
  "serde_json",
@@ -2345,6 +2371,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "forge-admin-runtime",
+ "forge-assembly",
  "forge-auth",
  "forge-data",
  "forge-data-postgres",
@@ -2368,6 +2395,7 @@ version = "0.1.0"
 dependencies = [
  "forge-admin-runtime",
  "forge-analytics",
+ "forge-assembly",
  "forge-contracts",
  "forge-data",
  "forge-kernel",
@@ -2386,6 +2414,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "forge-admin-runtime",
+ "forge-assembly",
  "forge-auth",
  "forge-data",
  "forge-data-postgres",
@@ -2409,6 +2438,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "forge-admin-runtime",
+ "forge-assembly",
  "forge-auth",
  "forge-contracts",
  "forge-data",
@@ -2442,6 +2472,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "forge-admin-runtime",
+ "forge-assembly",
  "forge-contracts",
  "forge-data",
  "forge-jobs",
@@ -2460,11 +2491,13 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "forge-admin-runtime",
+ "forge-assembly",
  "forge-auth",
  "forge-contracts",
  "forge-data-postgres",
  "forge-kernel",
  "forge-web",
+ "forge-web-axum",
  "http 1.6.0",
  "serde",
  "serde_json",
@@ -2480,6 +2513,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "forge-admin-runtime",
+ "forge-assembly",
  "forge-auth",
  "forge-contracts",
  "forge-data-postgres",
@@ -2516,6 +2550,7 @@ name = "forge-module-task"
 version = "0.1.0"
 dependencies = [
  "forge-admin-runtime",
+ "forge-assembly",
  "forge-auth",
  "forge-contracts",
  "forge-data-postgres",
@@ -2533,6 +2568,7 @@ dependencies = [
 name = "forge-module-worker"
 version = "0.1.0"
 dependencies = [
+ "forge-assembly",
  "forge-jobs",
  "forge-kernel",
  "serde_json",
@@ -2647,9 +2683,11 @@ dependencies = [
 name = "forge-web"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "bytes",
  "forge-contracts",
  "forge-kernel",
+ "forge-web-axum",
  "futures-util",
  "http 1.6.0",
  "percent-encoding",

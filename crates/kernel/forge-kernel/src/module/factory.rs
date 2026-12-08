@@ -1,12 +1,6 @@
-//! Explicit Module factory metadata.
-//!
-//! Module crates expose descriptor/build functions through
-//! [`forge_module_registration!`]. The Profile host owns the feature-gated map
-//! from Module id to those functions; the Kernel never depends on Module crates.
+//! Typed startup service bag passed to explicit Module build functions.
 
-use super::descriptor::ModuleDescriptor;
 use super::error::{ModuleError, ModuleResult};
-use super::Module;
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -32,7 +26,6 @@ impl ServiceBag {
             .and_then(|v| v.clone().downcast::<T>().ok())
     }
 }
-
 /// Context passed to Module factory `build` fns.
 #[derive(Clone)]
 pub struct ModuleBuildContext {
@@ -49,38 +42,4 @@ impl ModuleBuildContext {
             .get::<T>()
             .ok_or(ModuleError::MissingService(std::any::type_name::<T>()))
     }
-}
-
-/// One compiled Module: descriptor + factory, registered at link time.
-pub struct ModuleRegistrationEntry {
-    pub id: &'static str,
-    pub descriptor: fn() -> ModuleDescriptor,
-    pub build: fn(&ModuleBuildContext) -> ModuleResult<Arc<dyn Module>>,
-}
-
-#[macro_export]
-macro_rules! forge_module_registration {
-    ($id:expr, $descriptor:expr, $build:expr) => {
-        #[doc(hidden)]
-        pub mod __forge_module_registration {
-            use super::*;
-
-            pub fn descriptor() -> $crate::module::ModuleDescriptor {
-                $descriptor()
-            }
-
-            pub fn build(
-                ctx: &$crate::module::ModuleBuildContext,
-            ) -> $crate::module::ModuleResult<
-                std::sync::Arc<dyn $crate::module::Module>,
-            > {
-                let build: fn(
-                    &$crate::module::ModuleBuildContext,
-                ) -> $crate::module::ModuleResult<
-                    std::sync::Arc<dyn $crate::module::Module>,
-                > = $build;
-                build(ctx)
-            }
-        }
-    };
 }

@@ -17,6 +17,7 @@ use forge_admin_runtime::{
     ResourceProviderContribution, TableResourceProvider,
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
 use forge_contracts::analytics::{LocalizedText, MetricAgg, MetricDescriptor, MetricUnit};
 use forge_contracts::capability::{
@@ -26,7 +27,7 @@ use forge_contracts::capability::{
 use forge_data::Executor;
 use forge_kernel::core::{ActorKind, Identity, ModuleContext, ModuleId};
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use forge_module_distribution_api::{
@@ -312,85 +313,17 @@ impl CapabilityInvoker for CreateOrderInvoker {
     }
 }
 
-forge_kernel::forge_module_registration!(MODULE_ID, MallModule::catalog_descriptor, |ctx| {
+pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
     let exec = ctx.require::<forge_data::SharedExecutor>()?;
     let shared = ctx.require::<SharedDistributionService>()?;
-    Ok(
-        Arc::new(MallModule::new(Arc::clone(&shared.0)).with_db(Arc::clone(&exec.0)))
-            as Arc<dyn Module>,
-    )
-});
+    Ok(Arc::new(
+        MallModule::new(Arc::clone(&shared.0)).with_db(Arc::clone(&exec.0)),
+    ))
+}
 
 impl Module for MallModule {
     fn descriptor(&self) -> ModuleDescriptor {
         Self::catalog_descriptor()
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        let orders = Arc::clone(&self.orders);
-        registrar
-            .services()
-            .bind::<MallOrderService>(move || Ok(Arc::clone(&orders)))
-            .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
-
-        let contrib = CapabilityContribution::try_new(
-            ModuleId::new(MODULE_ID),
-            Self::bindings(Arc::clone(&self.orders)),
-        )
-        .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
-        registrar.contribute_merge(contrib, |dst, src| dst.merge(src))?;
-
-        registrar.contribute_merge(
-            MigrationContribution::from_fragments(
-                MODULE_ID,
-                vec![MigrationFragment::new(
-                    210,
-                    "forge.module.mall:order-init",
-                    MALL_ORDER_SCHEMA_SQL,
-                )],
-            ),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            MenuContribution::from_seeds(Self::menu_seeds()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            PermissionContribution::from_codes([
-                "mall.order.access",
-                "mall.order.create",
-                "mall.order.delete",
-                "mall.order.cancel",
-            ]),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
-            |dst, src| dst.merge(src),
-        )?;
-        // Admin CRUD provider needs a SharedExecutor (host wiring). Unit compose
-        // without DB still registers capabilities / metrics / menus.
-        if let Some(db) = self.db.clone() {
-            let provider = Self::build_provider(db);
-            let provider_di = provider.clone();
-            registrar
-                .services()
-                .bind_named::<dyn ResourceDataProvider>(
-                    RESOURCE_ID,
-                    move || Ok(provider_di.clone()),
-                )
-                .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
-            registrar.contribute_merge(
-                ResourceProviderContribution::single(RESOURCE_ID, provider),
-                |dst, src| dst.merge(src),
-            )?;
-        }
-        registrar.contribute_merge(
-            RouterContribution::from_router(Self::routes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(Self::metric_contribution(), |dst, src| dst.merge(src))?;
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -405,6 +338,57 @@ impl Module for MallModule {
         _: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for MallModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let mut contributions = ModuleContributions::default();
+        contributions.capabilities.push(
+            CapabilityContribution::try_new(
+                ModuleId::new(MODULE_ID),
+                Self::bindings(Arc::clone(&self.orders)),
+            )
+            .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?,
+        );
+        contributions.migrations = MigrationContribution::from_fragments(
+            MODULE_ID,
+            vec![MigrationFragment::new(
+                210,
+                "forge.module.mall:order-init",
+                MALL_ORDER_SCHEMA_SQL,
+            )],
+        );
+        contributions.menus = MenuContribution::from_seeds(Self::menu_seeds());
+        contributions.permissions = PermissionContribution::from_codes([
+            "mall.order.access",
+            "mall.order.create",
+            "mall.order.delete",
+            "mall.order.cancel",
+        ]);
+        contributions.resources =
+            AdminResourceContribution::from_resources(vec![Self::resource_definition()]);
+        if let Some(db) = self.db.clone() {
+            contributions.providers =
+                ResourceProviderContribution::single(RESOURCE_ID, Self::build_provider(db));
+        }
+        contributions.protected_routes = RouterContribution::from_router(Self::routes());
+        contributions.metrics = Self::metric_contribution();
+        Ok(contributions)
+    }
+
+    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
+        let orders = Arc::clone(&self.orders);
+        services
+            .bind::<MallOrderService>(move || Ok(Arc::clone(&orders)))
+            .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
+        if let Some(db) = self.db.clone() {
+            let provider = Self::build_provider(db);
+            services
+                .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || Ok(provider.clone()))
+                .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
+        }
+        Ok(())
     }
 }
 

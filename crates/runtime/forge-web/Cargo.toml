@@ -9,6 +9,7 @@ description = "HTTP-agnostic Web Runtime: router, handler, extractors, inject"
 [dependencies]
 forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }
+axum = { workspace = true }
 bytes = { workspace = true }
 futures-util = { workspace = true }
 http = { workspace = true }
@@ -24,3 +25,4 @@ percent-encoding = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 serde = { workspace = true, features = ["derive"] }
 futures-util = { workspace = true }
+forge-web-axum = { workspace = true }

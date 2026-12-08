@@ -152,32 +152,26 @@ pub fn empty_catalog_json(module_ids: &[&'static str]) -> CliResult<String> {
 /// Same `CapabilityCatalog` type as host preflight — not a second hand-written map.
 pub fn workspace_catalog_json() -> CliResult<String> {
     use forge_analytics::{AnalyticsCapabilitySet, AnalyticsRegistry};
+    use forge_assembly::ContributedModule;
     use forge_compose::CapabilityObservation;
     use forge_contracts::capability::CapabilityContribution;
-    use forge_kernel::module::ModuleAppBuilder;
     use forge_module_distribution::DistributionModule;
     use std::sync::Arc;
 
     const DISTRIBUTION_ID: &str = "forge.module.distribution";
 
-    let app = ModuleAppBuilder::new()
-        .module(DistributionModule::memory())
-        .build()
-        .map_err(|e| CliError::Operational(format!("inspect ModuleApp: {e}")))?;
-
-    let mut observations: Vec<CapabilityObservation> = app
-        .contributions()
-        .get::<CapabilityContribution>()
-        .map(|c| {
-            c.entries()
-                .iter()
-                .map(|e| CapabilityObservation {
-                    module_id: e.module_id.clone(),
-                    binding: e.binding.clone(),
-                })
-                .collect()
+    let contributions = DistributionModule::memory()
+        .contribute()
+        .map_err(|e| CliError::Operational(format!("inspect contributions: {e}")))?;
+    let mut observations: Vec<CapabilityObservation> = contributions
+        .capabilities
+        .iter()
+        .flat_map(|contribution| contribution.entries())
+        .map(|entry| CapabilityObservation {
+            module_id: entry.module_id.clone(),
+            binding: entry.binding.clone(),
         })
-        .unwrap_or_default();
+        .collect();
 
     let analytics = Arc::new(AnalyticsCapabilitySet::new(AnalyticsRegistry::new()));
     let analytics_caps = CapabilityContribution::try_new(

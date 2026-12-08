@@ -16,12 +16,13 @@ use forge_admin_runtime::{
     MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
     ResourceProviderContribution, TableResourceProvider,
 };
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{FieldKind, FieldValidation, ResourceViews, ViewKind, ViewSpec};
 use forge_data::{Executor, Statement};
 use forge_jobs::{JobDefinition, JobHandlerContribution};
 use forge_kernel::module::ModuleError;
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use forge_web::{Router, RouterContribution};
@@ -258,58 +259,14 @@ impl OrdersModule {
     }
 }
 
-forge_kernel::forge_module_registration!(MODULE_ID, OrdersModule::catalog_descriptor, |ctx| {
+pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
     let exec = ctx.require::<forge_data::SharedExecutor>()?;
-    Ok(std::sync::Arc::new(OrdersModule::new(exec.0.clone())) as std::sync::Arc<dyn Module>)
-});
+    Ok(Arc::new(OrdersModule::new(exec.0.clone())))
+}
 
 impl Module for OrdersModule {
     fn descriptor(&self) -> ModuleDescriptor {
         Self::catalog_descriptor()
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        let provider = Self::build_provider(self.db.clone());
-        let provider_di = provider.clone();
-        registrar
-            .services()
-            .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || Ok(provider_di.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-
-        // Base DDL is frozen in host migrations 1/4/5/8; tenant_id is module-local.
-        registrar.contribute_merge(
-            MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            ResourceProviderContribution::single(RESOURCE_ID, provider),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
-            dst.merge(src)
-        })?;
-        registrar.contribute_merge(
-            PermissionContribution::from_codes(permission_codes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            AdminResourceContribution::from_resources(vec![resource_definition()]),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(RouterContribution::from_router(routes()), |dst, src| {
-            dst.merge(src)
-        })?;
-        registrar.contribute_merge(
-            JobHandlerContribution::single(
-                JobDefinition::new(JOB_PAYMENT_SETTLED)
-                    .permission("orders.mark_paid")
-                    .max_attempts(5)
-                    .retryable(true),
-                Arc::new(MarkOrderPaidJob::new(self.db.clone())),
-            ),
-            |dst, src| dst.merge(src),
-        )?;
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -327,12 +284,42 @@ impl Module for OrdersModule {
     }
 }
 
+impl ContributedModule for OrdersModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let provider = Self::build_provider(self.db.clone());
+        let mut contributions = ModuleContributions::default();
+        contributions.migrations =
+            MigrationContribution::from_fragments(MODULE_ID, migration_fragments());
+        contributions.providers = ResourceProviderContribution::single(RESOURCE_ID, provider);
+        contributions.menus = MenuContribution::from_seeds(menu_seeds());
+        contributions.permissions = PermissionContribution::from_codes(permission_codes());
+        contributions.resources =
+            AdminResourceContribution::from_resources(vec![resource_definition()]);
+        contributions.protected_routes = RouterContribution::from_router(routes());
+        contributions.jobs = JobHandlerContribution::single(
+            JobDefinition::new(JOB_PAYMENT_SETTLED)
+                .permission("orders.mark_paid")
+                .max_attempts(5)
+                .retryable(true),
+            Arc::new(MarkOrderPaidJob::new(self.db.clone())),
+        );
+        Ok(contributions)
+    }
+
+    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
+        let provider = Self::build_provider(self.db.clone());
+        services
+            .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || Ok(provider))
+            .map_err(|e| ModuleError::Message(e.to_string()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use forge_admin_runtime::{secure_query, AdminPrincipal, PermissionPolicy, UserQuery};
     use forge_data::{MemoryDatabase, Value as DataValue};
-    use forge_kernel::module::{Module, ModuleAppBuilder};
+    use forge_kernel::module::Module;
 
     #[test]
     fn resource_declares_soft_delete_optimistic_lock_and_scopes() {
@@ -394,65 +381,28 @@ mod tests {
         );
     }
 
-    /// Minimal seam provider so Orders can assemble alone in unit tests.
-    struct TestSystemModule;
-
-    impl Module for TestSystemModule {
-        fn descriptor(&self) -> ModuleDescriptor {
-            ModuleDescriptor::new("forge.module.test-system")
-                .provides("admin.system")
-                .provides("jobs.queue")
-        }
-
-        fn register(&self, _registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-            Ok(())
-        }
-
-        fn initialize<'a>(
-            &'a self,
-            _ctx: &'a ModuleInitContext,
-        ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-            Box::pin(async { Ok(()) })
-        }
-
-        fn shutdown<'a>(
-            &'a self,
-            _ctx: &'a ModuleShutdownContext,
-        ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-            Box::pin(async { Ok(()) })
-        }
-    }
-
     #[test]
     fn register_contributes_resource_menu_and_permissions() {
         let db: Arc<dyn Executor> = Arc::new(MemoryDatabase::new());
         let module = OrdersModule::new(db);
         assert_eq!(module.descriptor().id.0, MODULE_ID);
 
-        let mut app = ModuleAppBuilder::new()
-            .module(TestSystemModule)
-            .module_arc(Arc::new(module) as Arc<dyn Module>)
-            .build()
-            .expect("build orders module app");
-        let resources = app
-            .contributions_mut()
-            .take::<AdminResourceContribution>()
-            .expect("orders AdminResourceContribution");
-        assert!(resources.resources.iter().any(|r| r.id == RESOURCE_ID));
-        let menus = app
-            .contributions_mut()
-            .take::<MenuContribution>()
-            .expect("orders MenuContribution");
-        assert!(menus.seeds.iter().any(|s| s.id == "biz.orders"));
-        let perms = app
-            .contributions_mut()
-            .take::<PermissionContribution>()
-            .expect("orders PermissionContribution");
-        assert!(perms.codes.iter().any(|c| c == "orders.access"));
-        let providers = app
-            .contributions_mut()
-            .take::<ResourceProviderContribution>()
-            .expect("orders ResourceProviderContribution");
-        assert!(providers.providers.contains_key(RESOURCE_ID));
+        let contributions = module.contribute().expect("orders contributions");
+        assert!(contributions
+            .resources
+            .resources
+            .iter()
+            .any(|r| r.id == RESOURCE_ID));
+        assert!(contributions
+            .menus
+            .seeds
+            .iter()
+            .any(|s| s.id == "biz.orders"));
+        assert!(contributions
+            .permissions
+            .codes
+            .iter()
+            .any(|c| c == "orders.access"));
+        assert!(contributions.providers.providers.contains_key(RESOURCE_ID));
     }
 }

@@ -19,6 +19,7 @@ pub use pg_schedules::{
 };
 
 use forge_admin_runtime::{append_audit, i18n_map, AdminResourceSpec, MenuSeed, SharedAudit};
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_auth::CurrentUser;
 use forge_jobs::{
     parse_timezone, CronSchedule, JobActor, JobEnvelope, JobPrincipal, JobQueue, JobRegistry,
@@ -26,7 +27,7 @@ use forge_jobs::{
 };
 use forge_kernel::core::permissions_grant;
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use forge_web::{HandlerFn, HandlerFnBody, Inject, Json, Path, Router, WebError};
@@ -681,9 +682,9 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .provides("jobs.queue")
 }
 
-forge_kernel::forge_module_registration!(MODULE_ID, catalog_descriptor, |_| Ok(
-    std::sync::Arc::new(TaskModule) as std::sync::Arc<dyn Module>
-));
+pub fn build(_ctx: &ModuleBuildContext) -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
+    Ok(std::sync::Arc::new(TaskModule))
+}
 
 fn permission_codes() -> Vec<&'static str> {
     vec!["task.access", "task.enqueue", "task.run", "task.schedule"]
@@ -779,43 +780,6 @@ impl Module for TaskModule {
         catalog_descriptor()
     }
 
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        use crate::EchoJob;
-        use forge_admin_runtime::{
-            AdminResourceContribution, MenuContribution, MigrationContribution,
-            PermissionContribution,
-        };
-        use forge_jobs::{JobDefinition, JobHandlerContribution};
-        use forge_web::RouterContribution;
-        use std::sync::Arc;
-
-        registrar.contribute_merge(MigrationContribution::owner(MODULE_ID), |dst, src| {
-            dst.merge(src)
-        })?;
-        registrar.contribute_merge(
-            JobHandlerContribution::single(
-                JobDefinition::new("demo.echo").permission("task.run"),
-                Arc::new(EchoJob),
-            ),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
-            dst.merge(src)
-        })?;
-        registrar.contribute_merge(
-            PermissionContribution::from_codes(permission_codes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            AdminResourceContribution::from_resources(audit_resources()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(RouterContribution::from_router(routes()), |dst, src| {
-            dst.merge(src)
-        })?;
-        Ok(())
-    }
-
     fn initialize<'a>(
         &'a self,
         _ctx: &'a ModuleInitContext,
@@ -828,5 +792,30 @@ impl Module for TaskModule {
         _ctx: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for TaskModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        use crate::EchoJob;
+        use forge_admin_runtime::{
+            AdminResourceContribution, MenuContribution, MigrationContribution,
+            PermissionContribution,
+        };
+        use forge_jobs::{JobDefinition, JobHandlerContribution};
+        use forge_web::RouterContribution;
+        use std::sync::Arc;
+
+        let mut contributions = ModuleContributions::default();
+        contributions.migrations = MigrationContribution::owner(MODULE_ID);
+        contributions.jobs = JobHandlerContribution::single(
+            JobDefinition::new("demo.echo").permission("task.run"),
+            Arc::new(EchoJob),
+        );
+        contributions.menus = MenuContribution::from_seeds(menu_seeds());
+        contributions.permissions = PermissionContribution::from_codes(permission_codes());
+        contributions.resources = AdminResourceContribution::from_resources(audit_resources());
+        contributions.protected_routes = RouterContribution::from_router(routes());
+        Ok(contributions)
     }
 }

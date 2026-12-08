@@ -91,9 +91,11 @@ pub fn auth_session_required() -> Arc<dyn Middleware> {
 
 /// Prefer `Authorization: Bearer`, fall back to `forge_session` cookie.
 pub fn session_credential(env: &RequestEnv) -> Option<String> {
-    if let Some(header) = env
-        .parts
-        .headers
+    session_credential_from_headers(&env.parts.headers)
+}
+
+pub fn session_credential_from_headers(headers: &http::HeaderMap) -> Option<String> {
+    if let Some(header) = headers
         .get(http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
     {
@@ -104,8 +106,7 @@ pub fn session_credential(env: &RequestEnv) -> Option<String> {
             }
         }
     }
-    env.parts
-        .headers
+    headers
         .get(http::header::COOKIE)
         .and_then(|v| v.to_str().ok())
         .and_then(session_token_from_cookie_header)

@@ -8,7 +8,7 @@ description = "Auth capability: sessions, perm_version, authoritative status che
 
 [features]
 default = ["web"]
-web = ["dep:forge-web", "dep:http"]
+web = ["dep:forge-web", "dep:http", "dep:axum"]
 postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 # Optional bridge: UserDirectory ?? JobActorValidator (does not reverse-depend from forge-jobs).
 jobs = ["dep:forge-jobs"]
@@ -21,6 +21,7 @@ forge-web = { workspace = true, optional = true }
 forge-jobs = { workspace = true, optional = true }
 forge-data-postgres = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
+axum = { workspace = true, optional = true }
 serde_json = { workspace = true }
 serde = { workspace = true, optional = true }
 sqlx = { version = "0.8", default-features = false, features = [
@@ -47,3 +48,4 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 bytes = { workspace = true }
 http = { workspace = true }
 serde_json = { workspace = true }
+forge-web-axum = { workspace = true }

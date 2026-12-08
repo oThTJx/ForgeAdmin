@@ -1,7 +1,6 @@
 use forge_kernel::lifecycle::ApplicationState;
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use forge_testkit::{TestAppBuilder, TestClock, TestTrace};
 use std::future::Future;
@@ -17,10 +16,6 @@ struct ProbeModule {
 impl Module for ProbeModule {
     fn descriptor(&self) -> ModuleDescriptor {
         ModuleDescriptor::new(self.id)
-    }
-
-    fn register(&self, _registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        Ok(())
     }
 
     fn initialize<'a>(

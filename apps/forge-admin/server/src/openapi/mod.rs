@@ -22,14 +22,11 @@ pub use ops::{
 mod tests {
     use super::*;
     use forge_admin_runtime::{mount_resource_crud, PermissionPolicy};
-    use forge_kernel::module::ModuleAppBuilder;
+    use forge_assembly::{ContributedModule, ModuleContributions};
     use forge_module_storage::StorageModule;
     use forge_module_system::SystemModule;
     use forge_module_task::TaskModule;
-    use forge_web::{
-        HandlerFn, Json, OpenApiBuilder, OpenApiInfo, PublicRouterContribution, Router,
-        RouterContribution,
-    };
+    use forge_web::{HandlerFn, Json, OpenApiBuilder, OpenApiInfo, Router};
     use serde_json::json;
 
     async fn ok() -> Json<serde_json::Value> {
@@ -37,23 +34,18 @@ mod tests {
     }
 
     fn module_routers() -> (Router, Router) {
-        let mut app = ModuleAppBuilder::new()
-            .module(SystemModule)
-            .module(TaskModule)
-            .module(StorageModule)
-            .build()
-            .expect("module routers");
-        let public = app
-            .contributions_mut()
-            .take::<PublicRouterContribution>()
-            .unwrap_or_default()
-            .router;
-        let protected = app
-            .contributions_mut()
-            .take::<RouterContribution>()
-            .unwrap_or_default()
-            .router;
-        (public, protected)
+        let mut contributions = ModuleContributions::default();
+        for next in [
+            SystemModule.contribute().expect("system routes"),
+            TaskModule.contribute().expect("task routes"),
+            StorageModule.contribute().expect("storage routes"),
+        ] {
+            contributions.merge(next).expect("unique routes");
+        }
+        (
+            contributions.public_routes.router,
+            contributions.protected_routes.router,
+        )
     }
 
     fn messaging_route_stubs() -> Router {

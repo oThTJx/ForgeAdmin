@@ -1,9 +1,9 @@
 //! PeerAddr extractor reads the socket address from RequestParts (adapter-filled).
 
 use forge_web::{
-    execute_request, request_env, FromRequestParts, HandlerFn, Json, Method, PeerAddr,
-    RequestParts, Router,
+    request_env, FromRequestParts, HandlerFn, Json, Method, PeerAddr, RequestParts, Router,
 };
+use forge_web_axum::execute_request;
 use http::Uri;
 use std::net::SocketAddr;
 

@@ -1,9 +1,10 @@
 use forge_contracts::web::ValidationIssue;
 use forge_kernel::di::ContainerBuilder;
 use forge_web::{
-    execute_request, rules, HandlerFnBody, Json, RequestParts, RequestValidate, Router,
-    ValidatedJson, ValidationError, WebError, WebResponse,
+    rules, HandlerFnBody, Json, RequestParts, RequestValidate, Router, ValidatedJson,
+    ValidationError, WebError, WebResponse,
 };
+use forge_web_axum::execute_request;
 use http::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::json;

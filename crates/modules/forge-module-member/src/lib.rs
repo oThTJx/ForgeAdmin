@@ -22,8 +22,9 @@ use forge_admin_runtime::{
     i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
     PermissionContribution,
 };
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use forge_module_messaging_api::SmsTransport;
@@ -113,7 +114,7 @@ impl MemberModule {
     }
 }
 
-forge_kernel::forge_module_registration!(MODULE_ID, MemberModule::catalog_descriptor, |ctx| {
+pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
     let slot = ctx.require::<MemberStoreSlot>()?;
     let wechat = ctx
         .require::<WeChatLoginSlot>()
@@ -127,60 +128,17 @@ forge_kernel::forge_module_registration!(MODULE_ID, MemberModule::catalog_descri
         .require::<SmsCodesSlot>()
         .map(|s| s.0.clone())
         .unwrap_or_else(|_| Arc::new(SmsCodeStore::new()) as SharedSmsCodes);
-    Ok(Arc::new(MemberModule::new(slot.0.clone(), wechat, sms, sms_codes)) as Arc<dyn Module>)
-});
+    Ok(Arc::new(MemberModule::new(
+        slot.0.clone(),
+        wechat,
+        sms,
+        sms_codes,
+    )))
+}
 
 impl Module for MemberModule {
     fn descriptor(&self) -> ModuleDescriptor {
         Self::catalog_descriptor()
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        let store = self.store.clone();
-        registrar
-            .services()
-            .singleton::<SharedMembers>(move || Ok(store.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let wechat = self.wechat.clone();
-        registrar
-            .services()
-            .singleton::<store::SharedWeChatLogin>(move || Ok(wechat.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let sms = self.sms.clone();
-        registrar
-            .services()
-            .singleton::<SharedMemberSms>(move || Ok(sms.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let sms_codes = self.sms_codes.clone();
-        registrar
-            .services()
-            .singleton::<SharedSmsCodes>(move || Ok(sms_codes.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        registrar
-            .services()
-            .singleton::<SharedSmsLimiter>(|| Ok(Arc::new(SmsSendLimiter::default())))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-
-        registrar.contribute_merge(
-            MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
-            dst.merge(src)
-        })?;
-        registrar.contribute_merge(
-            PermissionContribution::from_codes(permission_codes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            PublicRouterContribution::from_router(auth::public_routes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            RouterContribution::from_router(auth::protected_routes()),
-            |dst, src| dst.merge(src),
-        )?;
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -195,5 +153,41 @@ impl Module for MemberModule {
         _ctx: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for MemberModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let mut contributions = ModuleContributions::default();
+        contributions.migrations =
+            MigrationContribution::from_fragments(MODULE_ID, migration_fragments());
+        contributions.menus = MenuContribution::from_seeds(menu_seeds());
+        contributions.permissions = PermissionContribution::from_codes(permission_codes());
+        contributions.public_routes = PublicRouterContribution::from_router(auth::public_routes());
+        contributions.protected_routes = RouterContribution::from_router(auth::protected_routes());
+        Ok(contributions)
+    }
+
+    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
+        let store = self.store.clone();
+        services
+            .singleton::<SharedMembers>(move || Ok(store.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let wechat = self.wechat.clone();
+        services
+            .singleton::<store::SharedWeChatLogin>(move || Ok(wechat.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let sms = self.sms.clone();
+        services
+            .singleton::<SharedMemberSms>(move || Ok(sms.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let sms_codes = self.sms_codes.clone();
+        services
+            .singleton::<SharedSmsCodes>(move || Ok(sms_codes.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        services
+            .singleton::<SharedSmsLimiter>(|| Ok(Arc::new(SmsSendLimiter::default())))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        Ok(())
     }
 }

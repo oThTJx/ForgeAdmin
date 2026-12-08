@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use forge_assembly::ContributedModule;
 use forge_kernel::module::ModuleAppBuilder;
 use forge_module_distribution::api::DistributionService;
 use forge_module_distribution::{
@@ -60,7 +61,13 @@ async fn mall_and_distribution_compose_in_module_app() {
     let dist_mod = DistributionModule::memory();
     let dist_svc = dist_mod.service();
     let mall = MallModule::new(Arc::clone(&dist_svc) as Arc<dyn DistributionService>);
-    let app = ModuleAppBuilder::new()
+    let mut builder = ModuleAppBuilder::new();
+    dist_mod
+        .bind_services(builder.services_mut())
+        .expect("bind distribution");
+    mall.bind_services(builder.services_mut())
+        .expect("bind mall");
+    let app = builder
         .module(dist_mod)
         .module(mall)
         .build()

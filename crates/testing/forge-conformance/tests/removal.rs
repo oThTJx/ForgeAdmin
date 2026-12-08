@@ -1,8 +1,8 @@
 //! Removal safety: non-CRUD Modules must not leave host-specific branches.
 //!
 //! Sample CRUD modules (orders/crm) may still have transitional OpenAPI/feature
-//! hooks. Profile proof modules (health/worker) must only be force-linked for
-//! inventory — never called from host business wiring.
+//! hooks. Profile proof modules (health/worker) may appear only in the
+//! generated module registry — never in host business wiring.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,10 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn is_force_link_only(path: &Path) -> bool {
-    path.file_name().and_then(|n| n.to_str()) == Some("catalog.rs")
+    matches!(
+        path.file_name().and_then(|n| n.to_str()),
+        Some("catalog.rs") | Some("module_registry.generated.rs")
+    )
 }
 
 #[test]
@@ -46,7 +49,12 @@ fn non_crud_modules_leave_no_host_business_branches() {
     let mut violations = Vec::new();
     for path in files {
         if is_force_link_only(&path) {
-            // catalog.rs may force-link MODULE_ID under Cargo features.
+            if path.file_name().and_then(|name| name.to_str())
+                == Some("module_registry.generated.rs")
+            {
+                continue;
+            }
+            // catalog / generated registry may force-link MODULE_ID.
             let text = fs::read_to_string(&path).expect("read catalog");
             for line in text.lines() {
                 let trimmed = line.trim();

@@ -2,7 +2,7 @@
 
 #[cfg(feature = "module-case-analysis")]
 mod with_case_analysis {
-    use forge_kernel::module::ModuleAppBuilder;
+    use forge_assembly::ContributedModule;
     use forge_module_case_analysis::{
         CaseAnalysisModule, COMPONENT_KEY, MENU_ID, MODULE_ID, RUN_KIND,
     };
@@ -13,20 +13,14 @@ mod with_case_analysis {
             forge_admin_server::module_registry::entry(MODULE_ID).is_some(),
             "case-analysis must be linked when module-case-analysis is on"
         );
-        let mut app = ModuleAppBuilder::new()
-            .module(CaseAnalysisModule)
-            .build()
-            .expect("compose");
-        let kinds = app
-            .contributions_mut()
-            .take::<forge_run::RunKindContribution>()
-            .expect("kinds");
-        assert!(kinds.kinds.iter().any(|k| k == RUN_KIND));
-        let menus = app
-            .contributions_mut()
-            .take::<forge_admin_runtime::MenuContribution>()
-            .expect("menus");
-        let seed = menus.seeds.iter().find(|m| m.id == MENU_ID).expect("menu");
+        let contributions = CaseAnalysisModule.contribute().expect("compose");
+        assert!(contributions.run_kinds.kinds.iter().any(|k| k == RUN_KIND));
+        let seed = contributions
+            .menus
+            .seeds
+            .iter()
+            .find(|m| m.id == MENU_ID)
+            .expect("menu");
         assert_eq!(seed.component_key.as_deref(), Some(COMPONENT_KEY));
     }
 }

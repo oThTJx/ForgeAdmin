@@ -1,4 +1,3 @@
-use super::contribution::ContributionRegistry;
 use super::error::{ModuleError, ModuleResult};
 use super::registry::ModuleRegistry;
 use super::{Module, ModuleInitContext, ModuleShutdownContext};
@@ -56,14 +55,10 @@ impl ModuleAppBuilder {
     /// [`ModuleRegistration::finish`].
     pub fn register(self) -> ModuleResult<ModuleRegistration> {
         let registry = ModuleRegistry::from_modules(self.modules)?;
-        let mut services = self.services;
-        let mut contributions = ContributionRegistry::new();
-        registry.register_all(&mut services, &mut contributions)?;
-        contributions.freeze();
+        let services = self.services;
 
         Ok(ModuleRegistration {
             registry,
-            contributions,
             services,
             state: ApplicationState::Built,
             initialized: Vec::new(),
@@ -87,7 +82,6 @@ impl Default for ModuleAppBuilder {
 /// Post-register, pre-seal assembly: contributions frozen, ContainerBuilder still open.
 pub struct ModuleRegistration {
     registry: ModuleRegistry,
-    contributions: ContributionRegistry,
     services: ContainerBuilder,
     state: ApplicationState,
     initialized: Vec<ModuleId>,
@@ -96,14 +90,6 @@ pub struct ModuleRegistration {
 }
 
 impl ModuleRegistration {
-    pub fn contributions(&self) -> &ContributionRegistry {
-        &self.contributions
-    }
-
-    pub fn contributions_mut(&mut self) -> &mut ContributionRegistry {
-        &mut self.contributions
-    }
-
     pub fn services_mut(&mut self) -> &mut ContainerBuilder {
         &mut self.services
     }
@@ -161,7 +147,6 @@ impl ModuleRegistration {
         Ok(ModuleApp {
             registry: self.registry,
             container,
-            contributions: self.contributions,
             state: self.state,
             initialized: self.initialized,
             journals: self.journals,
@@ -173,7 +158,6 @@ impl ModuleRegistration {
 pub struct ModuleApp {
     registry: ModuleRegistry,
     container: Container,
-    contributions: ContributionRegistry,
     state: ApplicationState,
     initialized: Vec<ModuleId>,
     journals: Vec<(ModuleId, ResourceJournal)>,
@@ -187,15 +171,6 @@ impl ModuleApp {
 
     pub fn container(&self) -> &Container {
         &self.container
-    }
-
-    pub fn contributions(&self) -> &ContributionRegistry {
-        &self.contributions
-    }
-
-    /// Host may take typed contribution bags after build when modules register them.
-    pub fn contributions_mut(&mut self) -> &mut ContributionRegistry {
-        &mut self.contributions
     }
 
     pub fn shutdown_coordinator(&self) -> Arc<ShutdownCoordinator> {

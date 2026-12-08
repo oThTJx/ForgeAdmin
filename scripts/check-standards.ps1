@@ -335,6 +335,18 @@ if (Test-Path $openapiDir) {
     }
 }
 
+# 16) Generated module registry and deleted contribution/routing mechanisms
+node scripts/check-module-registry.mjs
+if ($LASTEXITCODE -ne 0) {
+    Add-Violation "generated module registry drift"
+}
+$forbiddenRuntime = Get-ChildItem "crates/kernel/forge-kernel/src/module","crates/runtime/forge-web/src" -Recurse -Filter "*.rs" -ErrorAction SilentlyContinue |
+    Select-String -Pattern 'ContributionRegistry|ModuleRegistrar|pub async fn dispatch\(' -ErrorAction SilentlyContinue
+foreach ($hit in @($forbiddenRuntime)) {
+    $rel = $hit.Path.Substring((Get-Location).Path.Length + 1)
+    Add-Violation "deleted dynamic contribution/routing mechanism remains: ${rel}:$($hit.LineNumber)"
+}
+
 if ($violations.Count -gt 0) {
     Write-Host "standards violations:" -ForegroundColor Red
     $violations | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }

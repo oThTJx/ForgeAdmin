@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_compose::{HostKind, ModuleRow, ResolvedProfile};
 use forge_conformance::{
     check_module_conformance, ModuleConformanceInput, CODE_CONTRIBUTION, CODE_CYCLE, CODE_SEAM,
@@ -12,8 +13,7 @@ use forge_conformance::{
 };
 use forge_jobs::{JobDefinition, JobFuture, JobHandler, JobHandlerContribution, JobInvokeContext};
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
-    ModuleShutdownContext,
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 use serde_json::json;
 
@@ -23,10 +23,6 @@ struct OkModule;
 impl Module for OkModule {
     fn descriptor(&self) -> ModuleDescriptor {
         ModuleDescriptor::new("forge.module.ok").provides("demo.ok")
-    }
-
-    fn register(&self, _registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -44,6 +40,12 @@ impl Module for OkModule {
     }
 }
 
+impl ContributedModule for OkModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        Ok(ModuleContributions::default())
+    }
+}
+
 struct CycleA;
 struct CycleB;
 
@@ -53,9 +55,6 @@ impl Module for CycleA {
             .provides("seam.a")
             .requires("seam.b")
     }
-    fn register(&self, _: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        Ok(())
-    }
     fn initialize<'a>(
         &'a self,
         _: &'a ModuleInitContext,
@@ -67,6 +66,12 @@ impl Module for CycleA {
         _: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for CycleA {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        Ok(ModuleContributions::default())
     }
 }
 
@@ -76,8 +81,31 @@ impl Module for CycleB {
             .provides("seam.b")
             .requires("seam.a")
     }
-    fn register(&self, _: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        Ok(())
+    fn initialize<'a>(
+        &'a self,
+        _: &'a ModuleInitContext,
+    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn shutdown<'a>(
+        &'a self,
+        _: &'a ModuleShutdownContext,
+    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for CycleB {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        Ok(ModuleContributions::default())
+    }
+}
+
+struct MissingSeamModule;
+
+impl Module for MissingSeamModule {
+    fn descriptor(&self) -> ModuleDescriptor {
+        ModuleDescriptor::new("forge.module.missing").requires("nowhere.seam")
     }
     fn initialize<'a>(
         &'a self,
@@ -93,26 +121,9 @@ impl Module for CycleB {
     }
 }
 
-struct MissingSeamModule;
-
-impl Module for MissingSeamModule {
-    fn descriptor(&self) -> ModuleDescriptor {
-        ModuleDescriptor::new("forge.module.missing").requires("nowhere.seam")
-    }
-    fn register(&self, _: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        Ok(())
-    }
-    fn initialize<'a>(
-        &'a self,
-        _: &'a ModuleInitContext,
-    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
-    fn shutdown<'a>(
-        &'a self,
-        _: &'a ModuleShutdownContext,
-    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
+impl ContributedModule for MissingSeamModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        Ok(ModuleContributions::default())
     }
 }
 
@@ -130,15 +141,6 @@ impl Module for UndeclaredJobsModule {
     fn descriptor(&self) -> ModuleDescriptor {
         ModuleDescriptor::new("forge.module.undeclared")
     }
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        registrar.contribute_merge(
-            JobHandlerContribution::single(
-                JobDefinition::new("ghost.echo").permission("task.run"),
-                Arc::new(Echo),
-            ),
-            |dst, src| dst.merge(src),
-        )
-    }
     fn initialize<'a>(
         &'a self,
         _: &'a ModuleInitContext,
@@ -153,14 +155,22 @@ impl Module for UndeclaredJobsModule {
     }
 }
 
+impl ContributedModule for UndeclaredJobsModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let mut contributions = ModuleContributions::default();
+        contributions.jobs = JobHandlerContribution::single(
+            JobDefinition::new("ghost.echo").permission("task.run"),
+            Arc::new(Echo),
+        );
+        Ok(contributions)
+    }
+}
+
 struct LeakModule;
 
 impl Module for LeakModule {
     fn descriptor(&self) -> ModuleDescriptor {
         ModuleDescriptor::new("forge.module.leak").provides("demo.leak")
-    }
-    fn register(&self, _: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        Ok(())
     }
     fn initialize<'a>(
         &'a self,
@@ -176,6 +186,12 @@ impl Module for LeakModule {
             tokio::time::sleep(Duration::from_secs(5)).await;
             Ok(())
         })
+    }
+}
+
+impl ContributedModule for LeakModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        Ok(ModuleContributions::default())
     }
 }
 

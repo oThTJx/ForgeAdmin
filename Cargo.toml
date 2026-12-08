@@ -59,6 +59,7 @@ members = [
     "crates/modules/forge-module-affiliate",
     # Composition (Bundle/Profile)
     "crates/compose/forge-compose",
+    "crates/compose/forge-assembly",
     # Umbrella + tooling
     "crates/umbrella/forge",
     "crates/tools/forge-cli",
@@ -137,6 +138,7 @@ forge-testkit = { path = "crates/testing/forge-testkit" }
 forge-conformance = { path = "crates/testing/forge-conformance" }
 forge-bench = { path = "crates/testing/forge-bench" }
 forge-compose = { path = "crates/compose/forge-compose" }
+forge-assembly = { path = "crates/compose/forge-assembly" }
 forge-mcp = { path = "crates/tools/forge-mcp" }
 forge-module-system-api = { path = "crates/modules/forge-module-system-api" }
 forge-module-system = { path = "crates/modules/forge-module-system" }

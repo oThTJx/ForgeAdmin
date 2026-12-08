@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use forge_kernel::module::ModuleAppBuilder;
+use forge_assembly::ContributedModule;
 use forge_module_affiliate::{AffiliateModule, DuplicateCpsModule};
 use forge_module_distribution::{test_user_ctx, DistributionModule};
 use forge_module_distribution_api::DistributionService;
@@ -11,13 +11,12 @@ use forge_module_distribution_api::DistributionService;
 fn affiliate_raises_commission_to_1200_bps() {
     let dist = DistributionModule::memory();
     let svc = dist.service();
-    let app = ModuleAppBuilder::new()
-        .module(dist)
-        .module(AffiliateModule::new())
-        .build()
+    let mut contributions = dist.contribute().expect("distribution");
+    contributions
+        .merge(AffiliateModule::new().contribute().expect("affiliate"))
         .expect("compose");
 
-    DistributionModule::install_contribution_hooks(&svc, app.contributions())
+    DistributionModule::install_contribution_hooks(&svc, &contributions.distribution_hooks)
         .expect("install hooks");
 
     let plan = svc
@@ -30,20 +29,29 @@ fn affiliate_raises_commission_to_1200_bps() {
 fn duplicate_cps_hook_code_fails_startup_install() {
     let dist = DistributionModule::memory();
     let svc = dist.service();
-    let app = ModuleAppBuilder::new()
-        .module(dist)
-        .module(AffiliateModule::new())
-        .module(DuplicateCpsModule)
-        .build()
-        .expect("register still merges");
+    let mut contributions = dist.contribute().expect("distribution");
+    contributions
+        .merge(AffiliateModule::new().contribute().expect("affiliate"))
+        .expect("compose");
+    contributions
+        .merge(DuplicateCpsModule.contribute().expect("duplicate"))
+        .expect("merge");
 
-    let err = DistributionModule::install_contribution_hooks(&svc, app.contributions())
-        .expect_err("duplicate cps");
+    let err = contributions.validate().expect_err("duplicate cps");
     let msg = err.to_string();
     assert!(
         msg.contains("cps"),
         "error must name duplicate code `cps`, got: {msg}"
     );
+    let err = DistributionModule::install_contribution_hooks(
+        &svc,
+        &[
+            Arc::new(forge_module_affiliate::CpsRule { bps: 1200 }),
+            Arc::new(forge_module_affiliate::CpsRule { bps: 1300 }),
+        ],
+    )
+    .expect_err("duplicate cps");
+    assert!(err.to_string().contains("cps"));
 }
 
 #[test]

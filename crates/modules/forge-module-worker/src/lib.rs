@@ -1,8 +1,9 @@
 //! Worker Profile Module with a typed job contribution.
 
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_jobs::{JobDefinition, JobFuture, JobHandler, JobHandlerContribution, JobInvokeContext};
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use std::future::Future;
@@ -31,9 +32,9 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .provides("jobs.worker")
 }
 
-forge_kernel::forge_module_registration!(MODULE_ID, catalog_descriptor, |_| Ok(
-    std::sync::Arc::new(WorkerModule) as std::sync::Arc<dyn Module>
-));
+pub fn build(_ctx: &ModuleBuildContext) -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
+    Ok(std::sync::Arc::new(WorkerModule))
+}
 
 pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
     (module_id == MODULE_ID).then(catalog_descriptor)
@@ -42,16 +43,6 @@ pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
 impl Module for WorkerModule {
     fn descriptor(&self) -> ModuleDescriptor {
         catalog_descriptor()
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        registrar.contribute_merge(
-            JobHandlerContribution::single(
-                JobDefinition::new(ECHO_JOB_NAME).permission("task.run"),
-                Arc::new(EchoJob),
-            ),
-            |dst, src| dst.merge(src),
-        )
     }
 
     fn initialize<'a>(
@@ -66,5 +57,16 @@ impl Module for WorkerModule {
         _ctx: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for WorkerModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let mut contributions = ModuleContributions::default();
+        contributions.jobs = JobHandlerContribution::single(
+            JobDefinition::new(ECHO_JOB_NAME).permission("task.run"),
+            Arc::new(EchoJob),
+        );
+        Ok(contributions)
     }
 }

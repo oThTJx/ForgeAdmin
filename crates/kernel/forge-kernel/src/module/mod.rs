@@ -2,27 +2,21 @@
 //!
 //! Does not depend on forge-web / forge-admin-runtime / forge-agent.
 
-mod contribution;
 mod descriptor;
 mod error;
 mod factory;
 mod graph;
 mod hook;
-mod registrar;
 mod registry;
 mod runner;
 
-pub use contribution::ContributionRegistry;
 pub use descriptor::{
     DependencyKind, ModuleDependency, ModuleDependencyKind, ModuleDescriptor, SeamName,
 };
 pub use error::{ModuleError, ModuleResult};
-pub use factory::{
-    ModuleBuildContext, ModuleRegistrationEntry, ServiceBag,
-};
+pub use factory::{ModuleBuildContext, ServiceBag};
 pub use graph::topological_order;
 pub use hook::HookSet;
-pub use registrar::ModuleRegistrar;
 pub use registry::ModuleRegistry;
 pub use runner::{ModuleApp, ModuleAppBuilder, ModuleRegistration, StartupReport};
 pub use semver::Version as ModuleVersion;
@@ -35,8 +29,6 @@ use std::pin::Pin;
 /// Object-safe module boundary for runtime init/shutdown.
 pub trait Module: Send + Sync + 'static {
     fn descriptor(&self) -> ModuleDescriptor;
-
-    fn register(&self, registrar: &mut ModuleRegistrar) -> ModuleResult<()>;
 
     fn initialize<'a>(
         &'a self,

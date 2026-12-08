@@ -62,6 +62,7 @@ forge-cache-redis = { workspace = true }
 forge-obs = { workspace = true }
 forge-analytics = { workspace = true }
 forge-compose = { workspace = true }
+forge-assembly = { workspace = true }
 forge-model = { workspace = true }
 toml = { workspace = true }
 forge-mcp = { workspace = true, optional = true }

@@ -3,7 +3,7 @@
 use forge_kernel::core::ModuleId;
 use forge_kernel::lifecycle::ApplicationState;
 use forge_kernel::module::{
-    Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use std::future::Future;
@@ -26,10 +26,6 @@ impl Module for SeqModule {
             d = d.depends_on(*dep);
         }
         d
-    }
-
-    fn register(&self, _registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -174,87 +170,6 @@ async fn cycle_detected_at_build() {
     ));
 }
 
-/// Capability-style contribution: Core never names this type in its crate  
-/// only the test (standing in for forge-web) does.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct WebContribution {
-    routes: Vec<&'static str>,
-}
-
-struct WebModule;
-
-impl Module for WebModule {
-    fn descriptor(&self) -> ModuleDescriptor {
-        ModuleDescriptor::new("forge.web")
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        registrar.contribute(WebContribution {
-            routes: vec!["/health"],
-        })
-    }
-
-    fn initialize<'a>(
-        &'a self,
-        _ctx: &'a ModuleInitContext,
-    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
-
-    fn shutdown<'a>(
-        &'a self,
-        _ctx: &'a ModuleShutdownContext,
-    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
-}
-
-struct ApiOnlyModule;
-
-impl Module for ApiOnlyModule {
-    fn descriptor(&self) -> ModuleDescriptor {
-        ModuleDescriptor::new("app.api").depends_on("forge.web")
-    }
-
-    fn register(&self, _registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        Ok(())
-    }
-
-    fn initialize<'a>(
-        &'a self,
-        _ctx: &'a ModuleInitContext,
-    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
-
-    fn shutdown<'a>(
-        &'a self,
-        _ctx: &'a ModuleShutdownContext,
-    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
-}
-
-#[tokio::test]
-async fn typed_contribution_without_core_knowing_web() {
-    let mut app = ModuleAppBuilder::new()
-        .module(WebModule)
-        .module(ApiOnlyModule)
-        .build()
-        .unwrap();
-    let web = app
-        .contributions()
-        .get::<WebContribution>()
-        .cloned()
-        .expect("web contribution present");
-    assert_eq!(web.routes, vec!["/health"]);
-
-    // Freeze: cannot contribute after build
-    // (contributions frozen inside build)
-    app.start().await.unwrap();
-    app.shutdown().await.unwrap();
-}
-
 #[tokio::test]
 async fn optional_dependency_absent_still_builds() {
     let log = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -267,9 +182,6 @@ async fn optional_dependency_absent_still_builds() {
     impl Module for OptModule {
         fn descriptor(&self) -> ModuleDescriptor {
             ModuleDescriptor::new("app.core").optionally_depends_on("forge.agent")
-        }
-        fn register(&self, _: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-            Ok(())
         }
         fn initialize<'a>(
             &'a self,
@@ -323,90 +235,8 @@ fn capability_contract_default_module_version_is_semver() {
     let _ = d.requires;
 }
 
-/// Stand-ins for Router / Job / AdminResource contributions: Kernel remains
-/// generic and Modules may register them without Capability metadata.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct RouterContribution {
-    paths: Vec<&'static str>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct JobHandlerContribution {
-    name: &'static str,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct AdminResourceContribution {
-    resource: &'static str,
-}
-
-struct CompatProjectionModule;
-
-impl Module for CompatProjectionModule {
-    fn descriptor(&self) -> ModuleDescriptor {
-        ModuleDescriptor::new("forge.compat")
-            .try_version("1.2.3")
-            .expect("valid")
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        registrar.contribute(RouterContribution {
-            paths: vec!["/compat"],
-        })?;
-        registrar.contribute(JobHandlerContribution { name: "compat.job" })?;
-        registrar.contribute(AdminResourceContribution { resource: "compat" })?;
-        Ok(())
-    }
-
-    fn initialize<'a>(
-        &'a self,
-        _ctx: &'a ModuleInitContext,
-    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
-
-    fn shutdown<'a>(
-        &'a self,
-        _ctx: &'a ModuleShutdownContext,
-    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async { Ok(()) })
-    }
-}
-
 #[tokio::test]
-async fn capability_contract_legacy_contributions_register_without_capability_metadata() {
-    let mut app = ModuleAppBuilder::new()
-        .module(CompatProjectionModule)
-        .build()
-        .unwrap();
-    assert_eq!(
-        app.contributions()
-            .get::<RouterContribution>()
-            .expect("router")
-            .paths,
-        vec!["/compat"]
-    );
-    assert_eq!(
-        app.contributions()
-            .get::<JobHandlerContribution>()
-            .expect("job")
-            .name,
-        "compat.job"
-    );
-    assert_eq!(
-        app.contributions()
-            .get::<AdminResourceContribution>()
-            .expect("admin resource")
-            .resource,
-        "compat"
-    );
-    app.start().await.unwrap();
-    app.shutdown().await.unwrap();
-}
-
-#[tokio::test]
-async fn di_service_registered_by_module() {
-    use forge_kernel::di::DiResult;
+async fn di_service_bound_by_host() {
     use std::sync::Arc as StdArc;
 
     struct Counter(AtomicUsize);
@@ -414,12 +244,6 @@ async fn di_service_registered_by_module() {
     impl Module for CounterModule {
         fn descriptor(&self) -> ModuleDescriptor {
             ModuleDescriptor::new("app.counter")
-        }
-        fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-            registrar
-                .services()
-                .singleton::<Counter>(|| Ok(Counter(AtomicUsize::new(0))))?;
-            Ok(())
         }
         fn initialize<'a>(
             &'a self,
@@ -435,12 +259,13 @@ async fn di_service_registered_by_module() {
         }
     }
 
-    let app = ModuleAppBuilder::new()
-        .module(CounterModule)
-        .build()
+    let mut builder = ModuleAppBuilder::new();
+    builder
+        .services_mut()
+        .singleton(|| Ok(Counter(AtomicUsize::new(0))))
         .unwrap();
+    let app = builder.module(CounterModule).build().unwrap();
     let c: StdArc<Counter> = app.container().resolve().unwrap();
     c.0.fetch_add(1, Ordering::SeqCst);
     assert_eq!(c.0.load(Ordering::SeqCst), 1);
-    let _ = DiResult::Ok(());
 }

@@ -1,7 +1,6 @@
 use forge_kernel::di::ContainerBuilder;
-use forge_web::{
-    execute_request, request_env, HandlerFn, Inject, Json, Method, Path, RequestParts, Router,
-};
+use forge_web::{request_env, HandlerFn, Inject, Json, Method, Path, RequestParts, Router};
+use forge_web_axum::execute_request;
 use http::Uri;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicUsize, Ordering};

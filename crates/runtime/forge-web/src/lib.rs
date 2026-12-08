@@ -54,7 +54,7 @@ pub use request::{Method, RequestParts, WebRequest};
 pub use request_context::{HttpRequestContext, RequestTraceContext};
 pub use response::{IntoResponse, ResponseBody, WebResponse};
 pub use router::{Route, Router};
-pub use server::{execute_handler_request, execute_matched_request, execute_request, request_env};
+pub use server::{execute_handler_request, execute_matched_request, request_env};
 pub use sse::SseEvent;
 pub use stream::{ByteStream, WebUpgrade};
 pub use url::{UrlError, UrlGenerator};

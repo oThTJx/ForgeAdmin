@@ -1,0 +1,172 @@
+use forge_admin_runtime::{
+    AdminResourceContribution, MenuContribution, MigrationContribution, PermissionContribution,
+    ResourceProviderContribution, UiSlotContribution,
+};
+use forge_analytics::MetricContribution;
+use forge_contracts::capability::CapabilityContribution;
+use forge_jobs::JobHandlerContribution;
+use forge_kernel::di::ContainerBuilder;
+use forge_kernel::module::{Module, ModuleResult};
+use forge_module_distribution_api::DistributionHook;
+use forge_run::RunKindContribution;
+use forge_web::{PublicRouterContribution, RouterContribution};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// The fixed set of Module contribution families.
+#[derive(Default)]
+pub struct ModuleContributions {
+    pub public_routes: PublicRouterContribution,
+    pub protected_routes: RouterContribution,
+    pub menus: MenuContribution,
+    pub permissions: PermissionContribution,
+    pub resources: AdminResourceContribution,
+    pub providers: ResourceProviderContribution,
+    pub migrations: MigrationContribution,
+    pub jobs: JobHandlerContribution,
+    pub run_kinds: RunKindContribution,
+    pub metrics: MetricContribution,
+    pub ui_slots: UiSlotContribution,
+    pub capabilities: Vec<CapabilityContribution>,
+    pub distribution_hooks: Vec<Arc<dyn DistributionHook>>,
+}
+
+impl ModuleContributions {
+    /// Merge another Module's contributions, rejecting ambiguous identities.
+    pub fn merge(&mut self, other: Self) -> ModuleResult<()> {
+        self.public_routes.merge(other.public_routes);
+        self.protected_routes.merge(other.protected_routes);
+        self.menus.merge(other.menus);
+        self.permissions.merge(other.permissions);
+        merge_resources(&mut self.resources, other.resources)?;
+        merge_providers(&mut self.providers, other.providers)?;
+        self.migrations.merge(other.migrations);
+        merge_jobs(&mut self.jobs, other.jobs)?;
+        self.run_kinds.merge(other.run_kinds);
+        self.metrics.merge(other.metrics);
+        self.ui_slots.merge(other.ui_slots);
+        merge_capabilities(&mut self.capabilities, other.capabilities)?;
+        self.distribution_hooks.extend(other.distribution_hooks);
+        Ok(())
+    }
+
+    pub fn validate(&self) -> ModuleResult<()> {
+        ensure_unique("menu", self.menus.seeds.iter().map(|menu| menu.id.clone()))?;
+        ensure_unique(
+            "job",
+            self.jobs
+                .entries
+                .iter()
+                .map(|job| job.definition.name.clone()),
+        )?;
+        ensure_unique(
+            "resource",
+            self.resources
+                .resources
+                .iter()
+                .map(|resource| resource.id.clone()),
+        )?;
+        ensure_unique(
+            "capability",
+            self.capabilities.iter().flat_map(|batch| {
+                batch
+                    .entries()
+                    .iter()
+                    .map(|entry| entry.binding.descriptor().id.clone())
+            }),
+        )?;
+        ensure_unique(
+            "distribution hook",
+            self.distribution_hooks
+                .iter()
+                .map(|hook| hook.code().to_string()),
+        )
+    }
+}
+
+/// A Module that contributes the fixed aggregate.
+pub trait ContributedModule: Module {
+    fn contribute(&self) -> ModuleResult<ModuleContributions>;
+
+    /// Transitional startup binding while request handlers migrate off `Inject`.
+    fn bind_services(&self, _services: &mut ContainerBuilder) -> ModuleResult<()> {
+        Ok(())
+    }
+}
+
+fn merge_resources(
+    target: &mut AdminResourceContribution,
+    source: AdminResourceContribution,
+) -> ModuleResult<()> {
+    ensure_unique(
+        "resource",
+        target
+            .resources
+            .iter()
+            .chain(source.resources.iter())
+            .map(|resource| resource.id.clone()),
+    )?;
+    target.merge(source);
+    Ok(())
+}
+
+fn merge_providers(
+    target: &mut ResourceProviderContribution,
+    source: ResourceProviderContribution,
+) -> ModuleResult<()> {
+    ensure_unique(
+        "resource provider",
+        target
+            .providers
+            .keys()
+            .chain(source.providers.keys())
+            .cloned(),
+    )?;
+    target.merge(source);
+    Ok(())
+}
+
+fn merge_jobs(
+    target: &mut JobHandlerContribution,
+    source: JobHandlerContribution,
+) -> ModuleResult<()> {
+    ensure_unique(
+        "job",
+        target
+            .entries
+            .iter()
+            .chain(source.entries.iter())
+            .map(|entry| entry.definition.name.clone()),
+    )?;
+    target.merge(source);
+    Ok(())
+}
+
+fn merge_capabilities(
+    target: &mut Vec<CapabilityContribution>,
+    source: Vec<CapabilityContribution>,
+) -> ModuleResult<()> {
+    ensure_unique(
+        "capability",
+        target.iter().chain(source.iter()).flat_map(|batch| {
+            batch
+                .entries()
+                .iter()
+                .map(|entry| entry.binding.descriptor().id.clone())
+        }),
+    )?;
+    target.extend(source);
+    Ok(())
+}
+
+fn ensure_unique(kind: &'static str, values: impl IntoIterator<Item = String>) -> ModuleResult<()> {
+    let mut seen = BTreeSet::new();
+    for value in values {
+        if !seen.insert(value.clone()) {
+            return Err(forge_kernel::module::ModuleError::Message(format!(
+                "duplicate {kind}: {value}"
+            )));
+        }
+    }
+    Ok(())
+}

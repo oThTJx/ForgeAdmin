@@ -21,19 +21,10 @@ fn descriptor_does_not_claim_capabilities_without_bindings() {
 
 #[test]
 fn register_contributes_run_kind() {
-    use forge_kernel::module::ModuleAppBuilder;
+    use forge_assembly::ContributedModule;
     use forge_module_case_analysis::CaseAnalysisModule;
-    use forge_run::RunKindContribution;
-
-    let mut app = ModuleAppBuilder::new()
-        .module(CaseAnalysisModule)
-        .build()
-        .expect("build case-analysis module app");
-    let kinds = app
-        .contributions_mut()
-        .take::<RunKindContribution>()
-        .expect("RunKindContribution");
-    assert_eq!(kinds.kinds, vec![RUN_KIND.to_string()]);
+    let contributions = CaseAnalysisModule.contribute().expect("contributions");
+    assert_eq!(contributions.run_kinds.kinds, vec![RUN_KIND.to_string()]);
 }
 
 #[tokio::test]

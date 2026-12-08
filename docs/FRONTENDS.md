@@ -29,9 +29,9 @@ package 手写 `manualChunks`。按包分组会把所有路由使用到的 Ant D
 或手写失效表。`useAsyncResource` 只负责把 TanStack Query 状态适配为 Admin
 的首次加载 / 可见刷新 / 静默刷新契约。
 
-CRUD `ProTable` 保留其业务控制器（树模式、分页、行操作与保存视图耦合），但缓存
-读写已统一到 QueryClient。不得再引入独立内存缓存；关闭标签、登出和 401 通过
-`query-cache` 统一清理页面数据。
+CRUD `ProTable` 只保留展示层控制器（树模式、行操作与保存视图）。列表读取、
+分页/筛选/排序键、失效和关联选项都使用 TanStack Query；不得再引入独立内存缓存
+或控制器内竞态序号。关闭标签、登出和 401 通过 `query-cache` 统一清理页面数据。
 
 ## 产品前端布局
 

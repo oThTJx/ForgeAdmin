@@ -40,9 +40,10 @@ use forge_admin_runtime::{
     i18n_map, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec, MenuContribution,
     MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
 };
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_jobs::JobHandlerContribution;
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use forge_module_messaging_api::{
@@ -186,7 +187,6 @@ pub struct MessagingModule {
     campaigns: Arc<dyn CampaignStore>,
     suppressions: Arc<dyn SuppressionStore>,
     publisher: Arc<MessagingService>,
-    hub: Arc<RealtimeHub>,
     email: Arc<dyn EmailTransport>,
     sms: Arc<dyn SmsTransport>,
 }
@@ -228,14 +228,13 @@ impl MessagingModule {
             campaigns,
             suppressions,
             publisher,
-            hub,
             email,
             sms,
         }
     }
 }
 
-forge_kernel::forge_module_registration!(MODULE_ID, MessagingModule::catalog_descriptor, |ctx| {
+pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
     let audience = ctx.require::<AudienceResolverSlot>()?;
     let inbox = ctx.require::<InboxStoreSlot>()?;
     let campaigns = ctx.require::<CampaignStoreSlot>()?;
@@ -255,74 +254,12 @@ forge_kernel::forge_module_registration!(MODULE_ID, MessagingModule::catalog_des
         queue,
         email.0.clone(),
         sms.0.clone(),
-    )) as Arc<dyn Module>)
-});
+    )))
+}
 
 impl Module for MessagingModule {
     fn descriptor(&self) -> ModuleDescriptor {
         Self::catalog_descriptor()
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        let inbox = self.inbox.clone();
-        let campaigns = self.campaigns.clone();
-        let publisher: Arc<dyn forge_module_messaging_api::MessagePublisher> =
-            self.publisher.clone();
-        let hub = self.hub.clone();
-
-        registrar
-            .services()
-            .singleton::<SharedInbox>(move || Ok(inbox.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let campaigns_di = campaigns.clone();
-        registrar
-            .services()
-            .singleton::<SharedCampaigns>(move || Ok(campaigns_di.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let publisher_di = publisher.clone();
-        registrar
-            .services()
-            .singleton::<SharedPublisher>(move || Ok(publisher_di.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        let suppressions = self.suppressions.clone();
-        registrar
-            .services()
-            .singleton::<SharedSuppressions>(move || Ok(suppressions.clone()))
-            .map_err(|e| ModuleError::Message(e.to_string()))?;
-        // RealtimeHub is host-bound (same Arc as RealtimeHubSlot) for /realtime/ws.
-        let _ = hub;
-
-        registrar.contribute_merge(
-            MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
-            dst.merge(src)
-        })?;
-        registrar.contribute_merge(
-            PermissionContribution::from_codes(permission_codes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            AdminResourceContribution::from_resources(resource_definitions()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            RouterContribution::from_router(routes::protected_routes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            JobHandlerContribution::single(
-                jobs::deliver_definition(),
-                Arc::new(jobs::DeliverJob::new(
-                    campaigns.clone(),
-                    self.email.clone(),
-                    self.sms.clone(),
-                )),
-            ),
-            |dst, src| dst.merge(src),
-        )?;
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -337,5 +274,47 @@ impl Module for MessagingModule {
         _ctx: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for MessagingModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let mut contributions = ModuleContributions::default();
+        contributions.migrations =
+            MigrationContribution::from_fragments(MODULE_ID, migration_fragments());
+        contributions.menus = MenuContribution::from_seeds(menu_seeds());
+        contributions.permissions = PermissionContribution::from_codes(permission_codes());
+        contributions.resources = AdminResourceContribution::from_resources(resource_definitions());
+        contributions.protected_routes =
+            RouterContribution::from_router(routes::protected_routes());
+        contributions.jobs = JobHandlerContribution::single(
+            jobs::deliver_definition(),
+            Arc::new(jobs::DeliverJob::new(
+                self.campaigns.clone(),
+                self.email.clone(),
+                self.sms.clone(),
+            )),
+        );
+        Ok(contributions)
+    }
+
+    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
+        let inbox = self.inbox.clone();
+        services
+            .singleton::<SharedInbox>(move || Ok(inbox.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let campaigns = self.campaigns.clone();
+        services
+            .singleton::<SharedCampaigns>(move || Ok(campaigns.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let publisher: SharedPublisher = self.publisher.clone();
+        services
+            .singleton::<SharedPublisher>(move || Ok(publisher.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        let suppressions = self.suppressions.clone();
+        services
+            .singleton::<SharedSuppressions>(move || Ok(suppressions.clone()))
+            .map_err(|e| ModuleError::Message(e.to_string()))?;
+        Ok(())
     }
 }

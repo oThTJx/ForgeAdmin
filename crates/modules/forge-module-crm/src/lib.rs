@@ -11,10 +11,11 @@ use forge_admin_runtime::{
     MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution, PermissionPolicy,
     ResourceDataProvider, ResourceProviderContribution, TableResourceProvider,
 };
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{FieldKind, FieldValidation, ResourceViews, ViewKind, ViewSpec};
 use forge_data::{Executor, Statement};
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleError, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use forge_web::{Router, RouterContribution};
@@ -594,59 +595,14 @@ impl CrmModule {
     }
 }
 
-forge_kernel::forge_module_registration!(MODULE_ID, CrmModule::catalog_descriptor, |ctx| {
+pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
     let exec = ctx.require::<forge_data::SharedExecutor>()?;
-    Ok(std::sync::Arc::new(CrmModule::new(exec.0.clone())) as std::sync::Arc<dyn Module>)
-});
+    Ok(Arc::new(CrmModule::new(exec.0.clone())))
+}
 
 impl Module for CrmModule {
     fn descriptor(&self) -> ModuleDescriptor {
         Self::catalog_descriptor()
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        let providers = providers_from_db(self.db.clone());
-        let defs = resource_definitions();
-        let pairs = [
-            (defs[0].id.clone(), providers.customers.clone()),
-            (defs[1].id.clone(), providers.contacts.clone()),
-            (defs[2].id.clone(), providers.opportunities.clone()),
-            (defs[3].id.clone(), providers.activities.clone()),
-            (defs[4].id.clone(), providers.products.clone()),
-        ];
-        for (id, provider) in &pairs {
-            let p = provider.clone();
-            let key = id.clone();
-            registrar
-                .services()
-                .bind_named::<dyn ResourceDataProvider>(key, move || Ok(p.clone()))
-                .map_err(|e| ModuleError::Message(e.to_string()))?;
-        }
-        let mut provider_map = std::collections::HashMap::new();
-        for (id, provider) in pairs {
-            provider_map.insert(id, provider);
-        }
-
-        registrar.contribute_merge(migration_contribution(), |dst, src| dst.merge(src))?;
-        registrar.contribute_merge(
-            ResourceProviderContribution::from_map(provider_map),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(MenuContribution::from_seeds(menu_seeds()), |dst, src| {
-            dst.merge(src)
-        })?;
-        registrar.contribute_merge(
-            PermissionContribution::from_codes(permission_codes()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            AdminResourceContribution::from_resources(defs),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(RouterContribution::from_router(routes()), |dst, src| {
-            dst.merge(src)
-        })?;
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -661,6 +617,48 @@ impl Module for CrmModule {
         _ctx: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for CrmModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let providers = providers_from_db(self.db.clone());
+        let defs = resource_definitions();
+        let provider_map = [
+            (defs[0].id.clone(), providers.customers.clone()),
+            (defs[1].id.clone(), providers.contacts.clone()),
+            (defs[2].id.clone(), providers.opportunities.clone()),
+            (defs[3].id.clone(), providers.activities.clone()),
+            (defs[4].id.clone(), providers.products.clone()),
+        ]
+        .into_iter()
+        .collect();
+
+        let mut contributions = ModuleContributions::default();
+        contributions.migrations = migration_contribution();
+        contributions.providers = ResourceProviderContribution::from_map(provider_map);
+        contributions.menus = MenuContribution::from_seeds(menu_seeds());
+        contributions.permissions = PermissionContribution::from_codes(permission_codes());
+        contributions.resources = AdminResourceContribution::from_resources(defs);
+        contributions.protected_routes = RouterContribution::from_router(routes());
+        Ok(contributions)
+    }
+
+    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
+        let providers = providers_from_db(self.db.clone());
+        let definitions = resource_definitions();
+        for (id, provider) in [
+            (definitions[0].id.clone(), providers.customers),
+            (definitions[1].id.clone(), providers.contacts),
+            (definitions[2].id.clone(), providers.opportunities),
+            (definitions[3].id.clone(), providers.activities),
+            (definitions[4].id.clone(), providers.products),
+        ] {
+            services
+                .bind_named::<dyn ResourceDataProvider>(id, move || Ok(provider.clone()))
+                .map_err(|e| ModuleError::Message(e.to_string()))?;
+        }
+        Ok(())
     }
 }
 

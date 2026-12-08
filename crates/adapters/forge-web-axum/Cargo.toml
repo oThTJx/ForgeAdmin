@@ -20,6 +20,7 @@ http = { workspace = true }
 http-body = "1"
 tokio = { workspace = true, features = ["net", "signal"] }
 tower-http = { version = "0.6", features = ["compression-gzip"] }
+tower = { workspace = true }
 opentelemetry = { version = "0.28", optional = true }
 tracing-opentelemetry = { version = "0.29", optional = true }
 tracing = { workspace = true, optional = true }
@@ -30,4 +31,3 @@ http-body = "1"
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net", "signal"] }
 tokio-tungstenite = "0.26"
-tower = { workspace = true }

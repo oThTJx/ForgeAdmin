@@ -1,8 +1,7 @@
 //! Static route segments must beat `{param}` segments regardless of registration order.
 
-use forge_web::{
-    execute_request, request_env, HandlerFn, Json, Method, Path, RequestParts, Router,
-};
+use forge_web::{request_env, HandlerFn, Json, Method, Path, RequestParts, Router};
+use forge_web_axum::execute_request;
 use http::Uri;
 
 async fn me() -> Json<serde_json::Value> {

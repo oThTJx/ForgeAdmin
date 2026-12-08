@@ -21,9 +21,8 @@ created avoidable Rust-specific problems:
 
 1. **Axum owns HTTP matching.** The Axum adapter builds a native route tree from
    Forge's route metadata collection. Production request routing must not
-   linearly scan patterns. `forge_web::Router` remains a route/document
-   collection and compatibility API until the HTTP abstraction can be removed
-   without a second migration.
+   linearly scan patterns. `forge_web::Router` is a route/document collection
+   only; it has no request matcher or linear `dispatch` fallback.
 2. **Services are immutable startup singletons.** Service factories execute
    during module assembly, fail startup on construction errors, and resolve
    synchronously after the registry is sealed. Do not add scoped/transient
@@ -36,15 +35,20 @@ created avoidable Rust-specific problems:
    Modules, Seams, typed Contributions and `-api` contract crates remain valid.
    The decision above changes runtime implementation authority, not the
    composition vocabulary.
-5. **Module discovery is explicit.** The product host owns a Cargo
-   feature-gated Module table. Do not hide Module identity behind link-time
-   inventory registration.
+5. **Module discovery is explicit.** `modules.toml` generates the Cargo
+   feature-gated product registry. Do not hide Module identity behind link-time
+   inventory registration or hand-maintain a second module match.
+6. **Contributions are a fixed aggregate.** Module registration returns
+   `forge_assembly::ModuleContributions` with concrete fields. Do not
+   reintroduce a `TypeId -> Box<dyn Any>` bag or downcast-based contribution
+   registry.
 
 ## CRUD controller boundary
 
-The specialized CRUD `ProTable` controller still owns tree mode, pagination,
-row mutations and saved views. Its cache storage is QueryClient-backed; it must
-not grow a second cache implementation.
+The specialized CRUD `ProTable` controller owns only presentation behavior such
+as tree mode, row mutations, and saved views. TanStack Query owns list data,
+pagination/filter/sort identity, invalidation, and relationship option loading.
+It must not grow a second cache implementation.
 
 ## Consequences
 

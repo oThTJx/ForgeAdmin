@@ -15,7 +15,7 @@ use axum::routing::MethodRouter;
 use forge_kernel::di::Container;
 use forge_web::{
     execute_handler_request, execute_matched_request, request_env, ErasedHandler, Method,
-    ProbeGate, RequestParts, ResponseBody, Route, Router, WebError, WebResponse,
+    ProbeGate, RequestEnv, RequestParts, ResponseBody, Route, Router, WebError, WebResponse,
     WebSocketUpgradePort,
 };
 use realtime::{
@@ -392,6 +392,49 @@ pub fn build_router(state: ForgeAxumState) -> axum::Router {
     app.fallback(fallback_handler)
         .layer(CompressionLayer::new().compress_when(predicate))
         .with_state(state)
+}
+
+/// Execute a Forge route collection through Axum's native route tree.
+///
+/// This helper exists for contract tests that build a [`RequestEnv`] directly.
+/// It still uses Axum matching; it does not contain a second path matcher.
+pub async fn execute_request(
+    container: &Container,
+    router: &Router,
+    env: RequestEnv,
+) -> WebResponse {
+    use tower::ServiceExt;
+
+    let parts = env.parts;
+    let mut request = Request::builder()
+        .method(parts.method)
+        .uri(parts.uri)
+        .body(Body::from(env.body))
+        .expect("request");
+    *request.headers_mut() = parts.headers;
+    if let Some(peer) = parts.peer {
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(peer));
+    }
+    let response = build_router(ForgeAxumState::new(container.clone(), router.clone()))
+        .oneshot(request)
+        .await
+        .expect("infallible axum router");
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("buffer test response");
+    WebResponse {
+        status,
+        headers,
+        body: if body.is_empty() {
+            ResponseBody::Empty
+        } else {
+            ResponseBody::Bytes(body)
+        },
+    }
 }
 
 const UNMATCHED: &str = "(unmatched)";

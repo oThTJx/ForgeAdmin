@@ -1,6 +1,6 @@
 use forge_kernel::lifecycle::ApplicationState;
 use forge_kernel::module::{
-    Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleAppBuilder, ModuleDescriptor, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use std::future::Future;
@@ -12,10 +12,6 @@ struct SlowShutdown;
 impl Module for SlowShutdown {
     fn descriptor(&self) -> ModuleDescriptor {
         ModuleDescriptor::new("app.slow")
-    }
-
-    fn register(&self, _: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        Ok(())
     }
 
     fn initialize<'a>(

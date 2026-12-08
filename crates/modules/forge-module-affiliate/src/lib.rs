@@ -13,11 +13,12 @@ use forge_admin_runtime::{
     MigrationFragment, PermissionContribution, PermissionPolicy, ResourceDataProvider,
     ResourceProviderContribution, TableResourceProvider,
 };
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{ResourceViews, ViewKind, ViewSpec};
 use forge_data::Executor;
 use forge_kernel::core::ModuleId;
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use forge_module_distribution_api::{DistributionHook, MODULE_ID as DISTRIBUTION_MODULE_ID};
@@ -209,66 +210,16 @@ impl Default for AffiliateModule {
     }
 }
 
-forge_kernel::forge_module_registration!(MODULE_ID, AffiliateModule::catalog_descriptor, |ctx| {
+pub fn build(ctx: &ModuleBuildContext) -> ModuleResult<Arc<dyn ContributedModule>> {
     let exec = ctx.require::<forge_data::SharedExecutor>()?;
-    Ok(Arc::new(AffiliateModule::new().with_db(Arc::clone(&exec.0))) as Arc<dyn Module>)
-});
+    Ok(Arc::new(
+        AffiliateModule::new().with_db(Arc::clone(&exec.0)),
+    ))
+}
 
 impl Module for AffiliateModule {
     fn descriptor(&self) -> ModuleDescriptor {
         Self::catalog_descriptor()
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        registrar.add_hook::<Arc<dyn DistributionHook>>(Arc::new(self.rule))?;
-
-        registrar.contribute_merge(
-            MigrationContribution::from_fragments(
-                MODULE_ID,
-                vec![MigrationFragment::new(
-                    220,
-                    "forge.module.affiliate:settlement-init",
-                    AFFILIATE_SETTLEMENT_SCHEMA_SQL,
-                )],
-            ),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            MenuContribution::from_seeds(Self::menu_seeds()),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            PermissionContribution::from_codes([
-                "affiliate.settlement.access",
-                "affiliate.settlement.create",
-                "affiliate.settlement.delete",
-            ]),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            AdminResourceContribution::from_resources(vec![Self::resource_definition()]),
-            |dst, src| dst.merge(src),
-        )?;
-        registrar.contribute_merge(
-            RouterContribution::from_router(Self::routes()),
-            |dst, src| dst.merge(src),
-        )?;
-        if let Some(db) = self.db.clone() {
-            let provider = Self::build_provider(db);
-            let provider_di = provider.clone();
-            registrar
-                .services()
-                .bind_named::<dyn ResourceDataProvider>(
-                    RESOURCE_ID,
-                    move || Ok(provider_di.clone()),
-                )
-                .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
-            registrar.contribute_merge(
-                ResourceProviderContribution::single(RESOURCE_ID, provider),
-                |dst, src| dst.merge(src),
-            )?;
-        }
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -286,6 +237,45 @@ impl Module for AffiliateModule {
     }
 }
 
+impl ContributedModule for AffiliateModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let mut contributions = ModuleContributions::default();
+        contributions.distribution_hooks.push(Arc::new(self.rule));
+        contributions.migrations = MigrationContribution::from_fragments(
+            MODULE_ID,
+            vec![MigrationFragment::new(
+                220,
+                "forge.module.affiliate:settlement-init",
+                AFFILIATE_SETTLEMENT_SCHEMA_SQL,
+            )],
+        );
+        contributions.menus = MenuContribution::from_seeds(Self::menu_seeds());
+        contributions.permissions = PermissionContribution::from_codes([
+            "affiliate.settlement.access",
+            "affiliate.settlement.create",
+            "affiliate.settlement.delete",
+        ]);
+        contributions.resources =
+            AdminResourceContribution::from_resources(vec![Self::resource_definition()]);
+        contributions.protected_routes = RouterContribution::from_router(Self::routes());
+        if let Some(db) = self.db.clone() {
+            contributions.providers =
+                ResourceProviderContribution::single(RESOURCE_ID, Self::build_provider(db));
+        }
+        Ok(contributions)
+    }
+
+    fn bind_services(&self, services: &mut forge_kernel::di::ContainerBuilder) -> ModuleResult<()> {
+        if let Some(db) = self.db.clone() {
+            let provider = Self::build_provider(db);
+            services
+                .bind_named::<dyn ResourceDataProvider>(RESOURCE_ID, move || Ok(provider.clone()))
+                .map_err(|e| forge_kernel::module::ModuleError::Message(e.to_string()))?;
+        }
+        Ok(())
+    }
+}
+
 /// Test helper: registers the same `"cps"` code twice (must fail hook install).
 pub struct DuplicateCpsModule;
 
@@ -296,12 +286,6 @@ impl Module for DuplicateCpsModule {
             .expect("semver")
             .depends_on(DISTRIBUTION_MODULE_ID)
             .requires("distribution")
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        registrar.add_hook::<Arc<dyn DistributionHook>>(Arc::new(CpsRule { bps: 1200 }))?;
-        registrar.add_hook::<Arc<dyn DistributionHook>>(Arc::new(CpsRule { bps: 1300 }))?;
-        Ok(())
     }
 
     fn initialize<'a>(
@@ -316,6 +300,19 @@ impl Module for DuplicateCpsModule {
         _: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for DuplicateCpsModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let mut contributions = ModuleContributions::default();
+        contributions
+            .distribution_hooks
+            .push(Arc::new(CpsRule { bps: 1200 }));
+        contributions
+            .distribution_hooks
+            .push(Arc::new(CpsRule { bps: 1300 }));
+        Ok(contributions)
     }
 }
 

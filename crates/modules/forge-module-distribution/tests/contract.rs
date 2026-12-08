@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use forge_assembly::ContributedModule;
 use forge_compose::{build_capability_catalog, CapabilityObservation};
-use forge_contracts::capability::CapabilityContribution;
 use forge_kernel::core::{IdempotencyKey, ModuleId};
 use forge_kernel::module::ModuleAppBuilder;
 use forge_module_distribution::api::{DistributionService, DistributionSurface, DEFAULT_BASE_BPS};
@@ -49,13 +49,10 @@ fn surface_capability_ids_each_have_a_binding() {
     assert_eq!(ids, &["distribution.plan_for", "distribution.accrue"]);
 
     let module = DistributionModule::memory();
-    let app = ModuleAppBuilder::new()
-        .module(module)
-        .build()
-        .expect("build module app");
-    let contrib = app
-        .contributions()
-        .get::<CapabilityContribution>()
+    let contrib = module.contribute().expect("contributions");
+    let contrib = contrib
+        .capabilities
+        .first()
         .expect("CapabilityContribution");
 
     let bound: BTreeSet<&str> = contrib
@@ -94,10 +91,9 @@ fn surface_capability_ids_each_have_a_binding() {
 #[tokio::test]
 async fn module_registers_distribution_service_in_di() {
     let module = DistributionModule::memory();
-    let app = ModuleAppBuilder::new()
-        .module(module)
-        .build()
-        .expect("build");
+    let mut builder = ModuleAppBuilder::new();
+    module.bind_services(builder.services_mut()).expect("bind");
+    let app = builder.module(module).build().expect("build");
     let svc = app
         .container()
         .resolve::<dyn DistributionService>()

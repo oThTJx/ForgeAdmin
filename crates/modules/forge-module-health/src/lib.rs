@@ -1,7 +1,8 @@
 //! Minimal health Module used by non-Admin Profiles.
 
+use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
-    Module, ModuleDescriptor, ModuleInitContext, ModuleRegistrar, ModuleResult,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleResult,
     ModuleShutdownContext,
 };
 use forge_web::{HandlerFn, Json, Router, RouterContribution, WebError};
@@ -22,9 +23,9 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
         .provides("http.health")
 }
 
-forge_kernel::forge_module_registration!(MODULE_ID, catalog_descriptor, |_| Ok(
-    std::sync::Arc::new(HealthModule) as std::sync::Arc<dyn Module>
-));
+pub fn build(_ctx: &ModuleBuildContext) -> ModuleResult<std::sync::Arc<dyn ContributedModule>> {
+    Ok(std::sync::Arc::new(HealthModule))
+}
 
 pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
     (module_id == MODULE_ID).then(catalog_descriptor)
@@ -33,16 +34,6 @@ pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
 impl Module for HealthModule {
     fn descriptor(&self) -> ModuleDescriptor {
         catalog_descriptor()
-    }
-
-    fn register(&self, registrar: &mut ModuleRegistrar<'_>) -> ModuleResult<()> {
-        let router = Router::new().get(
-            "/health",
-            HandlerFn::new(|| async move { Ok::<_, WebError>(Json(json!({ "ok": true }))) }),
-        );
-        registrar.contribute_merge(RouterContribution::from_router(router), |dst, src| {
-            dst.merge(src)
-        })
     }
 
     fn initialize<'a>(
@@ -57,5 +48,17 @@ impl Module for HealthModule {
         _ctx: &'a ModuleShutdownContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for HealthModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let mut contributions = ModuleContributions::default();
+        let router = Router::new().get(
+            "/health",
+            HandlerFn::new(|| async move { Ok::<_, WebError>(Json(json!({ "ok": true }))) }),
+        );
+        contributions.protected_routes = RouterContribution::from_router(router);
+        Ok(contributions)
     }
 }

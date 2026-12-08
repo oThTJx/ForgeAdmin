@@ -218,22 +218,25 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
 /// Executor) so OpenAPI/schema export reads `AdminResourceContribution` only —
 /// no dual `resource_definition()` bypass.
 pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
-    use forge_admin_runtime::AdminResourceContribution;
-    use forge_data::{Executor, MemoryDatabase, SharedExecutor};
-    use forge_kernel::module::ModuleAppBuilder;
+    use forge_assembly::{ContributedModule, ModuleContributions};
+    use forge_data::{Executor, MemoryDatabase};
     use forge_module_storage::StorageModule;
     use forge_module_system::SystemModule;
     use forge_module_task::TaskModule;
     use std::sync::Arc;
 
     let db: Arc<dyn Executor> = Arc::new(MemoryDatabase::new());
-    let mut builder = ModuleAppBuilder::new()
-        .module(SystemModule)
-        .module(TaskModule)
-        .module(StorageModule)
-        // Core messaging contributes AdminResource via Module::register — no
-        // second `resource_definitions()` harvest path for OpenAPI/schema.
-        .module(forge_module_messaging::MessagingModule::from_parts(
+    let mut contributions = ModuleContributions::default();
+    let mut merge = |next: ModuleContributions| {
+        contributions
+            .merge(next)
+            .expect("unique module contributions")
+    };
+    merge(SystemModule.contribute().expect("system contributions"));
+    merge(TaskModule.contribute().expect("task contributions"));
+    merge(StorageModule.contribute().expect("storage contributions"));
+    merge(
+        forge_module_messaging::MessagingModule::from_parts(
             Arc::new(forge_module_messaging::MemoryInboxStore::new()),
             Arc::new(forge_module_messaging::MemoryCampaignStore::new()),
             Arc::new(forge_module_messaging::StaticAudienceResolver {
@@ -245,38 +248,55 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
             None,
             Arc::new(forge_module_messaging::LogEmailTransport),
             Arc::new(forge_module_messaging::DisabledSmsTransport::default()),
-        ));
+        )
+        .contribute()
+        .expect("messaging contributions"),
+    );
     #[cfg(feature = "orders")]
     {
-        builder = builder.module(forge_module_orders::OrdersModule::new(db.clone()));
+        merge(
+            forge_module_orders::OrdersModule::new(db.clone())
+                .contribute()
+                .expect("orders contributions"),
+        );
     }
     #[cfg(feature = "crm")]
     {
-        builder = builder.module(forge_module_crm::CrmModule::new(db.clone()));
+        merge(
+            forge_module_crm::CrmModule::new(db.clone())
+                .contribute()
+                .expect("crm contributions"),
+        );
     }
     #[cfg(feature = "module-distribution")]
     {
-        builder = builder.module(forge_module_distribution::DistributionModule::memory());
+        merge(
+            forge_module_distribution::DistributionModule::memory()
+                .contribute()
+                .expect("distribution contributions"),
+        );
     }
     #[cfg(feature = "module-mall")]
     {
         let distribution = forge_module_distribution::DistributionModule::memory().service();
-        builder =
-            builder.module(forge_module_mall::MallModule::new(distribution).with_db(db.clone()));
+        merge(
+            forge_module_mall::MallModule::new(distribution)
+                .with_db(db.clone())
+                .contribute()
+                .expect("mall contributions"),
+        );
     }
     #[cfg(feature = "module-affiliate")]
     {
-        builder =
-            builder.module(forge_module_affiliate::AffiliateModule::new().with_db(db.clone()));
+        merge(
+            forge_module_affiliate::AffiliateModule::new()
+                .with_db(db.clone())
+                .contribute()
+                .expect("affiliate contributions"),
+        );
     }
-    // SharedExecutor kept for parity with factory builds (unused in direct `.module`).
-    let _ = SharedExecutor(db);
-
-    let mut app = builder.build().expect("schema ModuleApp");
-    app.contributions_mut()
-        .take_required::<AdminResourceContribution>("admin.resource")
-        .expect("core modules contribute AdminResource")
-        .resources
+    contributions.validate().expect("valid contributions");
+    contributions.resources.resources
 }
 
 /// UI slots contributed by linked Modules (empty for base strip).

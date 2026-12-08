@@ -109,6 +109,10 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
 
 ### 2.5 Contribution 槽（现行）
 
+Modules return the fixed `forge_assembly::ModuleContributions` aggregate.
+Merge/validate happens over named fields; `TypeId -> Box<dyn Any>` contribution
+registries and downcast access are forbidden.
+
 | 槽 | 用途 |
 |----|------|
 | `MenuContribution` / `PermissionContribution` | 菜单种子 / 权限码 |

@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 forge-kernel = { workspace = true }
+forge-assembly = { workspace = true }
 forge-contracts = { workspace = true }
 forge-admin-runtime = { workspace = true }
 forge-run = { workspace = true }

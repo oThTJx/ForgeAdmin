@@ -1,5 +1,5 @@
 use crate::gateway::{shared_auth, AuthGateway, SharedAuth};
-use crate::middleware::{session_credential, AuthSession};
+use crate::middleware::{session_credential, session_credential_from_headers, AuthSession};
 use crate::session::MemorySessionStore;
 use crate::user::{MemoryUserDirectory, UserAccount};
 use crate::AuthService;
@@ -22,6 +22,22 @@ impl FromRequestParts for BearerToken {
                 .ok_or_else(|| WebError::Unauthorized("missing session".into()))?;
             Ok(BearerToken(token))
         })
+    }
+}
+
+impl<S> axum::extract::FromRequestParts<S> for BearerToken
+where
+    S: Send + Sync,
+{
+    type Rejection = WebError;
+
+    async fn from_request_parts(
+        parts: &mut http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        session_credential_from_headers(&parts.headers)
+            .map(BearerToken)
+            .ok_or_else(|| WebError::Unauthorized("missing session".into()))
     }
 }
 
@@ -55,6 +71,30 @@ impl FromRequestParts for CurrentUser {
                 user,
                 identity,
             })
+        })
+    }
+}
+
+impl<S> axum::extract::FromRequestParts<S> for CurrentUser
+where
+    S: Send + Sync,
+{
+    type Rejection = WebError;
+
+    async fn from_request_parts(
+        parts: &mut http::request::Parts,
+        state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        let attached = parts
+            .extensions
+            .get::<AuthSession>()
+            .cloned()
+            .ok_or_else(|| WebError::Unauthorized("missing authenticated session".into()))?;
+        let _ = state;
+        Ok(CurrentUser {
+            session_id: attached.session.session_id,
+            user: attached.user,
+            identity: attached.identity,
         })
     }
 }

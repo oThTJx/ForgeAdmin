@@ -1,9 +1,7 @@
 //! Rate limiter must return 429 with a Retry-After hint.
 
-use forge_web::{
-    execute_request, request_env, HandlerFn, Json, Method, RateLimitMiddleware, RequestParts,
-    Router,
-};
+use forge_web::{request_env, HandlerFn, Json, Method, RateLimitMiddleware, RequestParts, Router};
+use forge_web_axum::execute_request;
 use http::Uri;
 use std::sync::Arc;
 use std::time::Duration;

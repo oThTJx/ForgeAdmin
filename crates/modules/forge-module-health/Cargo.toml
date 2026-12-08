@@ -8,6 +8,7 @@ description = "Minimal health Module for non-Admin Profiles"
 
 [dependencies]
 forge-kernel = { workspace = true }
+forge-assembly = { workspace = true }
 forge-web = { workspace = true }
 serde_json = { workspace = true }
 

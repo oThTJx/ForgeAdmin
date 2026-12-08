@@ -5,15 +5,6 @@ use crate::RequestEnv;
 use forge_kernel::di::Container;
 use std::sync::Arc;
 
-/// Run one request against a router with a fresh request scope.
-pub async fn execute_request(
-    _container: &Container,
-    router: &Router,
-    mut env: RequestEnv,
-) -> WebResponse {
-    router.dispatch(&mut env).await
-}
-
 pub async fn execute_matched_request(
     router: &Router,
     route: &Route,
