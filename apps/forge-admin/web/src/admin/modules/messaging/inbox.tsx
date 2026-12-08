@@ -30,6 +30,7 @@ export function MessagingInboxPage() {
   const [assignForm] = Form.useForm<{ user_id: string }>();
 
   const resource = useAsyncResource(
+    ["messaging", "inbox", page, pageSize, unreadOnly],
     useCallback(
       () =>
         adminApi.messagingInbox({

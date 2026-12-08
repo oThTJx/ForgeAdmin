@@ -24,7 +24,7 @@ use forge_jobs::JobHandlerContribution;
 use forge_kernel::core::ModuleId;
 use forge_kernel::di::ContainerBuilder;
 use forge_kernel::module::{
-    compiled, ModuleAppBuilder, ModuleBuildContext, ModuleRegistration, ServiceBag,
+    ModuleAppBuilder, ModuleBuildContext, ModuleRegistration, ServiceBag,
 };
 #[cfg(feature = "agent-run")]
 use forge_run::RunKindContribution;
@@ -72,8 +72,8 @@ pub fn build_modules(
         if !row.enable {
             continue;
         }
-        let entry =
-            compiled(&row.module).ok_or_else(|| format!("module not compiled: {}", row.module))?;
+        let entry = crate::module_registry::entry(&row.module)
+            .ok_or_else(|| format!("module not compiled: {}", row.module))?;
         let module = (entry.build)(ctx).map_err(|e| format!("build module {}: {e}", row.module))?;
         module_ids.push(module.descriptor().id.clone());
         module_builder = module_builder.module_arc(module);

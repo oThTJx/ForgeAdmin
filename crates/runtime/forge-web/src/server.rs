@@ -1,7 +1,9 @@
+use crate::handler::ErasedHandler;
 use crate::response::WebResponse;
-use crate::router::Router;
+use crate::router::{Route, Router};
 use crate::RequestEnv;
 use forge_kernel::di::Container;
+use std::sync::Arc;
 
 /// Run one request against a router with a fresh request scope.
 pub async fn execute_request(
@@ -9,10 +11,24 @@ pub async fn execute_request(
     router: &Router,
     mut env: RequestEnv,
 ) -> WebResponse {
-    let response = router.dispatch(&mut env).await;
-    // Ordinary responses finish before scope close (ADR-005 V1).
-    env.scope.close();
-    response
+    router.dispatch(&mut env).await
+}
+
+pub async fn execute_matched_request(
+    router: &Router,
+    route: &Route,
+    env: &mut RequestEnv,
+) -> WebResponse {
+    router.dispatch_matched(route, env).await
+}
+
+pub async fn execute_handler_request(
+    router: &Router,
+    handler: Arc<dyn ErasedHandler>,
+    env: &mut RequestEnv,
+    pattern: &str,
+) -> WebResponse {
+    router.dispatch_handler(handler, env, pattern).await
 }
 
 pub fn request_env(
@@ -20,6 +36,8 @@ pub fn request_env(
     parts: crate::request::RequestParts,
     body: bytes::Bytes,
 ) -> Result<RequestEnv, forge_kernel::di::DiError> {
-    let scope = container.create_scope()?;
-    Ok(RequestEnv::new(parts, body, container, scope))
+    if container.is_shut_down() {
+        return Err(forge_kernel::di::DiError::ShutDown);
+    }
+    Ok(RequestEnv::new(parts, body, container))
 }

@@ -3,6 +3,7 @@
 //! Requires `AuthSessionMiddleware` (or `CurrentUser` extractor) and
 //! `Arc<AdminRuntime<P>>` bound in DI.
 
+use crate::audit::AuditFilter;
 use crate::error::AdminError;
 use crate::policy::{AdminPolicy, AdminPrincipal};
 use crate::provider::AdminRuntime;
@@ -391,22 +392,6 @@ where
     )
 }
 
-fn audit_matches(q: &AuditQuery, e: &crate::audit::AuditEntry) -> bool {
-    q.resource_id
-        .as_ref()
-        .map(|r| e.resource_id == *r)
-        .unwrap_or(true)
-        && q.record_id
-            .as_ref()
-            .map(|r| e.record_id.as_deref() == Some(r.as_str()))
-            .unwrap_or(true)
-        && q.action.as_ref().map(|a| e.action == *a).unwrap_or(true)
-        && q.actor_user_id
-            .as_ref()
-            .map(|a| e.actor_user_id.as_deref() == Some(a.as_str()))
-            .unwrap_or(true)
-}
-
 fn audit_rows_to_csv(rows: &[Value]) -> String {
     let mut out = String::from("id,at,actor_user_id,resource_id,record_id,action\n");
     for row in rows {
@@ -465,27 +450,24 @@ where
                       Query(q): Query<AuditQuery>| async move {
                     let limit = q.limit.unwrap_or(50).clamp(1, 500) as usize;
                     let offset = q.offset.unwrap_or(0).min(10_000) as usize;
+                    let filter = AuditFilter {
+                        resource_id: q.resource_id,
+                        record_id: q.record_id,
+                        action: q.action,
+                        actor_user_id: q.actor_user_id,
+                        ..AuditFilter::default()
+                    };
                     let (rows, total) = admin
-                        .list_audit_authorized_page(&principal(&user), 0, 10_000, 10_000)
+                        .list_audit_authorized_page_filtered(
+                            &principal(&user),
+                            filter,
+                            offset,
+                            limit,
+                            500,
+                        )
                         .await
                         .map_err(WebError::from)?;
-                    let filtered: Vec<_> =
-                        rows.into_iter().filter(|e| audit_matches(&q, e)).collect();
-                    let total = if q.resource_id.is_none()
-                        && q.record_id.is_none()
-                        && q.action.is_none()
-                        && q.actor_user_id.is_none()
-                    {
-                        total
-                    } else {
-                        filtered.len() as u64
-                    };
-                    let data: Vec<_> = filtered
-                        .into_iter()
-                        .skip(offset)
-                        .take(limit)
-                        .map(|e| e.to_json())
-                        .collect();
+                    let data: Vec<_> = rows.into_iter().map(|e| e.to_json()).collect();
                     Ok::<_, WebError>(Json(json!({
                         "data": data,
                         "total": total,
@@ -501,23 +483,24 @@ where
                 move |user: CurrentUser,
                       Inject(admin): Inject<SharedAdmin<P>>,
                       Query(q): Query<AuditExportQuery>| async move {
+                    let filter = AuditFilter {
+                        resource_id: q.resource_id,
+                        record_id: q.record_id,
+                        action: q.action,
+                        actor_user_id: q.actor_user_id,
+                        ..AuditFilter::default()
+                    };
                     let (rows, _) = admin
-                        .list_audit_authorized_page(&principal(&user), 0, 10_000, 10_000)
+                        .list_audit_authorized_page_filtered(
+                            &principal(&user),
+                            filter,
+                            0,
+                            10_000,
+                            10_000,
+                        )
                         .await
                         .map_err(WebError::from)?;
-                    let filter = AuditQuery {
-                        limit: None,
-                        offset: None,
-                        resource_id: q.resource_id.clone(),
-                        record_id: q.record_id.clone(),
-                        action: q.action.clone(),
-                        actor_user_id: q.actor_user_id.clone(),
-                    };
-                    let data: Vec<_> = rows
-                        .into_iter()
-                        .filter(|e| audit_matches(&filter, e))
-                        .map(|e| e.to_json())
-                        .collect();
+                    let data: Vec<_> = rows.into_iter().map(|e| e.to_json()).collect();
                     let format = q.format.as_deref().unwrap_or("csv").to_ascii_lowercase();
                     if format == "json" {
                         let body = serde_json::to_vec_pretty(&data)

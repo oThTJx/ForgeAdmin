@@ -254,7 +254,6 @@ fn env(
             HeaderValue::from_static("application/json"),
         );
     }
-    let scope = container.create_scope().unwrap();
     forge_web::RequestEnv::new(
         RequestParts {
             method,
@@ -265,7 +264,6 @@ fn env(
         },
         body,
         container.clone(),
-        scope,
     )
 }
 

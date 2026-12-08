@@ -1,8 +1,8 @@
 //! P0 regression: field write ACL, PATCH preserve hidden, audit authorization.
 
 use forge_admin_runtime::{
-    notes_resource, AdminError, AdminPrincipal, AdminRuntime, MemoryAuditLog, MemoryNotesStore,
-    Record, RecordId,
+    notes_resource, AdminError, AdminPrincipal, AdminRuntime, AuditEntry, AuditSink,
+    MemoryAuditLog, MemoryNotesStore, Record, RecordId,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -210,4 +210,58 @@ async fn audit_projects_hidden_fields_for_reader() {
         hit.after
     );
     assert!(hit.after.as_ref().and_then(|v| v.get("title")).is_some());
+}
+
+#[tokio::test]
+async fn audit_pages_authorized_resources_without_scanning_recent_denials() {
+    let audit = MemoryAuditLog::shared();
+    for i in 0..100 {
+        audit
+            .append(AuditEntry::new(
+                Some("ops".into()),
+                "notes",
+                Some("n1".into()),
+                "update",
+                None,
+                Some(json!({
+                    "id": "n1",
+                    "owner_id": "alice",
+                    "title": format!("note {i}"),
+                    "site": "east"
+                })),
+            ))
+            .await
+            .expect("append notes audit");
+    }
+    for i in 0..10_000 {
+        audit
+            .append(AuditEntry::new(
+                Some("ops".into()),
+                "system.users",
+                Some(format!("u{i}")),
+                "update",
+                None,
+                Some(json!({ "id": format!("u{i}") })),
+            ))
+            .await
+            .expect("append denied audit");
+    }
+
+    let mut runtime =
+        AdminRuntime::new(forge_admin_runtime::PermissionPolicy::new().scope_by_attr("site"))
+            .with_audit(audit);
+    runtime
+        .register(notes_resource(), Arc::new(MemoryNotesStore::new()))
+        .expect("register");
+    let alice = AdminPrincipal::new("alice", ["notes.access", "audit.read"])
+        .with_attrs(forge_kernel::core::AttrMap::new().set("site", "east"));
+
+    let (page, total) = runtime
+        .list_audit_authorized_page(&alice, 0, 50, 500)
+        .await
+        .expect("audit page");
+
+    assert_eq!(total, 100);
+    assert_eq!(page.len(), 50);
+    assert!(page.iter().all(|entry| entry.resource_id == "notes"));
 }

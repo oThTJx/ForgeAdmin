@@ -18,7 +18,7 @@ pub use descriptor::{
 };
 pub use error::{ModuleError, ModuleResult};
 pub use factory::{
-    compiled, compiled_ids, ModuleBuildContext, ModuleRegistrationEntry, ServiceBag,
+    ModuleBuildContext, ModuleRegistrationEntry, ServiceBag,
 };
 pub use graph::topological_order;
 pub use hook::HookSet;

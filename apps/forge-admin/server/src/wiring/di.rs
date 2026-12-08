@@ -8,7 +8,6 @@ use forge_cache::{Cache, MemoryCacheStore};
 use forge_cache_redis::RedisCacheStore;
 use forge_compose::CapabilityCatalog;
 use forge_contracts::cache::CacheStore;
-use forge_data::Executor;
 use forge_data_postgres::PgDatabase;
 use forge_kernel::di::ContainerBuilder;
 use forge_module_messaging::SharedRealtimeHub;
@@ -233,21 +232,5 @@ pub async fn bind_all(b: &mut ContainerBuilder, input: DiInputs) -> Result<(), S
             .map_err(|e| e.to_string())?;
     }
 
-    declare_required_deps(b).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Required edges checked at `ContainerBuilder::build` (fail before listen).
-fn declare_required_deps(b: &mut ContainerBuilder) -> forge_kernel::di::DiResult<()> {
-    // Admin CRUD path needs the shared Executor (bound in modules::assemble).
-    b.depend::<AppAdmin, dyn Executor>()?;
-    b.depend::<SharedAudit, dyn Executor>()?;
-    b.depend::<DbPing, dyn Executor>()?;
-    // Auth / session seams: sessions and gateway consume the user directory.
-    b.depend::<SharedAuth, SharedUsers>()?;
-    b.depend::<SharedSessions, SharedUsers>()?;
-    b.depend::<SharedInvalidation, SharedSessions>()?;
-    // Job admin and storage are host-required once bound (not optional drivers).
-    b.depend::<SharedJobAdmin, dyn Executor>()?;
     Ok(())
 }

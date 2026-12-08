@@ -1,29 +1,43 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
-import {
-  clearResourceCache,
-  readResourceCache,
-  writeResourceCache,
-} from "../../src/shell/resource-cache";
 import { useListSurface } from "../../src/shell/use-list-surface";
 
+function harness() {
+  const client = new QueryClient();
+  return {
+    client,
+    wrapper({ children }: { children: ReactNode }) {
+      return (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      );
+    },
+  };
+}
+
 describe("useListSurface", () => {
-  it("seeds from cache and stays ready without pending", () => {
-    writeResourceCache("demo:list", { data: [{ id: 1 }], total: 1 });
-    const { result, unmount } = renderHook(() =>
-      useListSurface<{ id: number }>({
-        seed: { rows: [{ id: 1 }], total: 1 },
-      }),
+  it("seeds from its snapshot and stays ready without pending", () => {
+    const { wrapper } = harness();
+    const { result, unmount } = renderHook(
+      () =>
+        useListSurface<{ id: number }>({
+          seed: { rows: [{ id: 1 }], total: 1 },
+        }),
+      { wrapper },
     );
     expect(result.current.ready).toBe(true);
     expect(result.current.pending).toBe(false);
     expect(result.current.rows).toEqual([{ id: 1 }]);
     unmount();
-    clearResourceCache();
   });
 
   it("ignores superseded commits", () => {
-    const { result } = renderHook(() => useListSurface<{ id: number }>());
+    const { wrapper } = harness();
+    const { result } = renderHook(
+      () => useListSurface<{ id: number }>(),
+      { wrapper },
+    );
     let first = 0;
     let second = 0;
     act(() => {
@@ -43,10 +57,13 @@ describe("useListSurface", () => {
   });
 
   it("silent begin does not raise fetching", () => {
-    const { result } = renderHook(() =>
-      useListSurface<{ id: number }>({
-        seed: { rows: [{ id: 1 }], total: 1 },
-      }),
+    const { client, wrapper } = harness();
+    const { result } = renderHook(
+      () =>
+        useListSurface<{ id: number }>({
+          seed: { rows: [{ id: 1 }], total: 1 },
+        }),
+      { wrapper },
     );
     let seq = 0;
     act(() => {
@@ -57,11 +74,18 @@ describe("useListSurface", () => {
       result.current.commit(seq, { rows: [{ id: 9 }], total: 1 }, "demo:silent");
     });
     expect(result.current.rows[0]?.id).toBe(9);
-    clearResourceCache();
+    expect(client.getQueryData(["list-surface", "demo:silent"])).toEqual({
+      data: [{ id: 9 }],
+      total: 1,
+    });
   });
 
   it("clears a previous list error when a replacement request starts", () => {
-    const { result } = renderHook(() => useListSurface<{ id: number }>());
+    const { wrapper } = harness();
+    const { result } = renderHook(
+      () => useListSurface<{ id: number }>(),
+      { wrapper },
+    );
     let failed = 0;
     act(() => {
       failed = result.current.begin();
@@ -78,8 +102,12 @@ describe("useListSurface", () => {
     expect(result.current.fetching).toBe(true);
   });
 
-  it("does not cache a request that settles after the page unmounts", () => {
-    const { result, unmount } = renderHook(() => useListSurface<{ id: number }>());
+  it("does not cache a request that settles after unmount", () => {
+    const { client, wrapper } = harness();
+    const { result, unmount } = renderHook(
+      () => useListSurface<{ id: number }>(),
+      { wrapper },
+    );
     let seq = 0;
     act(() => {
       seq = result.current.begin();
@@ -91,6 +119,6 @@ describe("useListSurface", () => {
       commit(seq, { rows: [{ id: 1 }], total: 1 }, "closed:tab");
     });
 
-    expect(readResourceCache("closed:tab")).toBeNull();
+    expect(client.getQueryData(["list-surface", "closed:tab"])).toBeUndefined();
   });
 });

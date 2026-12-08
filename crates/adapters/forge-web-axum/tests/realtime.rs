@@ -1,7 +1,6 @@
 //! Real listener coverage for SSE streams and WebSocket upgrades.
 
 use axum::body::Body;
-use axum::extract::State;
 use axum::response::IntoResponse;
 use bytes::Bytes;
 use forge_kernel::di::ContainerBuilder;
@@ -10,7 +9,7 @@ use forge_web::{
     WebSocketHandler, WebSocketMessage, WebSocketUpgrade,
 };
 use forge_web_axum::{
-    forge_axum_handler, serve_with_shutdown, ConnectionRegistry, ForgeAxumState, RealtimeLimits,
+    build_router, serve_with_shutdown, ConnectionRegistry, ForgeAxumState, RealtimeLimits,
 };
 use futures_util::{SinkExt, StreamExt};
 use http::{Request, StatusCode};
@@ -18,6 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
+use tower::ServiceExt;
 
 struct EchoWs;
 
@@ -84,7 +84,11 @@ async fn sse_stream_reaches_client_without_501() {
         .uri("/sse")
         .body(Body::empty())
         .unwrap();
-    let response = forge_axum_handler(State(state), req).await.into_response();
+    let response = build_router(state)
+        .oneshot(req)
+        .await
+        .unwrap()
+        .into_response();
     assert_ne!(response.status(), StatusCode::NOT_IMPLEMENTED);
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(

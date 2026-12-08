@@ -5,13 +5,11 @@ use forge_web::{
 use http::Uri;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 
 #[derive(Default)]
 struct Counter {
     n: AtomicUsize,
 }
-
 #[derive(Serialize, Deserialize)]
 struct CounterView {
     n: usize,
@@ -91,48 +89,4 @@ async fn path_param_extract() {
     };
     let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(v["id"], 42);
-}
-
-#[tokio::test]
-async fn scoped_isolated_per_request() {
-    #[derive(Default)]
-    struct ReqToken {
-        id: AtomicUsize,
-    }
-    static NEXT: AtomicUsize = AtomicUsize::new(1);
-
-    let mut b = ContainerBuilder::new();
-    b.scoped::<ReqToken>(|| {
-        Ok(ReqToken {
-            id: AtomicUsize::new(NEXT.fetch_add(1, Ordering::SeqCst)),
-        })
-    })
-    .unwrap();
-    let container = b.build().unwrap();
-
-    async fn read(Inject(t): Inject<ReqToken>) -> Json<serde_json::Value> {
-        Json(serde_json::json!({ "id": t.id.load(Ordering::SeqCst) }))
-    }
-    let router = Router::new().get("/t", HandlerFn::new(read));
-
-    let mut ids = Vec::new();
-    for _ in 0..2 {
-        let parts = RequestParts {
-            method: Method::GET,
-            uri: "/t".parse().unwrap(),
-            headers: Default::default(),
-            path_params: Default::default(),
-            peer: None,
-        };
-        let env = request_env(container.clone(), parts, bytes::Bytes::new()).unwrap();
-        let resp = execute_request(&container, &router, env).await;
-        let body = match resp.body {
-            forge_web::ResponseBody::Bytes(b) => b,
-            _ => panic!("body"),
-        };
-        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        ids.push(v["id"].as_u64().unwrap());
-    }
-    assert_ne!(ids[0], ids[1]);
-    let _ = Arc::new(());
 }

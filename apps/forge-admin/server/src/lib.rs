@@ -14,6 +14,7 @@ pub mod host;
 pub mod http;
 pub mod listeners;
 pub mod minimal;
+pub mod module_registry;
 pub mod obs;
 pub mod openapi;
 pub mod ops;

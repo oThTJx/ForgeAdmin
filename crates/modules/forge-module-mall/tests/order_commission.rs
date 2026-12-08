@@ -68,6 +68,5 @@ async fn mall_and_distribution_compose_in_module_app() {
     let _ = app
         .container()
         .resolve::<dyn DistributionService>()
-        .await
         .expect("distribution in DI");
 }

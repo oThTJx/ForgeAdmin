@@ -10,7 +10,7 @@ use forge_kernel::core::AttrMap;
 use forge_kernel::di::ContainerBuilder;
 use forge_module_messaging::{RealtimeHub, SharedRealtimeHub};
 use forge_web::{HandlerFn, Method, OriginPolicy, Router};
-use forge_web_axum::{forge_axum_handler, serve_with_shutdown, ForgeAxumState};
+use forge_web_axum::{build_router, serve_with_shutdown, ForgeAxumState};
 use futures_util::StreamExt;
 use http::{HeaderValue, Request, StatusCode};
 use std::net::SocketAddr;
@@ -19,6 +19,7 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
+use tower::ServiceExt;
 
 fn host_shaped_router() -> Router {
     Router::new()
@@ -186,8 +187,10 @@ async fn invalid_cookie_returns_401_via_http_probe() {
         .header(http::header::COOKIE, format!("{SESSION_COOKIE_NAME}=bad"))
         .body(axum::body::Body::empty())
         .unwrap();
-    let response = forge_axum_handler(axum::extract::State(state), req)
+    let response = build_router(state)
+        .oneshot(req)
         .await
+        .unwrap()
         .into_response();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }

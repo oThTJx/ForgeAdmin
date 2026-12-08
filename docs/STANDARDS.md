@@ -103,7 +103,9 @@ Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动�
    Soft LOC budgets and OpenAPI shard rules: [ADR-024](ADR/024-host-thinness-budget.md)
    （`wiring/*.rs` ≤ 400；`openapi/*.rs` ≤ 800；Admin CRUD OpenAPI 仅从
    `AdminResourceContribution` 收获）。
-5. **禁止**为请求路径再 `ContainerBuilder::new()` 建第二套 DI；SeedContext 使用密封后的 ModuleApp Container。
+5. **禁止**为请求路径再 `ContainerBuilder::new()` 建第二套服务注册表；SeedContext
+   使用密封后的 ModuleApp 单例注册表。HTTP 路由匹配以 Axum 原生路由树为准；
+   页面缓存以 TanStack Query 为准。详见 ADR-025。
 
 ### 2.5 Contribution 槽（现行）
 

@@ -9,18 +9,23 @@ mod realtime;
 pub use realtime::{ConnectionRegistry, RealtimeLimits, SharedAxumUpgradePort};
 
 use axum::body::Body;
-use axum::extract::{Request, State};
+use axum::extract::{RawPathParams, Request, State};
 use axum::response::Response;
+use axum::routing::MethodRouter;
 use forge_kernel::di::Container;
 use forge_web::{
-    execute_request, request_env, ProbeGate, RequestParts, ResponseBody, Router, WebError,
-    WebResponse, WebSocketUpgradePort,
+    execute_handler_request, execute_matched_request, request_env, ErasedHandler, Method,
+    ProbeGate, RequestParts, ResponseBody, Route, Router, WebError, WebResponse,
+    WebSocketUpgradePort,
 };
 use realtime::{
     extract_axum_ws, finish_ws_upgrade, is_websocket_upgrade, should_compress, stream_body,
     AdapterUpgrade,
 };
+use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -89,14 +94,37 @@ impl ForgeAxumState {
     }
 }
 
-pub async fn forge_axum_handler(State(state): State<ForgeAxumState>, req: Request) -> Response {
-    match dispatch(state, req).await {
+async fn fallback_handler(State(state): State<ForgeAxumState>, req: Request) -> Response {
+    match dispatch(
+        state,
+        req,
+        HashMap::new(),
+        DispatchTarget::Handler {
+            handler: Arc::new(NotFoundHandler),
+            pattern: Arc::from(UNMATCHED),
+        },
+    )
+    .await
+    {
         Ok(resp) => resp,
         Err(e) => to_axum_response(WebResponse::from_error(&WebError::Internal(e))),
     }
 }
 
-async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, String> {
+enum DispatchTarget {
+    Route(Route),
+    Handler {
+        handler: Arc<dyn ErasedHandler>,
+        pattern: Arc<str>,
+    },
+}
+
+async fn dispatch(
+    state: ForgeAxumState,
+    req: Request,
+    path_params: HashMap<String, String>,
+    target: DispatchTarget,
+) -> Result<Response, String> {
     // Socket peer from `into_make_service_with_connect_info`; absent under
     // `oneshot` in tests, where rate limiting falls back to a shared bucket.
     let peer = req
@@ -141,7 +169,7 @@ async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, Strin
         method: parts.method,
         uri: parts.uri,
         headers: parts.headers,
-        path_params: Default::default(),
+        path_params,
         peer,
     };
 
@@ -152,14 +180,23 @@ async fn dispatch(state: ForgeAxumState, req: Request) -> Result<Response, Strin
     }
     #[cfg(feature = "otel")]
     let mut trace = trace::begin(&env.parts);
+    let execute = async {
+        match target {
+            DispatchTarget::Route(route) => {
+                execute_matched_request(&state.router, &route, &mut env).await
+            }
+            DispatchTarget::Handler { handler, pattern } => {
+                execute_handler_request(&state.router, handler, &mut env, &pattern).await
+            }
+        }
+    };
     #[cfg(feature = "otel")]
     let web_resp = {
         use tracing::Instrument;
-        let fut = execute_request(&state.container, &state.router, env);
-        fut.instrument(trace.span.clone()).await
+        execute.instrument(trace.span.clone()).await
     };
     #[cfg(not(feature = "otel"))]
-    let web_resp = execute_request(&state.container, &state.router, env).await;
+    let web_resp = execute.await;
     #[cfg(feature = "otel")]
     let web_resp = trace::finish(&mut trace, web_resp);
     Ok(to_axum_response(web_resp))
@@ -271,19 +308,148 @@ pub async fn serve_with_shutdown(
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
     let listener = TcpListener::bind(addr).await?;
-    let predicate = SizeAbove::new(32)
-        .and(NotForContentType::new("text/event-stream"))
-        .and(RealtimeCompressPredicate);
-    let app = axum::Router::new()
-        .fallback(forge_axum_handler)
-        .layer(CompressionLayer::new().compress_when(predicate))
-        .with_state(state);
+    let app = build_router(state);
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown)
     .await
+}
+
+pub fn build_router(state: ForgeAxumState) -> axum::Router {
+    let predicate = SizeAbove::new(32)
+        .and(NotForContentType::new("text/event-stream"))
+        .and(RealtimeCompressPredicate);
+    let mut app = axum::Router::new();
+    let mut by_pattern: BTreeMap<Arc<str>, Vec<Route>> = BTreeMap::new();
+    for route in state.router.routes() {
+        by_pattern
+            .entry(route.pattern.clone())
+            .or_default()
+            .push(route.clone());
+    }
+
+    for (pattern, routes) in by_pattern {
+        let allowed = Arc::new(allowed_methods(&routes));
+        let mut methods = MethodRouter::<ForgeAxumState>::new();
+        for route in routes {
+            let dispatch_route = route.clone();
+            let endpoint =
+                move |State(state): State<ForgeAxumState>, params: RawPathParams, req: Request| {
+                    let route = dispatch_route.clone();
+                    async move {
+                        let params = path_param_map(&params);
+                        match dispatch(state, req, params, DispatchTarget::Route(route)).await {
+                            Ok(response) => response,
+                            Err(error) => to_axum_response(WebResponse::from_error(
+                                &WebError::Internal(error),
+                            )),
+                        }
+                    }
+                };
+            methods = match route.method {
+                Method::GET => methods.get(endpoint),
+                Method::POST => methods.post(endpoint),
+                Method::PUT => methods.put(endpoint),
+                Method::PATCH => methods.patch(endpoint),
+                Method::DELETE => methods.delete(endpoint),
+                Method::HEAD => methods.head(endpoint),
+                Method::OPTIONS => methods.options(endpoint),
+                Method::TRACE => methods.trace(endpoint),
+                Method::CONNECT => methods.connect(endpoint),
+                _ => methods,
+            };
+        }
+        let fallback_handler: Arc<dyn ErasedHandler> =
+            Arc::new(MethodNotAllowedHandler { allowed });
+        let fallback_pattern = pattern.clone();
+        methods = methods.fallback(
+            move |State(state): State<ForgeAxumState>, params: RawPathParams, req: Request| {
+                let handler = fallback_handler.clone();
+                let pattern = fallback_pattern.clone();
+                async move {
+                    let params = path_param_map(&params);
+                    match dispatch(
+                        state,
+                        req,
+                        params,
+                        DispatchTarget::Handler { handler, pattern },
+                    )
+                    .await
+                    {
+                        Ok(response) => response,
+                        Err(error) => {
+                            to_axum_response(WebResponse::from_error(&WebError::Internal(error)))
+                        }
+                    }
+                }
+            },
+        );
+        app = app.route(pattern.as_ref(), methods);
+    }
+
+    app.fallback(fallback_handler)
+        .layer(CompressionLayer::new().compress_when(predicate))
+        .with_state(state)
+}
+
+const UNMATCHED: &str = "(unmatched)";
+
+fn path_param_map(params: &RawPathParams) -> HashMap<String, String> {
+    params
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect()
+}
+
+fn allowed_methods(routes: &[Route]) -> Vec<Method> {
+    let mut allowed = Vec::new();
+    for route in routes {
+        if !allowed.contains(&route.method) {
+            allowed.push(route.method.clone());
+        }
+        if route.method == Method::GET && !allowed.contains(&Method::HEAD) {
+            allowed.push(Method::HEAD);
+        }
+    }
+    allowed
+}
+
+struct NotFoundHandler;
+
+impl ErasedHandler for NotFoundHandler {
+    fn call<'a>(
+        &'a self,
+        _env: &'a mut forge_web::RequestEnv,
+    ) -> Pin<Box<dyn Future<Output = WebResponse> + Send + 'a>> {
+        Box::pin(async move { WebResponse::from_error(&WebError::NotFound) })
+    }
+}
+
+struct MethodNotAllowedHandler {
+    allowed: Arc<Vec<Method>>,
+}
+
+impl ErasedHandler for MethodNotAllowedHandler {
+    fn call<'a>(
+        &'a self,
+        _env: &'a mut forge_web::RequestEnv,
+    ) -> Pin<Box<dyn Future<Output = WebResponse> + Send + 'a>> {
+        Box::pin(async move {
+            let mut response = WebResponse::from_error(&WebError::MethodNotAllowed);
+            let allow = self
+                .allowed
+                .iter()
+                .map(Method::as_str)
+                .collect::<Vec<_>>()
+                .join(", ");
+            if let Ok(value) = http::HeaderValue::from_str(&allow) {
+                response.headers.insert(http::header::ALLOW, value);
+            }
+            response
+        })
+    }
 }
 
 async fn shutdown_signal() {
@@ -314,7 +480,7 @@ async fn shutdown_signal() {
 mod tests {
     use super::*;
     use forge_kernel::di::ContainerBuilder;
-    use forge_web::{HandlerFn, ProbeGate, Router};
+    use forge_web::{HandlerFn, Json, Path, ProbeGate, Router};
     use std::time::Duration;
 
     #[tokio::test]
@@ -411,9 +577,7 @@ mod tests {
         let container = ContainerBuilder::new().build().unwrap();
         let state =
             ForgeAxumState::new(container, router).body_read_timeout(Duration::from_millis(50));
-        let app = axum::Router::new()
-            .fallback(forge_axum_handler)
-            .with_state(state);
+        let app = build_router(state);
         let req = axum::http::Request::builder()
             .method("POST")
             .uri("/slow")
@@ -441,9 +605,7 @@ mod tests {
         );
         let container = ContainerBuilder::new().build().unwrap();
         let state = ForgeAxumState::new(container, router).max_body_bytes(16);
-        let app = axum::Router::new()
-            .fallback(forge_axum_handler)
-            .with_state(state);
+        let app = build_router(state);
 
         let req = axum::http::Request::builder()
             .method("POST")
@@ -459,6 +621,33 @@ mod tests {
             .unwrap();
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(json["code"], "payload_too_large");
+    }
+
+    #[tokio::test]
+    async fn native_wildcard_route_matches_multiple_segments() {
+        use tower::ServiceExt;
+
+        let router = Router::new().get(
+            "/files/{*path}",
+            HandlerFn::new(|Path(path): Path<String>| async move {
+                Json(serde_json::json!({ "path": path }))
+            }),
+        );
+        let container = ContainerBuilder::new().build().unwrap();
+        let app = build_router(ForgeAxumState::new(container, router));
+        let request = axum::http::Request::builder()
+            .method("GET")
+            .uri("/files/a/b/c.txt")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), http::StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["path"], "a/b/c.txt");
     }
 }
 

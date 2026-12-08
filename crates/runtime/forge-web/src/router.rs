@@ -158,6 +158,42 @@ impl Router {
         &self.routes
     }
 
+    /// Run a matched route through the router's middleware stack.
+    pub async fn dispatch_matched(&self, route: &Route, env: &mut RequestEnv) -> WebResponse {
+        self.dispatch_handler(route.handler.clone(), env, route.pattern.as_ref())
+            .await
+    }
+
+    /// Run a synthetic handler (404/405 fallback) through the same middleware
+    /// stack and metrics path as a matched route.
+    pub async fn dispatch_handler(
+        &self,
+        handler: Arc<dyn ErasedHandler>,
+        env: &mut RequestEnv,
+        pattern: &str,
+    ) -> WebResponse {
+        let started = Instant::now();
+        if let Some(m) = self.metrics.as_ref() {
+            m.request_started();
+        }
+        let method = env.parts.method.as_str().to_string();
+        let next = Next {
+            layers: &self.middleware,
+            index: 0,
+            handler: handler.as_ref(),
+        };
+        let response = next.run(env).await;
+        if let Some(m) = self.metrics.as_ref() {
+            m.request_finished(
+                &method,
+                pattern,
+                response.status.as_u16(),
+                started.elapsed(),
+            );
+        }
+        response
+    }
+
     pub async fn dispatch(&self, env: &mut RequestEnv) -> WebResponse {
         let path = env.parts.uri.path();
         let mut allowed: Vec<Method> = Vec::new();

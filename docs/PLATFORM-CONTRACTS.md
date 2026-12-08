@@ -79,3 +79,15 @@ There is no Extension worldview (`forge-extension-*` deleted) and no
 | Any local package | `forge-extension-api` / `host` / `remote` / `testkit` |
 
 Hard edges ignore optional / dev / build dependencies.
+
+## Runtime implementation authority
+
+- Axum's `Router` is the canonical HTTP route tree. `forge_web::Router` is a
+  route/document collection consumed by the Axum adapter; production request
+  matching must not linearly scan route patterns.
+- The service container is an immutable singleton registry built during module
+  assembly. Service factories execute at registration so construction failures
+  fail startup. Do not add scoped/transient lifetimes or a parallel dependency
+  graph unless a concrete runtime requirement proves they are needed.
+- TanStack Query is the canonical frontend cache for page resources. Explicit
+  query keys replace custom resource-cache entries and manual invalidation maps.

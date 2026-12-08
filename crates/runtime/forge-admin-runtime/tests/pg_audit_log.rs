@@ -4,7 +4,8 @@
 #![cfg(feature = "postgres")]
 
 use forge_admin_runtime::{
-    notes_resource, AdminPrincipal, AdminRuntime, MemoryNotesStore, PgAuditLog, Record, RecordId,
+    notes_resource, AdminPrincipal, AdminRuntime, AuditEntry, AuditFilter, AuditSink,
+    MemoryNotesStore, PgAuditLog, Record, RecordId,
 };
 use forge_data_postgres::PgDatabase;
 use serde_json::json;
@@ -64,4 +65,51 @@ async fn pg_audit_persists_writes() {
             .any(|e| e.action == "create" && e.record_id.as_deref() == Some(id.as_str())),
         "expected create audit row, got {entries:?}"
     );
+}
+
+#[tokio::test]
+#[ignore = "requires FORGE_DATABASE_URL"]
+async fn pg_audit_filters_before_paging() {
+    let url = database_url().expect("FORGE_DATABASE_URL");
+    let db = PgDatabase::connect(&url).await.expect("connect");
+    let audit = PgAuditLog::new(db);
+    audit.ensure_schema().await.expect("schema");
+    let resource_id = format!("perf.audit.{}", uuid::Uuid::new_v4());
+
+    for i in 0..5 {
+        audit
+            .append(AuditEntry::new(
+                Some("ops".into()),
+                resource_id.clone(),
+                Some(format!("r{i}")),
+                "update",
+                None,
+                Some(json!({ "id": i })),
+            ))
+            .await
+            .expect("append");
+    }
+    audit
+        .append(AuditEntry::new(
+            Some("ops".into()),
+            resource_id.clone(),
+            Some("other".into()),
+            "delete",
+            None,
+            Some(json!({ "id": "other" })),
+        ))
+        .await
+        .expect("append delete");
+
+    let filter = AuditFilter {
+        allowed_resource_ids: Some(vec![resource_id]),
+        action: Some("update".into()),
+        actor_user_id: Some("ops".into()),
+        ..AuditFilter::default()
+    };
+    let (page, total) = audit.query_page(&filter, 0, 2).await.expect("query");
+
+    assert_eq!(total, 5);
+    assert_eq!(page.len(), 2);
+    assert!(page.iter().all(|entry| entry.action == "update"));
 }

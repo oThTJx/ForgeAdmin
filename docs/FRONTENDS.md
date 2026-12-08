@@ -14,9 +14,24 @@
 
 标签页缓存使用 React 19 `<Activity mode="visible|hidden">`。隐藏页由 React
 暂停 Effect，并保留组件状态；不得重新引入手写 `hidden` / `opacity` /
-双 rAF 的 keep-alive 补丁。React Router 导航使用 `viewTransition`；不得通过
-CSS 动画掩盖路由替换空帧。升级 React、Router、Refine 或 Ant Design 时必须按
-整套 peer 矩阵验证，禁止只单向升级其中一个包。
+双 rAF 的 keep-alive 补丁。菜单与多标签切换直接更新 React Router 路由，不使用
+整页 `viewTransition`：后台已用 React `Activity` 保证切换帧有可见页面，浏览器
+级整壳快照只会放大表格页的切换成本。不得通过 CSS 动画掩盖路由替换空帧。升级
+React、Router、Refine 或 Ant Design 时必须按整套 peer 矩阵验证，禁止只单向
+升级其中一个包。
+
+生产构建把 chunk 划分交给 Vite / Rollup 的静态分析与动态 import，不按 npm
+package 手写 `manualChunks`。按包分组会把所有路由使用到的 Ant Design / Pro
+代码提前塞进首屏预加载；路由级页面依赖必须保留为可延迟加载的原生 chunk。
+
+页面异步资源使用 TanStack Query。query key 必须包含页码、页大小、已提交筛选
+条件和其他会改变响应的业务输入；不得再为同一资源建立第二套内存缓存、竞态序号
+或手写失效表。`useAsyncResource` 只负责把 TanStack Query 状态适配为 Admin
+的首次加载 / 可见刷新 / 静默刷新契约。
+
+CRUD `ProTable` 保留其业务控制器（树模式、分页、行操作与保存视图耦合），但缓存
+读写已统一到 QueryClient。不得再引入独立内存缓存；关闭标签、登出和 401 通过
+`query-cache` 统一清理页面数据。
 
 ## 产品前端布局
 

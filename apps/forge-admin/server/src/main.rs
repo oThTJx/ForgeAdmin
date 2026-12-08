@@ -63,9 +63,7 @@ fn parse_boot_flags(args: &[String]) -> Result<BootFlags, String> {
 }
 
 fn print_compiled_modules() {
-    // Touch catalog so optional Module crates are linked before inventory iter.
-    let _ = forge_admin_server::catalog::describe("forge.module.system");
-    for id in forge_kernel::module::compiled_ids() {
+    for id in forge_admin_server::module_registry::ids() {
         println!("{id}");
     }
 }

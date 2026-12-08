@@ -101,7 +101,6 @@ async fn module_registers_distribution_service_in_di() {
     let svc = app
         .container()
         .resolve::<dyn DistributionService>()
-        .await
         .expect("DistributionService bound");
     let plan = svc
         .plan_for(&test_user_ctx(), "b1", 500)

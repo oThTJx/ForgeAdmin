@@ -15,6 +15,7 @@ export function RunsPage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const resource = useAsyncResource(
+    ["runs", "list"],
     useCallback(async () => {
       const [body, kindBody] = await Promise.all([
         adminApi.runs.list({ limit: 100 }),

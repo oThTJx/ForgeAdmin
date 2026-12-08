@@ -39,6 +39,7 @@ export function ServerMonitorPage() {
   const [refreshedAt, setRefreshedAt] = useState<number>(0);
 
   const resource = useAsyncResource(
+    ["monitor", "server"],
     useCallback(async () => {
       const snapshot = await adminApi.monitor();
       const dbOk = await adminApi.ready().then(
@@ -51,7 +52,6 @@ export function ServerMonitorPage() {
     {
       onError: (text) => message.error(text || t("server.loadFailed")),
       onSuccess: () => setRefreshedAt(Date.now()),
-      cacheKey: "monitor:server",
     },
   );
   const { snapshot, dbOk } = resource.data;

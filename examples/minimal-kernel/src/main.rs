@@ -84,7 +84,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.start().await?;
     assert_eq!(app.state(), ApplicationState::Running);
 
-    let name = app.container().resolve::<String>().await?;
+    let name = app.container().resolve::<String>()?;
     println!("running app={name} exec={}", exec.execution_id.0);
 
     app.shutdown().await?;

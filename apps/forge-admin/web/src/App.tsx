@@ -26,17 +26,20 @@ import { LoginPage } from "./pages/login";
 import { SchemaDriftProvider } from "./schema-drift-context";
 import { TabProvider } from "./tab-context";
 import { refineI18nProvider } from "./i18n/refine";
+import { QuerySessionScope } from "./layout/QuerySessionScope";
 import "@refinedev/antd/dist/reset.css";
 
 function AuthenticatedShell() {
   return (
-    <SchemaDriftProvider>
-      <MenuProvider>
-        <TabProvider>
-          <AdminLayout />
-        </TabProvider>
-      </MenuProvider>
-    </SchemaDriftProvider>
+    <QuerySessionScope>
+      <SchemaDriftProvider>
+        <MenuProvider>
+          <TabProvider>
+            <AdminLayout />
+          </TabProvider>
+        </MenuProvider>
+      </SchemaDriftProvider>
+    </QuerySessionScope>
   );
 }
 

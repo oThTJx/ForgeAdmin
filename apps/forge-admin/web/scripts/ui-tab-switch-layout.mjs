@@ -177,8 +177,10 @@ try {
       `tab switch had ${blankFrames.length} frame(s) without a visible pane`,
     );
   }
-  if (viewTransitions === 0) {
-    throw new Error("tab switch did not use React Router View Transition");
+  if (viewTransitions > 0) {
+    throw new Error(
+      `tab switch must not snapshot the full shell with View Transition (${viewTransitions} call(s))`,
+    );
   }
   if (pageErrors.length > 0) {
     throw new Error(`tab switch raised page errors: ${JSON.stringify(pageErrors)}`);

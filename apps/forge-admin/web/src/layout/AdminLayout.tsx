@@ -36,7 +36,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation } from "react-router";
 import { useMenus } from "../menu-context";
 import { useTabs } from "../tab-context";
 import { useThemeSettings } from "../theme-context";
@@ -182,7 +182,6 @@ function readCollapsed(): boolean {
 }
 
 export function AdminLayout() {
-  const navigate = useNavigate();
   const location = useLocation();
   const { nav, flat, tree } = useMenus();
   const { tabs, openTab } = useTabs();
@@ -362,7 +361,7 @@ export function AdminLayout() {
               event.preventDefault();
               if (item.path && !item.path.startsWith("dir:")) {
                 const path = item.path;
-                navigate(path, { viewTransition: true });
+                openTab(path);
                 if (narrowNav) setMobileNavOpen(false);
               }
             }}

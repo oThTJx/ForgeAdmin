@@ -14,7 +14,7 @@ import {
 import { client } from "./forge-client";
 import { applyLocale, isLocale } from "./i18n";
 import { authApi } from "./forge-client";
-import { clearResourceCache } from "./shell/resource-cache";
+import { clearQueryCache } from "./shell/query-cache";
 
 type ListParams = {
   resource: string;
@@ -125,7 +125,7 @@ export function forgeAuthProvider() {
     logout: async () => {
       await authApi.logout();
       clearSessionHint();
-      clearResourceCache();
+      clearQueryCache();
       return { success: true, redirectTo: "/login" };
     },
     check: async () => {
@@ -141,7 +141,7 @@ export function forgeAuthProvider() {
       } catch {
         authApi.invalidateMe();
         clearSessionHint();
-        clearResourceCache();
+        clearQueryCache();
         return { authenticated: false, redirectTo: "/login" };
       }
     },
@@ -156,7 +156,7 @@ export function forgeAuthProvider() {
     onError: async (error: Error & { status?: number; statusCode?: number }) => {
       if (error.status === 401 || error.statusCode === 401) {
         clearSessionHint();
-        clearResourceCache();
+        clearQueryCache();
         return { logout: true, redirectTo: "/login" };
       }
       return { error };

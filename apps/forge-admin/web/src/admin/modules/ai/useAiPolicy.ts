@@ -1,15 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { App } from "antd";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "@/forge-client";
-import {
-  invalidateResourceCache,
-  readResourceCache,
-  writeResourceCache,
-} from "@/shell/resource-cache";
+import { useAsyncResource } from "@/shell/use-async-resource";
 import type { AiModelRow, AiPolicy, AiProviderRow } from "./types";
-
-const POLICY_KEY = "ai:policy";
 
 function providersToMap(providers: AiProviderRow[]) {
   const map: Record<
@@ -29,31 +23,16 @@ function providersToMap(providers: AiProviderRow[]) {
 export function useAiPolicy() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const [policy, setPolicy] = useState<AiPolicy | null>(
-    () => readResourceCache<AiPolicy>(POLICY_KEY)?.data ?? null,
-  );
-  const [loading, setLoading] = useState(
-    () => readResourceCache<AiPolicy>(POLICY_KEY) == null,
-  );
   const [saving, setSaving] = useState(false);
-
-  const reload = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await adminApi.ai.policy();
-      const next = data as AiPolicy;
-      setPolicy(next);
-      writeResourceCache(POLICY_KEY, next);
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [message]);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+  const resource = useAsyncResource<AiPolicy | null>(
+    ["ai", "policy"],
+    useCallback(async () => (await adminApi.ai.policy()) as AiPolicy, []),
+    null,
+    {
+      onError: (text) => message.error(text),
+    },
+  );
+  const { data: policy, reload } = resource;
 
   const saveProviders = useCallback(
     async (
@@ -122,7 +101,6 @@ export function useAiPolicy() {
     setSaving(true);
     try {
       await adminApi.ai.reset();
-      invalidateResourceCache(POLICY_KEY);
       message.success(t("ai.resetOk"));
       await reload();
     } catch (e) {
@@ -135,9 +113,8 @@ export function useAiPolicy() {
 
   return {
     policy,
-    setPolicy,
-    loading,
-    initialLoading: policy === null && loading,
+    loading: resource.loading,
+    initialLoading: resource.initialLoading,
     saving,
     reload,
     saveProviders,

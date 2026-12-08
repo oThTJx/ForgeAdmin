@@ -54,7 +54,7 @@ pub use request::{Method, RequestParts, WebRequest};
 pub use request_context::{HttpRequestContext, RequestTraceContext};
 pub use response::{IntoResponse, ResponseBody, WebResponse};
 pub use router::{Route, Router};
-pub use server::{execute_request, request_env};
+pub use server::{execute_handler_request, execute_matched_request, execute_request, request_env};
 pub use sse::SseEvent;
 pub use stream::{ByteStream, WebUpgrade};
 pub use url::{UrlError, UrlGenerator};
@@ -66,29 +66,22 @@ pub use websocket::{
 
 use forge_kernel::context::RequestContext;
 use forge_kernel::core::Identity;
-use forge_kernel::di::{Container, Scope};
+use forge_kernel::di::Container;
 
 /// Per-request bag: parts + body + DI scope + identity context.
 pub struct RequestEnv {
     pub parts: RequestParts,
     pub body: bytes::Bytes,
-    pub scope: Scope,
     pub container: Container,
     pub request_ctx: RequestContext,
     pub extensions: Extensions,
 }
 
 impl RequestEnv {
-    pub fn new(
-        parts: RequestParts,
-        body: bytes::Bytes,
-        container: Container,
-        scope: Scope,
-    ) -> Self {
+    pub fn new(parts: RequestParts, body: bytes::Bytes, container: Container) -> Self {
         Self {
             parts,
             body,
-            scope,
             container,
             request_ctx: RequestContext::new(None),
             extensions: Extensions::new(),

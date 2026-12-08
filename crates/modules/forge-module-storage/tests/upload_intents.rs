@@ -437,7 +437,6 @@ mod http {
                 HeaderValue::from_static("application/json"),
             );
         }
-        let scope = container.create_scope().unwrap();
         forge_web::RequestEnv::new(
             RequestParts {
                 method,
@@ -448,7 +447,6 @@ mod http {
             },
             body,
             container.clone(),
-            scope,
         )
     }
 

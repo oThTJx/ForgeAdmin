@@ -5,14 +5,9 @@
 
 mod container;
 mod error;
-mod graph;
 mod holder;
 mod key;
-mod lifetime;
-mod scope;
 
 pub use container::{Container, ContainerBuilder};
 pub use error::{DiError, DiResult};
 pub use key::{Qualifier, ServiceKey};
-pub use lifetime::ServiceLifetime;
-pub use scope::Scope;

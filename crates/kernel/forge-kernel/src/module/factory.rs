@@ -1,7 +1,8 @@
-//! Link-time Module factory registry (inventory).
+//! Explicit Module factory metadata.
 //!
-//! Hosts look up compiled modules by id; Module crates submit one entry each via
-//! [`forge_module_registration!`]. The Kernel never depends on Module crates.
+//! Module crates expose descriptor/build functions through
+//! [`forge_module_registration!`]. The Profile host owns the feature-gated map
+//! from Module id to those functions; the Kernel never depends on Module crates.
 
 use super::descriptor::ModuleDescriptor;
 use super::error::{ModuleError, ModuleResult};
@@ -57,34 +58,29 @@ pub struct ModuleRegistrationEntry {
     pub build: fn(&ModuleBuildContext) -> ModuleResult<Arc<dyn Module>>,
 }
 
-inventory::collect!(ModuleRegistrationEntry);
-
-/// Look up a Module that was compiled into this binary.
-pub fn compiled(id: &str) -> Option<&'static ModuleRegistrationEntry> {
-    inventory::iter::<ModuleRegistrationEntry>().find(|e| e.id == id)
-}
-
-/// Sorted ids of every Module submitted into this binary.
-pub fn compiled_ids() -> Vec<&'static str> {
-    let mut ids: Vec<&'static str> = inventory::iter::<ModuleRegistrationEntry>()
-        .map(|e| e.id)
-        .collect();
-    ids.sort_unstable();
-    ids
-}
-
-/// Submit a Module registration from a Module crate (re-exports `inventory`).
 #[macro_export]
 macro_rules! forge_module_registration {
     ($id:expr, $descriptor:expr, $build:expr) => {
-        const _: () = {
-            $crate::inventory::submit! {
-                $crate::module::ModuleRegistrationEntry {
-                    id: $id,
-                    descriptor: $descriptor,
-                    build: $build,
-                }
+        #[doc(hidden)]
+        pub mod __forge_module_registration {
+            use super::*;
+
+            pub fn descriptor() -> $crate::module::ModuleDescriptor {
+                $descriptor()
             }
-        };
+
+            pub fn build(
+                ctx: &$crate::module::ModuleBuildContext,
+            ) -> $crate::module::ModuleResult<
+                std::sync::Arc<dyn $crate::module::Module>,
+            > {
+                let build: fn(
+                    &$crate::module::ModuleBuildContext,
+                ) -> $crate::module::ModuleResult<
+                    std::sync::Arc<dyn $crate::module::Module>,
+                > = $build;
+                build(ctx)
+            }
+        }
     };
 }

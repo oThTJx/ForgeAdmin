@@ -56,7 +56,6 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
     let admin = built
         .container
         .resolve::<Arc<AdminRuntime<PermissionPolicy>>>()
-        .await
         .expect("AdminRuntime");
 
     let params = BTreeMap::new();

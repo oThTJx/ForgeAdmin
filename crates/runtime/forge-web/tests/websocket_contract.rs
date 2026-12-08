@@ -94,7 +94,6 @@ impl WebSocketUpgradePort for FakeUpgradePort {
 
 fn env_with_port(port: Arc<dyn WebSocketUpgradePort>) -> RequestEnv {
     let container = ContainerBuilder::new().build().unwrap();
-    let scope = container.create_scope().unwrap();
     let mut env = RequestEnv::new(
         RequestParts {
             method: Method::GET,
@@ -105,7 +104,6 @@ fn env_with_port(port: Arc<dyn WebSocketUpgradePort>) -> RequestEnv {
         },
         Bytes::new(),
         container.clone(),
-        scope,
     );
     env.extensions.insert(port);
     env

@@ -8,7 +8,6 @@ description = "Unified kernel: core, DI, lifecycle, module, config, context"
 
 [dependencies]
 thiserror = { workspace = true }
-inventory = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
 semver = { workspace = true }

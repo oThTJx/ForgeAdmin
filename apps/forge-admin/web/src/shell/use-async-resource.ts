@@ -1,94 +1,98 @@
+import {
+  useQuery,
+  useQueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { readResourceCache, writeResourceCache } from "./resource-cache";
 
 export type AsyncResource<T> = {
   data: T;
-  /** Any non-silent request in flight; drives the table's refresh overlay. */
+  /** Any visible request in flight; silent revalidation never sets this. */
   loading: boolean;
-  /** First load with no usable data yet; prefer Table loading over full-body gates. */
+  /** First load with no usable query data yet. */
   initialLoading: boolean;
   error: string | null;
   reload: (options?: { silent?: boolean }) => Promise<void>;
 };
 
 /**
- * Lifecycle for a page's primary data source:
- * initial load -> skeleton/loading, refreshes keep the previous data, silent reloads
- * (polling / background / cache revalidate) never flip the visible loading flag.
- * Optional `cacheKey` hydrates from the session resource cache and writes on success.
+ * Page resource lifecycle backed by TanStack Query.
+ *
+ * The query key must encode every input that changes the response. TanStack
+ * owns deduplication, cache retention, cancellation and stale revalidation;
+ * this hook only adapts query state to the Admin page loading contract.
  */
 export function useAsyncResource<T>(
+  queryKey: QueryKey,
   load: () => Promise<T>,
   initial: T,
   handlers?: {
     onError?: (message: string) => void;
     onSuccess?: (data: T) => void;
-    cacheKey?: string;
   },
 ): AsyncResource<T> {
-  const cacheKey = handlers?.cacheKey;
-  const cached = cacheKey ? readResourceCache<T>(cacheKey) : null;
-  const [data, setData] = useState<T>(() => (cached ? cached.data : initial));
-  const [loading, setLoading] = useState(() => !cached);
-  const [error, setError] = useState<string | null>(null);
-  const loaded = useRef(Boolean(cached));
-  const requestSeq = useRef(0);
+  const queryClient = useQueryClient();
+  const [visibleLoading, setVisibleLoading] = useState(false);
   const latestHandlers = useRef(handlers);
   latestHandlers.current = handlers;
+  const lastSuccessAt = useRef(0);
+  const lastInitialErrorAt = useRef(0);
+
+  const query = useQuery({
+    queryKey,
+    queryFn: load,
+    retry: false,
+    refetchOnMount: "always",
+    staleTime: 30_000,
+  });
+
+  useEffect(() => {
+    if (!query.data || query.dataUpdatedAt === lastSuccessAt.current) return;
+    lastSuccessAt.current = query.dataUpdatedAt;
+    latestHandlers.current?.onSuccess?.(query.data);
+  }, [query.data, query.dataUpdatedAt]);
+
+  useEffect(() => {
+    if (!query.error || query.data !== undefined) return;
+    if (query.errorUpdatedAt === lastInitialErrorAt.current) return;
+    lastInitialErrorAt.current = query.errorUpdatedAt;
+    const message =
+      query.error instanceof Error ? query.error.message : String(query.error);
+    latestHandlers.current?.onError?.(message);
+  }, [query.data, query.error, query.errorUpdatedAt]);
 
   const reload = useCallback(
     async (options?: { silent?: boolean }) => {
       const silent = options?.silent ?? false;
-      const seq = ++requestSeq.current;
-      if (!silent) {
-        setLoading(true);
-        setError(null);
-      }
+      if (!silent) setVisibleLoading(true);
       try {
-        const next = await load();
-        if (seq !== requestSeq.current) return;
-        setData(next);
-        setError(null);
-        loaded.current = true;
-        const key = latestHandlers.current?.cacheKey;
-        if (key) writeResourceCache(key, next);
-        latestHandlers.current?.onSuccess?.(next);
+        await queryClient.fetchQuery({
+          queryKey,
+          queryFn: load,
+          staleTime: 0,
+        });
       } catch (reason) {
-        if (seq !== requestSeq.current) return;
-        const text = reason instanceof Error ? reason.message : String(reason);
-        setError(text);
-        if (!silent) latestHandlers.current?.onError?.(text);
+        if (!silent) {
+          const message =
+            reason instanceof Error ? reason.message : String(reason);
+          latestHandlers.current?.onError?.(message);
+        }
       } finally {
-        if (seq === requestSeq.current && !silent) setLoading(false);
+        if (!silent) setVisibleLoading(false);
       }
     },
-    [load],
+    [load, queryClient, queryKey],
   );
 
-  useEffect(() => {
-    const key = latestHandlers.current?.cacheKey;
-    const hit = key ? readResourceCache<T>(key) : null;
-    if (hit) {
-      setData(hit.data);
-      loaded.current = true;
-      setLoading(false);
-      setError(null);
-      void reload({ silent: true });
-      return () => {
-        requestSeq.current += 1;
-      };
-    }
-    void reload();
-    return () => {
-      requestSeq.current += 1;
-    };
-  }, [reload]);
-
   return {
-    data,
-    loading,
-    initialLoading: !loaded.current && !error,
-    error,
+    data: query.data ?? initial,
+    loading: visibleLoading || query.isPending,
+    initialLoading: query.isPending && query.data === undefined,
+    error: query.error
+      ? query.error instanceof Error
+        ? query.error.message
+        : String(query.error)
+      : null,
     reload,
   };
 }

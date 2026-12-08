@@ -4,7 +4,7 @@ Normative detail: [`docs/STANDARDS.md`](docs/STANDARDS.md).
 Shape choice: [`docs/AUTHORING.md`](docs/AUTHORING.md).
 Module how-to: [`docs/MODULE-AUTHORING.md`](docs/MODULE-AUTHORING.md).
 
-See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md) and [`docs/ADR/022-contribution-contract-metadata.md`](docs/ADR/022-contribution-contract-metadata.md).
+See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-profile.md), [`docs/ADR/022-contribution-contract-metadata.md`](docs/ADR/022-contribution-contract-metadata.md), and [`docs/ADR/025-rust-native-runtime-boundaries.md`](docs/ADR/025-rust-native-runtime-boundaries.md).
 
 ## Hard rules
 
@@ -15,7 +15,10 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 - Seam `provides`/`requires` drive activation topo (and compose preflight). Catalog `describe` must use real `Module::descriptor` — no hand-written second map.
 - Profile enable without Cargo feature → **fail closed**. Feature only trims the binary.
 - Contributions only (Menu / Permission / Router / AdminResource / ResourceProvider / Migration / JobHandler). No public host-assembly free functions on modules.
-- Single request DI graph: seed → module `bind*` → host Shared* on `ModuleRegistration` → `finish()`. Do not build a second `ContainerBuilder` for HTTP.
+- Immutable startup service registry: seed → module `bind*` → host Shared* on `ModuleRegistration` → `finish()`. Factories construct eagerly; no scoped/transient lifetimes or parallel dependency graph without a new ADR.
+- Axum owns production HTTP matching. Build a native Axum route tree from route metadata; do not reintroduce linear pattern scanning into the request path.
+- Module discovery is an explicit Cargo-feature-gated host registry. Do not reintroduce hidden link-time inventory registration.
+- TanStack Query owns page-resource caching and invalidation. New page surfaces use explicit query keys; do not add another resource cache.
 - Prefer conventions + AI-authored code; do not revive `forge generate` / `--wire`. `forge new app` is optional host scaffold only.
 - `apps/forge-admin` = Admin profile (`server` + single `web`) and the **only** product host binary. Frontend: `web/src/spec` → `web/src/admin` → UI. No root `packages/`, no multi-shell `web-*`.
 - Additional profiles: `apps/api-minimal`, `apps/worker` are **profile directories only** (no separate `main.rs`); prove the base is not Admin-only via `--profile` / `--role`.
@@ -42,6 +45,7 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 | `docs/USER-GUIDE.md` | Operator-facing product workflows |
 | `docs/ADR/021-module-bundle-profile.md` | Composition decision (five top-level nouns) |
 | `docs/ADR/022-contribution-contract-metadata.md` | Capability = Contribution-carried subordinate metadata |
+| `docs/ADR/025-rust-native-runtime-boundaries.md` | Axum routing, singleton services, TanStack Query authority |
 | `docs/PLATFORM-CONTRACTS.md` | Contract ownership + dependency-layer authority |
 | `docs/FRONTENDS.md` | Product web layout, ports, e2e |
 | `docs/ARCHITECTURE.md` | One-page map |

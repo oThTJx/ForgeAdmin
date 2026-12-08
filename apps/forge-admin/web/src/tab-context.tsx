@@ -12,7 +12,7 @@ import {
 import { useLocation, useNavigate } from "react-router";
 import { useMenus, type FlatMenu } from "./menu-context";
 import { prefetchComponent } from "./shell/prefetch";
-import { clearResourceCache } from "./shell/resource-cache";
+import { clearQueryCache } from "./shell/query-cache";
 import {
   closeTabsLeft,
   closeTabsRight,
@@ -155,7 +155,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
     const next = resolveTab(location.pathname, flat);
     if (!next) {
       if (location.pathname !== homePath) {
-        navigate(homePath, { replace: true, viewTransition: true });
+        navigate(homePath, { replace: true });
       }
       return;
     }
@@ -176,7 +176,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
       // Navigation must acknowledge the click immediately. The page registry
       // owns a preloaded module and the shell renders a page-shaped Suspense
       // fallback while a cold chunk finishes.
-      navigate(path, { viewTransition: true });
+      if (currentPath.current !== path) navigate(path);
       prefetchComponent(key);
     },
     [flat, navigate],
@@ -188,7 +188,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
       if (!target?.closable) return;
       // Closing a tab means discarding its page-owned state. Drop cross-mount
       // caches so reopening cannot briefly show rows from the previous visit.
-      clearResourceCache();
+      clearQueryCache();
       setTabs((prev) => {
         const index = prev.findIndex((tab) => tab.path === path);
         if (index < 0 || !prev[index]?.closable) return prev;
@@ -196,7 +196,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
         if (location.pathname === path) {
           const fallback = tabPathAfterClose(next, index) || homePath;
           queueMicrotask(() =>
-            navigate(fallback, { replace: true, viewTransition: true }),
+            navigate(fallback, { replace: true }),
           );
         }
         return next;
@@ -214,11 +214,11 @@ export function TabProvider({ children }: { children: ReactNode }) {
   const closeOthers = useCallback(
     (path: string) => {
       if (tabs.some((tab) => tab.closable && tab.path !== path)) {
-        clearResourceCache();
+        clearQueryCache();
       }
       setTabs((prev) => prev.filter((t) => !t.closable || t.path === path));
       if (location.pathname !== path) {
-        navigate(path, { viewTransition: true });
+        navigate(path);
       }
     },
     [location.pathname, navigate, tabs],
@@ -227,7 +227,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
   const closeLeft = useCallback((path: string) => {
     const index = tabs.findIndex((tab) => tab.path === path);
     if (index > 0 && tabs.slice(0, index).some((tab) => tab.closable)) {
-      clearResourceCache();
+      clearQueryCache();
     }
     setTabs((prev) => {
       const next = closeTabsLeft(prev, path);
@@ -235,7 +235,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
         const fallback =
           next.find((tab) => tab.path === path)?.path || next.at(-1)?.path || homePath;
         queueMicrotask(() =>
-          navigate(fallback, { replace: true, viewTransition: true }),
+          navigate(fallback, { replace: true }),
         );
       }
       return next;
@@ -245,7 +245,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
   const closeRight = useCallback((path: string) => {
     const index = tabs.findIndex((tab) => tab.path === path);
     if (index >= 0 && tabs.slice(index + 1).some((tab) => tab.closable)) {
-      clearResourceCache();
+      clearQueryCache();
     }
     setTabs((prev) => {
       const next = closeTabsRight(prev, path);
@@ -253,7 +253,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
         const fallback =
           next.find((tab) => tab.path === path)?.path || next.at(-1)?.path || homePath;
         queueMicrotask(() =>
-          navigate(fallback, { replace: true, viewTransition: true }),
+          navigate(fallback, { replace: true }),
         );
       }
       return next;
@@ -261,13 +261,13 @@ export function TabProvider({ children }: { children: ReactNode }) {
   }, [homePath, location.pathname, navigate, tabs]);
 
   const closeAll = useCallback(() => {
-    if (tabs.some((tab) => tab.closable)) clearResourceCache();
+    if (tabs.some((tab) => tab.closable)) clearQueryCache();
     setTabs((prev) => {
       const keep = prev.filter((t) => !t.closable);
       return keep.length ? keep : [homeTab(homePath, flat)];
     });
     setRemountKeys({});
-    navigate(homePath, { replace: true, viewTransition: true });
+    navigate(homePath, { replace: true });
   }, [flat, homePath, navigate, tabs]);
 
   const reorderTabs = useCallback((activePath: string, overPath: string) => {
@@ -277,7 +277,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
   const refreshTab = useCallback(
     (path?: string) => {
       const target = path || currentPath.current;
-      clearResourceCache();
+      clearQueryCache();
       setRemountKeys((prev) => ({
         ...prev,
         [target]: (prev[target] ?? 0) + 1,

@@ -45,7 +45,6 @@ async fn host_build_constructs_runtime_without_tcp_bind() {
     let admin_di = built
         .container
         .resolve::<Arc<AdminRuntime<PermissionPolicy>>>()
-        .await
         .expect("AdminRuntime registered in container");
     assert!(Arc::ptr_eq(&built.admin, admin_di.as_ref()));
 

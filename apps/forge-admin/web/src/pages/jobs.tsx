@@ -65,6 +65,7 @@ export function JobsPage() {
   const allowEnqueue = hasPermission(permissions, "task", "enqueue");
   const allowSchedule = hasPermission(permissions, "task", "schedule");
   const resource = useAsyncResource(
+    ["jobs", "snapshot"],
     useCallback(async () => (await adminApi.jobs()).data, []),
     EMPTY_SNAPSHOT,
     { onError: (text) => message.error(text) },

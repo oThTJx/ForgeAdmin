@@ -83,10 +83,11 @@ import {
   useCompactLayout,
   type ResourceCardField,
 } from "../layout/compact";
-import { invalidateResourceCache } from "../shell/resource-cache";
+import { useQueryClient } from "@tanstack/react-query";
 import { ListSurfacePending } from "../shell/list-surface";
 import { tableLoading } from "../shell/table-loading";
 import {
+  invalidateListSurface,
   readListSurfaceSeed,
   useListSurface,
 } from "../shell/use-list-surface";
@@ -730,6 +731,7 @@ function CrudPage({
   formSurface,
   formWidth,
 }: CrudPageImplProps) {
+  const queryClient = useQueryClient();
   const { t, i18n } = useTranslation();
   const tr = useMemo(
     () => t as unknown as (key: string, vars?: Record<string, string | number>) => string,
@@ -757,7 +759,10 @@ function CrudPage({
         q: undefined,
         filters: { ...(fixedFilters ?? {}) },
       });
-  const listSeed = readListSurfaceSeed<Row>(listCacheKey(resource.listPath, defaultListQuery));
+  const listSeed = readListSurfaceSeed<Row>(
+    queryClient,
+    listCacheKey(resource.listPath, defaultListQuery),
+  );
   const list = useListSurface<Row>({
     initialPageSize: resource.pageSize,
     seed: listSeed,
@@ -826,8 +831,8 @@ function CrudPage({
   const relations = useRelationLabels(resource);
 
   const bustListCache = useCallback(() => {
-    invalidateResourceCache(resource.listPath);
-  }, [resource.listPath]);
+    void invalidateListSurface(queryClient, resource.listPath);
+  }, [queryClient, resource.listPath]);
 
   const fetchList = useCallback(
     async (overrides?: {

@@ -24,6 +24,8 @@ export function AuditPage() {
   const { message } = App.useApp();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [appliedFilters, setAppliedFilters] = useState<AuditQuery>({});
+  const [filterVersion, setFilterVersion] = useState(0);
   const [form] = Form.useForm<AuditQuery>();
   const tr = t as unknown as (key: string, vars?: Record<string, string | number>) => string;
   const resourceOptions = listSchemaResourceIds().map((resource) => ({
@@ -46,14 +48,15 @@ export function AuditPage() {
   }));
 
   const resource = useAsyncResource(
+    ["audit", page, pageSize, appliedFilters, filterVersion],
     useCallback(
       () =>
         adminApi.audit({
-          ...form.getFieldsValue(),
+          ...appliedFilters,
           limit: pageSize,
           offset: (page - 1) * pageSize,
         }),
-      [form, page, pageSize],
+      [appliedFilters, page, pageSize],
     ),
     { data: [] as AuditRow[], total: 0 },
     { onError: (text) => message.error(text) },
@@ -62,11 +65,10 @@ export function AuditPage() {
   const total = resource.data.total ?? rows.length;
   const hasRows = rows.length > 0;
 
-  // A new page changes the loader identity and reloads by itself; the same page
-  // needs an explicit refetch after filters change.
   const applyQuery = () => {
-    if (page === 1) void resource.reload();
-    else setPage(1);
+    setAppliedFilters(form.getFieldsValue());
+    setPage(1);
+    setFilterVersion((version) => version + 1);
   };
 
   const exportFile = async (format: "csv" | "json") => {

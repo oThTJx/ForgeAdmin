@@ -78,6 +78,7 @@ export function MessagingCampaignsPage() {
   const idempotencyKeyRef = useRef(newIdempotencyKey());
 
   const resource = useAsyncResource(
+    ["messaging", "campaigns", page, pageSize],
     useCallback(
       () =>
         adminApi.messagingCampaigns({

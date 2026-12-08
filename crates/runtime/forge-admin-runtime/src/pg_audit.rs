@@ -1,10 +1,11 @@
 //! Postgres-backed audit log (ADR-001 adapter — not Kernel).
 #![cfg(feature = "postgres")]
 
-use crate::audit::{AuditEntry, AuditFuture, AuditResult, AuditSink};
+use crate::audit::{AuditEntry, AuditFilter, AuditFuture, AuditResult, AuditSink};
 use forge_data::{Executor, Statement, Transaction, Value as DataValue};
 use forge_data_postgres::PgDatabase;
 use serde_json::Value as JsonValue;
+use sqlx::{Postgres, QueryBuilder};
 
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_audit (
@@ -19,6 +20,14 @@ CREATE TABLE IF NOT EXISTS forge_audit (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS forge_audit_created_idx ON forge_audit (created_at DESC);
+CREATE INDEX IF NOT EXISTS forge_audit_resource_created_idx
+    ON forge_audit (resource_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS forge_audit_action_created_idx
+    ON forge_audit (action, created_at DESC);
+CREATE INDEX IF NOT EXISTS forge_audit_actor_created_idx
+    ON forge_audit (actor_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS forge_audit_record_created_idx
+    ON forge_audit (record_id, created_at DESC);
 "#;
 
 #[derive(Clone)]
@@ -70,6 +79,31 @@ fn insert_statement(entry: &AuditEntry) -> Statement {
     )
 }
 
+fn push_filters<'a>(query: &mut QueryBuilder<'a, Postgres>, filter: &'a AuditFilter) {
+    if let Some(resource_ids) = &filter.allowed_resource_ids {
+        if resource_ids.is_empty() {
+            query.push(" AND FALSE");
+        } else {
+            query
+                .push(" AND resource_id = ANY(")
+                .push_bind(resource_ids)
+                .push(")");
+        }
+    }
+    if let Some(resource_id) = &filter.resource_id {
+        query.push(" AND resource_id = ").push_bind(resource_id);
+    }
+    if let Some(record_id) = &filter.record_id {
+        query.push(" AND record_id = ").push_bind(record_id);
+    }
+    if let Some(action) = &filter.action {
+        query.push(" AND action = ").push_bind(action);
+    }
+    if let Some(actor_user_id) = &filter.actor_user_id {
+        query.push(" AND actor_user_id = ").push_bind(actor_user_id);
+    }
+}
+
 impl AuditSink for PgAuditLog {
     fn append(&self, entry: AuditEntry) -> AuditFuture<'_, AuditResult<()>> {
         Box::pin(async move {
@@ -96,6 +130,82 @@ impl AuditSink for PgAuditLog {
 
     fn list_recent(&self, limit: usize) -> AuditFuture<'_, Vec<AuditEntry>> {
         Box::pin(async move { self.list_page(0, limit.min(10_000)).await })
+    }
+
+    fn query_page(
+        &self,
+        filter: &AuditFilter,
+        offset: usize,
+        limit: usize,
+    ) -> AuditFuture<'_, AuditResult<(Vec<AuditEntry>, u64)>> {
+        let filter = filter.clone();
+        Box::pin(async move {
+            let limit = limit.min(10_000) as i64;
+            let offset = offset as i64;
+            let mut page_query = QueryBuilder::<Postgres>::new(
+                "SELECT id, at_unix, actor_user_id, resource_id, record_id, action,
+                        before, after
+                 FROM forge_audit
+                 WHERE 1 = 1",
+            );
+            push_filters(&mut page_query, &filter);
+            page_query
+                .push(" ORDER BY created_at DESC LIMIT ")
+                .push_bind(limit);
+            page_query.push(" OFFSET ").push_bind(offset);
+
+            let mut count_query = QueryBuilder::<Postgres>::new(
+                "SELECT COUNT(*)::bigint FROM forge_audit WHERE 1 = 1",
+            );
+            push_filters(&mut count_query, &filter);
+
+            let (rows, count) = tokio::try_join!(
+                page_query
+                    .build_query_as::<(
+                        String,
+                        i64,
+                        Option<String>,
+                        String,
+                        Option<String>,
+                        String,
+                        Option<JsonValue>,
+                        Option<JsonValue>,
+                    )>()
+                    .fetch_all(self.db.pool()),
+                count_query
+                    .build_query_as::<(i64,)>()
+                    .fetch_one(self.db.pool())
+            )
+            .map_err(|e| e.to_string())?;
+            let total = count.0 as u64;
+            let entries = rows
+                .into_iter()
+                .map(
+                    |(
+                        id,
+                        at_unix,
+                        actor_user_id,
+                        resource_id,
+                        record_id,
+                        action,
+                        before,
+                        after,
+                    )| {
+                        AuditEntry {
+                            id,
+                            at_unix: at_unix as u64,
+                            actor_user_id,
+                            resource_id,
+                            record_id,
+                            action,
+                            before,
+                            after,
+                        }
+                    },
+                )
+                .collect();
+            Ok((entries, total))
+        })
     }
 
     fn list_page(&self, offset: usize, limit: usize) -> AuditFuture<'_, Vec<AuditEntry>> {

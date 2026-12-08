@@ -11,7 +11,7 @@ Plan 0：[Release Readiness and Contract Fidelity](superpowers/plans/2026-12-04-
 | # | 项 | 状态 | 证据 |
 |---|---|---|---|
 | R1 | 内嵌 profile / 任意 CWD 启动 | 已落地 | `forge-compose` embedded profile；host `--profile` / `FORGE_PROFILE_DIR` |
-| R2 | link-time Module registry + feature fail-closed | 已落地 | `forge-kernel` inventory；`scripts/check-registry-matrix.*` |
+| R2 | explicit Module registry + feature fail-closed | 已落地 | `apps/forge-admin/server/src/module_registry.rs`；`scripts/check-registry-matrix.*` |
 | R3 | 单一 host：`--profile` / `--role`（Admin \| Minimal） | 已落地 | `apps/forge-admin/server`；`apps/api-minimal` / `apps/worker` 为 profile 目录 |
 | R4 | 启动期 DI 校验 | 已落地 | host `build` 缺绑定失败 |
 | R5 | SQL 错误分类 + CJK query decode | 已落地 | `forge-admin-runtime` / `forge-web` / axum adapter tests |

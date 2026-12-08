@@ -55,7 +55,7 @@ pub use projection::{
 pub use xlsx::{export_bytes, import_rows};
 
 pub use action::{visible_actions, ActionContext, ActionFuture, ActionHandler, ActionOutcome};
-pub use audit::{AuditEntry, AuditFuture, AuditSink, MemoryAuditLog};
+pub use audit::{AuditEntry, AuditFilter, AuditFuture, AuditSink, MemoryAuditLog};
 pub use error::{AdminError, AdminResult};
 pub use field_validation::CompiledFieldValidator;
 pub use field_value::FieldValueParser;

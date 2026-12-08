@@ -439,7 +439,7 @@ async fn di_service_registered_by_module() {
         .module(CounterModule)
         .build()
         .unwrap();
-    let c: StdArc<Counter> = app.container().resolve().await.unwrap();
+    let c: StdArc<Counter> = app.container().resolve().unwrap();
     c.0.fetch_add(1, Ordering::SeqCst);
     assert_eq!(c.0.load(Ordering::SeqCst), 1);
     let _ = DiResult::Ok(());

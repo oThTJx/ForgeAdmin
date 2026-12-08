@@ -1,5 +1,5 @@
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { readResourceCache, writeResourceCache } from "./resource-cache";
 
 export type ListSurfacePage = {
   current: number;
@@ -25,6 +25,8 @@ function fromCachePayload<T>(payload: ListSurfaceCachePayload<T>): ListSurfaceSn
   return { rows: payload.data, total: payload.total };
 }
 
+const listSurfaceKey = (cacheKey: string) => ["list-surface", cacheKey] as const;
+
 /**
  * Shared list-surface state for admin tables/cards.
  *
@@ -38,6 +40,7 @@ export function useListSurface<T>(options?: {
   initialPageSize?: number;
   seed?: ListSurfaceSnapshot<T> | null;
 }) {
+  const queryClient = useQueryClient();
   const seed = options?.seed ?? null;
   const [rows, setRows] = useState<T[]>(() => seed?.rows ?? []);
   const [total, setTotal] = useState(() => seed?.total ?? 0);
@@ -60,16 +63,18 @@ export function useListSurface<T>(options?: {
   );
 
   const hydrate = useCallback((cacheKey: string): boolean => {
-    const hit = readResourceCache<ListSurfaceCachePayload<T>>(cacheKey);
+    const hit = queryClient.getQueryData<ListSurfaceCachePayload<T>>(
+      listSurfaceKey(cacheKey),
+    );
     if (!hit) return false;
-    const snapshot = fromCachePayload(hit.data);
+    const snapshot = fromCachePayload(hit);
     setRows(snapshot.rows);
     setTotal(snapshot.total);
     setReady(true);
     setFetching(false);
     setError(null);
     return true;
-  }, []);
+  }, [queryClient]);
 
   const begin = useCallback(() => {
     const next = ++seq.current;
@@ -93,10 +98,15 @@ export function useListSurface<T>(options?: {
       setReady(true);
       setFetching(false);
       setError(null);
-      if (cacheKey) writeResourceCache(cacheKey, toCachePayload(snapshot));
+      if (cacheKey) {
+        queryClient.setQueryData(
+          listSurfaceKey(cacheKey),
+          toCachePayload(snapshot),
+        );
+      }
       return true;
     },
-    [],
+    [queryClient],
   );
 
   const fail = useCallback((requestSeq: number, message: string, clearRows = true) => {
@@ -130,8 +140,23 @@ export function useListSurface<T>(options?: {
 }
 
 export function readListSurfaceSeed<T>(
+  queryClient: QueryClient,
   cacheKey: string,
 ): ListSurfaceSnapshot<T> | null {
-  const hit = readResourceCache<ListSurfaceCachePayload<T>>(cacheKey);
-  return hit ? fromCachePayload(hit.data) : null;
+  const hit = queryClient.getQueryData<ListSurfaceCachePayload<T>>(
+    listSurfaceKey(cacheKey),
+  );
+  return hit ? fromCachePayload(hit) : null;
+}
+
+export function invalidateListSurface(
+  queryClient: QueryClient,
+  path: string,
+) {
+  return queryClient.removeQueries({
+    predicate: (query) =>
+      query.queryKey[0] === "list-surface" &&
+      typeof query.queryKey[1] === "string" &&
+      query.queryKey[1].startsWith(path),
+  });
 }

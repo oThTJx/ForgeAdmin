@@ -1,4 +1,4 @@
-use crate::audit::{AuditEntry, AuditSink};
+use crate::audit::{AuditEntry, AuditFilter, AuditSink};
 use crate::error::{AdminError, AdminResult};
 use crate::field_validation::CompiledFieldValidator;
 use crate::policy::{
@@ -1249,71 +1249,148 @@ impl<P: AdminPolicy> AdminRuntime<P> {
         limit: usize,
         max_limit: usize,
     ) -> AdminResult<(Vec<crate::audit::AuditEntry>, u64)> {
+        self.list_audit_authorized_page_filtered(
+            principal,
+            AuditFilter::default(),
+            offset,
+            limit,
+            max_limit,
+        )
+        .await
+    }
+
+    /// Authorized audit page with client filters. Resource access is translated
+    /// into the sink query so recent rows from denied resources cannot starve
+    /// an otherwise valid page.
+    pub async fn list_audit_authorized_page_filtered(
+        &self,
+        principal: &AdminPrincipal,
+        filter: AuditFilter,
+        offset: usize,
+        limit: usize,
+        max_limit: usize,
+    ) -> AdminResult<(Vec<crate::audit::AuditEntry>, u64)> {
         if !principal.has_permission("audit.read") {
             return Err(AdminError::Forbidden("audit_read_denied"));
         }
         let max_limit = max_limit.clamp(1, 10_000);
         let limit = limit.clamp(1, max_limit);
         let offset = offset.min(10_000);
-        // Over-fetch then filter so authz / client filters still fill a page.
+
+        let allowed_resources: Vec<&AdminResourceSpec> = self
+            .specs
+            .values()
+            .filter(|resource| {
+                self.policy
+                    .can_access_resource(principal, resource)
+                    .allowed()
+            })
+            .collect();
+        let allowed_ids: Vec<String> = allowed_resources
+            .iter()
+            .map(|resource| resource.id.clone())
+            .collect();
+        if allowed_ids.is_empty()
+            || filter
+                .resource_id
+                .as_ref()
+                .is_some_and(|id| !allowed_ids.iter().any(|allowed| allowed == id))
+        {
+            return Ok((Vec::new(), 0));
+        }
+
+        let Some(sink) = &self.audit else {
+            return Ok((Vec::new(), 0));
+        };
+        let sink_filter = AuditFilter {
+            allowed_resource_ids: Some(allowed_ids),
+            ..filter
+        };
+        let record_scope_unbounded = allowed_resources
+            .iter()
+            .all(|resource| self.policy.record_scope(principal, resource) == RecordScope::All);
+        if record_scope_unbounded {
+            let (entries, total) = sink
+                .query_page(&sink_filter, offset, limit)
+                .await
+                .map_err(|error| AdminError::Message(format!("audit query failed: {error}")))?;
+            let entries = entries
+                .into_iter()
+                .filter_map(|entry| self.authorize_and_project_audit(principal, entry))
+                .collect();
+            return Ok((entries, total));
+        }
+
+        // Record-level scopes still require row policy evaluation. The sink has
+        // already removed denied resources and client-filter misses.
         let fetch = (offset.saturating_add(limit).saturating_mul(8)).clamp(limit, 10_000);
-        let raw = self.list_audit(fetch).await;
-        let sink_total = self.audit_count().await;
+        let (raw, sink_total) = sink
+            .query_page(&sink_filter, 0, fetch)
+            .await
+            .map_err(|error| AdminError::Message(format!("audit query failed: {error}")))?;
         let mut matched = Vec::new();
-        for mut entry in raw {
-            let Ok(resource) = self.resource(&entry.resource_id) else {
-                continue;
-            };
-            if !self
-                .policy
-                .can_access_resource(principal, resource)
-                .allowed()
-            {
-                continue;
+        for entry in raw {
+            if let Some(entry) = self.authorize_and_project_audit(principal, entry) {
+                matched.push(entry);
             }
-            let payload = entry.after.as_ref().or(entry.before.as_ref());
-            if let Some(data) = payload {
-                let record = Record {
-                    id: RecordId::new(entry.record_id.clone().unwrap_or_default()),
-                    data: data.clone(),
-                };
-                if authorize_view(&self.policy, principal, resource, &record).is_err() {
-                    continue;
-                }
-            }
-            if let Some(before) = entry.before.take() {
-                let projected = self.policy.project_record(
-                    principal,
-                    resource,
-                    Record {
-                        id: RecordId::new(entry.record_id.clone().unwrap_or_default()),
-                        data: before,
-                    },
-                );
-                entry.before = Some(projected.data);
-            }
-            if let Some(after) = entry.after.take() {
-                let projected = self.policy.project_record(
-                    principal,
-                    resource,
-                    Record {
-                        id: RecordId::new(entry.record_id.clone().unwrap_or_default()),
-                        data: after,
-                    },
-                );
-                entry.after = Some(projected.data);
-            }
-            matched.push(entry);
         }
         let total = if matched.len() < fetch {
-            // Scanned the available window; authorized total is exact within sink.
             matched.len() as u64
         } else {
-            // Window saturated — fall back to sink count as upper bound signal.
             sink_total.max(matched.len() as u64)
         };
         let page = matched.into_iter().skip(offset).take(limit).collect();
         Ok((page, total))
+    }
+
+    fn authorize_and_project_audit(
+        &self,
+        principal: &AdminPrincipal,
+        mut entry: AuditEntry,
+    ) -> Option<AuditEntry> {
+        let Ok(resource) = self.resource(&entry.resource_id) else {
+            return None;
+        };
+        if !self
+            .policy
+            .can_access_resource(principal, resource)
+            .allowed()
+        {
+            return None;
+        }
+        let payload = entry.after.as_ref().or(entry.before.as_ref());
+        if let Some(data) = payload {
+            let record = Record {
+                id: RecordId::new(entry.record_id.clone().unwrap_or_default()),
+                data: data.clone(),
+            };
+            if authorize_view(&self.policy, principal, resource, &record).is_err() {
+                return None;
+            }
+        }
+        if let Some(before) = entry.before.take() {
+            let projected = self.policy.project_record(
+                principal,
+                resource,
+                Record {
+                    id: RecordId::new(entry.record_id.clone().unwrap_or_default()),
+                    data: before,
+                },
+            );
+            entry.before = Some(projected.data);
+        }
+        if let Some(after) = entry.after.take() {
+            let projected = self.policy.project_record(
+                principal,
+                resource,
+                Record {
+                    id: RecordId::new(entry.record_id.clone().unwrap_or_default()),
+                    data: after,
+                },
+            );
+            entry.after = Some(projected.data);
+        }
+        Some(entry)
     }
 
     pub fn policy(&self) -> &P {

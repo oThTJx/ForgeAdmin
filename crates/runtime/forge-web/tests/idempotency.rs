@@ -17,7 +17,6 @@ fn env(
     if let Some(key) = key {
         headers.insert("idempotency-key", key.parse().unwrap());
     }
-    let scope = container.create_scope().unwrap();
     forge_web::RequestEnv::new(
         RequestParts {
             method,
@@ -28,7 +27,6 @@ fn env(
         },
         bytes::Bytes::new(),
         container.clone(),
-        scope,
     )
 }
 

@@ -2,7 +2,6 @@
 
 #[cfg(feature = "module-mall")]
 mod with_mall {
-    use forge_kernel::module::compiled;
     use forge_module_mall::{
         MallModule, ADMIN_ROUTE_PREFIX, COMPONENT_KEY, MODULE_ID, RESOURCE_ID, TABLE_NAME,
     };
@@ -11,7 +10,7 @@ mod with_mall {
     #[test]
     fn mall_compiled_and_strip_markers_present() {
         assert!(
-            compiled(MODULE_ID).is_some(),
+            forge_admin_server::module_registry::entry(MODULE_ID).is_some(),
             "mall module must be linked when module-mall is on"
         );
         let m = MallModule::strip_markers();
@@ -50,7 +49,6 @@ mod with_mall {
 
 #[cfg(feature = "module-affiliate")]
 mod with_affiliate {
-    use forge_kernel::module::compiled;
     use forge_module_affiliate::{
         AffiliateModule, ADMIN_ROUTE_PREFIX, COMPONENT_KEY, MODULE_ID, RESOURCE_ID, TABLE_NAME,
     };
@@ -58,7 +56,7 @@ mod with_affiliate {
     #[test]
     fn affiliate_compiled_and_strip_markers_present() {
         assert!(
-            compiled(MODULE_ID).is_some(),
+            forge_admin_server::module_registry::entry(MODULE_ID).is_some(),
             "affiliate module must be linked when module-affiliate is on"
         );
         let m = AffiliateModule::strip_markers();
@@ -105,12 +103,10 @@ mod with_affiliate {
 
 #[cfg(not(feature = "module-mall"))]
 mod without_mall {
-    use forge_kernel::module::compiled;
-
     #[test]
     fn mall_not_compiled_when_feature_off() {
         assert!(
-            compiled("forge.module.mall").is_none(),
+            forge_admin_server::module_registry::entry("forge.module.mall").is_none(),
             "mall must not be linked in base strip"
         );
     }

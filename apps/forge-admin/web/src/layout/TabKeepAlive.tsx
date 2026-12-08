@@ -5,6 +5,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -40,6 +41,22 @@ const KeepAlivePane = memo(function KeepAlivePane({
     retryComponent(Comp);
     onRefresh(tab.path);
   }, [Comp, onRefresh, tab.path]);
+  const body = useMemo(
+    () =>
+      Comp ? (
+        <TabErrorBoundary
+          resetKey={`${tab.path}:${remount}`}
+          onRetry={retry}
+        >
+          <Suspense
+            fallback={<PageSkeleton layout={pageArchetype(tab.component_key)} />}
+          >
+            <Comp key={`${tab.path}:${remount}`} />
+          </Suspense>
+        </TabErrorBoundary>
+      ) : null,
+    [Comp, remount, retry, tab.component_key, tab.path],
+  );
 
   if (!Comp) {
     return (
@@ -75,16 +92,7 @@ const KeepAlivePane = memo(function KeepAlivePane({
         data-tab-path={tab.path}
       >
         <TabActiveContext.Provider value={active}>
-          <TabErrorBoundary
-            resetKey={`${tab.path}:${remount}`}
-            onRetry={retry}
-          >
-            <Suspense
-              fallback={<PageSkeleton layout={pageArchetype(tab.component_key)} />}
-            >
-              <Comp key={`${tab.path}:${remount}`} />
-            </Suspense>
-          </TabErrorBoundary>
+          {body}
         </TabActiveContext.Provider>
       </div>
     </Activity>

@@ -109,7 +109,7 @@ describe("TabKeepAlive", () => {
     await i18n.changeLanguage("en-US");
   });
 
-  it("does not rerender unrelated cached pages when the active tab changes", () => {
+  it("does not rerender cached page bodies when the active tab changes", () => {
     const { rerender } = render(renderTabShell());
 
     tabState.active = "/system/users";
@@ -128,7 +128,7 @@ describe("TabKeepAlive", () => {
     rerender(renderTabShell());
 
     expect(renderCounts.dashboard).toBe(0);
-    expect(renderCounts.users).toBe(1);
-    expect(renderCounts.roles).toBe(1);
+    expect(renderCounts.users).toBe(0);
+    expect(renderCounts.roles).toBe(0);
   });
 });

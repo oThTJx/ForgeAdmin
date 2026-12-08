@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,13 +59,15 @@ describe("MessagingCampaignsPage", () => {
     "requires a final audience confirmation before sending a broadcast",
     async () => {
       render(
-        <I18nextProvider i18n={i18n}>
-          <ConfigProvider>
-            <App>
-              <MessagingCampaignsPage />
-            </App>
-          </ConfigProvider>
-        </I18nextProvider>,
+        <QueryClientProvider client={new QueryClient()}>
+          <I18nextProvider i18n={i18n}>
+            <ConfigProvider>
+              <App>
+                <MessagingCampaignsPage />
+              </App>
+            </ConfigProvider>
+          </I18nextProvider>
+        </QueryClientProvider>,
       );
 
       await waitFor(() => expect(listCampaigns).toHaveBeenCalled());

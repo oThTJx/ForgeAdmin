@@ -97,7 +97,6 @@ fn env_req(
     path: &str,
     headers: HeaderMap,
 ) -> forge_web::RequestEnv {
-    let scope = container.create_scope().unwrap();
     forge_web::RequestEnv::new(
         RequestParts {
             method: Method::GET,
@@ -108,7 +107,6 @@ fn env_req(
         },
         bytes::Bytes::new(),
         container.clone(),
-        scope,
     )
 }
 

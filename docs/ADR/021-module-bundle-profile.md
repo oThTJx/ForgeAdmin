@@ -19,9 +19,10 @@ DeepSeek Harness composes a process from Cordis plugins via Profile → ordered 
 7. **Migrations / jobs**: Modules register `MigrationContribution` /
    `JobHandlerContribution` (definition + handler); the Profile host installs into
    `JobRegistry` and owns the linear migration ledger.  
-8. **Single DI graph**: Host seeds foundations into `ModuleAppBuilder` → modules
-   `register` / `bind*` → host binds Shared* on `ModuleRegistration` → `finish()` seals
-   one Container (no second `ContainerBuilder` for request DI).  
+8. **Single service registry**: Host seeds foundations into `ModuleAppBuilder` →
+   modules `register` / `bind*` → host binds Shared* on `ModuleRegistration` →
+   `finish()` seals one immutable singleton registry. ADR-025 supersedes the
+   scoped/transient runtime-container interpretation of this item.
 9. **CRUD providers**: Modules build providers from injected `Executor` and contribute
    `ResourceProviderContribution` (+ optional `bind_named`); host only pairs them with specs.
 

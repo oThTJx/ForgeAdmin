@@ -50,6 +50,7 @@ export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const resource = useAsyncResource(
+    ["integrations", "providers", kind],
     useCallback(async () => {
       const res = await adminApi.integrations.list();
       const all = (res.providers ?? []) as ProviderCard[];
@@ -58,7 +59,6 @@ export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
     [] as ProviderCard[],
     {
       onError: (text) => message.error(text),
-      cacheKey: `integrations:providers:${kind}`,
     },
   );
   const providers = resource.data;
@@ -127,9 +127,10 @@ function PaymentEventsPanel() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   const resource = useAsyncResource(
+    ["integrations", "payment-events"],
     useCallback(() => adminApi.integrations.paymentEvents({ start: 0, limit: 50 }), []),
     { data: [] as PaymentEventRow[], total: 0 },
-    { onError: (text) => message.error(text), cacheKey: "integrations:payment-events" },
+    { onError: (text) => message.error(text) },
   );
   const rows = resource.data.data ?? [];
 

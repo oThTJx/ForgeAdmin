@@ -22,6 +22,7 @@ export function DictsPage() {
   const [manageOpen, setManageOpen] = useState(false);
 
   const resource = useAsyncResource(
+    ["dicts", "list"],
     useCallback(
       () =>
         client
@@ -37,7 +38,6 @@ export function DictsPage() {
           if (previous && next.some((row) => row.code === previous)) return previous;
           return next[0]?.code ?? null;
         }),
-      cacheKey: "dicts:list",
     },
   );
   const types = resource.data;

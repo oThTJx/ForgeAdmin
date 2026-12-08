@@ -1,4 +1,4 @@
-//! Host DI graph: missing required deps fail at `ContainerBuilder::build`.
+//! Service registry behavior for host bindings.
 
 use forge_admin_runtime::{AdminRuntime, PermissionPolicy};
 use forge_data::{Executor, MemoryDatabase};
@@ -8,44 +8,30 @@ use std::sync::Arc;
 type AppAdmin = Arc<AdminRuntime<PermissionPolicy>>;
 
 #[test]
-fn admin_runtime_without_executor_fails_at_build() {
-    let mut b = ContainerBuilder::new();
+fn registered_admin_and_executor_resolve() {
+    let mut builder = ContainerBuilder::new();
     let admin: AppAdmin = Arc::new(AdminRuntime::new(PermissionPolicy::new()));
-    b.singleton::<AppAdmin>(move || Ok(admin.clone()))
+    let executor: Arc<dyn Executor> = Arc::new(MemoryDatabase::new());
+    builder
+        .singleton::<AppAdmin>(move || Ok(admin.clone()))
         .expect("register admin");
-    b.depend::<AppAdmin, dyn Executor>()
-        .expect("declare AdminRuntime → Executor");
+    builder
+        .bind::<dyn Executor>(move || Ok(executor.clone()))
+        .expect("register executor");
+    let container = builder.build().expect("build");
 
-    let err = match b.build() {
-        Err(e) => e,
-        Ok(_) => panic!("missing Executor must fail closed"),
-    };
-    match err {
-        DiError::MissingDependency {
-            consumer,
-            dependency,
-        } => {
-            let c = consumer.to_string();
-            let d = dependency.to_string();
-            assert!(
-                c.contains("AdminRuntime") || c.contains("Arc"),
-                "consumer={c}"
-            );
-            assert!(d.contains("Executor"), "dependency={d}");
-        }
-        other => panic!("expected MissingDependency, got {other}"),
-    }
+    assert!(Arc::ptr_eq(
+        &container.resolve::<AppAdmin>().expect("admin"),
+        &container.resolve::<AppAdmin>().expect("admin again"),
+    ));
+    assert!(container.resolve::<dyn Executor>().is_ok());
 }
 
 #[test]
-fn admin_runtime_with_executor_builds() {
-    let mut b = ContainerBuilder::new();
-    let admin: AppAdmin = Arc::new(AdminRuntime::new(PermissionPolicy::new()));
-    let exec: Arc<dyn Executor> = Arc::new(MemoryDatabase::new());
-    b.singleton::<AppAdmin>(move || Ok(admin.clone()))
-        .expect("register admin");
-    b.bind::<dyn Executor>(move || Ok(exec.clone()))
-        .expect("register executor");
-    b.depend::<AppAdmin, dyn Executor>().expect("declare edge");
-    b.build().expect("graph with Executor should build");
+fn missing_service_fails_when_resolved() {
+    let container = ContainerBuilder::new().build().unwrap();
+    assert!(matches!(
+        container.resolve::<dyn Executor>(),
+        Err(DiError::NotRegistered(_))
+    ));
 }

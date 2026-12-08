@@ -2,7 +2,7 @@
 
 #[cfg(feature = "module-case-analysis")]
 mod with_case_analysis {
-    use forge_kernel::module::{compiled, ModuleAppBuilder};
+    use forge_kernel::module::ModuleAppBuilder;
     use forge_module_case_analysis::{
         CaseAnalysisModule, COMPONENT_KEY, MENU_ID, MODULE_ID, RUN_KIND,
     };
@@ -10,7 +10,7 @@ mod with_case_analysis {
     #[test]
     fn case_analysis_compiled_and_contributes_run_entry() {
         assert!(
-            compiled(MODULE_ID).is_some(),
+            forge_admin_server::module_registry::entry(MODULE_ID).is_some(),
             "case-analysis must be linked when module-case-analysis is on"
         );
         let mut app = ModuleAppBuilder::new()
@@ -33,12 +33,10 @@ mod with_case_analysis {
 
 #[cfg(not(feature = "module-case-analysis"))]
 mod without_case_analysis {
-    use forge_kernel::module::compiled;
-
     #[test]
     fn case_analysis_not_compiled_when_feature_off() {
         assert!(
-            compiled("forge.module.case_analysis").is_none(),
+            forge_admin_server::module_registry::entry("forge.module.case_analysis").is_none(),
             "case-analysis must stay off the base binary"
         );
     }

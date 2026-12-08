@@ -27,7 +27,6 @@ async fn create(ValidatedJson(input): ValidatedJson<CreateUser>) -> Json<serde_j
 }
 
 fn env_post(container: &forge_kernel::di::Container, body: &str) -> forge_web::RequestEnv {
-    let scope = container.create_scope().unwrap();
     forge_web::RequestEnv::new(
         RequestParts {
             method: Method::POST,
@@ -38,7 +37,6 @@ fn env_post(container: &forge_kernel::di::Container, body: &str) -> forge_web::R
         },
         bytes::Bytes::from(body.to_string()),
         container.clone(),
-        scope,
     )
 }
 

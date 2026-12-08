@@ -20,6 +20,3 @@ pub use dev_mode::{
 };
 pub use hot_swap::HotSwap;
 
-/// Re-export so Module crates can submit via [`forge_module_registration!`] without
-/// a direct `inventory` dependency.
-pub use inventory;

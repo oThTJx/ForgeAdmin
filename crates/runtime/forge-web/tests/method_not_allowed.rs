@@ -11,7 +11,6 @@ fn env(
     method: Method,
     path: &str,
 ) -> forge_web::RequestEnv {
-    let scope = container.create_scope().unwrap();
     forge_web::RequestEnv::new(
         RequestParts {
             method,
@@ -22,7 +21,6 @@ fn env(
         },
         bytes::Bytes::new(),
         container.clone(),
-        scope,
     )
 }
 

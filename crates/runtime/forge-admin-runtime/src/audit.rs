@@ -10,6 +10,46 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub type AuditFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type AuditResult<T> = Result<T, String>;
 
+/// Sink-level audit filters. Resource authorization is carried separately so
+/// Postgres can apply it before rows leave the database.
+#[derive(Debug, Clone, Default)]
+pub struct AuditFilter {
+    pub allowed_resource_ids: Option<Vec<String>>,
+    pub resource_id: Option<String>,
+    pub record_id: Option<String>,
+    pub action: Option<String>,
+    pub actor_user_id: Option<String>,
+}
+
+impl AuditFilter {
+    pub fn matches(&self, entry: &AuditEntry) -> bool {
+        if let Some(allowed) = &self.allowed_resource_ids {
+            if !allowed.iter().any(|id| id == &entry.resource_id) {
+                return false;
+            }
+        }
+        self.resource_id
+            .as_ref()
+            .map(|value| value == &entry.resource_id)
+            .unwrap_or(true)
+            && self
+                .record_id
+                .as_ref()
+                .map(|value| entry.record_id.as_ref() == Some(value))
+                .unwrap_or(true)
+            && self
+                .action
+                .as_ref()
+                .map(|value| value == &entry.action)
+                .unwrap_or(true)
+            && self
+                .actor_user_id
+                .as_ref()
+                .map(|value| entry.actor_user_id.as_ref() == Some(value))
+                .unwrap_or(true)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AuditEntry {
     pub id: String,
@@ -65,6 +105,29 @@ impl AuditEntry {
 pub trait AuditSink: Send + Sync {
     fn append(&self, entry: AuditEntry) -> AuditFuture<'_, AuditResult<()>>;
     fn list_recent(&self, limit: usize) -> AuditFuture<'_, Vec<AuditEntry>>;
+
+    /// Filtered page plus total. Backends should compile filters into their
+    /// native query instead of fetching a recent window into memory.
+    fn query_page(
+        &self,
+        filter: &AuditFilter,
+        offset: usize,
+        limit: usize,
+    ) -> AuditFuture<'_, AuditResult<(Vec<AuditEntry>, u64)>> {
+        let filter = filter.clone();
+        Box::pin(async move {
+            let rows = self.list_recent(10_000).await;
+            let matching: Vec<_> = rows
+                .into_iter()
+                .filter(|entry| filter.matches(entry))
+                .collect();
+            let total = matching.len() as u64;
+            Ok((
+                matching.into_iter().skip(offset).take(limit).collect(),
+                total,
+            ))
+        })
+    }
 
     /// Newest-first page. Default skips via `list_recent(offset + limit)`.
     fn list_page(&self, offset: usize, limit: usize) -> AuditFuture<'_, Vec<AuditEntry>> {
@@ -133,6 +196,27 @@ impl AuditSink for MemoryAuditLog {
             let guard = self.entries.lock().expect("poison");
             let newest: Vec<_> = guard.iter().rev().cloned().collect();
             newest.into_iter().skip(offset).take(limit).collect()
+        })
+    }
+
+    fn query_page(
+        &self,
+        filter: &AuditFilter,
+        offset: usize,
+        limit: usize,
+    ) -> AuditFuture<'_, AuditResult<(Vec<AuditEntry>, u64)>> {
+        let filter = filter.clone();
+        Box::pin(async move {
+            let guard = self.entries.lock().expect("poison");
+            let mut total = 0u64;
+            let mut page = Vec::with_capacity(limit);
+            for entry in guard.iter().rev().filter(|entry| filter.matches(entry)) {
+                if total >= offset as u64 && page.len() < limit {
+                    page.push(entry.clone());
+                }
+                total += 1;
+            }
+            Ok((page, total))
         })
     }
 

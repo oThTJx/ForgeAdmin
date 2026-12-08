@@ -43,6 +43,7 @@ export function FilesPage() {
   const [uploading, setUploading] = useState(false);
 
   const resource = useAsyncResource(
+    ["storage", "files", page, pageSize, query],
     useCallback(
       () => adminApi.files({ page, page_size: pageSize, q: query || undefined }),
       [page, pageSize, query],

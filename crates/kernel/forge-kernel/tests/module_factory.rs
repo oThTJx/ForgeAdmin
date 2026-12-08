@@ -1,7 +1,7 @@
 use forge_kernel::forge_module_registration;
 use forge_kernel::module::{
-    compiled, compiled_ids, Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext,
-    ModuleRegistrar, ModuleResult, ModuleShutdownContext, ServiceBag,
+    Module, ModuleBuildContext, ModuleDescriptor, ModuleInitContext, ModuleRegistrar,
+    ModuleResult, ModuleShutdownContext, ServiceBag,
 };
 use std::future::Future;
 use std::pin::Pin;
@@ -51,13 +51,14 @@ forge_module_registration!(TEST_ID, test_descriptor, |ctx| {
 });
 
 #[test]
-fn compiled_entry_exposes_descriptor_and_requires_service() {
-    let entry = compiled(TEST_ID).expect("test module submitted");
-    assert_eq!((entry.descriptor)().id.as_str(), TEST_ID);
-    assert!(compiled_ids().binary_search(&TEST_ID).is_ok());
+fn generated_registration_exposes_descriptor_and_requires_service() {
+    assert_eq!(
+        __forge_module_registration::descriptor().id.as_str(),
+        TEST_ID
+    );
 
     let empty = ModuleBuildContext::new(Arc::new(ServiceBag::new()));
-    let msg = match (entry.build)(&empty) {
+    let msg = match __forge_module_registration::build(&empty) {
         Ok(_) => panic!("missing TestService should fail"),
         Err(err) => err.to_string(),
     };
@@ -69,11 +70,6 @@ fn compiled_entry_exposes_descriptor_and_requires_service() {
     let mut bag = ServiceBag::new();
     bag.insert(Arc::new(TestService));
     let ctx = ModuleBuildContext::new(Arc::new(bag));
-    let module = (entry.build)(&ctx).expect("build with service");
+    let module = __forge_module_registration::build(&ctx).expect("build with service");
     assert_eq!(module.descriptor().id.as_str(), TEST_ID);
-}
-
-#[test]
-fn unknown_id_is_none() {
-    assert!(compiled("forge.module.nope").is_none());
 }

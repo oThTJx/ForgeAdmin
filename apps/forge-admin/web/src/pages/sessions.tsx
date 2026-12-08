@@ -18,9 +18,10 @@ export function SessionsPage() {
   const permissions = identity?.permissions ?? [];
   const allowKick = hasPermission(permissions, "system.session", "kick");
   const resource = useAsyncResource(
+    ["sessions"],
     useCallback(() => adminApi.sessions(), []),
     { data: [] as SessionRow[] },
-    { onError: (text) => message.error(text), cacheKey: "sessions:list" },
+    { onError: (text) => message.error(text) },
   );
   const rows = resource.data.data ?? [];
   const hasRows = rows.length > 0;

@@ -31,6 +31,7 @@ export function MessagingDeliveriesPage() {
   const [campaignId, setCampaignId] = useState(searchParams.get("campaign_id") ?? "");
 
   const resource = useAsyncResource(
+    ["messaging", "deliveries", page, pageSize, campaignId.trim()],
     useCallback(
       () =>
         adminApi.messagingDeliveries({
