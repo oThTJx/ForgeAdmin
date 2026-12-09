@@ -5,6 +5,7 @@ use forge_run::{
     artifact_object_key, ArtifactError, Citation, NewArtifact, RunArtifactStore, RunId,
 };
 use forge_storage::MemoryObjectStore;
+use futures_util::StreamExt;
 
 #[tokio::test]
 async fn tenants_are_isolated_and_citations_carry_path_version() {
@@ -78,8 +79,10 @@ async fn artifact_store_uses_injected_object_store() {
         .await
         .expect("put");
     let key = ObjectKey::new(stored.key.clone()).expect("key");
-    assert_eq!(
-        objects.get_bytes(&key).await.expect("object"),
-        b"durable bytes"
-    );
+    let mut read = objects.open(&key).await.expect("object");
+    let mut bytes = Vec::new();
+    while let Some(chunk) = read.body.next().await {
+        bytes.extend_from_slice(&chunk.expect("chunk"));
+    }
+    assert_eq!(bytes, b"durable bytes");
 }

@@ -2254,11 +2254,13 @@ dependencies = [
 name = "forge-run"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "forge-contracts",
  "forge-data-postgres",
  "forge-kernel",
  "forge-storage",
  "forge-workflow",
+ "futures-util",
  "serde",
  "serde_json",
  "sqlx",

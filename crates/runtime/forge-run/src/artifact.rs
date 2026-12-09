@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use forge_contracts::run::{ArtifactRef, RunId};
 use forge_contracts::storage::{ObjectKey, ObjectStore, ObjectStoreError, PutObject};
 use forge_storage::MemoryObjectStore;
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -96,7 +97,7 @@ impl RunArtifactStore {
         self.objects
             .put(PutObject {
                 key: key.clone(),
-                bytes: artifact.bytes,
+                bytes: artifact.bytes.into(),
                 content_type: "application/octet-stream".into(),
             })
             .await?;
@@ -136,7 +137,12 @@ impl RunArtifactStore {
         }
         let object_key =
             ObjectKey::new(key.to_string()).map_err(|e| ArtifactError::Invalid(e.to_string()))?;
-        let bytes = self.objects.get_bytes(&object_key).await?;
+        let mut read = self.objects.open(&object_key).await?;
+        let mut bytes = Vec::with_capacity(read.metadata.size as usize);
+        while let Some(chunk) = read.body.next().await {
+            let chunk = chunk?;
+            bytes.extend_from_slice(&chunk);
+        }
         Ok((bytes, meta))
     }
 }
