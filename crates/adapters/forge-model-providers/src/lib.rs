@@ -9,6 +9,7 @@ pub mod anthropic_messages;
 pub mod http;
 pub mod openai_chat;
 pub mod openai_responses;
+pub mod vector;
 
 use std::sync::Arc;
 
@@ -21,6 +22,7 @@ pub use http::{
 };
 pub use openai_chat::OpenAiChatAdapter;
 pub use openai_responses::OpenAiResponsesAdapter;
+pub use vector::{OpenAiEmbeddingAdapter, OpenAiStyleRerankAdapter};
 
 /// Register built-in protocol adapters into the compile-time registry.
 pub fn register_builtins(
@@ -31,6 +33,12 @@ pub fn register_builtins(
     registry.register(Arc::new(OpenAiResponsesAdapter::with_shared(Arc::clone(
         &http,
     ))))?;
-    registry.register(Arc::new(AnthropicMessagesAdapter::with_shared(http)))?;
+    registry.register(Arc::new(AnthropicMessagesAdapter::with_shared(Arc::clone(
+        &http,
+    ))))?;
+    registry.register(Arc::new(OpenAiEmbeddingAdapter::with_shared(Arc::clone(
+        &http,
+    ))))?;
+    registry.register(Arc::new(OpenAiStyleRerankAdapter::with_shared(http)))?;
     Ok(())
 }

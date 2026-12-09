@@ -345,18 +345,11 @@ pub fn sse_json_stream(bytes: ByteStream) -> SseJsonStream {
                 }
 
                 match state.bytes.next().await {
-                    None => {
-                        state.done = true;
-                        return None;
-                    }
-                    Some(Err(err)) => {
-                        state.done = true;
-                        return Some((Err(err), state));
-                    }
+                    None => return None,
+                    Some(Err(err)) => return Some((Err(err), state)),
                     Some(Ok(chunk)) => match std::str::from_utf8(&chunk) {
                         Ok(text) => state.buffer.push_str(text),
                         Err(_) => {
-                            state.done = true;
                             return Some((
                                 Err(AiError::new(
                                     error_codes::AI_INVALID_PROVIDER_RESPONSE,
