@@ -69,6 +69,9 @@ than additional fields on the existing provider cards.
   payment authority after migration.
 - Treating a real WeChat API v3 sandbox as available when the provider
   does not supply a general-purpose sandbox.
+- Migrating, retaining, dual-reading, forwarding, or preserving the old
+  payment provider cards, callbacks, events, or client payment fields.
+  The repository is under active development; this is a clean cutover.
 
 ## 4. Decision Summary
 
@@ -218,6 +221,7 @@ An application is a provider-side application identity.
 IntegrationApplication
   id
   tenant_id
+  connection_id
   provider
   app_type             wechat_oa | wechat_mnp | wechat_app | alipay_app
   app_id
@@ -227,13 +231,18 @@ IntegrationApplication
 ```
 
 Application secrets are stored by secret reference in the integration
-vault. `app_id` is not treated as secret.
+connection named by `connection_id`. `app_id` is not treated as secret.
+The same external application must not be configured twice.
 
 The uniqueness rule is:
 
 ```text
-UNIQUE (tenant_id, provider, app_type, app_id)
+UNIQUE (provider, app_type, app_id)
 ```
+
+Applications are tenant-owned in the first delivery. Cross-tenant sharing
+of one provider application is not supported; attempts to bind an
+application across tenants fail closed.
 
 ### 7.2 Merchant Credential
 
@@ -244,6 +253,7 @@ material.
 MerchantCredential
   id
   tenant_id
+  connection_id
   provider
   merchant_id
   display_name
@@ -251,27 +261,58 @@ MerchantCredential
   config_version
 ```
 
-Secrets and key material are referenced by stable key identifiers rather
-than stored in payment tables.
+Merchant signing material is referenced through the integration connection
+identified by `connection_id` and stable key identifiers rather than stored
+in payment tables.
 
 WeChat credentials include:
 
 - merchant private key
 - merchant certificate serial
 - API v3 key
-- platform public key or platform certificate set with key IDs
 
 Alipay credentials include:
 
 - application private key or certificate
-- Alipay public key or platform certificate set
 - seller ID when supplied
 
 The uniqueness rule is:
 
 ```text
-UNIQUE (tenant_id, provider, merchant_id)
+UNIQUE (provider, merchant_id)
 ```
+
+Merchant credentials are tenant-owned in the first delivery. Cross-tenant
+sharing is not supported.
+
+### 7.2.1 Provider Trust Keys
+
+Provider verification material is not a merchant signing secret. WeChat
+platform public keys and platform certificates are provider-level trusted
+keys. Alipay verification keys may be application- or merchant-scoped; the
+same record carries the scope explicitly.
+
+```text
+ProviderTrustKey
+  id
+  provider
+  scope               provider | application | merchant
+  scope_id
+  key_id
+  secret_ref
+  valid_from
+  valid_until
+  enabled
+```
+
+Uniqueness:
+
+```text
+UNIQUE (provider, scope, scope_id, key_id)
+```
+
+Trusted keys support overlap during rotation. Notification verification
+selects a key by the provider key identifier and not by "latest".
 
 ### 7.3 Payment Binding
 
@@ -287,6 +328,9 @@ PaymentBinding
   merchant_credential_id
   enabled
 ```
+
+The application, merchant credential, and binding must belong to the same
+tenant. Cross-tenant references fail closed.
 
 `public_id` is an opaque, non-secret identifier used in callback URLs.
 It is not an API secret and must not be reused after a binding is
@@ -311,6 +355,7 @@ PaymentMethod
   provider
   scene
   display_name
+  allowed_return_urls
   enabled
   config_version
 ```
@@ -329,6 +374,11 @@ Examples:
 
 The client chooses `method_id`; it never chooses an AppID, merchant ID,
 or raw provider scene values.
+
+`allowed_return_urls` is a normalized allowlist used by redirect-return
+flows. Empty means no redirect return is allowed. Redirect targets must be
+absolute HTTPS URLs, must not contain user-info, and must match an exact
+allowlist entry.
 
 The method ID is opaque and stable. Uniqueness:
 
@@ -471,6 +521,17 @@ pub struct PayableSnapshot {
     pub payable: bool,
 }
 
+pub struct PayerCredential<'a> {
+    pub bearer_token: &'a str,
+}
+
+pub trait PaymentPayerAuth: Send + Sync {
+    fn require_payer<'a>(
+        &'a self,
+        credential: PayerCredential<'a>,
+    ) -> PaymentFuture<'a, PaymentPrincipal>;
+}
+
 pub trait PayableResolver: Send + Sync {
     fn source(&self) -> &str;
     async fn resolve(
@@ -512,6 +573,11 @@ pub enum PaymentAction {
     MiniProgramTradeNo(String),
 }
 ```
+
+`FormHtml` is not display HTML. It may only be submitted through a
+controlled form POST or rendered inside a sandboxed iframe with no
+same-origin privileges, scripts, top navigation, or access to application
+credentials.
 
 The response also includes:
 
@@ -697,7 +763,7 @@ Snapshot contents:
 - bindings
 - methods
 - adapter instances
-- trusted key versions
+- provider/application/merchant-scoped trusted key versions
 - public callback base URL
 - configuration generation
 
@@ -716,8 +782,9 @@ path never constructs an SDK client or reads plaintext secrets.
 
 Key rotation must support overlapping validity. WeChat notifications use
 the provider key identifier to select a trusted public key or
-certificate. Old outbound merchant keys may remain valid for in-flight
-attempts according to an explicit retirement timestamp.
+certificate. Trusted verification keys are shared through the provider
+trust store rather than copied into every merchant record. Merchant
+credential versions contain only signing material.
 
 ## 11. SDK Strategy
 
@@ -751,12 +818,15 @@ error model.
 
 ### 12.1 Admin
 
-Recommended payment configuration and operations surfaces:
+The configuration surface is one predictable payment workbench with
+sections or tabs:
 
 - applications
-- merchant credentials
-- bindings
-- payment methods
+- merchant credentials and trust keys
+- bindings and payment methods
+
+Runtime operations remain a separate page:
+
 - payment attempts
 - notifications
 - refunds
@@ -812,8 +882,18 @@ Creation body:
 }
 ```
 
-The C-end API returns only methods enabled for the caller's tenant and
-client type. Attempt lookup checks tenant and payable ownership.
+The C-end API returns only methods enabled for the caller's tenant. Attempt
+lookup checks tenant and payable ownership.
+
+The payment Module requires a `payer.auth` Seam. The host binds
+`PaymentPayerAuth` through a typed slot, normally implemented by the member
+Module. Without payer authentication, C-end payment routes are not mounted
+and Module startup fails closed.
+
+Redirect-return URLs are resolved from the method allowlist. A caller
+cannot submit an arbitrary return URL. `FormHtml` is returned with an
+explicit rendering policy that the client must obey; the Admin/C-end
+renderer never uses `dangerouslySetInnerHTML` directly.
 
 ### 12.3 Capabilities
 
@@ -858,6 +938,7 @@ signatures, keys, personal data, or internal endpoints.
 Mandatory controls:
 
 - Server-side tenant scope on every configuration and payment read/write.
+- Payer authentication through `payer.auth`; no anonymous C-end payment.
 - Callback tenant resolved from the binding, never from a request header.
 - Server-generated merchant order numbers.
 - Signature verification before parsing or trusting callback data.
@@ -866,26 +947,33 @@ Mandatory controls:
 - Idempotency constraints in the database, not only in application checks.
 - Secret values never returned by Admin and never included in audit.
 - Raw callback bodies not logged.
+- Redirect return URLs checked against the method allowlist.
+- Provider form HTML rendered only in a controlled form POST or sandboxed
+  iframe.
 - Callback URLs use opaque binding public IDs.
 - No fallback to dry-run settlement in production profiles.
 - Enabling an invalid configuration keeps the previous snapshot active
   and reports apply failure.
 
-## 15. Migration Strategy
+## 15. Clean Cutover
 
 Published migration fragments remain immutable. Add new fragment versions
-for every schema change.
+that establish the new structure and remove obsolete payment structures.
+There is no payment-data compatibility migration.
 
 ### 15.1 Integrations
 
-1. Add application, merchant credential, and key version tables.
-2. Add stable connection-instance identifiers.
-3. Backfill `wechat_oa`, `wechat_mnp`, and `wechat_open` into application
-   records.
-4. Backfill `wechat_pay` and `alipay` into merchant credential records.
-5. Create default bindings and methods where enough information exists.
-6. Mark incomplete legacy records as requiring operator completion.
-7. Keep secrets encrypted under the same pepper.
+1. Add application, merchant credential, connection binding, and provider
+   trust-key tables.
+2. Add stable connection-instance references for application and merchant
+   secrets.
+3. Delete old `wechat_pay` and `alipay` payment provider rows and their
+   associated secrets.
+4. Delete old `wechat_oa`, `wechat_mnp`, and `wechat_open` channel-card rows
+   after channel/login consumers switch to the application catalog.
+5. Remove the old payment-specific catalog entries from runtime code.
+6. Keep secrets encrypted under the existing pepper and store them only by
+   connection instance ID.
 
 ### 15.2 Payment
 
@@ -897,13 +985,9 @@ Create:
 - `payment_notifications`
 - `payment_refunds`
 
-Migrate usable legacy webhook event rows into the new notification table.
-Rows whose binding cannot be established remain in a legacy archive and
-are not used for settlement.
-
-The old fixed provider callback routes and generic prepay endpoint are
-removed after the new flow is live. They must not remain as a second
-payment authority.
+Drop the old `forge_payment_webhook_events` table. Do not copy, archive, or
+read its rows. Delete the old fixed provider callback routes and generic
+prepay endpoint.
 
 ### 15.3 Orders
 
@@ -914,19 +998,19 @@ amount_minor
 currency
 ```
 
-Existing orders without a trustworthy amount remain payable-disabled
-until the amount is supplied. No migration may invent a financial amount.
+Existing orders without a trustworthy amount are not migrated into payment
+eligibility. Development databases must be seeded with explicit amounts.
+No migration may invent a financial amount.
 
 ### 15.4 Verification
 
-Required migration evidence:
+Required cutover evidence:
 
 - fresh database initialization;
-- upgrade from the current schema;
-- idempotent backfill re-run;
-- checksum-stability tests for frozen fragments;
-- legacy event archival tests;
-- tenant-scoped uniqueness and foreign-key tests.
+- migration that removes old payment tables and rows;
+- absence of old payment routes, provider cards, event tables, and UI;
+- global provider identity uniqueness and tenant-scope tests;
+- no plaintext secrets in new application or merchant records.
 
 ## 16. Delivery Phases
 
@@ -972,7 +1056,7 @@ scenes.
 - Admin attempts, notifications, refunds, and anomaly surfaces
 - dashboards and alerts
 
-### Phase 6: Legacy Removal
+### Phase 6: Obsolete Surface Removal
 
 - remove flat payment provider cards
 - remove duplicate AppID entry
@@ -1002,6 +1086,8 @@ scenes.
 - unknown key ID
 - malformed or truncated callback body
 - plaintext secret never returned by Admin
+- open-redirect return URL
+- provider form HTML containing script or top navigation
 
 ### 17.3 Concurrency Tests
 
@@ -1018,7 +1104,7 @@ scenes.
 - compare-and-set state transitions
 - notification plus attempt plus Outbox atomicity
 - transactional rollback after a simulated Outbox failure
-- migration and legacy backfill
+- clean-cutover migration and old-authority removal
 
 ### 17.5 Build and Composition Tests
 
@@ -1068,7 +1154,10 @@ The normal test suite uses recorded fixtures and injected HTTP transports.
     contract without changing business modules.
 11. The old flat provider payment card and fixed global callback are no
     longer a second source of truth.
-12. All required standards, dependency-edge, profile, Rust, frontend, and
+12. C-end payments require a valid payer principal; cross-user payable and
+    attempt access is rejected.
+13. Configuration uses one payment workbench, not one page per entity.
+14. All required standards, dependency-edge, profile, Rust, frontend, and
     migration gates pass.
 
 ## 19. Risks and Mitigations
@@ -1076,12 +1165,12 @@ The normal test suite uses recorded fixtures and injected HTTP transports.
 | Risk | Mitigation |
 |---|---|
 | WeChat and Alipay SDK gaps | Adapter contract tests first; replace SDK internals without changing domain |
-| Large migration blast radius | Phase by contracts/storage, one scene, then provider expansion |
+| Large refactor blast radius | Clean-cutover schema, one scene, then provider expansion |
 | Duplicate financial effects | Database uniqueness, compare-and-set transitions, transactional Outbox, idempotent sinks |
 | Callback misrouting across merchants | Binding-specific callback ID and key lookup before decryption |
 | Unknown provider state treated as failure | Explicit `unknown` state and reconciliation jobs |
 | Secret or PII leakage | Write-only Admin, redacted logs, payload hashes, restricted diagnostics |
-| Parallel old and new authorities | Remove legacy paths in the final phase; no forwarding fallback |
+| Parallel payment authorities | Remove obsolete paths in the same delivery; no forwarding fallback |
 | Configuration edits break in-flight payments | Immutable attempt snapshot and versioned trusted keys |
 
 ## 20. Documentation Impact
@@ -1120,5 +1209,7 @@ and operational documentation are updated.
 - Callback routing authority: binding public ID.
 - Settlement delivery: transactional Outbox followed by a job and sink.
 - Client-facing payment configuration: `method_id` only.
-- Legacy payment configuration and callbacks are removed, not maintained
-  in parallel.
+- C-end payment identity: `PaymentPayerAuth` through a `payer.auth` Seam.
+- Configuration UI: one payment workbench plus a separate operations page.
+- Obsolete payment configuration and callbacks are removed immediately, not
+  maintained in parallel.
