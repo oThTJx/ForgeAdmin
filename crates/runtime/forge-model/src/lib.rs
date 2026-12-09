@@ -8,6 +8,7 @@ mod config;
 mod executor;
 mod openai_compat;
 mod preset;
+mod prompt;
 mod provider;
 mod registry;
 mod route;
@@ -30,6 +31,10 @@ pub use openai_compat::{message, OpenAiCompatProvider};
 pub use preset::{
     AuthScheme, ParameterSchema, PresetEndpoint, PresetRegistry, ProviderPreset, RateLimitHeaderMap,
     RateLimitPolicy,
+};
+pub use prompt::{
+    compile_prompt, prompt_ref, CompiledPrompt, PromptDefinition, PromptFragment,
+    PromptMessageTemplate, PromptStatus, PromptStore, PromptVarType, PromptVariable, PromptVersion,
 };
 pub use provider::{
     Completion, CompletionRequest, Message, MessageRole, Provider, ProviderError, ProviderFuture,
