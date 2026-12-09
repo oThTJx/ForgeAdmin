@@ -1,18 +1,44 @@
 //! Skills + external MCP ToolSource (Plan 3B Task 10).
 
-use forge_agent::ToolDefinition;
 use forge_assistant::{
-    apply_skills, load_profiles_from_toml, load_skills, Audience, McpToolSource, ToolSource,
+    apply_skills, load_profiles_from_toml, load_skills, AssistantAuthority, Audience, McpToolSource,
+    TenantScope, ToolCall, ToolExecutionContext, ToolSource,
 };
 use forge_compose::ProfileManifest;
-use forge_kernel::core::{ActorKind, Identity, ModuleContext};
+use forge_contracts::agent::ToolCallKey;
+use forge_kernel::core::{ActorKind, Cancellation, Identity};
 use serde_json::json;
 
-fn base_tools() -> Vec<ToolDefinition> {
-    vec![
-        ToolDefinition::new("payment.refund", "payment.refund"),
-        ToolDefinition::new("orders.read", "orders.read"),
-    ]
+fn base_tools() -> Vec<String> {
+    vec!["payment.refund".into(), "orders.read".into()]
+}
+
+fn authority(profile: &forge_assistant::AssistantProfile) -> AssistantAuthority {
+    AssistantAuthority {
+        actor_user_id: "u1".into(),
+        tenant: TenantScope::SingleTenant,
+        permission_version: 0,
+        permissions: vec![],
+        allowed_tools: profile.tools.clone(),
+        profile_id: profile.id.clone(),
+        audience: profile.audience,
+    }
+}
+
+fn exec_ctx(profile: &forge_assistant::AssistantProfile) -> ToolExecutionContext {
+    ToolExecutionContext {
+        identity: Identity::default(),
+        tenant: TenantScope::SingleTenant,
+        actor: ActorKind::Agent,
+        run_id: "r1".into(),
+        tool_call_key: ToolCallKey::new(0, "c1"),
+        idempotency_key: "k1".into(),
+        trace_id: "t".into(),
+        deadline_unix_ms: None,
+        cancellation: Cancellation::new(),
+        profile_id: profile.id.clone(),
+        audience: profile.audience,
+    }
 }
 
 #[test]
@@ -40,9 +66,8 @@ guardrails = ["never refund without confirmation"]
     let (instructions, tools) = apply_skills(&profile, &skills, &base_tools());
     assert!(instructions.contains("Handle refunds carefully."));
     assert!(instructions.contains("never refund without confirmation"));
-    let names: Vec<_> = tools.iter().map(|t| t.name.as_str()).collect();
-    assert!(names.contains(&"payment.refund"));
-    assert!(names.contains(&"orders.read"));
+    assert!(tools.iter().any(|t| t == "payment.refund"));
+    assert!(tools.iter().any(|t| t == "orders.read"));
 }
 
 #[test]
@@ -65,7 +90,7 @@ guardrails = ["x"]
     let (instructions, tools) = apply_skills(&profile, &skills, &base_tools());
     assert!(!instructions.contains("Guardrail"));
     assert_eq!(tools.len(), 1);
-    assert_eq!(tools[0].name, "orders.read");
+    assert_eq!(tools[0], "orders.read");
 }
 
 #[tokio::test]
@@ -78,25 +103,25 @@ name = "admin"
 bundles = ["base"]
 [assistant.operator]
 instructions = "ops"
-sources = ["mcp:ext"]
+sources = ["mcp"]
+tools = ["ext.lookup"]
 "#,
     )
     .unwrap()
     .remove(0);
     assert_eq!(profile.audience, Audience::Operator);
-    let tools = src.tools(&profile);
+    let tools = src.project(&profile, &authority(&profile)).unwrap();
     assert_eq!(tools.len(), 1);
-    assert_eq!(tools[0].name, "ext.lookup");
+    assert_eq!(tools[0].name(), "ext.lookup");
+    assert!(matches!(
+        tools[0].schema.fingerprint.origin,
+        forge_agent::ToolOrigin::ExternalMcp { .. }
+    ));
 
     let out = src
         .invoke(
-            ModuleContext {
-                identity: Identity::default(),
-                tenant: None,
-                trace_id: "t".into(),
-                actor: ActorKind::Agent,
-            },
-            forge_assistant::ToolCall {
+            exec_ctx(&profile),
+            ToolCall {
                 name: "ext.lookup".into(),
                 arguments: json!({}),
             },
@@ -104,4 +129,41 @@ sources = ["mcp:ext"]
         .await
         .unwrap();
     assert_eq!(out.value, json!({"hit": true}));
+}
+
+#[tokio::test]
+async fn mcp_transport_errors_are_remote_uncertain_not_retryable() {
+    let src = McpToolSource::new("ext").with_tool("lookup", "ext.lookup");
+    src.set_fail_mode(Some(forge_assistant::McpFailMode::Timeout));
+    let profile = load_profiles_from_toml(
+        r#"
+name = "admin"
+bundles = ["base"]
+[assistant.operator]
+instructions = "ops"
+sources = ["mcp"]
+tools = ["ext.lookup"]
+"#,
+    )
+    .unwrap()
+    .remove(0);
+    let tools = src.project(&profile, &authority(&profile)).unwrap();
+    assert_eq!(
+        tools[0].idempotency,
+        forge_agent::IdempotencySupport::Unknown
+    );
+    let err = src
+        .invoke(
+            exec_ctx(&profile),
+            ToolCall {
+                name: "ext.lookup".into(),
+                arguments: json!({}),
+            },
+        )
+        .await
+        .expect_err("timeout");
+    assert!(matches!(
+        err,
+        forge_assistant::ToolSourceError::RemoteUncertain(_)
+    ));
 }

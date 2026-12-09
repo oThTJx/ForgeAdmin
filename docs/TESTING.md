@@ -127,9 +127,17 @@ node scripts/model-eval/run.mjs --dry-run
 node scripts/model-conformance/run.mjs --dry-run
 node scripts/ai-eval/run-assistant-eval.mjs --dry-run
 node scripts/agent-eval/run-agent-eval.mjs --dry-run
+node scripts/check-agent-runtime-boundaries.mjs
 node scripts/kb/index-docs.mjs
+cargo test -p forge-model --test streaming --test execute
+cargo test -p forge-assistant -p forge-module-assistant
+cargo test -p forge-admin-server --features module-assistant --test profile_assistant --test assistant_runtime
 cargo test -p forge-admin-server --features module-ai --test ai_strip_matrix --test ai_e2e
 ```
+
+`scripts/ai-eval/fixtures/assistant-runtime.json` is the provider-free runtime
+matrix (approval, lease, stream governance, tenant isolation). Cargo tests own
+the executable assertions; the Node gate checks fixture completeness.
 
 Live-model runs are optional evidence, never a substitute for denial,
 approval, idempotency, and side-effect assertions.

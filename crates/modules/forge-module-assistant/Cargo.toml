@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
 forge-module-ai-api = { workspace = true }
 forge-assistant = { workspace = true, features = ["kb", "postgres"] }
 forge-compose = { workspace = true }
@@ -26,6 +27,8 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 toml = { workspace = true }
 tokio = { workspace = true }
+tracing = { workspace = true }
+futures-util = { workspace = true }
 base64 = "0.22"
 hmac = "0.12"
 sha2 = "0.10"

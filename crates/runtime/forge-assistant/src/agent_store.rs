@@ -1,0 +1,1235 @@
+//! Scoped assistant thread / run / event store (Task 8).
+
+use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use forge_contracts::agent::{
+    AgentRole, AgentRunState, EffectStatus, PendingEffect, ToolOrigin,
+};
+use forge_contracts::capability::{EffectClass, TenantScope};
+
+use crate::profile::Audience;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Migration SQL for assistant-owned durable tables + scoped agent run columns.
+pub const ASSISTANT_AGENT_SCHEMA_SQL: &str = r#"
+ALTER TABLE forge_agent_runs
+  ADD COLUMN IF NOT EXISTS tenant_id TEXT,
+  ADD COLUMN IF NOT EXISTS scope_key TEXT NOT NULL DEFAULT 'single-tenant',
+  ADD COLUMN IF NOT EXISTS actor_user_id TEXT NOT NULL DEFAULT '';
+
+CREATE INDEX IF NOT EXISTS forge_agent_runs_scope_actor_idx
+  ON forge_agent_runs (scope_key, actor_user_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS assistant_thread (
+  conversation_id TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  tenant_id TEXT,
+  scope_key TEXT NOT NULL,
+  audience TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  active_run_id TEXT,
+  version BIGINT NOT NULL DEFAULT 1,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (scope_key, actor_user_id, audience, conversation_id)
+);
+
+CREATE TABLE IF NOT EXISTS assistant_message (
+  conversation_id TEXT NOT NULL,
+  scope_key TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  message_seq BIGINT NOT NULL,
+  role TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  run_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (scope_key, actor_user_id, conversation_id, message_seq)
+);
+
+CREATE TABLE IF NOT EXISTS assistant_run_event (
+  run_id TEXT NOT NULL,
+  tenant_id TEXT,
+  scope_key TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  seq BIGINT NOT NULL,
+  kind TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (run_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS assistant_effect_outbox (
+  effect_id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  scope_key TEXT NOT NULL,
+  transition_version BIGINT NOT NULL,
+  sequence BIGINT NOT NULL,
+  kind TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  status TEXT NOT NULL,
+  attempts INT NOT NULL DEFAULT 0,
+  claimed_at TIMESTAMPTZ,
+  finished_at TIMESTAMPTZ,
+  UNIQUE (run_id, transition_version, sequence)
+);
+
+CREATE TABLE IF NOT EXISTS assistant_run_control (
+  run_id TEXT PRIMARY KEY,
+  tenant_id TEXT,
+  scope_key TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  cancel_requested BOOLEAN NOT NULL DEFAULT FALSE,
+  requested_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS assistant_run_lease (
+  run_id TEXT PRIMARY KEY,
+  scope_key TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  fencing_token BIGINT NOT NULL,
+  heartbeat_at TIMESTAMPTZ NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS assistant_model_attempt (
+  run_id TEXT NOT NULL,
+  turn INT NOT NULL,
+  attempt_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  started_at TIMESTAMPTZ NOT NULL,
+  finished_at TIMESTAMPTZ,
+  PRIMARY KEY (run_id, attempt_id)
+);
+"#;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssistantThread {
+    pub conversation_id: String,
+    pub actor_user_id: String,
+    pub tenant: TenantScope,
+    pub scope_key: String,
+    pub audience: Audience,
+    pub summary: String,
+    pub active_run_id: Option<String>,
+    pub version: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssistantMessage {
+    pub conversation_id: String,
+    pub scope_key: String,
+    pub actor_user_id: String,
+    pub message_seq: u64,
+    pub role: AgentRole,
+    pub payload: Value,
+    pub run_id: Option<String>,
+    pub at_unix: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssistantRunEvent {
+    pub run_id: String,
+    pub tenant: TenantScope,
+    pub scope_key: String,
+    pub actor_user_id: String,
+    pub conversation_id: String,
+    pub seq: u64,
+    pub kind: AssistantRunEventKind,
+    pub at_unix: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "payload", rename_all = "snake_case")]
+pub enum AssistantRunEventKind {
+    RunStarted,
+    MessageStarted { attempt_id: String },
+    TextDelta { attempt_id: String, text: String },
+    MessageInterrupted { attempt_id: String },
+    MessageRestarted { attempt_id: String },
+    MessageCompleted { attempt_id: String },
+    ToolCallStarted {
+        tool_call_key: String,
+        tool: ToolOrigin,
+    },
+    ToolResult {
+        tool_call_key: String,
+        output: Value,
+    },
+    ApprovalRequired {
+        tool_call_key: String,
+        origin: ToolOrigin,
+        effect: EffectClass,
+        summary: String,
+        arguments_preview: Value,
+        expires_at_unix: u64,
+    },
+    ApprovalDecided {
+        tool_call_key: String,
+        approved: bool,
+        decided_by_user_id: String,
+    },
+    RunFinished,
+    RunCancelled,
+    RunFailed { code: String, message: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunLease {
+    pub run_id: String,
+    pub owner_id: String,
+    pub fencing_token: u64,
+    pub acquired_at_unix: u64,
+    pub heartbeat_at_unix: u64,
+    pub expires_at_unix: u64,
+}
+
+#[derive(Debug, thiserror::Error, Clone, PartialEq, Eq)]
+pub enum AssistantStoreError {
+    #[error("not found")]
+    NotFound,
+    #[error("forbidden")]
+    Forbidden,
+    #[error("version conflict: expected {expected}, found {actual}")]
+    VersionConflict { expected: u64, actual: u64 },
+    #[error("storage: {0}")]
+    Storage(String),
+}
+
+pub type AssistantStoreFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, AssistantStoreError>> + Send + 'a>>;
+
+pub trait AssistantAgentStore: Send + Sync {
+    fn upsert_thread<'a>(
+        &'a self,
+        thread: AssistantThread,
+    ) -> AssistantStoreFuture<'a, AssistantThread>;
+
+    fn load_thread<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        audience: Audience,
+        conversation_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<AssistantThread>>;
+
+    fn load_messages<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        conversation_id: &'a str,
+        after_seq: u64,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantMessage>>;
+
+    fn append_message<'a>(
+        &'a self,
+        message: AssistantMessage,
+        expected_seq: u64,
+    ) -> AssistantStoreFuture<'a, AssistantMessage>;
+
+    fn claim_active_run<'a>(
+        &'a self,
+        thread: &'a mut AssistantThread,
+        run_id: &'a str,
+        expected_version: u64,
+    ) -> AssistantStoreFuture<'a, ()>;
+
+    fn save_event<'a>(
+        &'a self,
+        event: AssistantRunEvent,
+        expected_seq: u64,
+    ) -> AssistantStoreFuture<'a, AssistantRunEvent>;
+
+    fn events_after<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        run_id: &'a str,
+        after_seq: u64,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantRunEvent>>;
+
+    fn finish_turn<'a>(
+        &'a self,
+        thread: &'a mut AssistantThread,
+        state: &'a AgentRunState,
+    ) -> AssistantStoreFuture<'a, ()>;
+
+    fn request_cancel<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, ()>;
+
+    fn wait_cancel_requested<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, ()>;
+
+    fn is_cancel_requested<'a>(
+        &'a self,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, bool>;
+
+    fn acquire_lease<'a>(
+        &'a self,
+        scope_key: &'a str,
+        run_id: &'a str,
+        owner_id: &'a str,
+        ttl_secs: u64,
+    ) -> AssistantStoreFuture<'a, RunLease>;
+
+    fn renew_lease<'a>(
+        &'a self,
+        lease: &'a RunLease,
+        ttl_secs: u64,
+    ) -> AssistantStoreFuture<'a, RunLease>;
+
+    fn release_lease<'a>(&'a self, lease: &'a RunLease) -> AssistantStoreFuture<'a, ()>;
+
+    fn validate_fencing<'a>(&'a self, lease: &'a RunLease) -> AssistantStoreFuture<'a, ()>;
+
+    fn enqueue_effects<'a>(
+        &'a self,
+        effects: Vec<PendingEffect>,
+    ) -> AssistantStoreFuture<'a, ()>;
+
+    fn claim_next_effect<'a>(
+        &'a self,
+        lease: &'a RunLease,
+    ) -> AssistantStoreFuture<'a, Option<PendingEffect>>;
+
+    fn finish_effect<'a>(
+        &'a self,
+        lease: &'a RunLease,
+        effect_id: &'a str,
+        status: EffectStatus,
+    ) -> AssistantStoreFuture<'a, ()>;
+
+    /// Atomic state + events + effects commit (design D22/A40).
+    fn commit_transition_state<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        tenant: &'a TenantScope,
+        state: &'a AgentRunState,
+        expected_version: u64,
+        events: Vec<AssistantRunEventKind>,
+        effects: Vec<PendingEffect>,
+    ) -> AssistantStoreFuture<'a, u64>;
+
+    fn save_run_state<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        tenant: &'a TenantScope,
+        state: &'a AgentRunState,
+        expected_version: Option<u64>,
+    ) -> AssistantStoreFuture<'a, u64>;
+
+    fn load_run_state<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<(u64, AgentRunState)>>;
+
+    fn retain_terminal<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        run_id: &'a str,
+        keep_audit_refs: bool,
+    ) -> AssistantStoreFuture<'a, ()>;
+
+    /// Host/resume helper: resolve scope + actor for a run id when known from control plane.
+    fn resolve_run<'a>(
+        &'a self,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<(u64, AgentRunState, String, String, TenantScope)>> {
+        Box::pin(async move {
+            let _ = run_id;
+            Ok(None)
+        })
+    }
+
+    /// Expired leases for recovery ticks (default: none).
+    fn list_expired_leases<'a>(
+        &'a self,
+        now_unix: u64,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<RunLease>> {
+        Box::pin(async move {
+            let _ = (now_unix, limit);
+            Ok(Vec::new())
+        })
+    }
+
+    /// Mark stale in-flight outbox rows as unknown (default: no-op).
+    fn mark_inflight_effects_unknown<'a>(
+        &'a self,
+        older_than_unix: u64,
+    ) -> AssistantStoreFuture<'a, u64> {
+        Box::pin(async move {
+            let _ = older_than_unix;
+            Ok(0)
+        })
+    }
+
+    /// Mark stale in-flight model attempts interrupted (default: no-op).
+    fn mark_inflight_attempts_interrupted<'a>(
+        &'a self,
+        older_than_unix: u64,
+    ) -> AssistantStoreFuture<'a, u64> {
+        Box::pin(async move {
+            let _ = older_than_unix;
+            Ok(0)
+        })
+    }
+
+    /// Wake a leased worker for `run_id` (Pg: `NOTIFY`; memory: no-op).
+    /// Approval/cancel paths call this; event append must not.
+    fn notify_run_wake<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let _ = run_id;
+            Ok(())
+        })
+    }
+}
+
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn thread_key(scope_key: &str, actor: &str, audience: Audience, conversation_id: &str) -> String {
+    format!("{scope_key}|{actor}|{}|{conversation_id}", audience.as_str())
+}
+
+#[derive(Default)]
+struct Inner {
+    threads: HashMap<String, AssistantThread>,
+    messages: BTreeMap<(String, String, String, u64), AssistantMessage>,
+    events: BTreeMap<(String, u64), AssistantRunEvent>,
+    runs: HashMap<String, (u64, AgentRunState, String, String, TenantScope)>,
+    leases: HashMap<String, RunLease>,
+    controls: HashMap<String, (String, String, bool)>,
+    effects: HashMap<String, PendingEffect>,
+    effect_order: Vec<String>,
+    audit_refs: HashMap<String, Value>,
+}
+
+/// In-memory store used by unit tests and non-PG hosts.
+#[derive(Clone, Default)]
+pub struct MemoryAssistantAgentStore {
+    inner: Arc<Mutex<Inner>>,
+    pub fail_event_insert: Arc<Mutex<bool>>,
+    pub fail_run_update: Arc<Mutex<bool>>,
+}
+
+impl MemoryAssistantAgentStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_fail_event_insert(&self, fail: bool) {
+        *self.fail_event_insert.lock().expect("poison") = fail;
+    }
+
+    pub fn set_fail_run_update(&self, fail: bool) {
+        *self.fail_run_update.lock().expect("poison") = fail;
+    }
+
+    pub fn expire_lease_now(&self, run_id: &str) {
+        let mut g = self.inner.lock().expect("poison");
+        if let Some(lease) = g.leases.get_mut(run_id) {
+            lease.expires_at_unix = 0;
+        }
+    }
+
+}
+
+impl AssistantAgentStore for MemoryAssistantAgentStore {
+    fn upsert_thread<'a>(
+        &'a self,
+        thread: AssistantThread,
+    ) -> AssistantStoreFuture<'a, AssistantThread> {
+        Box::pin(async move {
+            let key = thread_key(
+                &thread.scope_key,
+                &thread.actor_user_id,
+                thread.audience,
+                &thread.conversation_id,
+            );
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            g.threads.insert(key, thread.clone());
+            Ok(thread)
+        })
+    }
+
+    fn load_thread<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        audience: Audience,
+        conversation_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<AssistantThread>> {
+        Box::pin(async move {
+            let g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let key = thread_key(scope_key, actor_user_id, audience, conversation_id);
+            Ok(g.threads.get(&key).cloned())
+        })
+    }
+
+    fn load_messages<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        conversation_id: &'a str,
+        after_seq: u64,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantMessage>> {
+        Box::pin(async move {
+            let g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let mut out = Vec::new();
+            for ((sk, actor, cid, seq), msg) in g.messages.iter() {
+                if sk == scope_key
+                    && actor == actor_user_id
+                    && cid == conversation_id
+                    && *seq > after_seq
+                {
+                    out.push(msg.clone());
+                    if out.len() >= limit {
+                        break;
+                    }
+                }
+            }
+            Ok(out)
+        })
+    }
+
+    fn append_message<'a>(
+        &'a self,
+        message: AssistantMessage,
+        expected_seq: u64,
+    ) -> AssistantStoreFuture<'a, AssistantMessage> {
+        Box::pin(async move {
+            if message.message_seq != expected_seq {
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: expected_seq,
+                    actual: message.message_seq,
+                });
+            }
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let key = (
+                message.scope_key.clone(),
+                message.actor_user_id.clone(),
+                message.conversation_id.clone(),
+                message.message_seq,
+            );
+            if g.messages.contains_key(&key) {
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: expected_seq,
+                    actual: expected_seq,
+                });
+            }
+            let next_expected = g
+                .messages
+                .keys()
+                .filter(|(sk, actor, cid, _)| {
+                    sk == &message.scope_key
+                        && actor == &message.actor_user_id
+                        && cid == &message.conversation_id
+                })
+                .map(|(_, _, _, seq)| *seq)
+                .max()
+                .map(|s| s + 1)
+                .unwrap_or(1);
+            if expected_seq != next_expected {
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: expected_seq,
+                    actual: next_expected,
+                });
+            }
+            g.messages.insert(key, message.clone());
+            Ok(message)
+        })
+    }
+
+    fn claim_active_run<'a>(
+        &'a self,
+        thread: &'a mut AssistantThread,
+        run_id: &'a str,
+        expected_version: u64,
+    ) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let key = thread_key(
+                &thread.scope_key,
+                &thread.actor_user_id,
+                thread.audience,
+                &thread.conversation_id,
+            );
+            let stored = g.threads.get_mut(&key).ok_or(AssistantStoreError::NotFound)?;
+            if stored.version != expected_version {
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: expected_version,
+                    actual: stored.version,
+                });
+            }
+            if let Some(active) = &stored.active_run_id {
+                if active != run_id {
+                    return Err(AssistantStoreError::VersionConflict {
+                        expected: expected_version,
+                        actual: stored.version,
+                    });
+                }
+            }
+            stored.active_run_id = Some(run_id.to_string());
+            stored.version = stored.version.saturating_add(1);
+            thread.active_run_id = stored.active_run_id.clone();
+            thread.version = stored.version;
+            Ok(())
+        })
+    }
+
+    fn save_event<'a>(
+        &'a self,
+        event: AssistantRunEvent,
+        expected_seq: u64,
+    ) -> AssistantStoreFuture<'a, AssistantRunEvent> {
+        Box::pin(async move {
+            if *self.fail_event_insert.lock().expect("poison") {
+                return Err(AssistantStoreError::Storage("forced event insert failure".into()));
+            }
+            if event.seq != expected_seq {
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: expected_seq,
+                    actual: event.seq,
+                });
+            }
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let next = g
+                .events
+                .keys()
+                .filter(|(rid, _)| rid == &event.run_id)
+                .map(|(_, seq)| *seq)
+                .max()
+                .map(|s| s + 1)
+                .unwrap_or(1);
+            if expected_seq != next {
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: expected_seq,
+                    actual: next,
+                });
+            }
+            if g.events.contains_key(&(event.run_id.clone(), event.seq)) {
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: expected_seq,
+                    actual: expected_seq,
+                });
+            }
+            g.events
+                .insert((event.run_id.clone(), event.seq), event.clone());
+            Ok(event)
+        })
+    }
+
+    fn events_after<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        run_id: &'a str,
+        after_seq: u64,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<AssistantRunEvent>> {
+        Box::pin(async move {
+            let g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let mut out = Vec::new();
+            for ((rid, seq), ev) in g.events.iter() {
+                if rid == run_id
+                    && *seq > after_seq
+                    && ev.actor_user_id == actor_user_id
+                    && ev.scope_key == scope_key
+                {
+                    out.push(ev.clone());
+                    if out.len() >= limit {
+                        break;
+                    }
+                }
+            }
+            Ok(out)
+        })
+    }
+
+    fn finish_turn<'a>(
+        &'a self,
+        thread: &'a mut AssistantThread,
+        state: &'a AgentRunState,
+    ) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let key = thread_key(
+                &thread.scope_key,
+                &thread.actor_user_id,
+                thread.audience,
+                &thread.conversation_id,
+            );
+            if !g.threads.contains_key(&key) {
+                return Err(AssistantStoreError::NotFound);
+            }
+            let next_seq = g
+                .messages
+                .keys()
+                .filter(|(sk, actor, cid, _)| {
+                    sk == &thread.scope_key
+                        && actor == &thread.actor_user_id
+                        && cid == &thread.conversation_id
+                })
+                .map(|(_, _, _, seq)| *seq)
+                .max()
+                .unwrap_or(0);
+            let mut seq = next_seq;
+            for msg in &state.messages {
+                seq += 1;
+                let am = AssistantMessage {
+                    conversation_id: thread.conversation_id.clone(),
+                    scope_key: thread.scope_key.clone(),
+                    actor_user_id: thread.actor_user_id.clone(),
+                    message_seq: seq,
+                    role: msg.role,
+                    payload: serde_json::to_value(msg)
+                        .map_err(|e| AssistantStoreError::Storage(e.to_string()))?,
+                    run_id: Some(state.run_id.clone()),
+                    at_unix: now_unix(),
+                };
+                g.messages.insert(
+                    (
+                        am.scope_key.clone(),
+                        am.actor_user_id.clone(),
+                        am.conversation_id.clone(),
+                        am.message_seq,
+                    ),
+                    am,
+                );
+            }
+            let stored = g.threads.get_mut(&key).ok_or(AssistantStoreError::NotFound)?;
+            stored.active_run_id = None;
+            stored.version = stored.version.saturating_add(1);
+            stored.summary = format!("run {} finished", state.run_id);
+            thread.active_run_id = None;
+            thread.version = stored.version;
+            thread.summary = stored.summary.clone();
+            Ok(())
+        })
+    }
+
+    fn request_cancel<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            if let Some((sk, actor, _)) = g.controls.get(run_id) {
+                if sk != scope_key || actor != actor_user_id {
+                    return Err(AssistantStoreError::Forbidden);
+                }
+            }
+            g.controls.insert(
+                run_id.to_string(),
+                (scope_key.to_string(), actor_user_id.to_string(), true),
+            );
+            Ok(())
+        })
+    }
+
+    fn is_cancel_requested<'a>(
+        &'a self,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, bool> {
+        Box::pin(async move {
+            let g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            Ok(g.controls.get(run_id).is_some_and(|(_, _, c)| *c))
+        })
+    }
+
+    fn wait_cancel_requested<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            for _ in 0..50 {
+                {
+                    let g = self.inner.lock().map_err(|_| {
+                        AssistantStoreError::Storage("poison".into())
+                    })?;
+                    if g.controls.get(run_id).is_some_and(|(_, _, c)| *c) {
+                        return Ok(());
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            Err(AssistantStoreError::NotFound)
+        })
+    }
+
+    fn acquire_lease<'a>(
+        &'a self,
+        scope_key: &'a str,
+        run_id: &'a str,
+        owner_id: &'a str,
+        ttl_secs: u64,
+    ) -> AssistantStoreFuture<'a, RunLease> {
+        Box::pin(async move {
+            let now = now_unix();
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            if let Some(existing) = g.leases.get(run_id) {
+                if existing.expires_at_unix > now && existing.owner_id != owner_id {
+                    return Err(AssistantStoreError::VersionConflict {
+                        expected: existing.fencing_token,
+                        actual: existing.fencing_token,
+                    });
+                }
+                let next_token = existing.fencing_token.saturating_add(1);
+                let lease = RunLease {
+                    run_id: run_id.to_string(),
+                    owner_id: owner_id.to_string(),
+                    fencing_token: next_token,
+                    acquired_at_unix: now,
+                    heartbeat_at_unix: now,
+                    expires_at_unix: now.saturating_add(ttl_secs),
+                };
+                g.leases.insert(run_id.to_string(), lease.clone());
+                let _ = scope_key;
+                return Ok(lease);
+            }
+            let lease = RunLease {
+                run_id: run_id.to_string(),
+                owner_id: owner_id.to_string(),
+                fencing_token: 1,
+                acquired_at_unix: now,
+                heartbeat_at_unix: now,
+                expires_at_unix: now.saturating_add(ttl_secs),
+            };
+            let _ = scope_key;
+            g.leases.insert(run_id.to_string(), lease.clone());
+            Ok(lease)
+        })
+    }
+
+    fn renew_lease<'a>(
+        &'a self,
+        lease: &'a RunLease,
+        ttl_secs: u64,
+    ) -> AssistantStoreFuture<'a, RunLease> {
+        Box::pin(async move {
+            let now = now_unix();
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let current = g
+                .leases
+                .get_mut(&lease.run_id)
+                .ok_or(AssistantStoreError::NotFound)?;
+            if current.fencing_token != lease.fencing_token || current.owner_id != lease.owner_id
+            {
+                return Err(AssistantStoreError::Forbidden);
+            }
+            current.heartbeat_at_unix = now;
+            current.expires_at_unix = now.saturating_add(ttl_secs);
+            Ok(current.clone())
+        })
+    }
+
+    fn release_lease<'a>(&'a self, lease: &'a RunLease) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            match g.leases.get(&lease.run_id) {
+                Some(current)
+                    if current.fencing_token == lease.fencing_token
+                        && current.owner_id == lease.owner_id =>
+                {
+                    g.leases.remove(&lease.run_id);
+                    Ok(())
+                }
+                Some(_) => Err(AssistantStoreError::Forbidden),
+                None => Ok(()),
+            }
+        })
+    }
+
+    fn validate_fencing<'a>(&'a self, lease: &'a RunLease) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            match g.leases.get(&lease.run_id) {
+                Some(current)
+                    if current.fencing_token == lease.fencing_token
+                        && current.owner_id == lease.owner_id
+                        && current.expires_at_unix > now_unix() =>
+                {
+                    Ok(())
+                }
+                _ => Err(AssistantStoreError::Forbidden),
+            }
+        })
+    }
+
+    fn enqueue_effects<'a>(
+        &'a self,
+        effects: Vec<PendingEffect>,
+    ) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            for effect in effects {
+                if g.effects.contains_key(&effect.effect_id) {
+                    return Err(AssistantStoreError::VersionConflict {
+                        expected: effect.sequence,
+                        actual: effect.sequence,
+                    });
+                }
+                g.effect_order.push(effect.effect_id.clone());
+                g.effects.insert(effect.effect_id.clone(), effect);
+            }
+            Ok(())
+        })
+    }
+
+    fn claim_next_effect<'a>(
+        &'a self,
+        lease: &'a RunLease,
+    ) -> AssistantStoreFuture<'a, Option<PendingEffect>> {
+        Box::pin(async move {
+            self.validate_fencing(lease).await?;
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            for id in g.effect_order.clone() {
+                if let Some(effect) = g.effects.get_mut(&id) {
+                    if effect.run_id == lease.run_id && effect.status == EffectStatus::Pending {
+                        effect.status = EffectStatus::InFlight;
+                        effect.attempts = effect.attempts.saturating_add(1);
+                        return Ok(Some(effect.clone()));
+                    }
+                }
+            }
+            Ok(None)
+        })
+    }
+
+    fn finish_effect<'a>(
+        &'a self,
+        lease: &'a RunLease,
+        effect_id: &'a str,
+        status: EffectStatus,
+    ) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            self.validate_fencing(lease).await?;
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let effect = g
+                .effects
+                .get_mut(effect_id)
+                .ok_or(AssistantStoreError::NotFound)?;
+            if effect.run_id != lease.run_id {
+                return Err(AssistantStoreError::Forbidden);
+            }
+            effect.status = status;
+            Ok(())
+        })
+    }
+
+    fn commit_transition_state<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        tenant: &'a TenantScope,
+        state: &'a AgentRunState,
+        expected_version: u64,
+        events: Vec<AssistantRunEventKind>,
+        effects: Vec<PendingEffect>,
+    ) -> AssistantStoreFuture<'a, u64> {
+        Box::pin(async move {
+            if *self.fail_run_update.lock().expect("poison") {
+                return Err(AssistantStoreError::Storage("forced run update failure".into()));
+            }
+            if *self.fail_event_insert.lock().expect("poison") {
+                return Err(AssistantStoreError::Storage(
+                    "forced event insert failure".into(),
+                ));
+            }
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let next = match g.runs.get(&state.run_id) {
+                Some((ver, _, sk, actor, _)) if sk == scope_key && actor == actor_user_id => {
+                    if *ver != expected_version {
+                        return Err(AssistantStoreError::VersionConflict {
+                            expected: expected_version,
+                            actual: *ver,
+                        });
+                    }
+                    ver.saturating_add(1)
+                }
+                Some(_) => return Err(AssistantStoreError::Forbidden),
+                None => return Err(AssistantStoreError::NotFound),
+            };
+            let mut stored = state.clone();
+            stored.store_version = next;
+            let mut seq = g
+                .events
+                .keys()
+                .filter(|(rid, _)| rid == &state.run_id)
+                .map(|(_, seq)| *seq)
+                .max()
+                .unwrap_or(0);
+            let mut new_events = Vec::with_capacity(events.len());
+            for kind in events {
+                seq = seq.saturating_add(1);
+                new_events.push(AssistantRunEvent {
+                    run_id: state.run_id.clone(),
+                    tenant: tenant.clone(),
+                    scope_key: scope_key.to_string(),
+                    actor_user_id: actor_user_id.to_string(),
+                    conversation_id: state.conversation_id.clone(),
+                    seq,
+                    kind,
+                    at_unix: now_unix(),
+                });
+            }
+            g.runs.insert(
+                state.run_id.clone(),
+                (
+                    next,
+                    stored,
+                    scope_key.to_string(),
+                    actor_user_id.to_string(),
+                    tenant.clone(),
+                ),
+            );
+            g.controls.entry(state.run_id.clone()).or_insert((
+                scope_key.to_string(),
+                actor_user_id.to_string(),
+                false,
+            ));
+            for event in new_events {
+                g.events.insert((event.run_id.clone(), event.seq), event);
+            }
+            for effect in effects {
+                g.effect_order.push(effect.effect_id.clone());
+                g.effects.insert(effect.effect_id.clone(), effect);
+            }
+            Ok(next)
+        })
+    }
+
+    fn save_run_state<'a>(
+        &'a self,
+        scope_key: &'a str,
+        actor_user_id: &'a str,
+        tenant: &'a TenantScope,
+        state: &'a AgentRunState,
+        expected_version: Option<u64>,
+    ) -> AssistantStoreFuture<'a, u64> {
+        Box::pin(async move {
+            if *self.fail_run_update.lock().expect("poison") {
+                return Err(AssistantStoreError::Storage("forced run update failure".into()));
+            }
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let next = match g.runs.get(&state.run_id) {
+                None => {
+                    if expected_version.is_some_and(|v| v != 0) {
+                        return Err(AssistantStoreError::VersionConflict {
+                            expected: expected_version.unwrap_or(0),
+                            actual: 0,
+                        });
+                    }
+                    1
+                }
+                Some((ver, _, sk, actor, _)) => {
+                    if sk != scope_key || actor != actor_user_id {
+                        return Err(AssistantStoreError::Forbidden);
+                    }
+                    if expected_version.is_some_and(|e| e != *ver) {
+                        return Err(AssistantStoreError::VersionConflict {
+                            expected: expected_version.unwrap_or(0),
+                            actual: *ver,
+                        });
+                    }
+                    ver.saturating_add(1)
+                }
+            };
+            g.runs.insert(
+                state.run_id.clone(),
+                (
+                    next,
+                    state.clone(),
+                    scope_key.to_string(),
+                    actor_user_id.to_string(),
+                    tenant.clone(),
+                ),
+            );
+            g.controls.entry(state.run_id.clone()).or_insert((
+                scope_key.to_string(),
+                actor_user_id.to_string(),
+                false,
+            ));
+            Ok(next)
+        })
+    }
+
+    fn load_run_state<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<(u64, AgentRunState)>> {
+        Box::pin(async move {
+            let g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            match g.runs.get(run_id) {
+                Some((ver, state, sk, actor, _)) if sk == scope_key && actor == actor_user_id => {
+                    Ok(Some((*ver, state.clone())))
+                }
+                Some(_) => Err(AssistantStoreError::Forbidden),
+                None => Ok(None),
+            }
+        })
+    }
+
+    fn retain_terminal<'a>(
+        &'a self,
+        actor_user_id: &'a str,
+        scope_key: &'a str,
+        run_id: &'a str,
+        keep_audit_refs: bool,
+    ) -> AssistantStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let (status_label, sk, actor) = match g.runs.get(run_id) {
+                Some((_, state, sk, actor, _)) => {
+                    (format!("{:?}", state.status), sk.clone(), actor.clone())
+                }
+                None => return Err(AssistantStoreError::NotFound),
+            };
+            if sk != scope_key || actor != actor_user_id {
+                return Err(AssistantStoreError::Forbidden);
+            }
+            if keep_audit_refs {
+                g.audit_refs.insert(
+                    run_id.to_string(),
+                    serde_json::json!({
+                        "run_id": run_id,
+                        "status": status_label,
+                    }),
+                );
+            }
+            g.events.retain(|(rid, _), _| rid != run_id);
+            g.messages
+                .retain(|(_, _, _, _), msg| msg.run_id.as_deref() != Some(run_id));
+            if let Some(entry) = g.runs.get_mut(run_id) {
+                entry.1.messages.clear();
+                entry.1.tool_execution_ledger.records.clear();
+            }
+            Ok(())
+        })
+    }
+
+    fn resolve_run<'a>(
+        &'a self,
+        run_id: &'a str,
+    ) -> AssistantStoreFuture<'a, Option<(u64, AgentRunState, String, String, TenantScope)>> {
+        Box::pin(async move {
+            let g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            Ok(g.runs.get(run_id).cloned())
+        })
+    }
+
+    fn list_expired_leases<'a>(
+        &'a self,
+        now_unix: u64,
+        limit: usize,
+    ) -> AssistantStoreFuture<'a, Vec<RunLease>> {
+        Box::pin(async move {
+            let g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let mut out: Vec<_> = g
+                .leases
+                .values()
+                .filter(|l| l.expires_at_unix <= now_unix)
+                .cloned()
+                .collect();
+            out.truncate(limit);
+            Ok(out)
+        })
+    }
+
+    fn mark_inflight_effects_unknown<'a>(
+        &'a self,
+        _older_than_unix: u64,
+    ) -> AssistantStoreFuture<'a, u64> {
+        Box::pin(async move {
+            let mut g = self.inner.lock().map_err(|_| {
+                AssistantStoreError::Storage("poison".into())
+            })?;
+            let mut n = 0u64;
+            for effect in g.effects.values_mut() {
+                if effect.status == EffectStatus::InFlight {
+                    effect.status = EffectStatus::Unknown;
+                    n = n.saturating_add(1);
+                }
+            }
+            Ok(n)
+        })
+    }
+
+    fn mark_inflight_attempts_interrupted<'a>(
+        &'a self,
+        _older_than_unix: u64,
+    ) -> AssistantStoreFuture<'a, u64> {
+        Box::pin(async move {
+            // Memory store has no separate attempt table; driver state owns attempts.
+            Ok(0)
+        })
+    }
+}

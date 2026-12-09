@@ -14,6 +14,10 @@ pub enum AgentError {
     #[error("tool failed: {0}")]
     ToolFailed(String),
 
+    /// Post-call instrumentation failed after a side effect may have happened.
+    #[error("audit failed: {0}")]
+    AuditFailed(String),
+
     #[error("checkpoint: {0}")]
     Checkpoint(String),
 

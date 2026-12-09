@@ -1285,11 +1285,13 @@ impl InvocationSink for PgInvocationSink {
     fn finish(&self, finish: InvocationFinish) -> Result<(), AiError> {
         let pool = self.db.pool().clone();
         let fut = async move {
+            // First terminal write wins — ignore duplicate finalization.
             sqlx::query(
                 r#"UPDATE forge_ai_invocation
                    SET status=$2, error_code=$3, cost_micros=$4, finish_reason=$5,
                        finished_at_unix_ms=$6
-                   WHERE invocation_id=$1"#,
+                   WHERE invocation_id=$1
+                     AND finished_at_unix_ms IS NULL"#,
             )
             .bind(&finish.invocation_id)
             .bind(&finish.status)

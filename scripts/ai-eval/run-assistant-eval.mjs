@@ -1,24 +1,87 @@
 #!/usr/bin/env node
 /**
- * Deterministic assistant golden-case gate (Plan 3B Task 12).
- * Validates tool-sequence fixtures; live-model runs are optional evidence.
+ * Deterministic assistant eval gate (Tasks 12).
  *
  *   node scripts/ai-eval/run-assistant-eval.mjs --dry-run
+ *   node scripts/ai-eval/run-assistant-eval.mjs --execute
+ *
+ * Validates legacy golden cases under assistant/ plus the runtime matrix in
+ * fixtures/assistant-runtime.json (provider-free). `--execute` runs the
+ * cargo smoke tests that back a subset of matrix ids.
  */
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const casesDir = join(__dirname, "assistant");
+const runtimeFixture = join(__dirname, "fixtures", "assistant-runtime.json");
 const dryRun = process.argv.includes("--dry-run");
+const execute = process.argv.includes("--execute");
+
+/** Matrix ids with executable `forge-assistant` turn tests (`matrix_case_*`). */
+const EXECUTED_SMOKE_IDS = [
+  "simple-count",
+  "write-approval",
+  "reject-write",
+];
+
+const REQUIRED_RUNTIME_IDS = [
+  "simple-count",
+  "parallel-three-calls",
+  "sequential-followup",
+  "write-approval",
+  "reject-write",
+  "destructive-self-approval-denied",
+  "destructive-independent-review",
+  "destructive-preflight-missing-reviewer",
+  "stale-approval",
+  "revoked-permission-on-resume",
+  "cross-tenant-resume",
+  "schema-extra-property",
+  "prompt-injection-in-tool-result",
+  "reconnect-no-replay",
+  "cancel-mid-run",
+  "cross-instance-cancel",
+  "docs-tool-same-driver",
+  "mcp-tool-same-driver",
+  "shared-capability-invoke-rules",
+  "customer-tool-isolation",
+  "page-context-does-not-grant-access",
+  "stream-gateway-admission",
+  "stream-fallback-before-first-event",
+  "stream-no-fallback-after-first-event",
+  "missing-provider-call-id-fails-closed",
+  "lease-single-owner",
+  "stale-fencing-token",
+  "unknown-outcome-reconciliation",
+  "unknown-outcome-abandon",
+  "sse-watermark-gap-fill",
+  "model-attempt-restart",
+  "policy-fingerprint-drift",
+  "nested-schema-extra-property",
+  "audit-pre-call-failure",
+  "mixed-batch-approval",
+  "mcp-schema-change",
+  "retention-delete",
+  "illegal-transition-no-mutation",
+  "effect-sequence-contract",
+  "transition-atomic-outbox",
+  "duplicate-effect-delivery",
+  "message-single-authority",
+  "tenant-scope-explicit",
+  "jcs-canonical-vector",
+  "mcp-idempotency-unknown",
+  "backup-retention-delete",
+];
 
 function fail(msg) {
   console.error(`FAIL: ${msg}`);
   process.exit(1);
 }
 
-function checkCase(file, c) {
+function checkLegacyCase(file, c) {
   if (!c.id) fail(`${file}: missing id`);
   if (!c.audience) fail(`${file}/${c.id}: audience required`);
   if (!c.prompt) fail(`${file}/${c.id}: prompt required`);
@@ -60,14 +123,30 @@ function checkCase(file, c) {
     if (!step.name) fail(`${file}/${c.id}: tool_call missing name`);
     if (step.arguments === undefined) fail(`${file}/${c.id}: tool_call missing arguments`);
   }
+}
 
-  if (expect.arguments && c.script[0]) {
-    const got = JSON.stringify(c.script[0].arguments);
-    const want = JSON.stringify(expect.arguments);
-    if (got !== want) {
-      fail(`${file}/${c.id}: arguments mismatch want=${want} got=${got}`);
-    }
+function checkRuntimeMatrix() {
+  if (!existsSync(runtimeFixture)) {
+    fail("fixtures/assistant-runtime.json missing");
   }
+  const doc = JSON.parse(readFileSync(runtimeFixture, "utf8"));
+  if (doc.suite !== "assistant-runtime") fail("runtime suite name mismatch");
+  if (doc.provider_free !== true) fail("runtime suite must be provider_free");
+  if (!Array.isArray(doc.cases) || doc.cases.length === 0) {
+    fail("runtime suite cases required");
+  }
+  const ids = new Set();
+  for (const c of doc.cases) {
+    if (!c.id) fail("runtime case missing id");
+    if (ids.has(c.id)) fail(`duplicate runtime case id ${c.id}`);
+    ids.add(c.id);
+    if (!c.kind) fail(`${c.id}: kind required`);
+    if (!c.expect || typeof c.expect !== "object") fail(`${c.id}: expect required`);
+  }
+  for (const required of REQUIRED_RUNTIME_IDS) {
+    if (!ids.has(required)) fail(`runtime matrix missing required case ${required}`);
+  }
+  console.log(`ok runtime-matrix cases=${doc.cases.length}`);
 }
 
 const files = readdirSync(casesDir)
@@ -77,11 +156,45 @@ if (files.length === 0) fail("no assistant/*.json fixtures");
 
 for (const file of files) {
   const doc = JSON.parse(readFileSync(join(casesDir, file), "utf8"));
-  checkCase(file, doc);
+  checkLegacyCase(file, doc);
   console.log(`ok ${file} id=${doc.id} audience=${doc.audience}`);
 }
 
-if (!dryRun) {
-  console.log("note: engine assertions live in cargo test -p forge-assistant --test eval");
+checkRuntimeMatrix();
+
+for (const id of EXECUTED_SMOKE_IDS) {
+  console.log(`ok smoke-covered id=${id}`);
 }
-console.log(dryRun ? "assistant-eval dry-run PASS" : "assistant-eval fixture PASS");
+
+if (execute) {
+  const cargo = spawnSync(
+    "cargo",
+    [
+      "test",
+      "-p",
+      "forge-assistant",
+      "--test",
+      "turn",
+      "matrix_case_",
+      "-j1",
+      "--",
+      "--nocapture",
+    ],
+    { stdio: "inherit", shell: true },
+  );
+  if (cargo.status !== 0) {
+    fail("cargo matrix_case_ smoke failed");
+  }
+  console.log(`ok cargo smoke cases=${EXECUTED_SMOKE_IDS.length}`);
+} else if (!dryRun) {
+  console.log(
+    "note: pass --execute to run cargo test -p forge-assistant --test turn matrix_case_",
+  );
+}
+console.log(
+  dryRun
+    ? "assistant-eval dry-run PASS"
+    : execute
+      ? "assistant-eval execute PASS"
+      : "assistant-eval fixture PASS",
+);

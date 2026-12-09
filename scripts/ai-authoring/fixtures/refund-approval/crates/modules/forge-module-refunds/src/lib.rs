@@ -32,6 +32,7 @@ fn policy() -> CapabilityPolicy {
 fn descriptor() -> CapabilityDescriptor {
     CapabilityDescriptor::builder(CAPABILITY_ID)
         .version("0.1.0")
+        .description("Approve a refund request")
         .kind(CapabilityKind::Command)
         .policy(policy())
         .effect(EffectClass::Destructive)

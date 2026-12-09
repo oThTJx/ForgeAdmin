@@ -23,6 +23,11 @@ export const adminQueryKeys = {
     search: (q: string, audience: string) =>
       [admin, "kb", "search", { q, audience }] as const,
   },
+  assistant: {
+    conversation: (conversationId: string) =>
+      [admin, "assistant", "conversation", conversationId] as const,
+    run: (runId: string) => [admin, "assistant", "run", runId] as const,
+  },
   messaging: {
     channels: () => [admin, "messaging", "channels"] as const,
     suppressions: () => [admin, "messaging", "suppressions"] as const,

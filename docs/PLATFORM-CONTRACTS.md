@@ -61,7 +61,8 @@ There is no Extension worldview (`forge-extension-*` deleted) and no
 ## Schema versions (independent)
 
 - Admin resource specification (`ADMIN_SPEC_VERSION` Stable v1; see `docs/STABILITY.md`)
-- Agent run-state format
+- Agent run-state format (`AgentTransition` / `AgentEffect` authority; messages format v2)
+- Assistant interactive turns (HTTP/SSE over `AgentDriver`; no parallel chat engine)
 - Job envelope format
 - Query plan wire format
 - OpenTelemetry event schema

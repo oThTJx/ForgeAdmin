@@ -129,3 +129,13 @@ Seed IDs are stable (`forge.host.admin`, `forge.module.system.menus`, extension 
 | W3C `traceparent` + `capability.id` on capability attempt spans | **Stable-intent** | Deny-before-execute has no handler span |
 | `forge_http_requests_total` / `forge_capability_calls_total` | **Stable-intent** | Registered once in `forge-web-axum::Metrics` |
 | Doctor codes `CONTRACT_VERSION` / `FEATURE_MISSING` / `STARTUP_DI` / `RUNTIME_DOWN` | **Stable-intent** | Machine code ≠ human hint text |
+
+## Assistant / Agent runtime (experimental → stable-intent path)
+
+| Surface | Level | Notes |
+|---------|-------|-------|
+| Turn/run/event HTTP + SSE (`/admin/assistant/...`) | **Experimental** | Durable `AgentDriver`; no `/admin/assistant/chat` |
+| `AgentTransition` / `AgentEffect` reducer contract | **Stable-intent** | Driver executes effects only; illegal transitions fail closed |
+| Messages format v2 + RFC 8785 fingerprints | **Stable-intent** | Single append-only message authority |
+| Streaming `AiGateway` parity with invoke | **Stable-intent** | Same admission/budget/ledger/fallback rules |
+| Provider-free eval matrix (`assistant-runtime.json`) | **Experimental** | Release evidence; live providers optional |

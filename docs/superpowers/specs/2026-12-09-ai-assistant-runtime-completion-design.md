@@ -120,7 +120,7 @@ conflicts with them:
 | Effect dispatch | One leased `drive()` loop owns the run. It commits `TransitionResult` (state + events + outbox) then claims and executes its own outbox rows. There is no second competing effect worker. |
 | Approval wake | HTTP approval only CAS-writes the decision/event and `NOTIFY`s `assistant_run_wake` for that `run_id`. Resume happens only when a process acquires the lease and claims pending outbox / continues `drive()`. |
 | Product cutover | Tasks that delete the old loop, replace HTTP, and replace the Admin UI land as **one merge unit**. A branch that deletes the old engine without the new routes/UI is a failed cutover. |
-| Shared Capability rules | Interactive assistant and durable `/admin/runs` both call the same `invoke_capability_tool` helper for authz, schema, idempotency, approval gate, and audit ordering. |
+| Shared Capability rules | Interactive assistant tools call `invoke_capability_tool` for authz, schema, idempotency, approval gate, and audit ordering. Durable `/admin/runs` uses `RunKindContribution` executors (`forge-run`) — a separate projection, not the interactive tool path. |
 | Destructive preflight | Profile enablement of a Destructive tool without a configured independent-reviewer path fails closed at startup/preflight. |
 
 ## 3. Reference Project Review

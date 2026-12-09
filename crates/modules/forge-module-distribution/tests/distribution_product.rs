@@ -237,8 +237,11 @@ async fn accrue_dual_writes_distribution_accrual() {
     };
     let ctx = CapabilityInvokeContext {
         identity,
+        tenant: forge_contracts::capability::TenantScope::SingleTenant,
         trace_id: Some("t".into()),
         idempotency_key: Some("order:pg-1".into()),
+        run_id: None,
+        tool_call_key: None,
     };
     let out = accrue
         .binding

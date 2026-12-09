@@ -62,6 +62,14 @@ const RESOURCE_COMPONENT_MAP = {
   "messaging.inbox": "ops.messaging.inbox",
   "messaging.campaigns": "ops.messaging.campaigns",
   "messaging.deliveries": null, // embedded under campaigns for now
+  ai_connection: "system.infra.ai.connections",
+  ai_model: "system.infra.ai.models",
+  ai_route: "system.infra.ai.routes",
+  ai_prompt: "system.infra.ai.prompts",
+  ai_invocation: "system.infra.ai.invocations",
+  ai_usage: "system.infra.ai.usage",
+  ai_budget_policy: "system.infra.ai.routes", // edited on Routes page
+  ai_rate_limit_policy: "system.infra.ai.routes",
 };
 
 const MENU_SEED_GLOBS = [
@@ -130,7 +138,11 @@ const PAGE_OPENAPI_PREFIXES = {
   "ops.messaging.inbox": ["/admin/messaging/inbox"],
   "ops.messaging.campaigns": ["/admin/messaging/campaigns"],
   "ops.messaging.deliveries": ["/admin/messaging/deliveries"],
-  "ops.assistant": ["/admin/assistant/chat"],
+  "ops.assistant": [
+    "/admin/assistant/conversations/{conversation_id}/turns",
+    "/admin/assistant/conversations/{conversation_id}",
+    "/admin/assistant/runs/{run_id}/events",
+  ],
   "ops.kb": ["/admin/kb/status"],
   "ops.mcp": ["/admin/mcp/tools"],
   "ops.runs": ["/admin/runs"],

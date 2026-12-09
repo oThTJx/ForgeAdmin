@@ -404,6 +404,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             &db,
             gateway as Arc<dyn forge_module_ai_api::AiGateway>,
             &modules.capability_catalog,
+            audit.clone(),
         )
         .await
         .map_err(|e| format!("assistant runtime initialize: {e}"))?;
@@ -430,6 +431,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         config.event_relay_batch,
         &mut jobs.role_runtime,
     );
+    #[cfg(feature = "module-assistant")]
+    if let Some(slot) = &assistant_slot {
+        crate::assistant_host::start(db.clone(), slot.clone(), &mut jobs.role_runtime);
+    }
     let storage = wiring::storage::build(&config, &db, objects_driver).await?;
 
     let uow: Arc<dyn AdminUnitOfWork> = Arc::new(db.clone());

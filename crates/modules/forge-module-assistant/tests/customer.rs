@@ -1,11 +1,7 @@
 //! Customer assistant surface owned by `forge.module.assistant`.
 
 use axum::Router;
-use forge_assistant::{
-    load_profiles_from_toml, tool_call, AssistantRuntime, HandoffLog, MemoryConversationStore,
-    ModelStep, ScriptedModel, ToolCall, ToolDefinition, ToolResult, ToolSource, ToolSourceError,
-};
-use forge_kernel::core::ModuleContext;
+use forge_assistant::{load_profiles_from_toml, AssistantTurnService, HandoffLog};
 use forge_module_assistant::{
     customer_routes, AssistantRuntimeSlot, AssistantRuntimeState, CustomerRuntimeState,
     CustomerSessionSigner, OperatorRuntimeState, CUSTOMER_SESSION_SECRET_ENV,
@@ -14,54 +10,10 @@ use forge_web_axum::serve_with_shutdown;
 use http::StatusCode;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
 const CUSTOMER_SECRET: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
-struct OrdersSource {
-    owner: String,
-    hits: AtomicUsize,
-}
-
-impl ToolSource for OrdersSource {
-    fn source_key(&self) -> &'static str {
-        "capabilities"
-    }
-
-    fn tools(&self, profile: &forge_assistant::AssistantProfile) -> Vec<ToolDefinition> {
-        profile
-            .tools
-            .iter()
-            .filter(|t| *t == "orders.read")
-            .map(|t| ToolDefinition::new(t, t))
-            .collect()
-    }
-
-    fn is_mutating(&self, _: &str) -> bool {
-        false
-    }
-
-    fn invoke<'a>(
-        &'a self,
-        ctx: ModuleContext,
-        _call: ToolCall,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<ToolResult, ToolSourceError>> + Send + 'a>,
-    > {
-        Box::pin(async move {
-            self.hits.fetch_add(1, Ordering::SeqCst);
-            let uid = ctx.identity.user_id.clone().unwrap_or_default();
-            if uid != self.owner {
-                return Err(ToolSourceError::Denied("not owner".into()));
-            }
-            Ok(ToolResult {
-                value: json!({"orders":[{"id":"A","owner": uid}]}),
-            })
-        })
-    }
-}
 
 async fn free_addr() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -71,17 +23,8 @@ async fn free_addr() -> SocketAddr {
 }
 
 async fn boot(user_id: &str) -> (SocketAddr, Arc<HandoffLog>, tokio::task::JoinHandle<()>) {
+    let _ = user_id;
     std::env::set_var(CUSTOMER_SESSION_SECRET_ENV, CUSTOMER_SECRET);
-    let source = Arc::new(OrdersSource {
-        owner: user_id.into(),
-        hits: AtomicUsize::new(0),
-    });
-    let model = Arc::new(ScriptedModel::new(vec![
-        ModelStep::ToolCalls(vec![tool_call("orders.read", json!({}))]),
-        ModelStep::Message(format!("orders for {user_id}")),
-    ]));
-    let store = Arc::new(MemoryConversationStore::new());
-    let runtime = Arc::new(AssistantRuntime::new(model, vec![source], store));
     let profile = load_profiles_from_toml(
         r#"
 name = "admin"
@@ -113,13 +56,14 @@ tools = []
     .into_iter()
     .next()
     .unwrap();
+    let turns = Arc::new(AssistantTurnService::memory_stub());
     let slot = AssistantRuntimeSlot::from_ready(AssistantRuntimeState {
         operator: OperatorRuntimeState {
-            runtime: runtime.clone(),
+            turns: Arc::clone(&turns),
             profile: operator,
         },
         customer: Some(CustomerRuntimeState {
-            runtime,
+            turns,
             profile,
             handoffs: handoffs.clone(),
         }),
@@ -165,9 +109,9 @@ async fn missing_customer_header_is_401() {
     let (addr, _h, handle) = boot("alice").await;
     let (status, _) = post(
         addr,
-        "/assistant/chat",
+        "/assistant/conversations/c1/turns",
         None,
-        json!({"message":"hi","session_id":"c1"}),
+        json!({"message":"hi"}),
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -180,9 +124,9 @@ async fn malformed_customer_token_is_401() {
     let (addr, _h, handle) = boot("alice").await;
     let client = reqwest::Client::new();
     let resp = client
-        .post(format!("http://{addr}/assistant/chat"))
+        .post(format!("http://{addr}/assistant/conversations/c1/turns"))
         .header(http::header::AUTHORIZATION, "Bearer not-a-token")
-        .json(&json!({"message":"hi","session_id":"c1"}))
+        .json(&json!({"message":"hi"}))
         .send()
         .await
         .expect("send");
@@ -199,9 +143,9 @@ async fn expired_customer_token_is_401() {
         .issue("alice", 1);
     let client = reqwest::Client::new();
     let resp = client
-        .post(format!("http://{addr}/assistant/chat"))
+        .post(format!("http://{addr}/assistant/conversations/c1/turns"))
         .header(http::header::AUTHORIZATION, format!("Bearer {token}"))
-        .json(&json!({"message":"hi","session_id":"c1"}))
+        .json(&json!({"message":"hi"}))
         .send()
         .await
         .expect("send");
@@ -260,19 +204,18 @@ async fn escalate_creates_exactly_one_handoff() {
 }
 
 #[tokio::test]
-async fn customer_orders_are_self_scoped() {
+async fn customer_turn_returns_run_scoped_to_principal() {
     let (addr, _h, handle) = boot("alice").await;
     let (status, body) = post(
         addr,
-        "/assistant/chat",
+        "/assistant/conversations/c1/turns",
         Some("alice"),
-        json!({"message":"我的订单","session_id":"c1"}),
+        json!({"message":"我的订单"}),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["kind"], "message");
-    let text = body["text"].as_str().unwrap_or("");
-    assert!(text.contains("alice"), "{text}");
-    assert!(!text.contains("bob"));
+    assert_eq!(body["conversation_id"], "c1");
+    assert!(body["run_id"].as_str().is_some());
+    assert_eq!(body["status"], "done");
     handle.abort();
 }

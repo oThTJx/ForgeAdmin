@@ -20,6 +20,8 @@ pub struct RoleRuntime {
     pub worker: Option<(Cancellation, JoinHandle<()>)>,
     pub outbox: Option<(Cancellation, JoinHandle<()>)>,
     pub scheduler: Option<(Cancellation, JoinHandle<()>)>,
+    pub assistant_recovery: Option<(Cancellation, JoinHandle<()>)>,
+    pub assistant_wake: Option<(Cancellation, JoinHandle<()>)>,
 }
 
 /// Outcome of [`RoleRuntime::shutdown`].
@@ -41,11 +43,31 @@ impl RoleRuntime {
         if let Some((cancel, _)) = &self.scheduler {
             cancel.cancel();
         }
+        if let Some((cancel, _)) = &self.assistant_recovery {
+            cancel.cancel();
+        }
+        if let Some((cancel, _)) = &self.assistant_wake {
+            cancel.cancel();
+        }
 
         let mut report = ShutdownReport::default();
         join_role(&mut report, "worker", self.worker.take(), grace).await;
         join_role(&mut report, "outbox", self.outbox.take(), grace).await;
         join_role(&mut report, "scheduler", self.scheduler.take(), grace).await;
+        join_role(
+            &mut report,
+            "assistant_recovery",
+            self.assistant_recovery.take(),
+            grace,
+        )
+        .await;
+        join_role(
+            &mut report,
+            "assistant_wake",
+            self.assistant_wake.take(),
+            grace,
+        )
+        .await;
         report
     }
 }

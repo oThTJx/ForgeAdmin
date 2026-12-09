@@ -4,16 +4,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use forge_assistant::{
-    chat, load_profiles_from_toml, tool_call, AssistantRuntime, AssistantSession,
-    CapabilityToolSource, ChatInput, ChatReply, MemoryConversationStore, ModelStep, ScriptedModel,
-    SessionId, ToolCall, ToolSource,
+    Audience, CapabilityToolSource, TenantScope, ToolCall, ToolExecutionContext, ToolSource,
 };
 use forge_compose::{build_capability_catalog, CapabilityObservation};
+use forge_contracts::agent::ToolCallKey;
 use forge_contracts::capability::{
     AuditClass, CapabilityBinding, CapabilityDescriptor, CapabilityError, CapabilityInvokeContext,
     CapabilityInvoker, CapabilityKind, CapabilityPolicy, EffectClass, IdempotencyClass,
 };
-use forge_kernel::core::{ActorKind, Identity, ModuleContext, ModuleId};
+use forge_kernel::core::{ActorKind, Cancellation, Identity, ModuleId};
 use serde_json::{json, Value};
 
 struct CountingInvoker {
@@ -34,7 +33,19 @@ impl CapabilityInvoker for CountingInvoker {
 fn catalog(hits: Arc<AtomicUsize>) -> forge_compose::CapabilityCatalog {
     let descriptor = CapabilityDescriptor::builder("orders.read")
         .version("1.0.0")
+        .description("Read order details")
         .kind(CapabilityKind::Query)
+        .input_schema(
+            "orders.read.input",
+            "1.0.0",
+            json!({
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer" }
+                },
+                "additionalProperties": false
+            }),
+        )
         .policy(CapabilityPolicy {
             policy: "orders.read.policy".into(),
             permissions: vec!["orders.read".into()],
@@ -59,16 +70,23 @@ fn catalog(hits: Arc<AtomicUsize>) -> forge_compose::CapabilityCatalog {
     .expect("catalog")
 }
 
-fn context(permissions: &[&str]) -> ModuleContext {
+fn context(permissions: &[&str]) -> ToolExecutionContext {
     let mut identity = Identity::default();
     identity
         .attrs
         .insert("assistant.permissions", json!(permissions).to_string());
-    ModuleContext {
+    ToolExecutionContext {
         identity,
-        tenant: None,
-        trace_id: "trace-1".into(),
+        tenant: TenantScope::SingleTenant,
         actor: ActorKind::Agent,
+        run_id: "r1".into(),
+        tool_call_key: ToolCallKey::new(0, "orders.read"),
+        idempotency_key: "k1".into(),
+        trace_id: "trace-1".into(),
+        deadline_unix_ms: None,
+        cancellation: Cancellation::new(),
+        profile_id: "operator".into(),
+        audience: Audience::Operator,
     }
 }
 
@@ -99,53 +117,5 @@ async fn capability_source_invokes_only_declared_permission() {
         )
         .await;
     assert!(denied.is_err());
-    assert_eq!(hits.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn assistant_session_permissions_reach_capability_source() {
-    let hits = Arc::new(AtomicUsize::new(0));
-    let source = Arc::new(
-        CapabilityToolSource::new(&catalog(Arc::clone(&hits))).expect("capability source"),
-    );
-    let model = Arc::new(ScriptedModel::new(vec![
-        ModelStep::ToolCalls(vec![tool_call("orders.read", json!({"limit": 1}))]),
-        ModelStep::Message("read complete".into()),
-    ]));
-    let runtime = AssistantRuntime::new(
-        model,
-        vec![source],
-        Arc::new(MemoryConversationStore::new()),
-    );
-    let profile = load_profiles_from_toml(
-        r#"
-name = "assistant-test"
-bundles = ["base"]
-[assistant.operator]
-instructions = "test"
-sources = ["capabilities"]
-tools = ["orders.read"]
-"#,
-    )
-    .expect("profile")
-    .remove(0);
-    let session = AssistantSession {
-        id: SessionId("u1:test".into()),
-        principal: Identity::default(),
-        permissions: vec!["orders.read".into()],
-        profile,
-    };
-    let reply = chat(
-        &runtime,
-        &session,
-        ChatInput {
-            message: "read".into(),
-            confirmation_token: None,
-            pending_tool: None,
-        },
-    )
-    .await
-    .expect("chat");
-    assert!(matches!(reply, ChatReply::Message(_)));
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 }

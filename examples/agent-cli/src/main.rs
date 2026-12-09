@@ -1,12 +1,17 @@
-//! Agent CLI sample (ADR-001 / ADR-009): Runner without Web or Admin.
+//! Agent CLI sample (ADR-001 / ADR-009): AgentDriver without Web or Admin.
 
 use forge_agent::{
-    AgentPrincipal, AgentRunner, MemoryCheckpointer, MemoryTrace, PlannedStep, ScriptPlanner,
-    ToolContext, ToolDefinition, ToolFuture, ToolHandler, ToolRegistry, TraceEvent,
+    AgentDriver, AgentMessage, AgentPrincipal, AgentRunState, AgentRunStore, ApprovalExecutor,
+    DriverLimits, DriverOutcome, FencingToken, IdempotencySupport, MemoryAgentRunStore,
+    MemoryEventSink, MemoryModelAttemptStore, ModelFuture, ModelGateway, ModelRequest,
+    ModelResponse, ModelTurnEvent, ModelTurnStream, NeverCancel, PendingToolCall,
+    StreamingModelGateway, TokenUsage, ToolCallKey, ToolContext, ToolDefinition, ToolFuture,
+    ToolHandler, ToolOrigin, ToolRegistry, ToolSchema, AGENT_RUN_FORMAT,
 };
+use futures_util::stream;
 use forge_kernel::core::Cancellation;
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 struct EchoTool;
 
@@ -31,60 +36,158 @@ impl ToolHandler for GreeterTool {
     }
 }
 
+struct ScriptedModel {
+    rounds: Mutex<Vec<ModelResponse>>,
+}
+
+impl ModelGateway for ScriptedModel {
+    fn complete<'a>(&'a self, _request: &'a ModelRequest) -> ModelFuture<'a> {
+        Box::pin(async move {
+            let mut guard = self.rounds.lock().expect("poison");
+            if guard.is_empty() {
+                return Ok(ModelResponse {
+                    message: AgentMessage::assistant("done"),
+                    tool_calls: vec![],
+                    usage: TokenUsage {
+                        input_tokens: 1,
+                        output_tokens: 1,
+                    },
+                    raw: None,
+                });
+            }
+            Ok(guard.remove(0))
+        })
+    }
+}
+
+impl StreamingModelGateway for ScriptedModel {
+    fn stream_complete<'a>(&'a self, request: &'a ModelRequest) -> ModelTurnStream<'a> {
+        Box::pin(stream::once(async move {
+            let response = ModelGateway::complete(self, request).await?;
+            Ok(ModelTurnEvent::Completed(response))
+        }))
+    }
+}
+
+fn schema(name: &str) -> ToolSchema {
+    ToolSchema::from_parts(
+        name,
+        format!("cli {name}"),
+        json!({"type":"object","properties":{},"additionalProperties":true}),
+        None,
+        ToolOrigin::BuiltIn {
+            name: name.to_string(),
+        },
+        forge_agent::AgentApprovalPolicy::None,
+        name,
+        "ReadOnly",
+        "LocalKey",
+    )
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let greet = schema("greet");
+    let echo = schema("echo");
     let mut tools = ToolRegistry::new();
     tools.register(
-        ToolDefinition::new("echo", "tools.echo").idempotent(true),
-        Arc::new(EchoTool),
-    );
-    tools.register(
-        ToolDefinition::new("greet", "tools.greet"),
+        ToolDefinition::from_schema(greet.clone(), "tools.greet", IdempotencySupport::LocalKey),
         Arc::new(GreeterTool),
     );
+    tools.register(
+        ToolDefinition::from_schema(echo.clone(), "tools.echo", IdempotencySupport::LocalKey),
+        Arc::new(EchoTool),
+    );
 
-    let trace = Arc::new(MemoryTrace::new());
-    let runner = AgentRunner::new(tools, Arc::new(MemoryCheckpointer::new()), trace.clone());
+    let greet_call = PendingToolCall {
+        tool_call_key: ToolCallKey::new(1, "c1"),
+        provider_call_id: "c1".into(),
+        name: "greet".into(),
+        arguments: json!({ "name": "forge" }),
+        schema_hash: greet.fingerprint.schema_hash.clone(),
+        approval: greet.approval,
+        origin: greet.fingerprint.origin.clone(),
+    };
+    let echo_call = PendingToolCall {
+        tool_call_key: ToolCallKey::new(1, "c2"),
+        provider_call_id: "c2".into(),
+        name: "echo".into(),
+        arguments: json!({ "ping": true }),
+        schema_hash: echo.fingerprint.schema_hash.clone(),
+        approval: echo.approval,
+        origin: echo.fingerprint.origin.clone(),
+    };
+
+    let model = Arc::new(ScriptedModel {
+        rounds: Mutex::new(vec![
+            ModelResponse {
+                message: AgentMessage::assistant_with_calls("greet", vec![greet_call.clone()]),
+                tool_calls: vec![greet_call],
+                usage: TokenUsage {
+                    input_tokens: 1,
+                    output_tokens: 1,
+                },
+                raw: None,
+            },
+            ModelResponse {
+                message: AgentMessage::assistant_with_calls("echo", vec![echo_call.clone()]),
+                tool_calls: vec![echo_call],
+                usage: TokenUsage {
+                    input_tokens: 1,
+                    output_tokens: 1,
+                },
+                raw: None,
+            },
+            ModelResponse {
+                message: AgentMessage::assistant("ok"),
+                tool_calls: vec![],
+                usage: TokenUsage {
+                    input_tokens: 1,
+                    output_tokens: 1,
+                },
+                raw: None,
+            },
+        ]),
+    });
 
     let principal =
         AgentPrincipal::new("cli-user", ["tools.echo", "tools.greet"]).with_entry("agent-cli");
-    let planner = ScriptPlanner::new(vec![
-        PlannedStep::InvokeTool {
-            name: "greet".into(),
-            input: json!({ "name": "forge" }),
-        },
-        PlannedStep::InvokeTool {
-            name: "echo".into(),
-            input: json!({ "ping": true }),
-        },
-        PlannedStep::Done {
-            output: json!({ "status": "ok" }),
-        },
-    ]);
+    let store = MemoryAgentRunStore::new();
+    let state = AgentRunState::new(
+        "cli-run",
+        "cli-conv",
+        "hi",
+        vec![greet.clone(), echo.clone()],
+    );
+    assert_eq!(state.format_version, AGENT_RUN_FORMAT);
+    let _ = store.save_versioned(&state, None).await?;
 
-    let result = runner
-        .run(&principal, &Cancellation::new(), &planner)
+    let driver = AgentDriver {
+        model,
+        tools,
+        approvals: ApprovalExecutor::new(),
+        attempts: Arc::new(MemoryModelAttemptStore::new()),
+        limits: DriverLimits::default(),
+        principal,
+    };
+    let events = MemoryEventSink::new();
+    let outcome = driver
+        .drive(
+            &store,
+            "cli-run",
+            FencingToken::new(1),
+            &Cancellation::new(),
+            &NeverCancel,
+            &events,
+        )
         .await?;
+    assert_eq!(outcome, DriverOutcome::Finished);
 
-    println!("run_id={}", result.run_id);
-    println!("output={}", result.output);
-    for step in &result.steps {
-        println!("  step {} tool={} out={}", step.seq, step.tool, step.output);
-    }
+    let (_, final_state) = store.load_versioned("cli-run").await?.expect("present");
+    println!("run_id={}", final_state.run_id);
+    println!("output={:?}", final_state.last_output);
+    assert_eq!(final_state.last_output.as_deref(), Some("ok"));
 
-    let events = trace.events();
-    assert!(events
-        .iter()
-        .any(|e| matches!(e, TraceEvent::RunStarted { .. })));
-    assert!(events
-        .iter()
-        .any(|e| matches!(e, TraceEvent::RunFinished { .. })));
-    assert_eq!(result.output, json!({ "status": "ok" }));
-    assert_eq!(result.steps.len(), 2);
-    assert_eq!(result.steps[0].output, json!({ "hello": "forge" }));
-    assert_eq!(result.steps[1].output, json!({ "ping": true }));
-
-    // Compile-time / Cargo proof: this binary stays agent-only (no HTTP runtime).
     let _unused: Option<Value> = None;
     Ok(())
 }

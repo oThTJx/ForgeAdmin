@@ -21,6 +21,7 @@ fn base_policy() -> CapabilityPolicy {
 fn descriptor(id: &str) -> CapabilityDescriptor {
     CapabilityDescriptor::builder(id)
         .version("1.0.0")
+        .description(format!("Capability {id}"))
         .kind(CapabilityKind::Command)
         .policy(base_policy())
         .effect(EffectClass::Mutating)
@@ -111,11 +112,7 @@ fn contribution_accepts_unique_bindings() {
 #[tokio::test]
 async fn invoker_can_be_called_through_binding() {
     let binding = CapabilityBinding::try_new(descriptor("orders.create"), Some(invoker())).unwrap();
-    let ctx = CapabilityInvokeContext {
-        identity: Identity::default(),
-        trace_id: Some("trace-1".into()),
-        idempotency_key: None,
-    };
+    let ctx = CapabilityInvokeContext { identity: Identity::default(), tenant: forge_contracts::capability::TenantScope::SingleTenant, trace_id: Some("trace-1".into()), idempotency_key: None, run_id: None, tool_call_key: None };
     let out = binding
         .invoker()
         .invoke(ctx, serde_json::json!({"ok": true}))

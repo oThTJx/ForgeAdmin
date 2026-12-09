@@ -20,7 +20,7 @@ Canonical matrix for Forge platform releases. CI and
 - `PLATFORM_API_VERSION` = `1.0.0` (`forge-contracts`)
 - Composition = Module / Bundle / Profile (`forge-compose`, ADR-021)
 - Admin spec = Stable **v1** (`ADMIN_SPEC_VERSION = 1`)
-- Agent run format = **1** (`AGENT_RUN_FORMAT`)
+- Agent run format = **2** (`AGENT_RUN_FORMAT`)
 
 ## Support policy
 

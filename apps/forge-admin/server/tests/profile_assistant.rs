@@ -89,8 +89,8 @@ fn openapi_assistant_operations_present_when_feature_compiled() {
     let routes = docs.documented_routes();
     let keys = routes.routes();
     assert!(
-        keys.contains_key("POST /admin/assistant/chat"),
-        "operator chat OpenAPI missing: {:?}",
+        keys.contains_key("POST /admin/assistant/conversations/{conversation_id}/turns"),
+        "operator turn OpenAPI missing: {:?}",
         keys.keys().collect::<Vec<_>>()
     );
     assert!(
@@ -98,7 +98,7 @@ fn openapi_assistant_operations_present_when_feature_compiled() {
         "kb status OpenAPI missing"
     );
     assert!(
-        keys.contains_key("POST /assistant/chat"),
-        "customer chat OpenAPI missing"
+        keys.contains_key("POST /assistant/conversations/{conversation_id}/turns"),
+        "customer turn OpenAPI missing"
     );
 }

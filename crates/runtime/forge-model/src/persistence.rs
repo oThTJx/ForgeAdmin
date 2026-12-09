@@ -156,6 +156,10 @@ impl InvocationSink for MemoryInvocationSink {
                 finish.invocation_id
             )));
         }
+        // First terminal write wins — duplicate finalization must not rewrite.
+        if state.finishes.contains_key(&finish.invocation_id) {
+            return Ok(());
+        }
         state.finishes.insert(finish.invocation_id.clone(), finish);
         Ok(())
     }

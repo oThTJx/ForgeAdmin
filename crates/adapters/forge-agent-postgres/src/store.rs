@@ -2,8 +2,9 @@
 
 use crate::schema::SCHEMA_SQL;
 use forge_contracts::agent::{
-    AgentContractError, AgentContractResult, AgentRunState, AgentRunStore, AgentStoreFuture,
-    ToolExecutionStatus,
+    AgentContractError, AgentContractResult, AgentRunClaim as ContractRunClaim, AgentRunState,
+    AgentRunStore, AgentStreamEvent, FencingToken, PendingEffect, ToolExecutionStatus,
+    VersionedStoreFuture,
 };
 use forge_data_postgres::PgDatabase;
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,7 @@ fn status_str(status: ToolExecutionStatus) -> &'static str {
         ToolExecutionStatus::Succeeded => "succeeded",
         ToolExecutionStatus::Failed => "failed",
         ToolExecutionStatus::Unknown => "unknown",
+        ToolExecutionStatus::Reconciled => "reconciled",
     }
 }
 
@@ -49,6 +51,7 @@ fn parse_status(raw: &str) -> AgentContractResult<ToolExecutionStatus> {
         "succeeded" => Ok(ToolExecutionStatus::Succeeded),
         "failed" => Ok(ToolExecutionStatus::Failed),
         "unknown" => Ok(ToolExecutionStatus::Unknown),
+        "reconciled" => Ok(ToolExecutionStatus::Reconciled),
         other => Err(AgentContractError::Message(format!(
             "unknown tool status {other}"
         ))),
@@ -67,7 +70,7 @@ impl MemoryClaimStore {
         Self::default()
     }
 
-    pub fn save_versioned(
+    pub fn save_claim_versioned(
         &self,
         state: &AgentRunState,
         expected: Option<u64>,
@@ -94,7 +97,7 @@ impl MemoryClaimStore {
         })
     }
 
-    pub fn load_versioned(
+    pub fn load_claim_versioned(
         &self,
         run_id: &str,
     ) -> AgentContractResult<Option<(AgentRunClaim, AgentRunState)>> {
@@ -159,15 +162,62 @@ impl MemoryClaimStore {
 }
 
 impl AgentRunStore for MemoryClaimStore {
-    fn save<'a>(&'a self, state: &'a AgentRunState) -> AgentStoreFuture<'a, ()> {
-        Box::pin(async move { self.save_versioned(state, None).map(|_| ()) })
+    fn load_versioned<'a>(
+        &'a self,
+        run_id: &'a str,
+    ) -> VersionedStoreFuture<'a, Option<(ContractRunClaim, AgentRunState)>> {
+        Box::pin(async move {
+            Ok(self.load_claim_versioned(run_id)?.map(|(c, s)| {
+                (
+                    ContractRunClaim {
+                        run_id: c.run_id,
+                        version: c.version,
+                    },
+                    s,
+                )
+            }))
+        })
     }
 
-    fn load<'a>(&'a self, run_id: &'a str) -> AgentStoreFuture<'a, Option<AgentRunState>> {
-        Box::pin(async move { Ok(self.load_versioned(run_id)?.map(|(_, s)| s)) })
+    fn save_versioned<'a>(
+        &'a self,
+        state: &'a AgentRunState,
+        expected_version: Option<u64>,
+    ) -> VersionedStoreFuture<'a, ContractRunClaim> {
+        Box::pin(async move {
+            let claim = self.save_claim_versioned(state, expected_version)?;
+            Ok(ContractRunClaim {
+                run_id: claim.run_id,
+                version: claim.version,
+            })
+        })
     }
 
-    fn delete<'a>(&'a self, run_id: &'a str) -> AgentStoreFuture<'a, ()> {
+    fn save_versioned_with_events<'a>(
+        &'a self,
+        state: &'a AgentRunState,
+        expected_version: Option<u64>,
+        events: Vec<AgentStreamEvent>,
+    ) -> VersionedStoreFuture<'a, ContractRunClaim> {
+        // Base agent-run envelope only. Interactive assistant stream/outbox
+        // lives in `forge_assistant::PgAssistantAgentStore`.
+        let _ = events;
+        self.save_versioned(state, expected_version)
+    }
+
+    fn save_fenced<'a>(
+        &'a self,
+        state: &'a AgentRunState,
+        expected_version: u64,
+        fencing: FencingToken,
+        events: Vec<AgentStreamEvent>,
+        effects: Vec<PendingEffect>,
+    ) -> VersionedStoreFuture<'a, ContractRunClaim> {
+        let _ = (fencing, effects);
+        self.save_versioned_with_events(state, Some(expected_version), events)
+    }
+
+    fn delete<'a>(&'a self, run_id: &'a str) -> VersionedStoreFuture<'a, ()> {
         Box::pin(async move {
             self.runs
                 .lock()
@@ -196,7 +246,7 @@ impl PgAgentRunStore {
         Ok(Self { db })
     }
 
-    pub async fn save_versioned(
+    pub async fn persist_versioned(
         &self,
         state: &AgentRunState,
         expected: Option<u64>,
@@ -340,29 +390,71 @@ impl PgAgentRunStore {
 }
 
 impl AgentRunStore for PgAgentRunStore {
-    fn save<'a>(&'a self, state: &'a AgentRunState) -> AgentStoreFuture<'a, ()> {
-        Box::pin(async move { self.save_versioned(state, None).await.map(|_| ()) })
-    }
-
-    fn load<'a>(&'a self, run_id: &'a str) -> AgentStoreFuture<'a, Option<AgentRunState>> {
+    fn load_versioned<'a>(
+        &'a self,
+        run_id: &'a str,
+    ) -> VersionedStoreFuture<'a, Option<(ContractRunClaim, AgentRunState)>> {
         Box::pin(async move {
-            let row: Option<(Value,)> =
-                sqlx::query_as("SELECT envelope FROM forge_agent_runs WHERE run_id = $1")
+            let row: Option<(i64, Value)> =
+                sqlx::query_as("SELECT version, envelope FROM forge_agent_runs WHERE run_id = $1")
                     .bind(run_id)
                     .fetch_optional(self.db.pool())
                     .await
                     .map_err(map_err)?;
             match row {
                 None => Ok(None),
-                Some((envelope,)) => {
+                Some((version, envelope)) => {
                     let state: AgentRunState = serde_json::from_value(envelope).map_err(map_err)?;
-                    Ok(Some(state))
+                    Ok(Some((
+                        ContractRunClaim {
+                            run_id: run_id.to_string(),
+                            version: version as u64,
+                        },
+                        state,
+                    )))
                 }
             }
         })
     }
 
-    fn delete<'a>(&'a self, run_id: &'a str) -> AgentStoreFuture<'a, ()> {
+    fn save_versioned<'a>(
+        &'a self,
+        state: &'a AgentRunState,
+        expected_version: Option<u64>,
+    ) -> VersionedStoreFuture<'a, ContractRunClaim> {
+        Box::pin(async move {
+            let claim = self.persist_versioned(state, expected_version).await?;
+            Ok(ContractRunClaim {
+                run_id: claim.run_id,
+                version: claim.version,
+            })
+        })
+    }
+
+    fn save_versioned_with_events<'a>(
+        &'a self,
+        state: &'a AgentRunState,
+        expected_version: Option<u64>,
+        events: Vec<AgentStreamEvent>,
+    ) -> VersionedStoreFuture<'a, ContractRunClaim> {
+        // Envelope-only adapter; assistant events/effects use PgAssistantAgentStore.
+        let _ = events;
+        AgentRunStore::save_versioned(self, state, expected_version)
+    }
+
+    fn save_fenced<'a>(
+        &'a self,
+        state: &'a AgentRunState,
+        expected_version: u64,
+        fencing: FencingToken,
+        events: Vec<AgentStreamEvent>,
+        effects: Vec<PendingEffect>,
+    ) -> VersionedStoreFuture<'a, ContractRunClaim> {
+        let _ = (fencing, effects);
+        self.save_versioned_with_events(state, Some(expected_version), events)
+    }
+
+    fn delete<'a>(&'a self, run_id: &'a str) -> VersionedStoreFuture<'a, ()> {
         Box::pin(async move {
             sqlx::query("DELETE FROM forge_agent_runs WHERE run_id = $1")
                 .bind(run_id)

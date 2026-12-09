@@ -5,47 +5,59 @@
 
 mod approval;
 mod capability_tool;
-mod checkpoint;
+mod driver;
+mod effect;
 mod error;
+mod event_sink;
 mod guardrail;
 mod handoff;
 mod memory;
 mod model;
 mod run_context;
-mod runner;
 mod stream;
 mod tool;
 mod trace;
+mod transition;
 
 pub use approval::{
-    recover_after_crash, schema_for, ApprovalExecutor, CountingTool, ToolApproval,
-    ToolApprovalDecision,
+    recover_after_crash, schema_for, ApprovalAction, ApprovalExecutor, CountingTool, DrainOutcome,
 };
+pub use driver::{
+    AgentDriver, DriverLimits, DriverOutcome, EffectOutbox, MemoryModelAttemptStore, NeverCancel,
+    RunControl,
+};
+pub use effect::{pending_effects_for, tool_idempotency_key};
+pub use event_sink::{AgentEventSink, MemoryEventSink};
+pub use transition::{reduce, AgentTransition, AgentTransitionError, TransitionResult};
 pub use capability_tool::{
-    capability_tools, invoke_capability_tool, ApprovalRequirement, CapabilityTool, ProjectionError,
-    ProjectionErrorCode,
+    capability_tools, invoke_capability_tool, strip_forged_tenant_args, validate_capability_input,
+    validate_capability_output,
+    ApprovalRequirement, CapabilityTool, CapabilityToolSet, ProjectionError, ProjectionErrorCode,
 };
-pub use checkpoint::{Checkpoint, Checkpointer, MemoryCheckpointer};
 pub use error::{AgentError, AgentResult};
 pub use guardrail::{
     enforce, DenySubstring, Guardrail, GuardrailKind, GuardrailResult, RedactKeys,
 };
 pub use handoff::Handoff;
 pub use memory::ConversationMemory;
-pub use model::{FileAgentRunStore, MemoryAgentRunStore};
+pub use model::{
+    FileAgentRunStore, MemoryAgentRunStore, ModelTurnStream, StreamingModelGateway,
+};
 pub use run_context::{AgentRunContext, SharedRunContext};
-pub use runner::{AgentRunner, PlannedStep, Planner, RunResult, ScriptPlanner, StepRecord};
 pub use stream::{AgentStreamBuffer, AgentStreamEvent};
 pub use tool::{
-    AgentPrincipal, RegisteredTool, ToolContext, ToolDefinition, ToolFuture, ToolHandler,
-    ToolRegistry,
+    AgentPrincipal, IdempotencySupport, RegisteredTool, ToolContext, ToolDefinition, ToolFuture,
+    ToolHandler, ToolRegistry,
 };
 pub use trace::{MemoryTrace, TraceEvent, TraceSink};
 
 /// Stable Agent contracts (re-exported; defined in `forge-contracts`).
 pub use forge_contracts::agent::{
-    AgentContractError, AgentContractResult, AgentMessage, AgentRunState, AgentRunStatus,
-    AgentRunStore, AgentStep, ApprovalDecision, ApprovalEntry, ApprovalState, ModelFuture,
-    ModelGateway, ModelRequest, ModelResponse, PendingToolCall, TokenUsage, ToolExecutionLedger,
-    ToolExecutionRecord, ToolExecutionStatus, ToolSchema, AGENT_RUN_FORMAT,
+    AgentApprovalPolicy, AgentContractError, AgentContractResult, AgentEffect, AgentMessage,
+    AgentRole, AgentRunClaim, AgentRunState, AgentRunStatus, AgentRunStore,
+    AgentStreamEvent as DurableAgentStreamEvent, ApprovalDecision, ApprovalEntry, ApprovalState,
+    FencingToken, ModelFuture, ModelGateway, ModelRequest, ModelResponse, ModelTurnEvent,
+    PendingEffect, PendingToolCall, TokenUsage, ToolCallKey, ToolContractFingerprint,
+    ToolExecutionLedger, ToolExecutionRecord, ToolExecutionStatus, ToolOrigin, ToolSchema,
+    AGENT_RUN_FORMAT,
 };

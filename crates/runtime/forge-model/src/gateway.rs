@@ -647,6 +647,282 @@ impl UnifiedModelGateway {
             content_hash: None,
         })
     }
+
+    async fn stream_inner(
+        &self,
+        ctx: CallContext,
+        invocation: ModelInvocation,
+    ) -> Result<ModelStream, AiError> {
+        let snapshot = self.snapshot();
+        let operation = invocation.request.operation_kind();
+        if operation != OperationKind::Chat {
+            return Err(AiError::unsupported_operation(operation));
+        }
+        let resolved = RouteResolver::resolve(
+            &snapshot,
+            &RouteContext {
+                route: invocation.route.clone(),
+                request_operation: operation,
+                tenant_id: ctx.tenant_id.clone(),
+                streaming: true,
+            },
+        )
+        .map_err(map_route_err)?;
+
+        let prompt_snapshot = self.compile_prompt_snapshot(&resolved, &invocation.request)?;
+        let invocation_id = format!(
+            "inv_{}",
+            INVOCATION_SEQ.fetch_add(1, Ordering::Relaxed)
+        );
+
+        self.invocations.start(InvocationStart {
+            invocation_id: invocation_id.clone(),
+            request_id: ctx.request_id.clone(),
+            route: invocation.route.clone(),
+            operation,
+            control_plane_version: resolved.control_plane_version,
+            route_version: resolved.definition_version,
+            prompt_snapshot: prompt_snapshot.clone(),
+            tenant_id: ctx.tenant_id.clone(),
+        })?;
+
+        let mut finish_guard =
+            FinishGuard::new(Arc::clone(&self.invocations), invocation_id.clone());
+
+        let estimated_tokens = estimate_tokens(&invocation.request);
+        let mut tenant_budget = self.reserve_tenant_budget(&ctx, &resolved, estimated_tokens)?;
+
+        let first_connection = resolved
+            .ordered_targets
+            .first()
+            .map(|t| t.deployment.connection_id.clone())
+            .unwrap_or_default();
+        let policy_id = resolved.admission.clone();
+        let (mut connection_lease, mut connection_delayed) = self.acquire(&AdmissionContext {
+            scope: RateLimitScope::Connection(first_connection),
+            now_unix_ms: now_unix_ms(),
+            estimated_tokens,
+            tenant_id: ctx.tenant_id.clone(),
+            budget_micros: None,
+            reserve_micros: None,
+            policy_id: policy_id.clone(),
+        })?;
+
+        let request_tools = chat_tools(&invocation.request);
+        let mut last_error: Option<AiError> = None;
+        let mut attempt_index = 0u32;
+
+        for target in &resolved.ordered_targets {
+            if !target.deployment.capabilities.streaming {
+                last_error = Some(AiError::new(
+                    error_codes::AI_CAPABILITY_UNSATISFIED,
+                    format!(
+                        "deployment `{}` does not support streaming",
+                        target.deployment.id
+                    ),
+                ));
+                continue;
+            }
+            if !request_tools.is_empty() && !target.deployment.capabilities.tools {
+                last_error = Some(AiError::new(
+                    error_codes::AI_CAPABILITY_UNSATISFIED,
+                    format!(
+                        "deployment `{}` lacks tools capability",
+                        target.deployment.id
+                    ),
+                ));
+                continue;
+            }
+
+            let connection_id = &target.deployment.connection_id;
+            if let RateLimitScope::Connection(current) = &connection_lease.scope {
+                if current != connection_id {
+                    connection_lease.release();
+                    let acquired = self.acquire(&AdmissionContext {
+                        scope: RateLimitScope::Connection(connection_id.clone()),
+                        now_unix_ms: now_unix_ms(),
+                        estimated_tokens,
+                        tenant_id: ctx.tenant_id.clone(),
+                        budget_micros: None,
+                        reserve_micros: None,
+                        policy_id: policy_id.clone(),
+                    })?;
+                    connection_lease = acquired.0;
+                    connection_delayed = acquired.1;
+                }
+            }
+
+            let connection = snapshot.connections.get(connection_id).ok_or_else(|| {
+                AiError::invalid_request(format!("unknown connection `{connection_id}`"))
+            })?;
+
+            let mut exclude_credentials = BTreeSet::new();
+            loop {
+                let selected = match self
+                    .credentials
+                    .select(
+                        &CredentialContext::new(connection_id.clone(), now_unix_ms())
+                            .excluding(exclude_credentials.iter().cloned()),
+                    )
+                    .await
+                {
+                    Ok(s) => s,
+                    Err(err) => {
+                        last_error = Some(err);
+                        break;
+                    }
+                };
+                let cred_id = selected.lease.credential_id.clone();
+                let (cred_lease, cred_delayed) = match self.acquire(&AdmissionContext {
+                    scope: RateLimitScope::Credential(cred_id.clone()),
+                    now_unix_ms: now_unix_ms(),
+                    estimated_tokens,
+                    tenant_id: ctx.tenant_id.clone(),
+                    budget_micros: None,
+                    reserve_micros: None,
+                    policy_id: policy_id.clone(),
+                }) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        self.credentials.record_failure(&cred_id, err.code());
+                        last_error = Some(err);
+                        break;
+                    }
+                };
+                let (dep_lease, dep_delayed) = match self.acquire(&AdmissionContext {
+                    scope: RateLimitScope::Deployment(target.deployment.id.clone()),
+                    now_unix_ms: now_unix_ms(),
+                    estimated_tokens,
+                    tenant_id: ctx.tenant_id.clone(),
+                    budget_micros: None,
+                    reserve_micros: None,
+                    policy_id: policy_id.clone(),
+                }) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        self.credentials.record_failure(&cred_id, err.code());
+                        last_error = Some(err);
+                        break;
+                    }
+                };
+
+                let rate_delayed_ms = connection_delayed
+                    .saturating_add(cred_delayed)
+                    .saturating_add(dep_delayed);
+                let admission_scope = format!("credential:{cred_id}");
+                let admission_decision = if rate_delayed_ms > 0 {
+                    "rate_delayed"
+                } else {
+                    "allowed"
+                };
+
+                let adapter = match self.adapters.get(&target.deployment.endpoint.adapter_id) {
+                    Ok(a) => a,
+                    Err(err) => {
+                        self.credentials.record_failure(&cred_id, err.code());
+                        last_error = Some(err);
+                        break;
+                    }
+                };
+
+                let started = Instant::now();
+                let call = AdapterCall {
+                    connection,
+                    deployment: &target.deployment,
+                    endpoint: &target.deployment.endpoint,
+                    credential: &selected.lease,
+                    request: &invocation.request,
+                    deadline: deadline_from_ctx(&ctx),
+                    meta: AdapterCallMeta {
+                        invocation_id: Some(&invocation_id),
+                        tenant_id: ctx.tenant_id.as_deref(),
+                        route: Some(&invocation.route),
+                        idempotency_key: ctx.idempotency_key.as_deref(),
+                    },
+                };
+
+                match adapter.stream(call).await {
+                    Ok(adapter_stream) => {
+                        self.credentials.record_success(&cred_id);
+                        let session = StreamSession {
+                            finish: finish_guard,
+                            invocations: Arc::clone(&self.invocations),
+                            credentials: Arc::clone(&self.credentials),
+                            admission: Arc::clone(&self.admission),
+                            budget: self.budget.clone(),
+                            tenant_budget: tenant_budget.take(),
+                            _connection_lease: connection_lease,
+                            _cred_lease: cred_lease,
+                            _dep_lease: dep_lease,
+                            invocation_id: invocation_id.clone(),
+                            route: invocation.route.clone(),
+                            deployment: target.deployment.clone(),
+                            connection_id: connection_id.clone(),
+                            cred_id: cred_id.clone(),
+                            prompt_snapshot,
+                            control_plane_version: resolved.control_plane_version,
+                            route_version: resolved.definition_version,
+                            attempt_index,
+                            admission_scope,
+                            admission_decision: admission_decision.into(),
+                            rate_delayed_ms,
+                            started,
+                            emitted: false,
+                            finalized: false,
+                        };
+                        return Ok(governed_adapter_stream(adapter_stream, session));
+                    }
+                    Err(err) => {
+                        let code = err.code();
+                        let retryable = code == error_codes::AI_RATE_LIMITED
+                            || code == error_codes::AI_PROVIDER_AUTH
+                            || code == error_codes::AI_DEADLINE_EXCEEDED;
+                        self.credentials.record_failure(&cred_id, code);
+                        let _ = self.invocations.record_attempt(AttemptRecord {
+                            invocation_id: invocation_id.clone(),
+                            attempt_index,
+                            deployment_id: target.deployment.id.clone(),
+                            credential_id: Some(cred_id.clone()),
+                            admission_scope,
+                            admission_decision: admission_decision.into(),
+                            rate_delayed_ms,
+                            status: "error".into(),
+                            error_code: Some(code.to_string()),
+                            latency_ms: started.elapsed().as_millis() as u64,
+                            outcome_unknown: false,
+                        });
+                        attempt_index = attempt_index.saturating_add(1);
+                        last_error = Some(err);
+                        if retryable {
+                            exclude_credentials.insert(cred_id);
+                            drop(dep_lease);
+                            drop(cred_lease);
+                            continue;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        if let (Some(ledger), Some(lease)) = (self.budget.as_ref(), tenant_budget.take()) {
+            ledger.release(lease);
+        }
+        let err = last_error.unwrap_or_else(|| {
+            AiError::new(
+                error_codes::AI_NO_ELIGIBLE_DEPLOYMENT,
+                format!("no stream-capable deployment for route `{}`", invocation.route),
+            )
+        });
+        finish_guard.complete(InvocationFinish {
+            invocation_id,
+            status: "failed".into(),
+            error_code: Some(err.code().to_string()),
+            cost_micros: 0,
+            finish_reason: None,
+        })?;
+        Err(err)
+    }
 }
 
 impl AiGateway for UnifiedModelGateway {
@@ -655,80 +931,7 @@ impl AiGateway for UnifiedModelGateway {
     }
 
     fn stream<'a>(&'a self, ctx: CallContext, invocation: ModelInvocation) -> AiStreamFuture<'a> {
-        Box::pin(async move {
-            let snapshot = self.snapshot();
-            let operation = invocation.request.operation_kind();
-            if operation != OperationKind::Chat {
-                return Err(AiError::unsupported_operation(operation));
-            }
-            let resolved = RouteResolver::resolve(
-                &snapshot,
-                &RouteContext {
-                    route: invocation.route.clone(),
-                    request_operation: operation,
-                    tenant_id: ctx.tenant_id.clone(),
-                    streaming: true,
-                },
-            )
-            .map_err(map_route_err)?;
-            let target = resolved.ordered_targets.first().ok_or_else(|| {
-                AiError::new(
-                    error_codes::AI_NO_ELIGIBLE_DEPLOYMENT,
-                    "no stream-capable deployment",
-                )
-            })?;
-            if !target.deployment.capabilities.streaming {
-                return Err(AiError::new(
-                    error_codes::AI_CAPABILITY_UNSATISFIED,
-                    "deployment does not support streaming",
-                ));
-            }
-            let connection = snapshot
-                .connections
-                .get(&target.deployment.connection_id)
-                .ok_or_else(|| AiError::invalid_request("unknown connection"))?;
-            let selected = self
-                .credentials
-                .select(&CredentialContext::new(
-                    target.deployment.connection_id.clone(),
-                    now_unix_ms(),
-                ))
-                .await?;
-            let adapter = self.adapters.get(&target.deployment.endpoint.adapter_id)?;
-            let invocation_id = format!("inv_{}", INVOCATION_SEQ.fetch_add(1, Ordering::Relaxed));
-            let call = AdapterCall {
-                connection,
-                deployment: &target.deployment,
-                endpoint: &target.deployment.endpoint,
-                credential: &selected.lease,
-                request: &invocation.request,
-                deadline: deadline_from_ctx(&ctx),
-                meta: AdapterCallMeta {
-                    invocation_id: Some(&invocation_id),
-                    tenant_id: ctx.tenant_id.as_deref(),
-                    route: Some(&invocation.route),
-                    idempotency_key: ctx.idempotency_key.as_deref(),
-                },
-            };
-            let adapter_stream = adapter.stream(call).await?;
-            self.credentials
-                .record_success(&selected.lease.credential_id);
-            let route = invocation.route.clone();
-            let deployment = target.deployment.clone();
-            let control_plane_version = resolved.control_plane_version;
-            let route_version = resolved.definition_version;
-            let cred_id = selected.lease.credential_id.clone();
-
-            Ok(map_adapter_stream(
-                adapter_stream,
-                route,
-                deployment,
-                cred_id,
-                invocation_id,
-                control_plane_version,
-                route_version,
-            ))
-        })
+        Box::pin(async move { self.stream_inner(ctx, invocation).await })
     }
 
     fn open_realtime<'a>(
@@ -815,78 +1018,252 @@ async fn dispatch_operation(
     }
 }
 
-fn map_adapter_stream(
-    adapter_stream: crate::adapter::AdapterEventStream,
+struct StreamSession {
+    finish: FinishGuard,
+    invocations: Arc<dyn InvocationSink>,
+    credentials: Arc<CredentialPool>,
+    admission: Arc<dyn AdmissionController>,
+    budget: Option<Arc<dyn BudgetLedger>>,
+    tenant_budget: Option<BudgetLease>,
+    _connection_lease: AdmissionLease,
+    _cred_lease: AdmissionLease,
+    _dep_lease: AdmissionLease,
+    invocation_id: String,
     route: forge_module_ai_api::RouteKey,
     deployment: crate::snapshot::ModelDeployment,
+    connection_id: String,
     cred_id: String,
-    invocation_id: String,
+    prompt_snapshot: PromptSnapshot,
     control_plane_version: u64,
     route_version: u64,
+    attempt_index: u32,
+    admission_scope: String,
+    admission_decision: String,
+    rate_delayed_ms: u64,
+    started: Instant,
+    emitted: bool,
+    finalized: bool,
+}
+
+impl StreamSession {
+    fn mark_emitted(&mut self) {
+        self.emitted = true;
+    }
+
+    fn finalize_completed(
+        &mut self,
+        output: forge_module_ai_api::ModelOutput,
+        usage: Usage,
+        feedback: forge_module_ai_api::ProviderFeedback,
+        finish_reason: Option<String>,
+    ) -> Result<ModelResponse, AiError> {
+        if self.finalized {
+            return Err(AiError::invalid_request("stream already finalized"));
+        }
+        self.admission
+            .apply_provider_feedback(&RateLimitScope::Credential(self.cred_id.clone()), &feedback);
+        let cost = settle_cost(&self.deployment.billing, &usage).unwrap_or(0);
+        self._dep_lease.commit_budget(cost);
+        self._cred_lease.commit_budget(cost);
+        self._connection_lease.commit_budget(cost);
+        if let (Some(ledger), Some(lease)) = (self.budget.as_ref(), self.tenant_budget.take()) {
+            ledger.commit(lease, cost);
+        }
+        self.credentials.record_success(&self.cred_id);
+        let latency_ms = self.started.elapsed().as_millis() as u64;
+        self.invocations.record_attempt(AttemptRecord {
+            invocation_id: self.invocation_id.clone(),
+            attempt_index: self.attempt_index,
+            deployment_id: self.deployment.id.clone(),
+            credential_id: Some(self.cred_id.clone()),
+            admission_scope: self.admission_scope.clone(),
+            admission_decision: self.admission_decision.clone(),
+            rate_delayed_ms: self.rate_delayed_ms,
+            status: "ok".into(),
+            error_code: None,
+            latency_ms,
+            outcome_unknown: false,
+        })?;
+        self.finish.complete(InvocationFinish {
+            invocation_id: self.invocation_id.clone(),
+            status: "completed".into(),
+            error_code: None,
+            cost_micros: cost,
+            finish_reason: finish_reason.clone(),
+        })?;
+        self.finalized = true;
+        Ok(ModelResponse {
+            invocation_id: self.invocation_id.clone(),
+            route: self.route.clone(),
+            operation: OperationKind::Chat,
+            output,
+            resolved: ResolvedInvocation {
+                deployment_id: self.deployment.id.clone(),
+                provider_connection_id: self.connection_id.clone(),
+                credential_id: Some(self.cred_id.clone()),
+                upstream_model: self.deployment.upstream_model.clone(),
+                protocol: self.deployment.endpoint.adapter_id.clone(),
+                prompt_key: self.prompt_snapshot.key.clone(),
+                prompt_version: self.prompt_snapshot.version.clone(),
+                prompt_hash: self.prompt_snapshot.content_hash.clone(),
+                route_version: self.route_version,
+                control_plane_version: self.control_plane_version,
+            },
+            usage,
+            attempts: vec![AttemptSummary {
+                deployment_id: self.deployment.id.clone(),
+                credential_id: Some(self.cred_id.clone()),
+                status: "ok".into(),
+                error_code: None,
+                latency_ms,
+                fallback_reason: None,
+                rate_delayed_ms: self.rate_delayed_ms,
+            }],
+            finish_reason,
+        })
+    }
+
+    fn finalize_failed(&mut self, code: &str, outcome_unknown: bool) {
+        if self.finalized {
+            return;
+        }
+        let latency_ms = self.started.elapsed().as_millis() as u64;
+        let _ = self.invocations.record_attempt(AttemptRecord {
+            invocation_id: self.invocation_id.clone(),
+            attempt_index: self.attempt_index,
+            deployment_id: self.deployment.id.clone(),
+            credential_id: Some(self.cred_id.clone()),
+            admission_scope: self.admission_scope.clone(),
+            admission_decision: self.admission_decision.clone(),
+            rate_delayed_ms: self.rate_delayed_ms,
+            status: if outcome_unknown {
+                "outcome_unknown".into()
+            } else {
+                "error".into()
+            },
+            error_code: Some(code.to_string()),
+            latency_ms,
+            outcome_unknown,
+        });
+        // Incomplete stream with prior output: retain budget reservation for reconcile.
+        if self.emitted {
+            let _ = self.tenant_budget.take();
+        } else if let (Some(ledger), Some(lease)) = (self.budget.as_ref(), self.tenant_budget.take())
+        {
+            ledger.release(lease);
+        }
+        let status = if outcome_unknown {
+            "outcome_unknown"
+        } else if self.emitted {
+            "failed"
+        } else {
+            "cancelled"
+        };
+        let _ = self.finish.complete(InvocationFinish {
+            invocation_id: self.invocation_id.clone(),
+            status: status.into(),
+            error_code: Some(code.to_string()),
+            cost_micros: 0,
+            finish_reason: None,
+        });
+        self.finalized = true;
+    }
+}
+
+impl Drop for StreamSession {
+    fn drop(&mut self) {
+        if self.finalized {
+            return;
+        }
+        let code = if self.emitted {
+            error_codes::AI_OUTCOME_UNKNOWN
+        } else {
+            error_codes::AI_CANCELLED
+        };
+        self.finalize_failed(code, self.emitted);
+    }
+}
+
+fn governed_adapter_stream(
+    adapter_stream: crate::adapter::AdapterEventStream,
+    session: StreamSession,
 ) -> ModelStream {
     Box::pin(futures_util::stream::unfold(
-        (adapter_stream, false),
-        move |(mut stream, done)| {
-            let route = route.clone();
-            let deployment = deployment.clone();
-            let cred_id = cred_id.clone();
-            let invocation_id = invocation_id.clone();
-            async move {
-                if done {
-                    return None;
-                }
-                match stream.next().await {
-                    None => None,
-                    Some(Ok(AdapterStreamEvent::TextDelta { text })) => {
-                        Some((Ok(StreamEvent::TextDelta { text }), (stream, false)))
+        (adapter_stream, Some(session), false),
+        move |(mut stream, mut session, done)| async move {
+            if done {
+                return None;
+            }
+            match stream.next().await {
+                None => {
+                    if let Some(mut s) = session.take() {
+                        s.finalize_failed(error_codes::AI_OUTCOME_UNKNOWN, s.emitted);
                     }
-                    Some(Ok(AdapterStreamEvent::ToolCallDelta {
-                        call_id,
-                        name,
-                        arguments_delta,
-                    })) => Some((
+                    None
+                }
+                Some(Ok(AdapterStreamEvent::TextDelta { text })) => {
+                    if let Some(s) = session.as_mut() {
+                        s.mark_emitted();
+                    }
+                    Some((
+                        Ok(StreamEvent::TextDelta { text }),
+                        (stream, session, false),
+                    ))
+                }
+                Some(Ok(AdapterStreamEvent::ToolCallDelta {
+                    call_id,
+                    name,
+                    arguments_delta,
+                })) => {
+                    if let Some(s) = session.as_mut() {
+                        s.mark_emitted();
+                    }
+                    Some((
                         Ok(StreamEvent::ToolCallDelta {
                             call_id,
                             name,
                             arguments_delta,
                         }),
-                        (stream, false),
-                    )),
-                    Some(Ok(AdapterStreamEvent::Error { code, message })) => {
-                        Some((Ok(StreamEvent::Error { code, message }), (stream, false)))
+                        (stream, session, false),
+                    ))
+                }
+                Some(Ok(AdapterStreamEvent::Error { code, message })) => {
+                    if let Some(mut s) = session.take() {
+                        let unknown = s.emitted;
+                        s.finalize_failed(&code, unknown);
                     }
-                    Some(Ok(AdapterStreamEvent::Completed {
-                        output,
-                        usage,
-                        finish_reason,
-                        ..
-                    })) => Some((
-                        Ok(StreamEvent::Completed {
-                            response: ModelResponse {
-                                invocation_id,
-                                route,
-                                operation: OperationKind::Chat,
-                                output,
-                                resolved: ResolvedInvocation {
-                                    deployment_id: deployment.id.clone(),
-                                    provider_connection_id: deployment.connection_id.clone(),
-                                    credential_id: Some(cred_id),
-                                    upstream_model: deployment.upstream_model.clone(),
-                                    protocol: deployment.endpoint.adapter_id.clone(),
-                                    prompt_key: None,
-                                    prompt_version: None,
-                                    prompt_hash: None,
-                                    route_version,
-                                    control_plane_version,
-                                },
-                                usage,
-                                attempts: Vec::new(),
-                                finish_reason,
-                            },
-                        }),
-                        (stream, true),
-                    )),
-                    Some(Err(err)) => Some((Err(err), (stream, true))),
+                    Some((
+                        Ok(StreamEvent::Error { code, message }),
+                        (stream, None, true),
+                    ))
+                }
+                Some(Ok(AdapterStreamEvent::Completed {
+                    output,
+                    usage,
+                    feedback,
+                    finish_reason,
+                    ..
+                })) => {
+                    let response = match session.take() {
+                        Some(mut s) => match s.finalize_completed(
+                            output,
+                            usage,
+                            feedback,
+                            finish_reason,
+                        ) {
+                            Ok(r) => Ok(StreamEvent::Completed { response: r }),
+                            Err(err) => Err(err),
+                        },
+                        None => Err(AiError::invalid_request("stream session missing")),
+                    };
+                    Some((response, (stream, None, true)))
+                }
+                Some(Err(err)) => {
+                    if let Some(mut s) = session.take() {
+                        let unknown = s.emitted;
+                        s.finalize_failed(err.code(), unknown);
+                    }
+                    Some((Err(err), (stream, None, true)))
                 }
             }
         },

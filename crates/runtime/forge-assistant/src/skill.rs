@@ -1,6 +1,5 @@
 //! Assistant skills as configuration data (Plan 3B Task 10).
 
-use forge_agent::ToolDefinition;
 use forge_compose::ProfileManifest;
 use serde::Deserialize;
 
@@ -42,7 +41,7 @@ struct RawSkill {
 /// Load `[assistant.skills.*]` from a raw TOML value. Unknown tool refs fail closed.
 pub fn load_skills_from_value(
     assistant: Option<&toml::Value>,
-    tools: &[ToolDefinition],
+    tools: &[String],
 ) -> Result<Vec<AssistantSkill>, String> {
     let Some(assistant) = assistant else {
         return Ok(Vec::new());
@@ -54,7 +53,7 @@ pub fn load_skills_from_value(
         .clone()
         .try_into()
         .map_err(|e| format!("assistant.skills: {e}"))?;
-    let known: std::collections::HashSet<&str> = tools.iter().map(|t| t.name.as_str()).collect();
+    let known: std::collections::HashSet<&str> = tools.iter().map(String::as_str).collect();
     let mut out = Vec::new();
     for (id, s) in raw.skills {
         for tool in &s.tools {
@@ -92,7 +91,7 @@ pub fn load_skills_from_value(
 /// Load `[assistant.skills.*]` tables. Unknown tool refs against `tools` fail closed.
 pub fn load_skills(
     profile: &ProfileManifest,
-    tools: &[ToolDefinition],
+    tools: &[String],
 ) -> Result<Vec<AssistantSkill>, String> {
     load_skills_from_value(profile.assistant.as_ref(), tools)
 }
@@ -101,8 +100,8 @@ pub fn load_skills(
 pub fn apply_skills(
     profile: &crate::profile::AssistantProfile,
     skills: &[AssistantSkill],
-    base_tools: &[ToolDefinition],
-) -> (String, Vec<ToolDefinition>) {
+    base_tools: &[String],
+) -> (String, Vec<String>) {
     let enabled: Vec<&AssistantSkill> = skills
         .iter()
         .filter(|s| {
@@ -132,7 +131,7 @@ pub fn apply_skills(
     } else {
         base_tools
             .iter()
-            .filter(|t| tool_names.contains(&t.name))
+            .filter(|t| tool_names.contains(t.as_str()))
             .cloned()
             .collect()
     };

@@ -1,9 +1,9 @@
 //! Assistant Profile loading (Plan 3B Task 9).
 
 use forge_compose::ProfileManifest;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Audience {
     Operator,

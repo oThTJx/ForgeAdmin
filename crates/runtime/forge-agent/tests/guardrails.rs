@@ -2,7 +2,7 @@ use forge_agent::{
     enforce, AgentRunContext, ConversationMemory, DenySubstring, Guardrail, GuardrailKind, Handoff,
     RedactKeys,
 };
-use forge_agent::{AgentRunState, ToolSchema};
+use forge_agent::AgentRunState;
 use forge_kernel::core::Cancellation;
 use serde_json::json;
 
@@ -51,12 +51,7 @@ fn run_context_carries_ids_usage_trace_and_memory() {
         "run-1",
         "conv-1",
         "hello",
-        vec![ToolSchema {
-            name: "t".into(),
-            description: "t".into(),
-            parameters: json!({}),
-            schema_hash: "h".into(),
-        }],
+        vec![forge_agent::schema_for("t", "h")],
     );
     let ctx = AgentRunContext::from_state(&state, 42_u32, Cancellation::new());
     assert_eq!(ctx.run_id, "run-1");

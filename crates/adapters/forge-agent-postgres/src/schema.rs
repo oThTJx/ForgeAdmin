@@ -7,6 +7,9 @@ CREATE TABLE IF NOT EXISTS forge_agent_runs (
     version BIGINT NOT NULL DEFAULT 1,
     status TEXT NOT NULL,
     envelope JSONB NOT NULL,
+    tenant_id TEXT,
+    scope_key TEXT NOT NULL DEFAULT 'single-tenant',
+    actor_user_id TEXT NOT NULL DEFAULT '',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -24,4 +27,7 @@ CREATE TABLE IF NOT EXISTS forge_agent_tool_claims (
 
 CREATE INDEX IF NOT EXISTS forge_agent_runs_conversation_idx
     ON forge_agent_runs (conversation_id);
+
+CREATE INDEX IF NOT EXISTS forge_agent_runs_scope_actor_idx
+    ON forge_agent_runs (scope_key, actor_user_id, updated_at);
 "#;

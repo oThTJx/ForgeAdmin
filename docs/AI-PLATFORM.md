@@ -105,68 +105,84 @@ There is no legacy `/admin/ai/policy` JSON surface.
 
 ## Operator assistant
 
-The operator assistant is session-authenticated:
+Interactive chat uses the durable `forge-agent` driver (not `forge-run`). Model
+I/O goes through `AiGateway` with RouteKey `assistant.operator.chat`. State
+changes are pure `AgentTransition` reducers; the driver only executes
+`CallModel` / `ExecuteTool` effects under a lease.
+
+Session-authenticated turn routes:
 
 ```text
-POST /admin/assistant/chat
+POST /admin/assistant/conversations/{conversation_id}/turns
+GET  /admin/assistant/conversations/{conversation_id}
+GET  /admin/assistant/runs/{run_id}/events?after={seq}
+POST /admin/assistant/runs/{run_id}/approval
+POST /admin/assistant/runs/{run_id}/cancel
+POST /admin/assistant/runs/{run_id}/reconcile   (operator)
+POST /admin/assistant/runs/{run_id}/abandon     (operator)
 ```
 
-Request body:
+Start-turn body:
 
 ```json
 {
   "message": "Show me the latest failed jobs",
-  "session_id": "optional-client-session-label",
-  "confirmation_token": null,
-  "pending_tool": null
+  "context": {
+    "route": "/admin/jobs",
+    "resource_id": null,
+    "record_id": null,
+    "filters": {},
+    "selection": null
+  }
 }
 ```
 
-Client session labels are scoped to the authenticated user id. A client cannot
-join another user's conversation by reusing a label.
+Response: `{ "conversation_id", "run_id", "status" }`. Conflicts return HTTP
+`409` with `{ "code": "run_active" }` or `{ "code": "run_waiting_approval" }`.
 
-The response is one of:
+Conversation ids are scoped to the authenticated user + tenant. Page context is
+quoted model data only and never grants access. Mutating tools pause for
+approval; the approval handler commits the decision and emits
+`NOTIFY assistant_run_wake` — it never executes tools. The host
+`LISTEN`s that channel (plus a periodic lease/effect recovery poll) and resumes
+under a lease. Destructive tools require independent review when configured;
+self-approval fails closed.
 
-```json
-{"kind": "message", "text": "..."}
-```
+There is no compatibility alias for `/admin/assistant/chat`.
 
-or:
+Reconnect uses `GET …/runs/{run_id}/events?after={seq}` (database watermark /
+gap-fill). Prefer `Accept: text/event-stream` for SSE; `application/json`
+returns a one-shot page for clients that still poll. Cancel is durable and
+wakes the lease owner across instances via `NOTIFY` / LISTEN (recovery poll
+covers lost notifications).
+`OutcomeUnknown` requires operator `reconcile` or `abandon` — never treat as a
+successful cancel. Tenant comes from trusted session scope (`TenantScope`),
+never from model arguments or raw SQL filters.
 
-```json
-{
-  "kind": "pending_confirmation",
-  "token": "opaque-token",
-  "tool": "capability.id"
-}
-```
+Retention tombstones cover thread, run, event, and tool-result rows; backup
+restore must reapply deletion. Operator dashboards should track runs, turns,
+approvals, denials, unknown outcomes, TTFT/duration, and token/cost (some
+counters may ride existing metrics seams).
 
-Mutating or destructive tool calls require explicit confirmation. The assistant
-must not execute the handler before confirmation succeeds. Denials occur before
-the handler span and leave no business side effect.
-
-The operator profile controls:
-
-- instructions and locale
-- allowed tool/source names
-- capability and document sources
-- escalation turn limit and queue
-- optional skills
-
-Tools are projected from the Capability catalog. Authorization still comes from
-the acting principal; the assistant is not a privileged bypass.
+The operator profile controls instructions, allowed tools/sources, escalation,
+and optional skills. Tools are projected from the Capability catalog with
+strict schema documents (description required); authorization still comes from
+the acting principal.
 
 ## Customer assistant
 
-Customer-facing routes:
+Customer-facing routes (signed bearer session, not Admin cookie):
 
 ```text
-POST /assistant/chat
+POST /assistant/conversations/{conversation_id}/turns
+GET  /assistant/conversations/{conversation_id}
+POST /assistant/runs/{run_id}/approval
+POST /assistant/runs/{run_id}/cancel
 POST /assistant/escalate
 ```
 
-They require a signed customer bearer session, not an Admin cookie. Set
-`FORGE_CUSTOMER_SESSION_SECRET` to at least 32 bytes before enabling this path.
+Set `FORGE_CUSTOMER_SESSION_SECRET` to at least 32 bytes before enabling this
+path. Reconcile/abandon remain operator-only.
 
 The customer profile should be narrower than the operator profile:
 

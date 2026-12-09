@@ -1,128 +1,208 @@
-//! Rig Agent adapter conformance.
+//! AgentDriver conformance (replaces Rig adapter suite).
 
 use crate::ConformanceReport;
 use forge_agent::{
-    AgentRunStatus, AgentStep, ApprovalDecision, MemoryAgentRunStore, PendingToolCall, TokenUsage,
-    ToolSchema,
+    AgentApprovalPolicy, AgentDriver, AgentMessage, AgentPrincipal, AgentRunState, AgentRunStatus,
+    AgentRunStore, ApprovalExecutor, DriverLimits, DriverOutcome, FencingToken, IdempotencySupport,
+    MemoryAgentRunStore, MemoryEventSink, MemoryModelAttemptStore, ModelFuture, ModelGateway,
+    ModelRequest, ModelResponse, ModelTurnEvent, ModelTurnStream, NeverCancel, PendingToolCall,
+    StreamingModelGateway, TokenUsage, ToolCallKey, ToolContext, ToolDefinition, ToolFuture,
+    ToolHandler, ToolOrigin, ToolRegistry, ToolSchema,
 };
-use forge_agent_rig::{RigAgentAdapter, RigModelGateway};
+use futures_util::stream;
+use forge_kernel::core::Cancellation;
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-fn tool(name: &str, hash: &str) -> ToolSchema {
-    ToolSchema {
-        name: name.into(),
-        description: name.into(),
-        parameters: json!({}),
-        schema_hash: hash.into(),
+struct ScriptedModel {
+    rounds: Mutex<Vec<ModelResponse>>,
+}
+
+impl ModelGateway for ScriptedModel {
+    fn complete<'a>(&'a self, _request: &'a ModelRequest) -> ModelFuture<'a> {
+        Box::pin(async move {
+            let mut guard = self.rounds.lock().expect("poison");
+            if guard.is_empty() {
+                return Ok(ModelResponse {
+                    message: AgentMessage::assistant("done"),
+                    tool_calls: vec![],
+                    usage: TokenUsage {
+                        input_tokens: 1,
+                        output_tokens: 1,
+                    },
+                    raw: None,
+                });
+            }
+            Ok(guard.remove(0))
+        })
     }
 }
 
-fn call(name: &str, hash: &str, requires_approval: bool) -> PendingToolCall {
-    PendingToolCall {
-        id: "c1".into(),
-        name: name.into(),
-        arguments: json!({}),
-        schema_hash: hash.into(),
-        requires_approval,
+impl StreamingModelGateway for ScriptedModel {
+    fn stream_complete<'a>(&'a self, request: &'a ModelRequest) -> ModelTurnStream<'a> {
+        Box::pin(stream::once(async move {
+            let response = ModelGateway::complete(self, request).await?;
+            Ok(ModelTurnEvent::Completed(response))
+        }))
     }
 }
 
-/// Persistence, approval, usage, and tool-identity checks against Rig adapter.
+struct CountingHandler {
+    hits: Arc<AtomicUsize>,
+}
+
+impl ToolHandler for CountingHandler {
+    fn invoke<'a>(&'a self, _ctx: ToolContext<'a>) -> ToolFuture<'a> {
+        let hits = Arc::clone(&self.hits);
+        Box::pin(async move {
+            hits.fetch_add(1, Ordering::SeqCst);
+            Ok(json!("ok"))
+        })
+    }
+}
+
+fn schema(name: &str, approval: AgentApprovalPolicy) -> ToolSchema {
+    ToolSchema::from_parts(
+        name,
+        name,
+        json!({"type":"object","properties":{},"additionalProperties":false}),
+        None,
+        ToolOrigin::BuiltIn {
+            name: name.to_string(),
+        },
+        approval,
+        name,
+        if matches!(approval, AgentApprovalPolicy::None) {
+            "ReadOnly"
+        } else {
+            "Mutating"
+        },
+        "LocalKey",
+    )
+}
+
+/// Persistence, approval, and tool-identity checks against AgentDriver.
 pub async fn run_agent_conformance(adapter_name: &str) -> ConformanceReport {
     let mut report = ConformanceReport::new("agent", adapter_name);
 
-    let model = Arc::new(RigModelGateway::new());
-    model.push_tools(
-        "tool",
-        vec![call("echo", "echo-v1", true)],
-        TokenUsage {
-            input_tokens: 5,
-            output_tokens: 2,
-        },
-    );
-    model.push_text(
-        "done",
-        TokenUsage {
-            input_tokens: 1,
-            output_tokens: 1,
-        },
-    );
-
     let hits = Arc::new(AtomicUsize::new(0));
-    let hits_c = hits.clone();
-    let mut adapter = RigAgentAdapter::new(model);
-    adapter.register_tool(
-        "echo",
-        Arc::new(move |_| {
-            hits_c.fetch_add(1, Ordering::SeqCst);
-            "ok".into()
+    let s = schema("echo", AgentApprovalPolicy::ConfirmByActor);
+    let call = PendingToolCall {
+        tool_call_key: ToolCallKey::new(1, "c1"),
+        provider_call_id: "c1".into(),
+        name: "echo".into(),
+        arguments: json!({}),
+        schema_hash: s.fingerprint.schema_hash.clone(),
+        approval: s.approval,
+        origin: s.fingerprint.origin.clone(),
+    };
+    let model = Arc::new(ScriptedModel {
+        rounds: Mutex::new(vec![ModelResponse {
+            message: AgentMessage::assistant_with_calls("need approval", vec![call.clone()]),
+            tool_calls: vec![call],
+            usage: TokenUsage {
+                input_tokens: 5,
+                output_tokens: 2,
+            },
+            raw: None,
+        }]),
+    });
+    let mut tools = ToolRegistry::new();
+    tools.register(
+        ToolDefinition::from_schema(s.clone(), "tools.echo", IdempotencySupport::LocalKey),
+        Arc::new(CountingHandler {
+            hits: Arc::clone(&hits),
         }),
     );
 
     let store = MemoryAgentRunStore::new();
-    let mut state = adapter.start("conf-agent", "conv", "hello", vec![tool("echo", "echo-v1")]);
-    let paused = adapter.drive_until_pause_or_done(&store, &mut state).await;
-    let pause_ok = matches!(paused, Ok(AgentStep::AwaitApproval { .. }));
-    report.check("approval_pause", pause_ok, format!("{paused:?}"));
+    let state = AgentRunState::new("conf-agent", "conv", "hello", vec![s.clone()]);
+    let _ = store.save_versioned(&state, None).await.expect("save");
 
-    let resumed = adapter
-        .resume(&store, "conf-agent", &[tool("echo", "echo-v1")])
+    let driver = AgentDriver {
+        model,
+        tools,
+        approvals: ApprovalExecutor::new(),
+        attempts: Arc::new(MemoryModelAttemptStore::new()),
+        limits: DriverLimits::default(),
+        principal: AgentPrincipal::new("conf-user", ["tools.echo"]),
+    };
+    let events = MemoryEventSink::new();
+    let outcome = driver
+        .drive(
+            &store,
+            "conf-agent",
+            FencingToken::new(1),
+            &Cancellation::new(),
+            &NeverCancel,
+            &events,
+        )
         .await;
-    let resume_ok = resumed
-        .as_ref()
-        .is_ok_and(|s| s.status == AgentRunStatus::AwaitingApproval);
-    report.check("durable_resume", resume_ok, format!("{resumed:?}"));
-
-    if let Ok(mut state) = resumed {
-        let done = adapter
-            .approve_and_continue(&store, &mut state, "c1", ApprovalDecision::Approved)
-            .await;
-        report.check(
-            "approve_and_finish",
-            matches!(done, Ok(AgentStep::Done { .. })),
-            format!("{done:?}"),
-        );
-        report.check(
-            "usage_recorded",
-            state.usage.total() >= 9,
-            format!("usage={}", state.usage.total()),
-        );
-        report.check(
-            "tool_executed_once",
-            hits.load(Ordering::SeqCst) == 1,
-            format!("hits={}", hits.load(Ordering::SeqCst)),
-        );
-        report.check(
-            "stream_events",
-            !adapter.stream_events().is_empty(),
-            format!("events={}", adapter.stream_events().len()),
-        );
-    } else {
-        report.check("approve_and_finish", false, "resume failed");
-        report.check("usage_recorded", false, "resume failed");
-        report.check("tool_executed_once", false, "resume failed");
-        report.check("stream_events", false, "resume failed");
-    }
-
-    // Tool identity drift
-    let model2 = Arc::new(RigModelGateway::new());
-    model2.push_tools(
-        "tool",
-        vec![call("echo", "echo-v1", true)],
-        TokenUsage::default(),
+    let pause_ok = matches!(
+        outcome,
+        Ok(DriverOutcome::WaitingForApproval { .. })
     );
-    let mut adapter2 = RigAgentAdapter::new(model2);
+    report.check("approval_pause", pause_ok, format!("{outcome:?}"));
+    report.check(
+        "tool_not_executed_before_approval",
+        hits.load(Ordering::SeqCst) == 0,
+        format!("hits={}", hits.load(Ordering::SeqCst)),
+    );
+
+    let (_, paused) = store
+        .load_versioned("conf-agent")
+        .await
+        .expect("load")
+        .expect("present");
+    report.check(
+        "durable_resume",
+        paused.status == AgentRunStatus::AwaitingApproval,
+        format!("{:?}", paused.status),
+    );
+
+    let simple_model = Arc::new(ScriptedModel {
+        rounds: Mutex::new(vec![ModelResponse {
+            message: AgentMessage::assistant("pong"),
+            tool_calls: vec![],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        }]),
+    });
+    let mut tools2 = ToolRegistry::new();
+    let s2 = schema("noop", AgentApprovalPolicy::None);
+    tools2.register(
+        ToolDefinition::from_schema(s2.clone(), "tools.noop", IdempotencySupport::LocalKey),
+        Arc::new(CountingHandler {
+            hits: Arc::new(AtomicUsize::new(0)),
+        }),
+    );
     let store2 = MemoryAgentRunStore::new();
-    let mut state2 = adapter2.start("conf-drift", "c", "x", vec![tool("echo", "echo-v1")]);
-    let _ = adapter2
-        .drive_until_pause_or_done(&store2, &mut state2)
+    let state2 = AgentRunState::new("conf-agent-2", "conv-2", "hi", vec![s2]);
+    let _ = store2.save_versioned(&state2, None).await.expect("save");
+    let driver2 = AgentDriver {
+        model: simple_model,
+        tools: tools2,
+        approvals: ApprovalExecutor::new(),
+        attempts: Arc::new(MemoryModelAttemptStore::new()),
+        limits: DriverLimits::default(),
+        principal: AgentPrincipal::new("conf-user", ["tools.noop"]),
+    };
+    let done = driver2
+        .drive(
+            &store2,
+            "conf-agent-2",
+            FencingToken::new(1),
+            &Cancellation::new(),
+            &NeverCancel,
+            &MemoryEventSink::new(),
+        )
         .await;
-    let drift = adapter2
-        .resume(&store2, "conf-drift", &[tool("echo", "echo-v2")])
-        .await;
-    report.check("tool_identity_drift", drift.is_err(), format!("{drift:?}"));
+    let complete_ok = matches!(done, Ok(DriverOutcome::Finished));
+    report.check("read_only_complete", complete_ok, format!("{done:?}"));
 
     report
 }

@@ -87,6 +87,7 @@ impl MallModule {
     fn order_descriptor() -> CapabilityDescriptor {
         CapabilityDescriptor::builder("mall.order.create")
             .version("0.2.0")
+            .description("Create a mall order")
             .kind(CapabilityKind::Command)
             .policy(CapabilityPolicy {
                 policy: "mall.write".into(),

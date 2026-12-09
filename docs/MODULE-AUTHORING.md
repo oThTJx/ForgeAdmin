@@ -80,4 +80,8 @@ See also [`scripts/ai-authoring/WIRING-CHECKLIST.md`](../scripts/ai-authoring/WI
   carry `[assistant.*]`. Use `apps/forge-admin/profile.assistant.toml`
   (`bundles = ["base", "admin", "assistant"]`) or an explicit Module row.
 - Descriptor depends on `forge.module.ai` and requires seam `ai.model_gateway`.
-- Compiling the feature alone does not mount chat/KB routes.
+- Compiling the feature alone does not mount turn/KB routes.
+- Interactive chat is turn/run based (`/admin/assistant/conversations/...`,
+  `/admin/assistant/runs/...`) over `forge-agent::AgentDriver`. Do not add a
+  second Agent loop, revive `/admin/assistant/chat`, or route chat through
+  `forge-run`. Capability tools need strict schema documents + description.

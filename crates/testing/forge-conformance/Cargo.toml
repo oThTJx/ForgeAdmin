@@ -9,7 +9,6 @@ publish = false
 
 [dependencies]
 forge-agent = { workspace = true }
-forge-agent-rig = { workspace = true }
 forge-compose = { workspace = true }
 forge-assembly = { workspace = true }
 forge-contracts = { workspace = true }
@@ -17,6 +16,7 @@ forge-jobs = { workspace = true }
 forge-kernel = { workspace = true }
 forge-obs = { workspace = true }
 forge-obs-langfuse = { workspace = true }
+futures-util = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

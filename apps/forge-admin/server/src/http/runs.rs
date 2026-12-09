@@ -10,6 +10,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_auth::CurrentUser;
+use forge_contracts::capability::read_tenant_scope_from_identity;
 use forge_kernel::core::permissions_grant;
 use forge_run::{
     AgentRun, RunId, RunLifecycleStore, RunStatus, RunTrigger, TriggerError, TriggerRequest,
@@ -136,6 +137,10 @@ pub async fn start_run(
         )));
     }
     let kind = body.kind.clone();
+    let tenant = read_tenant_scope_from_identity(&user.identity)
+        .map_err(WebError::BadRequest)?
+        .as_tenant_id()
+        .cloned();
     let result = gateway
         .trigger
         .trigger(TriggerRequest {
@@ -143,7 +148,7 @@ pub async fn start_run(
             input: body.input,
             dedupe_key: body.dedupe_key,
             created_by: user.identity.clone(),
-            tenant: None,
+            tenant,
         })
         .map_err(|e| match e {
             TriggerError::Disabled => WebError::NotFound,

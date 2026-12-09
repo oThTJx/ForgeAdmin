@@ -1,127 +1,512 @@
-//! `POST /admin/assistant/chat` — operator assistant.
+//! Operator assistant HTTP: turns, history, events, approval, cancel.
 
-use axum::extract::State;
-use axum::routing::post;
+use std::collections::VecDeque;
+use std::convert::Infallible;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::{Path, Query, State};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use forge_assistant::{chat, AssistantSession, ChatInput, ChatReply, SessionId, ToolCall};
+use forge_assistant::{
+    read_tenant_scope_from_identity, AssistantAuthority, AssistantPageContext, AssistantRunEventKind,
+    AssistantStoreError, AssistantTurnError, Audience, TurnAccept,
+};
 use forge_auth::CurrentUser;
+use forge_contracts::agent::{ApprovalDecision, ToolCallKey};
 use forge_kernel::core::permissions_grant;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
+use futures_util::stream::unfold;
 use http::Method;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{json, Value};
 
 use crate::runtime::AssistantRuntimeSlot;
 
 pub const PERMISSION_CHAT: &str = "assistant.chat";
+/// Independent-review gate for destructive tools (checked by driver authority).
+pub const PERMISSION_APPROVAL_REVIEW: &str = forge_assistant::PERMISSION_APPROVAL_REVIEW;
 
 #[derive(Debug, Deserialize)]
-pub struct ChatRequestBody {
+pub struct StartTurnBody {
     pub message: String,
     #[serde(default)]
-    pub confirmation_token: Option<String>,
-    #[serde(default)]
-    pub pending_tool: Option<ToolCall>,
-    #[serde(default)]
-    pub session_id: Option<String>,
+    pub context: Option<AssistantPageContext>,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ChatResponseBody {
-    Message {
-        text: String,
-    },
-    PendingConfirmation {
-        token: String,
-        pending_tool: ToolCall,
-    },
+#[derive(Debug, Deserialize)]
+pub struct ApprovalBody {
+    pub tool_call_key: String,
+    pub decision: String,
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
-/// Session-authenticated operator assistant chat.
-pub async fn assistant_chat(
-    user: CurrentUser,
-    State(slot): State<AssistantRuntimeSlot>,
-    Json(body): Json<ChatRequestBody>,
-) -> Result<Json<serde_json::Value>, WebError> {
-    if !permissions_grant(
+#[derive(Debug, Deserialize)]
+pub struct EventsQuery {
+    #[serde(default)]
+    pub after: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReconcileBody {
+    pub tool_call_key: String,
+    pub result: Value,
+}
+
+fn require_chat(user: &CurrentUser) -> Result<(), WebError> {
+    if permissions_grant(
         user.user.permissions.iter().map(String::as_str),
         PERMISSION_CHAT,
     ) {
-        return Err(WebError::Forbidden("assistant.chat required".into()));
+        Ok(())
+    } else {
+        Err(WebError::Forbidden("assistant.chat required".into()))
     }
-    let state = slot.get().ok_or_else(|| {
-        WebError::Unavailable("assistant runtime not initialized".into())
-    })?;
-    let session_id = scoped_session_id(user.user.id.as_str(), body.session_id, &user.session_id)
-        .map_err(WebError::BadRequest)?;
-    let session = AssistantSession {
-        id: SessionId(session_id),
-        principal: user.identity.clone(),
-        permissions: user.user.permissions.clone(),
-        profile: state.operator.profile.clone(),
-    };
-    let reply = chat(
-        &state.operator.runtime,
-        &session,
-        ChatInput {
-            message: body.message,
-            confirmation_token: body.confirmation_token,
-            pending_tool: body.pending_tool,
-        },
-    )
-    .await
-    .map_err(|e| match e {
-        forge_assistant::AssistantError::Forbidden => WebError::Forbidden("forbidden".into()),
-        forge_assistant::AssistantError::Invalid(m) => WebError::BadRequest(m),
-        other => WebError::Internal(other.to_string()),
-    })?;
-
-    let body = match reply {
-        ChatReply::Message(text) => ChatResponseBody::Message { text },
-        ChatReply::PendingConfirmation {
-            token,
-            pending_tool,
-        } => ChatResponseBody::PendingConfirmation {
-            token,
-            pending_tool,
-        },
-    };
-    Ok(Json(json!(body)))
 }
 
-fn scoped_session_id(
-    user_id: &str,
-    requested: Option<String>,
-    fallback: &str,
-) -> Result<String, String> {
-    let label = requested.unwrap_or_else(|| fallback.to_string());
-    if label.is_empty() || label.len() > 128 || label.chars().any(|c| c.is_control()) {
-        return Err("invalid assistant session id".into());
+fn map_turn_err(err: AssistantTurnError) -> WebError {
+    match err {
+        AssistantTurnError::Forbidden => WebError::Forbidden("forbidden".into()),
+        AssistantTurnError::NotFound => WebError::NotFound,
+        AssistantTurnError::Conflict(msg) => {
+            let code = if msg.contains("active") {
+                "run_active"
+            } else if msg.contains("approval") || msg.contains("waiting") || msg.contains("decided")
+            {
+                "run_waiting_approval"
+            } else {
+                "conflict"
+            };
+            WebError::Conflict(json!({ "code": code, "message": msg }).to_string())
+        }
+        AssistantTurnError::Invalid(m) => WebError::BadRequest(m),
+        other => WebError::Internal(other.to_string()),
     }
-    Ok(format!("{user_id}:{label}"))
+}
+
+fn map_store_err(err: AssistantStoreError) -> WebError {
+    map_turn_err(AssistantTurnError::from(err))
+}
+
+fn authority_for(
+    user: &CurrentUser,
+    profile_id: &str,
+    audience: Audience,
+    allowed_tools: &[String],
+) -> Result<AssistantAuthority, WebError> {
+    let tenant = read_tenant_scope_from_identity(&user.identity).map_err(WebError::BadRequest)?;
+    Ok(AssistantAuthority {
+        actor_user_id: user.user.id.clone(),
+        tenant,
+        permission_version: user.user.perm_version,
+        permissions: user.user.permissions.clone(),
+        allowed_tools: allowed_tools.to_vec(),
+        profile_id: profile_id.to_string(),
+        audience,
+    })
+}
+
+fn parse_tool_call_key(raw: &str) -> Result<ToolCallKey, WebError> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.len() > 256 {
+        return Err(WebError::BadRequest("invalid tool_call_key".into()));
+    }
+    // Canonical `turn:{N}:call:{id}` only; a bare provider id is ambiguous across turns.
+    let mut parts = raw.splitn(4, ':');
+    let valid = matches!(parts.next(), Some("turn"))
+        && parts.next().is_some_and(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))
+        && matches!(parts.next(), Some("call"))
+        && parts.next().is_some_and(|id| !id.is_empty());
+    if !valid {
+        return Err(WebError::BadRequest("invalid tool_call_key".into()));
+    }
+    Ok(ToolCallKey(raw.to_string()))
+}
+
+pub async fn start_turn(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(conversation_id): Path<String>,
+    Json(body): Json<StartTurnBody>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    let turns = Arc::clone(&state.operator.turns);
+    let accept: TurnAccept = turns
+        .accept_turn(auth, conversation_id, body.message, body.context)
+        .await
+        .map_err(map_turn_err)?;
+    let run_id = accept.run_id.clone();
+    let owner = format!("http-turn:{run_id}");
+    tokio::spawn(async move {
+        if let Err(err) = turns.resume_run(&run_id, &owner).await {
+            tracing::warn!(run_id = %run_id, error = %err, "assistant turn drive failed");
+        }
+    });
+    Ok(Json(json!({
+        "conversation_id": accept.conversation_id,
+        "run_id": accept.run_id,
+        "status": accept.status,
+    })))
+}
+
+pub async fn get_conversation(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(conversation_id): Path<String>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    let scope = auth.tenant.scope_key();
+    let thread = state
+        .operator
+        .turns
+        .store
+        .load_thread(
+            &auth.actor_user_id,
+            &scope,
+            auth.audience,
+            &conversation_id,
+        )
+        .await
+        .map_err(map_store_err)?
+        .ok_or(WebError::NotFound)?;
+    let messages = state
+        .operator
+        .turns
+        .store
+        .load_messages(&auth.actor_user_id, &scope, &conversation_id, 0, 256)
+        .await
+        .map_err(map_store_err)?;
+    let active_run_status = if let Some(run_id) = &thread.active_run_id {
+        state
+            .operator
+            .turns
+            .store
+            .load_run_state(&auth.actor_user_id, &scope, run_id)
+            .await
+            .map_err(map_store_err)?
+            .map(|(_, s)| s.status)
+    } else {
+        None
+    };
+    Ok(Json(json!({
+        "conversation_id": thread.conversation_id,
+        "summary": thread.summary,
+        "active_run_id": thread.active_run_id,
+        "active_run_status": active_run_status,
+        "messages": messages,
+    })))
+}
+
+fn wants_sse(headers: &http::HeaderMap) -> bool {
+    headers
+        .get(http::header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|part| part.trim().starts_with("text/event-stream")))
+}
+
+fn is_terminal_kind(kind: &AssistantRunEventKind) -> bool {
+    matches!(
+        kind,
+        AssistantRunEventKind::RunFinished
+            | AssistantRunEventKind::RunCancelled
+            | AssistantRunEventKind::RunFailed { .. }
+            | AssistantRunEventKind::ApprovalRequired { .. }
+    )
+}
+
+pub async fn list_events(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(run_id): Path<String>,
+    Query(q): Query<EventsQuery>,
+    headers: http::HeaderMap,
+) -> Result<Response, WebError> {
+    require_chat(&user)?;
+    let after_query = q.after;
+    let after_header = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok());
+    let after = match (after_query, after_header) {
+        (Some(a), Some(b)) if a != b => {
+            return Err(WebError::BadRequest(
+                "conflicting after and Last-Event-ID".into(),
+            ));
+        }
+        (Some(a), _) => a,
+        (None, Some(b)) => b,
+        (None, None) => 0,
+    };
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    let scope = auth.tenant.scope_key();
+    let actor = auth.actor_user_id.clone();
+    let store = Arc::clone(&state.operator.turns.store);
+
+    if !wants_sse(&headers) {
+        let events = store
+            .events_after(&actor, &scope, &run_id, after, 500)
+            .await
+            .map_err(map_store_err)?;
+        return Ok(Json(json!({ "events": events })).into_response());
+    }
+
+    // SSE: DB watermark/gap-fill. Run wake uses `NOTIFY assistant_run_wake` separately.
+    struct SseState {
+        after: u64,
+        pending: VecDeque<Event>,
+        done: bool,
+        ticks: u32,
+    }
+    let initial = SseState {
+        after,
+        pending: VecDeque::new(),
+        done: false,
+        ticks: 0,
+    };
+    let run_id_stream = run_id.clone();
+    let stream = unfold(initial, move |mut st| {
+        let store = Arc::clone(&store);
+        let actor = actor.clone();
+        let scope = scope.clone();
+        let run_id = run_id_stream.clone();
+        async move {
+            if let Some(ev) = st.pending.pop_front() {
+                return Some((Ok::<Event, Infallible>(ev), st));
+            }
+            if st.done || st.ticks > 1_500 {
+                return None;
+            }
+            st.ticks = st.ticks.saturating_add(1);
+            match store
+                .events_after(&actor, &scope, &run_id, st.after, 100)
+                .await
+            {
+                Ok(batch) if !batch.is_empty() => {
+                    for ev in batch {
+                        if ev.seq > st.after + 1 {
+                            st.done = true;
+                            st.pending.push_back(
+                                Event::default()
+                                    .event("gap")
+                                    .data(format!(r#"{{"after":{},"got":{}}}"#, st.after, ev.seq)),
+                            );
+                            break;
+                        }
+                        st.after = ev.seq;
+                        if is_terminal_kind(&ev.kind) {
+                            st.done = true;
+                        }
+                        let payload = serde_json::to_string(&ev).unwrap_or_else(|_| "{}".into());
+                        st.pending.push_back(
+                            Event::default()
+                                .id(ev.seq.to_string())
+                                .event("assistant")
+                                .data(payload),
+                        );
+                    }
+                    let first = st
+                        .pending
+                        .pop_front()
+                        .unwrap_or_else(|| Event::default().comment("empty"));
+                    Some((Ok(first), st))
+                }
+                Ok(_) => {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    Some((Ok(Event::default().comment("ping")), st))
+                }
+                Err(err) => {
+                    st.done = true;
+                    Some((
+                        Ok(Event::default()
+                            .event("error")
+                            .data(json!({ "message": err.to_string() }).to_string())),
+                        st,
+                    ))
+                }
+            }
+        }
+    });
+
+    Ok(Sse::new(stream)
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+        .into_response())
+}
+
+pub async fn submit_approval(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(run_id): Path<String>,
+    Json(body): Json<ApprovalBody>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    let decision = match body.decision.as_str() {
+        "approve" | "approved" => ApprovalDecision::Approved,
+        "reject" | "denied" | "deny" => ApprovalDecision::Denied,
+        _ => {
+            return Err(WebError::BadRequest(
+                "decision must be approve|reject".into(),
+            ))
+        }
+    };
+    let key = parse_tool_call_key(&body.tool_call_key)?;
+    state
+        .operator
+        .turns
+        .submit_approval(auth, &run_id, key, decision, body.reason)
+        .await
+        .map_err(map_turn_err)?;
+    // Drive continues only via host LISTEN/recovery after store notify_run_wake.
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn cancel_run(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(run_id): Path<String>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    state
+        .operator
+        .turns
+        .cancel(auth, &run_id)
+        .await
+        .map_err(map_turn_err)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn reconcile_run(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(run_id): Path<String>,
+    Json(body): Json<ReconcileBody>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    let key = parse_tool_call_key(&body.tool_call_key)?;
+    state
+        .operator
+        .turns
+        .reconcile_unknown(auth, &run_id, key, body.result)
+        .await
+        .map_err(map_turn_err)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn abandon_run(
+    user: CurrentUser,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(run_id): Path<String>,
+) -> Result<Json<Value>, WebError> {
+    require_chat(&user)?;
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let auth = authority_for(
+        &user,
+        &state.operator.profile.id,
+        state.operator.profile.audience,
+        &state.operator.profile.tools,
+    )?;
+    state
+        .operator
+        .turns
+        .abandon_unknown(auth, &run_id)
+        .await
+        .map_err(map_turn_err)?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// Protected operator assistant routes backed by the deferred runtime slot.
 pub fn operator_routes(slot: AssistantRuntimeSlot) -> RouterContribution {
-    let catalog = RouteCatalog::new().route(Method::POST, "/admin/assistant/chat");
+    let catalog = RouteCatalog::new()
+        .route(
+            Method::POST,
+            "/admin/assistant/conversations/{conversation_id}/turns",
+        )
+        .route(
+            Method::GET,
+            "/admin/assistant/conversations/{conversation_id}",
+        )
+        .route(Method::GET, "/admin/assistant/runs/{run_id}/events")
+        .route(Method::POST, "/admin/assistant/runs/{run_id}/approval")
+        .route(Method::POST, "/admin/assistant/runs/{run_id}/cancel")
+        .route(Method::POST, "/admin/assistant/runs/{run_id}/reconcile")
+        .route(Method::POST, "/admin/assistant/runs/{run_id}/abandon");
     let router = Router::new()
-        .route("/admin/assistant/chat", post(assistant_chat))
+        .route(
+            "/admin/assistant/conversations/{conversation_id}/turns",
+            post(start_turn),
+        )
+        .route(
+            "/admin/assistant/conversations/{conversation_id}",
+            get(get_conversation),
+        )
+        .route("/admin/assistant/runs/{run_id}/events", get(list_events))
+        .route(
+            "/admin/assistant/runs/{run_id}/approval",
+            post(submit_approval),
+        )
+        .route("/admin/assistant/runs/{run_id}/cancel", post(cancel_run))
+        .route(
+            "/admin/assistant/runs/{run_id}/reconcile",
+            post(reconcile_run),
+        )
+        .route("/admin/assistant/runs/{run_id}/abandon", post(abandon_run))
         .with_state(slot);
     RouterContribution::new(router, catalog)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn client_session_ids_are_scoped_by_authenticated_user() {
-        let alice =
-            scoped_session_id("alice", Some("shared".into()), "alice-session").expect("alice");
-        let bob = scoped_session_id("bob", Some("shared".into()), "bob-session").expect("bob");
-        assert_ne!(alice, bob);
-        assert_eq!(alice, "alice:shared");
-        assert_eq!(bob, "bob:shared");
-    }
 }

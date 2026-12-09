@@ -11,12 +11,26 @@
   invocation/usage surfaces, conformance fixtures, and ops runbook
   [`docs/ops/AI-MODEL-GATEWAY.md`](docs/ops/AI-MODEL-GATEWAY.md)
   ([`ADR-026`](docs/ADR/026-ai-model-gateway.md)).
+- Durable assistant turn runtime (Experimental): `AgentDriver` + host
+  `PgAssistantAgentStore`, Capability/docs tool projection into the turn
+  `ToolRegistry`, Admin audit adapter, operator/customer turn HTTP, SSE event
+  stream (`Accept: text/event-stream`) with JSON poll fallback, streaming
+  gateway governance parity with `invoke`, host recovery poll +
+  `LISTEN assistant_run_wake` → `resume_run` (approval/cancel wake only; event
+  append does not notify), HTTP `accept_turn` then async `resume_run`, and a
+  provider-free **fixture** matrix
+  (`scripts/ai-eval/fixtures/assistant-runtime.json`; smoke via `--execute`).
+  Full executable matrix remains open. Durable `/admin/runs` stays on RunKind
+  executors (not `invoke_capability_tool`).
 
 ### Changed
 
 - AI Profile TOML is slim (`enabled` / `bootstrap_seed`); connections, models,
   and routes are control-plane records. Removed Purpose / single-row policy JSON
   path with no compatibility shim.
+- Operator/customer assistant cut over from one-tool `POST …/chat` to durable
+  turn/run/approval routes; legacy `assistant_conversation` / `AgentRunner` /
+  `forge-agent-rig` paths are removed (development-stage clean cutover).
 - Menu management cutover: strict `MenuRecord` / `MenuWrite` / `MenuTreeNode`,
   additive migration 19 + `MenusSeeder` v9 (`sync_menu_seeds` + one-shot empty
   `menu_ids` backfill), Iconify seeds/icons, `forge_menu_tree:v2` cache, and a

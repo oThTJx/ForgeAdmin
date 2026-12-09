@@ -3,6 +3,8 @@
 //! Test hosts should prefer [`config::AppConfig::for_test`] over mutating env vars.
 
 pub mod app;
+#[cfg(feature = "module-assistant")]
+pub mod assistant_host;
 pub mod catalog;
 pub mod config;
 pub mod database;

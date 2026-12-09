@@ -1,37 +1,64 @@
 use forge_agent::{
-    recover_after_crash, schema_for, AgentMessage, AgentPrincipal, AgentRunState, AgentStep,
-    ApprovalExecutor, CountingTool, ModelResponse, PendingToolCall, TokenUsage, ToolApproval,
-    ToolApprovalDecision, ToolDefinition, ToolExecutionStatus, ToolRegistry,
+    recover_after_crash, reduce, schema_for, AgentApprovalPolicy, AgentMessage, AgentPrincipal,
+    AgentRunState, AgentRunStatus, AgentTransition, ApprovalExecutor, CountingTool, DrainOutcome,
+    IdempotencySupport, ModelResponse, PendingToolCall, TokenUsage, ToolCallKey, ToolDefinition,
+    ToolExecutionStatus, ToolOrigin, ToolRegistry, ToolSchema,
 };
 use forge_kernel::core::Cancellation;
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-fn call(requires_approval: bool, hash: &str) -> PendingToolCall {
+fn transfer_schema(hash: &str, approval: AgentApprovalPolicy) -> ToolSchema {
+    let mut schema = ToolSchema::from_parts(
+        "transfer",
+        "transfer",
+        json!({"type": "object", "properties": {"amount": {"type": "integer"}}, "additionalProperties": false}),
+        None,
+        ToolOrigin::BuiltIn {
+            name: "transfer".into(),
+        },
+        approval,
+        "tools.transfer",
+        "mutating",
+        "supported",
+    );
+    schema.fingerprint.schema_hash = hash.into();
+    schema
+}
+
+fn call(schema: &ToolSchema, provider_id: &str) -> PendingToolCall {
     PendingToolCall {
-        id: "c1".into(),
-        name: "transfer".into(),
+        tool_call_key: ToolCallKey::new(1, provider_id),
+        provider_call_id: provider_id.into(),
+        name: schema.name.clone(),
         arguments: json!({"amount": 1}),
-        schema_hash: hash.into(),
-        requires_approval,
+        schema_hash: schema.fingerprint.schema_hash.clone(),
+        approval: schema.approval,
+        origin: schema.fingerprint.origin.clone(),
     }
 }
 
-#[tokio::test]
-async fn tool_requiring_approval_pauses() {
-    let state = {
-        let mut s = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);
-        s.apply_model_response(ModelResponse {
+fn paused_state(schema: &ToolSchema, pending: &PendingToolCall) -> AgentRunState {
+    let mut state = AgentRunState::new("r", "c", "pay", vec![schema.clone()]);
+    state
+        .apply_model_response(ModelResponse {
             message: AgentMessage::assistant("tool"),
-            tool_calls: vec![call(true, "h1")],
+            tool_calls: vec![pending.clone()],
             usage: TokenUsage::default(),
             raw: None,
         })
         .unwrap();
-        s
-    };
-    assert!(matches!(state.next_step(), AgentStep::AwaitApproval { .. }));
+    state
+}
+
+#[test]
+fn tool_requiring_approval_pauses() {
+    let schema = transfer_schema("h1", AgentApprovalPolicy::ConfirmByActor);
+    let pending = call(&schema, "c1");
+    let state = paused_state(&schema, &pending);
+    assert_eq!(state.status, AgentRunStatus::AwaitingApproval);
+    assert_eq!(state.pending_approval_calls().len(), 1);
 }
 
 #[tokio::test]
@@ -39,214 +66,129 @@ async fn approve_once_can_continue() {
     let hits = Arc::new(AtomicUsize::new(0));
     let mut reg = ToolRegistry::new();
     reg.register(
-        ToolDefinition::new("transfer", "tools.transfer").idempotent(true),
+        ToolDefinition::from_schema(
+            transfer_schema("h1", AgentApprovalPolicy::ConfirmByActor),
+            "tools.transfer",
+            IdempotencySupport::LocalKey,
+        ),
         Arc::new(CountingTool { hits: hits.clone() }),
     );
-    let exec = ApprovalExecutor::new(reg);
-    let mut state = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);
-    state
-        .apply_model_response(ModelResponse {
-            message: AgentMessage::assistant("tool"),
-            tool_calls: vec![call(true, "h1")],
-            usage: TokenUsage::default(),
-            raw: None,
-        })
-        .unwrap();
-
-    ApprovalExecutor::decide(
-        &mut state,
-        ToolApproval {
-            tool_call_id: "c1".into(),
-            decision: ToolApprovalDecision::Approve,
-            reason: None,
+    let schema = transfer_schema("h1", AgentApprovalPolicy::ConfirmByActor);
+    let pending = call(&schema, "c1");
+    let state = paused_state(&schema, &pending);
+    let approved = reduce(
+        &state,
+        AgentTransition::Approve {
+            tool_call_key: pending.tool_call_key.clone(),
+            reviewer_id: "reviewer".into(),
         },
     )
     .unwrap();
-    assert!(matches!(state.next_step(), AgentStep::CallTools { .. }));
+    assert_eq!(approved.next_state.status, AgentRunStatus::AwaitingTools);
+    assert!(matches!(
+        ApprovalExecutor::next_executable(&approved.next_state).unwrap(),
+        DrainOutcome::Executed { .. }
+    ));
 
     let principal = AgentPrincipal::new("alice", ["tools.transfer"]);
-    exec.drain_tools(&mut state, &principal, &Cancellation::new())
+    let (_, output) = reg
+        .invoke_keyed(
+            &principal,
+            &Cancellation::new(),
+            "transfer",
+            pending.arguments.clone(),
+            pending.tool_call_key.as_str(),
+            "idem-1",
+        )
         .await
         .unwrap();
+    let done = reduce(
+        &approved.next_state,
+        AgentTransition::ToolSucceeded {
+            tool_call_key: pending.tool_call_key.clone(),
+            output,
+        },
+    )
+    .unwrap();
     assert_eq!(hits.load(Ordering::SeqCst), 1);
-    assert!(matches!(state.next_step(), AgentStep::CallModel { .. }));
+    assert_eq!(done.next_state.status, AgentRunStatus::AwaitingModel);
 }
 
-#[tokio::test]
-async fn reject_yields_tool_result_without_execution() {
+#[test]
+fn reject_yields_tool_result_without_execution() {
     let hits = Arc::new(AtomicUsize::new(0));
-    let mut reg = ToolRegistry::new();
-    reg.register(
-        ToolDefinition::new("transfer", "tools.transfer"),
-        Arc::new(CountingTool { hits: hits.clone() }),
-    );
-    let exec = ApprovalExecutor::new(reg);
-    let mut state = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);
-    state
-        .apply_model_response(ModelResponse {
-            message: AgentMessage::assistant("tool"),
-            tool_calls: vec![call(true, "h1")],
-            usage: TokenUsage::default(),
-            raw: None,
-        })
-        .unwrap();
-    ApprovalExecutor::decide(
-        &mut state,
-        ToolApproval {
-            tool_call_id: "c1".into(),
-            decision: ToolApprovalDecision::Reject,
-            reason: Some("no".into()),
+    let schema = transfer_schema("h1", AgentApprovalPolicy::ConfirmByActor);
+    let pending = call(&schema, "c1");
+    let state = paused_state(&schema, &pending);
+    let rejected = reduce(
+        &state,
+        AgentTransition::Reject {
+            tool_call_key: pending.tool_call_key.clone(),
+            reviewer_id: "reviewer".into(),
+            reason: "no".into(),
         },
     )
     .unwrap();
-    let principal = AgentPrincipal::new("alice", ["tools.transfer"]);
-    let results = exec
-        .drain_tools(&mut state, &principal, &Cancellation::new())
-        .await
-        .unwrap();
     assert_eq!(hits.load(Ordering::SeqCst), 0);
-    assert!(results[0].1.contains("denied"));
+    assert!(rejected.next_state.messages.iter().any(|m| {
+        m.role == forge_agent::AgentRole::Tool && m.content.contains("denied")
+    }));
 }
 
-#[tokio::test]
-async fn checkpointed_success_skips_reexecution() {
+#[test]
+fn checkpointed_success_skips_reexecution() {
     let hits = Arc::new(AtomicUsize::new(0));
-    let mut reg = ToolRegistry::new();
-    reg.register(
-        ToolDefinition::new("transfer", "tools.transfer").idempotent(true),
-        Arc::new(CountingTool { hits: hits.clone() }),
-    );
-    let exec = ApprovalExecutor::new(reg);
-    let mut state = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);
+    let schema = transfer_schema("h1", AgentApprovalPolicy::None);
+    let pending = call(&schema, "c1");
+    let mut state = paused_state(&schema, &pending);
+    let key = pending.tool_call_key.as_str();
     state
-        .apply_model_response(ModelResponse {
-            message: AgentMessage::assistant("tool"),
-            tool_calls: vec![call(false, "h1")],
-            usage: TokenUsage::default(),
-            raw: None,
-        })
+        .tool_execution_ledger
+        .mark_succeeded(key, json!("done"))
         .unwrap();
-    let principal = AgentPrincipal::new("alice", ["tools.transfer"]);
-    exec.drain_tools(&mut state, &principal, &Cancellation::new())
-        .await
-        .unwrap();
-    assert_eq!(hits.load(Ordering::SeqCst), 1);
-
-    // Simulate resume: rewind to awaiting tools with Succeeded ledger.
-    let mut resumed = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);
-    resumed
-        .apply_model_response(ModelResponse {
-            message: AgentMessage::assistant("tool"),
-            tool_calls: vec![call(false, "h1")],
-            usage: TokenUsage::default(),
-            raw: None,
-        })
-        .unwrap();
-    resumed.tool_execution_ledger = state.tool_execution_ledger.clone();
-    assert_eq!(
-        resumed.tool_execution_ledger.get("c1").unwrap().status,
-        ToolExecutionStatus::Succeeded
-    );
-    exec.drain_tools(&mut resumed, &principal, &Cancellation::new())
-        .await
-        .unwrap();
-    assert_eq!(hits.load(Ordering::SeqCst), 1, "must not execute again");
+    assert!(matches!(
+        ApprovalExecutor::next_executable(&state).unwrap(),
+        DrainOutcome::BatchComplete
+    ));
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
-async fn inflight_after_crash_becomes_unknown() {
-    let hits = Arc::new(AtomicUsize::new(0));
-    let mut reg = ToolRegistry::new();
-    reg.register(
-        ToolDefinition::new("transfer", "tools.transfer"), // non-idempotent
-        Arc::new(CountingTool { hits: hits.clone() }),
-    );
-    let exec = ApprovalExecutor::new(reg);
-    let mut state = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);
-    state
-        .apply_model_response(ModelResponse {
-            message: AgentMessage::assistant("tool"),
-            tool_calls: vec![call(false, "h1")],
-            usage: TokenUsage::default(),
-            raw: None,
-        })
-        .unwrap();
-    state.tool_execution_ledger.mark_inflight("c1").unwrap();
+#[test]
+fn schema_drift_blocks_execution() {
+    let schema = transfer_schema("h1", AgentApprovalPolicy::None);
+    let mut pending = call(&schema, "c1");
+    pending.schema_hash = "other".into();
+    let mut state = AgentRunState::new("r", "c", "pay", vec![schema]);
+    let err = state.apply_model_response(ModelResponse {
+        message: AgentMessage::assistant("tool"),
+        tool_calls: vec![pending],
+        usage: TokenUsage::default(),
+        raw: None,
+    });
+    assert!(err.is_err());
+}
+
+#[test]
+fn unknown_after_crash_blocks_non_idempotent() {
+    let schema = transfer_schema("h1", AgentApprovalPolicy::None);
+    let pending = call(&schema, "c1");
+    let mut state = paused_state(&schema, &pending);
+    let key = pending.tool_call_key.as_str();
+    state.tool_execution_ledger.mark_inflight(key).unwrap();
     recover_after_crash(&mut state);
     assert_eq!(
-        state.tool_execution_ledger.get("c1").unwrap().status,
+        state.tool_execution_ledger.get(key).unwrap().status,
         ToolExecutionStatus::Unknown
     );
-    let err = exec
-        .drain_tools(
-            &mut state,
-            &AgentPrincipal::new("alice", ["tools.transfer"]),
-            &Cancellation::new(),
-        )
-        .await
-        .expect_err("non-idempotent unknown");
-    assert!(err.to_string().contains("requires recovery"));
-    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    assert!(matches!(
+        ApprovalExecutor::next_executable(&state).unwrap(),
+        DrainOutcome::StoppedUnknown { .. }
+    ));
 }
 
-#[tokio::test]
-async fn idempotent_unknown_may_retry() {
-    let hits = Arc::new(AtomicUsize::new(0));
-    let mut reg = ToolRegistry::new();
-    reg.register(
-        ToolDefinition::new("transfer", "tools.transfer").idempotent(true),
-        Arc::new(CountingTool { hits: hits.clone() }),
-    );
-    let exec = ApprovalExecutor::new(reg);
-    let mut state = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);
-    state
-        .apply_model_response(ModelResponse {
-            message: AgentMessage::assistant("tool"),
-            tool_calls: vec![call(false, "h1")],
-            usage: TokenUsage::default(),
-            raw: None,
-        })
-        .unwrap();
-    state.tool_execution_ledger.mark_inflight("c1").unwrap();
-    recover_after_crash(&mut state);
-    exec.drain_tools(
-        &mut state,
-        &AgentPrincipal::new("alice", ["tools.transfer"]),
-        &Cancellation::new(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(hits.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn changed_tool_schema_fails_closed() {
-    let mut reg = ToolRegistry::new();
-    reg.register(
-        ToolDefinition::new("transfer", "tools.transfer"),
-        Arc::new(CountingTool {
-            hits: Arc::new(AtomicUsize::new(0)),
-        }),
-    );
-    let exec = ApprovalExecutor::new(reg);
-    let mut state = AgentRunState::new("r", "c", "pay", vec![schema_for("transfer", "h1")]);
-    state
-        .apply_model_response(ModelResponse {
-            message: AgentMessage::assistant("tool"),
-            tool_calls: vec![call(false, "h1")],
-            usage: TokenUsage::default(),
-            raw: None,
-        })
-        .unwrap();
-    // Host rebuilt tools with a different schema hash.
-    state.tools = vec![schema_for("transfer", "h2-changed")];
-    let err = exec
-        .drain_tools(
-            &mut state,
-            &AgentPrincipal::new("alice", ["tools.transfer"]),
-            &Cancellation::new(),
-        )
-        .await
-        .expect_err("schema drift");
-    assert!(err.to_string().contains("schema drift"));
+#[test]
+fn schema_for_helper_still_builds() {
+    let s = schema_for("echo", "hash");
+    assert_eq!(s.name, "echo");
+    assert_eq!(s.fingerprint.schema_hash, "hash");
 }

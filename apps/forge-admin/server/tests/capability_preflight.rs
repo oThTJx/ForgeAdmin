@@ -48,6 +48,7 @@ fn policy() -> CapabilityPolicy {
 fn binding(id: &str, version: &str) -> CapabilityBinding {
     let desc = CapabilityDescriptor::builder(id)
         .version(version)
+        .description(format!("Capability {id}"))
         .kind(CapabilityKind::Command)
         .policy(policy())
         .effect(EffectClass::Mutating)

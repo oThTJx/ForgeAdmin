@@ -14,6 +14,7 @@ pub enum ToolExecutionStatus {
     Succeeded,
     Failed,
     Unknown,
+    Reconciled,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -76,9 +77,11 @@ impl ToolExecutionLedger {
                 rec.attempt = rec.attempt.saturating_add(1);
                 Ok(())
             }
-            ToolExecutionStatus::Succeeded => Err(AgentContractError::ToolLedger(format!(
-                "refusing to replay succeeded {tool_call_id}"
-            ))),
+            ToolExecutionStatus::Succeeded | ToolExecutionStatus::Reconciled => {
+                Err(AgentContractError::ToolLedger(format!(
+                    "refusing to replay succeeded {tool_call_id}"
+                )))
+            }
             other => Err(AgentContractError::ToolLedger(format!(
                 "cannot mark inflight from {other:?}"
             ))),
@@ -111,6 +114,29 @@ impl ToolExecutionLedger {
             .ok_or_else(|| AgentContractError::ToolLedger(format!("missing {tool_call_id}")))?;
         rec.status = ToolExecutionStatus::Failed;
         rec.result_or_error = Some(Value::String(error.into()));
+        Ok(())
+    }
+
+    pub fn mark_unknown(&mut self, tool_call_id: &str) -> AgentContractResult<()> {
+        let rec = self
+            .records
+            .get_mut(tool_call_id)
+            .ok_or_else(|| AgentContractError::ToolLedger(format!("missing {tool_call_id}")))?;
+        rec.status = ToolExecutionStatus::Unknown;
+        Ok(())
+    }
+
+    pub fn mark_reconciled(
+        &mut self,
+        tool_call_id: &str,
+        result: Value,
+    ) -> AgentContractResult<()> {
+        let rec = self
+            .records
+            .get_mut(tool_call_id)
+            .ok_or_else(|| AgentContractError::ToolLedger(format!("missing {tool_call_id}")))?;
+        rec.status = ToolExecutionStatus::Reconciled;
+        rec.result_or_error = Some(result);
         Ok(())
     }
 

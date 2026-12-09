@@ -90,13 +90,14 @@ the checksum by hand.
 
 See also [`ops/AI-MODEL-GATEWAY.md`](ops/AI-MODEL-GATEWAY.md).
 
-### AI pages exist but chat route is missing
+### AI pages exist but assistant turn routes are missing
 
 AI Admin pages require `--features module-ai` and an enabled `forge.module.ai`
-row. Assistant chat additionally needs `--features module-assistant` **and** a
+row. Assistant turns additionally need `--features module-assistant` **and** a
 Profile that enables `forge.module.assistant` (for example
 `--profile apps/forge-admin/profile.assistant.toml`). Compiling the feature
-alone does not mount routes.
+alone does not mount routes. Legacy `POST /admin/assistant/chat` is deleted;
+use `POST /admin/assistant/conversations/{id}/turns`.
 
 ### `missing credentials for ...`
 
@@ -126,8 +127,10 @@ restart or reload the host as appropriate.
 
 ### Assistant proposes a mutating tool
 
-Confirm through the user interface. A pending confirmation token is intentional;
-do not bypass it or invoke the underlying Capability directly.
+Confirm through the approval card (run id + tool call key only). Approval
+commits a decision and wakes the leased driver; it never executes the tool.
+HTTP `409` with `run_waiting_approval` / `run_active` means another turn owns
+the conversation — do not start a second turn.
 
 ## HTTP, files, and realtime
 

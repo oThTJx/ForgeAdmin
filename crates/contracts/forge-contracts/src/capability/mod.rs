@@ -8,6 +8,8 @@ mod contribution;
 mod descriptor;
 mod error;
 mod policy;
+mod schema;
+mod tenant;
 
 pub use binding::{
     CapabilityBinding, CapabilityInvokeContext, CapabilityInvoker, ModuleContextBridge,
@@ -15,7 +17,9 @@ pub use binding::{
 pub use contribution::{CapabilityContribution, OwnedCapabilityBinding};
 pub use descriptor::{
     AuditClass, CapabilityDescriptor, CapabilityDescriptorBuilder, CapabilityKind, EffectClass,
-    IdempotencyClass, SchemaRef, CAPABILITY_DESCRIPTOR_FORMAT,
+    IdempotencyClass, CAPABILITY_DESCRIPTOR_FORMAT,
 };
 pub use error::{CapabilityError, CapabilityErrorCode, CapabilityResult};
 pub use policy::CapabilityPolicy;
+pub use schema::SchemaRef;
+pub use tenant::{read_tenant_scope_from_identity, TenantScope};

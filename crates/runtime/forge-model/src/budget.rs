@@ -55,6 +55,20 @@ impl MemoryBudgetLedger {
     pub fn shared() -> Arc<Self> {
         Arc::new(Self::new())
     }
+
+    /// Open reservations still held (including usage_unknown retains).
+    pub fn reserved_micros(&self, tenant_id: &str) -> CostMicros {
+        let state = self.state.lock().expect("budget lock");
+        state
+            .tenants
+            .get(tenant_id)
+            .map(|t| t.reserved_micros)
+            .unwrap_or(0)
+    }
+
+    pub fn open_reservation_count(&self) -> usize {
+        self.state.lock().expect("budget lock").reservations.len()
+    }
 }
 
 impl BudgetLedger for MemoryBudgetLedger {

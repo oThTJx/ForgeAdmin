@@ -3,15 +3,15 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use forge_agent::{
-    capability_tools, invoke_capability_tool, AgentPrincipal, CapabilityTool, ProjectionError,
-};
+use forge_agent::{invoke_capability_tool, AgentPrincipal, CapabilityToolSet, ProjectionError};
 use forge_compose::CapabilityCatalog;
-use forge_contracts::capability::{CapabilityInvokeContext, EffectClass};
-use forge_kernel::core::ModuleContext;
+use forge_contracts::capability::CapabilityInvokeContext;
 
 use crate::profile::AssistantProfile;
-use crate::tool_source::{ToolCall, ToolResult, ToolSource, ToolSourceError};
+use crate::tool_source::{
+    AssistantAuthority, AssistantTool, ToolCall, ToolExecutionContext, ToolResult, ToolSource,
+    ToolSourceError,
+};
 
 pub const PERMISSIONS_ATTR: &str = "assistant.permissions";
 /// Session audience injected by the host chat path (`operator` | `customer`).
@@ -19,15 +19,30 @@ pub const AUDIENCE_ATTR: &str = "assistant.audience";
 
 pub struct CapabilityToolSource {
     catalog: CapabilityCatalog,
-    tools: Vec<CapabilityTool>,
 }
 
 impl CapabilityToolSource {
     pub fn new(catalog: &CapabilityCatalog) -> Result<Self, ProjectionError> {
+        // Defer strict projection to `project` / `invoke` with an allowlist so
+        // unrelated catalog entries without schemas do not block startup.
         Ok(Self {
             catalog: catalog.clone(),
-            tools: capability_tools(catalog)?,
         })
+    }
+
+    pub fn with_allowlist(
+        catalog: &CapabilityCatalog,
+        allowed: &[String],
+    ) -> Result<Self, ProjectionError> {
+        // Eager preflight for an explicit allowlist.
+        let _ = CapabilityToolSet::from_catalog(catalog, allowed)?;
+        Ok(Self {
+            catalog: catalog.clone(),
+        })
+    }
+
+    fn set_for(&self, allowed: &[String]) -> Result<CapabilityToolSet, ToolSourceError> {
+        CapabilityToolSet::from_catalog(&self.catalog, allowed).map_err(map_projection_error)
     }
 }
 
@@ -36,32 +51,37 @@ impl ToolSource for CapabilityToolSource {
         "capabilities"
     }
 
-    fn tools(&self, _profile: &AssistantProfile) -> Vec<forge_agent::ToolDefinition> {
-        self.tools
-            .iter()
-            .map(|tool| tool.definition.clone())
-            .collect()
-    }
-
-    fn is_mutating(&self, tool_name: &str) -> bool {
-        self.tools
-            .iter()
-            .find(|tool| tool.capability_id == tool_name)
-            .is_some_and(|tool| tool.effect != EffectClass::ReadOnly)
+    fn project(
+        &self,
+        _profile: &AssistantProfile,
+        authority: &AssistantAuthority,
+    ) -> Result<Vec<AssistantTool>, ToolSourceError> {
+        let set = self.set_for(&authority.allowed_tools)?;
+        let mut out = Vec::new();
+        for tool in set.iter() {
+            out.push(AssistantTool {
+                schema: tool.definition.schema.clone(),
+                source_key: self.source_key().to_string(),
+                permission: tool.definition.permission.clone(),
+                effect: tool.effect,
+                idempotency: tool.definition.idempotency,
+            });
+        }
+        Ok(out)
     }
 
     fn invoke<'a>(
         &'a self,
-        ctx: ModuleContext,
+        ctx: ToolExecutionContext,
         call: ToolCall,
     ) -> Pin<Box<dyn Future<Output = Result<ToolResult, ToolSourceError>> + Send + 'a>> {
         Box::pin(async move {
-            let tool = self
-                .tools
-                .iter()
-                .find(|tool| tool.capability_id == call.name)
-                .ok_or_else(|| ToolSourceError::Invalid(format!("unknown tool: {}", call.name)))?;
-            let permissions: Vec<String> = ctx
+            let set = self.set_for(&[call.name.clone()])?;
+            let tool = set
+                .get(&call.name)
+                .ok_or_else(|| ToolSourceError::Invalid(format!("unknown tool: {}", call.name)))?
+                .clone();
+            let permissions = ctx
                 .identity
                 .attrs
                 .get(PERMISSIONS_ATTR)
@@ -73,13 +93,27 @@ impl ToolSource for CapabilityToolSource {
             };
             let invoke_ctx = CapabilityInvokeContext {
                 identity: ctx.identity,
+                tenant: ctx.tenant.clone(),
                 trace_id: Some(ctx.trace_id),
-                idempotency_key: None,
+                idempotency_key: if ctx.idempotency_key.is_empty() {
+                    None
+                } else {
+                    Some(ctx.idempotency_key.clone())
+                },
+                run_id: Some(ctx.run_id.clone()),
+                tool_call_key: Some(ctx.tool_call_key.as_str().to_string()),
             };
-            invoke_capability_tool(&self.catalog, tool, invoke_ctx, call.arguments, &principal)
-                .await
-                .map(|value| ToolResult { value })
-                .map_err(map_projection_error)
+            let arguments = crate::authority::strip_forged_tenant_args(call.arguments);
+            let value = invoke_capability_tool(
+                &self.catalog,
+                &tool,
+                invoke_ctx,
+                arguments,
+                &principal,
+            )
+            .await
+            .map_err(map_projection_error)?;
+            Ok(ToolResult { value })
         })
     }
 }
@@ -91,5 +125,10 @@ fn map_projection_error(error: ProjectionError) -> ToolSourceError {
         ProjectionError::IdempotencyRequired(message) => ToolSourceError::Invalid(message),
         ProjectionError::CapabilityMissing(message) => ToolSourceError::Unavailable(message),
         ProjectionError::KindUnsupported(message) => ToolSourceError::Invalid(message),
+        ProjectionError::SchemaMissing(message)
+        | ProjectionError::SchemaInvalid(message)
+        | ProjectionError::SchemaUnsafe(message)
+        | ProjectionError::SchemaDrift(message)
+        | ProjectionError::OutputSchemaInvalid(message) => ToolSourceError::Invalid(message),
     }
 }

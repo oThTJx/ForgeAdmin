@@ -31,7 +31,8 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
 
 ## Agent run format
 
-- Current: `AGENT_RUN_FORMAT = 1` (`forge_contracts::agent`).
+- Current: `AGENT_RUN_FORMAT = 2` (`forge_contracts::agent`). Version 1
+  documents are rejected, not migrated (development-stage cutover).
 - Loading an unknown `format_version` fails with `UnknownFormatVersion`.
 - Resume path: serialize with `AgentRunState::to_json`, restore with
   `AgentRunState::from_json`.

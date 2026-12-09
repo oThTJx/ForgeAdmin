@@ -3,7 +3,7 @@
 use forge_admin_runtime::{i18n_map, MenuSeed};
 
 use crate::http::kb::PERMISSION_KB;
-use crate::http::PERMISSION_CHAT;
+use crate::http::{PERMISSION_APPROVAL_REVIEW, PERMISSION_CHAT};
 use crate::MODULE_ID;
 
 pub(crate) fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
@@ -42,7 +42,10 @@ pub(crate) fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
 }
 
 pub(crate) fn permission_codes(include_kb: bool) -> Vec<String> {
-    let mut codes = vec![PERMISSION_CHAT.into()];
+    let mut codes = vec![
+        PERMISSION_CHAT.into(),
+        PERMISSION_APPROVAL_REVIEW.into(),
+    ];
     if include_kb {
         codes.push(PERMISSION_KB.into());
     }

@@ -542,6 +542,13 @@ const en: Dict = {
     confirmBody: "The assistant wants to run “{{tool}}”. Nothing is written until you confirm.",
     confirmOk: "Confirm",
     confirmCancel: "Cancel",
+    cancelRun: "Cancel run",
+    cancelled: "Run cancelled",
+    conflictActive: "A run is already active for this conversation",
+    contextHint: "Page context (data only): {{route}}",
+    you: "You",
+    bot: "Assistant",
+    system: "System",
   },
   runs: {
     title: "Durable runs",

@@ -85,10 +85,50 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
         builder = builder
             .operation(
                 Method::POST,
-                "/admin/assistant/chat",
+                "/admin/assistant/conversations/{conversation_id}/turns",
                 protected(
-                    "assistantOperatorChat",
-                    "Operator assistant chat",
+                    "assistantOperatorStartTurn",
+                    "Start an operator assistant turn",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::GET,
+                "/admin/assistant/conversations/{conversation_id}",
+                protected(
+                    "assistantOperatorGetConversation",
+                    "Load operator assistant conversation history",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::GET,
+                "/admin/assistant/runs/{run_id}/events",
+                protected(
+                    "assistantOperatorListEvents",
+                    "List operator assistant run events",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::POST,
+                "/admin/assistant/runs/{run_id}/approval",
+                protected(
+                    "assistantOperatorApproval",
+                    "Approve or reject a pending assistant tool call",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::POST,
+                "/admin/assistant/runs/{run_id}/cancel",
+                protected(
+                    "assistantOperatorCancel",
+                    "Cancel an assistant run",
                     "ai",
                     "authenticated",
                 ),
@@ -125,8 +165,35 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
             )
             .operation(
                 Method::POST,
-                "/assistant/chat",
-                public_op("assistantCustomerChat", "Customer assistant chat", "ai"),
+                "/assistant/conversations/{conversation_id}/turns",
+                public_op(
+                    "assistantCustomerStartTurn",
+                    "Start a customer assistant turn",
+                    "ai",
+                ),
+            )
+            .operation(
+                Method::GET,
+                "/assistant/conversations/{conversation_id}",
+                public_op(
+                    "assistantCustomerGetConversation",
+                    "Load customer assistant conversation",
+                    "ai",
+                ),
+            )
+            .operation(
+                Method::POST,
+                "/assistant/runs/{run_id}/approval",
+                public_op(
+                    "assistantCustomerApproval",
+                    "Customer assistant approval decision",
+                    "ai",
+                ),
+            )
+            .operation(
+                Method::POST,
+                "/assistant/runs/{run_id}/cancel",
+                public_op("assistantCustomerCancel", "Cancel a customer assistant run", "ai"),
             )
             .operation(
                 Method::POST,

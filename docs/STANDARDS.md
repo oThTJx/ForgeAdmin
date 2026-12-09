@@ -234,5 +234,6 @@ registries and downcast access are forbidden.
 - 格式升级见 [`UPGRADING.md`](UPGRADING.md)。
 - 启动、配置、AI、测试、排障与用户操作分别以 [`GETTING-STARTED.md`](GETTING-STARTED.md)、[`CONFIGURATION.md`](CONFIGURATION.md)、[`AI-PLATFORM.md`](AI-PLATFORM.md)、[`TESTING.md`](TESTING.md)、[`TROUBLESHOOTING.md`](TROUBLESHOOTING.md)、[`USER-GUIDE.md`](USER-GUIDE.md) 为可发现入口。
 - 统一模型网关运维见 [`ops/AI-MODEL-GATEWAY.md`](ops/AI-MODEL-GATEWAY.md) 与 [`ADR-026`](ADR/026-ai-model-gateway.md)：业务只通过 `AiGateway` + RouteKey；禁止硬编码上游模型名；无 Purpose / 旧 policy JSON 兼容路径。
+- 交互式 Assistant 走 `forge-agent::AgentDriver`（turn/run/event），不得另起 chat 引擎或复活 `/admin/assistant/chat`；流式与非流式共用 `AiGateway` 准入/预算/账本。边界门禁：`node scripts/check-agent-runtime-boundaries.mjs`。细则见 [`AI-PLATFORM.md`](AI-PLATFORM.md)。
 - AI/人类协作的会话协议、证据格式和文档更新矩阵见 [`AI-COLLABORATION.md`](AI-COLLABORATION.md)；规范冲突仍以本文件为最高优先级。
 - `docs/superpowers/`、`docs/archive/` 不作现行规范；与本文件冲突时以本文件为准。

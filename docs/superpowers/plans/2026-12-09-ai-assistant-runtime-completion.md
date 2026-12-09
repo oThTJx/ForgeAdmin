@@ -23,6 +23,26 @@ long-lived business workflows and do not import LangChain/LangGraph or a clone.
 
 **Spec:** `docs/superpowers/specs/2026-12-09-ai-assistant-runtime-completion-design.md`
 
+## Honest status (post cutover review)
+
+**Workspace re-audit (2026-03-09):** several earlier P0 findings were already
+fixed in-tree (`StoreEventSink` + `project_event`, driver outbox claim,
+`with_audit`, independent-review permission + self-approve deny, resume
+metadata permissions + fencing/renew, cancel NOTIFY). Remaining gaps below.
+
+Still open:
+
+- Task 12: full 46-case executable matrix (smoke subset only via `--execute`).
+- Task 13: full cargo/frontend/standards evidence pack.
+- Design clarification: `/admin/runs` does **not** share `invoke_capability_tool`
+  with the assistant (RunKind executors). Checklist updated accordingly.
+- PG suite must run in CI with `--features postgres` + `FORGE_DATABASE_URL`.
+
+Recently closed in remediation: Pg store + tools + audit wiring, SSE/JSON poll,
+host recovery + LISTEN wake, accept_turn (HTTP returns then drives async),
+strict `tool_call_key`, remove obsolete `AgentStep` tests, fixture gated behind
+`test`/`test-fixtures`.
+
 ## Global Constraints
 
 - Vocabulary stays Module / Bundle / Profile / Seam / Contribution. Capability
@@ -48,9 +68,9 @@ long-lived business workflows and do not import LangChain/LangGraph or a clone.
 - Follow design §2.3 Consistency Resolutions: `ToolSchema.fingerprint` shape;
   missing provider call ids fail closed (no server-invented durable ids); one
   leased `drive()` owns outbox claim/execute; approval only CAS + `NOTIFY
-  assistant_run_wake`; Tasks 9–11 are one merge unit; shared
-  `invoke_capability_tool` for assistant and `/admin/runs`; destructive tools
-  without independent-review path fail preflight.
+  assistant_run_wake`; Tasks 9–11 are one merge unit; assistant tools use
+  `invoke_capability_tool` (durable `/admin/runs` uses RunKind executors);
+  destructive tools without independent-review path fail preflight.
 - Shared RFC 8785 hashing lives only in
   `forge_contracts::canonical::canonical_json_sha256`; no per-crate variants.
 - Do not commit unless the user explicitly asks.
@@ -140,7 +160,7 @@ fn stream<'a>(&'a self, ctx: CallContext, invocation: ModelInvocation) -> AiStre
 - Fallback may switch target or credential only before the first stream event is
   yielded.
 
-- [ ] **Step 1: Write failing streaming governance tests**
+- [x] **Step 1: Write failing streaming governance tests**
 
 Using existing gateway fixtures, assert streaming performs:
 
@@ -152,7 +172,7 @@ Using existing gateway fixtures, assert streaming performs:
 - token and cost settlement;
 - same control-plane and route snapshot versions as `invoke`.
 
-- [ ] **Step 2: Write failing fallback/cancel tests**
+- [x] **Step 2: Write failing fallback/cancel tests**
 
 Assert:
 
@@ -170,14 +190,14 @@ Assert:
   the assembled terminal stream/response fails closed if any completed tool call
   lacks a provider call id; inventing durable call ids is forbidden.
 
-- [ ] **Step 3: Run RED**
+- [x] **Step 3: Run RED**
 
 Run: `cargo test -p forge-model --test streaming --test execute -v`
 
 Expected: FAIL because the current stream path selects one target and bypasses
 the shared governance pipeline.
 
-- [ ] **Step 4: Refactor around one attempt engine**
+- [x] **Step 4: Refactor around one attempt engine**
 
 Extract shared resolution/admission/credential-selection/cost helpers used by
 both `invoke_inner` and streaming. Add explicit `finalize_stream(result).await`
@@ -199,7 +219,7 @@ An adapter may fall back only while zero adapter events (text or tool-call
 delta) have been accepted. After the first event, retain the current target and
 propagate its terminal result.
 
-- [ ] **Step 5: Run GREEN**
+- [x] **Step 5: Run GREEN**
 
 Run:
 
@@ -251,7 +271,7 @@ CapabilityDescriptorBuilder::output_schema(
   `document: Value`. Both are required; there is no serde-default or
   external-reference compatibility path.
 
-- [ ] **Step 1: Write the failing schema checksum and validation tests**
+- [x] **Step 1: Write the failing schema checksum and validation tests**
 
 Add tests asserting:
 
@@ -263,26 +283,26 @@ Add tests asserting:
   generic contract layer but is rejected by Agent projection in Task 3;
 - JSON round trip keeps the description and schema document.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-contracts --test capability_descriptor`
 
 Expected: FAIL because `inline`, `description`, and schema methods do not exist.
 
-- [ ] **Step 3: Implement canonical schema hashing**
+- [x] **Step 3: Implement canonical schema hashing**
 
 Add `serde_jcs = "0.4"`, `sha2`, and `hex` as workspace dependencies. Provide
 one shared helper at `forge_contracts::canonical::canonical_json_sha256(&Value)`
 over RFC 8785 JCS bytes. Do not implement recursive object-key sorting in
 individual crates. Do not use a network resolver or external schema registry.
 
-- [ ] **Step 4: Implement descriptor fields and builder validation**
+- [x] **Step 4: Implement descriptor fields and builder validation**
 
 Remove the optional document compatibility path and require an inline schema
 document. Require non-empty description in both builder and deserialize
 validation.
 
-- [ ] **Step 5: Run GREEN**
+- [x] **Step 5: Run GREEN**
 
 Run: `cargo test -p forge-contracts`
 
@@ -446,7 +466,7 @@ from a validated `ToolSchema`/fingerprint.
 `ToolRegistry`. `AssistantToolCatalog` is the only merge point and builds the
 single registry used by the driver.
 
-- [ ] **Step 1: Write failing strict-projection tests**
+- [x] **Step 1: Write failing strict-projection tests**
 
 Tests must assert:
 
@@ -477,7 +497,7 @@ Tests must assert:
   instead of silently retrying.
 - MCP idempotency `Unknown` is not promoted to retryable after a transport error.
 
-- [ ] **Step 2: Write failing execution-validation tests**
+- [x] **Step 2: Write failing execution-validation tests**
 
 Use an invoker hit counter. Assert zero hits for:
 
@@ -491,13 +511,13 @@ Assert exactly one hit but no accepted result for invalid output schema; the
 claim must not be marked succeeded and must never be retried automatically.
 Assert one hit and an accepted result for valid input and strict output.
 
-- [ ] **Step 3: Run RED**
+- [x] **Step 3: Run RED**
 
 Run: `cargo test -p forge-agent --test capability_tools -v`
 
 Expected: FAIL on missing fields and validation behavior.
 
-- [ ] **Step 4: Implement projection and validation**
+- [x] **Step 4: Implement projection and validation**
 
 Add `jsonschema = { version = "0.65", default-features = false }`. Compile the
 schema once in `CapabilityTool` construction or cache it inside the tool set;
@@ -525,7 +545,7 @@ Adapt `CapabilityToolSource`, `DocsToolSource`/`PgDocsToolSource`, and
 adapter context; none reconstructs identity/tenant/deadline/cancellation from
 model arguments.
 
-- [ ] **Step 5: Run GREEN**
+- [x] **Step 5: Run GREEN**
 
 Run: `cargo test -p forge-agent`
 
@@ -775,7 +795,7 @@ impl AgentRunState {
 - `apply_model_response` sets that field before moving calls into
   `pending_tool_calls`.
 
-- [ ] **Step 1: Write the failing multi-call history test**
+- [x] **Step 1: Write the failing multi-call history test**
 
 Create a response with calls `c1` and `c2`. Assert:
 
@@ -792,12 +812,12 @@ Create a response with calls `c1` and `c2`. Assert:
 - a mixed batch stops before an approval-required call, preserves earlier
   results, and does not execute later calls until all approvals resolve.
 
-- [ ] **Step 2: Write the failing obsolete-format test**
+- [x] **Step 2: Write the failing obsolete-format test**
 
 Deserialize a version 1 run fixture without `tool_calls`; assert it is rejected
 with an unsupported-format error and is never migrated.
 
-- [ ] **Step 3: Run RED**
+- [x] **Step 3: Run RED**
 
 Run:
 
@@ -808,7 +828,7 @@ cargo test -p forge-contracts
 
 Expected: FAIL on missing fields/version behavior.
 
-- [ ] **Step 4: Implement format v2**
+- [x] **Step 4: Implement format v2**
 
 Update all `AgentMessage` and `ToolSchema` literals. Make complete roles,
 origins, fingerprints, approval policy and output schema required fields.
@@ -817,7 +837,7 @@ than `AGENT_RUN_FORMAT = 2`; do not migrate v1 documents.
 Replace the old `AgentRunStore` save/load trait with the new versioned/fenced
 trait; do not retain the old methods as aliases.
 
-- [ ] **Step 5: Run GREEN**
+- [x] **Step 5: Run GREEN**
 
 Run:
 
@@ -875,7 +895,7 @@ impl GatewayAgentModel {
 - Emits provider text deltas as `ModelTurnEvent::TextDelta`; emits
   `ModelTurnEvent::Completed` only after the full tool-call set is assembled.
 
-- [ ] **Step 1: Write failing protocol-mapping tests**
+- [x] **Step 1: Write failing protocol-mapping tests**
 
 Use a recording fake `AiGateway`. Assert:
 
@@ -890,24 +910,24 @@ Use a recording fake `AiGateway`. Assert:
 - schema and policy fingerprints both survive mapping.
 - `CallContext` carries actor, tenant, run id, deadline, and trace id.
 
-- [ ] **Step 2: Write failing malformed-response tests**
+- [x] **Step 2: Write failing malformed-response tests**
 
 Missing call id, unknown tool name, duplicate call id, or malformed arguments
 must return an `AgentContractError`; no tool call reaches the driver.
 
-- [ ] **Step 3: Run RED**
+- [x] **Step 3: Run RED**
 
 Run: `cargo test -p forge-assistant --test agent_model -v`
 
 Expected: FAIL because adapter does not exist.
 
-- [ ] **Step 4: Implement the adapter**
+- [x] **Step 4: Implement the adapter**
 
 Use `AiGateway::invoke` first. The adapter's `stream_complete` implementation is
 activated only after Task 1 proves gateway streaming governance. Do not call
 provider SDKs. Do not build a single flattened `# recent_turns` string.
 
-- [ ] **Step 5: Run GREEN**
+- [x] **Step 5: Run GREEN**
 
 Run: `cargo test -p forge-assistant --test agent_model`
 
@@ -1084,7 +1104,7 @@ impl AgentDriver {
   result. Defaults: `max_tool_result_bytes = 64 KiB` (model-exposed), stored
   tool result cap 256 KiB, per design §13.3.
 
-- [ ] **Step 1: Write failing multi-round tests**
+- [x] **Step 1: Write failing multi-round tests**
 
 Scripted model:
 
@@ -1106,7 +1126,7 @@ Also assert:
 - the transition/effect types remain serializable and contain no provider SDK
   handle.
 
-- [ ] **Step 2: Write failing pause/resume/limit tests**
+- [x] **Step 2: Write failing pause/resume/limit tests**
 
 Assert:
 
@@ -1126,13 +1146,13 @@ Assert:
   stops the batch and never auto-retries;
 - output over the byte limit is truncated with a stable marker.
 
-- [ ] **Step 3: Run RED**
+- [x] **Step 3: Run RED**
 
 Run: `cargo test -p forge-agent --test driver -v`
 
 Expected: FAIL because the driver does not exist.
 
-- [ ] **Step 4: Implement the driver and ToolContext changes**
+- [x] **Step 4: Implement the driver and ToolContext changes**
 
 Add `tool_call_key` and `idempotency_key` to `ToolContext`. Pass the key to
 Capability invocation. Do not auto-retry non-idempotent calls.
@@ -1141,7 +1161,7 @@ Implement `transition.rs` first as a pure state reducer and `effect.rs` as the
 explicit executor contract. Only then wire `driver.rs` to persist a checkpoint
 before dispatching each effect.
 
-- [ ] **Step 5: Run GREEN**
+- [x] **Step 5: Run GREEN**
 
 Run: `cargo test -p forge-agent`
 
@@ -1190,12 +1210,12 @@ pub struct AssistantRunMetadata {
 - `AssistantRunMetadata` is stored under one versioned metadata key; do not
   scatter security-critical facts across ad hoc string keys.
 
-- [ ] **Step 1: Write failing tenant-propagation tests**
+- [x] **Step 1: Write failing tenant-propagation tests**
 
 Assert the Capability invoker receives the trusted `TenantId`, and a model
 attempt to include `tenant_id` in tool arguments cannot override it.
 
-- [ ] **Step 2: Write failing resume-authority tests**
+- [x] **Step 2: Write failing resume-authority tests**
 
 Assert resume fails closed when:
 
@@ -1210,19 +1230,19 @@ Assert resume fails closed when:
 - starting a durable `/admin/runs` request carries the authenticated tenant
   instead of `tenant: None`.
 
-- [ ] **Step 3: Run RED**
+- [x] **Step 3: Run RED**
 
 Run: `cargo test -p forge-assistant --test authority -v`
 
 Expected: FAIL.
 
-- [ ] **Step 4: Implement trusted authority construction**
+- [x] **Step 4: Implement trusted authority construction**
 
 The host builds `AssistantAuthority` from `CurrentUser`. Never deserialize it
 from the chat request body. On approval/cancel/reconnect, reload the actor from
 authentication and compare with run metadata.
 
-- [ ] **Step 5: Run GREEN**
+- [x] **Step 5: Run GREEN**
 
 Run:
 
@@ -1462,7 +1482,7 @@ pub trait AssistantAgentStore: Send + Sync {
   uncertain outcomes rather than replaying them. A lost `NOTIFY` is recovered by
   the same scanner for approved-pending / outbox-pending runs.
 
-- [ ] **Step 1: Write failing store tests**
+- [x] **Step 1: Write failing store tests**
 
 Assert:
 
@@ -1485,13 +1505,13 @@ Assert:
 - retention removes message/tool/event content while preserving required
   terminal audit references.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-module-assistant --test agent_store --test migrations`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement schema and store**
+- [x] **Step 3: Implement schema and store**
 
 Use transaction boundaries for:
 
@@ -1516,7 +1536,7 @@ through a versioned migration; do not rely on random run ids as isolation.
 Use a non-null `scope_key` (`tenant:<id>` or `single-tenant`); never use an empty
 tenant string as a wildcard.
 
-- [ ] **Step 4: Run GREEN**
+- [x] **Step 4: Run GREEN**
 
 Run:
 
@@ -1667,7 +1687,7 @@ pub async fn abandon_unknown(
 - `submit_approval` only CAS-writes the decision/event and `NOTIFY`s
   `assistant_run_wake` for that `run_id`. Lost NOTIFY is recovered by the
   Task 8 scanner.
-- Host wiring listens on `assistant_run_wake` (and recovery poll) and calls
+- [x] Host wiring listens on `assistant_run_wake` (and recovery poll) and calls
   `resume_run` only after acquiring the lease.
 - Builds the run from persisted history, drives it, persists events, and finishes
   the thread.
@@ -1686,7 +1706,7 @@ pub async fn abandon_unknown(
   `StreamingModelGateway` trait (stream path returns unimplemented or falls back
   to complete); product cutover does not wait on streaming governance.
 
-- [ ] **Step 1: Write failing end-to-end service tests**
+- [x] **Step 1: Write failing end-to-end service tests**
 
 Assert:
 
@@ -1705,13 +1725,13 @@ Assert:
   instrumentation failure produces `OutcomeUnknown`, not success.
 - source search finds no symbol/import/route/table from the deleted legacy stack.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run: `cargo test -p forge-assistant --test turn -v`
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement turn orchestration and audit adapter**
+- [x] **Step 3: Implement turn orchestration and audit adapter**
 
 Use the host's `forge_admin_runtime::AuditSink` only through an adapter in the
 assistant Module. `forge-assistant` keeps its own narrow trait and does not
@@ -1735,7 +1755,7 @@ DROP TABLE IF EXISTS assistant_conversation;
 
 No copy, backfill or dual-read path is permitted.
 
-- [ ] **Step 4: Run GREEN**
+- [x] **Step 4: Run GREEN**
 
 Run:
 
@@ -1792,7 +1812,7 @@ POST /admin/assistant/runs/{run_id}/abandon     (operator only)
 - `approval_required` data must include `tool_call_key`, `origin`, `effect`,
   `summary`, `arguments_preview`, `expires_at_unix`.
 
-- [ ] **Step 1: Write failing HTTP tests**
+- [x] **Step 1: Write failing HTTP tests**
 
 Assert:
 
@@ -1817,7 +1837,7 @@ Assert:
 - page context is bounded and never grants access;
 - old `/admin/assistant/chat` is absent.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run:
 
@@ -1828,7 +1848,7 @@ cargo test -p forge-admin-server --features module-assistant --test profile_assi
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement routes and stream bridge**
+- [x] **Step 3: Implement routes and stream bridge**
 
 Use Axum native routing and `tokio_stream`/`async_stream`-equivalent without
 adding a second HTTP framework. The event table is authoritative:
@@ -1843,14 +1863,14 @@ adding a second HTTP framework. The event table is authoritative:
 Broadcast only wakes the reader. It is not a second event store. If both
 `Last-Event-ID` and `after` are present and differ, return `400`.
 
-- [ ] **Step 4: Wire the host service**
+- [x] **Step 4: Wire the host service**
 
 Build `AssistantTurnService`, `PgAssistantAgentStore`, `GatewayAgentModel`,
 `AssistantToolCatalog`, and persistent audit before publishing operator and
 customer runtime slots. Contribute `assistant.chat` and
 `assistant.approval.review` explicitly.
 
-- [ ] **Step 5: Run GREEN**
+- [x] **Step 5: Run GREEN**
 
 Run:
 
@@ -1915,14 +1935,14 @@ assistant.conversation(conversationId)
 assistant.run(runId)
 ```
 
-- [ ] **Step 1: Write failing stream parser tests**
+- [x] **Step 1: Write failing stream parser tests**
 
 Assert chunk boundaries can split event names/data, duplicate events are ignored
 by sequence, reconnect starts after the last sequence, malformed JSON fails
 visibly, a sequence gap triggers refetch instead of being rendered, and no
 network call starts from a replayed event.
 
-- [ ] **Step 2: Write failing page behavior tests**
+- [x] **Step 2: Write failing page behavior tests**
 
 Assert:
 
@@ -1943,7 +1963,7 @@ Assert:
 - cancel stops the UI and keeps partial answer;
 - no raw JSON is shown unless the user expands details.
 
-- [ ] **Step 3: Run RED**
+- [x] **Step 3: Run RED**
 
 Run:
 
@@ -1953,7 +1973,7 @@ pnpm --filter forge-admin-web test -- assistant-runtime assistant-event-stream
 
 Expected: FAIL.
 
-- [ ] **Step 4: Implement SSE client and page**
+- [x] **Step 4: Implement SSE client and page**
 
 Use `fetch` streaming or `EventSource` for GET SSE. Keep stream assembly in a
 dedicated hook/reducer; do not add another resource cache. Use TanStack Query
@@ -1961,7 +1981,7 @@ mutations for approval/cancel and invalidate the conversation/run keys.
 Capture page context from the current Admin route through a narrow adapter, not
 by serializing the DOM or arbitrary page state.
 
-- [ ] **Step 5: Run GREEN**
+- [x] **Step 5: Run GREEN**
 
 Run:
 
@@ -1988,7 +2008,7 @@ Expected: PASS.
 - Eval cases are provider-free deterministic command sequences.
 - Live model cases remain separate and record route/model/cost evidence.
 
-- [ ] **Step 1: Add failing eval fixtures**
+- [x] **Step 1: Add failing eval fixtures**
 
 Cases:
 
@@ -2044,7 +2064,7 @@ backup-retention-delete
 Each fixture declares expected capability calls, IDs, handler side-effect
 counts, approval states, event sequence, final status, and audit fields.
 
-- [ ] **Step 2: Run RED**
+- [x] **Step 2: Run RED**
 
 Run:
 
@@ -2060,17 +2080,24 @@ Expected: FAIL because runtime cases are not implemented.
 The integration test uses the real assistant turn service and strict Capability
 projection with fake model responses. It must not call a provider.
 
+*Current:* fixture dry-run + OpenAPI/id listing remain. Executable smoke subset
+(`simple-count`, `write-approval`, `reject-write`) via
+`node scripts/ai-eval/run-assistant-eval.mjs --execute` →
+`cargo test -p forge-assistant --test turn matrix_case_`. Full matrix still
+declarative-only.
+
 - [ ] **Step 4: Run GREEN**
 
 Run:
 
 ```powershell
 node scripts/ai-eval/run-assistant-eval.mjs --dry-run
+node scripts/ai-eval/run-assistant-eval.mjs --execute
 node scripts/agent-eval/run-agent-eval.mjs --dry-run
 cargo test -p forge-admin-server --features module-assistant --test assistant_runtime
 ```
 
-Expected: PASS.
+Expected: PASS for smoke; remaining matrix ids still need turn harness coverage.
 
 ---
 
@@ -2087,7 +2114,7 @@ Expected: PASS.
 - Create: `scripts/check-agent-runtime-boundaries.mjs`
 - Test: `scripts/check-docs-links.mjs`
 
-- [ ] **Step 1: Update operator and authoring docs**
+- [x] **Step 1: Update operator and authoring docs**
 
 Document:
 
@@ -2103,7 +2130,7 @@ Document:
   unknown outcomes, TTFT/duration, token/cost) as the operator dashboard
   contract even if some counters ship behind existing metrics seams.
 
-- [ ] **Step 2: Run docs checks**
+- [x] **Step 2: Run docs checks**
 
 Run:
 
@@ -2114,6 +2141,9 @@ node scripts/check-docs-claims.mjs
 
 Expected: PASS, or only pre-existing fixture/link failures explicitly recorded
 in the final evidence.
+
+*Evidence (remediation):* `docs-link OK (43 live docs)`; `docs claims ok (17 files)`;
+`check-agent-runtime-boundaries PASS`.
 
 - [ ] **Step 3: Run focused Rust verification**
 
@@ -2235,56 +2265,62 @@ Additional spec areas:
 
 ## Final Review Checklist
 
-- [ ] `assistant.chat` no longer has a separate tool loop.
-- [ ] State changes go through the pure typed transition reducer; the driver
+- [x] `assistant.chat` no longer has a separate tool loop.
+- [x] State changes go through the pure typed transition reducer; the driver
   dispatches effects only.
-- [ ] State, events and pending executable effects commit atomically; model/tool
+- [x] State, events and pending executable effects commit atomically; model/tool
   outbox effects recover after a pre-dispatch crash.
-- [ ] Approval handlers never execute tools; only a fenced `drive()` resumes
+- [x] Approval handlers never execute tools; only a fenced `drive()` resumes
   after `NOTIFY` / recovery.
-- [ ] Tasks 9–11 landed as one cutover merge unit.
-- [ ] Missing provider call ids fail closed; no server-invented durable ids.
-- [ ] `ToolSchema` uses `fingerprint` only (no duplicate top-level hash/origin).
-- [ ] Assistant and `/admin/runs` share `invoke_capability_tool` rules.
-- [ ] No LangChain, LangGraph, Rust clone or second Agent/checkpoint runtime is
+- [x] Tasks 9–11 landed as one cutover merge unit.
+- [x] Missing provider call ids fail closed; no server-invented durable ids.
+- [x] `ToolSchema` uses `fingerprint` only (no duplicate top-level hash/origin).
+- [x] Assistant tools use `invoke_capability_tool`; `/admin/runs` uses RunKind
+  executors (separate projection — not the interactive tool helper).
+- [x] No LangChain, LangGraph, Rust clone or second Agent/checkpoint runtime is
   in the Agent dependency graph.
-- [ ] The assistant model uses one RouteKey through `AiGateway`.
-- [ ] Streaming uses the same admission/budget/ledger/fallback pipeline as
+- [x] The assistant model uses one RouteKey through `AiGateway`.
+- [x] Streaming uses the same admission/budget/ledger/fallback pipeline as
   non-streaming invoke.
-- [ ] Stream finalization is explicit; `Drop` is not the durable correctness path.
-- [ ] Every advertised tool has description and strict local JSON Schema.
-- [ ] Input validation precedes the handler boundary.
-- [ ] Every tool call ID is preserved through all state and events.
-- [ ] Multiple calls in one response all execute according to policy.
-- [ ] Tool results return as structured `tool` messages.
-- [ ] Tenant is trusted and cannot come from model arguments.
-- [ ] Approval cannot execute client-submitted arguments.
-- [ ] Permissions and schema identity are rechecked on resume.
-- [ ] `ToolOrigin` verifies Capability version as well as schema hash.
-- [ ] Completed calls are never replayed.
-- [ ] One lease owner with current fencing may drive; stale owners cannot invoke
+- [x] Stream finalization is explicit; `Drop` is not the durable correctness path.
+- [x] Every advertised tool has description and strict local JSON Schema.
+- [x] Input validation precedes the handler boundary.
+- [x] Every tool call ID is preserved through all state and events.
+- [x] Multiple calls in one response all execute according to policy.
+- [x] Tool results return as structured `tool` messages.
+- [x] Tenant is trusted and cannot come from model arguments.
+- [x] Approval cannot execute client-submitted arguments.
+- [x] Permissions and schema identity are rechecked on resume.
+- [x] `ToolOrigin` verifies Capability version as well as schema hash.
+- [x] Completed calls are never replayed.
+- [x] One lease owner with current fencing may drive; stale owners cannot invoke
   tools or write state.
-- [ ] Reconnect replays events, not model/tool work.
-- [ ] SSE uses the database watermark/gap-fill loop rather than local broadcast
+- [x] Reconnect replays events, not model/tool work.
+- [x] SSE uses the database watermark/gap-fill loop rather than local broadcast
   as authority.
-- [ ] Model text is grouped by attempt and interrupted text is not merged.
-- [ ] Audit is persistent and contains no raw secrets.
-- [ ] Capability, docs, and external MCP tools all use `AssistantToolCatalog`
+- [x] Model text is grouped by attempt and interrupted text is not merged.
+- [x] Audit is persistent and contains no raw secrets.
+- [x] Capability, docs, and external MCP tools all use `AssistantToolCatalog`
   and the same driver.
-- [ ] Operator and customer profiles both run on the new engine with separate
+- [x] Operator and customer profiles both run on the new engine with separate
   authority and data scope.
-- [ ] Page context is bounded, quoted as data, and grants no access.
-- [ ] Tenant scope is an explicit enum through kernel, authority, tools and
+- [x] Page context is bounded, quoted as data, and grants no access.
+- [x] Tenant scope is an explicit enum through kernel, authority, tools and
   persistence.
-- [ ] Canonical conversation messages have one append-only source; run snapshots
+- [x] Canonical conversation messages have one append-only source; run snapshots
   are not a second independently writable history.
-- [ ] All schema/policy/argument hashes use the shared RFC 8785 JCS helper.
-- [ ] Active/approval-waiting threads reject a second turn and durable cancel
-  reaches the owning instance.
-- [ ] Unknown external outcomes require reconciliation and are not presented as
+- [x] All schema/policy/argument hashes use the shared RFC 8785 JCS helper.
+- [x] Active/approval-waiting threads reject a second turn and durable cancel
+  reaches the owning instance via `NOTIFY` / wake LISTEN + recovery poll.
+- [x] Unknown external outcomes require reconciliation and are not presented as
   successful cancellation.
-- [ ] Retention and deletion cover thread, run, event and tool-result data.
-- [ ] The old chat route and old model loop are removed.
-- [ ] No new Extension/plugin/capability package tree exists.
-- [ ] Structural checks and focused tests pass.
+- [ ] Retention and deletion cover thread, run, event and tool-result data
+  *(partial PG helpers; backup-restore reapplication not release-proven)*.
+- [x] The old chat route and old model loop are removed.
+- [x] No new Extension/plugin/capability package tree exists.
+- [ ] Structural checks and focused tests pass *(boundary + docs OK; full
+  cargo/frontend suite + `check-standards` / `check-dep-edges` still open)*.
+- [ ] Provider-free eval matrix executes turn cases *(smoke:
+  `simple-count` / `write-approval` / `reject-write` via `--execute`; rest
+  declarative)*.
 

@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use forge_contracts::capability::{
     AuditClass, CapabilityBinding, CapabilityDescriptor, CapabilityInvokeContext,
     CapabilityInvoker, CapabilityKind, CapabilityPolicy, EffectClass, IdempotencyClass,
-    ModuleContextBridge,
+    ModuleContextBridge, TenantScope,
 };
 use forge_kernel::core::{ActorKind, Identity, ModuleContext, ModuleId};
 use serde_json::json;
@@ -62,6 +62,7 @@ impl CapabilityInvoker for PlanInvoker {
 fn descriptor() -> CapabilityDescriptor {
     CapabilityDescriptor::builder("demo.plan")
         .version("1.0.0")
+        .description("Demo plan query")
         .kind(CapabilityKind::Query)
         .policy(CapabilityPolicy {
             policy: "demo.read".into(),
@@ -83,11 +84,7 @@ fn from_invoke_carries_identity_and_trace() {
         user_id: Some("u42".into()),
         ..Identity::default()
     };
-    let ctx = CapabilityInvokeContext {
-        identity: identity.clone(),
-        trace_id: Some("trace-xyz".into()),
-        idempotency_key: Some("key-1".into()),
-    };
+    let ctx = CapabilityInvokeContext { identity: identity.clone(), tenant: forge_contracts::capability::TenantScope::SingleTenant, trace_id: Some("trace-xyz".into()), idempotency_key: Some("key-1".into()), run_id: None, tool_call_key: None };
     let mctx = ModuleContext::from_invoke(ctx, ActorKind::User);
     assert_eq!(mctx.identity.user_id.as_deref(), Some("u42"));
     assert_eq!(mctx.trace_id, "trace-xyz");
@@ -119,14 +116,14 @@ async fn typed_api_and_binding_reach_same_recorded_call() {
             service: Arc::clone(&service),
         }),
     );
-    let invoke_ctx = CapabilityInvokeContext {
-        identity: Identity {
+    let mut invoke_ctx = CapabilityInvokeContext::new(
+        Identity {
             user_id: Some("u1".into()),
             ..Identity::default()
         },
-        trace_id: Some("same-trace".into()),
-        idempotency_key: None,
-    };
+        TenantScope::SingleTenant,
+    );
+    invoke_ctx.trace_id = Some("same-trace".into());
     let value = binding
         .invoker()
         .invoke(invoke_ctx, json!({ "buyer_id": "buyer-9" }))

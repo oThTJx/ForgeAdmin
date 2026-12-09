@@ -1,169 +1,120 @@
-//! Tool approval decisions keyed by stable tool-call ID.
+//! Tool approval decisions keyed by stable tool-call key.
 
-use crate::error::{AgentError, AgentResult};
-use crate::tool::{ToolHandler, ToolRegistry};
+use crate::tool::ToolHandler;
 use forge_contracts::agent::{
-    AgentRunState, AgentStep, ApprovalDecision, PendingToolCall, ToolExecutionStatus, ToolSchema,
+    AgentApprovalPolicy, AgentContractResult, AgentRunState, ApprovalDecision, ApprovalEntry,
+    PendingToolCall, ToolCallKey, ToolExecutionStatus, ToolOrigin, ToolSchema,
 };
-use forge_kernel::core::Cancellation;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ToolApprovalDecision {
-    Approve,
-    Reject,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApprovalAction {
+    Execute,
+    NeedApproval,
+    Denied { reason: String },
+    AlreadyDecided { approved: bool },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ToolApproval {
-    pub tool_call_id: String,
-    pub decision: ToolApprovalDecision,
-    #[serde(default)]
-    pub reason: Option<String>,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DrainOutcome {
+    Executed { tool_call_key: ToolCallKey },
+    PausedForApproval { tool_call_keys: Vec<ToolCallKey> },
+    BatchComplete,
+    StoppedUnknown { tool_call_key: ToolCallKey, code: String },
 }
 
-/// Executes pending tools under approval + ledger rules.
-pub struct ApprovalExecutor {
-    pub tools: ToolRegistry,
-    pub executions: Arc<AtomicUsize>,
-}
+/// Classifies pending calls against durable approvals. It never performs I/O;
+/// the leased driver owns execution.
+#[derive(Default)]
+pub struct ApprovalExecutor;
 
 impl ApprovalExecutor {
-    pub fn new(tools: ToolRegistry) -> Self {
-        Self {
-            tools,
-            executions: Arc::new(AtomicUsize::new(0)),
+    pub fn new() -> Self {
+        Self
+    }
+
+    /// Classify a durable pending call against its approval entry (no I/O).
+    pub fn classify(call: &PendingToolCall, entry: Option<&ApprovalEntry>) -> ApprovalAction {
+        if !call.requires_approval() {
+            return ApprovalAction::Execute;
         }
-    }
-
-    pub fn execution_count(&self) -> usize {
-        self.executions.load(Ordering::SeqCst)
-    }
-
-    /// Apply one approval decision. Reject writes a tool-result string without executing.
-    pub fn decide(state: &mut AgentRunState, approval: ToolApproval) -> AgentResult<()> {
-        let decision = match approval.decision {
-            ToolApprovalDecision::Approve => ApprovalDecision::Approved,
-            ToolApprovalDecision::Reject => ApprovalDecision::Denied,
+        let Some(entry) = entry else {
+            return ApprovalAction::NeedApproval;
         };
-        state
-            .resolve_approval(&approval.tool_call_id, decision, approval.reason)
-            .map_err(|e| AgentError::Message(e.to_string()))
-    }
-
-    /// After approvals, run (or skip) pending tools with ledger protection.
-    pub async fn drain_tools(
-        &self,
-        state: &mut AgentRunState,
-        principal: &crate::tool::AgentPrincipal,
-        cancel: &Cancellation,
-    ) -> AgentResult<Vec<(String, String)>> {
-        if !matches!(state.next_step(), AgentStep::CallTools { .. }) {
-            return Err(AgentError::Message("not awaiting tools".into()));
-        }
-        self.verify_tool_identity(state)?;
-
-        let calls = state.pending_tool_calls.clone();
-        let mut results = Vec::new();
-        for call in &calls {
-            let content = self.resolve_one(state, principal, cancel, call).await?;
-            results.push((call.id.clone(), content));
-        }
-        state
-            .apply_tool_results(results.clone())
-            .map_err(|e| AgentError::Message(e.to_string()))?;
-        Ok(results)
-    }
-
-    async fn resolve_one(
-        &self,
-        state: &mut AgentRunState,
-        principal: &crate::tool::AgentPrincipal,
-        cancel: &Cancellation,
-        call: &PendingToolCall,
-    ) -> AgentResult<String> {
-        if matches!(
-            state.approval_state.decision(&call.id),
-            Some(ApprovalDecision::Denied)
-        ) {
-            return Ok("denied by reviewer".into());
-        }
-
-        if let Some(rec) = state.tool_execution_ledger.get(&call.id) {
-            match rec.status {
-                ToolExecutionStatus::Succeeded => {
-                    return Ok(rec
-                        .result_or_error
-                        .clone()
-                        .unwrap_or(json!(null))
-                        .to_string());
-                }
-                ToolExecutionStatus::InFlight => {
-                    return Err(AgentError::Message(format!(
-                        "tool {} still in-flight",
-                        call.id
-                    )));
-                }
-                ToolExecutionStatus::Unknown => {
-                    let tool = self
-                        .tools
-                        .get(&call.name)
-                        .ok_or_else(|| AgentError::UnknownTool(call.name.clone()))?;
-                    if !tool.def.idempotent {
-                        return Err(AgentError::Message(format!(
-                            "non-idempotent tool {} requires recovery after Unknown",
-                            call.name
-                        )));
-                    }
-                    // Idempotent tools may retry after crash.
-                }
-                ToolExecutionStatus::Prepared | ToolExecutionStatus::Failed => {}
-            }
-        }
-
-        state
-            .tool_execution_ledger
-            .mark_inflight(&call.id)
-            .map_err(|e| AgentError::Message(e.to_string()))?;
-        self.executions.fetch_add(1, Ordering::SeqCst);
-
-        let output = self
-            .tools
-            .invoke(principal, cancel, &call.name, call.arguments.clone())
-            .await
-            .map(|(_, v)| v)?;
-
-        state
-            .tool_execution_ledger
-            .mark_succeeded(&call.id, output.clone())
-            .map_err(|e| AgentError::Message(e.to_string()))?;
-        Ok(output.to_string())
-    }
-
-    fn verify_tool_identity(&self, state: &AgentRunState) -> AgentResult<()> {
-        for call in &state.pending_tool_calls {
-            let Some(registered) = state.tools.iter().find(|t| t.name == call.name) else {
-                return Err(AgentError::Message(format!(
-                    "tool identity missing: {}",
-                    call.name
-                )));
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        if entry.expires_at_unix < now && entry.decision == ApprovalDecision::Pending {
+            return ApprovalAction::Denied {
+                reason: "approval expired".into(),
             };
-            if registered.schema_hash != call.schema_hash {
-                return Err(AgentError::Message(format!(
-                    "tool schema drift: {} (expected {}, got {})",
-                    call.name, call.schema_hash, registered.schema_hash
-                )));
+        }
+        match entry.decision {
+            ApprovalDecision::Pending => ApprovalAction::NeedApproval,
+            ApprovalDecision::Approved => ApprovalAction::AlreadyDecided { approved: true },
+            ApprovalDecision::Denied => ApprovalAction::AlreadyDecided { approved: false },
+        }
+    }
+
+    /// Walk pending calls in provider order until the first undecided
+    /// approval-required call. Never invokes handlers.
+    pub fn next_executable(state: &AgentRunState) -> AgentContractResult<DrainOutcome> {
+        let mut paused = Vec::new();
+        for call in &state.pending_tool_calls {
+            let key = call.tool_call_key.clone();
+            if state.tool_execution_ledger.get(key.as_str()).is_some_and(|r| {
+                matches!(
+                    r.status,
+                    ToolExecutionStatus::Succeeded | ToolExecutionStatus::Reconciled
+                )
+            }) {
+                continue;
             }
-            if self.tools.get(&call.name).is_none() {
-                return Err(AgentError::UnknownTool(call.name.clone()));
+            if state
+                .tool_execution_ledger
+                .get(key.as_str())
+                .is_some_and(|r| r.status == ToolExecutionStatus::Unknown)
+            {
+                return Ok(DrainOutcome::StoppedUnknown {
+                    tool_call_key: key,
+                    code: "TOOL_OUTCOME_UNKNOWN".into(),
+                });
+            }
+            let entry = state.approval_state.entry(key.as_str());
+            match Self::classify(call, entry) {
+                ApprovalAction::Execute | ApprovalAction::AlreadyDecided { approved: true } => {
+                    return Ok(DrainOutcome::Executed {
+                        tool_call_key: key,
+                    });
+                }
+                ApprovalAction::AlreadyDecided { approved: false } => {
+                    return Ok(DrainOutcome::Executed {
+                        tool_call_key: key,
+                    });
+                }
+                ApprovalAction::NeedApproval => {
+                    paused.push(key);
+                    break;
+                }
+                ApprovalAction::Denied { .. } => {
+                    paused.push(key);
+                    break;
+                }
             }
         }
-        Ok(())
+        if paused.is_empty() {
+            Ok(DrainOutcome::BatchComplete)
+        } else {
+            Ok(DrainOutcome::PausedForApproval {
+                tool_call_keys: paused,
+            })
+        }
     }
+
 }
 
 /// Helper: mark crash recovery on a resumed state.
@@ -172,12 +123,22 @@ pub fn recover_after_crash(state: &mut AgentRunState) {
 }
 
 pub fn schema_for(def_name: &str, hash: &str) -> ToolSchema {
-    ToolSchema {
-        name: def_name.into(),
-        description: def_name.into(),
-        parameters: json!({"type": "object"}),
-        schema_hash: hash.into(),
-    }
+    let mut schema = ToolSchema::from_parts(
+        def_name,
+        def_name,
+        json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        None,
+        ToolOrigin::BuiltIn {
+            name: def_name.into(),
+        },
+        AgentApprovalPolicy::None,
+        "tool.invoke",
+        "read_only",
+        "not_applicable",
+    );
+    // Tests that pin a literal hash keep that identity for drift checks.
+    schema.fingerprint.schema_hash = hash.into();
+    schema
 }
 
 /// Register a counting handler used by approval tests.

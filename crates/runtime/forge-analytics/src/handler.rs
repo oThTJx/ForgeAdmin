@@ -47,6 +47,7 @@ impl AnalyticsCapabilitySet {
 fn query_descriptor() -> CapabilityDescriptor {
     CapabilityDescriptor::builder("analytics.query")
         .version("0.3.0")
+        .description("Run an analytics query")
         .kind(CapabilityKind::Query)
         .policy(CapabilityPolicy {
             policy: "analytics.read".into(),
@@ -65,6 +66,7 @@ fn query_descriptor() -> CapabilityDescriptor {
 fn snapshot_descriptor() -> CapabilityDescriptor {
     CapabilityDescriptor::builder("analytics.snapshot")
         .version("0.3.0")
+        .description("Fetch an analytics snapshot")
         .kind(CapabilityKind::Query)
         .policy(CapabilityPolicy {
             policy: "analytics.read".into(),

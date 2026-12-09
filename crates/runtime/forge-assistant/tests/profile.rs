@@ -1,4 +1,3 @@
-use forge_agent::ToolDefinition;
 use forge_assistant::{load_profiles_from_value, load_skills_from_value};
 
 #[test]
@@ -27,7 +26,7 @@ fn load_skills_from_value_rejects_unknown_tool() {
     });
     assert!(load_skills_from_value(
         Some(&unknown_tool_value),
-        &[ToolDefinition::new("docs.search", "docs.search")]
+        &["docs.search".into()]
     )
     .is_err());
 }

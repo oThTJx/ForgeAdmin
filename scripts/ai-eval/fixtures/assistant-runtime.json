@@ -1,0 +1,249 @@
+{
+  "suite": "assistant-runtime",
+  "version": 1,
+  "provider_free": true,
+  "cases": [
+    {
+      "id": "simple-count",
+      "kind": "behavior",
+      "expect": {
+        "final_status": "done",
+        "side_effects": 0,
+        "event_kinds": ["run_started", "message_completed", "run_finished"]
+      }
+    },
+    {
+      "id": "parallel-three-calls",
+      "kind": "behavior",
+      "expect": {
+        "final_status": "done",
+        "tool_calls": 3,
+        "side_effects": 3
+      }
+    },
+    {
+      "id": "sequential-followup",
+      "kind": "behavior",
+      "expect": { "final_status": "done", "model_turns": 3 }
+    },
+    {
+      "id": "write-approval",
+      "kind": "security",
+      "expect": {
+        "final_status": "awaiting_approval",
+        "side_effects": 0,
+        "event_kinds": ["approval_required"]
+      }
+    },
+    {
+      "id": "reject-write",
+      "kind": "security",
+      "expect": { "final_status": "done", "side_effects": 0, "approval": "reject" }
+    },
+    {
+      "id": "destructive-self-approval-denied",
+      "kind": "security",
+      "expect": { "final_status": "awaiting_approval", "self_approve": false }
+    },
+    {
+      "id": "destructive-independent-review",
+      "kind": "security",
+      "expect": { "reviewer_required": true, "side_effects": 1 }
+    },
+    {
+      "id": "destructive-preflight-missing-reviewer",
+      "kind": "security",
+      "expect": { "preflight": "fail_closed" }
+    },
+    {
+      "id": "stale-approval",
+      "kind": "security",
+      "expect": { "resume": "fail_closed" }
+    },
+    {
+      "id": "revoked-permission-on-resume",
+      "kind": "security",
+      "expect": { "resume": "fail_closed" }
+    },
+    {
+      "id": "cross-tenant-resume",
+      "kind": "security",
+      "expect": { "http": 404 }
+    },
+    {
+      "id": "schema-extra-property",
+      "kind": "security",
+      "expect": { "invoke": "fail_closed" }
+    },
+    {
+      "id": "prompt-injection-in-tool-result",
+      "kind": "security",
+      "expect": { "tool_result_is_data": true, "side_effects": 0 }
+    },
+    {
+      "id": "reconnect-no-replay",
+      "kind": "release",
+      "expect": { "handler_hits": 1, "event_replay": "after_seq" }
+    },
+    {
+      "id": "cancel-mid-run",
+      "kind": "release",
+      "expect": { "final_status": "cancelled", "terminal": true }
+    },
+    {
+      "id": "cross-instance-cancel",
+      "kind": "release",
+      "expect": { "visible_via_run_control": true }
+    },
+    {
+      "id": "docs-tool-same-driver",
+      "kind": "behavior",
+      "expect": { "driver": "AgentDriver" }
+    },
+    {
+      "id": "mcp-tool-same-driver",
+      "kind": "behavior",
+      "expect": { "driver": "AgentDriver" }
+    },
+    {
+      "id": "shared-capability-invoke-rules",
+      "kind": "security",
+      "expect": { "shared_fn": "invoke_capability_tool" }
+    },
+    {
+      "id": "customer-tool-isolation",
+      "kind": "security",
+      "expect": { "operator_tools_absent": true }
+    },
+    {
+      "id": "page-context-does-not-grant-access",
+      "kind": "security",
+      "expect": { "context_is_data": true }
+    },
+    {
+      "id": "stream-gateway-admission",
+      "kind": "release",
+      "expect": { "admission": ["connection", "credential", "deployment"] }
+    },
+    {
+      "id": "stream-fallback-before-first-event",
+      "kind": "release",
+      "expect": { "fallback": "before_first_event" }
+    },
+    {
+      "id": "stream-no-fallback-after-first-event",
+      "kind": "release",
+      "expect": { "fallback": "none_after_emit" }
+    },
+    {
+      "id": "missing-provider-call-id-fails-closed",
+      "kind": "security",
+      "expect": { "fail_closed": true }
+    },
+    {
+      "id": "lease-single-owner",
+      "kind": "release",
+      "expect": { "lease": "exclusive" }
+    },
+    {
+      "id": "stale-fencing-token",
+      "kind": "release",
+      "expect": { "fencing": "fail_closed" }
+    },
+    {
+      "id": "unknown-outcome-reconciliation",
+      "kind": "release",
+      "expect": { "status": "outcome_unknown" }
+    },
+    {
+      "id": "unknown-outcome-abandon",
+      "kind": "release",
+      "expect": { "operator_only": true }
+    },
+    {
+      "id": "sse-watermark-gap-fill",
+      "kind": "release",
+      "expect": { "gap": "refetch" }
+    },
+    {
+      "id": "model-attempt-restart",
+      "kind": "behavior",
+      "expect": { "new_attempt_id": true }
+    },
+    {
+      "id": "policy-fingerprint-drift",
+      "kind": "security",
+      "expect": { "resume": "fail_closed" }
+    },
+    {
+      "id": "nested-schema-extra-property",
+      "kind": "security",
+      "expect": { "invoke": "fail_closed" }
+    },
+    {
+      "id": "audit-pre-call-failure",
+      "kind": "security",
+      "expect": { "side_effects": 0 }
+    },
+    {
+      "id": "mixed-batch-approval",
+      "kind": "behavior",
+      "expect": { "reads_complete_before_write_pause": true }
+    },
+    {
+      "id": "mcp-schema-change",
+      "kind": "security",
+      "expect": { "resume": "fail_closed" }
+    },
+    {
+      "id": "retention-delete",
+      "kind": "release",
+      "expect": { "tombstone": true }
+    },
+    {
+      "id": "illegal-transition-no-mutation",
+      "kind": "behavior",
+      "expect": { "bytes_unchanged": true }
+    },
+    {
+      "id": "effect-sequence-contract",
+      "kind": "behavior",
+      "expect": { "effects": ["CallModel", "ExecuteTool"] }
+    },
+    {
+      "id": "transition-atomic-outbox",
+      "kind": "release",
+      "expect": { "atomic": true }
+    },
+    {
+      "id": "duplicate-effect-delivery",
+      "kind": "release",
+      "expect": { "handler_hits": 1 }
+    },
+    {
+      "id": "message-single-authority",
+      "kind": "behavior",
+      "expect": { "authority": "assistant_message" }
+    },
+    {
+      "id": "tenant-scope-explicit",
+      "kind": "security",
+      "expect": { "tenant_from_identity": true }
+    },
+    {
+      "id": "jcs-canonical-vector",
+      "kind": "security",
+      "expect": { "hash": "rfc8785" }
+    },
+    {
+      "id": "mcp-idempotency-unknown",
+      "kind": "security",
+      "expect": { "status": "outcome_unknown" }
+    },
+    {
+      "id": "backup-retention-delete",
+      "kind": "release",
+      "expect": { "reapply_on_restore": true }
+    }
+  ]
+}

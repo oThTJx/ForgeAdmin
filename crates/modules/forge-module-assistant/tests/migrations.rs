@@ -2,7 +2,7 @@ use forge_admin_runtime::MigrationContribution;
 use forge_module_assistant::{migration_fragments, MODULE_ID};
 
 #[test]
-fn migration_fragments_contain_remap_conversation_and_fts() {
+fn migration_fragments_contain_remap_fts_agent_and_drop() {
     let contrib = MigrationContribution::from_fragments(MODULE_ID, migration_fragments());
     assert!(contrib.owners.iter().any(|o| o == MODULE_ID));
     let names: Vec<_> = contrib.fragments.iter().map(|f| f.name.as_str()).collect();
@@ -10,25 +10,47 @@ fn migration_fragments_contain_remap_conversation_and_fts() {
         names,
         vec![
             "assistant-menu-owner-remap",
-            "assistant-conversation",
-            "assistant-postgres-fts"
+            "assistant-conversation-placeholder",
+            "assistant-postgres-fts",
+            "assistant-agent-store",
+            "assistant-drop-legacy-conversation",
         ]
     );
     assert!(contrib.fragments.iter().all(|f| f.module_id == MODULE_ID));
     assert_eq!(contrib.fragments[0].local_version, 1);
-    assert_eq!(contrib.fragments[1].local_version, 2);
-    assert_eq!(contrib.fragments[2].local_version, 3);
+    assert_eq!(contrib.fragments[4].local_version, 5);
 }
 
 #[test]
-fn conversation_and_kb_sql_are_idempotent() {
-    let fragments = migration_fragments();
-    let conversation = &fragments[1].up_sql;
-    let fts = &fragments[2].up_sql;
-    assert!(
-        conversation.contains("IF NOT EXISTS"),
-        "conversation SQL should be idempotent"
-    );
+fn agent_store_sql_covers_required_tables_and_scope_columns() {
+    let sql = &migration_fragments()[3].up_sql;
+    for needle in [
+        "assistant_thread",
+        "assistant_message",
+        "assistant_run_event",
+        "assistant_effect_outbox",
+        "assistant_run_control",
+        "assistant_run_lease",
+        "assistant_model_attempt",
+        "scope_key",
+        "actor_user_id",
+        "tenant_id",
+        "single-tenant",
+        "IF NOT EXISTS",
+    ] {
+        assert!(sql.contains(needle), "missing {needle}");
+    }
+}
+
+#[test]
+fn drop_legacy_conversation_is_present() {
+    let drop = &migration_fragments()[4].up_sql;
+    assert!(drop.contains("DROP TABLE IF EXISTS assistant_conversation"));
+}
+
+#[test]
+fn kb_sql_is_idempotent() {
+    let fts = &migration_fragments()[2].up_sql;
     assert!(
         fts.contains("IF NOT EXISTS"),
         "kb FTS SQL should be idempotent"

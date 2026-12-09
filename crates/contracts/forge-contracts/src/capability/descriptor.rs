@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::error::{CapabilityError, CapabilityErrorCode, CapabilityResult};
 use super::policy::CapabilityPolicy;
+use super::schema::SchemaRef;
 
 /// Current major format for CapabilityDescriptor JSON.
 pub const CAPABILITY_DESCRIPTOR_FORMAT: u32 = 1;
@@ -41,40 +42,13 @@ pub enum AuditClass {
     Required,
 }
 
-/// Schema identity + version + checksum (required when schema is present).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SchemaRef {
-    pub id: String,
-    pub version: semver::Version,
-    pub checksum: String,
-}
-
-impl SchemaRef {
-    pub fn parse(
-        id: impl Into<String>,
-        version: &str,
-        checksum: impl Into<String>,
-    ) -> CapabilityResult<Self> {
-        let version = semver::Version::parse(version).map_err(|e| {
-            CapabilityError::new(
-                CapabilityErrorCode::VersionIncompatible,
-                format!("invalid schema version: {e}"),
-            )
-        })?;
-        Ok(Self {
-            id: id.into(),
-            version,
-            checksum: checksum.into(),
-        })
-    }
-}
-
 /// Invokable Capability contract metadata (Contribution-carried; ADR-022).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CapabilityDescriptor {
     pub format_version: u32,
     pub id: String,
     pub version: semver::Version,
+    pub description: String,
     pub kind: CapabilityKind,
     pub input: Option<SchemaRef>,
     pub output: Option<SchemaRef>,
@@ -90,9 +64,11 @@ impl CapabilityDescriptor {
         CapabilityDescriptorBuilder {
             id: id.into(),
             version: None,
+            description: None,
             kind: None,
             input: None,
             output: None,
+            schema_error: None,
             policy: None,
             effect: None,
             idempotency: None,
@@ -132,12 +108,38 @@ impl CapabilityDescriptor {
                 ),
             ));
         }
-        serde_json::from_value(value).map_err(|e| {
+        let desc: Self = serde_json::from_value(value).map_err(|e| {
             CapabilityError::new(
                 CapabilityErrorCode::SchemaInvalid,
                 format!("capability descriptor decode failed: {e}"),
             )
-        })
+        })?;
+        desc.validate()?;
+        Ok(desc)
+    }
+
+    pub fn validate(&self) -> CapabilityResult<()> {
+        if self.id.trim().is_empty() {
+            return Err(CapabilityError::new(
+                CapabilityErrorCode::SchemaInvalid,
+                "capability id must not be empty",
+            ));
+        }
+        if self.description.trim().is_empty() {
+            return Err(CapabilityError::new(
+                CapabilityErrorCode::SchemaInvalid,
+                "capability description must not be empty",
+            ));
+        }
+        validate_policy(&self.policy)?;
+        if let Some(input) = &self.input {
+            input.validate()?;
+        }
+        if let Some(output) = &self.output {
+            output.validate()?;
+        }
+        validate_effect_contract(self.effect, self.idempotency, self.audit)?;
+        Ok(())
     }
 }
 
@@ -145,9 +147,11 @@ impl CapabilityDescriptor {
 pub struct CapabilityDescriptorBuilder {
     id: String,
     version: Option<String>,
+    description: Option<String>,
     kind: Option<CapabilityKind>,
     input: Option<SchemaRef>,
     output: Option<SchemaRef>,
+    schema_error: Option<CapabilityError>,
     policy: Option<CapabilityPolicy>,
     effect: Option<EffectClass>,
     idempotency: Option<IdempotencyClass>,
@@ -158,6 +162,11 @@ pub struct CapabilityDescriptorBuilder {
 impl CapabilityDescriptorBuilder {
     pub fn version(mut self, version: impl Into<String>) -> Self {
         self.version = Some(version.into());
+        self
+    }
+
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
         self
     }
 
@@ -173,6 +182,32 @@ impl CapabilityDescriptorBuilder {
 
     pub fn output(mut self, output: SchemaRef) -> Self {
         self.output = Some(output);
+        self
+    }
+
+    pub fn input_schema(
+        mut self,
+        id: impl Into<String>,
+        version: &str,
+        document: serde_json::Value,
+    ) -> Self {
+        match SchemaRef::inline(id, version, document) {
+            Ok(schema) => self.input = Some(schema),
+            Err(err) => self.schema_error = Some(err),
+        }
+        self
+    }
+
+    pub fn output_schema(
+        mut self,
+        id: impl Into<String>,
+        version: &str,
+        document: serde_json::Value,
+    ) -> Self {
+        match SchemaRef::inline(id, version, document) {
+            Ok(schema) => self.output = Some(schema),
+            Err(err) => self.schema_error = Some(err),
+        }
         self
     }
 
@@ -202,10 +237,26 @@ impl CapabilityDescriptorBuilder {
     }
 
     pub fn build(self) -> CapabilityResult<CapabilityDescriptor> {
+        if let Some(err) = self.schema_error {
+            return Err(err);
+        }
         if self.id.trim().is_empty() {
             return Err(CapabilityError::new(
                 CapabilityErrorCode::SchemaInvalid,
                 "capability id must not be empty",
+            ));
+        }
+
+        let description = self.description.ok_or_else(|| {
+            CapabilityError::new(
+                CapabilityErrorCode::SchemaInvalid,
+                "capability description is required",
+            )
+        })?;
+        if description.trim().is_empty() {
+            return Err(CapabilityError::new(
+                CapabilityErrorCode::SchemaInvalid,
+                "capability description must not be empty",
             ));
         }
 
@@ -254,15 +305,20 @@ impl CapabilityDescriptorBuilder {
         })?;
         let trace = self.trace.unwrap_or(false);
 
+        if let Some(input) = &self.input {
+            input.validate()?;
+        }
+        if let Some(output) = &self.output {
+            output.validate()?;
+        }
         validate_policy(&policy)?;
-        validate_schema_ref(self.input.as_ref())?;
-        validate_schema_ref(self.output.as_ref())?;
         validate_effect_contract(effect, idempotency, audit)?;
 
         Ok(CapabilityDescriptor {
             format_version: CAPABILITY_DESCRIPTOR_FORMAT,
             id: self.id,
             version,
+            description,
             kind,
             input: self.input,
             output: self.output,
@@ -297,25 +353,6 @@ fn reject_duplicates(label: &str, values: &[String]) -> CapabilityResult<()> {
                 format!("duplicate policy {label} demand: {value}"),
             ));
         }
-    }
-    Ok(())
-}
-
-fn validate_schema_ref(schema: Option<&SchemaRef>) -> CapabilityResult<()> {
-    let Some(schema) = schema else {
-        return Ok(());
-    };
-    if schema.id.trim().is_empty() {
-        return Err(CapabilityError::new(
-            CapabilityErrorCode::SchemaInvalid,
-            "schema ref id must not be empty",
-        ));
-    }
-    if schema.checksum.trim().is_empty() {
-        return Err(CapabilityError::new(
-            CapabilityErrorCode::SchemaInvalid,
-            "schema ref checksum is required for non-None SchemaRef",
-        ));
     }
     Ok(())
 }

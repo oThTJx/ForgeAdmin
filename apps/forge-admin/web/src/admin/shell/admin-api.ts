@@ -570,20 +570,65 @@ export function createAdminApi(client: AdminApiHttpClient) {
         ),
     },
 
-    assistantChat: (body: {
-      message: string;
-      confirmation_token?: string;
-      pending_tool?: { name: string; arguments?: unknown };
-      session_id?: string;
-    }) =>
-      client.post<
-        | { kind: "message"; text: string }
-        | {
-            kind: "pending_confirmation";
-            token: string;
-            pending_tool: { name: string; arguments?: unknown };
-          }
-      >("/admin/assistant/chat", body),
+    assistant: {
+      startTurn: (
+        conversationId: string,
+        body: {
+          message: string;
+          context?: {
+            route: string;
+            resource_id?: string | null;
+            record_id?: string | null;
+            filters?: Record<string, string>;
+            selection?: string | null;
+          };
+        },
+      ) =>
+        client.post<{
+          conversation_id: string;
+          run_id: string;
+          status: string;
+        }>(
+          `/admin/assistant/conversations/${encodeURIComponent(conversationId)}/turns`,
+          body,
+        ),
+      getConversation: (conversationId: string) =>
+        client.get<{
+          conversation_id: string;
+          summary: string;
+          active_run_id: string | null;
+          active_run_status: string | null;
+          messages: Array<{
+            message_seq: number;
+            role: string;
+            payload: unknown;
+            run_id?: string | null;
+          }>;
+        }>(
+          `/admin/assistant/conversations/${encodeURIComponent(conversationId)}`,
+        ),
+      listEvents: (runId: string, after = 0) =>
+        client.get<{ events: unknown[] }>(
+          `/admin/assistant/runs/${encodeURIComponent(runId)}/events?after=${after}`,
+        ),
+      approve: (
+        runId: string,
+        body: {
+          tool_call_key: string;
+          decision: "approve" | "reject";
+          reason?: string;
+        },
+      ) =>
+        client.post<{ ok: boolean }>(
+          `/admin/assistant/runs/${encodeURIComponent(runId)}/approval`,
+          body,
+        ),
+      cancel: (runId: string) =>
+        client.post<{ ok: boolean }>(
+          `/admin/assistant/runs/${encodeURIComponent(runId)}/cancel`,
+          {},
+        ),
+    },
 
     runs: {
       list: (query?: { limit?: number; status?: string }) => {

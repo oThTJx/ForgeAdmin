@@ -125,6 +125,7 @@ impl DistributionModule {
     fn plan_descriptor() -> CapabilityDescriptor {
         CapabilityDescriptor::builder("distribution.plan_for")
             .version("0.2.0")
+            .description("Plan distribution for an order")
             .kind(CapabilityKind::Query)
             .policy(Self::policy_query())
             .effect(EffectClass::ReadOnly)
@@ -138,6 +139,7 @@ impl DistributionModule {
     fn accrue_descriptor() -> CapabilityDescriptor {
         CapabilityDescriptor::builder("distribution.accrue")
             .version("0.2.0")
+            .description("Accrue distribution credit")
             .kind(CapabilityKind::Command)
             .policy(Self::policy_command())
             .effect(EffectClass::Mutating)

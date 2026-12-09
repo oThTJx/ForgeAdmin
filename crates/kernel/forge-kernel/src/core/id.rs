@@ -1,5 +1,7 @@
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use super::error::{CoreError, CoreResult};
 
 /// Stable module identity. Prefer dotted names: `forge.data`, `app.orders`.
@@ -33,7 +35,8 @@ impl From<&'static str> for ModuleId {
 pub struct ScopeId(pub u64);
 
 /// Tenant dimension (validated non-empty).
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct TenantId(String);
 
 impl TenantId {

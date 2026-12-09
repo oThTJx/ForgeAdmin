@@ -219,8 +219,11 @@ async fn capability_create_persists_mall_order() {
         .invoke(
             CapabilityInvokeContext {
                 identity,
+                tenant: forge_contracts::capability::TenantScope::SingleTenant,
                 trace_id: Some("t".into()),
                 idempotency_key: Some("order:cap-1".into()),
+                run_id: None,
+                tool_call_key: None,
             },
             json!({
                 "buyer_id": "buyer-cap",

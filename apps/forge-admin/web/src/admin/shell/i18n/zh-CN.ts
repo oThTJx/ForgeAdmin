@@ -537,6 +537,13 @@ const zh = {
     confirmBody: "助手请求执行「{{tool}}」。确认后才会真正写入。",
     confirmOk: "确认执行",
     confirmCancel: "取消",
+    cancelRun: "取消运行",
+    cancelled: "运行已取消",
+    conflictActive: "该会话已有进行中的运行",
+    contextHint: "页面上下文（仅数据，不授权限）：{{route}}",
+    you: "你",
+    bot: "助手",
+    system: "系统",
   },
   runs: {
     title: "持久运行",

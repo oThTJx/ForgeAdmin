@@ -47,6 +47,7 @@ fn policy() -> CapabilityPolicy {
 fn desc(id: &str, version: &str) -> CapabilityDescriptor {
     CapabilityDescriptor::builder(id)
         .version(version)
+        .description(format!("Capability {id}"))
         .kind(CapabilityKind::Command)
         .policy(policy())
         .effect(EffectClass::Mutating)

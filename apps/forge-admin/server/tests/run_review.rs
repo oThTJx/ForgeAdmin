@@ -375,6 +375,81 @@ async fn restart_recovers_pending_run() {
 }
 
 #[tokio::test]
+async fn start_run_carries_authenticated_tenant() {
+    let users = Arc::new(MemoryUserDirectory::new());
+    let sessions = Arc::new(MemorySessionStore::new());
+    let svc = AuthService::new(users.clone(), sessions);
+    let password = svc.hash_password("secret123").unwrap();
+    let mut attrs = AttrMap::new();
+    attrs.insert("forge.tenant_id", "acme");
+    users
+        .upsert(UserAccount {
+            id: "tenanted".into(),
+            username: "tenanted".into(),
+            password,
+            status: UserStatus::Active,
+            permissions: vec!["runs.create".into()],
+            perm_version: 1,
+            deleted: false,
+            attrs,
+            allowed_entries: vec![],
+            locale: "en-US".into(),
+        })
+        .await
+        .unwrap();
+    let auth = shared_auth(svc);
+    let sid = auth.login("tenanted", "secret123").await.unwrap().session_id;
+    let store = Arc::new(MemoryRunStore::new());
+    let executor = Arc::new(TrackingExecutor {
+        store: store.clone(),
+        executes: Mutex::new(Vec::new()),
+    });
+    let gateway = RunsGateway {
+        trigger: Arc::new(RunTrigger::new(
+            store.clone() as Arc<dyn RunStore>,
+            Arc::new(MemoryDedupe::new()),
+            true,
+        )),
+        store: store.clone() as Arc<dyn RunLifecycleStore>,
+        create_permission: "runs.create".into(),
+        review_permission: "runs.review".into(),
+        supported_kinds: vec!["demo.run".into()],
+        executor: Some(executor),
+    };
+    let mounted = protected_routes(gateway);
+    let router = Router::new()
+        .merge(mounted.router)
+        .layer(auth_session_required(auth));
+    let addr = free_addr().await;
+    let _handle = tokio::spawn(async move {
+        serve_with_shutdown(addr, router, async {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        })
+        .await
+        .ok();
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    let client = reqwest::Client::new();
+    let start = client
+        .post(format!("http://{addr}/admin/runs"))
+        .header(header::COOKIE, cookie(&sid))
+        .json(&json!({"kind":"demo.run","input":{"n":1}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(start.status(), StatusCode::OK);
+    let body: Value = start.json().await.unwrap();
+    let run_id = body["run_id"].as_str().unwrap();
+    let run = store.load(&RunId(run_id.to_string())).unwrap();
+    assert_eq!(
+        run.tenant.as_ref().map(|t| t.as_str()),
+        Some("acme"),
+        "authenticated tenant must be carried onto the durable run"
+    );
+}
+
+#[tokio::test]
 async fn retention_invocation_purges_old_completed() {
     let store = Arc::new(MemoryRunStore::new());
     let id = store

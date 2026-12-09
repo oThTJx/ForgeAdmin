@@ -42,6 +42,7 @@ impl CapabilityInvoker for TestInvoker {
 fn capability(id: &str) -> CapabilityContribution {
     let descriptor = CapabilityDescriptor::builder(id)
         .version("1.0.0")
+        .description(format!("Capability {id}"))
         .kind(CapabilityKind::Query)
         .policy(CapabilityPolicy {
             policy: "demo.read".into(),

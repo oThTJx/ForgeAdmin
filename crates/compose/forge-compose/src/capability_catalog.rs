@@ -78,14 +78,14 @@ impl CapabilityCatalog {
 }
 
 /// Versioned inspect document consumed by `forge inspect --json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CapabilityCatalogInspect {
     pub format_version: u32,
     pub capabilities: Vec<CapabilityInspectEntry>,
 }
 
 /// One inspect row: Module ownership + descriptor (invoker omitted).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CapabilityInspectEntry {
     pub module_id: String,
     pub descriptor: CapabilityDescriptor,

@@ -9,13 +9,30 @@ use serde_json::Value;
 
 use super::descriptor::CapabilityDescriptor;
 use super::error::{CapabilityError, CapabilityErrorCode, CapabilityResult};
+use super::tenant::TenantScope;
 
 /// Invocation context passed to a Capability invoker.
 #[derive(Debug, Clone)]
 pub struct CapabilityInvokeContext {
     pub identity: Identity,
+    pub tenant: TenantScope,
     pub trace_id: Option<String>,
     pub idempotency_key: Option<String>,
+    pub run_id: Option<String>,
+    pub tool_call_key: Option<String>,
+}
+
+impl CapabilityInvokeContext {
+    pub fn new(identity: Identity, tenant: TenantScope) -> Self {
+        Self {
+            identity,
+            tenant,
+            trace_id: None,
+            idempotency_key: None,
+            run_id: None,
+            tool_call_key: None,
+        }
+    }
 }
 
 /// Bridge CapabilityInvokeContext → ModuleContext (contracts side; Kernel stays free of this crate).
@@ -27,7 +44,7 @@ impl ModuleContextBridge for ModuleContext {
     fn from_invoke(ctx: CapabilityInvokeContext, actor: ActorKind) -> ModuleContext {
         ModuleContext {
             identity: ctx.identity,
-            tenant: None,
+            tenant: ctx.tenant.as_tenant_id().cloned(),
             trace_id: ctx.trace_id.unwrap_or_default(),
             actor,
         }

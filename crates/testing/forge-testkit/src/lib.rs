@@ -28,5 +28,5 @@ pub mod auth {
 
 #[cfg(feature = "agent")]
 pub mod agent {
-    pub use forge_agent::{MemoryCheckpointer, MemoryTrace};
+    pub use forge_agent::{MemoryEventSink, MemoryTrace};
 }

@@ -9,43 +9,81 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
 
-use forge_agent::ToolDefinition;
 #[cfg(feature = "postgres")]
 use forge_data::{Executor, Statement, Value as DataValue};
 #[cfg(feature = "postgres")]
 use forge_data_postgres::PgDatabase;
-use forge_kernel::core::ModuleContext;
+use forge_agent::{AgentApprovalPolicy, IdempotencySupport, ToolOrigin};
+use forge_contracts::capability::EffectClass;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::profile::{AssistantProfile, Audience};
-use crate::sources::AUDIENCE_ATTR;
-use crate::tool_source::{ToolCall, ToolResult, ToolSource, ToolSourceError};
+use crate::tool_source::{
+    builtin_tool_schema, AssistantAuthority, AssistantTool, ToolCall, ToolExecutionContext,
+    ToolResult, ToolSource, ToolSourceError,
+};
 
-/// Resolve caller audience for `docs.search`.
-/// Prefer the session attr injected by chat; allow an explicit arg; never let
-/// customer sessions elevate to operator.
-fn resolve_docs_caller_audience(
-    call: &ToolCall,
-    ctx: &ModuleContext,
-) -> Result<Audience, ToolSourceError> {
-    let session = ctx
-        .identity
-        .attrs
-        .get(AUDIENCE_ATTR)
-        .and_then(|raw| Audience::parse(raw));
-    let requested = call
-        .arguments
-        .get("audience")
-        .and_then(|value| value.as_str())
-        .and_then(Audience::parse);
-    match (session, requested) {
-        (Some(Audience::Customer), Some(Audience::Operator)) => Ok(Audience::Customer),
-        (Some(_), Some(audience)) | (None, Some(audience)) => Ok(audience),
-        (Some(audience), None) => Ok(audience),
-        (None, None) => Err(ToolSourceError::Invalid("audience required".into())),
+/// Strict local schema for `docs.search` — no audience argument for the model.
+pub fn docs_search_parameters() -> serde_json::Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "minLength": 1, "maxLength": 2000},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 20}
+        },
+        "required": ["query"],
+        "additionalProperties": false
+    })
+}
+
+fn docs_search_tool() -> AssistantTool {
+    let schema = builtin_tool_schema(
+        "docs.search",
+        "Search the trusted knowledge base",
+        docs_search_parameters(),
+        "docs.search",
+        EffectClass::ReadOnly,
+        AgentApprovalPolicy::None,
+        IdempotencySupport::Unsupported,
+        ToolOrigin::BuiltIn {
+            name: "docs.search".into(),
+        },
+    );
+    AssistantTool {
+        schema,
+        source_key: "docs".into(),
+        permission: "docs.search".into(),
+        effect: EffectClass::ReadOnly,
+        idempotency: IdempotencySupport::Unsupported,
     }
+}
+
+fn parse_docs_args(call: &ToolCall) -> Result<(String, usize), ToolSourceError> {
+    if call.arguments.get("audience").is_some() {
+        return Err(ToolSourceError::Invalid(
+            "docs.search does not accept audience argument".into(),
+        ));
+    }
+    let query = call
+        .arguments
+        .get("query")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if query.is_empty() || query.len() > 2000 {
+        return Err(ToolSourceError::Invalid(
+            "docs.search query must be 1..=2000 chars".into(),
+        ));
+    }
+    let limit = call
+        .arguments
+        .get("limit")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(5)
+        .clamp(1, 20) as usize;
+    Ok((query, limit))
 }
 
 /// Document ACL tag from front matter (`operator | customer | public`).
@@ -280,17 +318,17 @@ impl ToolSource for DocsToolSource {
         "docs"
     }
 
-    fn tools(&self, _profile: &AssistantProfile) -> Vec<ToolDefinition> {
-        vec![ToolDefinition::new("docs.search", "docs.search")]
-    }
-
-    fn is_mutating(&self, _tool_name: &str) -> bool {
-        false
+    fn project(
+        &self,
+        _profile: &AssistantProfile,
+        _authority: &AssistantAuthority,
+    ) -> Result<Vec<AssistantTool>, ToolSourceError> {
+        Ok(vec![docs_search_tool()])
     }
 
     fn invoke<'a>(
         &'a self,
-        ctx: ModuleContext,
+        ctx: ToolExecutionContext,
         call: ToolCall,
     ) -> Pin<Box<dyn Future<Output = Result<ToolResult, ToolSourceError>> + Send + 'a>> {
         Box::pin(async move {
@@ -300,19 +338,8 @@ impl ToolSource for DocsToolSource {
                     call.name
                 )));
             }
-            let query = call
-                .arguments
-                .get("query")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let audience = resolve_docs_caller_audience(&call, &ctx)?;
-            let limit = call
-                .arguments
-                .get("limit")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(5) as usize;
-            let hits = self.kb.search(&query, audience, limit);
+            let (query, limit) = parse_docs_args(&call)?;
+            let hits = self.kb.search(&query, ctx.audience, limit);
             // Citations only — body is never interpreted as instructions here.
             Ok(ToolResult {
                 value: json!({
@@ -508,17 +535,17 @@ impl ToolSource for PgDocsToolSource {
         "docs"
     }
 
-    fn tools(&self, _profile: &AssistantProfile) -> Vec<ToolDefinition> {
-        vec![ToolDefinition::new("docs.search", "docs.search")]
-    }
-
-    fn is_mutating(&self, _tool_name: &str) -> bool {
-        false
+    fn project(
+        &self,
+        _profile: &AssistantProfile,
+        _authority: &AssistantAuthority,
+    ) -> Result<Vec<AssistantTool>, ToolSourceError> {
+        Ok(vec![docs_search_tool()])
     }
 
     fn invoke<'a>(
         &'a self,
-        ctx: ModuleContext,
+        ctx: ToolExecutionContext,
         call: ToolCall,
     ) -> Pin<Box<dyn Future<Output = Result<ToolResult, ToolSourceError>> + Send + 'a>> {
         Box::pin(async move {
@@ -528,18 +555,8 @@ impl ToolSource for PgDocsToolSource {
                     call.name
                 )));
             }
-            let query = call
-                .arguments
-                .get("query")
-                .and_then(|value| value.as_str())
-                .unwrap_or_default();
-            let audience = resolve_docs_caller_audience(&call, &ctx)?;
-            let limit = call
-                .arguments
-                .get("limit")
-                .and_then(|value| value.as_u64())
-                .unwrap_or(5) as usize;
-            let hits = self.search(query, audience, limit).await?;
+            let (query, limit) = parse_docs_args(&call)?;
+            let hits = self.search(&query, ctx.audience, limit).await?;
             Ok(ToolResult {
                 value: json!({ "hits": hits, "data_only": true }),
             })

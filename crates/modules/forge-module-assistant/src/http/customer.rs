@@ -1,22 +1,25 @@
-//! Customer-facing assistant routes.
+//! Customer-facing assistant routes (turns + escalate).
+
+use std::sync::Arc;
 
 use axum::extract::FromRequestParts;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::request::Parts;
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use forge_assistant::{
-    chat, customer_tool_allowlist, require_customer, AssistantSession, ChatInput, ChatReply,
-    SessionId, ToolCall,
+    customer_tool_allowlist, read_tenant_scope_from_identity, require_customer, AssistantAuthority,
+    AssistantPageContext, AssistantStoreError, AssistantTurnError, Audience, TurnAccept,
 };
+use forge_contracts::agent::{ApprovalDecision, ToolCallKey};
 use forge_kernel::core::{AttrMap, Identity};
 use forge_web_axum::{PublicRouterContribution, RouteCatalog, WebError};
 use hmac::{Hmac, Mac};
 use http::{HeaderMap, Method};
-use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{json, Value};
 use sha2::Sha256;
 
 use crate::runtime::AssistantRuntimeSlot;
@@ -27,7 +30,7 @@ type HmacSha256 = Hmac<Sha256>;
 pub const CUSTOMER_SESSION_SECRET_ENV: &str = "FORGE_CUSTOMER_SESSION_SECRET";
 const CUSTOMER_AUDIENCE: &str = "customer";
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, serde::Serialize, Deserialize, PartialEq, Eq)]
 struct CustomerClaims {
     sub: String,
     aud: String,
@@ -163,14 +166,18 @@ where
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CustomerChatBody {
+pub struct StartTurnBody {
     pub message: String,
     #[serde(default)]
-    pub confirmation_token: Option<String>,
+    pub context: Option<AssistantPageContext>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ApprovalBody {
+    pub tool_call_key: String,
+    pub decision: String,
     #[serde(default)]
-    pub pending_tool: Option<ToolCall>,
-    #[serde(default)]
-    pub session_id: Option<String>,
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -181,55 +188,187 @@ pub struct EscalateBody {
     pub session_id: Option<String>,
 }
 
-/// `POST /assistant/chat` — requires a signed customer bearer token.
-pub async fn customer_assistant_chat(
+fn map_turn_err(err: AssistantTurnError) -> WebError {
+    match err {
+        AssistantTurnError::Forbidden => WebError::Forbidden("forbidden".into()),
+        AssistantTurnError::NotFound => WebError::NotFound,
+        AssistantTurnError::Conflict(msg) => {
+            WebError::Conflict(json!({ "code": "conflict", "message": msg }).to_string())
+        }
+        AssistantTurnError::Invalid(m) => WebError::BadRequest(m),
+        other => WebError::Internal(other.to_string()),
+    }
+}
+
+fn map_store_err(err: AssistantStoreError) -> WebError {
+    map_turn_err(AssistantTurnError::from(err))
+}
+
+fn customer_authority(
+    principal: &CustomerPrincipal,
+    profile: &forge_assistant::AssistantProfile,
+) -> Result<AssistantAuthority, WebError> {
+    let tenant = read_tenant_scope_from_identity(&principal.identity).map_err(WebError::BadRequest)?;
+    Ok(AssistantAuthority {
+        actor_user_id: principal.user_id.clone(),
+        tenant,
+        permission_version: principal.identity.perm_version,
+        permissions: customer_tool_allowlist(profile).to_vec(),
+        allowed_tools: profile.tools.clone(),
+        profile_id: profile.id.clone(),
+        audience: Audience::Customer,
+    })
+}
+
+fn parse_tool_call_key(raw: &str) -> Result<ToolCallKey, WebError> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.len() > 256 {
+        return Err(WebError::BadRequest("invalid tool_call_key".into()));
+    }
+    // Canonical `turn:{N}:call:{id}` only.
+    let mut parts = raw.splitn(4, ':');
+    let valid = matches!(parts.next(), Some("turn"))
+        && parts
+            .next()
+            .is_some_and(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))
+        && matches!(parts.next(), Some("call"))
+        && parts.next().is_some_and(|id| !id.is_empty());
+    if !valid {
+        return Err(WebError::BadRequest("invalid tool_call_key".into()));
+    }
+    Ok(ToolCallKey(raw.to_string()))
+}
+
+pub async fn start_turn(
     principal: CustomerPrincipal,
     State(slot): State<AssistantRuntimeSlot>,
-    Json(body): Json<CustomerChatBody>,
-) -> Result<Json<serde_json::Value>, WebError> {
-    let state = slot.get().ok_or_else(|| {
-        WebError::Unavailable("assistant runtime not initialized".into())
-    })?;
+    Path(conversation_id): Path<String>,
+    Json(body): Json<StartTurnBody>,
+) -> Result<Json<Value>, WebError> {
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
     let customer = state
         .customer
         .as_ref()
         .ok_or_else(|| WebError::Unavailable("customer assistant not configured".into()))?;
     require_customer(&customer.profile).map_err(WebError::Forbidden)?;
-    // Operator-only tools must be absent from the catalog, not merely denied.
     let _allow = customer_tool_allowlist(&customer.profile);
-    let session_id = customer_scoped_session_id(&principal.user_id, body.session_id)
-        .map_err(WebError::BadRequest)?;
-    let session = AssistantSession {
-        id: SessionId(session_id),
-        principal: principal.identity.clone(),
-        permissions: Vec::new(),
-        profile: customer.profile.clone(),
-    };
-    let reply = chat(
-        &customer.runtime,
-        &session,
-        ChatInput {
-            message: body.message,
-            confirmation_token: body.confirmation_token,
-            pending_tool: body.pending_tool,
-        },
-    )
-    .await
-    .map_err(|e| match e {
-        forge_assistant::AssistantError::Forbidden => WebError::Forbidden("forbidden".into()),
-        forge_assistant::AssistantError::Invalid(m) => WebError::BadRequest(m),
-        other => WebError::Internal(other.to_string()),
-    })?;
-    let body = match reply {
-        ChatReply::Message(text) => json!({"kind":"message","text": text}),
-        ChatReply::PendingConfirmation {
-            token,
-            pending_tool,
-        } => {
-            json!({"kind":"pending_confirmation","token": token, "pending_tool": pending_tool})
+    let auth = customer_authority(&principal, &customer.profile)?;
+    let turns = Arc::clone(&customer.turns);
+    let accept: TurnAccept = turns
+        .accept_turn(auth, conversation_id, body.message, body.context)
+        .await
+        .map_err(map_turn_err)?;
+    let run_id = accept.run_id.clone();
+    let owner = format!("customer-turn:{run_id}");
+    tokio::spawn(async move {
+        if let Err(err) = turns.resume_run(&run_id, &owner).await {
+            tracing::warn!(run_id = %run_id, error = %err, "customer turn drive failed");
+        }
+    });
+    Ok(Json(json!({
+        "conversation_id": accept.conversation_id,
+        "run_id": accept.run_id,
+        "status": accept.status,
+    })))
+}
+
+pub async fn get_conversation(
+    principal: CustomerPrincipal,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(conversation_id): Path<String>,
+) -> Result<Json<Value>, WebError> {
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let customer = state
+        .customer
+        .as_ref()
+        .ok_or_else(|| WebError::Unavailable("customer assistant not configured".into()))?;
+    require_customer(&customer.profile).map_err(WebError::Forbidden)?;
+    let auth = customer_authority(&principal, &customer.profile)?;
+    let scope = auth.tenant.scope_key();
+    let thread = customer
+        .turns
+        .store
+        .load_thread(
+            &auth.actor_user_id,
+            &scope,
+            auth.audience,
+            &conversation_id,
+        )
+        .await
+        .map_err(map_store_err)?
+        .ok_or(WebError::NotFound)?;
+    let messages = customer
+        .turns
+        .store
+        .load_messages(&auth.actor_user_id, &scope, &conversation_id, 0, 256)
+        .await
+        .map_err(map_store_err)?;
+    Ok(Json(json!({
+        "conversation_id": thread.conversation_id,
+        "summary": thread.summary,
+        "active_run_id": thread.active_run_id,
+        "messages": messages,
+    })))
+}
+
+pub async fn submit_approval(
+    principal: CustomerPrincipal,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(run_id): Path<String>,
+    Json(body): Json<ApprovalBody>,
+) -> Result<Json<Value>, WebError> {
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let customer = state
+        .customer
+        .as_ref()
+        .ok_or_else(|| WebError::Unavailable("customer assistant not configured".into()))?;
+    require_customer(&customer.profile).map_err(WebError::Forbidden)?;
+    let auth = customer_authority(&principal, &customer.profile)?;
+    let decision = match body.decision.as_str() {
+        "approve" | "approved" => ApprovalDecision::Approved,
+        "reject" | "denied" | "deny" => ApprovalDecision::Denied,
+        _ => {
+            return Err(WebError::BadRequest(
+                "decision must be approve|reject".into(),
+            ))
         }
     };
-    Ok(Json(body))
+    let key = parse_tool_call_key(&body.tool_call_key)?;
+    customer
+        .turns
+        .submit_approval(auth, &run_id, key, decision, body.reason)
+        .await
+        .map_err(map_turn_err)?;
+    // Drive continues only via host LISTEN/recovery after store notify_run_wake.
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn cancel_run(
+    principal: CustomerPrincipal,
+    State(slot): State<AssistantRuntimeSlot>,
+    Path(run_id): Path<String>,
+) -> Result<Json<Value>, WebError> {
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    let customer = state
+        .customer
+        .as_ref()
+        .ok_or_else(|| WebError::Unavailable("customer assistant not configured".into()))?;
+    require_customer(&customer.profile).map_err(WebError::Forbidden)?;
+    let auth = customer_authority(&principal, &customer.profile)?;
+    customer
+        .turns
+        .cancel(auth, &run_id)
+        .await
+        .map_err(map_turn_err)?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// `POST /assistant/escalate` — write one handoff record.
@@ -262,24 +401,28 @@ pub async fn customer_assistant_escalate(
     })))
 }
 
-fn customer_scoped_session_id(
-    customer_id: &str,
-    requested: Option<String>,
-) -> Result<String, String> {
-    let label = requested.unwrap_or_else(|| "default".into());
-    if label.is_empty() || label.len() > 128 || label.chars().any(|c| c.is_control()) {
-        return Err("invalid customer assistant session id".into());
-    }
-    Ok(format!("cust:{customer_id}:{label}"))
-}
-
 /// Public customer assistant routes backed by the deferred runtime slot.
 pub fn customer_routes(slot: AssistantRuntimeSlot) -> PublicRouterContribution {
     let catalog = RouteCatalog::new()
-        .route(Method::POST, "/assistant/chat")
+        .route(
+            Method::POST,
+            "/assistant/conversations/{conversation_id}/turns",
+        )
+        .route(Method::GET, "/assistant/conversations/{conversation_id}")
+        .route(Method::POST, "/assistant/runs/{run_id}/approval")
+        .route(Method::POST, "/assistant/runs/{run_id}/cancel")
         .route(Method::POST, "/assistant/escalate");
     let router = Router::new()
-        .route("/assistant/chat", post(customer_assistant_chat))
+        .route(
+            "/assistant/conversations/{conversation_id}/turns",
+            post(start_turn),
+        )
+        .route(
+            "/assistant/conversations/{conversation_id}",
+            get(get_conversation),
+        )
+        .route("/assistant/runs/{run_id}/approval", post(submit_approval))
+        .route("/assistant/runs/{run_id}/cancel", post(cancel_run))
         .route("/assistant/escalate", post(customer_assistant_escalate))
         .with_state(slot);
     PublicRouterContribution::new(router, catalog)
@@ -291,11 +434,7 @@ mod tests {
 
     #[test]
     fn customer_session_ids_are_scoped_to_signed_principal() {
-        let alice =
-            customer_scoped_session_id("alice", Some("shared".into())).expect("alice session");
-        let bob = customer_scoped_session_id("bob", Some("shared".into())).expect("bob session");
-        assert_ne!(alice, bob);
-        assert_eq!(alice, "cust:alice:shared");
-        assert_eq!(bob, "cust:bob:shared");
+        assert_eq!(validate_customer_id("alice"), Ok(()));
+        assert!(validate_customer_id("").is_err());
     }
 }

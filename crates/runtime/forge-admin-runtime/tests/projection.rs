@@ -33,6 +33,7 @@ impl CapabilityInvoker for NoopInvoker {
 fn binding(id: &str, kind: CapabilityKind, effect: EffectClass) -> CapabilityBinding {
     let desc = CapabilityDescriptor::builder(id)
         .version("1.0.0")
+        .description(format!("Capability {id}"))
         .kind(kind)
         .policy(CapabilityPolicy {
             policy: format!("{id}.policy"),

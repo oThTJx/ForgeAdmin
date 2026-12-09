@@ -4,17 +4,20 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 
+use forge_admin_runtime::AuditSink;
 use forge_assistant::{
-    apply_skills, load_profiles_from_value, load_skills_from_value, AssistantProfile,
-    AssistantRuntime, CapabilityToolSource, GatewayModelLoop, HandoffLog, ToolDefinition,
+    apply_skills, load_profiles_from_value, load_skills_from_value, AssistantAuthority,
+    AssistantProfile, AssistantToolCatalog, AssistantTurnService, Audience, CapabilityToolSource,
+    GatewayAgentModel, HandoffLog, PgAssistantAgentStore, TenantScope, ToolSource,
 };
 use forge_compose::CapabilityCatalog;
 use forge_data_postgres::PgDatabase;
 use forge_module_ai_api::AiGateway;
 
+use crate::audit_adapter::AdminAssistantAuditAdapter;
+
 use crate::config::{knowledge_enabled, knowledge_section, resolve_kb_index_path};
 use crate::http::kb::KbGateway;
-use crate::store::PgConversationStore;
 
 /// Fail-closed startup errors for assistant Module boot.
 #[derive(Debug, thiserror::Error)]
@@ -29,17 +32,17 @@ impl From<String> for AssistantStartupError {
     }
 }
 
-/// Operator chat handles published after deferred initialize.
+/// Operator turn handles published after deferred initialize.
 #[derive(Clone)]
 pub struct OperatorRuntimeState {
-    pub runtime: Arc<AssistantRuntime>,
+    pub turns: Arc<AssistantTurnService>,
     pub profile: AssistantProfile,
 }
 
-/// Customer chat handles published after deferred initialize.
+/// Customer turn handles published after deferred initialize.
 #[derive(Clone)]
 pub struct CustomerRuntimeState {
-    pub runtime: Arc<AssistantRuntime>,
+    pub turns: Arc<AssistantTurnService>,
     pub profile: AssistantProfile,
     pub handoffs: Arc<HandoffLog>,
 }
@@ -125,12 +128,37 @@ impl AssistantRuntimeSlot {
         self.inner.has_knowledge
     }
 
+    /// One recovery pass over expired leases / stale in-flight effects.
+    pub async fn recover_tick(&self, now_unix: u64) -> Result<crate::RecoveryReport, String> {
+        let state = self
+            .get()
+            .ok_or_else(|| "assistant runtime not initialized".to_string())?;
+        crate::recover_assistant_tick(state.operator.turns.store.as_ref(), now_unix, 5 * 60)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    /// Lease + `resume_run` after `NOTIFY assistant_run_wake` (or recovery).
+    pub async fn wake_run(&self, run_id: &str, owner_id: &str) -> Result<(), String> {
+        let state = self
+            .get()
+            .ok_or_else(|| "assistant runtime not initialized".to_string())?;
+        state
+            .operator
+            .turns
+            .resume_run(run_id, owner_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     /// Build runtime after capability preflight + migrations.
     pub fn initialize<'a>(
         &'a self,
         db: &'a PgDatabase,
         gateway: Arc<dyn AiGateway>,
         catalog: &'a CapabilityCatalog,
+        audit: Arc<dyn AuditSink>,
     ) -> Pin<Box<dyn Future<Output = Result<(), AssistantStartupError>> + Send + 'a>> {
         Box::pin(async move {
             if self.inner.state.get().is_some() {
@@ -140,11 +168,11 @@ impl AssistantRuntimeSlot {
             }
 
             let mut profiles = self.inner.profiles.clone();
-            let mut base: Vec<ToolDefinition> = Vec::new();
+            let mut base: Vec<String> = Vec::new();
             for p in &profiles {
                 for t in &p.tools {
-                    if !base.iter().any(|b| b.name == *t) {
-                        base.push(ToolDefinition::new(t, t));
+                    if !base.iter().any(|b| b == t) {
+                        base.push(t.clone());
                     }
                 }
             }
@@ -152,8 +180,8 @@ impl AssistantRuntimeSlot {
             let skills = load_skills_from_value(self.inner.raw.as_ref(), &base)?;
             for s in &skills {
                 for t in &s.tools {
-                    if !base.iter().any(|b| b.name == *t) {
-                        base.push(ToolDefinition::new(t, t));
+                    if !base.iter().any(|b| b == t) {
+                        base.push(t.clone());
                     }
                 }
             }
@@ -161,16 +189,10 @@ impl AssistantRuntimeSlot {
             for p in &mut profiles {
                 let (instructions, tools) = apply_skills(p, &skills, &base);
                 p.instructions = instructions;
-                p.tools = tools.into_iter().map(|t| t.name).collect();
+                p.tools = tools;
             }
 
-            let mut sources: Vec<Arc<dyn forge_assistant::ToolSource>> = vec![Arc::new(
-                CapabilityToolSource::new(catalog)
-                    .map_err(|e| format!("assistant capability tools: {e}"))?,
-            )];
-
-            // Schema for conversation + KB FTS is owned by MigrationContribution
-            // (local versions 2/3). Do not dual-create tables at initialize.
+            let mut docs_tool: Option<forge_assistant::PgDocsToolSource> = None;
             let kb = if self.inner.has_knowledge {
                 let cfg = knowledge_section(self.inner.raw.as_ref()).ok_or_else(|| {
                     "assistant knowledge flag set but [assistant.knowledge] is missing".to_string()
@@ -194,16 +216,11 @@ impl AssistantRuntimeSlot {
                         .await
                         .map_err(|e| format!("kb index: {e}"))?;
                 }
-                sources.push(Arc::new(src.clone()));
+                docs_tool = Some(src.clone());
                 Some(KbGateway::pg(enabled, tool, index, src))
             } else {
                 None
             };
-
-            let model: Arc<dyn forge_assistant::ModelLoop> =
-                Arc::new(GatewayModelLoop::operator_chat(gateway));
-            let store = Arc::new(PgConversationStore::new(db));
-            let runtime = Arc::new(AssistantRuntime::new(model, sources, store));
 
             let operator = profiles
                 .iter()
@@ -211,9 +228,54 @@ impl AssistantRuntimeSlot {
                 .cloned()
                 .ok_or_else(|| "missing [assistant.operator]".to_string())?;
 
+            let mut proj_profile = operator.clone();
+            proj_profile.tools = base.clone();
+            for p in &profiles {
+                for s in &p.sources {
+                    if !proj_profile.sources.iter().any(|x| x == s) {
+                        proj_profile.sources.push(s.clone());
+                    }
+                }
+            }
+
+            let mut sources: Vec<Arc<dyn ToolSource>> = Vec::new();
+            sources.push(Arc::new(
+                CapabilityToolSource::new(catalog).map_err(|e| e.to_string())?,
+            ));
+            if let Some(docs) = docs_tool {
+                sources.push(Arc::new(docs));
+            }
+
+            let bootstrap = AssistantAuthority {
+                actor_user_id: "system".into(),
+                tenant: TenantScope::SingleTenant,
+                permission_version: 0,
+                permissions: vec!["*".into()],
+                allowed_tools: base.clone(),
+                profile_id: "bootstrap".into(),
+                audience: Audience::Operator,
+            };
+            let tool_catalog = AssistantToolCatalog::project(&proj_profile, &bootstrap, sources)
+                .map_err(|e| e.to_string())?;
+            let tools = tool_catalog.into_driving_registry();
+
+            let agent_model = Arc::new(GatewayAgentModel::new(
+                Arc::clone(&gateway),
+                forge_module_ai_api::RouteKey::parse(
+                    forge_assistant::ROUTE_ASSISTANT_OPERATOR_CHAT,
+                )
+                .map_err(|e| e.to_string())?,
+            ));
+            let turns = Arc::new(AssistantTurnService::new(
+                agent_model,
+                tools,
+                Arc::new(PgAssistantAgentStore::new(db)),
+                Arc::new(AdminAssistantAuditAdapter::new(audit)),
+            ));
+
             let customer = profiles.into_iter().find(|p| p.id == "customer").map(|p| {
                 CustomerRuntimeState {
-                    runtime: runtime.clone(),
+                    turns: Arc::clone(&turns),
                     profile: p,
                     handoffs: Arc::new(HandoffLog::new()),
                 }
@@ -221,7 +283,7 @@ impl AssistantRuntimeSlot {
 
             let state = AssistantRuntimeState {
                 operator: OperatorRuntimeState {
-                    runtime,
+                    turns,
                     profile: operator,
                 },
                 customer,

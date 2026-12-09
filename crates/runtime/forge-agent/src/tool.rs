@@ -1,5 +1,7 @@
 use crate::error::{AgentError, AgentResult};
+use forge_contracts::agent::ToolSchema;
 use forge_kernel::core::{AuthorizationDecision, Cancellation, Identity};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::future::Future;
@@ -40,33 +42,75 @@ impl AgentPrincipal {
     }
 }
 
+/// How a projected tool supports idempotent replay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdempotencySupport {
+    Unsupported,
+    LocalKey,
+    RemoteKey,
+    NaturalKey,
+    /// Remote/MCP uncertainty — never promoted to retryable after transport error.
+    Unknown,
+}
+
+impl IdempotencySupport {
+    pub fn is_retryable(self) -> bool {
+        matches!(
+            self,
+            Self::LocalKey | Self::RemoteKey | Self::NaturalKey
+        )
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unsupported => "Unsupported",
+            Self::LocalKey => "LocalKey",
+            Self::RemoteKey => "RemoteKey",
+            Self::NaturalKey => "NaturalKey",
+            Self::Unknown => "Unknown",
+        }
+    }
+}
+
+/// Registered tool definition — always carries a fingerprinted schema.
 #[derive(Debug, Clone)]
 pub struct ToolDefinition {
-    pub name: String,
+    pub schema: ToolSchema,
     pub permission: String,
-    /// When false, Runner must not auto-retry a failed invocation.
-    pub idempotent: bool,
+    pub idempotency: IdempotencySupport,
 }
 
 impl ToolDefinition {
-    pub fn new(name: impl Into<String>, permission: impl Into<String>) -> Self {
+    pub fn name(&self) -> &str {
+        &self.schema.name
+    }
+
+    pub fn is_idempotent(&self) -> bool {
+        self.idempotency.is_retryable()
+    }
+
+    /// Build from an already-validated schema + policy fields.
+    pub fn from_schema(
+        schema: ToolSchema,
+        permission: impl Into<String>,
+        idempotency: IdempotencySupport,
+    ) -> Self {
         Self {
-            name: name.into(),
+            schema,
             permission: permission.into(),
-            idempotent: false,
+            idempotency,
         }
     }
 
-    pub fn idempotent(mut self, yes: bool) -> Self {
-        self.idempotent = yes;
-        self
-    }
 }
 
 pub struct ToolContext<'a> {
     pub principal: &'a AgentPrincipal,
     pub cancel: &'a Cancellation,
     pub input: Value,
+    pub tool_call_key: Option<&'a str>,
+    pub idempotency_key: Option<&'a str>,
 }
 
 pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = AgentResult<Value>> + Send + 'a>>;
@@ -75,12 +119,13 @@ pub trait ToolHandler: Send + Sync {
     fn invoke<'a>(&'a self, ctx: ToolContext<'a>) -> ToolFuture<'a>;
 }
 
+#[derive(Clone)]
 pub struct RegisteredTool {
     pub def: ToolDefinition,
     pub handler: Arc<dyn ToolHandler>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ToolRegistry {
     tools: HashMap<String, RegisteredTool>,
 }
@@ -92,11 +137,18 @@ impl ToolRegistry {
 
     pub fn register(&mut self, def: ToolDefinition, handler: Arc<dyn ToolHandler>) {
         self.tools
-            .insert(def.name.clone(), RegisteredTool { def, handler });
+            .insert(def.name().to_string(), RegisteredTool { def, handler });
     }
 
     pub fn get(&self, name: &str) -> Option<&RegisteredTool> {
         self.tools.get(name)
+    }
+
+    pub fn schemas(&self) -> Vec<ToolSchema> {
+        self.tools
+            .values()
+            .map(|t| t.def.schema.clone())
+            .collect()
     }
 
     pub fn can_invoke(&self, principal: &AgentPrincipal, tool_name: &str) -> AuthorizationDecision {
@@ -135,6 +187,42 @@ impl ToolRegistry {
                 principal,
                 cancel,
                 input,
+                tool_call_key: None,
+                idempotency_key: None,
+            })
+            .await?;
+        Ok((def, output))
+    }
+
+    pub async fn invoke_keyed(
+        &self,
+        principal: &AgentPrincipal,
+        cancel: &Cancellation,
+        tool_name: &str,
+        input: Value,
+        tool_call_key: &str,
+        idempotency_key: &str,
+    ) -> AgentResult<(ToolDefinition, Value)> {
+        if cancel.is_cancelled() {
+            return Err(AgentError::Cancelled);
+        }
+        let decision = self.can_invoke(principal, tool_name);
+        if !decision.allowed() {
+            return Err(AgentError::ToolDenied(decision.reason_code));
+        }
+        let tool = self
+            .tools
+            .get(tool_name)
+            .ok_or_else(|| AgentError::UnknownTool(tool_name.to_string()))?;
+        let def = tool.def.clone();
+        let output = tool
+            .handler
+            .invoke(ToolContext {
+                principal,
+                cancel,
+                input,
+                tool_call_key: Some(tool_call_key),
+                idempotency_key: Some(idempotency_key),
             })
             .await?;
         Ok((def, output))

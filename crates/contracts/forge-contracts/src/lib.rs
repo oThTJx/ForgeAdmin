@@ -9,6 +9,7 @@ pub mod agent;
 pub mod analytics;
 pub mod auth;
 pub mod cache;
+pub mod canonical;
 pub mod capability;
 pub mod data;
 pub mod events;

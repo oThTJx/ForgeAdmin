@@ -2,18 +2,26 @@
 
 #![forbid(unsafe_code)]
 
+mod audit_adapter;
 mod catalog;
 mod config;
 mod http;
 mod menus;
 mod migrations;
+mod recovery;
 mod runtime;
-mod store;
 
+pub use forge_assistant::{
+    AssistantAgentStore, AssistantMessage, AssistantRunEvent, AssistantRunEventKind,
+    AssistantStoreError, AssistantThread, MemoryAssistantAgentStore, RunLease,
+    ASSISTANT_AGENT_SCHEMA_SQL,
+};
 pub use catalog::catalog_descriptor;
+pub use recovery::{recover_assistant_tick, recover_stale_work, RecoveryReport};
+pub use audit_adapter::AdminAssistantAuditAdapter;
 pub use http::{
     customer_routes, kb_routes, operator_routes, CustomerSessionSigner, KbGateway,
-    CUSTOMER_SESSION_SECRET_ENV, PERMISSION_CHAT, PERMISSION_KB,
+    CUSTOMER_SESSION_SECRET_ENV, PERMISSION_APPROVAL_REVIEW, PERMISSION_CHAT, PERMISSION_KB,
 };
 pub use migrations::migration_fragments;
 pub use runtime::{

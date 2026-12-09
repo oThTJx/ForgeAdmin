@@ -1,10 +1,7 @@
 //! KB operator HTTP surface owned by `forge.module.assistant`.
 
 use axum::Router;
-use forge_assistant::{
-    load_profiles_from_toml, AssistantRuntime, DocsToolSource, MemoryConversationStore, MemoryKb,
-    ScriptedModel,
-};
+use forge_assistant::{load_profiles_from_toml, DocsToolSource, MemoryKb};
 use forge_auth::{
     auth_session_required, shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory,
     UserAccount, UserStatus, SESSION_COOKIE_NAME,
@@ -95,14 +92,9 @@ tools = []
     )
     .unwrap()
     .remove(0);
-    let runtime = Arc::new(AssistantRuntime::new(
-        Arc::new(ScriptedModel::new(vec![])),
-        vec![],
-        Arc::new(MemoryConversationStore::new()),
-    ));
     let slot = AssistantRuntimeSlot::from_ready(AssistantRuntimeState {
         operator: OperatorRuntimeState {
-            runtime,
+            turns: Arc::new(forge_assistant::AssistantTurnService::memory_stub()),
             profile: operator,
         },
         customer: None,
