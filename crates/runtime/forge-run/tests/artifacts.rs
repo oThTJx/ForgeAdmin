@@ -1,10 +1,10 @@
 //! Tenant-scoped artifacts (Plan 5 Task 4).
 
-use forge_contracts::storage::{ObjectKey, ObjectStore};
+use forge_contracts::storage::{ObjectBackendRef, ObjectKey, ObjectStore};
 use forge_run::{
     artifact_object_key, ArtifactError, Citation, NewArtifact, RunArtifactStore, RunId,
 };
-use forge_storage::MemoryObjectStore;
+use forge_storage::{MemoryObjectStore, ObjectStoreRegistry};
 use futures_util::StreamExt;
 
 #[tokio::test]
@@ -63,7 +63,16 @@ async fn tenants_are_isolated_and_citations_carry_path_version() {
 #[tokio::test]
 async fn artifact_store_uses_injected_object_store() {
     let objects = std::sync::Arc::new(MemoryObjectStore::new(b"injected-key"));
-    let store = RunArtifactStore::with_object_store(objects.clone());
+    let backend = ObjectBackendRef {
+        provider: "memory".into(),
+        fingerprint: "memory:test".into(),
+    };
+    let registry = std::sync::Arc::new(ObjectStoreRegistry::single(
+        backend.provider.clone(),
+        backend.fingerprint.clone(),
+        objects.clone(),
+    ));
+    let store = RunArtifactStore::with_registry(registry);
     let run = RunId("run-injected".into());
     let stored = store
         .put(
@@ -85,4 +94,48 @@ async fn artifact_store_uses_injected_object_store() {
         bytes.extend_from_slice(&chunk.expect("chunk"));
     }
     assert_eq!(bytes, b"durable bytes");
+}
+
+#[tokio::test]
+async fn artifact_read_survives_backend_switch() {
+    let first = std::sync::Arc::new(MemoryObjectStore::new(b"first"));
+    let second = std::sync::Arc::new(MemoryObjectStore::new(b"second"));
+    let first_ref = ObjectBackendRef {
+        provider: "local".into(),
+        fingerprint: "local:one".into(),
+    };
+    let second_ref = ObjectBackendRef {
+        provider: "s3".into(),
+        fingerprint: "s3:two".into(),
+    };
+    let registry = std::sync::Arc::new(ObjectStoreRegistry::new());
+    registry.register(first_ref.clone(), first);
+    registry.register(second_ref.clone(), second.clone());
+    registry.activate(first_ref).unwrap();
+
+    let store = RunArtifactStore::with_registry(registry.clone());
+    let run = RunId("run-switch".into());
+    let stored = store
+        .put(
+            "tenant-a",
+            &run,
+            NewArtifact {
+                name: "report".into(),
+                kind: "case.report".into(),
+                bytes: b"first backend".to_vec(),
+                citations: vec![],
+            },
+        )
+        .await
+        .expect("put");
+
+    registry.activate(second_ref).unwrap();
+    assert!(matches!(
+        second
+            .open(&ObjectKey::new(stored.key.clone()).unwrap())
+            .await,
+        Err(forge_contracts::storage::ObjectStoreError::NotFound(_))
+    ));
+    let (bytes, _) = store.get_bytes("tenant-a", &stored.key).await.unwrap();
+    assert_eq!(bytes, b"first backend");
 }

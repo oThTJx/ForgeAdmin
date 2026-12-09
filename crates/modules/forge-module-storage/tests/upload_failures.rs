@@ -9,7 +9,7 @@ use forge_auth::{
 };
 use forge_contracts::storage::{
     ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead, ObjectStore, ObjectStoreError,
-    ObjectStoreFuture, PutObject, SignUploadRequest, SignedUpload, UploadDelivery,
+    ObjectStoreFuture, PutObject,
 };
 use forge_kernel::core::AttrMap;
 use forge_module_storage::{
@@ -28,6 +28,7 @@ use support::{body_json, call, storage_app};
 struct FakeObjects {
     objects: Mutex<HashMap<String, (ObjectMetadata, bytes::Bytes)>>,
     force_not_found_on_delete: Mutex<bool>,
+    force_error_on_delete: Mutex<bool>,
     deletes: Mutex<Vec<String>>,
 }
 
@@ -109,26 +110,15 @@ impl ObjectStore for FakeObjects {
             if *self.force_not_found_on_delete.lock().unwrap() {
                 return Err(ObjectStoreError::NotFound(key.to_string()));
             }
+            if *self.force_error_on_delete.lock().unwrap() {
+                return Err(ObjectStoreError::Backend("delete unavailable".into()));
+            }
             self.objects
                 .lock()
                 .unwrap()
                 .remove(key.as_str())
                 .map(|_| ())
                 .ok_or_else(|| ObjectStoreError::NotFound(key.to_string()))
-        })
-    }
-
-    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
-        Box::pin(async move {
-            Ok(SignedUpload {
-                key: req.key,
-                delivery: UploadDelivery::Direct,
-                url: "https://upload.test".into(),
-                expires_at_unix_ms: 9_999_999_999,
-                content_type: req.content_type,
-                max_bytes: req.max_bytes,
-                headers: Default::default(),
-            })
         })
     }
 }
@@ -224,6 +214,8 @@ fn intent(id: &str, key: &str, size: u64, expires_at_unix: u64) -> FileUploadInt
         storage_fingerprint: "local:test".into(),
         expires_at_unix,
         completed_at_unix: None,
+        cleanup_attempted_at_unix: None,
+        cleanup_error: None,
     }
 }
 
@@ -403,4 +395,35 @@ async fn reaper_purges_and_deletes_expired_intent_objects() {
         .await
         .unwrap()
         .is_none());
+}
+
+#[tokio::test]
+async fn reaper_retains_intent_when_object_cleanup_fails() {
+    let fixture = fixture(0).await;
+    fixture
+        .metadata
+        .create_upload_intent(intent("retry", "uploads/retry.txt", 1, 1))
+        .await
+        .unwrap();
+    *fixture.objects.force_error_on_delete.lock().unwrap() = true;
+    let response = call(
+        &fixture.router,
+        "POST",
+        "/admin/files/reaper",
+        &fixture.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_json(response).await;
+    assert_eq!(body["purged"], 0);
+    assert_eq!(body["object_errors"], 1);
+    let retained = fixture
+        .metadata
+        .get_upload_intent("retry".into())
+        .await
+        .unwrap()
+        .expect("intent retained");
+    assert!(retained.cleanup_attempted_at_unix.is_some());
+    assert!(retained.cleanup_error.is_some());
 }

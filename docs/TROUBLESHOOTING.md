@@ -32,7 +32,8 @@ Invoke-RestMethod http://127.0.0.1:3020/ready
 | `MissingSeam` / seam preflight failure | `requires` has no provider | Enable/fix the provider Module or the descriptor |
 | `[ai]` validation error | Invalid slim `[ai]` (`enabled` / `bootstrap_seed`) | Fix Profile TOML; configure connections in AI Admin |
 | `feature assistant ...` / missing credentials | Assistant compiled but no usable credential | Add vault credentials on an AI Connection |
-| `STORAGE_DRIVER=s3 requires ...` | S3 selected without feature or bucket | Rebuild with `storage-s3` and set `FORGE_S3_BUCKET` |
+| Storage provider apply failed | Bucket/endpoint/credentials/addressing style invalid | Fix the provider in Admin → File storage and run save/test; the previous active provider remains selected |
+| Local upload URL rejected as expired | `FORGE_UPLOAD_INTENT_TTL_SECS` elapsed | Request a new upload intent |
 | Redis cache driver error | `FORGE_CACHE_DRIVER=redis` without URL | Set `FORGE_REDIS_URL` or choose `none`/`memory` |
 
 ## Database and migrations
@@ -138,7 +139,6 @@ the conversation — do not start a second turn.
 |---------|-------|
 | `413` on upload | `FORGE_MAX_UPLOAD_BYTES` and reverse-proxy body limit |
 | Upload extension rejected | `FORGE_UPLOAD_EXTS` |
-| Direct S3 upload fails CORS | Bucket CORS must allow the Admin origin and required methods |
 | WebSocket upgrade rejected | Origin allowlist, proxy Upgrade/Connection headers, and same-origin host |
 | SSE buffers/stalls | Disable proxy buffering and preserve `text/event-stream` |
 | `/docs` missing | Loopback-only default; set `FORGE_EXPOSE_DOCS=1` only when intended |

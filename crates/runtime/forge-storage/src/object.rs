@@ -1,16 +1,14 @@
 //! Memory and local filesystem object stores.
 
 use crate::opendal::{map_opendal_error, OpendalObjectStore};
-use crate::signed_url::sign_upload_token;
 use forge_contracts::storage::{
-    now_unix_ms, ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead,
-    ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject, SignUploadRequest, SignedUpload,
-    UploadDelivery,
+    ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead, ObjectStore,
+    ObjectStoreError, ObjectStoreFuture, PutObject,
 };
 use futures_util::StreamExt;
 use opendal::Operator;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -110,12 +108,11 @@ impl ObjectStore for MemoryObjectStore {
 /// Local filesystem object store backed by OpenDAL FS.
 pub struct LocalObjectStore {
     inner: OpendalObjectStore,
-    signing_key: Vec<u8>,
     root: PathBuf,
 }
 
 impl LocalObjectStore {
-    pub fn new(root: PathBuf, signing_key: impl Into<Vec<u8>>) -> Result<Self, ObjectStoreError> {
+    pub fn new(root: PathBuf) -> Result<Self, ObjectStoreError> {
         std::fs::create_dir_all(&root).map_err(|error| {
             ObjectStoreError::Backend(format!("create local storage root: {error}"))
         })?;
@@ -128,11 +125,13 @@ impl LocalObjectStore {
                 .finish();
         let backend = ObjectBackendRef {
             provider: "local".into(),
-            fingerprint: format!("local:{}", root.to_string_lossy()),
+            fingerprint: format!(
+                "local:{}",
+                hex::encode(Sha256::digest(root.to_string_lossy().as_bytes()))
+            ),
         };
         Ok(Self {
             inner: OpendalObjectStore::new(operator, backend),
-            signing_key: signing_key.into(),
             root,
         })
     }
@@ -224,36 +223,10 @@ impl ObjectStore for LocalObjectStore {
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()> {
         Box::pin(async move {
             let result = self.inner.delete(key).await;
-            self.remove_metadata(key).await;
-            result
-        })
-    }
-
-    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
-        Box::pin(async move {
-            if req.ttl.is_zero() {
-                return Err(ObjectStoreError::Invalid(
-                    "upload ttl must be greater than zero".into(),
-                ));
+            if result.is_ok() {
+                self.remove_metadata(key).await;
             }
-            let expires = now_unix_ms().saturating_add(req.ttl.as_millis() as u64);
-            let token = sign_upload_token(
-                &self.signing_key,
-                &req.intent_id,
-                req.key.as_str(),
-                &req.content_type,
-                req.max_bytes,
-                expires,
-            );
-            Ok(SignedUpload {
-                key: req.key,
-                delivery: UploadDelivery::ApiProxy,
-                url: format!("/files/upload?token={token}"),
-                expires_at_unix_ms: expires,
-                content_type: req.content_type.clone(),
-                max_bytes: req.max_bytes,
-                headers: BTreeMap::from([("content-type".into(), req.content_type)]),
-            })
+            result
         })
     }
 }

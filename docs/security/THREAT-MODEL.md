@@ -57,9 +57,9 @@ and primary mitigations already owned by platform contracts.
   owner-bound, expiring, and single-use; completion calls `head` and rejects
   oversized objects before `get_bytes`/hashing (best-effort delete on failure);
   S3 credentials come only from the AWS credential chain (never
-  `FORGE_*` secrets); unsigned URLs are never labeled presigned; private
-  downloads re-check authz before proxy or signed GET; browser PUT to S3
-  requires bucket CORS for the Admin origin.
+  `FORGE_*` secrets); upload and download bytes stream through the Admin API,
+  which re-checks authorization and enforces size limits before writing to the
+  selected backend.
 
 ## Module / profile isolation
 

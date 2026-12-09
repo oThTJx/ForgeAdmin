@@ -2,7 +2,7 @@
 
 use forge_contracts::storage::{
     ActiveObjectStore, ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead,
-    ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject, SignUploadRequest, SignedUpload,
+    ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
@@ -129,9 +129,5 @@ impl ObjectStore for RegistryFacade {
 
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()> {
         Box::pin(async move { self.0.active()?.store.delete(key).await })
-    }
-
-    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
-        Box::pin(async move { self.0.active()?.store.sign_upload(req).await })
     }
 }

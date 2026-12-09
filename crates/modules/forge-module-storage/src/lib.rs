@@ -1,5 +1,5 @@
-//! File storage Module: metadata-backed uploads with size/type limits,
-//! owner scoping, and download. Bytes live under `FORGE_STORAGE_DIR`.
+//! File storage Module: metadata-backed direct uploads, provider/fingerprint
+//! routing, streaming download, and local or S3/OSS-compatible bytes.
 
 mod routes;
 mod store;
@@ -19,7 +19,8 @@ pub use store::{
 #[cfg(feature = "postgres")]
 pub use pg_store::{
     PgFileStore, FILE_BACKEND_IDENTITY_SQL as PG_FILE_BACKEND_IDENTITY_SQL,
-    SCHEMA_SQL as PG_FILES_SCHEMA_SQL, UPLOAD_INTENTS_SCHEMA_SQL as PG_UPLOAD_INTENTS_SCHEMA_SQL,
+    INTENT_CLEANUP_SQL as PG_INTENT_CLEANUP_SQL, SCHEMA_SQL as PG_FILES_SCHEMA_SQL,
+    UPLOAD_INTENTS_SCHEMA_SQL as PG_UPLOAD_INTENTS_SCHEMA_SQL,
 };
 
 use forge_admin_runtime::{i18n_map, AdminResourceSpec, MenuSeed};

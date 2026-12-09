@@ -9,7 +9,7 @@ use forge_auth::{
 };
 use forge_contracts::storage::{
     ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead, ObjectStore, ObjectStoreError,
-    ObjectStoreFuture, PutObject, SignUploadRequest, SignedUpload, UploadDelivery,
+    ObjectStoreFuture, PutObject,
 };
 use forge_kernel::core::AttrMap;
 use forge_module_storage::{
@@ -140,20 +140,6 @@ impl ObjectStore for FakeObjectStore {
                 .ok_or_else(|| ObjectStoreError::NotFound(key.to_string()))
         })
     }
-
-    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
-        Box::pin(async move {
-            Ok(SignedUpload {
-                key: req.key,
-                delivery: UploadDelivery::Direct,
-                url: "https://example.test/upload".into(),
-                expires_at_unix_ms: 9_999_999_999,
-                content_type: req.content_type,
-                max_bytes: req.max_bytes,
-                headers: Default::default(),
-            })
-        })
-    }
 }
 
 struct Fixture {
@@ -266,7 +252,7 @@ async fn base64_upload_route_is_not_mounted() {
 }
 
 #[tokio::test]
-async fn upload_url_returns_direct_delivery_for_fake_store() {
+async fn upload_url_uses_size_bounded_api_proxy_for_storage_backend() {
     let fixture = fixture().await;
     let response = call(
         &fixture.router,
@@ -282,8 +268,11 @@ async fn upload_url_returns_direct_delivery_for_fake_store() {
     .await;
     assert_eq!(response.status(), StatusCode::OK);
     let value = body_json(response).await;
-    assert_eq!(value["delivery"], "direct");
-    assert_eq!(value["url"], "https://example.test/upload");
+    assert_eq!(value["delivery"], "api_proxy");
+    assert!(value["url"]
+        .as_str()
+        .unwrap()
+        .starts_with("/files/upload?token="));
 }
 
 #[tokio::test]

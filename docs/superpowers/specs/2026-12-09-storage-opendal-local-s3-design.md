@@ -2,7 +2,7 @@
 
 **Status:** Approved direction; pending written-spec review  
 **Date:** 2026-12-09  
-**Scope:** File storage configuration, object-byte adapters, direct upload, and file
+**Scope:** File storage configuration, object-byte adapters, bounded upload proxy, and file
 routes.
 
 ## Goal
@@ -60,7 +60,6 @@ OpenDAL, Axum, PostgreSQL, or a product Module.
 - Endpoint, region, bucket, root prefix, addressing style, TLS policy, retry, and
   timeout configuration.
 - Ambient, static, and assume-role credential modes.
-- Presigned upload requests.
 - S3 error classification.
 
 The fake S3 backend and the `live` Cargo feature are removed. S3 support is
@@ -98,7 +97,6 @@ write(AsyncRead, content_type, max_bytes) -> ObjectMetadata
 open(key, optional range) -> ObjectRead { metadata, AsyncRead }
 head(key) -> ObjectMetadata
 delete(key) -> ()
-sign_upload(request) -> SignedUpload
 ```
 
 Requirements:
@@ -153,9 +151,9 @@ Rules:
   key. A loopback development fallback logs a warning.
 - The local provider exposes a read/write probe and participates in readiness.
 
-### Local direct upload
+### Bounded upload proxy
 
-Local storage supports the same browser direct-upload flow as S3:
+Local and S3-compatible storage use the same browser upload flow:
 
 1. Admin creates an upload intent and a signed same-origin upload URL.
 2. The browser sends `PUT` with the required signed headers.
@@ -167,15 +165,9 @@ Local storage supports the same browser direct-upload flow as S3:
 The upload token includes the intent ID, object key, content type, maximum size,
 and expiry. The public upload route accepts no raw object key from the caller.
 
-The upload target returned to the browser distinguishes:
-
-- `direct`: an absolute third-party S3-compatible URL.
-- `api_proxy`: an API-relative path such as `/files/upload?token=...`.
-
-The frontend resolves `api_proxy` against its configured Admin API base URL.
-This supports both the normal `/api` reverse proxy and an absolute
-`VITE_API_URL` without making the backend hard-code a frontend deployment
-prefix.
+The upload target is an API-relative path such as
+`/files/upload?token=...`, resolved against the configured Admin API base URL.
+The server enforces maximum size while streaming to the selected backend.
 
 The Base64 route `POST /admin/files` is removed. The frontend no longer contains
 a Base64 fallback.
@@ -210,11 +202,8 @@ Rules:
 - `path` is the default for MinIO-style endpoints.
 - HTTP endpoints require `allow_http=true`; UI and API validation fail closed
   when a plaintext endpoint is not explicitly accepted.
-- Presigned uploads bind `Content-Type` and return all headers that the browser
-  must send unchanged.
-- Presigned URLs must expose the backend's actual scheme, host, port, bucket,
-  addressing style, and signed query parameters.
-- The old `public_base_url`, raw S3 signing key, and unsigned fake URLs are
+- Uploads stream from the bounded API proxy to OpenDAL managed writes.
+- The old `public_base_url`, raw S3 signing key, presigner, and unsigned fake URLs are
   removed.
 
 The completion route checks exact expected size and computes SHA-256 while
@@ -282,7 +271,7 @@ The file module exposes:
 - `POST /admin/files/reaper`
 
 `GET /admin/files/capabilities` returns the active provider, backend kind,
-direct-upload support, limits, and allowed extensions. It does not reveal
+`upload_mode=api_proxy`, limits, and allowed extensions. It does not reveal
 credentials or secret endpoint components.
 
 Downloads stream from the resolved backend. The response still applies the
@@ -292,8 +281,10 @@ Upload completion returns the durable file record. Clients obtain bytes through
 the authorized download route; completion does not mint a second signed
 download URL.
 
-The reaper removes expired incomplete intents and attempts to delete their
-orphaned objects. It reports both metadata and object cleanup counts.
+The reaper claims expired incomplete intents with a retry lease, attempts to
+delete their orphaned objects, and removes the intent only after cleanup
+succeeds. Failed cleanup retains the intent and records the error for a later
+retry. It reports both metadata and object cleanup counts.
 
 ## Configuration UI
 
@@ -314,9 +305,9 @@ The S3 card uses typed controls:
 - explicit HTTP warning
 - save/test and activate behavior
 
-The file library has one upload path. It always requests an upload intent and
-then resolves the returned `direct` or `api_proxy` target. Both target kinds use
-the same upload-intent completion endpoint.
+The file library has one upload path. It requests an upload intent, resolves
+the returned API-proxy path against the Admin API base, streams the file, and
+then uses the upload-intent completion endpoint.
 
 ## Security
 
@@ -339,7 +330,7 @@ Required cases:
 - Memory/local/S3 adapters produce equivalent metadata and stream semantics.
 - Local writes and reads do not use blocking filesystem calls in async request
   paths.
-- Local direct upload enforces token expiry, intent state, content type, and
+- Bounded API upload enforces token expiry, intent state, content type, and
   maximum size.
 - Upload completion hashes through the stream and does not buffer the whole
   object.
@@ -349,8 +340,8 @@ Required cases:
   records `apply_error`.
 - A file associated with provider A never falls back to provider B.
 - Backend fingerprint mismatch fails closed.
-- S3 presigning signs content type and emits the matching client headers.
-- S3 path-style and virtual-host-style URLs are generated correctly.
+- S3 bytes stream through the same bounded proxy as local storage.
+- S3 path-style and virtual-host-style clients construct successfully.
 - HTTP endpoint validation fails without explicit `allow_http`.
 - Ambient/static/assume-role credential modes reject incomplete configuration.
 - OpenDAL `PermissionDenied`, `RateLimited`, `Unavailable`, and `NotFound`
@@ -424,7 +415,7 @@ Documentation must remove:
   download, delete, probe, and be re-selected.
 - S3/OSS-compatible storage can be configured without a rebuild and handles
   path-style and virtual-host-style endpoints.
-- Local and S3 use one upload-intent contract and no Base64 fallback.
+- Local and S3 use one size-bounded upload-intent contract and no Base64 fallback.
 - Downloads and upload completion stream object bytes.
 - Provider/backend identity is recorded and checked for every stored file.
 - Applying a broken provider never redirects requests to a different backend.

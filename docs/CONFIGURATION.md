@@ -112,21 +112,17 @@ source of truth for authorization.
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `FORGE_STORAGE_DRIVER` | `local` | `local` or `s3` |
-| `FORGE_STORAGE_DIR` | `./data/files` | Local object root |
+| `FORGE_STORAGE_LOCAL_ROOT` | `./data/files` | Deployment-owned local object root |
+| `FORGE_STORAGE_UPLOAD_SIGNING_KEY` | loopback dev key | HMAC key for local upload URLs; required off loopback, at least 32 bytes |
 | `FORGE_MAX_UPLOAD_BYTES` | `10485760` | Maximum object size |
 | `FORGE_UPLOAD_EXTS` | built-in allowlist | Comma-separated extension allowlist |
 | `FORGE_UPLOAD_INTENT_TTL_SECS` | `900` | Direct-upload intent lifetime |
-| `FORGE_S3_BUCKET` | required for S3 | Bucket name |
-| `FORGE_S3_REGION` | `us-east-1` | AWS region |
-| `FORGE_S3_ENDPOINT` | AWS default | Compatible custom endpoint |
-| `FORGE_S3_PREFIX` | `objects` | Object-key prefix |
-| `FORGE_S3_PUBLIC_BASE` | none | Optional public object base |
-| `FORGE_STORAGE_SIGNING_KEY` | none | Signing key when required by the selected store |
+| `FORGE_STORAGE_QUOTA_BYTES` | `0` | Per-owner quota; zero is unlimited |
 
-S3 mode also requires a binary built with `--features storage-s3`. AWS
-credentials come from the standard AWS credential chain, not from `FORGE_*`
-variables.
+Local storage is the first-boot default. S3/OSS-compatible bucket, endpoint,
+region, path/virtual-host addressing, and credential mode are persisted in
+Admin → File storage. File records retain their provider identity and fail
+closed if the configured backend no longer matches.
 
 ## Messaging and integrations
 
@@ -218,7 +214,6 @@ needs `module-assistant` **and** a Profile that enables
 | Durable agent runs | `agent-run` | `[agent.runs]` |
 | Case-analysis **Proof** tracer (optional) | `module-case-analysis` | Not a product module; Bundle `case-analysis` + `[agent.runs]`; menu reuses Runs |
 | Read-only HTTP MCP | `mcp-http` | No extra profile section |
-| S3 object storage | `storage-s3` | `FORGE_STORAGE_DRIVER=s3` |
 | OTLP export | `otel` | `FORGE_OTLP_ENDPOINT` |
 
 Default Admin Profile omits the assistant Bundle and `[assistant.*]` policy so a

@@ -83,13 +83,14 @@ Authoritative module ↔ feature map: root [`modules.toml`](modules.toml).
 
 ### Object storage
 
-- Default: `FORGE_STORAGE_DRIVER=local` (files under `FORGE_STORAGE_DIR`).
-- S3: `cargo run -p forge-admin-server --features storage-s3` with
-  `FORGE_STORAGE_DRIVER=s3` + `FORGE_S3_BUCKET`. Credentials come from the AWS
-  credential chain only. Direct upload uses `POST /admin/files/upload-url` then
-  `POST /admin/files/{intent_id}/complete` (presign TTL:
-  `FORGE_UPLOAD_INTENT_TTL_SECS`, default 900). Completion verifies size before
-  hashing. Configure bucket CORS for browser PUT. See
+- Local filesystem is the default backend (`FORGE_STORAGE_LOCAL_ROOT`,
+  default `./data/files`).
+- Local and S3/OSS-compatible providers are configured in
+  Admin → File storage. S3 selection requires no Cargo rebuild.
+- Uploads use a signed, size-bounded API proxy followed by
+  `POST /admin/files/{intent_id}/complete`. The server streams bytes to the
+  selected local or S3-compatible backend. Completion streams SHA-256
+  verification and rejects size/content-type mismatches. See
   [`docs/UPGRADING.md`](docs/UPGRADING.md) and
   [`docs/security/THREAT-MODEL.md`](docs/security/THREAT-MODEL.md).
 

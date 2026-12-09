@@ -104,13 +104,13 @@ Cache is never authority for identity, permissions, user status, or sessions.
 
 | Surface | Level | Notes |
 |---------|-------|-------|
-| `forge-contracts::storage` (`ObjectStore` / `ObjectKey` / signed URL DTOs) | **Stable-intent** | Keys are server-generated; unsigned URLs must never be labeled presigned |
-| `forge-storage` local/memory adapters | **Experimental** | Host default `FORGE_STORAGE_DRIVER=local` |
+| `forge-contracts::storage` (`ObjectStore` / `ObjectKey` / upload DTOs) | **Stable-intent** | Keys are server-generated; uploads use signed, bounded API-proxy intents |
+| `forge-storage` OpenDAL local/memory adapters | **Experimental** | Local is the first-boot default |
 | Host messaging SMTP (`forge-messaging-smtp`) | **Experimental** | Opt-in via `FORGE_SMTP_HOST` + `FORGE_SMTP_FROM`; else log transport |
-| `forge-storage-s3` live AWS SDK adapter | **Adapter** | Host feature `storage-s3`; credentials from the AWS chain only |
-| Admin file routes + upload intents | **Experimental** | Metadata in Postgres; bytes via `ObjectStore`; direct upload only when driver is `s3` |
+| `forge-storage-s3` OpenDAL S3 adapter | **Adapter** | Path/virtual-host addressing, ambient/static/assume-role credentials |
+| Admin file routes + upload intents | **Experimental** | Metadata in Postgres; bytes stream through provider identity/fingerprint resolution |
 
-`FORGE_STORAGE_DRIVER=s3` requires `--features storage-s3` and `FORGE_S3_BUCKET`. Intent TTL defaults to `FORGE_UPLOAD_INTENT_TTL_SECS=900`.
+S3/OSS-compatible storage is configured at runtime in Admin → File storage. Intent TTL defaults to `FORGE_UPLOAD_INTENT_TTL_SECS=900`.
 
 ## Named seeders (experimental)
 

@@ -127,10 +127,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         upload_signing_key: config.storage_upload_signing_key.clone(),
     };
     let object_registry = Arc::new(ObjectStoreRegistry::new());
-    let (local_store, local_backend) = wiring::integration_drivers::build_local_from_defaults(
-        &storage_defaults.local_root,
-        &storage_defaults.upload_signing_key,
-    )?;
+    let (local_store, local_backend) =
+        wiring::integration_drivers::build_local_from_defaults(&storage_defaults.local_root)?;
     object_registry.register(local_backend.clone(), local_store);
     object_registry
         .activate(local_backend)
@@ -577,7 +575,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(feature = "agent-run")]
     let runs_gateway = {
         let handles =
-            wiring::ai::build_agent_runs(&db, objects.clone(), modules.run_kinds.clone()).await?;
+            wiring::ai::build_agent_runs(&db, object_registry.clone(), modules.run_kinds.clone())
+                .await?;
         // Retention workers build their own SharedRunStore in wiring/jobs.
         let _ = handles.shared_store;
         handles.gateway

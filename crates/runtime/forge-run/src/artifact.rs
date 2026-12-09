@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use forge_contracts::run::{ArtifactRef, RunId};
-use forge_contracts::storage::{ObjectKey, ObjectStore, ObjectStoreError, PutObject};
-use forge_storage::MemoryObjectStore;
+use forge_contracts::storage::{ObjectBackendRef, ObjectKey, ObjectStoreError, PutObject};
+use forge_storage::{MemoryObjectStore, ObjectStoreRegistry};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -31,6 +31,7 @@ pub struct StoredArtifact {
     pub kind: String,
     pub citations: Vec<Citation>,
     pub tenant: String,
+    pub backend: ObjectBackendRef,
 }
 
 #[derive(Debug, thiserror::Error, Clone, PartialEq, Eq)]
@@ -62,18 +63,21 @@ pub fn artifact_object_key(tenant: &str, run_id: &str, artifact_id: &str, versio
 }
 
 pub struct RunArtifactStore {
-    objects: std::sync::Arc<dyn ObjectStore>,
+    objects: std::sync::Arc<ObjectStoreRegistry>,
     meta: Mutex<HashMap<String, StoredArtifact>>,
 }
 
 impl RunArtifactStore {
     pub fn new() -> Self {
-        Self::with_object_store(std::sync::Arc::new(MemoryObjectStore::new(
-            b"forge-run-test-key",
+        let objects = std::sync::Arc::new(MemoryObjectStore::new(b"forge-run-test-key"));
+        Self::with_registry(std::sync::Arc::new(ObjectStoreRegistry::single(
+            "memory",
+            "memory:forge-run-test",
+            objects,
         )))
     }
 
-    pub fn with_object_store(objects: std::sync::Arc<dyn ObjectStore>) -> Self {
+    pub fn with_registry(objects: std::sync::Arc<ObjectStoreRegistry>) -> Self {
         Self {
             objects,
             meta: Mutex::new(HashMap::new()),
@@ -94,7 +98,9 @@ impl RunArtifactStore {
         let key_s = artifact_object_key(tenant, &run_id.0, &id, version);
         let key =
             ObjectKey::new(key_s.clone()).map_err(|e| ArtifactError::Invalid(e.to_string()))?;
-        self.objects
+        let active = self.objects.active()?;
+        active
+            .store
             .put(PutObject {
                 key: key.clone(),
                 bytes: artifact.bytes.into(),
@@ -111,6 +117,7 @@ impl RunArtifactStore {
             kind: artifact.kind,
             citations: artifact.citations,
             tenant: tenant.to_string(),
+            backend: active.backend,
         };
         self.meta
             .lock()
@@ -137,7 +144,8 @@ impl RunArtifactStore {
         }
         let object_key =
             ObjectKey::new(key.to_string()).map_err(|e| ArtifactError::Invalid(e.to_string()))?;
-        let mut read = self.objects.open(&object_key).await?;
+        let objects = self.objects.resolve(&meta.backend)?;
+        let mut read = objects.open(&object_key).await?;
         let mut bytes = Vec::with_capacity(read.metadata.size as usize);
         while let Some(chunk) = read.body.next().await {
             let chunk = chunk?;

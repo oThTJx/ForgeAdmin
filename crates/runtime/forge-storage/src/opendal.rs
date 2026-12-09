@@ -116,22 +116,28 @@ impl ObjectStore for OpendalObjectStore {
                     self.remove_best_effort(&key).await;
                     return Err(ObjectStoreError::TooLarge { max: max_bytes });
                 }
-                writer
-                    .write(Bytes::from(chunk))
-                    .await
-                    .map_err(|error| map_opendal_error(error))?;
+                if let Err(error) = writer.write(Bytes::from(chunk)).await {
+                    let _ = writer.abort().await;
+                    self.remove_best_effort(&key).await;
+                    return Err(map_opendal_error(error));
+                }
             }
             if total == 0 {
                 let _ = writer.abort().await;
                 self.remove_best_effort(&key).await;
                 return Err(ObjectStoreError::Invalid("empty stream".into()));
             }
-            writer.close().await.map_err(map_opendal_error)?;
-            let stat = self
-                .operator
-                .stat(key.as_str())
-                .await
-                .map_err(map_opendal_error)?;
+            if let Err(error) = writer.close().await {
+                self.remove_best_effort(&key).await;
+                return Err(map_opendal_error(error));
+            }
+            let stat = match self.operator.stat(key.as_str()).await {
+                Ok(stat) => stat,
+                Err(error) => {
+                    self.remove_best_effort(&key).await;
+                    return Err(map_opendal_error(error));
+                }
+            };
             Ok(ObjectMetadata {
                 key,
                 size: total,

@@ -27,7 +27,7 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 | | |
 |--|--|
 | **Symptom** | Upload 413/timeout; download 404; reaper does nothing |
-| **Diagnose** | `/ready` `checks.object_store`; `FORGE_STORAGE_DIR` / S3 bucket; quota; audit `storage.files` |
+| **Diagnose** | `/ready` `checks.object_store`; active provider in File storage; local root or S3 bucket identity; quota; audit `storage.files` |
 | **Remediate** | Free disk / raise quota; restore missing objects after DB restore ([BACKUP.md](BACKUP.md)); run reaper with `storage.delete` |
 | **Verify** | Upload tiny file; download; delete; `/ready` still green |
 

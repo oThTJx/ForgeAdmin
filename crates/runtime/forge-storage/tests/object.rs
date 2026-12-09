@@ -8,7 +8,6 @@ use forge_storage::{
 };
 use futures_util::{stream, StreamExt};
 use std::sync::Arc;
-use std::time::Duration;
 
 fn stream_bytes(chunks: Vec<&'static [u8]>) -> forge_contracts::storage::ObjectByteStream {
     Box::pin(stream::iter(
@@ -30,8 +29,7 @@ async fn collect(body: forge_contracts::storage::ObjectByteStream) -> Vec<u8> {
 #[tokio::test]
 async fn local_put_open_round_trip_streams_bytes() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store = LocalObjectStore::new(dir.path().to_path_buf(), b"local-key".to_vec())
-        .expect("local store");
+    let store = LocalObjectStore::new(dir.path().to_path_buf()).expect("local store");
     let key = ObjectKey::generate("objects", "txt");
 
     store
@@ -51,11 +49,21 @@ async fn local_put_open_round_trip_streams_bytes() {
     assert_eq!(collect(read.body).await, b"hello-local");
 }
 
+#[test]
+fn local_backend_fingerprint_is_opaque_and_stable() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let first = LocalObjectStore::new(dir.path().to_path_buf()).expect("first");
+    let second = LocalObjectStore::new(dir.path().to_path_buf()).expect("second");
+    let first_fingerprint = first.backend_ref().fingerprint.clone();
+    assert_eq!(first_fingerprint, second.backend_ref().fingerprint);
+    assert!(!first_fingerprint.contains(&*dir.path().to_string_lossy()));
+    assert!(first_fingerprint.starts_with("local:"));
+}
+
 #[tokio::test]
 async fn local_put_stream_rejects_oversized_body() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store = LocalObjectStore::new(dir.path().to_path_buf(), b"local-key".to_vec())
-        .expect("local store");
+    let store = LocalObjectStore::new(dir.path().to_path_buf()).expect("local store");
     let key = ObjectKey::generate("objects", "bin");
     let err = store
         .put_stream(
@@ -205,8 +213,7 @@ fn upload_metadata_constructor_is_contract_owned() {
 #[tokio::test]
 async fn empty_stream_is_rejected_without_leaving_an_object() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store = LocalObjectStore::new(dir.path().to_path_buf(), b"local-key".to_vec())
-        .expect("local store");
+    let store = LocalObjectStore::new(dir.path().to_path_buf()).expect("local store");
     let key = ObjectKey::generate("objects", "bin");
     let err = store
         .put_stream(
@@ -225,19 +232,21 @@ async fn empty_stream_is_rejected_without_leaving_an_object() {
 }
 
 #[tokio::test]
-async fn token_ttl_helper_rejects_zero() {
+async fn stream_error_removes_partial_object() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store = LocalObjectStore::new(dir.path().to_path_buf(), b"local-key".to_vec())
-        .expect("local store");
+    let store = LocalObjectStore::new(dir.path().to_path_buf()).expect("local store");
+    let key = ObjectKey::generate("objects", "bin");
+    let body = Box::pin(stream::iter(vec![
+        Ok(Bytes::from_static(b"partial")),
+        Err(ObjectStoreError::Invalid("stream failed".into())),
+    ]));
     let err = store
-        .sign_upload(forge_contracts::storage::SignUploadRequest {
-            intent_id: "i1".into(),
-            key: ObjectKey::generate("objects", "txt"),
-            content_type: "text/plain".into(),
-            max_bytes: 1,
-            ttl: Duration::ZERO,
-        })
+        .put_stream(key.clone(), "application/octet-stream".into(), 64, body)
         .await
-        .expect_err("zero ttl");
+        .expect_err("stream error");
     assert!(matches!(err, ObjectStoreError::Invalid(_)));
+    assert!(matches!(
+        store.head(&key).await,
+        Err(ObjectStoreError::NotFound(_))
+    ));
 }

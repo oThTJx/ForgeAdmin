@@ -176,6 +176,11 @@ fn host_migrations() -> Vec<Migration> {
             "file-storage-backend-identity",
             forge_module_storage::PG_FILE_BACKEND_IDENTITY_SQL.to_string(),
         ),
+        Migration::new(
+            21,
+            "file-intent-cleanup-state",
+            forge_module_storage::PG_INTENT_CLEANUP_SQL.to_string(),
+        ),
     ];
     migrations
 }

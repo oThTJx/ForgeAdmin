@@ -16,6 +16,10 @@ Forge Admin is the **configuration surface**. The same host also exposes **C-end
 - Admin API never returns plaintext; UI shows configured field names only.
 - Save/disable writes audit rows (`integrations.connection`) with secret field names only (`set`/`clear`), never values.
 - Precedence: enabled DB connection overrides env bootstrap on save (HotSwap apply).
+- Exclusive default kinds (`email` / `sms` / `storage`): enabling one provider
+  demotes other enabled siblings of the same kind to standby.
+- Concurrent kinds (`payment` / `channel`): multiple providers may remain
+  enabled at once (WeChat Pay + Alipay, OA + mini-program, …).
 
 ## Admin routes
 
@@ -87,4 +91,5 @@ Set `FORGE_MEMBER_CORS_ORIGINS` for browser H5 clients. Mini-programs typically 
 | `FORGE_OAUTH_DRY_RUN` | off | Loopback-only: synthetic OAuth login; otherwise 503 until IdP adapter |
 | `FORGE_PAYMENT_DRY_RUN` | off | Loopback-only: skip RSA verify / allow dry prepay ids |
 
-Also: `FORGE_SMTP_*`, `FORGE_STORAGE_DRIVER`, `FORGE_S3_*`, `FORGE_INTEGRATIONS_PEPPER`.
+Also: `FORGE_SMTP_*`, `FORGE_STORAGE_LOCAL_ROOT`,
+`FORGE_STORAGE_UPLOAD_SIGNING_KEY`, and `FORGE_INTEGRATIONS_PEPPER`.

@@ -39,6 +39,8 @@ pub struct FileUploadIntent {
     pub storage_fingerprint: String,
     pub expires_at_unix: u64,
     pub completed_at_unix: Option<u64>,
+    pub cleanup_attempted_at_unix: Option<u64>,
+    pub cleanup_error: Option<String>,
 }
 
 pub type FileResult<T> = Result<T, String>;
@@ -52,7 +54,12 @@ pub trait FileStore: Send + Sync {
     fn create_upload_intent(&self, intent: FileUploadIntent) -> FileFuture<'_, ()>;
     fn get_upload_intent(&self, id: String) -> FileFuture<'_, Option<FileUploadIntent>>;
     fn delete_upload_intent(&self, id: String) -> FileFuture<'_, ()>;
-    fn complete_upload_intent(&self, id: String, record: FileRecord) -> FileFuture<'_, ()>;
+    fn complete_upload_intent(
+        &self,
+        id: String,
+        record: FileRecord,
+        quota_bytes_per_owner: u64,
+    ) -> FileFuture<'_, ()>;
 
     /// Sum of stored file sizes for an owner (quota accounting).
     fn owner_usage_bytes(&self, owner_id: String) -> FileFuture<'_, u64> {
@@ -66,8 +73,13 @@ pub trait FileStore: Send + Sync {
         })
     }
 
-    /// Atomically remove and return expired, incomplete upload intents.
-    fn take_expired_intents(&self, now_unix: u64) -> FileFuture<'_, Vec<FileUploadIntent>>;
+    /// Claim expired intents for cleanup without dropping the cleanup trail.
+    fn claim_expired_intents(
+        &self,
+        now_unix: u64,
+        retry_before_unix: u64,
+    ) -> FileFuture<'_, Vec<FileUploadIntent>>;
+    fn record_intent_cleanup_error(&self, id: String, error: String) -> FileFuture<'_, ()>;
 }
 
 #[derive(Debug, Clone)]
@@ -308,7 +320,12 @@ impl FileStore for MemoryFileStore {
         })
     }
 
-    fn complete_upload_intent(&self, id: String, record: FileRecord) -> FileFuture<'_, ()> {
+    fn complete_upload_intent(
+        &self,
+        id: String,
+        record: FileRecord,
+        quota_bytes_per_owner: u64,
+    ) -> FileFuture<'_, ()> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("poison");
             let idx = match guard.intents.iter().position(|i| i.id == id) {
@@ -320,6 +337,22 @@ impl FileStore for MemoryFileStore {
             }
             if guard.files.iter().any(|f| f.id == record.id) {
                 return Err(format!("file already exists: {}", record.id));
+            }
+            if quota_bytes_per_owner > 0 {
+                if let Some(owner) = record.uploaded_by.as_deref() {
+                    let used = guard
+                        .files
+                        .iter()
+                        .filter(|file| file.uploaded_by.as_deref() == Some(owner))
+                        .map(|file| file.size)
+                        .sum::<u64>();
+                    if used.saturating_add(record.size) > quota_bytes_per_owner {
+                        return Err(format!(
+                            "storage quota exceeded ({}+{} > {quota_bytes_per_owner})",
+                            used, record.size
+                        ));
+                    }
+                }
             }
             guard.intents[idx].completed_at_unix = Some(now_unix());
             guard.files.push(record);
@@ -338,19 +371,44 @@ impl FileStore for MemoryFileStore {
         })
     }
 
-    fn take_expired_intents(&self, now_unix: u64) -> FileFuture<'_, Vec<FileUploadIntent>> {
+    fn claim_expired_intents(
+        &self,
+        now_unix: u64,
+        retry_before_unix: u64,
+    ) -> FileFuture<'_, Vec<FileUploadIntent>> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("poison");
-            let mut expired = Vec::new();
-            guard.intents.retain(|intent| {
-                if intent.completed_at_unix.is_none() && intent.expires_at_unix < now_unix {
-                    expired.push(intent.clone());
-                    false
-                } else {
-                    true
+            let mut claimed = Vec::new();
+            for intent in &mut guard.intents {
+                if intent.completed_at_unix.is_none()
+                    && intent.expires_at_unix < now_unix
+                    && intent
+                        .cleanup_attempted_at_unix
+                        .map(|attempted| attempted < retry_before_unix)
+                        .unwrap_or(true)
+                {
+                    intent.cleanup_attempted_at_unix = Some(now_unix);
+                    intent.cleanup_error = None;
+                    claimed.push(intent.clone());
                 }
-            });
-            Ok(expired)
+            }
+            Ok(claimed)
+        })
+    }
+
+    fn record_intent_cleanup_error(&self, id: String, error: String) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            if let Some(intent) = self
+                .inner
+                .lock()
+                .expect("poison")
+                .intents
+                .iter_mut()
+                .find(|intent| intent.id == id)
+            {
+                intent.cleanup_error = Some(error);
+            }
+            Ok(())
         })
     }
 }

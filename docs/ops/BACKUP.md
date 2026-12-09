@@ -8,7 +8,7 @@ database (never overwrite production with a restore rehearsal).
 ```powershell
 # Source DB must be reachable (dev-admin-stack or staging replica).
 $env:FORGE_DATABASE_URL = "postgres://postgres@127.0.0.1:55432/forge"
-$env:FORGE_STORAGE_DIR = "$PWD/.dev/files"
+$env:FORGE_STORAGE_LOCAL_ROOT = "$PWD/.dev/files"
 powershell -File scripts/backup-restore.ps1
 # Unix twin:
 # bash scripts/backup-restore.sh
@@ -18,7 +18,7 @@ What the script does:
 
 1. `pg_dump` (custom format) of `FORGE_DATABASE_URL`
 2. `createdb` + `pg_restore` into `forge_restore_<timestamp>`
-3. Orphan object check: files under `FORGE_STORAGE_DIR` must appear in
+3. Orphan object check: files under `FORGE_STORAGE_LOCAL_ROOT` must appear in
    `forge_files.stored_name` (ignores `uploads/` / `tmp/` intent prefixes)
 4. `cargo test -p forge-contracts --test upgrade_formats` (0.1 format checksum)
 5. Boots `forge-admin` against the scratch URL and waits for `/ready`
@@ -63,7 +63,8 @@ retention job:
 
 Follow the platform Postgres backup cadence in your environment runbook. Prefer
 logical dumps (`pg_dump --format=custom`) plus object-store snapshots of
-`FORGE_STORAGE_DIR` (or the S3 bucket when `FORGE_STORAGE_DRIVER=s3`). Run tables
+`FORGE_STORAGE_LOCAL_ROOT` for local storage (including its `.forge-meta/`
+sidecars) or the active S3 bucket. Run tables
 (`agent_run`, `agent_run_step`) are absent when the feature is off — no empty
 stubs in the 0.1.x binary.
 

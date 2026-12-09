@@ -46,7 +46,7 @@ pnpm dev              # Ant Design Pro :5180
 
 > **可观测**：默认输出 `tracing` 到 stderr。以 `cargo run -p forge-admin-server --features otel` 构建并设置 `FORGE_OTLP_ENDPOINT=http://127.0.0.1:4317` 即导出 OTLP（gRPC）；接入 Langfuse/Tempo/Jaeger 等外部系统。该构建同时启用 W3C 跨 HTTP 追踪：入站 `traceparent` 会作为 `http.request` span 的父上下文（响应回显 `x-trace-id` 便于排查），出站可调用 `forge_obs::inject_traceparent(&mut headers)` 继续链路；未带或非法 `traceparent` 时自建根 span。
 
-> **文件存储**：字节落 `FORGE_STORAGE_DIR`（默认 `./data/files`），元数据落 `forge_files`。上传受 `FORGE_MAX_UPLOAD_BYTES`（默认 10 MiB）与 `FORGE_UPLOAD_EXTS`（逗号分隔扩展名白名单）限制；列表/下载按上传者 + `storage.access.all` 范围过滤。
+> **文件存储**：本地磁盘是默认后端，根目录由 `FORGE_STORAGE_LOCAL_ROOT`（默认 `./data/files`）固定；S3 / OSS 兼容后端在 Admin → 文件配置中切换。文件元数据落在 `forge_files`，并记录 provider/fingerprint。上传使用签名、限大小的流式 API 代理；列表/下载按上传者 + `storage.access.all` 范围过滤。
 
 > **Excel 导入/导出**：`mount_resource_crud` 自动为每个资源挂载 `GET {prefix}/export.xlsx`（按当前筛选与数据范围导出，10,000 行上限）与 `POST {prefix}/import`（body `{"content_base64":"..."}`，首行表头须为资源字段名，逐行走 `create` 权限与审计，单批 5,000 行）。订单页已提供「导出 Excel / 导入 Excel」按钮与失败行提示。
 

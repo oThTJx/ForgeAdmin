@@ -58,3 +58,54 @@ async fn quota_config_is_honored_on_state() {
     );
     assert_eq!(state.config().quota_bytes_per_owner, 100);
 }
+
+#[tokio::test]
+async fn completion_rejects_quota_overrun_atomically() {
+    let store = MemoryFileStore::new();
+    let base = FileRecord {
+        id: "first".into(),
+        name: "a.txt".into(),
+        stored_name: "a.txt".into(),
+        size: 10,
+        content_type: Some("text/plain".into()),
+        sha256: "x".into(),
+        uploaded_by: Some("alice".into()),
+        storage_provider: "local".into(),
+        storage_fingerprint: "local:test".into(),
+        created_at_unix: 1,
+    };
+    store.insert(base).await.unwrap();
+    let intent = forge_module_storage::FileUploadIntent {
+        id: "intent".into(),
+        object_key: "b.txt".into(),
+        filename: "b.txt".into(),
+        content_type: "text/plain".into(),
+        expected_size: 10,
+        uploaded_by: "alice".into(),
+        storage_provider: "local".into(),
+        storage_fingerprint: "local:test".into(),
+        expires_at_unix: 100,
+        completed_at_unix: None,
+        cleanup_attempted_at_unix: None,
+        cleanup_error: None,
+    };
+    store.create_upload_intent(intent).await.unwrap();
+    let second = FileRecord {
+        id: "second".into(),
+        name: "b.txt".into(),
+        stored_name: "b.txt".into(),
+        size: 10,
+        content_type: Some("text/plain".into()),
+        sha256: "y".into(),
+        uploaded_by: Some("alice".into()),
+        storage_provider: "local".into(),
+        storage_fingerprint: "local:test".into(),
+        created_at_unix: 2,
+    };
+    let err = store
+        .complete_upload_intent("intent".into(), second, 15)
+        .await
+        .expect_err("quota overrun");
+    assert!(err.contains("quota"), "{err}");
+    assert!(store.get("second".into()).await.unwrap().is_none());
+}

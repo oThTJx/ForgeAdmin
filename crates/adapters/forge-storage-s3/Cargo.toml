@@ -12,10 +12,10 @@ forge-contracts = { workspace = true }
 forge-storage = { workspace = true }
 bytes = { workspace = true }
 futures-util = { workspace = true }
-http = { workspace = true }
 opendal = { workspace = true, features = ["services-s3", "reqwest-rustls-tls"] }
 sha2 = { workspace = true }
 hex = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

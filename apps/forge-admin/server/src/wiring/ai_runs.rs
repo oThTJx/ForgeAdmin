@@ -53,7 +53,7 @@ pub struct AgentRunHandles {
 
 pub async fn build_agent_runs(
     db: &PgDatabase,
-    object_store: Arc<dyn forge_contracts::storage::ObjectStore>,
+    object_store: Arc<forge_storage::ObjectStoreRegistry>,
     run_kinds: Vec<String>,
 ) -> Result<AgentRunHandles, String> {
     use forge_run::{PgDedupe, PgRunStore, RunLifecycleStore, RunTrigger};
@@ -77,7 +77,7 @@ pub async fn build_agent_runs(
             Some(Arc::new(CaseAnalysisTracer::with_components(
                 "host",
                 store.clone() as Arc<dyn RunStore>,
-                Arc::new(forge_run::RunArtifactStore::with_object_store(object_store)),
+                Arc::new(forge_run::RunArtifactStore::with_registry(object_store)),
             )))
         } else {
             let _ = object_store;

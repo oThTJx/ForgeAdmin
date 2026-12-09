@@ -8,11 +8,9 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
-use forge_contracts::storage::{
-    ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectStoreError, SignUploadRequest,
-};
+use forge_contracts::storage::{ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectStoreError};
 use forge_kernel::core::permissions_grant;
-use forge_storage::verify_upload_token;
+use forge_storage::{sign_upload_token, verify_upload_token};
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use futures_util::StreamExt;
 use http::{HeaderMap, Method, StatusCode};
@@ -21,7 +19,6 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
 use uuid::Uuid;
 
 pub type SharedStorage = Arc<StorageState>;
@@ -206,7 +203,7 @@ async fn storage_capabilities(
     Ok(Json(json!({
         "provider": active.backend.provider,
         "backend_fingerprint": active.backend.fingerprint,
-        "direct_upload": true,
+        "upload_mode": "api_proxy",
         "max_bytes": state.config().max_bytes,
         "quota_bytes_per_owner": state.config().quota_bytes_per_owner,
         "allowed_exts": state.config().allowed_exts,
@@ -248,7 +245,7 @@ async fn create_upload_url(
     let active = state.registry().active().map_err(map_object_err)?;
     let intent_id = Uuid::new_v4().to_string();
     let object_key = format!("uploads/{}.{}", Uuid::new_v4(), ext);
-    let key = ObjectKey::new(object_key.clone()).map_err(map_object_err)?;
+    ObjectKey::new(object_key.clone()).map_err(map_object_err)?;
     let expires_at = forge_auth::unix_now().saturating_add(state.config().upload_intent_ttl_secs);
     let intent = FileUploadIntent {
         id: intent_id.clone(),
@@ -261,6 +258,8 @@ async fn create_upload_url(
         storage_fingerprint: active.backend.fingerprint.clone(),
         expires_at_unix: expires_at,
         completed_at_unix: None,
+        cleanup_attempted_at_unix: None,
+        cleanup_error: None,
     };
     state
         .store()
@@ -268,31 +267,23 @@ async fn create_upload_url(
         .await
         .map_err(WebError::Internal)?;
 
-    let signed = match active
-        .store
-        .sign_upload(SignUploadRequest {
-            intent_id: intent_id.clone(),
-            key,
-            content_type: input.content_type,
-            max_bytes: input.expected_size,
-            ttl: Duration::from_secs(state.config().upload_intent_ttl_secs),
-        })
-        .await
-    {
-        Ok(signed) => signed,
-        Err(error) => {
-            let _ = state.store().delete_upload_intent(intent_id).await;
-            return Err(map_object_err(error));
-        }
-    };
+    let expires_at_unix_ms = expires_at.saturating_mul(1000);
+    let token = sign_upload_token(
+        state.upload_signing_key(),
+        &intent_id,
+        &object_key,
+        &input.content_type,
+        input.expected_size,
+        expires_at_unix_ms,
+    );
 
     Ok(Json(json!({
         "intent_id": intent_id,
-        "delivery": signed.delivery,
-        "url": signed.url,
+        "delivery": "api_proxy",
+        "url": format!("/files/upload?token={token}"),
         "key": object_key,
         "expires_at": expires_at,
-        "headers": signed.headers,
+        "headers": { "content-type": input.content_type },
         "expected_sha256": input.expected_sha256,
     })))
 }
@@ -388,7 +379,11 @@ async fn complete_upload(
     };
     if let Err(error) = state
         .store()
-        .complete_upload_intent(intent_id.clone(), record.clone())
+        .complete_upload_intent(
+            intent_id.clone(),
+            record.clone(),
+            state.config().quota_bytes_per_owner,
+        )
         .await
     {
         let _ = objects.delete(&key).await;
@@ -568,12 +563,13 @@ async fn reaper_expired_intents(
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.delete")?;
+    let now = forge_auth::unix_now();
     let expired = state
         .store()
-        .take_expired_intents(forge_auth::unix_now())
+        .claim_expired_intents(now, now.saturating_sub(300))
         .await
         .map_err(WebError::Internal)?;
-    let purged = expired.len();
+    let mut purged = 0usize;
     let mut objects_deleted = 0usize;
     let mut object_errors = 0usize;
     for intent in expired {
@@ -581,6 +577,10 @@ async fn reaper_expired_intents(
             Ok(key) => key,
             Err(_) => {
                 object_errors += 1;
+                let _ = state
+                    .store()
+                    .record_intent_cleanup_error(intent.id, "invalid object key".into())
+                    .await;
                 continue;
             }
         };
@@ -588,12 +588,29 @@ async fn reaper_expired_intents(
             Ok(objects) => objects,
             Err(_) => {
                 object_errors += 1;
+                let _ = state
+                    .store()
+                    .record_intent_cleanup_error(intent.id, "storage backend unavailable".into())
+                    .await;
                 continue;
             }
         };
         match objects.delete(&key).await {
-            Ok(()) | Err(ObjectStoreError::NotFound(_)) => objects_deleted += 1,
-            Err(_) => object_errors += 1,
+            Ok(()) | Err(ObjectStoreError::NotFound(_)) => {
+                if state.store().delete_upload_intent(intent.id).await.is_ok() {
+                    purged += 1;
+                    objects_deleted += 1;
+                } else {
+                    object_errors += 1;
+                }
+            }
+            Err(error) => {
+                object_errors += 1;
+                let _ = state
+                    .store()
+                    .record_intent_cleanup_error(intent.id, error.to_string())
+                    .await;
+            }
         }
     }
     append_audit(

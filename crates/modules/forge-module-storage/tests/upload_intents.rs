@@ -18,6 +18,8 @@ fn sample_intent(id: &str, owner: &str) -> FileUploadIntent {
         storage_fingerprint: "local:test".into(),
         expires_at_unix: 4_000_000_000,
         completed_at_unix: None,
+        cleanup_attempted_at_unix: None,
+        cleanup_error: None,
     }
 }
 
@@ -77,20 +79,27 @@ async fn memory_intent_preserves_backend_identity() {
 }
 
 #[tokio::test]
-async fn memory_take_expired_returns_each_intent_once() {
+async fn memory_claim_expired_intents_uses_retry_lease() {
     let store = MemoryFileStore::new();
     let mut expired = sample_intent("expired", "alice");
     expired.expires_at_unix = 10;
     let mut live = sample_intent("live", "alice");
-    live.expires_at_unix = 30;
+    live.expires_at_unix = 100;
     store.create_upload_intent(expired).await.unwrap();
     store.create_upload_intent(live).await.unwrap();
 
-    let taken = store.take_expired_intents(20).await.unwrap();
+    let taken = store.claim_expired_intents(20, 0).await.unwrap();
     assert_eq!(taken.len(), 1);
     assert_eq!(taken[0].id, "expired");
     assert_eq!(taken[0].storage_provider, "local");
-    assert!(store.take_expired_intents(20).await.unwrap().is_empty());
+    assert!(store
+        .claim_expired_intents(21, 19)
+        .await
+        .unwrap()
+        .is_empty());
+    let retried = store.claim_expired_intents(31, 30).await.unwrap();
+    assert_eq!(retried.len(), 1);
+    assert_eq!(retried[0].id, "expired");
     assert!(store
         .get_upload_intent("live".into())
         .await
@@ -99,14 +108,20 @@ async fn memory_take_expired_returns_each_intent_once() {
 }
 
 #[tokio::test]
-async fn expired_intent_is_removed_before_object_cleanup() {
+async fn expired_intent_is_retained_until_cleanup_completes() {
     let store = MemoryFileStore::new();
     let mut expired = sample_intent("cleanup", "alice");
     expired.expires_at_unix = 1;
     store.create_upload_intent(expired.clone()).await.unwrap();
-    let taken = store.take_expired_intents(2).await.unwrap();
+    let taken = store.claim_expired_intents(2, 0).await.unwrap();
     assert_eq!(taken[0].object_key, expired.object_key);
-    assert!(store.get_upload_intent(expired.id).await.unwrap().is_none());
+    assert!(store.get_upload_intent(expired.id).await.unwrap().is_some());
+    store.delete_upload_intent("cleanup".into()).await.unwrap();
+    assert!(store
+        .get_upload_intent("cleanup".into())
+        .await
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]
@@ -119,7 +134,7 @@ async fn memory_complete_is_one_time() {
         .expect("create");
     let record = sample_record("file-2", "bob", &intent.object_key);
     store
-        .complete_upload_intent("intent-2".into(), record.clone())
+        .complete_upload_intent("intent-2".into(), record.clone(), 0)
         .await
         .expect("complete");
     let done = store
@@ -138,7 +153,7 @@ async fn memory_complete_is_one_time() {
         intent.object_key
     );
     let err = store
-        .complete_upload_intent("intent-2".into(), record)
+        .complete_upload_intent("intent-2".into(), record, 0)
         .await
         .expect_err("already completed");
     assert!(
@@ -154,6 +169,7 @@ async fn memory_missing_intent_fails() {
         .complete_upload_intent(
             "missing".into(),
             sample_record("file-x", "carol", "uploads/x.png"),
+            0,
         )
         .await
         .expect_err("missing");
@@ -224,6 +240,7 @@ mod postgres {
             .complete_upload_intent(
                 intent_id.clone(),
                 sample_record(&file_id, "dave", &intent.object_key),
+                0,
             )
             .await
             .expect("complete");
@@ -235,7 +252,7 @@ mod postgres {
     }
 
     #[tokio::test]
-    async fn pg_take_expired_returns_each_intent_once() {
+    async fn pg_claim_expired_intents_uses_retry_lease() {
         let Some(store) = open_store().await else {
             return;
         };
@@ -245,10 +262,10 @@ mod postgres {
         expired.expires_at_unix = 10;
         store.create_upload_intent(expired).await.unwrap();
 
-        let taken = store.take_expired_intents(20).await.unwrap();
+        let taken = store.claim_expired_intents(20, 0).await.unwrap();
         assert!(taken.iter().any(|intent| intent.id == expired_id));
         assert!(!store
-            .take_expired_intents(20)
+            .claim_expired_intents(21, 19)
             .await
             .unwrap()
             .iter()
@@ -279,6 +296,7 @@ mod postgres {
             .complete_upload_intent(
                 intent_id.clone(),
                 sample_record(&file_id, "erin", &intent.object_key),
+                0,
             )
             .await
             .expect_err("conflict");
@@ -297,6 +315,36 @@ mod postgres {
         assert_eq!(existing.stored_name, "uploads/other.png");
         assert_eq!(existing.uploaded_by.as_deref(), Some("other"));
     }
+
+    #[tokio::test]
+    async fn pg_complete_enforces_quota_inside_transaction() {
+        let Some(store) = open_store().await else {
+            return;
+        };
+        let suffix = unique_suffix();
+        let owner = format!("quota-{suffix}");
+        store
+            .insert(sample_record(
+                &format!("file-existing-{suffix}"),
+                &owner,
+                "uploads/existing.png",
+            ))
+            .await
+            .unwrap();
+        let intent_id = format!("intent-quota-{suffix}");
+        let intent = sample_intent(&intent_id, &owner);
+        store.create_upload_intent(intent.clone()).await.unwrap();
+        let err = store
+            .complete_upload_intent(
+                intent_id.clone(),
+                sample_record(&format!("file-quota-{suffix}"), &owner, &intent.object_key),
+                20,
+            )
+            .await
+            .expect_err("quota");
+        assert!(err.contains("quota"), "{err}");
+        assert!(store.get_upload_intent(intent_id).await.unwrap().is_some());
+    }
 }
 
 mod http {
@@ -308,7 +356,7 @@ mod http {
     };
     use forge_contracts::storage::{
         ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead, ObjectStore, ObjectStoreError,
-        ObjectStoreFuture, PutObject, SignUploadRequest, SignedUpload, UploadDelivery,
+        ObjectStoreFuture, PutObject,
     };
     use forge_kernel::core::AttrMap;
     use forge_module_storage::{
@@ -415,22 +463,6 @@ mod http {
                 self.deletes.lock().unwrap().push(key.as_str().to_string());
                 self.objects.lock().unwrap().remove(key.as_str());
                 Ok(())
-            })
-        }
-        fn sign_upload<'a>(
-            &'a self,
-            req: SignUploadRequest,
-        ) -> ObjectStoreFuture<'a, SignedUpload> {
-            Box::pin(async move {
-                Ok(SignedUpload {
-                    key: req.key,
-                    delivery: UploadDelivery::ApiProxy,
-                    url: "https://example.test/presigned-put".into(),
-                    expires_at_unix_ms: 9_999_999_999,
-                    content_type: req.content_type,
-                    max_bytes: req.max_bytes,
-                    headers: Default::default(),
-                })
             })
         }
     }
@@ -595,6 +627,8 @@ mod http {
             storage_fingerprint: "local:test".into(),
             expires_at_unix: 1,
             completed_at_unix: None,
+            cleanup_attempted_at_unix: None,
+            cleanup_error: None,
         };
         fx.metadata.create_upload_intent(intent).await.unwrap();
         let response = call(

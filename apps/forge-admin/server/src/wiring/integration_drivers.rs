@@ -129,10 +129,8 @@ pub async fn build_s3_from_vault(
 
 pub fn build_local_from_defaults(
     root: &PathBuf,
-    signing_key: &[u8],
 ) -> Result<(Arc<dyn ObjectStore>, ObjectBackendRef), String> {
-    let store = LocalObjectStore::new(root.clone(), signing_key.to_vec())
-        .map_err(|error| error.to_string())?;
+    let store = LocalObjectStore::new(root.clone()).map_err(|error| error.to_string())?;
     let backend = store.backend_ref().clone();
     Ok((Arc::new(store), backend))
 }

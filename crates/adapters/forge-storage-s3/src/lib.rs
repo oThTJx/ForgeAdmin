@@ -2,14 +2,13 @@
 
 use forge_contracts::storage::{
     ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead, ObjectStore,
-    ObjectStoreError, ObjectStoreFuture, PutObject, SignUploadRequest, SignedUpload,
-    UploadDelivery,
+    ObjectStoreError, ObjectStoreFuture, PutObject,
 };
 use forge_storage::{map_opendal_error, OpendalObjectStore};
 use opendal::services::S3;
 use opendal::Operator;
+use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum S3AddressingStyle {
@@ -168,15 +167,15 @@ impl S3ObjectStore {
     }
 
     pub fn fingerprint(config: &S3Config) -> String {
-        let identity = format!(
-            "s3|{}|{}|{}|{}|{}|{}",
-            config.endpoint.as_deref().unwrap_or("aws-default"),
-            config.bucket.trim(),
-            config.region.trim(),
-            config.prefix.trim_matches('/'),
-            config.addressing_style.as_str(),
-            config.allow_http,
-        );
+        let identity = json!({
+            "endpoint": config.endpoint.as_deref().unwrap_or("aws-default"),
+            "bucket": config.bucket.trim(),
+            "region": config.region.trim(),
+            "prefix": config.prefix.trim_matches('/'),
+            "addressing_style": config.addressing_style.as_str(),
+            "allow_http": config.allow_http,
+        })
+        .to_string();
         format!("s3:{}", hex::encode(Sha256::digest(identity.as_bytes())))
     }
 }
@@ -206,56 +205,5 @@ impl ObjectStore for S3ObjectStore {
 
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()> {
         self.inner.delete(key)
-    }
-
-    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
-        Box::pin(async move {
-            if req.ttl.is_zero() {
-                return Err(ObjectStoreError::Invalid(
-                    "upload ttl must be greater than zero".into(),
-                ));
-            }
-            let presigned = self
-                .inner
-                .operator()
-                .presign_write_with(req.key.as_str(), req.ttl)
-                .content_type(&req.content_type)
-                .await
-                .map_err(map_opendal_error)?;
-            if presigned.method() != http::Method::PUT {
-                return Err(ObjectStoreError::Backend(
-                    "S3 presigner returned a non-PUT request".into(),
-                ));
-            }
-            let url = presigned.uri().to_string();
-            if !url.contains("X-Amz-Algorithm=")
-                || !url.contains("X-Amz-Credential=")
-                || !url.contains("X-Amz-Signature=")
-            {
-                return Err(ObjectStoreError::Backend(
-                    "S3 presigner returned an unsigned URL".into(),
-                ));
-            }
-            let headers = presigned
-                .header()
-                .iter()
-                .filter_map(|(name, value)| {
-                    value
-                        .to_str()
-                        .ok()
-                        .map(|value| (name.as_str().to_ascii_lowercase(), value.to_string()))
-                })
-                .collect::<BTreeMap<_, _>>();
-            Ok(SignedUpload {
-                key: req.key,
-                delivery: UploadDelivery::Direct,
-                url,
-                expires_at_unix_ms: forge_contracts::storage::now_unix_ms()
-                    .saturating_add(req.ttl.as_millis() as u64),
-                content_type: req.content_type,
-                max_bytes: req.max_bytes,
-                headers,
-            })
-        })
     }
 }

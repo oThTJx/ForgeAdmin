@@ -2325,8 +2325,8 @@ dependencies = [
  "forge-storage",
  "futures-util",
  "hex",
- "http",
  "opendal",
+ "serde_json",
  "sha2 0.10.9",
  "tokio",
 ]

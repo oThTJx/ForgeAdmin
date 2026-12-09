@@ -19,11 +19,7 @@ async fn storage_apply_failure_keeps_previous_registry_active() {
         local_root: root.path().to_path_buf(),
         upload_signing_key: b"storage-runtime-test-key-32-bytes".to_vec(),
     };
-    let local = LocalObjectStore::new(
-        defaults.local_root.clone(),
-        defaults.upload_signing_key.clone(),
-    )
-    .expect("local");
+    let local = LocalObjectStore::new(defaults.local_root.clone()).expect("local");
     let backend = local.backend_ref().clone();
     let registry = Arc::new(ObjectStoreRegistry::single(
         backend.provider,
@@ -56,6 +52,88 @@ async fn storage_apply_failure_keeps_previous_registry_active() {
     );
 
     let result = runtime.after_save("s3").await;
+    assert!(result.is_err());
+    assert_eq!(registry.active().unwrap().backend.provider, "local");
+}
+
+#[tokio::test]
+async fn storage_probe_failure_keeps_previous_registry_active() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let defaults = StorageRuntimeDefaults {
+        local_root: root.path().to_path_buf(),
+        upload_signing_key: b"storage-runtime-test-key-32-bytes".to_vec(),
+    };
+    let local = LocalObjectStore::new(defaults.local_root.clone()).expect("local");
+    let backend = local.backend_ref().clone();
+    let registry = Arc::new(ObjectStoreRegistry::single(
+        backend.provider,
+        backend.fingerprint,
+        Arc::new(local),
+    ));
+    let store = Arc::new(MemoryConnectionStore::with_pepper(b"test-pepper").unwrap());
+    store
+        .upsert(
+            "s3",
+            "storage",
+            true,
+            json!({
+                "bucket": "forge-test",
+                "region": "auto",
+                "endpoint": "http://127.0.0.1:1",
+                "addressing_style": "path",
+                "allow_http": true,
+                "credential_mode": "static"
+            }),
+            BTreeMap::from([
+                ("access_key_id".into(), Some("access".into())),
+                ("secret_access_key".into(), Some("secret".into())),
+            ]),
+        )
+        .await
+        .unwrap();
+    let runtime = IntegrationsRuntime::with_secrets(
+        store,
+        Arc::new(LogEmailTransport),
+        Arc::new(DisabledSmsTransport::default()),
+        defaults,
+        registry.clone(),
+        empty_platform_secrets(),
+    );
+
+    let result = runtime.after_save("s3").await;
+    assert!(result.is_err());
+    assert_eq!(registry.active().unwrap().backend.provider, "local");
+}
+
+#[tokio::test]
+async fn disabling_last_storage_provider_is_rejected_and_keeps_local_active() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let defaults = StorageRuntimeDefaults {
+        local_root: root.path().to_path_buf(),
+        upload_signing_key: b"storage-runtime-test-key-32-bytes".to_vec(),
+    };
+    let local = LocalObjectStore::new(defaults.local_root.clone()).expect("local");
+    let backend = local.backend_ref().clone();
+    let registry = Arc::new(ObjectStoreRegistry::single(
+        backend.provider,
+        backend.fingerprint,
+        Arc::new(local),
+    ));
+    let store = Arc::new(MemoryConnectionStore::with_pepper(b"test-pepper").unwrap());
+    store
+        .upsert("local", "storage", false, json!({}), BTreeMap::new())
+        .await
+        .unwrap();
+    let runtime = IntegrationsRuntime::with_secrets(
+        store,
+        Arc::new(LogEmailTransport),
+        Arc::new(DisabledSmsTransport::default()),
+        defaults,
+        registry.clone(),
+        empty_platform_secrets(),
+    );
+
+    let result = runtime.after_save("local").await;
     assert!(result.is_err());
     assert_eq!(registry.active().unwrap().backend.provider, "local");
 }

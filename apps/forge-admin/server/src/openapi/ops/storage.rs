@@ -3,7 +3,7 @@
 use forge_web_axum::OpenApiBuilder;
 use http::Method;
 
-use crate::openapi::common::protected;
+use crate::openapi::common::{protected, public_op};
 
 /// Storage plugin file routes.
 pub fn document_storage_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
@@ -19,7 +19,7 @@ pub fn document_storage_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             "/admin/files/capabilities",
             protected(
                 "storageCapabilities",
-                "Storage driver capabilities (direct upload, etc.)",
+                "Storage provider capabilities and upload mode",
                 "ops",
                 "storage.access",
             )
@@ -27,27 +27,26 @@ pub fn document_storage_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::POST,
-            "/admin/files",
-            protected(
-                "uploadFile",
-                "Upload file (base64)",
-                "ops",
-                "storage.upload",
-            )
-            .json_request("FileUploadRequest")
-            .json_response("200", "RecordEnvelope"),
-        )
-        .operation(
-            Method::POST,
             "/admin/files/upload-url",
             protected(
                 "createUploadUrl",
-                "Create direct-upload intent and signed URL",
+                "Create a size-bounded upload intent and signed API-proxy URL",
                 "ops",
                 "storage.upload",
             )
             .json_request("FileUploadUrlRequest")
             .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/files/upload",
+            public_op(
+                "uploadLocalObject",
+                "Upload bytes through a signed local-storage URL",
+                "ops",
+            )
+            .query_param("token", "Signed upload token")
+            .response("204", "Uploaded"),
         )
         .operation(
             Method::POST,

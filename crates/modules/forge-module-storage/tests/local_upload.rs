@@ -54,8 +54,7 @@ async fn fixture() -> Fixture {
     let session = auth.login("alice", "secret").await.unwrap().session_id;
 
     let temp = tempfile::tempdir().expect("tempdir");
-    let local = LocalObjectStore::new(temp.path().to_path_buf(), b"upload-test-key".to_vec())
-        .expect("local");
+    let local = LocalObjectStore::new(temp.path().to_path_buf()).expect("local");
     let backend = local.backend_ref().clone();
     let objects: Arc<dyn ObjectStore> = Arc::new(local);
     let registry = Arc::new(ObjectStoreRegistry::single(

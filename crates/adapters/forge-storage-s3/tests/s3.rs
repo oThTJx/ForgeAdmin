@@ -1,6 +1,5 @@
-use forge_contracts::storage::{ObjectKey, ObjectStore, ObjectStoreError, SignUploadRequest};
+use forge_contracts::storage::ObjectStoreError;
 use forge_storage_s3::{S3AddressingStyle, S3Config, S3CredentialMode, S3ObjectStore};
-use std::time::Duration;
 
 fn static_config(style: S3AddressingStyle, endpoint: &str) -> S3Config {
     S3Config {
@@ -19,72 +18,18 @@ fn static_config(style: S3AddressingStyle, endpoint: &str) -> S3Config {
     }
 }
 
-async fn presign(store: &S3ObjectStore) -> forge_contracts::storage::SignedUpload {
-    store
-        .sign_upload(SignUploadRequest {
-            intent_id: "intent-1".into(),
-            key: ObjectKey::new("photo.png").unwrap(),
-            content_type: "image/png".into(),
-            max_bytes: 2048,
-            ttl: Duration::from_secs(120),
-        })
-        .await
-        .expect("presign")
-}
-
-#[tokio::test]
-async fn path_style_presign_targets_endpoint_bucket_and_key() {
-    let store = S3ObjectStore::connect(static_config(
+#[test]
+fn path_and_virtual_host_addressing_construct() {
+    S3ObjectStore::connect(static_config(
         S3AddressingStyle::Path,
         "http://127.0.0.1:9000",
     ))
     .expect("connect");
-    let signed = presign(&store).await;
-    assert!(signed
-        .url
-        .starts_with("http://127.0.0.1:9000/forge-test/objects/photo.png?"));
-}
-
-#[tokio::test]
-async fn virtual_host_presign_puts_bucket_in_host() {
-    let store = S3ObjectStore::connect(static_config(
+    S3ObjectStore::connect(static_config(
         S3AddressingStyle::VirtualHost,
         "https://s3.example.com",
     ))
     .expect("connect");
-    let signed = presign(&store).await;
-    assert!(signed
-        .url
-        .starts_with("https://forge-test.s3.example.com/objects/photo.png?"));
-}
-
-#[tokio::test]
-async fn presign_binds_content_type_header() {
-    let store = S3ObjectStore::connect(static_config(
-        S3AddressingStyle::Path,
-        "https://s3.example.com",
-    ))
-    .expect("connect");
-    let signed = presign(&store).await;
-    assert_eq!(
-        signed.headers.get("content-type").map(String::as_str),
-        Some("image/png")
-    );
-    assert_eq!(signed.content_type, "image/png");
-}
-
-#[tokio::test]
-async fn presign_requires_real_sigv4_query() {
-    let store = S3ObjectStore::connect(static_config(
-        S3AddressingStyle::Path,
-        "https://s3.example.com",
-    ))
-    .expect("connect");
-    let signed = presign(&store).await;
-    assert!(signed.url.contains("X-Amz-Algorithm=AWS4-HMAC-SHA256"));
-    assert!(signed.url.contains("X-Amz-Credential="));
-    assert!(signed.url.contains("X-Amz-Signature="));
-    assert!(signed.url.contains("X-Amz-Expires=120"));
 }
 
 #[test]

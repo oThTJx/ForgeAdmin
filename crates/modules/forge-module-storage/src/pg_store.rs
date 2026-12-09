@@ -30,6 +30,16 @@ ALTER TABLE forge_file_upload_intents
     ADD COLUMN IF NOT EXISTS storage_fingerprint TEXT NOT NULL DEFAULT 'unavailable';
 "#;
 
+pub const INTENT_CLEANUP_SQL: &str = r#"
+ALTER TABLE forge_file_upload_intents
+    ADD COLUMN IF NOT EXISTS cleanup_attempted_at_unix BIGINT;
+ALTER TABLE forge_file_upload_intents
+    ADD COLUMN IF NOT EXISTS cleanup_error TEXT;
+CREATE INDEX IF NOT EXISTS forge_file_upload_intents_cleanup_idx
+    ON forge_file_upload_intents (expires_at_unix, cleanup_attempted_at_unix)
+    WHERE completed_at_unix IS NULL;
+"#;
+
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_files (
     id TEXT PRIMARY KEY,
@@ -81,6 +91,8 @@ type IntentRow = (
     String,
     i64,
     Option<i64>,
+    Option<i64>,
+    Option<String>,
 );
 
 fn row_to_record(r: Row) -> FileRecord {
@@ -122,6 +134,8 @@ fn row_to_intent(r: IntentRow) -> FileUploadIntent {
         storage_fingerprint,
         expires_at_unix,
         completed_at_unix,
+        cleanup_attempted_at_unix,
+        cleanup_error,
     ) = r;
     FileUploadIntent {
         id,
@@ -134,13 +148,15 @@ fn row_to_intent(r: IntentRow) -> FileUploadIntent {
         storage_fingerprint,
         expires_at_unix: expires_at_unix as u64,
         completed_at_unix: completed_at_unix.map(|v| v as u64),
+        cleanup_attempted_at_unix: cleanup_attempted_at_unix.map(|v| v as u64),
+        cleanup_error,
     }
 }
 
 const SELECT_COLS: &str =
     "id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix";
 
-const INTENT_COLS: &str = "id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix";
+const INTENT_COLS: &str = "id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error";
 
 fn now_unix() -> i64 {
     std::time::SystemTime::now()
@@ -161,6 +177,14 @@ impl PgFileStore {
 
     pub async fn ensure_schema(&self) -> FileResult<()> {
         sqlx::raw_sql(SCHEMA_SQL)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+        sqlx::raw_sql(FILE_BACKEND_IDENTITY_SQL)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+        sqlx::raw_sql(INTENT_CLEANUP_SQL)
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -242,8 +266,8 @@ impl FileStore for PgFileStore {
         Box::pin(async move {
             sqlx::query(
                 "INSERT INTO forge_file_upload_intents
-                    (id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+                    (id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
             )
             .bind(&intent.id)
             .bind(&intent.object_key)
@@ -255,6 +279,8 @@ impl FileStore for PgFileStore {
             .bind(&intent.storage_fingerprint)
             .bind(intent.expires_at_unix as i64)
             .bind(intent.completed_at_unix.map(|v| v as i64))
+            .bind(intent.cleanup_attempted_at_unix.map(|v| v as i64))
+            .bind(&intent.cleanup_error)
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -285,9 +311,37 @@ impl FileStore for PgFileStore {
         })
     }
 
-    fn complete_upload_intent(&self, id: String, record: FileRecord) -> FileFuture<'_, ()> {
+    fn complete_upload_intent(
+        &self,
+        id: String,
+        record: FileRecord,
+        quota_bytes_per_owner: u64,
+    ) -> FileFuture<'_, ()> {
         Box::pin(async move {
             let mut tx = self.db.pool().begin().await.map_err(|e| e.to_string())?;
+            if quota_bytes_per_owner > 0 {
+                if let Some(owner) = record.uploaded_by.as_deref() {
+                    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+                        .bind(owner)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    let (used,): (Option<i64>,) = sqlx::query_as(
+                        "SELECT COALESCE(SUM(size), 0) FROM forge_files WHERE uploaded_by = $1",
+                    )
+                    .bind(owner)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                    let used = used.unwrap_or(0) as u64;
+                    if used.saturating_add(record.size) > quota_bytes_per_owner {
+                        return Err(format!(
+                            "storage quota exceeded ({}+{} > {quota_bytes_per_owner})",
+                            used, record.size
+                        ));
+                    }
+                }
+            }
 
             // Insert without ON CONFLICT so primary-key collisions abort the whole tx.
             sqlx::query(
@@ -356,19 +410,50 @@ impl FileStore for PgFileStore {
         })
     }
 
-    fn take_expired_intents(&self, now_unix: u64) -> FileFuture<'_, Vec<FileUploadIntent>> {
+    fn claim_expired_intents(
+        &self,
+        now_unix: u64,
+        retry_before_unix: u64,
+    ) -> FileFuture<'_, Vec<FileUploadIntent>> {
         Box::pin(async move {
             let sql = format!(
-                "DELETE FROM forge_file_upload_intents
-                 WHERE completed_at_unix IS NULL AND expires_at_unix < $1
+                "UPDATE forge_file_upload_intents
+                 SET cleanup_attempted_at_unix = $1, cleanup_error = NULL
+                 WHERE id IN (
+                     SELECT id FROM forge_file_upload_intents
+                     WHERE completed_at_unix IS NULL
+                       AND expires_at_unix < $2
+                       AND (cleanup_attempted_at_unix IS NULL OR cleanup_attempted_at_unix < $3)
+                     ORDER BY expires_at_unix
+                     LIMIT 100
+                     FOR UPDATE SKIP LOCKED
+                 )
                  RETURNING {INTENT_COLS}"
             );
             let rows = sqlx::query_as::<_, IntentRow>(&sql)
                 .bind(now_unix as i64)
+                .bind(now_unix as i64)
+                .bind(retry_before_unix as i64)
                 .fetch_all(self.db.pool())
                 .await
                 .map_err(|e| e.to_string())?;
             Ok(rows.into_iter().map(row_to_intent).collect())
+        })
+    }
+
+    fn record_intent_cleanup_error(&self, id: String, error: String) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            sqlx::query(
+                "UPDATE forge_file_upload_intents
+                 SET cleanup_error = $2
+                 WHERE id = $1",
+            )
+            .bind(id)
+            .bind(error)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(())
         })
     }
 }

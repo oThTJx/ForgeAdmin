@@ -215,17 +215,6 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
             }),
         )
         .with_schema(
-            "FileUploadRequest",
-            json!({
-                "type": "object",
-                "required": ["filename", "content_base64"],
-                "properties": {
-                    "filename": { "type": "string" },
-                    "content_base64": { "type": "string" }
-                }
-            }),
-        )
-        .with_schema(
             "FileUploadUrlRequest",
             json!({
                 "type": "object",
@@ -233,7 +222,8 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "properties": {
                     "filename": { "type": "string" },
                     "content_type": { "type": "string" },
-                    "expected_size": { "type": "integer", "minimum": 1 }
+                    "expected_size": { "type": "integer", "minimum": 1 },
+                    "expected_sha256": { "type": "string", "nullable": true }
                 }
             }),
         )

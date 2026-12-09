@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 use thiserror::Error;
 
 pub type ObjectStoreFuture<'a, T> = Pin<Box<dyn Future<Output = ObjectStoreResult<T>> + Send + 'a>>;
@@ -112,39 +112,11 @@ impl ObjectMetadata {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UploadDelivery {
-    Direct,
-    ApiProxy,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SignedUpload {
-    pub key: ObjectKey,
-    pub delivery: UploadDelivery,
-    pub url: String,
-    pub expires_at_unix_ms: u64,
-    pub content_type: String,
-    pub max_bytes: u64,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub headers: BTreeMap<String, String>,
-}
-
 #[derive(Debug, Clone)]
 pub struct PutObject {
     pub key: ObjectKey,
     pub bytes: Bytes,
     pub content_type: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct SignUploadRequest {
-    pub intent_id: String,
-    pub key: ObjectKey,
-    pub content_type: String,
-    pub max_bytes: u64,
-    pub ttl: Duration,
 }
 
 pub struct ObjectRead {
@@ -177,14 +149,6 @@ pub trait ObjectStore: Send + Sync {
     fn open<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectRead>;
     fn head<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectMetadata>;
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()>;
-    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
-        Box::pin(async move {
-            Err(ObjectStoreError::Unsupported(format!(
-                "upload signing is not supported for {}",
-                req.key
-            )))
-        })
-    }
 }
 
 pub fn now_unix_ms() -> u64 {

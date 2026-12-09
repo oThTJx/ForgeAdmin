@@ -1,9 +1,7 @@
 //! Hot-swappable channel drivers driven by the integrations vault.
 
-use crate::wiring::integration_drivers::{
-    build_local_from_defaults, build_s3_from_vault, smtp_from_row,
-};
-use forge_contracts::storage::{ObjectKey, ObjectStore, ObjectStoreError};
+use crate::wiring::integration_drivers::smtp_from_row;
+use forge_contracts::storage::{ObjectKey, ObjectStoreError};
 use forge_kernel::HotSwap;
 use forge_messaging_smtp::SmtpEmailTransport;
 use forge_module_integrations::{empty_platform_secrets, ConnectionStore, IntegrationApply};
@@ -11,14 +9,9 @@ use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
 use forge_module_messaging_api::{EmailTransport, MsgFuture, SmsMessage, SmsTransport};
 use forge_secret::SecretStore;
 use forge_storage::ObjectStoreRegistry;
-use std::path::PathBuf;
 use std::sync::Arc;
 
-#[derive(Clone)]
-pub struct StorageRuntimeDefaults {
-    pub local_root: PathBuf,
-    pub upload_signing_key: Vec<u8>,
-}
+pub use crate::wiring::storage_runtime::StorageRuntimeDefaults;
 
 /// Process-wide swappable drivers bound once into messaging/storage DI.
 pub struct IntegrationsRuntime {
@@ -74,14 +67,6 @@ impl IntegrationsRuntime {
         Arc::new(HotSwapSms(self.sms.clone()))
     }
 
-    pub fn objects_facade(&self) -> Arc<dyn ObjectStore> {
-        self.objects.facade()
-    }
-
-    pub fn object_registry(&self) -> Arc<ObjectStoreRegistry> {
-        self.objects.clone()
-    }
-
     pub async fn boot_apply_all(&self) -> Result<(), String> {
         self.ensure_default_storage_provider().await?;
         self.apply_all_storage_providers().await?;
@@ -125,56 +110,6 @@ impl IntegrationsRuntime {
         } else {
             Ok(())
         }
-    }
-
-    pub async fn ensure_default_storage_provider(&self) -> Result<(), String> {
-        let has_storage = self
-            .store
-            .list()
-            .await?
-            .iter()
-            .any(|row| row.kind == "storage");
-        if !has_storage {
-            self.store
-                .upsert(
-                    "local",
-                    "storage",
-                    true,
-                    serde_json::json!({}),
-                    Default::default(),
-                )
-                .await?;
-            tracing::info!("seeded default local storage provider");
-        }
-        Ok(())
-    }
-
-    pub async fn apply_all_storage_providers(&self) -> Result<(), String> {
-        let rows = self.store.list().await?;
-        let mut active_error = None;
-        let mut any_registered = false;
-        for row in rows.iter().filter(|row| row.kind == "storage") {
-            match self.apply_storage_provider(row).await {
-                Ok(()) => any_registered = true,
-                Err(error) if row.enabled => {
-                    active_error = Some(format!("{}: {error}", row.provider_key))
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        provider = %row.provider_key,
-                        error = %error,
-                        "standby storage provider could not be registered"
-                    );
-                }
-            }
-        }
-        if let Some(error) = active_error {
-            return Err(error);
-        }
-        if !any_registered {
-            return Err("no storage provider could be registered".into());
-        }
-        Ok(())
     }
 
     async fn apply_provider(&self, provider_key: &str) -> Result<(), String> {
@@ -227,27 +162,6 @@ impl IntegrationsRuntime {
                 self.sms.replace(Arc::new(driver));
             }
             _ => {}
-        }
-        Ok(())
-    }
-
-    async fn apply_storage_provider(
-        &self,
-        row: &forge_module_integrations::ConnectionRow,
-    ) -> Result<(), String> {
-        let (store, backend) = match row.provider_key.as_str() {
-            "local" => build_local_from_defaults(
-                &self.storage_defaults.local_root,
-                &self.storage_defaults.upload_signing_key,
-            )?,
-            "s3" => build_s3_from_vault(&self.store, &row.provider_key, &row.config_json).await?,
-            other => return Err(format!("unknown storage provider `{other}`")),
-        };
-        self.objects.register(backend.clone(), store);
-        if row.enabled {
-            self.objects
-                .activate(backend)
-                .map_err(|error| error.to_string())?;
         }
         Ok(())
     }
