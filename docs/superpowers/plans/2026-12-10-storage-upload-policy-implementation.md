@@ -22,6 +22,7 @@
 - All policy mutations use `expected_revision`, database transactions, and audit records.
 - Missing/disabled policies, unknown persisted formats, and revision conflicts fail closed.
 - Default safe formats are JPEG, PNG, WebP, GIF, PDF, TXT, CSV, JSON, DOCX, XLSX, PPTX, ZIP.
+- Initial global boundary: 20 MiB per file, all phase-one formats, image maximum 8192×8192 and 32 MP, owner quota 0, intent TTL 900 seconds.
 - Do not support HTML, JavaScript, SVG, executable files, or macro-enabled Office formats in this phase.
 - Remove `FORGE_MAX_UPLOAD_BYTES`, `FORGE_UPLOAD_EXTS`, `FORGE_UPLOAD_INTENT_TTL_SECS`, and `FORGE_STORAGE_QUOTA_BYTES` without compatibility fallbacks.
 - Deployment limits are `FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES` (default `536870912`) and `FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS` (default `67108864`).
@@ -288,7 +289,7 @@ Conflict errors must list every conflicting enabled policy key, including `avata
 
 - [ ] **Step 4: Add the namespaced migration and seed**
 
-Create `forge_storage_upload_boundary` and `forge_storage_upload_policies`. Seed one boundary at revision `1` and policies `default`, `image`, `avatar`, `document` with the values from the spec. Make `StorageModule::contribute` use `MigrationContribution::from_fragments(MODULE_ID, upload_policy_migration_fragments())`. Include the same fragments unconditionally in `compiled_module_fragments()`.
+Create `forge_storage_upload_boundary` and `forge_storage_upload_policies`. Seed one boundary at revision `1` with 20 MiB, all phase-one formats, 8192×8192, 32 MP, quota 0, and TTL 900. Seed policies `default`, `image`, `avatar`, `document` with the values from the spec. Make `StorageModule::contribute` use `MigrationContribution::from_fragments(MODULE_ID, upload_policy_migration_fragments())`. Include the same fragments unconditionally in `compiled_module_fragments()`.
 
 - [ ] **Step 5: Write PostgreSQL tests**
 
@@ -359,6 +360,8 @@ Parse `FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES` and `FORGE_STORAGE_ABSOLUTE_MAX_
 - [ ] **Step 4: Wire the PostgreSQL policy store**
 
 In `apps/forge-admin/server/src/wiring/storage.rs`, construct `PgUploadPolicyStore::new(db.clone())` and pass it to `StorageState`. Do not read policy values into process-global state.
+
+Update `list_files` to read `quota_bytes_per_owner` from the current boundary instead of deployment configuration. Intent creation and completion use the snapshot values described in Task 5.
 
 - [ ] **Step 5: Run backend compilation and focused tests**
 
@@ -482,6 +485,10 @@ git commit -m "feat(storage): expose upload policy administration"
   - `FileStore::claim_upload_intent(id, now, lease_until) -> FileResult<FileUploadIntent>`
   - `FileStore::mark_upload_intent_uploaded(id, now) -> FileResult<()>`
   - `FileStore::release_upload_claim(id) -> FileResult<()>`
+  - `pub struct UploadIntentInput { pub filename: String, pub content_type: String, pub expected_size: u64, pub expected_sha256: Option<String> }`
+  - `pub struct ReservedUpload { pub intent_id: String, pub url: String, pub object_key: String, pub expires_at_unix: u64, pub headers: BTreeMap<String, String>, pub policy_digest: String }`
+  - `pub enum UploadReservationError { PolicyNotFound(String), PolicyDisabled(String), Invalid(String), TooLarge, QuotaExceeded, Internal(String) }`
+  - `StorageState::reserve_upload(owner: &str, policy_key: &str, input: UploadIntentInput) -> Result<ReservedUpload, UploadReservationError>` where callers pass a server-owned policy key and `UploadIntentInput` contains filename, canonical content type, and expected size.
   - Token claims add `policy_digest: String`.
   - `sign_upload_token(..., policy_digest, ...)`.
 
@@ -519,6 +526,31 @@ fn token_digest_binds_effective_policy() {
     .unwrap();
     assert_eq!(claims.policy_digest, "policy-digest");
 }
+
+#[tokio::test]
+async fn generic_route_ignores_client_policy_key_and_snapshots_default() {
+    let fx = intent_fixture().await;
+    let intent = fx
+        .create_with_json(serde_json::json!({
+            "filename": "a.png",
+            "content_type": "image/png",
+            "expected_size": 10,
+            "policy_key": "document"
+        }))
+        .await;
+    assert_eq!(intent.policy.policy_key, "default");
+}
+
+#[tokio::test]
+async fn in_flight_intent_keeps_policy_snapshot_after_policy_update() {
+    let fx = intent_fixture().await;
+    let intent = fx.reserve_with_policy("avatar").await;
+    fx.disable_policy("avatar").await;
+    assert_eq!(
+        fx.get_intent(&intent.id).await.policy.max_file_bytes,
+        intent.policy.max_file_bytes
+    );
+}
 ```
 
 - [ ] **Step 2: Run failing tests**
@@ -528,6 +560,8 @@ Run:
 ```powershell
 cargo test -p forge-storage token_digest_binds_effective_policy
 cargo test -p forge-module-storage uploaded_intent_rejects_second_claim
+cargo test -p forge-module-storage generic_route_ignores_client_policy_key_and_snapshots_default
+cargo test -p forge-module-storage in_flight_intent_keeps_policy_snapshot_after_policy_update
 ```
 
 Expected: FAIL because the new fields and methods are absent.
@@ -540,9 +574,9 @@ Alter intents with `policy_snapshot JSONB NOT NULL`, phase, upload lease, and up
 
 Claim only `pending` or lease-expired `uploading` rows atomically. Mark success only from the current claim. Completion requires `uploaded`. Reaper may clean lease-expired `uploading` objects. Keep cleanup attempts and errors retryable.
 
-- [ ] **Step 5: Bind the generic route to `default`**
+- [ ] **Step 5: Bind routes through the typed reservation API**
 
-Resolve and snapshot the `default` policy during intent creation; never accept a policy key in the generic request. Include the policy digest in the signed upload token and compare it in the proxy.
+Implement one internal reservation function that accepts a server-owned policy key. The generic route always passes `"default"`; no DTO field can select a policy. Feature-specific server handlers may pass another key after their own authorization. Resolve and snapshot the policy during intent creation. Use `intent.policy.upload_intent_ttl_secs` when calculating expiry and `intent.policy.quota_bytes_per_owner` for both early quota checks and completion. Include the policy digest in the signed upload token and compare it in the proxy.
 
 - [ ] **Step 6: Run focused tests**
 
@@ -787,9 +821,9 @@ Expected: FAIL because completion does not inspect content and records lack meta
 
 Alter `forge_files` with nullable `format`, `policy_key`, `policy_revision`, `image_width`, `image_height`, and `image_pixels`. New accepted records require format and policy values even though legacy rows remain readable.
 
-- [ ] **Step 4: Replace hash-only completion with inspection**
+- [ ] **Step 4: Replace hash-only completion with inspection and snapshot quota**
 
-Open the object once, pass its stream into `inspect_upload_stream`, compare the resulting hash/size, enforce quota, persist canonical metadata, and delete the object on every validation failure.
+Open the object once, pass its stream into `inspect_upload_stream`, compare the resulting hash/size, enforce quota from `intent.policy.quota_bytes_per_owner`, persist canonical metadata, and delete the object on every validation failure.
 
 - [ ] **Step 5: Harden downloads and admin resource schema**
 

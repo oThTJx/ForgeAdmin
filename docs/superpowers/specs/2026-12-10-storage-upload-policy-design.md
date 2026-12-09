@@ -158,6 +158,14 @@ UploadPolicy
 
 这些值只是可编辑的初始 seed，不是代码中的第二套硬编码规则。
 
+全局边界初始 seed：
+
+- 单文件最大 20 MiB；
+- 允许全部第一阶段格式；
+- 图片最大 8192×8192、32 MP；
+- owner quota 为 0（不限制）；
+- intent TTL 为 900 秒。
+
 ### 5.4 有效策略
 
 解析结果是一个完整、可序列化的 `EffectiveUploadPolicy`：
@@ -192,6 +200,10 @@ max_image_pixels = min(boundary.max_image_pixels, policy.max_image_pixels_overri
 Storage Module 暴露的内部 intent 创建函数接收已经解析的服务端策略绑定，
 不接受来自浏览器的裸 `policy_key`。通用文件库路由只解析 `default`。绑定
 指向不存在或已停用的策略时 fail closed，不回退到 `default` 或全局最大值。
+
+实现应提供一个 typed internal upload reservation API，供其他服务端上传入口
+以常量或受控配置绑定策略 key。通用 HTTP request 不包含 policy key；业务
+入口由服务端代码选择绑定，然后调用同一 reservation 函数。
 
 ## 6. 格式目录
 
@@ -255,6 +267,9 @@ Open XML 检测必须验证容器内与 DOCX/XLSX/PPTX 对应的 content type �
 6. 签发只绑定该 intent、对象 key、最大字节数、过期时间及策略摘要的 token。
 
 浏览器声明值只用于早期反馈，不能作为最终事实。
+
+创建和完成上传都必须从 intent 内保存的策略快照读取 quota 和 TTL；策略在
+上传过程中被修改时，不重新解析为当前值。
 
 ### 7.2 流式上传
 
