@@ -149,7 +149,9 @@ export function UploadPolicyDrawer({
                 <Form.Item name="allowed_formats" label={t("storagePolicy.allowedFormats")}>
                   <Checkbox.Group
                     options={formats.map((format) => ({
-                      label: format.name["en-US"] || format.id,
+                      label:
+                        format.name[i18n.language.startsWith("zh") ? "zh-CN" : "en-US"] ||
+                        format.id,
                       value: format.id,
                     }))}
                   />

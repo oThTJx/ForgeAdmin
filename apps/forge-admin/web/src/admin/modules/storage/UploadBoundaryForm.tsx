@@ -25,9 +25,10 @@ export function UploadBoundaryForm({
   error,
   onSave,
 }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [form] = Form.useForm();
   const [localError, setLocalError] = useState<string | null>(null);
+  const locale = i18n.language.startsWith("zh") ? "zh-CN" : "en-US";
 
   useEffect(() => {
     form.setFieldsValue({
@@ -94,7 +95,7 @@ export function UploadBoundaryForm({
         >
           <Checkbox.Group
             options={formats.map((format) => ({
-              label: format.name["en-US"] || format.id,
+              label: format.name[locale] || format.id,
               value: format.id,
             }))}
           />

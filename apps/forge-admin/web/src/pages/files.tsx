@@ -10,8 +10,9 @@ import { useIdentity } from "@/admin/auth/identity";
 import { adminQueryKeys } from "@/admin/query/keys";
 import {
   acceptedExtensions,
-  bytesToMiB,
   formatForFilename,
+  formatMiBLabel,
+  formatsAllowedByPolicy,
   validateCandidateFile,
 } from "@/admin/modules/storage/model";
 import type { StorageCapabilities } from "@/admin/modules/storage/types";
@@ -35,11 +36,6 @@ import { adminApi, client } from "../forge-client";
 import { ListSurfacePending } from "../shell/list-surface";
 import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";
-
-function formatMiBLabel(bytes: number): string {
-  const mib = bytesToMiB(bytes);
-  return Number.isInteger(mib) ? String(mib) : mib.toFixed(1);
-}
 
 function emptyCapabilities(): StorageCapabilities {
   return {
@@ -107,17 +103,18 @@ export function FilesPage() {
     capabilities.data.default_policy.max_file_bytes > 0;
   const policy = capabilities.data.default_policy;
   const catalog = capabilities.data.format_catalog;
+  const allowedFormats = useMemo(
+    () => formatsAllowedByPolicy(catalog, policy.allowed_formats.map(String)),
+    [catalog, policy.allowed_formats],
+  );
   const accept = useMemo(
-    () => (capsReady ? acceptedExtensions(catalog).join(",") : undefined),
-    [capsReady, catalog],
+    () => (capsReady ? acceptedExtensions(allowedFormats).join(",") : undefined),
+    [allowedFormats, capsReady],
   );
   const formatLabels = useMemo(() => {
     const locale = i18n.language === "zh-CN" ? "zh-CN" : "en-US";
-    return catalog
-      .filter((format) => policy.allowed_formats.map(String).includes(String(format.id)))
-      .map((format) => format.name[locale] ?? format.id)
-      .join(", ");
-  }, [catalog, i18n.language, policy.allowed_formats]);
+    return allowedFormats.map((format) => format.name[locale] ?? format.id).join(", ");
+  }, [allowedFormats, i18n.language]);
   const showFormatColumn = rows.some((row) => row.format);
   const showDimensionsColumn = rows.some(
     (row) => row.image_width != null && row.image_height != null,

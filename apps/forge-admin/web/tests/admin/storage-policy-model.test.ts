@@ -3,6 +3,7 @@ import {
   acceptedExtensions,
   bytesToMiB,
   formatForFilename,
+  formatsAllowedByPolicy,
   mibToBytes,
   validateCandidateFile,
   type EffectiveUploadPolicy,
@@ -54,6 +55,13 @@ describe("storage policy model", () => {
   it("builds accept values and canonical MIME from the server catalog", () => {
     expect(acceptedExtensions(formats)).toEqual([".png", ".jpg", ".jpeg"]);
     expect(formatForFilename(formats, "avatar.JPG")?.content_type).toBe("image/jpeg");
+  });
+
+  it("narrows accept extensions to the effective policy formats", () => {
+    const pngOnly = formatsAllowedByPolicy(formats, ["png"]);
+    expect(acceptedExtensions(pngOnly)).toEqual([".png"]);
+    expect(validateCandidateFile(fakeFile("a.jpg", 10), { ...policy, allowed_formats: ["png"] }, formats))
+      .toContain("format");
   });
 
   it("rejects oversized and unknown-extension files before intent creation", () => {

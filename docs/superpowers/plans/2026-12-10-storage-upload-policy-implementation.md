@@ -1205,11 +1205,12 @@ Document the global boundary, named policies, format catalog, image limits, revi
 Run:
 
 ```powershell
-cargo run -p forge-admin-server --bin export-admin-schema
+cargo run -p forge-admin-server --bin export-admin-schema --features module-ai -- apps/forge-admin/web/src/spec/admin-schema.json
 pnpm --dir apps/forge-admin/web generate:admin-spec
 ```
 
 Expected: `storage.files` includes new metadata fields; checksums and generated registry are updated.
+Must keep AI Admin resources (`ai_*`) when `module-ai` is part of the product surface.
 
 - [ ] **Step 5: Run focused backend verification**
 

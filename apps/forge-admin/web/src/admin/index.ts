@@ -218,6 +218,8 @@ export {
   acceptedExtensions,
   bytesToMiB,
   formatForFilename,
+  formatMiBLabel,
+  formatsAllowedByPolicy,
   mibToBytes,
   validateCandidateFile,
   type BoundaryUpdateBody,

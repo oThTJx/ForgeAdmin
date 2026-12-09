@@ -1,7 +1,7 @@
 import { App, Button, Tag } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { bytesToMiB } from "./model";
+import { formatMiBLabel } from "./model";
 import type {
   PolicySettingsResponse,
   UpdateUploadPolicyBody,
@@ -78,7 +78,7 @@ export function UploadPolicyWorkbench({
                   <dl className="fa-storage-effective">
                     <div>
                       <dt>{t("storagePolicy.effectiveMaxFile")}</dt>
-                      <dd>{bytesToMiB(view.effective.max_file_bytes)} MiB</dd>
+                      <dd>{formatMiBLabel(view.effective.max_file_bytes)} MiB</dd>
                     </div>
                     <div>
                       <dt>{t("storagePolicy.effectiveFormats")}</dt>

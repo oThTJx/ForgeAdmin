@@ -44,7 +44,8 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
 - Canonical artifact: `apps/forge-admin/web/src/spec/admin-schema.json`.
 - Drift gate: `scripts/ci.sh` regenerates and `cmp`s the committed schema.
 - Regenerate:
-  `cargo run -p forge-admin-server --bin export-admin-schema -- apps/forge-admin/web/src/spec/admin-schema.json`.
+  `cargo run -p forge-admin-server --bin export-admin-schema --features module-ai -- apps/forge-admin/web/src/spec/admin-schema.json`
+  (omit `module-ai` only when intentionally stripping AI Admin resources).
 
 ## Module / Profile (ADR-021)
 

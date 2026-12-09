@@ -112,14 +112,22 @@ export function StorageConfigPage() {
           await adminApi.storagePolicies.update(key, body);
           message.success(t("storagePolicy.policySaved"));
           await policies.reload({ silent: true });
+        } catch (error) {
+          message.error(error instanceof Error ? error.message : String(error));
+          throw error;
         } finally {
           setPolicySaving(false);
         }
       }}
       onDisablePolicy={async (key, expectedRevision) => {
-        await adminApi.storagePolicies.disable(key, expectedRevision);
-        message.success(t("storagePolicy.policyDisabled"));
-        await policies.reload({ silent: true });
+        try {
+          await adminApi.storagePolicies.disable(key, expectedRevision);
+          message.success(t("storagePolicy.policyDisabled"));
+          await policies.reload({ silent: true });
+        } catch (error) {
+          message.error(error instanceof Error ? error.message : String(error));
+          throw error;
+        }
       }}
     />
   );

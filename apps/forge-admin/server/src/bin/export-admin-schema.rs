@@ -1,8 +1,11 @@
 //! Offline Admin schema export for shells / codegen.
 //!
 //! ```text
-//! cargo run -p forge-admin-server --bin export-admin-schema -- packages/admin-spec/admin-schema.json
+//! cargo run -p forge-admin-server --bin export-admin-schema --features module-ai -- apps/forge-admin/web/src/spec/admin-schema.json
 //! ```
+//!
+//! Include every Cargo feature that contributes Admin resources in the product
+//! surface you are exporting (at least `module-ai` for the committed schema).
 
 use forge_admin_runtime::export_admin_schema_with_slots;
 use forge_admin_server::{collect_host_admin_resources, collect_host_ui_slots};

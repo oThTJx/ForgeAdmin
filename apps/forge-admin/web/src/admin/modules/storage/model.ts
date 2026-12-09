@@ -10,6 +10,14 @@ export function bytesToMiB(bytes: number): number {
   return bytes / MIB;
 }
 
+export function formatsAllowedByPolicy(
+  formats: StorageFormat[],
+  allowedFormats: ReadonlyArray<string>,
+): StorageFormat[] {
+  const allowed = new Set(allowedFormats.map(String));
+  return formats.filter((format) => allowed.has(String(format.id)));
+}
+
 export function acceptedExtensions(formats: StorageFormat[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -22,6 +30,11 @@ export function acceptedExtensions(formats: StorageFormat[]): string[] {
     }
   }
   return out;
+}
+
+export function formatMiBLabel(bytes: number): string {
+  const mib = bytesToMiB(bytes);
+  return Number.isInteger(mib) ? String(mib) : mib.toFixed(1);
 }
 
 export function formatForFilename(

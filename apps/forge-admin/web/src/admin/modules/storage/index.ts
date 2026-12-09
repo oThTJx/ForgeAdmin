@@ -1,7 +1,9 @@
 export {
   acceptedExtensions,
   bytesToMiB,
+  formatMiBLabel,
   formatForFilename,
+  formatsAllowedByPolicy,
   mibToBytes,
   validateCandidateFile,
 } from "./model";

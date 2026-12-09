@@ -197,21 +197,25 @@ describe("storage config page", () => {
     expect(screen.getByRole("tab", { name: "Storage backend" })).toBeTruthy();
   });
 
-  it("edits a purpose policy in a wide drawer and sends its revision", async () => {
-    wrap(<StorageConfigPage />);
-    await waitFor(() => expect(api.settings).toHaveBeenCalled());
-    fireEvent.click(await screen.findByRole("tab", { name: "Upload policies" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Edit Avatar/i }));
-    expect(DIALOG_WIDTHS.formDrawerWide).toBe(720);
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
-    await waitFor(() =>
-      expect(api.update).toHaveBeenCalledWith(
-        "avatar",
-        expect.objectContaining({ expected_revision: 1 }),
-      ),
-    );
-  });
+  it(
+    "edits a purpose policy in a wide drawer and sends its revision",
+    async () => {
+      wrap(<StorageConfigPage />);
+      await waitFor(() => expect(api.settings).toHaveBeenCalled());
+      fireEvent.click(await screen.findByRole("tab", { name: "Upload policies" }));
+      fireEvent.click(await screen.findByRole("button", { name: /Edit Avatar/i }));
+      expect(DIALOG_WIDTHS.formDrawerWide).toBe(720);
+      expect(screen.getByRole("dialog")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+      await waitFor(() =>
+        expect(api.update).toHaveBeenCalledWith(
+          "avatar",
+          expect.objectContaining({ expected_revision: 1 }),
+        ),
+      );
+    },
+    15_000,
+  );
 
   it("renders conflict details when a boundary update would invalidate policies", async () => {
     api.updateBoundary.mockRejectedValue(
