@@ -350,7 +350,7 @@ pub struct PaymentResult {
     pub status: PaymentAttemptStatus,
     pub amount_minor: i64,
     pub currency: String,
-    pub action: PaymentAction,
+    pub action: Option<PaymentAction>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

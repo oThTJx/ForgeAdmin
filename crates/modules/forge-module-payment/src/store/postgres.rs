@@ -6,7 +6,7 @@ use crate::model::{
 use forge_data_postgres::PgDatabase;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
-    PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
+    PaymentAction, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
     PaymentNotificationId, PaymentNotificationStatus, PaymentRefundId, PaymentRefundStatus,
     PaymentScene,
 };
@@ -275,6 +275,46 @@ impl PaymentStore for PgPaymentStore {
         .transpose()
     }
 
+    async fn list_methods(&self, tenant_id: &str) -> Result<Vec<PaymentMethodRecord>, String> {
+        let rows = sqlx::query(
+            r#"SELECT id, tenant_id, binding_id, provider, scene, display_name,
+                      allowed_return_urls, enabled, config_version
+                 FROM payment_methods
+                WHERE tenant_id = $1 AND enabled = TRUE
+                ORDER BY display_name, id"#,
+        )
+        .bind(tenant_id)
+        .fetch_all(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        rows.into_iter()
+            .map(|row| {
+                let urls: Value = row.try_get("allowed_return_urls").map_err(map_error)?;
+                Ok(PaymentMethodRecord {
+                    id: PaymentMethodId::new(row.try_get::<String, _>("id").map_err(map_error)?),
+                    tenant_id: row.try_get("tenant_id").map_err(map_error)?,
+                    binding_id: PaymentBindingId::new(
+                        row.try_get::<String, _>("binding_id").map_err(map_error)?,
+                    ),
+                    provider: ProviderKey::parse(
+                        row.try_get::<String, _>("provider").map_err(map_error)?,
+                    )
+                    .map_err(|error| error.to_string())?,
+                    scene: PaymentScene::parse(
+                        &row.try_get::<String, _>("scene").map_err(map_error)?,
+                    )
+                    .map_err(|error| error.to_string())?,
+                    display_name: row.try_get("display_name").map_err(map_error)?,
+                    allowed_return_urls: serde_json::from_value(urls)
+                        .map_err(|error| error.to_string())?,
+                    enabled: row.try_get("enabled").map_err(map_error)?,
+                    config_version: row.try_get::<i64, _>("config_version").map_err(map_error)?
+                        as u64,
+                })
+            })
+            .collect()
+    }
+
     async fn get_binding_by_public_id(
         &self,
         public_id: &str,
@@ -284,6 +324,33 @@ impl PaymentStore for PgPaymentStore {
                  FROM payment_bindings WHERE public_id = $1"#,
         )
         .bind(public_id)
+        .fetch_optional(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        row.map(|row| {
+            Ok(PaymentBindingRecord {
+                id: PaymentBindingId::new(row.try_get::<String, _>("id").map_err(map_error)?),
+                public_id: row.try_get("public_id").map_err(map_error)?,
+                tenant_id: row.try_get("tenant_id").map_err(map_error)?,
+                application_id: row.try_get("application_id").map_err(map_error)?,
+                merchant_credential_id: row.try_get("merchant_credential_id").map_err(map_error)?,
+                enabled: row.try_get("enabled").map_err(map_error)?,
+            })
+        })
+        .transpose()
+    }
+
+    async fn get_binding(
+        &self,
+        tenant_id: &str,
+        binding_id: &PaymentBindingId,
+    ) -> Result<Option<PaymentBindingRecord>, String> {
+        let row = sqlx::query(
+            r#"SELECT id, public_id, tenant_id, application_id, merchant_credential_id, enabled
+                 FROM payment_bindings WHERE tenant_id = $1 AND id = $2"#,
+        )
+        .bind(tenant_id)
+        .bind(binding_id.as_str())
         .fetch_optional(self.db.pool())
         .await
         .map_err(map_error)?;
@@ -401,6 +468,47 @@ impl PaymentStore for PgPaymentStore {
         .map_err(map_error)?;
         if result.rows_affected() == 0 {
             return Err("PAYMENT_STATE_CONFLICT: expected state did not match".into());
+        }
+        self.get_attempt(tenant_id, attempt_id)
+            .await?
+            .ok_or_else(|| "PAYMENT_NOT_FOUND: updated attempt vanished".into())
+    }
+
+    async fn finish_attempt_submission(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+        next: PaymentAttemptStatus,
+        provider_trade_no: Option<&str>,
+        action: Option<&PaymentAction>,
+        failure_code: Option<&str>,
+        failure_message: Option<&str>,
+        updated_at_unix: u64,
+    ) -> Result<PaymentAttemptRecord, String> {
+        let action = action
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let result = sqlx::query(
+            r#"UPDATE payment_attempts
+                  SET status = $3, provider_trade_no = $4, client_action_json = $5,
+                      failure_code = $6, failure_message = $7,
+                      updated_at = to_timestamp($8)
+                WHERE tenant_id = $1 AND id = $2 AND status = 'submitting'"#,
+        )
+        .bind(tenant_id)
+        .bind(attempt_id.as_str())
+        .bind(next.as_str())
+        .bind(provider_trade_no)
+        .bind(action)
+        .bind(failure_code)
+        .bind(failure_message)
+        .bind(updated_at_unix as i64)
+        .execute(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        if result.rows_affected() == 0 {
+            return Err("PAYMENT_STATE_CONFLICT: expected submitting".into());
         }
         self.get_attempt(tenant_id, attempt_id)
             .await?

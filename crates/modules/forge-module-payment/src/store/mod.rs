@@ -11,7 +11,7 @@ use crate::model::{
     PaymentRefundRecord,
 };
 use forge_module_payment_api::{
-    PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
+    PaymentAction, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
     PaymentNotificationId, PaymentRefundId,
 };
 
@@ -44,9 +44,15 @@ pub trait PaymentStore: Send + Sync {
         tenant_id: &str,
         method_id: &PaymentMethodId,
     ) -> Result<Option<PaymentMethodRecord>, String>;
+    async fn list_methods(&self, tenant_id: &str) -> Result<Vec<PaymentMethodRecord>, String>;
     async fn get_binding_by_public_id(
         &self,
         public_id: &str,
+    ) -> Result<Option<PaymentBindingRecord>, String>;
+    async fn get_binding(
+        &self,
+        tenant_id: &str,
+        binding_id: &PaymentBindingId,
     ) -> Result<Option<PaymentBindingRecord>, String>;
 
     async fn create_attempt(
@@ -64,6 +70,17 @@ pub trait PaymentStore: Send + Sync {
         attempt_id: &PaymentAttemptId,
         expected: PaymentAttemptStatus,
         next: PaymentAttemptStatus,
+        updated_at_unix: u64,
+    ) -> Result<PaymentAttemptRecord, String>;
+    async fn finish_attempt_submission(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+        next: PaymentAttemptStatus,
+        provider_trade_no: Option<&str>,
+        action: Option<&PaymentAction>,
+        failure_code: Option<&str>,
+        failure_message: Option<&str>,
         updated_at_unix: u64,
     ) -> Result<PaymentAttemptRecord, String>;
 

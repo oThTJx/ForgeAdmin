@@ -4,7 +4,7 @@ use crate::model::{
     PaymentRefundRecord,
 };
 use forge_module_payment_api::{
-    PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
+    PaymentAction, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
     PaymentNotificationId, PaymentRefundId,
 };
 use std::collections::BTreeMap;
@@ -57,11 +57,36 @@ impl PaymentStore for MemoryPaymentStore {
             .cloned())
     }
 
+    async fn list_methods(&self, tenant_id: &str) -> Result<Vec<PaymentMethodRecord>, String> {
+        Ok(self
+            .methods
+            .lock()
+            .await
+            .values()
+            .filter(|method| method.tenant_id == tenant_id && method.enabled)
+            .cloned()
+            .collect())
+    }
+
     async fn get_binding_by_public_id(
         &self,
         public_id: &str,
     ) -> Result<Option<PaymentBindingRecord>, String> {
         Ok(self.bindings.lock().await.get(public_id).cloned())
+    }
+
+    async fn get_binding(
+        &self,
+        tenant_id: &str,
+        binding_id: &PaymentBindingId,
+    ) -> Result<Option<PaymentBindingRecord>, String> {
+        Ok(self
+            .bindings
+            .lock()
+            .await
+            .values()
+            .find(|binding| binding.tenant_id == tenant_id && &binding.id == binding_id)
+            .cloned())
     }
 
     async fn create_attempt(
@@ -129,6 +154,36 @@ impl PaymentStore for MemoryPaymentStore {
             ));
         }
         attempt.status = next;
+        attempt.updated_at_unix = updated_at_unix;
+        Ok(attempt.clone())
+    }
+
+    async fn finish_attempt_submission(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+        next: PaymentAttemptStatus,
+        provider_trade_no: Option<&str>,
+        action: Option<&PaymentAction>,
+        failure_code: Option<&str>,
+        failure_message: Option<&str>,
+        updated_at_unix: u64,
+    ) -> Result<PaymentAttemptRecord, String> {
+        let mut guard = self.attempts.lock().await;
+        let attempt = guard
+            .get_mut(&(tenant_id.to_string(), attempt_id.as_str().to_string()))
+            .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?;
+        if attempt.status != PaymentAttemptStatus::Submitting {
+            return Err(format!(
+                "PAYMENT_STATE_CONFLICT: expected submitting, found {:?}",
+                attempt.status
+            ));
+        }
+        attempt.status = next;
+        attempt.provider_trade_no = provider_trade_no.map(str::to_string);
+        attempt.client_action_json = action.and_then(|action| serde_json::to_value(action).ok());
+        attempt.failure_code = failure_code.map(str::to_string);
+        attempt.failure_message = failure_message.map(str::to_string);
         attempt.updated_at_unix = updated_at_unix;
         Ok(attempt.clone())
     }

@@ -2666,11 +2666,14 @@ dependencies = [
  "forge-data-postgres",
  "forge-module-integrations-api",
  "forge-module-payment-api",
+ "hex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx",
  "thiserror",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
