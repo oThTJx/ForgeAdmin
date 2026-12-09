@@ -3,12 +3,11 @@ export { ConnectionsPage } from "./ConnectionsPage";
 export { CredentialPool } from "./CredentialPool";
 export { ModelsPage } from "./ModelsPage";
 export { OverviewPage } from "./OverviewPage";
-export {
-  InvocationsPage,
-  PromptsPage,
-  RoutesPage,
-  UsagePage,
-} from "./ShellStubPage";
+export { PromptsPage } from "./PromptsPage";
+export { PromptVersionEditor } from "./PromptVersionEditor";
+export { RoutesPage } from "./RoutesPage";
+export { RouteResolvePreview } from "./RouteResolvePreview";
+export { InvocationsPage, UsagePage } from "./ShellStubPage";
 export {
   AI_PRESETS,
   PRESET_ONLY_OPERATIONS,
@@ -19,6 +18,17 @@ export {
   discoveryDraftsFromPreset,
   resolveDeploymentSaveId,
 } from "./presets";
+export {
+  classifyResolveFailure,
+  moveTarget,
+  parseRouteKey,
+  validateRouteTargets,
+} from "./routeKey";
+export {
+  extractTemplateVariables,
+  missingRequiredVariables,
+  renderPromptPreview,
+} from "./promptPreview";
 export {
   isConfiguredOverview,
   type AiBudgetPolicy,
@@ -35,10 +45,12 @@ export {
   type AiUsageFilter,
 } from "./types";
 export {
+  invalidateAiBudgetPolicies,
   invalidateAiConnectionTree,
   invalidateAiInvocations,
   invalidateAiModels,
   invalidateAiOverview,
+  invalidateAiPrompts,
   invalidateAiRoutes,
   invalidateAiUsage,
 } from "./query";

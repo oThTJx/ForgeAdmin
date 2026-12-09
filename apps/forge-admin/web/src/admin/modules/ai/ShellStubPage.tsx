@@ -12,14 +12,6 @@ export function ShellStubPage({ titleKey }: { titleKey: string }) {
   );
 }
 
-export function RoutesPage() {
-  return <ShellStubPage titleKey="ai.routesTitle" />;
-}
-
-export function PromptsPage() {
-  return <ShellStubPage titleKey="ai.promptsTitle" />;
-}
-
 export function InvocationsPage() {
   return <ShellStubPage titleKey="ai.invocationsTitle" />;
 }

@@ -37,6 +37,20 @@ export function invalidateAiRoutes(
   return client.invalidateQueries({ queryKey: adminQueryKeys.ai.routes(filter) });
 }
 
+export function invalidateAiBudgetPolicies(client: QueryClient) {
+  return client.invalidateQueries({ queryKey: adminQueryKeys.ai.budgetPolicies() });
+}
+
+export function invalidateAiPrompts(client: QueryClient, key?: string) {
+  const tasks = [client.invalidateQueries({ queryKey: adminQueryKeys.ai.prompts() })];
+  if (key) {
+    tasks.push(
+      client.invalidateQueries({ queryKey: adminQueryKeys.ai.promptVersions(key) }),
+    );
+  }
+  return Promise.all(tasks);
+}
+
 export function invalidateAiInvocations(
   client: QueryClient,
   filter: { route?: string; tenant_id?: string; limit?: number } = {},

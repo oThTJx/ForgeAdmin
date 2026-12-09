@@ -51,6 +51,9 @@ export type AiRouteDefinition = {
   targets: Array<{ deployment_id: string; enabled: boolean }>;
   version: number;
   tenant_id?: string | null;
+  prompt_binding?: { prompt_key: string; version?: string | null } | null;
+  admission?: string | null;
+  requirements?: Record<string, unknown>;
 };
 
 export type AiRateLimitPolicy = {
