@@ -346,8 +346,16 @@ pub type SharedMembers = Arc<dyn MemberStore>;
 /// Host-provided WeChat code exchange (reads channel vault).
 #[async_trait::async_trait]
 pub trait WeChatLogin: Send + Sync {
-    async fn mnp_login(&self, code: &str) -> Result<(String, Option<String>), String>;
-    async fn oa_login(&self, code: &str) -> Result<(String, Option<String>), String>;
+    async fn mnp_login(
+        &self,
+        application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String>;
+    async fn oa_login(
+        &self,
+        application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String>;
 }
 
 #[derive(Clone)]
@@ -360,11 +368,19 @@ pub struct DevWeChatLogin;
 
 #[async_trait::async_trait]
 impl WeChatLogin for DevWeChatLogin {
-    async fn mnp_login(&self, code: &str) -> Result<(String, Option<String>), String> {
+    async fn mnp_login(
+        &self,
+        _application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String> {
         Ok((format!("dev_mnp_{code}"), None))
     }
 
-    async fn oa_login(&self, code: &str) -> Result<(String, Option<String>), String> {
+    async fn oa_login(
+        &self,
+        _application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String> {
         Ok((format!("dev_oa_{code}"), None))
     }
 }

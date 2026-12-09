@@ -1,4 +1,4 @@
-use crate::{IntegrationError, IntegrationSnapshot};
+use crate::{ApplicationId, IntegrationApplication, IntegrationError, IntegrationSnapshot};
 use std::future::Future;
 use std::pin::Pin;
 
@@ -10,4 +10,9 @@ pub trait IntegrationCatalog: Send + Sync {
         &'a self,
         tenant_id: &'a str,
     ) -> IntegrationFuture<'a, IntegrationSnapshot>;
+
+    fn load_application<'a>(
+        &'a self,
+        id: &'a ApplicationId,
+    ) -> IntegrationFuture<'a, Option<IntegrationApplication>>;
 }

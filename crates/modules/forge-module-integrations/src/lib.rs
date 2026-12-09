@@ -1,6 +1,7 @@
 //! Integrations module: encrypted provider vault + Admin config API.
 
 mod catalog;
+mod integration_catalog;
 mod payment_events;
 mod payment_verify;
 mod platform_secrets;
@@ -12,6 +13,11 @@ mod webhooks;
 
 pub use catalog::{catalog, catalog_json, find as find_provider, ProviderDef};
 pub use forge_secret::{SecretRef, SecretStore, SecretStoreSlot};
+#[cfg(feature = "postgres")]
+pub use integration_catalog::PgIntegrationCatalog;
+pub use integration_catalog::{
+    resolve_application_secret, ApplicationSecret, MemoryIntegrationCatalog,
+};
 #[cfg(feature = "postgres")]
 pub use payment_events::PgPaymentEventStore;
 pub use payment_events::{

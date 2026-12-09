@@ -1922,6 +1922,7 @@ dependencies = [
  "forge-module-distribution",
  "forge-module-health",
  "forge-module-integrations",
+ "forge-module-integrations-api",
  "forge-module-mall",
  "forge-module-member",
  "forge-module-messaging",
@@ -2536,6 +2537,7 @@ dependencies = [
  "forge-data-postgres",
  "forge-jobs",
  "forge-kernel",
+ "forge-module-integrations-api",
  "forge-secret",
  "forge-web-axum",
  "http 1.6.0",
@@ -2597,6 +2599,7 @@ dependencies = [
  "sha2 0.10.9",
  "sqlx",
  "tokio",
+ "tower 0.5.3",
  "tracing",
  "uuid",
 ]
@@ -2662,6 +2665,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "tokio",
  "url",
 ]
 

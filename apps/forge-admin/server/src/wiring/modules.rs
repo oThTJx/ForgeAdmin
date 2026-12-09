@@ -200,6 +200,8 @@ pub struct MemberAssembleSlots {
 /// Extra host slots beyond messaging (integrations / member).
 #[derive(Clone, Default)]
 pub struct ExtraAssembleSlots {
+    pub integration_catalog:
+        Option<std::sync::Arc<dyn forge_module_integrations_api::IntegrationCatalog>>,
     pub integrations: Option<IntegrationsAssembleSlots>,
     #[cfg(feature = "member")]
     pub member: Option<MemberAssembleSlots>,

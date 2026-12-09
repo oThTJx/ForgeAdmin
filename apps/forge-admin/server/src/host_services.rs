@@ -52,6 +52,15 @@ impl HostServices {
             .ok_or(ModuleError::MissingService("IntegrationsAssembleSlots"))
     }
 
+    pub fn require_integration_catalog(
+        &self,
+    ) -> ModuleResult<std::sync::Arc<dyn forge_module_integrations_api::IntegrationCatalog>> {
+        self.extra
+            .integration_catalog
+            .clone()
+            .ok_or(ModuleError::MissingService("IntegrationCatalog"))
+    }
+
     #[cfg(feature = "member")]
     pub fn require_member(&self) -> ModuleResult<&crate::wiring::modules::MemberAssembleSlots> {
         self.extra

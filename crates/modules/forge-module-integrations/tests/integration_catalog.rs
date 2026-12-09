@@ -1,0 +1,144 @@
+use forge_module_integrations::{
+    resolve_application_secret, ConnectionStore, MemoryConnectionStore, MemoryIntegrationCatalog,
+};
+use forge_module_integrations_api::{
+    ApplicationId, IntegrationApplication, IntegrationApplicationType, IntegrationCatalog,
+    IntegrationSnapshot, MerchantCredential, MerchantCredentialId, ProviderKey,
+};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+fn application(
+    id: &str,
+    tenant_id: &str,
+    connection_id: &str,
+    app_type: IntegrationApplicationType,
+    app_id: &str,
+) -> IntegrationApplication {
+    IntegrationApplication {
+        id: ApplicationId::new(id),
+        tenant_id: tenant_id.into(),
+        connection_id: connection_id.into(),
+        provider: ProviderKey::wechat(),
+        app_type,
+        app_id: app_id.into(),
+        display_name: id.into(),
+        enabled: true,
+        config_version: 1,
+    }
+}
+
+#[tokio::test]
+async fn catalog_keeps_multiple_app_ids_and_isolates_tenants() {
+    let snapshot = IntegrationSnapshot {
+        generation: 1,
+        applications: vec![
+            application(
+                "app_oa",
+                "acme",
+                "conn_oa",
+                IntegrationApplicationType::WechatOfficialAccount,
+                "wx_oa",
+            ),
+            application(
+                "app_mnp",
+                "acme",
+                "conn_mnp",
+                IntegrationApplicationType::WechatMiniProgram,
+                "wx_mnp",
+            ),
+        ],
+        merchants: Vec::<MerchantCredential>::new(),
+        trust_keys: Vec::new(),
+    };
+    let catalog = MemoryIntegrationCatalog::new(snapshot).unwrap();
+    assert_eq!(
+        catalog
+            .load_snapshot("acme")
+            .await
+            .unwrap()
+            .applications_for("acme", &ProviderKey::wechat())
+            .len(),
+        2
+    );
+    assert!(catalog
+        .load_snapshot("other")
+        .await
+        .unwrap()
+        .application(&ApplicationId::new("app_mnp"))
+        .is_none());
+}
+
+#[tokio::test]
+async fn duplicate_provider_identity_across_tenants_is_rejected() {
+    let snapshot = IntegrationSnapshot {
+        generation: 1,
+        applications: vec![
+            application(
+                "app_a",
+                "tenant-a",
+                "conn_a",
+                IntegrationApplicationType::WechatMiniProgram,
+                "wx_same",
+            ),
+            application(
+                "app_b",
+                "tenant-b",
+                "conn_b",
+                IntegrationApplicationType::WechatMiniProgram,
+                "wx_same",
+            ),
+        ],
+        merchants: Vec::<MerchantCredential>::new(),
+        trust_keys: Vec::new(),
+    };
+    let err = MemoryIntegrationCatalog::new(snapshot).unwrap_err();
+    assert_eq!(err.code(), "INTEGRATION_CONFLICT");
+}
+
+#[tokio::test]
+async fn application_secret_is_read_through_connection_id() {
+    let store = Arc::new(MemoryConnectionStore::with_pepper(b"test-pepper").unwrap());
+    let connection = store
+        .upsert(
+            "application:app_mnp",
+            "integration_application",
+            true,
+            serde_json::json!({"app_id": "wx_mnp"}),
+            BTreeMap::from([("app_secret".into(), Some("secret-value".into()))]),
+        )
+        .await
+        .unwrap();
+    let snapshot = IntegrationSnapshot {
+        generation: 1,
+        applications: vec![application(
+            "app_mnp",
+            "acme",
+            &connection.id,
+            IntegrationApplicationType::WechatMiniProgram,
+            "wx_mnp",
+        )],
+        merchants: vec![MerchantCredential {
+            id: MerchantCredentialId::new("merchant_1"),
+            tenant_id: "acme".into(),
+            connection_id: "merchant_conn".into(),
+            provider: ProviderKey::wechat(),
+            merchant_id: "mch_1".into(),
+            display_name: "Merchant".into(),
+            enabled: true,
+            config_version: 1,
+        }],
+        trust_keys: Vec::new(),
+    };
+    let catalog = MemoryIntegrationCatalog::new(snapshot).unwrap();
+    let resolved = resolve_application_secret(
+        &catalog,
+        store.as_ref(),
+        &ApplicationId::new("app_mnp"),
+        "app_secret",
+    )
+    .await
+    .unwrap();
+    assert_eq!(resolved.application.app_id, "wx_mnp");
+    assert_eq!(resolved.secret, "secret-value");
+}

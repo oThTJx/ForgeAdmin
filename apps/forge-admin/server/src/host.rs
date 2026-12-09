@@ -124,43 +124,53 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let objects0 = crate::config::build_object_store(&config).await?;
 
     let platform_secrets = forge_module_integrations::empty_platform_secrets();
-    let (email_driver, sms_driver, objects_driver, integrations_slots, vault_for_wechat) =
-        if integrations_enabled {
-            let pepper =
-                resolve_integrations_pepper(config.integrations_pepper.as_deref(), loopback)?;
-            let store: Arc<dyn forge_module_integrations::ConnectionStore> = Arc::new(
-                forge_module_integrations::PgConnectionStore::with_pepper(db.clone(), &pepper)
-                    .map_err(|e| format!("integrations vault: {e}"))?,
+    let (
+        email_driver,
+        sms_driver,
+        objects_driver,
+        integrations_slots,
+        vault_for_wechat,
+        integration_catalog,
+    ) = if integrations_enabled {
+        let pepper = resolve_integrations_pepper(config.integrations_pepper.as_deref(), loopback)?;
+        let store: Arc<dyn forge_module_integrations::ConnectionStore> = Arc::new(
+            forge_module_integrations::PgConnectionStore::with_pepper(db.clone(), &pepper)
+                .map_err(|e| format!("integrations vault: {e}"))?,
+        );
+        let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_secrets(
+            store.clone(),
+            email0,
+            sms0,
+            objects0,
+            platform_secrets.clone(),
+        );
+        if let Err(e) = runtime.boot_apply_all().await {
+            // Do not abort boot — operators fix vault via Admin; failures are logged
+            // and each connection is marked `apply_error` for health/status surfaces.
+            tracing::warn!(
+                error = %e,
+                "integrations boot apply incomplete; see connection status"
             );
-            let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_secrets(
-                store.clone(),
-                email0,
-                sms0,
-                objects0,
-                platform_secrets.clone(),
-            );
-            if let Err(e) = runtime.boot_apply_all().await {
-                // Do not abort boot — operators fix vault via Admin; failures are logged
-                // and each connection is marked `apply_error` for health/status surfaces.
-                tracing::warn!(
-                    error = %e,
-                    "integrations boot apply incomplete; see connection status"
-                );
-            }
-            let apply: Arc<dyn forge_module_integrations::IntegrationApply> = runtime.clone();
-            let payment_events: Arc<dyn forge_module_integrations::PaymentEventStore> = Arc::new(
-                forge_module_integrations::PgPaymentEventStore::new(db.clone()),
-            );
-            (
-                runtime.email_facade(),
-                runtime.sms_facade(),
-                runtime.objects_facade(),
-                Some((store.clone(), apply, payment_events)),
-                Some(store),
-            )
-        } else {
-            (email0, sms0, objects0, None, None)
-        };
+        }
+        let apply: Arc<dyn forge_module_integrations::IntegrationApply> = runtime.clone();
+        let payment_events: Arc<dyn forge_module_integrations::PaymentEventStore> = Arc::new(
+            forge_module_integrations::PgPaymentEventStore::new(db.clone()),
+        );
+        (
+            runtime.email_facade(),
+            runtime.sms_facade(),
+            runtime.objects_facade(),
+            Some((store.clone(), apply, payment_events)),
+            Some(store),
+            Some(
+                Arc::new(forge_module_integrations::PgIntegrationCatalog::new(
+                    db.clone(),
+                )) as Arc<dyn forge_module_integrations_api::IntegrationCatalog>,
+            ),
+        )
+    } else {
+        (email0, sms0, objects0, None, None, None)
+    };
 
     let sms_for_member = sms_driver.clone();
     // Build the PG job queue before Module assemble so messaging can satisfy
@@ -219,6 +229,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             Arc::new(forge_module_member::PgMemberStore::new(db.clone()));
         let wechat: Arc<dyn forge_module_member::WeChatLogin> = Arc::new(HostWeChatLogin {
             vault: vault_for_wechat.clone(),
+            catalog: integration_catalog.clone(),
         });
         let auth: Arc<dyn forge_module_integrations::PaymentMemberAuth> =
             Arc::new(HostPaymentMemberAuth {
@@ -280,6 +291,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     });
 
     let extra = wiring::modules::ExtraAssembleSlots {
+        integration_catalog,
         integrations: integrations_slots,
         #[cfg(feature = "member")]
         member: member_slots,
@@ -702,52 +714,81 @@ impl forge_module_integrations::PaymentMemberAuth for HostPaymentMemberAuth {
 #[cfg(feature = "member")]
 struct HostWeChatLogin {
     vault: Option<Arc<dyn forge_module_integrations::ConnectionStore>>,
+    catalog: Option<Arc<dyn forge_module_integrations_api::IntegrationCatalog>>,
 }
 
 #[cfg(feature = "member")]
 #[async_trait::async_trait]
 impl forge_module_member::WeChatLogin for HostWeChatLogin {
-    async fn mnp_login(&self, code: &str) -> Result<(String, Option<String>), String> {
-        let Some(store) = &self.vault else {
-            return Ok((format!("dev_mnp_{code}"), None));
-        };
-        let Some(row) = store.get("wechat_mnp").await? else {
-            return Ok((format!("dev_mnp_{code}"), None));
-        };
-        if !row.enabled {
-            return Ok((format!("dev_mnp_{code}"), None));
+    async fn mnp_login(
+        &self,
+        application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String> {
+        let resolved = self
+            .resolve_application(application_id, "app_secret")
+            .await?;
+        if resolved.application.app_type
+            != forge_module_integrations_api::IntegrationApplicationType::WechatMiniProgram
+        {
+            return Err(format!(
+                "application `{application_id}` is not a WeChat Mini Program"
+            ));
         }
-        let app_id = row
-            .config_json
-            .get("app_id")
-            .and_then(|v| v.as_str())
-            .ok_or("wechat_mnp.app_id required")?;
-        let secret = store
-            .secret("wechat_mnp", "app_secret")
-            .await?
-            .ok_or("wechat_mnp.app_secret required")?;
-        wiring::providers::wechat_mnp_code2session(app_id, &secret, code).await
+        wiring::providers::wechat_mnp_code2session(
+            &resolved.application.app_id,
+            &resolved.secret,
+            code,
+        )
+        .await
     }
 
-    async fn oa_login(&self, code: &str) -> Result<(String, Option<String>), String> {
-        let Some(store) = &self.vault else {
-            return Ok((format!("dev_oa_{code}"), None));
-        };
-        let Some(row) = store.get("wechat_oa").await? else {
-            return Ok((format!("dev_oa_{code}"), None));
-        };
-        if !row.enabled {
-            return Ok((format!("dev_oa_{code}"), None));
+    async fn oa_login(
+        &self,
+        application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String> {
+        let resolved = self
+            .resolve_application(application_id, "app_secret")
+            .await?;
+        if resolved.application.app_type
+            != forge_module_integrations_api::IntegrationApplicationType::WechatOfficialAccount
+        {
+            return Err(format!(
+                "application `{application_id}` is not a WeChat Official Account"
+            ));
         }
-        let app_id = row
-            .config_json
-            .get("app_id")
-            .and_then(|v| v.as_str())
-            .ok_or("wechat_oa.app_id required")?;
-        let secret = store
-            .secret("wechat_oa", "app_secret")
-            .await?
-            .ok_or("wechat_oa.app_secret required")?;
-        wiring::providers::wechat_oa_oauth(app_id, &secret, code).await
+        wiring::providers::wechat_oa_oauth(&resolved.application.app_id, &resolved.secret, code)
+            .await
+    }
+}
+
+#[cfg(feature = "member")]
+impl HostWeChatLogin {
+    async fn resolve_application(
+        &self,
+        application_id: &str,
+        field: &str,
+    ) -> Result<forge_module_integrations::ApplicationSecret, String> {
+        let catalog = self
+            .catalog
+            .as_deref()
+            .ok_or("integration application catalog unavailable")?;
+        let store = self
+            .vault
+            .as_deref()
+            .ok_or("integration secret vault unavailable")?;
+        let id = forge_module_integrations_api::ApplicationId::parse(application_id)
+            .map_err(|error| error.to_string())?;
+        let resolved =
+            forge_module_integrations::resolve_application_secret(catalog, store, &id, field)
+                .await
+                .map_err(|error| error.to_string())?;
+        if resolved.application.provider != forge_module_integrations_api::ProviderKey::wechat() {
+            return Err(format!(
+                "application `{application_id}` is not a WeChat application"
+            ));
+        }
+        Ok(resolved)
     }
 }

@@ -71,6 +71,7 @@ forge-module-storage = { workspace = true, features = ["postgres"] }
 forge-module-messaging-api = { workspace = true }
 forge-module-messaging = { workspace = true, features = ["postgres"] }
 forge-module-integrations = { workspace = true, features = ["postgres"] }
+forge-module-integrations-api = { workspace = true }
 forge-module-member = { workspace = true, optional = true, features = ["postgres"] }
 forge-messaging-smtp = { workspace = true }
 forge-storage = { workspace = true }

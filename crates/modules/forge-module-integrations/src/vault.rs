@@ -51,6 +51,12 @@ pub trait ConnectionStore: Send + Sync {
     ) -> Result<(), String>;
     /// Decrypt one secret field; `None` if unset.
     async fn secret(&self, provider_key: &str, field: &str) -> Result<Option<String>, String>;
+    /// Decrypt one secret field by stable connection instance ID.
+    async fn secret_by_connection(
+        &self,
+        connection_id: &str,
+        field: &str,
+    ) -> Result<Option<String>, String>;
 }
 
 /// In-memory store for tests / non-postgres hosts.
@@ -222,6 +228,22 @@ impl ConnectionStore for MemoryConnectionStore {
     async fn secret(&self, provider_key: &str, field: &str) -> Result<Option<String>, String> {
         let g = self.rows.lock().await;
         let Some(row) = g.get(provider_key) else {
+            return Ok(None);
+        };
+        let Some(ct) = row.secrets.get(field) else {
+            return Ok(None);
+        };
+        let pt = self.cipher.decrypt(ct).map_err(|e| e.to_string())?;
+        String::from_utf8(pt).map(Some).map_err(|e| e.to_string())
+    }
+
+    async fn secret_by_connection(
+        &self,
+        connection_id: &str,
+        field: &str,
+    ) -> Result<Option<String>, String> {
+        let g = self.rows.lock().await;
+        let Some(row) = g.values().find(|row| row.id == connection_id) else {
             return Ok(None);
         };
         let Some(ct) = row.secrets.get(field) else {
@@ -515,6 +537,28 @@ mod pg {
                 return Ok(None);
             };
             let ct: Vec<u8> = r.get("ciphertext");
+            let pt = self.cipher.decrypt(&ct).map_err(|e| e.to_string())?;
+            String::from_utf8(pt).map(Some).map_err(|e| e.to_string())
+        }
+
+        async fn secret_by_connection(
+            &self,
+            connection_id: &str,
+            field: &str,
+        ) -> Result<Option<String>, String> {
+            let row: Option<(Vec<u8>,)> = sqlx::query_as(
+                r#"SELECT ciphertext
+                   FROM forge_integration_secrets
+                   WHERE connection_id = $1 AND field_key = $2"#,
+            )
+            .bind(connection_id)
+            .bind(field)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+            let Some((ct,)) = row else {
+                return Ok(None);
+            };
             let pt = self.cipher.decrypt(&ct).map_err(|e| e.to_string())?;
             String::from_utf8(pt).map(Some).map_err(|e| e.to_string())
         }
