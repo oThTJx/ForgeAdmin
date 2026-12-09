@@ -88,6 +88,19 @@ impl PaymentScene {
             ))),
         }
     }
+
+    pub fn provider(self) -> ProviderKey {
+        match self {
+            Self::WechatNative
+            | Self::WechatJsapi
+            | Self::WechatMiniProgram
+            | Self::WechatApp
+            | Self::WechatH5 => ProviderKey::wechat(),
+            Self::AlipayPage | Self::AlipayWap | Self::AlipayApp | Self::AlipayMiniProgram => {
+                ProviderKey::alipay()
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

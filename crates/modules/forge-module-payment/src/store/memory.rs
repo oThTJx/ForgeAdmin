@@ -1,8 +1,9 @@
-use super::{CreateAttemptResult, CreateNotificationResult, PaymentStore};
+use super::{AttemptTransition, CreateAttemptResult, CreateNotificationResult, PaymentStore};
 use crate::model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
     PaymentRefundRecord,
 };
+use forge_events::EventEnvelope;
 use forge_module_payment_api::{
     PaymentAction, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
     PaymentNotificationId, PaymentRefundId,
@@ -17,12 +18,17 @@ pub struct MemoryPaymentStore {
     attempts: Mutex<BTreeMap<(String, String), PaymentAttemptRecord>>,
     notifications: Mutex<BTreeMap<(String, String), PaymentNotificationRecord>>,
     notification_ids: Mutex<BTreeMap<(String, String), PaymentNotificationRecord>>,
+    outbox: Mutex<Vec<EventEnvelope>>,
     refunds: Mutex<BTreeMap<(String, String), PaymentRefundRecord>>,
 }
 
 impl MemoryPaymentStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub async fn outbox_events(&self) -> Vec<EventEnvelope> {
+        self.outbox.lock().await.clone()
     }
 }
 
@@ -135,6 +141,20 @@ impl PaymentStore for MemoryPaymentStore {
             .cloned())
     }
 
+    async fn get_attempt_by_out_trade_no(
+        &self,
+        tenant_id: &str,
+        out_trade_no: &str,
+    ) -> Result<Option<PaymentAttemptRecord>, String> {
+        Ok(self
+            .attempts
+            .lock()
+            .await
+            .values()
+            .find(|attempt| attempt.tenant_id == tenant_id && attempt.out_trade_no == out_trade_no)
+            .cloned())
+    }
+
     async fn transition_attempt(
         &self,
         tenant_id: &str,
@@ -238,6 +258,51 @@ impl PaymentStore for MemoryPaymentStore {
             .await
             .get(&(tenant_id.to_string(), notification_id.as_str().to_string()))
             .cloned())
+    }
+
+    async fn apply_notification(
+        &self,
+        notification: PaymentNotificationRecord,
+        transition: Option<AttemptTransition>,
+        settlement_event: Option<EventEnvelope>,
+    ) -> Result<CreateNotificationResult, String> {
+        let mut by_event = self.notifications.lock().await;
+        let event_key = (
+            notification.binding_id.as_str().to_string(),
+            notification.provider_event_id.clone(),
+        );
+        if let Some(existing) = by_event.get(&event_key) {
+            return Ok(CreateNotificationResult::Duplicate(existing.clone()));
+        }
+        if let Some(transition) = transition {
+            let mut attempts = self.attempts.lock().await;
+            let attempt = attempts
+                .get_mut(&(
+                    notification.tenant_id.clone(),
+                    transition.attempt_id.as_str().to_string(),
+                ))
+                .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?;
+            if attempt.status != transition.expected {
+                return Err("PAYMENT_STATE_CONFLICT: callback expected state mismatch".into());
+            }
+            attempt.status = transition.next;
+            attempt.updated_at_unix = transition.updated_at_unix;
+            if transition.paid_at_unix.is_some() {
+                attempt.paid_at_unix = transition.paid_at_unix;
+            }
+        }
+        by_event.insert(event_key, notification.clone());
+        self.notification_ids.lock().await.insert(
+            (
+                notification.tenant_id.clone(),
+                notification.id.as_str().to_string(),
+            ),
+            notification.clone(),
+        );
+        if let Some(event) = settlement_event {
+            self.outbox.lock().await.push(event);
+        }
+        Ok(CreateNotificationResult::Created(notification))
     }
 
     async fn create_refund(

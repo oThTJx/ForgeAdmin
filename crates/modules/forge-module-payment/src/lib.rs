@@ -4,6 +4,7 @@ mod model;
 mod schema;
 mod service;
 mod store;
+mod webhooks;
 
 pub use model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
@@ -16,4 +17,8 @@ pub use service::{
 };
 #[cfg(feature = "postgres")]
 pub use store::PgPaymentStore;
-pub use store::{CreateAttemptResult, CreateNotificationResult, MemoryPaymentStore, PaymentStore};
+pub use store::{
+    AttemptTransition, CreateAttemptResult, CreateNotificationResult, MemoryPaymentStore,
+    PaymentStore,
+};
+pub use webhooks::PaymentWebhookService;

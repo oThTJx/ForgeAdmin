@@ -1,9 +1,10 @@
-use super::{CreateAttemptResult, CreateNotificationResult, PaymentStore};
+use super::{AttemptTransition, CreateAttemptResult, CreateNotificationResult, PaymentStore};
 use crate::model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
     PaymentRefundRecord,
 };
 use forge_data_postgres::PgDatabase;
+use forge_events::EventEnvelope;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
     PaymentAction, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
@@ -445,6 +446,21 @@ impl PaymentStore for PgPaymentStore {
         row.map(attempt_from_row).transpose()
     }
 
+    async fn get_attempt_by_out_trade_no(
+        &self,
+        tenant_id: &str,
+        out_trade_no: &str,
+    ) -> Result<Option<PaymentAttemptRecord>, String> {
+        let query = format!("{ATTEMPT_SELECT} WHERE tenant_id = $1 AND out_trade_no = $2");
+        let row = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(out_trade_no)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        row.map(attempt_from_row).transpose()
+    }
+
     async fn transition_attempt(
         &self,
         tenant_id: &str,
@@ -594,6 +610,107 @@ impl PaymentStore for PgPaymentStore {
             .await
             .map_err(map_error)?;
         row.map(notification_from_row).transpose()
+    }
+
+    async fn apply_notification(
+        &self,
+        notification: PaymentNotificationRecord,
+        transition: Option<AttemptTransition>,
+        settlement_event: Option<EventEnvelope>,
+    ) -> Result<CreateNotificationResult, String> {
+        let mut tx = self.db.pool().begin().await.map_err(map_error)?;
+        if let Some(transition) = transition {
+            let updated = sqlx::query(
+                r#"UPDATE payment_attempts
+                      SET status = $4,
+                          updated_at = to_timestamp($5),
+                          paid_at = CASE WHEN $6::bigint IS NULL THEN paid_at
+                                         ELSE to_timestamp($6) END
+                    WHERE tenant_id = $1 AND id = $2 AND status = $3"#,
+            )
+            .bind(&notification.tenant_id)
+            .bind(transition.attempt_id.as_str())
+            .bind(transition.expected.as_str())
+            .bind(transition.next.as_str())
+            .bind(transition.updated_at_unix as i64)
+            .bind(transition.paid_at_unix.map(|value| value as i64))
+            .execute(&mut *tx)
+            .await
+            .map_err(map_error)?;
+            if updated.rows_affected() == 0 {
+                tx.rollback().await.map_err(map_error)?;
+                return Err("PAYMENT_STATE_CONFLICT: callback expected state mismatch".into());
+            }
+        }
+        let inserted = sqlx::query(
+            r#"INSERT INTO payment_notifications
+                 (id, tenant_id, binding_id, attempt_id, provider_event_id,
+                  event_type, payload_sha256, sanitized_payload_json, status,
+                  error_code, error_message, created_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,to_timestamp($12))
+               ON CONFLICT (binding_id, provider_event_id) DO NOTHING"#,
+        )
+        .bind(notification.id.as_str())
+        .bind(&notification.tenant_id)
+        .bind(notification.binding_id.as_str())
+        .bind(
+            notification
+                .attempt_id
+                .as_ref()
+                .map(PaymentAttemptId::as_str),
+        )
+        .bind(&notification.provider_event_id)
+        .bind(&notification.event_type)
+        .bind(&notification.payload_sha256)
+        .bind(&notification.sanitized_payload_json)
+        .bind(notification.status.as_str())
+        .bind(&notification.error_code)
+        .bind(&notification.error_message)
+        .bind(notification.created_at_unix as i64)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_error)?
+        .rows_affected()
+            > 0;
+        if inserted {
+            if let Some(event) = settlement_event {
+                sqlx::query(
+                    r#"INSERT INTO forge_outbox
+                         (id, name, version, occurred_at_ms, actor, trace_context,
+                          payload, attempt, status)
+                       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
+                       ON CONFLICT (id) DO NOTHING"#,
+                )
+                .bind(&event.id)
+                .bind(&event.name)
+                .bind(event.version as i32)
+                .bind(event.occurred_at_ms as i64)
+                .bind(&event.actor)
+                .bind(
+                    serde_json::to_value(&event.trace_context)
+                        .map_err(|error| error.to_string())?,
+                )
+                .bind(&event.payload)
+                .bind(event.attempt as i32)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_error)?;
+            }
+            tx.commit().await.map_err(map_error)?;
+            return Ok(CreateNotificationResult::Created(notification));
+        }
+        tx.rollback().await.map_err(map_error)?;
+        let query =
+            format!("{NOTIFICATION_SELECT} WHERE binding_id = $1 AND provider_event_id = $2");
+        let row = sqlx::query(&query)
+            .bind(notification.binding_id.as_str())
+            .bind(&notification.provider_event_id)
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        Ok(CreateNotificationResult::Duplicate(notification_from_row(
+            row,
+        )?))
     }
 
     async fn create_refund(

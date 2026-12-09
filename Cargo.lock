@@ -2665,6 +2665,7 @@ dependencies = [
  "async-trait",
  "forge-admin-runtime",
  "forge-data-postgres",
+ "forge-events",
  "forge-module-integrations-api",
  "forge-module-payment-api",
  "hex",

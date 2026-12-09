@@ -218,4 +218,12 @@ impl PaymentAdapterRegistry {
         self.get(scene)
             .ok_or_else(|| PaymentError::UnsupportedScene(scene.as_str().into()))
     }
+
+    pub fn adapters_for_provider(&self, provider: &ProviderKey) -> Vec<Arc<dyn PaymentAdapter>> {
+        self.adapters
+            .iter()
+            .filter(|(scene, _)| &scene.provider() == provider)
+            .map(|(_, adapter)| adapter.clone())
+            .collect()
+    }
 }

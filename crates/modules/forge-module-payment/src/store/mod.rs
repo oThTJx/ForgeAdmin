@@ -10,6 +10,7 @@ use crate::model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
     PaymentRefundRecord,
 };
+use forge_events::EventEnvelope;
 use forge_module_payment_api::{
     PaymentAction, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
     PaymentNotificationId, PaymentRefundId,
@@ -33,6 +34,15 @@ impl CreateAttemptResult {
 pub enum CreateNotificationResult {
     Created(PaymentNotificationRecord),
     Duplicate(PaymentNotificationRecord),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttemptTransition {
+    pub attempt_id: PaymentAttemptId,
+    pub expected: PaymentAttemptStatus,
+    pub next: PaymentAttemptStatus,
+    pub updated_at_unix: u64,
+    pub paid_at_unix: Option<u64>,
 }
 
 #[async_trait::async_trait]
@@ -63,6 +73,11 @@ pub trait PaymentStore: Send + Sync {
         &self,
         tenant_id: &str,
         attempt_id: &PaymentAttemptId,
+    ) -> Result<Option<PaymentAttemptRecord>, String>;
+    async fn get_attempt_by_out_trade_no(
+        &self,
+        tenant_id: &str,
+        out_trade_no: &str,
     ) -> Result<Option<PaymentAttemptRecord>, String>;
     async fn transition_attempt(
         &self,
@@ -98,6 +113,12 @@ pub trait PaymentStore: Send + Sync {
         tenant_id: &str,
         notification_id: &PaymentNotificationId,
     ) -> Result<Option<PaymentNotificationRecord>, String>;
+    async fn apply_notification(
+        &self,
+        notification: PaymentNotificationRecord,
+        transition: Option<AttemptTransition>,
+        settlement_event: Option<EventEnvelope>,
+    ) -> Result<CreateNotificationResult, String>;
 
     async fn create_refund(
         &self,
