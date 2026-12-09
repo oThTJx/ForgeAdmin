@@ -9,7 +9,7 @@ mod messaging;
 mod storage;
 mod task;
 
-pub use ai::document_ai_policy_routes;
+pub use ai::document_ai_admin_routes;
 pub use host::document_host_ops;
 pub use integrations::document_integrations_routes;
 pub use messaging::document_messaging_routes;

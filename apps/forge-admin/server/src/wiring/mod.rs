@@ -1,9 +1,8 @@
 //! Host wiring slices — `host::build` only orchestrates.
 
 pub mod admin;
-/// AI policy HotSwap is always on (Admin `/admin/ai/*`); assistant/agent-run stay feature-gated inside.
+/// Assistant / durable-run wiring (Admin AI HTTP is owned by `forge.module.ai`).
 pub mod ai;
-pub mod ai_gateway;
 #[cfg(feature = "assistant-kb")]
 pub mod ai_kb;
 #[cfg(feature = "agent-run")]

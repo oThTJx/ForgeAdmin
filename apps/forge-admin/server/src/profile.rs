@@ -4,7 +4,7 @@ use forge_compose::{
     dump_profile, load_resolved, select_profile_source, EmbeddedProfile, ProfileManifest,
     ResolvedProfile,
 };
-use forge_model::load_ai_config;
+use forge_model::load_ai_profile;
 use std::path::PathBuf;
 
 const ADMIN_PROFILE_TOML: &str =
@@ -39,11 +39,11 @@ pub fn admin_embedded() -> EmbeddedProfile {
     }
 }
 
-/// Fail closed when `[ai]` is present but invalid (Plan 3A).
+/// Fail closed when `[ai]` is present but invalid.
 pub fn validate_ai_section(profile_toml: &str) -> Result<(), String> {
     let manifest: ProfileManifest =
         toml::from_str(profile_toml).map_err(|e| format!("parse profile for [ai]: {e}"))?;
-    load_ai_config(&manifest).map_err(|e| format!("[ai] config: {e}"))?;
+    load_ai_profile(&manifest).map_err(|e| format!("[ai] config: {e}"))?;
     Ok(())
 }
 
@@ -52,7 +52,7 @@ pub fn load_boot_profile(
     profile_cli: Option<PathBuf>,
     bundles_cli: Option<PathBuf>,
 ) -> Result<ResolvedProfile, String> {
-    // Embedded admin always carries the product `[ai]` policy — validate once at boot.
+    // Embedded admin always carries the product `[ai]` section — validate once at boot.
     validate_ai_section(ADMIN_PROFILE_TOML)?;
     let source = select_profile_source(profile_cli, bundles_cli);
     load_resolved(source, admin_embedded())

@@ -96,7 +96,7 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
     if integrations_enabled {
         openapi_docs = crate::openapi::document_integrations_routes(openapi_docs);
     }
-    openapi_docs = crate::openapi::document_ai_policy_routes(openapi_docs);
+    openapi_docs = crate::openapi::document_ai_admin_routes(openapi_docs);
     if catalog_has_prefix(&catalog, "/member/auth/")
         || catalog_has_prefix(&catalog, "/admin/members")
     {

@@ -15,7 +15,7 @@ use std::sync::Arc;
 pub struct AiVaultSnapshot {
     pub api_key: String,
     pub base_url: String,
-    /// Deprecated routing hint; Purpose map owns model selection.
+    /// Optional upstream model hint for vault probes (not a business RouteKey).
     pub default_model: String,
 }
 

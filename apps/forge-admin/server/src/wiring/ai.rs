@@ -1,59 +1,19 @@
-//! AI policy HotSwap + optional assistant / durable runs (Plan 3A / 3B / 5).
+//! Optional assistant / durable runs wiring.
 //!
-//! Assistant consumers use [`forge_module_ai_api::AiGateway`] + RouteKey (Task 18).
-//! Legacy Purpose ModelGateway remains only for the old Admin policy HTTP until Task 19.
+//! Chat consumers use [`forge_module_ai_api::AiGateway`] + RouteKey.
 
-use crate::ai_policy::{
-    apply_overlay, shared_ai_config, AiPolicyStore, SharedAiConfig, SharedModelGateway,
-};
-use crate::wiring::ai_gateway::build_model_gateway;
 #[cfg(feature = "assistant")]
-use forge_compose::CapabilityCatalog;
-use forge_compose::ProfileManifest;
+use forge_compose::{CapabilityCatalog, ProfileManifest};
+#[cfg(feature = "assistant")]
 use forge_data_postgres::PgDatabase;
-use forge_kernel::HotSwap;
-use forge_model::{load_ai_config, AiConfig};
+#[cfg(feature = "assistant")]
 use std::sync::Arc;
-
-pub use crate::wiring::ai_gateway::reload_model_gateway;
 
 #[cfg(feature = "agent-run")]
 pub use crate::wiring::ai_runs::{build_agent_runs, AgentRunHandles};
 
+#[cfg(feature = "assistant")]
 const PROFILE_TOML: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../profile.toml"));
-
-/// Handles for AI policy HTTP (profile baseline + DB overlay).
-#[derive(Clone)]
-pub struct AiPolicyHandles {
-    pub ai: SharedAiConfig,
-    pub gw: SharedModelGateway,
-    pub policy_store: Arc<AiPolicyStore>,
-    pub baseline: Arc<AiConfig>,
-}
-
-/// Build SharedAiConfig + ModelGateway HotSwap.
-pub async fn build_ai_policy(
-    db: &PgDatabase,
-    ai_vault: forge_module_integrations::SharedAiVault,
-) -> Result<AiPolicyHandles, String> {
-    let manifest: ProfileManifest =
-        toml::from_str(PROFILE_TOML).map_err(|e| format!("ai policy profile parse: {e}"))?;
-    let baseline = load_ai_config(&manifest).map_err(|e| format!("ai policy [ai]: {e}"))?;
-    let store = Arc::new(AiPolicyStore::new(db));
-    store.ensure_schema().await?;
-    let overlay = store.load_overlay().await?;
-    let (live, source) = apply_overlay(&baseline, overlay).map_err(|e| e.to_string())?;
-    tracing::info!(source, enabled = live.enabled(), "ai policy loaded");
-    let shared_ai = shared_ai_config(live.clone());
-    let gateway = build_model_gateway(&live, ai_vault.clone())?;
-    let shared_gw = HotSwap::shared(Arc::new(gateway));
-    Ok(AiPolicyHandles {
-        ai: shared_ai,
-        gw: shared_gw,
-        policy_store: store,
-        baseline: Arc::new(baseline),
-    })
-}
 
 #[cfg(feature = "assistant")]
 #[derive(Clone)]

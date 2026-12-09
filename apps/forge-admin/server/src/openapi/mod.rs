@@ -14,7 +14,7 @@ pub use common::record_schema_from_spec;
 #[cfg(feature = "member")]
 pub use ops::document_member_routes;
 pub use ops::{
-    document_ai_policy_routes, document_host_ops, document_integrations_routes,
+    document_ai_admin_routes, document_host_ops, document_integrations_routes,
     document_messaging_routes, document_storage_routes, document_task_routes,
 };
 
@@ -52,7 +52,7 @@ mod tests {
         docs = document_system_routes(docs);
         docs = document_messaging_routes(docs);
         docs = document_integrations_routes(docs);
-        docs = document_ai_policy_routes(docs);
+        docs = document_ai_admin_routes(docs);
         #[cfg(feature = "member")]
         {
             docs = document_member_routes(docs);

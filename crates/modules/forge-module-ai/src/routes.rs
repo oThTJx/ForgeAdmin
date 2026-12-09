@@ -692,7 +692,7 @@ pub fn owned_admin_paths() -> &'static [&'static str] {
     ]
 }
 
-/// Legacy Purpose-policy paths that must not remain mounted when module-ai is on.
+/// Retired Admin paths that must not remain mounted after AI cutover.
 pub fn legacy_admin_paths() -> &'static [&'static str] {
     &[
         "/admin/ai/policy",

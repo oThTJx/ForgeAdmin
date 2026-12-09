@@ -132,7 +132,7 @@ impl Default for ModelGatewayBuilder {
     }
 }
 
-/// New unified gateway. Coexists with legacy Purpose `ModelGateway` until cutover.
+/// Unified model gateway — the only runtime execution path.
 pub struct UnifiedModelGateway {
     control_plane: SharedControlPlane,
     adapters: Arc<AdapterRegistry>,

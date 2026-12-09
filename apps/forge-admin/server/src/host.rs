@@ -295,7 +295,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
     let audit: Arc<dyn AuditSink> = pg_audit;
 
-    // Shared across AI Module Admin HTTP and assistant/run consumers (Task 18).
+    // Shared across AI Module Admin HTTP and assistant/run consumers.
     #[cfg(feature = "module-ai")]
     #[cfg_attr(not(feature = "assistant"), allow(unused_variables))]
     let shared_ai_gateway: forge_module_ai::SharedAiGateway =
@@ -307,12 +307,32 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             .iter()
             .any(|row| row.enable && row.module == forge_module_ai::MODULE_ID);
         if ai_enabled {
+            let ai_section = {
+                let manifest: forge_compose::ProfileManifest =
+                    toml::from_str(include_str!(concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/../profile.toml"
+                    )))
+                    .map_err(|e| format!("parse embedded [ai]: {e}"))?;
+                forge_model::load_ai_profile(&manifest)
+                    .map_err(|e| format!("[ai] profile: {e}"))?
+            };
+            let bootstrap = match ai_section.as_ref() {
+                Some(section) if section.enabled => match section.bootstrap_seed_id() {
+                    Some("default") => Some(forge_module_ai::AiBootstrapSeed::default_seed()),
+                    Some(other) => {
+                        return Err(format!("unknown [ai].bootstrap_seed `{other}`"));
+                    }
+                    None => None,
+                },
+                _ => None,
+            };
             Some(wiring::modules::AiAssembleSlots {
                 secret_store: platform_secrets.clone(),
                 gateway: Arc::clone(&shared_ai_gateway),
                 audit: audit.clone(),
                 snapshot: forge_model::SnapshotStore::empty(),
-                bootstrap: Some(forge_module_ai::AiBootstrapSeed::default_seed()),
+                bootstrap,
             })
         } else {
             None
@@ -481,15 +501,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         ),
         None => (None, None),
     };
-    let ai_handles = wiring::ai::build_ai_policy(&db, ai_vault.clone()).await?;
-    let ai_connections: forge_module_integrations::SharedConnections =
-        match &integrations_route_parts {
-            Some((store, _, _, _)) => store.clone(),
-            None => Arc::new(
-                forge_module_integrations::MemoryConnectionStore::with_pepper(b"forge-ai-dev")
-                    .expect("dev connection store"),
-            ),
-        };
     #[cfg(feature = "assistant")]
     let assistant_handles = wiring::ai::build_assistant(
         &db,
@@ -508,14 +519,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         let _ = handles.shared_store;
         handles.gateway
     };
-    let ai_policy_http = crate::http::ai_policy::AiPolicyHttpState {
-        ai: ai_handles.ai,
-        gw: ai_handles.gw,
-        store: ai_connections,
-        vault: ai_vault,
-        policy_store: ai_handles.policy_store,
-        baseline: ai_handles.baseline,
-    };
+    // ai_vault remains for integrations provider probes; Admin AI secrets use platform SecretStore.
+    let _ = ai_vault;
     let mounted = wiring::route_mount::mount_product_routes(
         modules.public_routes,
         modules.public_catalog,
@@ -546,18 +551,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             job_admin: Some(jobs.job_admin),
             messaging: messaging_http,
             integrations: integrations_http,
-            ai_policy: {
-                // Module Contribution owns `/admin/ai/*` when `module-ai` is compiled in.
-                #[cfg(feature = "module-ai")]
-                {
-                    let _ = ai_policy_http;
-                    None
-                }
-                #[cfg(not(feature = "module-ai"))]
-                {
-                    Some(ai_policy_http)
-                }
-            },
             realtime: Some(crate::http::RealtimeState {
                 hub: realtime_hub,
                 policy: Arc::new(config.ws_origins.clone()),

@@ -2273,7 +2273,6 @@ dependencies = [
  "forge-module-ai-api",
  "forge-secret",
  "futures-util",
- "reqwest",
  "serde",
  "serde_json",
  "sha2 0.10.9",

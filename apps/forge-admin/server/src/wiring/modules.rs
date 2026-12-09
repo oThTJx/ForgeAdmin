@@ -1,7 +1,7 @@
 //! Profile resolve → ModuleRegistration → typed contributions.
 //!
-//! `[ai]` model policy is fail-closed in [`crate::profile::load_boot_profile`]
-//! via `forge_model::load_ai_config` (Plan 3A).
+//! `[ai]` profile section is fail-closed in [`crate::profile::load_boot_profile`]
+//! via `forge_model::load_ai_profile`.
 
 use crate::catalog;
 use crate::host_services::HostServices;
