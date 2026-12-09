@@ -27,26 +27,47 @@ pub async fn build(
     job_queue: Arc<dyn JobQueue>,
 ) -> Result<JobsBundle, String> {
     let mut has_demo_echo = false;
+    #[cfg(feature = "module-payment")]
+    let mut has_payment_recovery = false;
     for JobHandlerEntry { definition, .. } in &handlers.entries {
         if definition.name == "demo.echo" {
             has_demo_echo = true;
         }
+        #[cfg(feature = "module-payment")]
+        if definition.name == forge_module_payment::JOB_PAYMENT_RECOVER {
+            has_payment_recovery = true;
+        }
     }
     let schedule_store = Arc::new(PgScheduleStore::new(db.clone()));
-    if role_plan.scheduler
-        && has_demo_echo
-        && schedule_store
-            .list()
-            .await
-            .map(|v| v.is_empty())
-            .unwrap_or(false)
-    {
+    let existing_schedules = schedule_store.list().await.unwrap_or_default();
+    if role_plan.scheduler && has_demo_echo && existing_schedules.is_empty() {
         let _ = schedule_store
             .save(ScheduleSpec {
                 id: "demo.echo.every-minute".into(),
                 job: "demo.echo".into(),
                 cron: "* * * * *".into(),
                 payload: serde_json::json!({ "scheduled": true }),
+                enabled: true,
+                timezone: "UTC".into(),
+            })
+            .await;
+    }
+    #[cfg(feature = "module-payment")]
+    if role_plan.scheduler
+        && has_payment_recovery
+        && !existing_schedules
+            .iter()
+            .any(|schedule| schedule.id == "payment.recover.every-minute")
+    {
+        let _ = schedule_store
+            .save(ScheduleSpec {
+                id: "payment.recover.every-minute".into(),
+                job: forge_module_payment::JOB_PAYMENT_RECOVER.into(),
+                cron: "* * * * *".into(),
+                payload: serde_json::json!({
+                    "older_than_secs": 300,
+                    "limit": 100
+                }),
                 enabled: true,
                 timezone: "UTC".into(),
             })

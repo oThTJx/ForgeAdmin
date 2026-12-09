@@ -101,6 +101,18 @@ describe("Payment admin surfaces", () => {
     expect(within(activePanel!).queryByText("AppID")).toBeNull();
   });
 
+  it("locks provider identity fields when editing an existing application", async () => {
+    wrap(<PaymentConfigPage />);
+    await screen.findByText("Mini Program");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect((await screen.findByLabelText("Provider")) as HTMLInputElement).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(screen.getByLabelText("Application type")).toHaveProperty("disabled", true);
+    expect(screen.getByLabelText("AppID")).toHaveProperty("disabled", true);
+  });
+
   it("keeps attempts, notifications, and refunds on the operations surface", async () => {
     wrap(<PaymentOperationsPage />);
     expect(await screen.findByText("Payment attempts")).toBeTruthy();

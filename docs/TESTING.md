@@ -213,3 +213,7 @@ test credentials are present:
 Ordinary CI must report these as explicit skips, not as verified provider
 transactions.
 
+The live files are marked `#[ignore]`. Run them only in a dedicated environment
+with `cargo test -p <adapter> --test live_provider -- --ignored` after setting
+the explicit gate and credentials.
+

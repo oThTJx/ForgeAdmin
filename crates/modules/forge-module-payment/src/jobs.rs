@@ -9,6 +9,7 @@ use std::sync::Arc;
 pub const JOB_PAYMENT_SETTLED: &str = "payment.settled";
 pub const JOB_PAYMENT_RECONCILE: &str = "payment.reconcile";
 pub const JOB_PAYMENT_REFUND: &str = "payment.refund";
+pub const JOB_PAYMENT_RECOVER: &str = "payment.recover";
 
 pub struct PaymentSettlementJob {
     sinks: Arc<SettlementSinkRegistry>,
@@ -130,6 +131,53 @@ impl JobHandler for PaymentRefundJob {
             Ok(json!({
                 "refund_id": refund.id.as_str(),
                 "status": refund.status.as_str(),
+            }))
+        })
+    }
+}
+
+pub struct PaymentRecoveryJob {
+    recovery: Arc<crate::PaymentRecovery>,
+}
+
+impl PaymentRecoveryJob {
+    pub fn new(recovery: Arc<crate::PaymentRecovery>) -> Self {
+        Self { recovery }
+    }
+
+    pub fn definition() -> JobDefinition {
+        JobDefinition::new(JOB_PAYMENT_RECOVER)
+            .permission("payment.reconcile")
+            .max_attempts(5)
+            .retryable(true)
+    }
+}
+
+impl JobHandler for PaymentRecoveryJob {
+    fn invoke<'a>(&'a self, ctx: JobInvokeContext<'a>) -> JobFuture<'a> {
+        Box::pin(async move {
+            let older_than_secs = ctx
+                .payload
+                .get("older_than_secs")
+                .and_then(Value::as_u64)
+                .unwrap_or(300);
+            let limit = ctx
+                .payload
+                .get("limit")
+                .and_then(Value::as_u64)
+                .unwrap_or(100);
+            let report = self
+                .recovery
+                .recover(older_than_secs, limit)
+                .await
+                .map_err(|error| {
+                    forge_web_axum::record_domain_event("payment_recovery", "retry");
+                    JobError::Message(error.code().into())
+                })?;
+            forge_web_axum::record_domain_event("payment_recovery", "converged");
+            Ok(json!({
+                "attempts_recovered": report.attempts_recovered,
+                "refunds_recovered": report.refunds_recovered,
             }))
         })
     }

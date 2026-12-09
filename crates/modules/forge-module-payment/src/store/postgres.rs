@@ -515,6 +515,25 @@ impl PaymentStore for PgPaymentStore {
         ))
     }
 
+    async fn list_stale_submitting_attempts(
+        &self,
+        cutoff_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentAttemptRecord>, String> {
+        let query = format!(
+            "{ATTEMPT_SELECT} WHERE status IN ('submitting', 'unknown') \
+             AND updated_at <= to_timestamp($1) \
+             ORDER BY updated_at, id LIMIT $2"
+        );
+        let rows = sqlx::query(&query)
+            .bind(cutoff_unix as i64)
+            .bind(limit as i64)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        rows.into_iter().map(attempt_from_row).collect()
+    }
+
     async fn get_attempt_by_out_trade_no(
         &self,
         tenant_id: &str,
@@ -524,6 +543,28 @@ impl PaymentStore for PgPaymentStore {
         let row = sqlx::query(&query)
             .bind(tenant_id)
             .bind(out_trade_no)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        row.map(attempt_from_row).transpose()
+    }
+
+    async fn get_attempt_by_idempotency(
+        &self,
+        tenant_id: &str,
+        source: &str,
+        payable_id: &str,
+        idempotency_key: &str,
+    ) -> Result<Option<PaymentAttemptRecord>, String> {
+        let query = format!(
+            "{ATTEMPT_SELECT} WHERE tenant_id = $1 AND source = $2 \
+             AND payable_id = $3 AND idempotency_key = $4"
+        );
+        let row = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(source)
+            .bind(payable_id)
+            .bind(idempotency_key)
             .fetch_optional(self.db.pool())
             .await
             .map_err(map_error)?;
@@ -1037,6 +1078,25 @@ impl PaymentStore for PgPaymentStore {
                 .collect::<Result<Vec<_>, _>>()?,
             total.max(0) as u64,
         ))
+    }
+
+    async fn list_stale_submitting_refunds(
+        &self,
+        cutoff_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentRefundRecord>, String> {
+        let query = format!(
+            "{REFUND_SELECT} WHERE status IN ('submitting', 'unknown') \
+             AND updated_at <= to_timestamp($1) \
+             ORDER BY updated_at, id LIMIT $2"
+        );
+        let rows = sqlx::query(&query)
+            .bind(cutoff_unix as i64)
+            .bind(limit as i64)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        rows.into_iter().map(refund_from_row).collect()
     }
 
     async fn update_refund(

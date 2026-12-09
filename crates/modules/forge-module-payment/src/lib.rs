@@ -6,6 +6,7 @@ mod config;
 mod jobs;
 mod model;
 mod reconcile;
+mod recovery;
 mod routes_member;
 mod schema;
 mod service;
@@ -21,14 +22,15 @@ pub use config::{
     PaymentRuntimeSnapshot,
 };
 pub use jobs::{
-    PaymentReconcileJob, PaymentRefundJob, PaymentSettlementJob, JOB_PAYMENT_RECONCILE,
-    JOB_PAYMENT_REFUND, JOB_PAYMENT_SETTLED,
+    PaymentReconcileJob, PaymentRecoveryJob, PaymentRefundJob, PaymentSettlementJob,
+    JOB_PAYMENT_RECONCILE, JOB_PAYMENT_RECOVER, JOB_PAYMENT_REFUND, JOB_PAYMENT_SETTLED,
 };
 pub use model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
     PaymentRefundRecord,
 };
 pub use reconcile::{PaymentReconciler, ReconcileResult};
+pub use recovery::{PaymentRecovery, RecoveryReport};
 pub use routes_member::{
     public_route_catalog as payment_public_route_catalog, public_routes as payment_public_routes,
     PaymentPublicState,
@@ -68,6 +70,7 @@ pub struct PaymentModuleRuntime {
     pub runtime: Arc<PaymentRuntime>,
     pub loader: Arc<PaymentRuntimeLoader>,
     pub reconciler: Arc<PaymentReconciler>,
+    pub recovery: Arc<PaymentRecovery>,
     pub jobs: Arc<dyn forge_jobs::JobQueue>,
     pub service: Arc<dyn PaymentService>,
     pub webhooks: Arc<PaymentWebhookService>,
@@ -187,6 +190,10 @@ impl ContributedModule for PaymentModule {
         jobs.merge(JobHandlerContribution::single(
             PaymentRefundJob::definition(),
             Arc::new(PaymentRefundJob::new(self.runtime.reconciler.clone())),
+        ));
+        jobs.merge(JobHandlerContribution::single(
+            PaymentRecoveryJob::definition(),
+            Arc::new(PaymentRecoveryJob::new(self.runtime.recovery.clone())),
         ));
         Ok(ModuleContributions {
             migrations: MigrationContribution::from_fragments(

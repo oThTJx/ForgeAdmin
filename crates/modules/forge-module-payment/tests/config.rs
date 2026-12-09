@@ -339,6 +339,20 @@ async fn disabled_binding_with_incomplete_identity_does_not_poison_runtime() {
         })
         .await
         .unwrap();
+    store
+        .upsert_method(PaymentMethodRecord {
+            id: PaymentMethodId::new("pm-disabled-incomplete"),
+            tenant_id: "acme".into(),
+            binding_id: PaymentBindingId::new("binding-disabled"),
+            provider: ProviderKey::wechat(),
+            scene: PaymentScene::WechatNative,
+            display_name: "Incomplete disabled method".into(),
+            allowed_return_urls: Vec::new(),
+            enabled: false,
+            config_version: 1,
+        })
+        .await
+        .unwrap();
 
     let loader = PaymentRuntimeLoader::new(
         store,

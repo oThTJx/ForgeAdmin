@@ -140,12 +140,20 @@ the same application record as channel/login. Enter each provider AppID once,
 then bind an existing application to an existing merchant credential and add
 the required payment scenes.
 
+AppID, provider application type, merchant ID, callback public ID, binding
+relation, provider, and payment scene are immutable after creation. If one of
+those values must change, create a new application, merchant, binding, or
+payment method instead. This preserves reconciliation context for payments
+already in flight.
+
 Payment attempts, callbacks, reconciliation, and refunds are on the separate
 **Payment operations** page. Provider callbacks use binding-specific public
 URLs; old global payment provider cards and fixed callbacks no longer exist.
 Pending or unknown attempts can be reconciled from the operations page.
 Applied notifications can be redriven when settlement delivery must be
 retried; the business settlement handler is idempotent.
+Stale in-flight submissions are recovered automatically by the scheduled
+payment recovery job.
 
 For AI operations (Module `forge.module.ai`):
 

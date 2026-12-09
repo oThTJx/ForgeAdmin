@@ -7,7 +7,8 @@ use forge_module_integrations_api::{
 };
 use forge_module_payment::{
     MemoryPaymentStore, PaymentClock, PaymentIdGenerator, PaymentModule, PaymentModuleRuntime,
-    PaymentReconciler, PaymentRuntime, PaymentRuntimeLoader, PaymentWebhookService,
+    PaymentReconciler, PaymentRecovery, PaymentRuntime, PaymentRuntimeLoader,
+    PaymentWebhookService,
 };
 use forge_module_payment_api::{
     ClientContext, CreatePaymentInput, CreateRefundInput, PayerCredential, PaymentAttemptId,
@@ -122,6 +123,8 @@ fn module_contributes_atomic_payment_capabilities() {
     let runtime = Arc::new(PaymentRuntime::empty());
     let payer = Arc::new(Payer);
     let reconciler = Arc::new(PaymentReconciler::new(store.clone(), runtime.clone()));
+    let jobs = Arc::new(MemoryJobQueue::new());
+    let recovery = Arc::new(PaymentRecovery::new(store.clone(), jobs.clone()));
     let module = PaymentModule::new(PaymentModuleRuntime {
         store: store.clone(),
         runtime: runtime.clone(),
@@ -133,7 +136,8 @@ fn module_contributes_atomic_payment_capabilities() {
             ),
         )),
         reconciler,
-        jobs: Arc::new(MemoryJobQueue::new()) as Arc<dyn JobQueue>,
+        recovery,
+        jobs: jobs as Arc<dyn JobQueue>,
         service: Arc::new(Service),
         webhooks: Arc::new(PaymentWebhookService::new(
             store.clone(),
@@ -162,5 +166,5 @@ fn module_contributes_atomic_payment_capabilities() {
             "payment.reconcile",
         ]
     );
-    assert_eq!(contributions.jobs.entries.len(), 3);
+    assert_eq!(contributions.jobs.entries.len(), 4);
 }

@@ -365,6 +365,34 @@ fn config_tenant(user: &CurrentUser) -> String {
         .unwrap_or_else(|| "default".into())
 }
 
+fn validate_application_identity(
+    existing: &forge_module_integrations_api::IntegrationApplication,
+    next: &forge_module_integrations_api::IntegrationApplication,
+) -> Result<(), String> {
+    if existing.provider != next.provider
+        || existing.app_type != next.app_type
+        || existing.app_id != next.app_id
+    {
+        return Err(
+            "provider application identity is immutable; create a new application instead".into(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_merchant_identity(
+    existing: &forge_module_integrations_api::MerchantCredential,
+    next: &forge_module_integrations_api::MerchantCredential,
+) -> Result<(), String> {
+    if existing.provider != next.provider || existing.merchant_id != next.merchant_id {
+        return Err(
+            "provider merchant identity is immutable; create a new merchant credential instead"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct ApplicationIn {
     provider: String,
@@ -446,22 +474,23 @@ async fn put_integration_application(
             "application type does not match provider".into(),
         ));
     }
+    let application = forge_module_integrations_api::IntegrationApplication {
+        id: forge_module_integrations_api::ApplicationId::parse(id)
+            .map_err(|error| WebError::BadRequest(error.to_string()))?,
+        tenant_id,
+        connection_id: String::new(),
+        provider,
+        app_type,
+        app_id: body.app_id,
+        display_name: body.display_name,
+        enabled: body.enabled.unwrap_or(false),
+        config_version,
+    };
+    if let Some(existing) = &existing {
+        validate_application_identity(existing, &application).map_err(WebError::Conflict)?;
+    }
     let application = store
-        .upsert_application(
-            forge_module_integrations_api::IntegrationApplication {
-                id: forge_module_integrations_api::ApplicationId::parse(id)
-                    .map_err(|error| WebError::BadRequest(error.to_string()))?,
-                tenant_id,
-                connection_id: String::new(),
-                provider,
-                app_type,
-                app_id: body.app_id,
-                display_name: body.display_name,
-                enabled: body.enabled.unwrap_or(false),
-                config_version,
-            },
-            body.secrets.unwrap_or_default(),
-        )
+        .upsert_application(application, body.secrets.unwrap_or_default())
         .await
         .map_err(WebError::Internal)?;
     let apply_status = apply_config_change(&config_change, Some(&application.tenant_id)).await;
@@ -530,22 +559,23 @@ async fn put_merchant_credential(
         .as_ref()
         .map(|existing| existing.config_version.saturating_add(1))
         .unwrap_or(1);
+    let merchant = forge_module_integrations_api::MerchantCredential {
+        id: forge_module_integrations_api::MerchantCredentialId::parse(id)
+            .map_err(|error| WebError::BadRequest(error.to_string()))?,
+        tenant_id,
+        connection_id: String::new(),
+        provider: forge_module_integrations_api::ProviderKey::parse(body.provider)
+            .map_err(|error| WebError::BadRequest(error.to_string()))?,
+        merchant_id: body.merchant_id,
+        display_name: body.display_name,
+        enabled: body.enabled.unwrap_or(false),
+        config_version,
+    };
+    if let Some(existing) = &existing {
+        validate_merchant_identity(existing, &merchant).map_err(WebError::Conflict)?;
+    }
     let merchant = store
-        .upsert_merchant(
-            forge_module_integrations_api::MerchantCredential {
-                id: forge_module_integrations_api::MerchantCredentialId::parse(id)
-                    .map_err(|error| WebError::BadRequest(error.to_string()))?,
-                tenant_id,
-                connection_id: String::new(),
-                provider: forge_module_integrations_api::ProviderKey::parse(body.provider)
-                    .map_err(|error| WebError::BadRequest(error.to_string()))?,
-                merchant_id: body.merchant_id,
-                display_name: body.display_name,
-                enabled: body.enabled.unwrap_or(false),
-                config_version,
-            },
-            body.secrets.unwrap_or_default(),
-        )
+        .upsert_merchant(merchant, body.secrets.unwrap_or_default())
         .await
         .map_err(WebError::Internal)?;
     let apply_status = apply_config_change(&config_change, Some(&merchant.tenant_id)).await;
@@ -737,4 +767,50 @@ pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
         )
         .with_state(state);
     RouterContribution::new(router, catalog)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_module_integrations_api::{
+        ApplicationId, IntegrationApplication, IntegrationApplicationType, MerchantCredential,
+        MerchantCredentialId, ProviderKey,
+    };
+
+    fn application(app_id: &str) -> IntegrationApplication {
+        IntegrationApplication {
+            id: ApplicationId::new("app_1"),
+            tenant_id: "acme".into(),
+            connection_id: "connection_1".into(),
+            provider: ProviderKey::wechat(),
+            app_type: IntegrationApplicationType::WechatMiniProgram,
+            app_id: app_id.into(),
+            display_name: "Application".into(),
+            enabled: true,
+            config_version: 1,
+        }
+    }
+
+    fn merchant(merchant_id: &str) -> MerchantCredential {
+        MerchantCredential {
+            id: MerchantCredentialId::new("merchant_1"),
+            tenant_id: "acme".into(),
+            connection_id: "connection_1".into(),
+            provider: ProviderKey::wechat(),
+            merchant_id: merchant_id.into(),
+            display_name: "Merchant".into(),
+            enabled: true,
+            config_version: 1,
+        }
+    }
+
+    #[test]
+    fn application_provider_identity_is_immutable_after_creation() {
+        assert!(validate_application_identity(&application("wx_1"), &application("wx_2")).is_err());
+    }
+
+    #[test]
+    fn merchant_provider_identity_is_immutable_after_creation() {
+        assert!(validate_merchant_identity(&merchant("mch_1"), &merchant("mch_2")).is_err());
+    }
 }

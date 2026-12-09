@@ -197,6 +197,29 @@ impl PaymentStore for MemoryPaymentStore {
         ))
     }
 
+    async fn list_stale_submitting_attempts(
+        &self,
+        cutoff_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentAttemptRecord>, String> {
+        let mut rows: Vec<_> = self
+            .attempts
+            .lock()
+            .await
+            .values()
+            .filter(|attempt| {
+                matches!(
+                    attempt.status,
+                    PaymentAttemptStatus::Submitting | PaymentAttemptStatus::Unknown
+                ) && attempt.updated_at_unix <= cutoff_unix
+            })
+            .cloned()
+            .collect();
+        rows.sort_by_key(|attempt| attempt.updated_at_unix);
+        rows.truncate(limit as usize);
+        Ok(rows)
+    }
+
     async fn get_attempt_by_out_trade_no(
         &self,
         tenant_id: &str,
@@ -208,6 +231,27 @@ impl PaymentStore for MemoryPaymentStore {
             .await
             .values()
             .find(|attempt| attempt.tenant_id == tenant_id && attempt.out_trade_no == out_trade_no)
+            .cloned())
+    }
+
+    async fn get_attempt_by_idempotency(
+        &self,
+        tenant_id: &str,
+        source: &str,
+        payable_id: &str,
+        idempotency_key: &str,
+    ) -> Result<Option<PaymentAttemptRecord>, String> {
+        Ok(self
+            .attempts
+            .lock()
+            .await
+            .values()
+            .find(|attempt| {
+                attempt.tenant_id == tenant_id
+                    && attempt.source == source
+                    && attempt.payable_id == payable_id
+                    && attempt.idempotency_key == idempotency_key
+            })
             .cloned())
     }
 
@@ -527,6 +571,29 @@ impl PaymentStore for MemoryPaymentStore {
                 .collect(),
             total,
         ))
+    }
+
+    async fn list_stale_submitting_refunds(
+        &self,
+        cutoff_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentRefundRecord>, String> {
+        let mut rows: Vec<_> = self
+            .refunds
+            .lock()
+            .await
+            .values()
+            .filter(|refund| {
+                matches!(
+                    refund.status,
+                    PaymentRefundStatus::Submitting | PaymentRefundStatus::Unknown
+                ) && refund.updated_at_unix <= cutoff_unix
+            })
+            .cloned()
+            .collect();
+        rows.sort_by_key(|refund| refund.updated_at_unix);
+        rows.truncate(limit as usize);
+        Ok(rows)
     }
 
     async fn update_refund(

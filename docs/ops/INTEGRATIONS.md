@@ -47,6 +47,12 @@ payloads contain resource identities, apply state, and sanitized provider
 outcomes; they never contain merchant secrets, signing keys, or raw callback
 bodies.
 
+Provider identities are immutable after creation: application provider/type/
+AppID, merchant provider/merchant ID, binding public ID/application/merchant,
+and payment method binding/provider/scene cannot be edited in place. Create a
+new record instead. Display names, enabled state, allowlists, and secrets can
+still be updated.
+
 ## C-end routes (server paths)
 
 Do **not** register a second `/api` prefix on the Rust router (SPA already proxies `/api` → backend).
@@ -102,6 +108,9 @@ trust keys. There is no global callback fallback.
   `payment.settled` Outbox event in one transaction.
 - `payment.reconcile` retries transport-ambiguous creates and active payment
   queries. `payment.refund` queries non-terminal refunds.
+- `payment.recover` runs every minute in scheduler-enabled profiles. It moves
+  payment/refund records left in `submitting` for more than five minutes to
+  `unknown` and queues idempotent provider-query reconciliation.
 - Redrive is available only for an applied notification. It enqueues settlement
   delivery again; the business settlement sink remains the final idempotency
   boundary.
@@ -112,7 +121,7 @@ Merchant connection fields:
 | Provider | Signing fields | Verification field |
 |----------|----------------|--------------------|
 | WeChat | `private_key`, `cert_serial`, `api_v3_key` | `platform_public_key` |
-| Alipay | `private_key`, optional `app_cert_sn`, `root_cert_sn` | `alipay_public_key` |
+| Alipay | `private_key`, optional `app_cert_sn`, `root_cert_sn`, `alipay_sandbox`, `alipay_gateway_url` | `alipay_public_key` |
 
 Trust-key records use `secret_ref = "<merchant_connection_id>:<field>"`.
 Multiple enabled trust keys may overlap during rotation.

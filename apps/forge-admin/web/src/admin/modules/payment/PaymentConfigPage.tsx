@@ -69,6 +69,7 @@ function ApplicationsPanel() {
   const queryClient = useQueryClient();
   const [form] = Form.useForm();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const resource = useAsyncResource(
     adminQueryKeys.payment.applications(),
     useCallback(async () => {
@@ -116,6 +117,7 @@ function ApplicationsPanel() {
           }
         : { provider: "wechat", app_type: "wechat_mnp", enabled: true },
     );
+    setEditing(Boolean(row));
     setOpen(true);
   };
 
@@ -156,13 +158,13 @@ function ApplicationsPanel() {
       >
         <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
           <Form.Item name="provider" label="Provider" rules={[{ required: true }]}>
-            <Select options={providers} />
+            <Select options={providers} disabled={editing} />
           </Form.Item>
           <Form.Item name="app_type" label="Application type" rules={[{ required: true }]}>
-            <Select options={appTypes} />
+            <Select options={appTypes} disabled={editing} />
           </Form.Item>
           <Form.Item name="provider_app_id" label="AppID" rules={[{ required: true }]}>
-            <Input autoComplete="off" />
+            <Input autoComplete="off" disabled={editing} />
           </Form.Item>
           <Form.Item name="display_name" label="Display name" rules={[{ required: true }]}>
             <Input />
@@ -187,6 +189,7 @@ function MerchantsPanel() {
   const queryClient = useQueryClient();
   const [form] = Form.useForm();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const resource = useAsyncResource(
     adminQueryKeys.payment.merchants(),
     useCallback(async () => {
@@ -208,6 +211,8 @@ function MerchantsPanel() {
         "root_cert_sn",
         "platform_public_key",
         "alipay_public_key",
+        "alipay_sandbox",
+        "alipay_gateway_url",
       ]) {
         if (values[field]) secrets[field] = String(values[field]);
       }
@@ -242,6 +247,7 @@ function MerchantsPanel() {
           }
         : { provider: "wechat", enabled: true },
     );
+    setEditing(Boolean(row));
     setOpen(true);
   };
 
@@ -282,10 +288,10 @@ function MerchantsPanel() {
       >
         <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
           <Form.Item name="provider" label="Provider" rules={[{ required: true }]}>
-            <Select options={providers} />
+            <Select options={providers} disabled={editing} />
           </Form.Item>
           <Form.Item name="provider_merchant_id" label="Merchant ID" rules={[{ required: true }]}>
-            <Input autoComplete="off" />
+            <Input autoComplete="off" disabled={editing} />
           </Form.Item>
           <Form.Item name="display_name" label="Display name" rules={[{ required: true }]}>
             <Input />
@@ -298,6 +304,8 @@ function MerchantsPanel() {
             ["root_cert_sn", "Alipay root certificate SN"],
             ["platform_public_key", "Provider public key material"],
             ["alipay_public_key", "Alipay public key material"],
+            ["alipay_sandbox", "Alipay sandbox (1/true or 0/false)"],
+            ["alipay_gateway_url", "Alipay gateway override (optional)"],
           ].map(([field, label]) => (
             <Form.Item key={field} name={field} label={`${label} (write-only)`}>
               <Input.Password placeholder="Leave blank to keep existing value" />
@@ -439,6 +447,7 @@ function BindingsPanel() {
   const queryClient = useQueryClient();
   const [form] = Form.useForm();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const apps = useAsyncResource(
     adminQueryKeys.payment.applications(),
     useCallback(async () => (await adminApi.payment.applications()).data ?? [], []),
@@ -488,6 +497,7 @@ function BindingsPanel() {
           }
         : { enabled: true },
     );
+    setEditing(Boolean(row));
     setOpen(true);
   };
 
@@ -527,13 +537,25 @@ function BindingsPanel() {
       >
         <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
           <Form.Item name="public_id" label="Opaque callback public ID" rules={[{ required: true }]}>
-            <Input />
+            <Input disabled={editing} />
           </Form.Item>
           <Form.Item name="application_id" label="Application" rules={[{ required: true }]}>
-            <Select options={apps.data.map((row) => ({ value: row.id, label: `${row.display_name} (${row.app_id})` }))} />
+            <Select
+              disabled={editing}
+              options={apps.data.map((row) => ({
+                value: row.id,
+                label: `${row.display_name} (${row.app_id})`,
+              }))}
+            />
           </Form.Item>
           <Form.Item name="merchant_credential_id" label="Merchant credential" rules={[{ required: true }]}>
-            <Select options={merchants.data.map((row) => ({ value: row.id, label: `${row.display_name} (${row.merchant_id})` }))} />
+            <Select
+              disabled={editing}
+              options={merchants.data.map((row) => ({
+                value: row.id,
+                label: `${row.display_name} (${row.merchant_id})`,
+              }))}
+            />
           </Form.Item>
           <Form.Item name="enabled" label="Enabled" valuePropName="checked">
             <Switch />
@@ -549,6 +571,7 @@ function MethodsPanel() {
   const queryClient = useQueryClient();
   const [form] = Form.useForm();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const bindings = useAsyncResource(
     adminQueryKeys.payment.bindings(),
     useCallback(async () => (await adminApi.payment.bindings()).data ?? [], []),
@@ -598,6 +621,7 @@ function MethodsPanel() {
           }
         : { enabled: true },
     );
+    setEditing(Boolean(row));
     setOpen(true);
   };
 
@@ -627,10 +651,16 @@ function MethodsPanel() {
       >
         <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
           <Form.Item name="binding_id" label="Binding" rules={[{ required: true }]}>
-            <Select options={bindings.data.map((row) => ({ value: row.id, label: `${row.public_id} (${row.application_id})` }))} />
+            <Select
+              disabled={editing}
+              options={bindings.data.map((row) => ({
+                value: row.id,
+                label: `${row.public_id} (${row.application_id})`,
+              }))}
+            />
           </Form.Item>
           <Form.Item name="scene" label="Scene" rules={[{ required: true }]}>
-            <Select options={scenes} />
+            <Select options={scenes} disabled={editing} />
           </Form.Item>
           <Form.Item name="display_name" label="Display name" rules={[{ required: true }]}>
             <Input />

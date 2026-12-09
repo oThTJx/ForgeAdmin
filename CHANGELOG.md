@@ -17,7 +17,8 @@
 - Payment operations now include atomic refund reservation, provider-query
   reconciliation with transactional settlement, notification redrive,
   audit on every payment write, per-peer H5 IP handling, exact return-URL
-  allowlists, and bounded domain metrics.
+  allowlists, bounded domain metrics, immutable provider identities, and a
+  scheduled recovery path for interrupted `submitting` payments/refunds.
 - Unified AI model gateway (`forge.module.ai` / `module-ai`): RouteKey-based
   `AiGateway`, control-plane Admin UI, credential pools, budgets, prompts,
   invocation/usage surfaces, conformance fixtures, and ops runbook

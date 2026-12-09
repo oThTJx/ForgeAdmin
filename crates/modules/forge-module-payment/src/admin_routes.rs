@@ -87,11 +87,13 @@ async fn put_binding(
     let binding_id =
         PaymentBindingId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
     let tenant_id = tenant(&user);
-    let before = state
+    let existing = state
         .store
         .get_binding(&tenant_id, &binding_id)
         .await
-        .map_err(WebError::Internal)?
+        .map_err(WebError::Internal)?;
+    let before = existing
+        .as_ref()
         .map(|binding| {
             serde_json::to_value(binding).map_err(|error| WebError::Internal(error.to_string()))
         })
@@ -104,6 +106,9 @@ async fn put_binding(
         merchant_credential_id: body.merchant_credential_id,
         enabled: body.enabled.unwrap_or(false),
     };
+    if let Some(existing) = &existing {
+        validate_binding_identity(existing, &binding).map_err(WebError::Conflict)?;
+    }
     state
         .loader
         .validate_binding(&binding)
@@ -174,20 +179,19 @@ async fn put_method(
     let tenant_id = tenant(&user);
     let method_id =
         PaymentMethodId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
-    let before = state
+    let existing = state
         .store
         .get_method(&tenant_id, &method_id)
         .await
-        .map_err(WebError::Internal)?
+        .map_err(WebError::Internal)?;
+    let before = existing
+        .as_ref()
         .map(|method| {
             serde_json::to_value(method).map_err(|error| WebError::Internal(error.to_string()))
         })
         .transpose()?;
-    let config_version = state
-        .store
-        .get_method(&tenant_id, &method_id)
-        .await
-        .map_err(WebError::Internal)?
+    let config_version = existing
+        .as_ref()
         .map(|existing| existing.config_version.saturating_add(1))
         .unwrap_or(1);
     let method = PaymentMethodRecord {
@@ -204,6 +208,9 @@ async fn put_method(
         enabled: body.enabled.unwrap_or(false),
         config_version,
     };
+    if let Some(existing) = &existing {
+        validate_method_identity(existing, &method).map_err(WebError::Conflict)?;
+    }
     let view = PaymentMethodView {
         id: method.id.clone(),
         tenant_id: method.tenant_id.clone(),
@@ -272,6 +279,37 @@ fn apply_status(
             "message": error.to_string(),
         }),
     }
+}
+
+fn validate_binding_identity(
+    existing: &PaymentBindingRecord,
+    next: &PaymentBindingRecord,
+) -> Result<(), String> {
+    if existing.public_id != next.public_id
+        || existing.application_id != next.application_id
+        || existing.merchant_credential_id != next.merchant_credential_id
+    {
+        return Err(
+            "binding public ID, application, and merchant identity are immutable; create a new binding"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_method_identity(
+    existing: &PaymentMethodRecord,
+    next: &PaymentMethodRecord,
+) -> Result<(), String> {
+    if existing.binding_id != next.binding_id
+        || existing.provider != next.provider
+        || existing.scene != next.scene
+    {
+        return Err(
+            "method binding, provider, and scene are immutable; create a new payment method".into(),
+        );
+    }
+    Ok(())
 }
 
 #[derive(Deserialize, Default)]
@@ -554,4 +592,50 @@ pub fn protected_routes(state: PaymentAdminState) -> RouterContribution {
         .route("/admin/payment-refunds", get(list_refunds))
         .with_state(state);
     RouterContribution::new(router, catalog)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn binding(application_id: &str, merchant_id: &str) -> PaymentBindingRecord {
+        PaymentBindingRecord {
+            id: PaymentBindingId::new("binding_1"),
+            public_id: "binding_public_1".into(),
+            tenant_id: "acme".into(),
+            application_id: application_id.into(),
+            merchant_credential_id: merchant_id.into(),
+            enabled: true,
+        }
+    }
+
+    fn method(binding_id: &str, scene: PaymentScene) -> PaymentMethodRecord {
+        PaymentMethodRecord {
+            id: PaymentMethodId::new("pm_1"),
+            tenant_id: "acme".into(),
+            binding_id: PaymentBindingId::new(binding_id),
+            provider: scene.provider(),
+            scene,
+            display_name: "Payment".into(),
+            allowed_return_urls: Vec::new(),
+            enabled: true,
+            config_version: 1,
+        }
+    }
+
+    #[test]
+    fn binding_identity_is_immutable_after_creation() {
+        let existing = binding("app_1", "merchant_1");
+        let changed = binding("app_2", "merchant_1");
+
+        assert!(validate_binding_identity(&existing, &changed).is_err());
+    }
+
+    #[test]
+    fn method_identity_is_immutable_after_creation() {
+        let existing = method("binding_1", PaymentScene::WechatNative);
+        let changed = method("binding_2", PaymentScene::WechatNative);
+
+        assert!(validate_method_identity(&existing, &changed).is_err());
+    }
 }

@@ -348,24 +348,34 @@ impl PaymentRuntimeLoader {
             if !scenes_by_binding.contains_key(binding.id.as_str()) {
                 continue;
             }
-            let application = integration
+            let required = binding.enabled
+                && methods
+                    .iter()
+                    .any(|method| method.binding_id == binding.id && method.enabled);
+            let Some(application) = integration
                 .application(&ApplicationId::new(&binding.application_id))
                 .cloned()
-                .ok_or_else(|| {
-                    PaymentError::PaymentConfigInvalid(format!(
+            else {
+                if required {
+                    return invalid(format!(
                         "application `{}` unavailable",
                         binding.application_id
-                    ))
-                })?;
-            let merchant = integration
+                    ));
+                }
+                continue;
+            };
+            let Some(merchant) = integration
                 .merchant(&MerchantCredentialId::new(&binding.merchant_credential_id))
                 .cloned()
-                .ok_or_else(|| {
-                    PaymentError::PaymentConfigInvalid(format!(
+            else {
+                if required {
+                    return invalid(format!(
                         "merchant `{}` unavailable",
                         binding.merchant_credential_id
-                    ))
-                })?;
+                    ));
+                }
+                continue;
+            };
             validate_binding_tenant(tenant_id, &application, &merchant)?;
             let context = NotificationContext {
                 tenant_id: tenant_id.into(),
@@ -381,11 +391,11 @@ impl PaymentRuntimeLoader {
                 .get(binding.id.as_str())
                 .cloned()
                 .unwrap_or_default();
-            let factory = self.factories.require(&context.provider)?;
-            let required = binding.enabled
-                && methods
-                    .iter()
-                    .any(|method| method.binding_id == binding.id && method.enabled);
+            let factory = match self.factories.require(&context.provider) {
+                Ok(factory) => factory,
+                Err(_) if !required => continue,
+                Err(error) => return Err(error),
+            };
             let provider_runtime = match factory.build(&context, &scenes).await {
                 Ok(runtime) => runtime,
                 Err(_) if !required => continue,

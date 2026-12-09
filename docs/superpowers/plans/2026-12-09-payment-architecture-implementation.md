@@ -90,6 +90,32 @@ retain any obsolete payment path.
    callback rejection, unknown outcome, settlement retry, and refund outcomes
    with bounded names on the host metrics surface.
 
+## Post-Review Remediation
+
+The first complete-branch review found four release blockers. They are now
+part of the required payment delivery:
+
+1. Register `payment.settled` with the host Outbox dispatcher and enqueue the
+   settlement Job. The subscriber must be feature-gated with the payment Module
+   so payment-off hosts still compile.
+2. Add scheduled `payment.recover`. Records left in `submitting` beyond the
+   configured threshold move to `unknown`, and idempotent reconcile/refund jobs
+   are queued. Existing stale `unknown` records are re-queued as a crash-safe
+   fallback.
+3. Preserve immutable provider identity for in-flight attempts. Provider
+   application ID/type, merchant ID, binding identity, and method
+   binding/provider/scene cannot be changed in place; create a new record.
+   Admin UI locks these fields and the APIs fail closed on attempted identity
+   changes.
+4. Check payment idempotency before requiring the payable to still be open, so
+   a successful request can be replayed after the order is paid.
+
+Additional review hardening: incomplete disabled payment configuration is
+ignored instead of poisoning runtime publication, live provider tests are
+explicitly ignored unless selected, Alipay sandbox/gateway settings are wired
+through merchant configuration, and refund provider-unavailable diagnostics
+remain distinct from timeout-unknown.
+
 ## Delivery Milestones
 
 - **M1 Contracts and persistence (Tasks 1-11):** API crates, migrations, stores, services, orders bridge, callback transaction core, Module composition.

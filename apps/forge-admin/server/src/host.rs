@@ -398,6 +398,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 store.clone(),
                 runtime.clone(),
             ));
+            let recovery = Arc::new(forge_module_payment::PaymentRecovery::new(
+                store.clone(),
+                shared_job_queue.clone(),
+            ));
             let webhooks = Arc::new(forge_module_payment::PaymentWebhookService::new(
                 store.clone(),
                 runtime.clone(),
@@ -410,6 +414,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     runtime,
                     loader,
                     reconciler,
+                    recovery,
                     jobs: shared_job_queue.clone(),
                     service,
                     webhooks,
@@ -593,6 +598,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         &role_plan,
         config.event_relay_batch,
         &mut jobs.role_runtime,
+        shared_job_queue.clone(),
     );
     #[cfg(feature = "module-assistant")]
     if let Some(slot) = &assistant_slot {
@@ -1115,6 +1121,26 @@ impl forge_module_payment_api::PaymentProviderFactory for HostAlipayPaymentFacto
                 "root_cert_sn",
             )
             .await?;
+            let sandbox = optional_payment_secret(
+                &self.vault,
+                &context.merchant.connection_id,
+                "alipay_sandbox",
+            )
+            .await?
+            .as_deref()
+            .is_some_and(|value| {
+                matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes"
+                )
+            });
+            let gateway_url = optional_payment_secret(
+                &self.vault,
+                &context.merchant.connection_id,
+                "alipay_gateway_url",
+            )
+            .await?
+            .unwrap_or_default();
             let mut alipay_public_keys = Vec::new();
             for key in &context.trust_keys {
                 if !key.enabled
@@ -1140,13 +1166,13 @@ impl forge_module_payment_api::PaymentProviderFactory for HostAlipayPaymentFacto
                 alipay_public_keys,
                 app_cert_sn,
                 root_cert_sn,
-                gateway_url: "https://openapi.alipay.com/gateway.do".into(),
+                gateway_url,
                 notify_url: format!(
                     "{}/webhooks/payment/alipay/{}",
                     public_url.trim_end_matches('/'),
                     context.binding_public_id
                 ),
-                sandbox: false,
+                sandbox,
             };
             let transport: Arc<dyn forge_payment_alipay::AlipayTransport> = Arc::new(
                 forge_payment_alipay::ReqwestAlipayTransport::new()

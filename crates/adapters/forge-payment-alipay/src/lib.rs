@@ -128,13 +128,23 @@ impl AlipayAdapter {
         transport: Arc<dyn AlipayTransport>,
         scene: PaymentScene,
     ) -> Result<Self, PaymentError> {
+        let gateway_url = if credentials.gateway_url.trim().is_empty() {
+            if credentials.sandbox {
+                "https://openapi-sandbox.dl.alipaydev.com/gateway.do"
+            } else {
+                "https://openapi.alipay.com/gateway.do"
+            }
+            .into()
+        } else {
+            credentials.gateway_url
+        };
         let signer = AlipaySigner::new(&credentials.private_key, &credentials.alipay_public_keys)?;
         Ok(Self {
             signer: Arc::new(signer),
             transport,
             app_id: credentials.app_id,
             merchant_id: credentials.merchant_id,
-            gateway_url: credentials.gateway_url,
+            gateway_url,
             notify_url: credentials.notify_url,
             app_cert_sn: credentials.app_cert_sn,
             root_cert_sn: credentials.root_cert_sn,

@@ -213,6 +213,26 @@ impl PaymentService for DefaultPaymentService {
                 ));
             }
             let payable = self.resolvers.resolve(principal, &input.payable).await?;
+            let request_sha256 = Self::request_hash(&input)?;
+            if let Some(existing) = self
+                .store
+                .get_attempt_by_idempotency(
+                    &principal.tenant_id,
+                    &input.payable.source,
+                    &input.payable.payable_id,
+                    &input.idempotency_key,
+                )
+                .await
+                .map_err(PaymentError::Internal)?
+            {
+                if existing.request_sha256 != request_sha256 {
+                    return Err(PaymentError::Conflict(
+                        "idempotency key reused with different request".into(),
+                    ));
+                }
+                forge_web_axum::record_domain_event("payment", "idempotent_replay");
+                return Ok(Self::attempt_result(existing));
+            }
             if !payable.payable {
                 return Err(PaymentError::InvalidRequest(
                     "payable is not currently payable".into(),
@@ -263,7 +283,7 @@ impl PaymentService for DefaultPaymentService {
                 currency: payable.currency.clone(),
                 status: PaymentAttemptStatus::Submitting,
                 idempotency_key: input.idempotency_key.clone(),
-                request_sha256: Self::request_hash(&input)?,
+                request_sha256,
                 provider_trade_no: None,
                 client_action_json: None,
                 failure_code: None,
@@ -662,10 +682,14 @@ impl PaymentService for DefaultPaymentService {
                         updated.provider_refund_id = result.provider_refund_id;
                     }
                 }
-                Err(PaymentError::TimeoutUnknown(message))
-                | Err(PaymentError::ProviderUnavailable(message)) => {
+                Err(PaymentError::TimeoutUnknown(message)) => {
                     updated.status = PaymentRefundStatus::Unknown;
                     updated.failure_code = Some("PAYMENT_TIMEOUT_UNKNOWN".into());
+                    updated.failure_message = Some(message);
+                }
+                Err(PaymentError::ProviderUnavailable(message)) => {
+                    updated.status = PaymentRefundStatus::Unknown;
+                    updated.failure_code = Some("PAYMENT_PROVIDER_UNAVAILABLE".into());
                     updated.failure_message = Some(message);
                 }
                 Err(error) => {

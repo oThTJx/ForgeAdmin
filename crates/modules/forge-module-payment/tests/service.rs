@@ -4,9 +4,9 @@ use forge_module_integrations_api::{
     MerchantCredential, MerchantCredentialId, ProviderKey,
 };
 use forge_module_payment::{
-    DefaultPaymentService, MemoryPaymentStore, PaymentBindingRecord, PaymentBindingRuntime,
-    PaymentClock, PaymentIdGenerator, PaymentMethodRecord, PaymentMethodRuntime, PaymentRuntime,
-    PaymentRuntimeSnapshot, PaymentStore,
+    DefaultPaymentService, MemoryPaymentStore, PaymentAttemptRecord, PaymentBindingRecord,
+    PaymentBindingRuntime, PaymentClock, PaymentIdGenerator, PaymentMethodRecord,
+    PaymentMethodRuntime, PaymentRuntime, PaymentRuntimeSnapshot, PaymentStore,
 };
 use forge_module_payment_api::{
     CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolver, PayableResolverRegistry,
@@ -17,6 +17,7 @@ use forge_module_payment_api::{
     PaymentService, RawNotification, RefundQuery, RefundRequest, RefundResult,
     VerifiedNotification,
 };
+use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -39,6 +40,7 @@ impl PaymentIdGenerator for SequentialIds {
 
 struct OrdersResolver {
     amount_minor: i64,
+    payable: bool,
 }
 
 impl PayableResolver for OrdersResolver {
@@ -56,7 +58,7 @@ impl PayableResolver for OrdersResolver {
                 return Err(PaymentError::NotFound);
             }
             let mut snapshot =
-                PayableSnapshot::new("orders", payable_id, self.amount_minor, "CNY", true)?;
+                PayableSnapshot::new("orders", payable_id, self.amount_minor, "CNY", self.payable)?;
             snapshot.owner_id = Some("member-a".into());
             Ok(snapshot)
         })
@@ -67,6 +69,7 @@ impl PayableResolver for OrdersResolver {
 enum AdapterMode {
     Success,
     Timeout,
+    RefundUnavailable,
 }
 
 struct FakeAdapter {
@@ -97,7 +100,7 @@ impl PaymentAdapter for FakeAdapter {
     ) -> PaymentFuture<'a, PaymentOrderResult> {
         Box::pin(async move {
             match self.mode {
-                AdapterMode::Success => Ok(PaymentOrderResult {
+                AdapterMode::Success | AdapterMode::RefundUnavailable => Ok(PaymentOrderResult {
                     provider_trade_no: Some("wx-trade-1".into()),
                     amount_minor: request.amount_minor,
                     currency: request.currency.clone(),
@@ -142,6 +145,11 @@ impl PaymentAdapter for FakeAdapter {
         request: &'a RefundRequest,
     ) -> PaymentFuture<'a, RefundResult> {
         Box::pin(async move {
+            if matches!(self.mode, AdapterMode::RefundUnavailable) {
+                return Err(PaymentError::ProviderUnavailable(
+                    "refund transport unavailable".into(),
+                ));
+            }
             Ok(RefundResult {
                 provider_refund_id: Some("wx-refund-1".into()),
                 status: PaymentRefundStatus::Pending,
@@ -226,12 +234,21 @@ async fn fixture_service_parts(
     mode: AdapterMode,
     amount_minor: i64,
 ) -> (DefaultPaymentService, Arc<MemoryPaymentStore>) {
-    fixture_service_parts_with_queue(mode, amount_minor, None).await
+    fixture_service_parts_with_options(mode, amount_minor, true, None).await
 }
 
 async fn fixture_service_parts_with_queue(
     mode: AdapterMode,
     amount_minor: i64,
+    jobs: Option<Arc<dyn forge_jobs::JobQueue>>,
+) -> (DefaultPaymentService, Arc<MemoryPaymentStore>) {
+    fixture_service_parts_with_options(mode, amount_minor, true, jobs).await
+}
+
+async fn fixture_service_parts_with_options(
+    mode: AdapterMode,
+    amount_minor: i64,
+    payable: bool,
     jobs: Option<Arc<dyn forge_jobs::JobQueue>>,
 ) -> (DefaultPaymentService, Arc<MemoryPaymentStore>) {
     let store = Arc::new(MemoryPaymentStore::new());
@@ -310,7 +327,11 @@ async fn fixture_service_parts_with_queue(
         runtime,
         Arc::new(NoopPayerAuth),
         Arc::new(
-            PayableResolverRegistry::new(vec![Arc::new(OrdersResolver { amount_minor })]).unwrap(),
+            PayableResolverRegistry::new(vec![Arc::new(OrdersResolver {
+                amount_minor,
+                payable,
+            })])
+            .unwrap(),
         ),
         Arc::new(FixedClock),
         Arc::new(SequentialIds(AtomicU64::new(1))),
@@ -383,6 +404,64 @@ async fn timeout_enqueues_idempotent_reconciliation_job() {
 }
 
 #[tokio::test]
+async fn idempotent_replay_returns_existing_attempt_after_payable_closes() {
+    let (service, store) =
+        fixture_service_parts_with_options(AdapterMode::Success, 100, false, None).await;
+    let input = fixture_input("pm_wechat_native");
+    let request_sha256 = hex::encode(Sha256::digest(
+        serde_json::to_vec(&serde_json::json!({
+            "source": input.payable.source,
+            "payable_id": input.payable.payable_id,
+            "method_id": input.method_id.as_str(),
+            "client_type": input.client_context.client_type,
+            "return_url": input.client_context.return_url,
+        }))
+        .unwrap(),
+    ));
+    store
+        .create_attempt(PaymentAttemptRecord {
+            id: forge_module_payment_api::PaymentAttemptId::new("pay_existing"),
+            tenant_id: "acme".into(),
+            method_id: PaymentMethodId::new("pm_wechat_native"),
+            provider: ProviderKey::wechat(),
+            scene: PaymentScene::WechatNative,
+            binding_id: PaymentBindingId::new("binding-1"),
+            application_id: "app-1".into(),
+            merchant_credential_id: "merchant-1".into(),
+            merchant_key_version_id: "merchant-1:1".into(),
+            config_version: 1,
+            source: "orders".into(),
+            payable_id: "order-1".into(),
+            out_trade_no: "trade-existing".into(),
+            amount_minor: 100,
+            currency: "CNY".into(),
+            status: PaymentAttemptStatus::Pending,
+            idempotency_key: "idem-1".into(),
+            request_sha256,
+            provider_trade_no: Some("wx-existing".into()),
+            client_action_json: Some(serde_json::json!({
+                "kind": "qr_code_url",
+                "url": "weixin://existing"
+            })),
+            failure_code: None,
+            failure_message: None,
+            expires_at_unix: None,
+            paid_at_unix: None,
+            created_at_unix: 1,
+            updated_at_unix: 1,
+        })
+        .await
+        .unwrap();
+
+    let replayed = service
+        .create_payment(&fixture_principal(), input)
+        .await
+        .unwrap();
+
+    assert_eq!(replayed.attempt_id.as_str(), "pay_existing");
+}
+
+#[tokio::test]
 async fn create_payment_rejects_return_url_outside_method_allowlist() {
     let service = fixture_service(AdapterMode::Success, 100).await;
     let mut input = fixture_input("pm_wechat_native");
@@ -429,7 +508,17 @@ async fn paid_attempt() -> (
     Arc<MemoryPaymentStore>,
     forge_module_payment_api::PaymentAttemptId,
 ) {
-    let (service, store) = fixture_service_parts(AdapterMode::Success, 100).await;
+    paid_attempt_with_mode(AdapterMode::Success).await
+}
+
+async fn paid_attempt_with_mode(
+    mode: AdapterMode,
+) -> (
+    DefaultPaymentService,
+    Arc<MemoryPaymentStore>,
+    forge_module_payment_api::PaymentAttemptId,
+) {
+    let (service, store) = fixture_service_parts(mode, 100).await;
     let payment = service
         .create_payment(&fixture_principal(), fixture_input("pm_wechat_native"))
         .await
@@ -580,4 +669,28 @@ async fn another_payer_cannot_query_a_terminal_refund() {
     };
     let err = service.query_refund(&other, &refund.id).await.unwrap_err();
     assert_eq!(err.code(), "PAYMENT_NOT_FOUND");
+}
+
+#[tokio::test]
+async fn refund_provider_unavailable_records_specific_diagnostic_code() {
+    let (service, store, attempt_id) = paid_attempt_with_mode(AdapterMode::RefundUnavailable).await;
+    let refund = service
+        .refund(
+            &fixture_principal(),
+            CreateRefundInput {
+                attempt_id,
+                amount_minor: 50,
+                idempotency_key: "refund-provider-unavailable".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let record = store.get_refund("acme", &refund.id).await.unwrap().unwrap();
+    assert_eq!(record.status, PaymentRefundStatus::Unknown);
+    assert_eq!(
+        record.failure_code.as_deref(),
+        Some("PAYMENT_PROVIDER_UNAVAILABLE")
+    );
 }

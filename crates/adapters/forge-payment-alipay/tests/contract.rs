@@ -156,6 +156,37 @@ async fn page_and_wap_return_signed_redirect_urls() {
 }
 
 #[tokio::test]
+async fn sandbox_credentials_select_the_sandbox_gateway() {
+    let adapter = AlipayAdapter::from_credentials(
+        AlipayCredentials {
+            app_id: "ali-app".into(),
+            merchant_id: "seller-1".into(),
+            private_key: keys().private_b64.clone(),
+            alipay_public_keys: vec![keys().public_b64.clone()],
+            app_cert_sn: None,
+            root_cert_sn: None,
+            gateway_url: String::new(),
+            notify_url: "https://example.com/webhooks/payment/alipay/binding-public-1".into(),
+            sandbox: true,
+        },
+        Arc::new(MockTransport { body: Vec::new() }),
+        PaymentScene::AlipayPage,
+    )
+    .unwrap();
+    let result = adapter
+        .create_order(&fixture_context(PaymentScene::AlipayPage), &order_request())
+        .await
+        .unwrap();
+    let PaymentAction::RedirectUrl { url } = result.action else {
+        panic!("expected redirect");
+    };
+    assert_eq!(
+        url::Url::parse(&url).unwrap().host_str(),
+        Some("openapi-sandbox.dl.alipaydev.com")
+    );
+}
+
+#[tokio::test]
 async fn app_payment_returns_order_string() {
     let result = adapter(PaymentScene::AlipayApp, "unused", "{}")
         .create_order(&fixture_context(PaymentScene::AlipayApp), &order_request())

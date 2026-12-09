@@ -82,10 +82,22 @@ pub trait PaymentStore: Send + Sync {
         offset: u64,
         limit: u64,
     ) -> Result<(Vec<PaymentAttemptRecord>, u64), String>;
+    async fn list_stale_submitting_attempts(
+        &self,
+        cutoff_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentAttemptRecord>, String>;
     async fn get_attempt_by_out_trade_no(
         &self,
         tenant_id: &str,
         out_trade_no: &str,
+    ) -> Result<Option<PaymentAttemptRecord>, String>;
+    async fn get_attempt_by_idempotency(
+        &self,
+        tenant_id: &str,
+        source: &str,
+        payable_id: &str,
+        idempotency_key: &str,
     ) -> Result<Option<PaymentAttemptRecord>, String>;
     async fn transition_attempt(
         &self,
@@ -161,6 +173,11 @@ pub trait PaymentStore: Send + Sync {
         offset: u64,
         limit: u64,
     ) -> Result<(Vec<PaymentRefundRecord>, u64), String>;
+    async fn list_stale_submitting_refunds(
+        &self,
+        cutoff_unix: u64,
+        limit: u64,
+    ) -> Result<Vec<PaymentRefundRecord>, String>;
     async fn update_refund(
         &self,
         refund: PaymentRefundRecord,

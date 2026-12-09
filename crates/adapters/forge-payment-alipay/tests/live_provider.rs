@@ -13,11 +13,13 @@ fn required(name: &str) -> Option<String> {
 }
 
 #[tokio::test]
+#[ignore = "requires FORGE_PAYMENT_LIVE=1 and Alipay sandbox credentials"]
 async fn live_alipay_query_uses_configured_gateway() {
-    if std::env::var("FORGE_PAYMENT_LIVE").as_deref() != Ok("1") {
-        eprintln!("skipping live Alipay test: FORGE_PAYMENT_LIVE is not 1");
-        return;
-    }
+    assert_eq!(
+        std::env::var("FORGE_PAYMENT_LIVE").as_deref(),
+        Ok("1"),
+        "set FORGE_PAYMENT_LIVE=1 to run live provider tests"
+    );
     let app_id = required("FORGE_ALIPAY_PAY_TEST_APP_ID").expect("test AppID");
     let seller_id = required("FORGE_ALIPAY_PAY_TEST_SELLER_ID").expect("test seller ID");
     let private_key = required("FORGE_ALIPAY_PAY_TEST_PRIVATE_KEY").expect("test private key");

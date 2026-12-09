@@ -14,11 +14,13 @@ fn required(name: &str) -> Option<String> {
 }
 
 #[tokio::test]
+#[ignore = "requires FORGE_PAYMENT_LIVE=1 and a dedicated live WeChat merchant"]
 async fn live_wechat_native_minimum_payment() {
-    if std::env::var("FORGE_PAYMENT_LIVE").as_deref() != Ok("1") {
-        eprintln!("skipping live WeChat test: FORGE_PAYMENT_LIVE is not 1");
-        return;
-    }
+    assert_eq!(
+        std::env::var("FORGE_PAYMENT_LIVE").as_deref(),
+        Ok("1"),
+        "set FORGE_PAYMENT_LIVE=1 to run live provider tests"
+    );
     let app_id = required("FORGE_WECHAT_PAY_TEST_APP_ID").expect("test AppID");
     let merchant_id = required("FORGE_WECHAT_PAY_TEST_MERCHANT_ID").expect("test merchant ID");
     let api_v3_key = required("FORGE_WECHAT_PAY_TEST_API_V3_KEY").expect("test API v3 key");
