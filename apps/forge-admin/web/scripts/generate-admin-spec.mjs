@@ -248,18 +248,35 @@ const IMPORT_CATALOG = {
     importPath: "./pages/integrations",
     exportName: "PaymentConfigPage",
   },
-  "system.infra.ai.providers": {
+  "system.infra.ai.overview": {
     importPath: "./pages/ai",
-    exportName: "AiProvidersPage",
+    exportName: "AiOverviewPage",
+  },
+  "system.infra.ai.connections": {
+    importPath: "./pages/ai",
+    exportName: "AiConnectionsPage",
   },
   "system.infra.ai.models": {
     importPath: "./pages/ai",
     exportName: "AiModelsPage",
   },
-  "system.infra.ai.routing": {
+  "system.infra.ai.routes": {
     importPath: "./pages/ai",
-    exportName: "AiRoutingPage",
+    exportName: "AiRoutesPage",
   },
+  "system.infra.ai.prompts": {
+    importPath: "./pages/ai",
+    exportName: "AiPromptsPage",
+  },
+  "system.infra.ai.invocations": {
+    importPath: "./pages/ai",
+    exportName: "AiInvocationsPage",
+  },
+  "system.infra.ai.usage": {
+    importPath: "./pages/ai",
+    exportName: "AiUsagePage",
+  },
+
   "member.users": {
     importPath: "./pages/members",
     exportName: "MembersPage",
@@ -347,9 +364,14 @@ const SHELL_KEYS = [
   "system.infra.storage",
   "system.infra.channels",
   "system.infra.payment",
-  "system.infra.ai.providers",
+  "system.infra.ai.overview",
+  "system.infra.ai.connections",
   "system.infra.ai.models",
-  "system.infra.ai.routing",
+  "system.infra.ai.routes",
+  "system.infra.ai.prompts",
+  "system.infra.ai.invocations",
+  "system.infra.ai.usage",
+
   "member.users",
   "monitor.sessions",
   "monitor.login_logs",

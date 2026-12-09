@@ -78,14 +78,26 @@ const page_system_depts = createLazyPage(() =>
 const page_system_dicts = createLazyPage(() =>
     import("./pages/dicts").then((m) => m.DictsPage),
   );
+const page_system_infra_ai_connections = createLazyPage(() =>
+    import("./pages/ai").then((m) => m.AiConnectionsPage),
+  );
+const page_system_infra_ai_invocations = createLazyPage(() =>
+    import("./pages/ai").then((m) => m.AiInvocationsPage),
+  );
 const page_system_infra_ai_models = createLazyPage(() =>
     import("./pages/ai").then((m) => m.AiModelsPage),
   );
-const page_system_infra_ai_providers = createLazyPage(() =>
-    import("./pages/ai").then((m) => m.AiProvidersPage),
+const page_system_infra_ai_overview = createLazyPage(() =>
+    import("./pages/ai").then((m) => m.AiOverviewPage),
   );
-const page_system_infra_ai_routing = createLazyPage(() =>
-    import("./pages/ai").then((m) => m.AiRoutingPage),
+const page_system_infra_ai_prompts = createLazyPage(() =>
+    import("./pages/ai").then((m) => m.AiPromptsPage),
+  );
+const page_system_infra_ai_routes = createLazyPage(() =>
+    import("./pages/ai").then((m) => m.AiRoutesPage),
+  );
+const page_system_infra_ai_usage = createLazyPage(() =>
+    import("./pages/ai").then((m) => m.AiUsagePage),
   );
 const page_system_infra_channels = createLazyPage(() =>
     import("./pages/integrations").then((m) => m.ChannelsConfigPage),
@@ -139,9 +151,13 @@ export const componentRegistry: Record<string, ComponentType> = {
   profile: page_profile.Component,
   "system.depts": page_system_depts.Component,
   "system.dicts": page_system_dicts.Component,
+  "system.infra.ai.connections": page_system_infra_ai_connections.Component,
+  "system.infra.ai.invocations": page_system_infra_ai_invocations.Component,
   "system.infra.ai.models": page_system_infra_ai_models.Component,
-  "system.infra.ai.providers": page_system_infra_ai_providers.Component,
-  "system.infra.ai.routing": page_system_infra_ai_routing.Component,
+  "system.infra.ai.overview": page_system_infra_ai_overview.Component,
+  "system.infra.ai.prompts": page_system_infra_ai_prompts.Component,
+  "system.infra.ai.routes": page_system_infra_ai_routes.Component,
+  "system.infra.ai.usage": page_system_infra_ai_usage.Component,
   "system.infra.channels": page_system_infra_channels.Component,
   "system.infra.mail": page_system_infra_mail.Component,
   "system.infra.payment": page_system_infra_payment.Component,
@@ -182,9 +198,13 @@ export const componentPreloaders: Record<string, () => Promise<void>> = {
   profile: page_profile.preload,
   "system.depts": page_system_depts.preload,
   "system.dicts": page_system_dicts.preload,
+  "system.infra.ai.connections": page_system_infra_ai_connections.preload,
+  "system.infra.ai.invocations": page_system_infra_ai_invocations.preload,
   "system.infra.ai.models": page_system_infra_ai_models.preload,
-  "system.infra.ai.providers": page_system_infra_ai_providers.preload,
-  "system.infra.ai.routing": page_system_infra_ai_routing.preload,
+  "system.infra.ai.overview": page_system_infra_ai_overview.preload,
+  "system.infra.ai.prompts": page_system_infra_ai_prompts.preload,
+  "system.infra.ai.routes": page_system_infra_ai_routes.preload,
+  "system.infra.ai.usage": page_system_infra_ai_usage.preload,
   "system.infra.channels": page_system_infra_channels.preload,
   "system.infra.mail": page_system_infra_mail.preload,
   "system.infra.payment": page_system_infra_payment.preload,

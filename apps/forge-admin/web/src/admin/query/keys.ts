@@ -36,4 +36,30 @@ export const adminQueryKeys = {
   loginLogs: {
     list: [admin, "login-logs", "list"] as const,
   },
+  ai: {
+    overview: () => [admin, "ai", "overview"] as const,
+    connections: () => [admin, "ai", "connections"] as const,
+    connection: (id: string) => [admin, "ai", "connections", id] as const,
+    credentials: (connectionId: string) =>
+      [admin, "ai", "connections", connectionId, "credentials"] as const,
+    models: (filter: { operation?: string; connection_id?: string } = {}) =>
+      [admin, "ai", "models", filter] as const,
+    routes: (filter: { owner?: string; tenant_id?: string } = {}) =>
+      [admin, "ai", "routes", filter] as const,
+    rateLimitPolicies: () => [admin, "ai", "rate-limit-policies"] as const,
+    budgetPolicies: () => [admin, "ai", "budget-policies"] as const,
+    prompts: () => [admin, "ai", "prompts"] as const,
+    promptVersions: (key: string) => [admin, "ai", "prompts", key, "versions"] as const,
+    invocations: (filter: {
+      route?: string;
+      tenant_id?: string;
+      limit?: number;
+    } = {}) => [admin, "ai", "invocations", filter] as const,
+    usage: (filter: {
+      route?: string;
+      tenant_id?: string;
+      from?: string;
+      to?: string;
+    } = {}) => [admin, "ai", "usage", filter] as const,
+  },
 } as const;
