@@ -24,6 +24,9 @@ pub enum ApiError {
 
 pub type MsgFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send + 'a>>;
 
+pub type VerificationFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, VerificationDeliveryError>> + Send + 'a>>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Channel {
@@ -310,5 +313,71 @@ pub trait SmsTransport: Send + Sync {
             );
             self.send(&msg.to, &fallback).await
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationChannel {
+    Email,
+    Sms,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerificationDeliveryMode {
+    Live,
+    Test,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerificationRequest {
+    pub channel: VerificationChannel,
+    pub destination: String,
+    pub code: String,
+    pub expires_in_secs: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerificationDeliveryReceipt {
+    pub mode: VerificationDeliveryMode,
+    pub provider_request_id: Option<String>,
+}
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum VerificationDeliveryError {
+    #[error("verification channel disabled: {0}")]
+    Disabled(String),
+    #[error("invalid verification destination: {0}")]
+    InvalidDestination(String),
+    #[error("verification provider outcome unknown: {0}")]
+    OutcomeUnknown(String),
+    #[error("verification provider rejected request: {code}")]
+    ProviderRejected {
+        code: String,
+        request_id: Option<String>,
+    },
+    #[error("verification provider unavailable: {0}")]
+    ProviderUnavailable(String),
+    #[error("invalid verification provider configuration: {0}")]
+    InvalidConfiguration(String),
+}
+
+pub trait VerificationDelivery: Send + Sync {
+    fn channel(&self) -> VerificationChannel;
+    fn send<'a>(
+        &'a self,
+        request: &'a VerificationRequest,
+    ) -> VerificationFuture<'a, VerificationDeliveryReceipt>;
+}
+
+pub fn select_verification_delivery(
+    test_mode: bool,
+    test_recipients: &[String],
+    destination: &str,
+) -> VerificationDeliveryMode {
+    if test_mode || test_recipients.iter().any(|recipient| recipient == destination) {
+        VerificationDeliveryMode::Test
+    } else {
+        VerificationDeliveryMode::Live
     }
 }
