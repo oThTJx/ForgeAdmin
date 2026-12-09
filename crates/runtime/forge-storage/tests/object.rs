@@ -1,161 +1,243 @@
-use forge_contracts::storage::{ObjectKey, ObjectStore, ObjectStoreError, PutObject};
-use forge_storage::{
-    verify_token, AllowAllAuthorizer, DenyAllAuthorizer, MemoryObjectStore, NoopVirusScanner,
-    StorageService, TokenClaims, UploadPolicy,
+use bytes::Bytes;
+use forge_contracts::storage::{
+    ObjectBackendRef, ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, PutObject,
 };
+use forge_storage::{
+    map_opendal_error, sign_upload_token, verify_upload_token, LocalObjectStore, MemoryObjectStore,
+    ObjectStoreRegistry, TokenClaims,
+};
+use futures_util::{stream, StreamExt};
 use std::sync::Arc;
 use std::time::Duration;
 
+fn stream_bytes(chunks: Vec<&'static [u8]>) -> forge_contracts::storage::ObjectByteStream {
+    Box::pin(stream::iter(
+        chunks
+            .into_iter()
+            .map(|chunk| Ok(Bytes::from_static(chunk))),
+    ))
+}
+
+async fn collect(body: forge_contracts::storage::ObjectByteStream) -> Vec<u8> {
+    body.collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .map(|chunk| chunk.expect("stream chunk"))
+        .flatten()
+        .collect()
+}
+
 #[tokio::test]
-async fn metadata_and_bytes_are_separate() {
-    let store = MemoryObjectStore::new(b"secret");
+async fn local_put_open_round_trip_streams_bytes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = LocalObjectStore::new(dir.path().to_path_buf(), b"local-key".to_vec())
+        .expect("local store");
     let key = ObjectKey::generate("objects", "txt");
-    let meta = store
-        .put(PutObject {
-            key: key.clone(),
-            bytes: b"hello".to_vec(),
-            content_type: "text/plain".into(),
-        })
-        .await
-        .unwrap();
-    assert_eq!(meta.size, 5);
-    assert_eq!(meta.key, key);
-    let bytes = store.get_bytes(&key).await.unwrap();
-    assert_eq!(bytes, b"hello");
-    let head = store.head(&key).await.unwrap();
-    assert_eq!(head.sha256, meta.sha256);
-}
 
-#[tokio::test]
-async fn key_generation_is_non_user_controlled() {
-    let policy = UploadPolicy::default();
-    let key = policy.new_key("../../etc/passwd.jpg", 12).unwrap();
-    assert!(key.as_str().starts_with("objects/"));
-    assert!(key.as_str().ends_with(".jpg"));
-    assert!(!key.as_str().contains(".."));
-    assert!(!key.as_str().contains("passwd"));
-    assert!(ObjectKey::new("../x").is_err());
-}
-
-#[tokio::test]
-async fn upload_size_and_extension_policy() {
-    let policy = UploadPolicy {
-        max_bytes: 8,
-        allowed_exts: vec!["png".into()],
-        key_prefix: "o".into(),
-    };
-    assert!(matches!(
-        policy.validate_filename("a.png", 9),
-        Err(ObjectStoreError::TooLarge { .. })
-    ));
-    assert!(matches!(
-        policy.validate_filename("a.exe", 4),
-        Err(ObjectStoreError::ExtensionDenied(_))
-    ));
-    assert!(policy.validate_filename("a.png", 4).is_ok());
-}
-
-#[tokio::test]
-async fn signed_url_expiry_and_content_type() {
-    let store = MemoryObjectStore::new(b"secret");
-    let key = ObjectKey::generate("objects", "png");
-    let signed = store
-        .sign_upload(forge_contracts::storage::SignUploadRequest {
-            key: key.clone(),
-            content_type: "image/png".into(),
-            max_bytes: 1024,
-            ttl: Duration::from_secs(60),
-        })
-        .await
-        .unwrap();
-    assert_eq!(signed.content_type, "image/png");
-    assert!(signed.expires_at_unix_ms > forge_contracts::storage::now_unix_ms());
-    let token = signed.url.split("token=").nth(1).unwrap();
-    match verify_token(b"secret", token).unwrap() {
-        TokenClaims::Upload {
-            content_type,
-            max_bytes,
-            ..
-        } => {
-            assert_eq!(content_type, "image/png");
-            assert_eq!(max_bytes, 1024);
-        }
-        other => panic!("unexpected {other:?}"),
-    }
-
-    let expired = forge_storage::expired_download_token(b"secret", key.as_str());
-    assert!(matches!(
-        verify_token(b"secret", &expired),
-        Err(ObjectStoreError::Expired)
-    ));
-}
-
-#[tokio::test]
-async fn authorization_checked_when_signing_sensitive_download_uses_proxy() {
-    let store = Arc::new(MemoryObjectStore::new(b"secret"));
-    let denied = StorageService {
-        store: store.clone(),
-        policy: UploadPolicy::default(),
-        authz: DenyAllAuthorizer,
-        scanner: NoopVirusScanner,
-    };
-    let err = denied
-        .issue_download_url(
-            "alice",
-            &ObjectKey::generate("objects", "pdf"),
-            true,
-            Duration::from_secs(30),
-        )
-        .await
-        .unwrap_err();
-    assert!(matches!(err, ObjectStoreError::Forbidden(_)));
-
-    let allowed = StorageService {
-        store,
-        policy: UploadPolicy::default(),
-        authz: AllowAllAuthorizer,
-        scanner: NoopVirusScanner,
-    };
-    let key = ObjectKey::generate("objects", "pdf");
-    allowed
-        .store
-        .put(PutObject {
-            key: key.clone(),
-            bytes: b"%PDF".to_vec(),
-            content_type: "application/pdf".into(),
-        })
-        .await
-        .unwrap();
-    let dl = allowed
-        .issue_download_url("alice", &key, true, Duration::from_secs(30))
-        .await
-        .unwrap();
-    assert!(dl.via_proxy);
-    assert!(dl.url.contains("/download?"));
-}
-
-#[tokio::test]
-async fn storage_failure_does_not_leave_metadata_without_bytes() {
-    // Memory store is atomic; LocalObjectStore rolls back bytes if meta write fails.
-    // Simulate consistency by deleting bytes after put and asserting head still
-    // requires both sides for a successful get in service usage.
-    let store = MemoryObjectStore::new(b"secret");
-    let key = ObjectKey::generate("objects", "txt");
     store
         .put(PutObject {
             key: key.clone(),
-            bytes: b"x".to_vec(),
+            bytes: Bytes::from_static(b"hello-local"),
             content_type: "text/plain".into(),
         })
         .await
-        .unwrap();
-    store.delete(&key).await.unwrap();
+        .expect("put");
+
+    let head = store.head(&key).await.expect("head");
+    assert_eq!(head.size, 11);
+    assert_eq!(head.content_type, "text/plain");
+
+    let read = store.open(&key).await.expect("open");
+    assert_eq!(collect(read.body).await, b"hello-local");
+}
+
+#[tokio::test]
+async fn local_put_stream_rejects_oversized_body() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = LocalObjectStore::new(dir.path().to_path_buf(), b"local-key".to_vec())
+        .expect("local store");
+    let key = ObjectKey::generate("objects", "bin");
+    let err = store
+        .put_stream(
+            key.clone(),
+            "application/octet-stream".into(),
+            64,
+            stream_bytes(vec![&[0u8; 40][..], &[0u8; 25][..]]),
+        )
+        .await
+        .expect_err("oversized stream");
+    assert!(matches!(err, ObjectStoreError::TooLarge { max: 64 }));
     assert!(matches!(
         store.head(&key).await,
         Err(ObjectStoreError::NotFound(_))
     ));
+}
+
+#[tokio::test]
+async fn registry_resolves_recorded_backend_only() {
+    let registry = ObjectStoreRegistry::new();
+    let local = Arc::new(MemoryObjectStore::new(b"local"));
+    let s3 = Arc::new(MemoryObjectStore::new(b"s3"));
+    let local_ref = ObjectBackendRef {
+        provider: "local".into(),
+        fingerprint: "local:one".into(),
+    };
+    let s3_ref = ObjectBackendRef {
+        provider: "s3".into(),
+        fingerprint: "s3:two".into(),
+    };
+
+    registry.register(local_ref.clone(), local);
+    registry.register(s3_ref, s3.clone());
+    registry.activate(local_ref.clone()).expect("activate");
+
+    let resolved = registry.resolve(&local_ref).expect("local backend");
+    let key = ObjectKey::generate("objects", "txt");
+    resolved
+        .put(PutObject {
+            key: key.clone(),
+            bytes: Bytes::from_static(b"local"),
+            content_type: "text/plain".into(),
+        })
+        .await
+        .expect("put local");
     assert!(matches!(
-        store.get_bytes(&key).await,
+        s3.head(&key).await,
         Err(ObjectStoreError::NotFound(_))
     ));
+    assert!(matches!(
+        registry.resolve(&ObjectBackendRef {
+            provider: "local".into(),
+            fingerprint: "s3:two".into()
+        }),
+        Err(ObjectStoreError::Unavailable(_))
+    ));
+}
+
+#[tokio::test]
+async fn registry_reports_missing_backend_as_unavailable() {
+    let registry = ObjectStoreRegistry::new();
+    let facade = registry.facade();
+    let err = facade
+        .head(&ObjectKey::generate("objects", "txt"))
+        .await
+        .expect_err("no active backend");
+    assert!(matches!(err, ObjectStoreError::Unavailable(_)));
+
+    let err = match registry.resolve(&ObjectBackendRef {
+        provider: "s3".into(),
+        fingerprint: "missing".into(),
+    }) {
+        Ok(_) => panic!("missing backend resolved"),
+        Err(error) => error,
+    };
+    assert!(matches!(err, ObjectStoreError::Unavailable(_)));
+}
+
+#[tokio::test]
+async fn local_upload_token_binds_intent_key_type_size_and_expiry() {
+    let token = sign_upload_token(
+        b"secret",
+        "intent-1",
+        "uploads/a.png",
+        "image/png",
+        12,
+        4_000_000_000_000,
+    );
+    let claims = verify_upload_token(b"secret", &token).expect("token");
+    assert_eq!(
+        claims,
+        TokenClaims {
+            intent_id: "intent-1".into(),
+            object_key: "uploads/a.png".into(),
+            content_type: "image/png".into(),
+            max_bytes: 12,
+            expires_at_unix_ms: 4_000_000_000_000,
+        }
+    );
+
+    let different = sign_upload_token(
+        b"secret",
+        "intent-2",
+        "uploads/b.png",
+        "image/jpeg",
+        13,
+        4_000_000_000_001,
+    );
+    assert_ne!(token, different);
+    assert!(matches!(
+        verify_upload_token(
+            b"secret",
+            &sign_upload_token(b"secret", "expired", "x", "text/plain", 1, 1)
+        ),
+        Err(ObjectStoreError::Expired)
+    ));
+}
+
+#[test]
+fn opendal_permission_denied_maps_to_forbidden() {
+    let error = opendal::Error::new(
+        opendal::ErrorKind::PermissionDenied,
+        "access denied by backend",
+    );
+    assert!(matches!(
+        map_opendal_error(error),
+        ObjectStoreError::Forbidden(_)
+    ));
+    assert!(!matches!(
+        map_opendal_error(opendal::Error::new(
+            opendal::ErrorKind::RateLimited,
+            "slow down"
+        )),
+        ObjectStoreError::NotFound(_)
+    ));
+}
+
+#[test]
+fn upload_metadata_constructor_is_contract_owned() {
+    let key = ObjectKey::generate("objects", "txt");
+    let metadata = ObjectMetadata::from_bytes(&key, b"abc", "text/plain");
+    assert_eq!(metadata.size, 3);
+    assert_eq!(metadata.content_type, "text/plain");
+    assert!(!metadata.sha256.is_empty());
+}
+
+#[tokio::test]
+async fn empty_stream_is_rejected_without_leaving_an_object() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = LocalObjectStore::new(dir.path().to_path_buf(), b"local-key".to_vec())
+        .expect("local store");
+    let key = ObjectKey::generate("objects", "bin");
+    let err = store
+        .put_stream(
+            key.clone(),
+            "application/octet-stream".into(),
+            64,
+            stream_bytes(vec![]),
+        )
+        .await
+        .expect_err("empty stream");
+    assert!(matches!(err, ObjectStoreError::Invalid(_)));
+    assert!(matches!(
+        store.head(&key).await,
+        Err(ObjectStoreError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn token_ttl_helper_rejects_zero() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = LocalObjectStore::new(dir.path().to_path_buf(), b"local-key".to_vec())
+        .expect("local store");
+    let err = store
+        .sign_upload(forge_contracts::storage::SignUploadRequest {
+            intent_id: "i1".into(),
+            key: ObjectKey::generate("objects", "txt"),
+            content_type: "text/plain".into(),
+            max_bytes: 1,
+            ttl: Duration::ZERO,
+        })
+        .await
+        .expect_err("zero ttl");
+    assert!(matches!(err, ObjectStoreError::Invalid(_)));
 }

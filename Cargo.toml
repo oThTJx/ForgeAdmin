@@ -178,6 +178,7 @@ uuid = { version = "1", features = ["v4"] }
 regex = "1"
 bytes = "1"
 futures-util = "0.3"
+opendal = { version = "0.57.0", default-features = false }
 http = "1"
 percent-encoding = "2"
 axum = { version = "0.8", features = ["macros", "ws"] }

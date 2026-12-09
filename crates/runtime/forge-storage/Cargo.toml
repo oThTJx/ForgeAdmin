@@ -9,6 +9,16 @@ publish = false
 
 [dependencies]
 forge-contracts = { workspace = true }
+bytes = { workspace = true }
+futures-util = { workspace = true }
+opendal = { workspace = true, features = [
+    "services-fs",
+    "services-memory",
+    "executors-tokio",
+    "layers-retry",
+    "layers-timeout",
+    "layers-concurrent-limit",
+] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
@@ -16,8 +26,9 @@ hex = "0.4"
 hmac = "0.12"
 base64 = "0.22"
 thiserror = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["fs"] }
 uuid = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+tempfile = "3"

@@ -1,10 +1,13 @@
-//! Stable object-storage contracts (Plan 06 Task 8).
+//! Stable object-storage contracts.
 //!
 //! Metadata and bytes are separate concerns. Keys are server-generated.
-//! Remote extensions and Admin capability modules consume these types; they do
+//! Remote modules and Admin capability modules consume these types; they do
 //! not redefine them.
 
+use bytes::Bytes;
+use futures_util::Stream;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -13,15 +16,24 @@ use thiserror::Error;
 
 pub type ObjectStoreFuture<'a, T> = Pin<Box<dyn Future<Output = ObjectStoreResult<T>> + Send + 'a>>;
 pub type ObjectStoreResult<T> = Result<T, ObjectStoreError>;
+pub type ObjectByteStream = Pin<Box<dyn Stream<Item = ObjectStoreResult<Bytes>> + Send + 'static>>;
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum ObjectStoreError {
     #[error("object not found: {0}")]
     NotFound(String),
     #[error("forbidden: {0}")]
-    Forbidden(&'static str),
+    Forbidden(String),
+    #[error("rate limited: {0}")]
+    RateLimited(String),
+    #[error("storage unavailable: {0}")]
+    Unavailable(String),
     #[error("invalid request: {0}")]
     Invalid(String),
+    #[error("conflict: {0}")]
+    Conflict(String),
+    #[error("unsupported operation: {0}")]
+    Unsupported(String),
     #[error("payload too large (max {max} bytes)")]
     TooLarge { max: u64 },
     #[error("extension not allowed: {0}")]
@@ -32,8 +44,6 @@ pub enum ObjectStoreError {
     Expired,
     #[error("storage backend error: {0}")]
     Backend(String),
-    #[error("metadata/bytes inconsistency: {0}")]
-    Inconsistent(String),
 }
 
 /// Server-owned object key. Never accept raw user filenames as keys.
@@ -84,9 +94,35 @@ pub struct ObjectMetadata {
     pub tags: BTreeMap<String, String>,
 }
 
+impl ObjectMetadata {
+    pub fn from_bytes(
+        key: &ObjectKey,
+        bytes: impl AsRef<[u8]>,
+        content_type: impl Into<String>,
+    ) -> Self {
+        let bytes = bytes.as_ref();
+        Self {
+            key: key.clone(),
+            size: bytes.len() as u64,
+            content_type: content_type.into(),
+            sha256: hex::encode(Sha256::digest(bytes)),
+            created_at_unix_ms: now_unix_ms(),
+            tags: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UploadDelivery {
+    Direct,
+    ApiProxy,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignedUpload {
     pub key: ObjectKey,
+    pub delivery: UploadDelivery,
     pub url: String,
     pub expires_at_unix_ms: u64,
     pub content_type: String,
@@ -95,48 +131,60 @@ pub struct SignedUpload {
     pub headers: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SignedDownload {
-    pub key: ObjectKey,
-    pub url: String,
-    pub expires_at_unix_ms: u64,
-    /// When true, clients must use the Forge proxy so authz can be rechecked.
-    pub via_proxy: bool,
-}
-
 #[derive(Debug, Clone)]
 pub struct PutObject {
     pub key: ObjectKey,
-    pub bytes: Vec<u8>,
+    pub bytes: Bytes,
     pub content_type: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct SignUploadRequest {
+    pub intent_id: String,
     pub key: ObjectKey,
     pub content_type: String,
     pub max_bytes: u64,
     pub ttl: Duration,
 }
 
-#[derive(Debug, Clone)]
-pub struct SignDownloadRequest {
-    pub key: ObjectKey,
-    pub ttl: Duration,
-    pub sensitive: bool,
+pub struct ObjectRead {
+    pub metadata: ObjectMetadata,
+    pub body: ObjectByteStream,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ObjectBackendRef {
+    pub provider: String,
+    pub fingerprint: String,
+}
+
+#[derive(Clone)]
+pub struct ActiveObjectStore {
+    pub backend: ObjectBackendRef,
+    pub store: std::sync::Arc<dyn ObjectStore>,
 }
 
 /// Stable object store port. Adapters live outside this crate.
 pub trait ObjectStore: Send + Sync {
     fn put<'a>(&'a self, object: PutObject) -> ObjectStoreFuture<'a, ObjectMetadata>;
-    fn get_bytes<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, Vec<u8>>;
+    fn put_stream<'a>(
+        &'a self,
+        key: ObjectKey,
+        content_type: String,
+        max_bytes: u64,
+        body: ObjectByteStream,
+    ) -> ObjectStoreFuture<'a, ObjectMetadata>;
+    fn open<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectRead>;
     fn head<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectMetadata>;
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()>;
-    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload>;
-    fn sign_download<'a>(
-        &'a self,
-        req: SignDownloadRequest,
-    ) -> ObjectStoreFuture<'a, SignedDownload>;
+    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
+        Box::pin(async move {
+            Err(ObjectStoreError::Unsupported(format!(
+                "upload signing is not supported for {}",
+                req.key
+            )))
+        })
+    }
 }
 
 pub fn now_unix_ms() -> u64 {

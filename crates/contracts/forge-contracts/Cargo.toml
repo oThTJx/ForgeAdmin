@@ -9,6 +9,7 @@ description = "Stable public platform contracts (versioned DTOs and traits)"
 [dependencies]
 forge-kernel = { workspace = true }
 bytes = { workspace = true }
+futures-util = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_jcs = { workspace = true }
