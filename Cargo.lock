@@ -2655,6 +2655,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-module-payment-api"
+version = "0.1.0"
+dependencies = [
+ "forge-module-integrations-api",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "url",
+]
+
+[[package]]
 name = "forge-module-storage"
 version = "0.1.0"
 dependencies = [

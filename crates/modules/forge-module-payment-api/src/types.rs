@@ -1,0 +1,297 @@
+use crate::{PaymentError, PaymentFuture};
+use forge_module_integrations_api::ProviderKey;
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+macro_rules! string_id {
+    ($name:ident) => {
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(transparent)]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn new(value: impl Into<String>) -> Self {
+                Self(value.into())
+            }
+
+            pub fn parse(value: impl Into<String>) -> Result<Self, PaymentError> {
+                let value = value.into();
+                if value.trim().is_empty() {
+                    return Err(PaymentError::InvalidRequest(
+                        concat!(stringify!($name), " must not be empty").into(),
+                    ));
+                }
+                Ok(Self(value))
+            }
+
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+    };
+}
+
+string_id!(PaymentBindingId);
+string_id!(PaymentMethodId);
+string_id!(PaymentAttemptId);
+string_id!(PaymentNotificationId);
+string_id!(PaymentRefundId);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentScene {
+    WechatNative,
+    WechatJsapi,
+    WechatMiniProgram,
+    WechatApp,
+    WechatH5,
+    AlipayPage,
+    AlipayWap,
+    AlipayApp,
+    AlipayMiniProgram,
+}
+
+impl PaymentScene {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::WechatNative => "wechat_native",
+            Self::WechatJsapi => "wechat_jsapi",
+            Self::WechatMiniProgram => "wechat_mini_program",
+            Self::WechatApp => "wechat_app",
+            Self::WechatH5 => "wechat_h5",
+            Self::AlipayPage => "alipay_page",
+            Self::AlipayWap => "alipay_wap",
+            Self::AlipayApp => "alipay_app",
+            Self::AlipayMiniProgram => "alipay_mini_program",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentAttemptStatus {
+    Created,
+    Submitting,
+    Pending,
+    Unknown,
+    Paid,
+    Failed,
+    Closed,
+    Expired,
+    Refunding,
+    PartiallyRefunded,
+    Refunded,
+}
+
+pub type PaymentStatus = PaymentAttemptStatus;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentNotificationStatus {
+    Verified,
+    Rejected,
+    Applied,
+    Duplicate,
+    Orphaned,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentRefundStatus {
+    Created,
+    Submitting,
+    Pending,
+    Unknown,
+    Succeeded,
+    Failed,
+    Closed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientType {
+    Web,
+    WechatH5,
+    WechatMiniProgram,
+    Ios,
+    Android,
+    Server,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PayableRef {
+    pub source: String,
+    pub payable_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PayableSnapshot {
+    pub source: String,
+    pub payable_id: String,
+    pub owner_id: Option<String>,
+    pub amount_minor: i64,
+    pub currency: String,
+    pub payable: bool,
+}
+
+impl PayableSnapshot {
+    pub fn new(
+        source: impl Into<String>,
+        payable_id: impl Into<String>,
+        amount_minor: i64,
+        currency: impl Into<String>,
+        payable: bool,
+    ) -> Result<Self, PaymentError> {
+        if amount_minor <= 0 {
+            return Err(PaymentError::InvalidRequest(
+                "payable amount must be positive".into(),
+            ));
+        }
+        let currency = currency.into();
+        if currency.len() != 3 || !currency.bytes().all(|byte| byte.is_ascii_uppercase()) {
+            return Err(PaymentError::InvalidRequest(
+                "payable currency must be three uppercase ASCII letters".into(),
+            ));
+        }
+        Ok(Self {
+            source: source.into(),
+            payable_id: payable_id.into(),
+            owner_id: None,
+            amount_minor,
+            currency,
+            payable,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientContext {
+    pub client_type: ClientType,
+    pub client_ip: Option<String>,
+    pub return_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatePaymentInput {
+    pub payable: PayableRef,
+    pub method_id: PaymentMethodId,
+    pub idempotency_key: String,
+    pub client_context: ClientContext,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaymentPrincipal {
+    pub tenant_id: String,
+    pub payer_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PayerCredential<'a> {
+    pub bearer_token: &'a str,
+}
+
+pub trait PaymentPayerAuth: Send + Sync {
+    fn require_payer<'a>(
+        &'a self,
+        credential: PayerCredential<'a>,
+    ) -> PaymentFuture<'a, PaymentPrincipal>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JsapiParams {
+    pub app_id: String,
+    pub time_stamp: String,
+    pub nonce_str: String,
+    pub package: String,
+    pub sign_type: String,
+    pub pay_sign: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppParams {
+    pub app_id: String,
+    pub partner_id: String,
+    pub prepay_id: String,
+    pub package: String,
+    pub nonce_str: String,
+    pub time_stamp: String,
+    pub sign: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PaymentAction {
+    Jsapi { params: JsapiParams },
+    App { params: AppParams },
+    RedirectUrl { url: String },
+    QrCodeUrl { url: String },
+    FormHtml { html: String },
+    MiniProgramTradeNo { trade_no: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaymentResult {
+    pub attempt_id: PaymentAttemptId,
+    pub method_id: PaymentMethodId,
+    pub status: PaymentAttemptStatus,
+    pub amount_minor: i64,
+    pub currency: String,
+    pub action: PaymentAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaymentAttemptView {
+    pub id: PaymentAttemptId,
+    pub method_id: PaymentMethodId,
+    pub source: String,
+    pub payable_id: String,
+    pub out_trade_no: String,
+    pub amount_minor: i64,
+    pub currency: String,
+    pub status: PaymentAttemptStatus,
+    pub provider_trade_no: Option<String>,
+    pub action: Option<PaymentAction>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaymentMethodView {
+    pub id: PaymentMethodId,
+    pub tenant_id: String,
+    pub provider: ProviderKey,
+    pub scene: PaymentScene,
+    pub display_name: String,
+    pub allowed_return_urls: Vec<String>,
+    pub enabled: bool,
+    pub config_version: u64,
+}
+
+impl PaymentMethodView {
+    pub fn allow_return_url(&self, candidate: &str) -> Result<(), PaymentError> {
+        let parsed = Url::parse(candidate)
+            .map_err(|_| PaymentError::InvalidRequest("invalid return URL".into()))?;
+        if parsed.scheme() != "https"
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+        {
+            return Err(PaymentError::InvalidRequest(
+                "return URL must be an absolute HTTPS URL without user-info".into(),
+            ));
+        }
+        if !self
+            .allowed_return_urls
+            .iter()
+            .any(|allowed| allowed == parsed.as_str())
+        {
+            return Err(PaymentError::InvalidRequest(
+                "return URL is not allowlisted".into(),
+            ));
+        }
+        Ok(())
+    }
+}

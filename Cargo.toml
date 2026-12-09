@@ -49,6 +49,7 @@ members = [
     "crates/modules/forge-module-storage",
     "crates/modules/forge-module-messaging-api",
     "crates/modules/forge-module-messaging",
+    "crates/modules/forge-module-payment-api",
     "crates/modules/forge-module-integrations-api",
     "crates/modules/forge-module-integrations",
     "crates/modules/forge-module-member",
@@ -152,6 +153,7 @@ forge-module-task = { path = "crates/modules/forge-module-task" }
 forge-module-storage = { path = "crates/modules/forge-module-storage" }
 forge-module-messaging-api = { path = "crates/modules/forge-module-messaging-api" }
 forge-module-messaging = { path = "crates/modules/forge-module-messaging" }
+forge-module-payment-api = { path = "crates/modules/forge-module-payment-api" }
 forge-module-integrations-api = { path = "crates/modules/forge-module-integrations-api" }
 forge-module-integrations = { path = "crates/modules/forge-module-integrations" }
 forge-module-member = { path = "crates/modules/forge-module-member" }
