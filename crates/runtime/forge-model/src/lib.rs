@@ -7,6 +7,7 @@ mod adapter;
 mod config;
 mod executor;
 mod openai_compat;
+mod preset;
 mod provider;
 mod registry;
 mod route;
@@ -25,6 +26,10 @@ pub use config::{
 };
 pub use executor::{CircuitBreaker, FallbackReason, GatewayCompletion, GatewayError, ModelGateway};
 pub use openai_compat::{message, OpenAiCompatProvider};
+pub use preset::{
+    AuthScheme, ParameterSchema, PresetEndpoint, PresetRegistry, ProviderPreset, RateLimitHeaderMap,
+    RateLimitPolicy,
+};
 pub use provider::{
     Completion, CompletionRequest, Message, MessageRole, Provider, ProviderError, ProviderFuture,
     ToolCall, ToolSpec, Usage,
