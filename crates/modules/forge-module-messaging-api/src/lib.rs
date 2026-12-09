@@ -341,6 +341,7 @@ pub enum VerificationDeliveryMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerificationRequest {
     pub channel: VerificationChannel,
+    pub challenge_key: String,
     pub destination: String,
     pub code: String,
     pub expires_in_secs: u64,

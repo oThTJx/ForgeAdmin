@@ -8,6 +8,7 @@ use forge_storage_s3::{S3AddressingStyle, S3CredentialMode, S3ObjectStore};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 pub async fn smtp_from_row(
     config: &Value,
@@ -36,6 +37,14 @@ pub async fn smtp_from_row(
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty());
     let password = store.secret(provider_key, "password").await?;
+    let reply_to = config
+        .get("reply_to")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::parse)
+        .transpose()
+        .map_err(|error| format!("smtp.reply_to: {error}"))?;
     Ok(SmtpConfig {
         host,
         port,
@@ -43,6 +52,19 @@ pub async fn smtp_from_row(
         password,
         from,
         tls,
+        reply_to,
+        connection_timeout: Duration::from_secs(
+            config
+                .get("connection_timeout_seconds")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(10),
+        ),
+        timeout: Duration::from_secs(
+            config
+                .get("timeout_seconds")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(20),
+        ),
     })
 }
 

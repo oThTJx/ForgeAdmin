@@ -100,6 +100,8 @@ pub struct AppConfig {
     pub api_key_pepper: Option<String>,
     /// Integrations vault cipher pepper (`FORGE_INTEGRATIONS_PEPPER`). Required off loopback.
     pub integrations_pepper: Option<String>,
+    /// Verification HMAC/test-inbox cipher pepper (`FORGE_VERIFICATION_PEPPER`).
+    pub verification_pepper: Option<String>,
     /// Explicit CORS origins for C-end browsers (`FORGE_MEMBER_CORS_ORIGINS`, comma-separated).
     pub member_cors_origins: Vec<String>,
     /// WebAuthn RP id (`FORGE_WEBAUTHN_RP_ID`); default derived from origin host.
@@ -311,6 +313,7 @@ impl AppConfig {
         let mfa_pepper = optional_env_secret("FORGE_MFA_PEPPER");
         let api_key_pepper = optional_env_secret("FORGE_API_KEY_PEPPER");
         let integrations_pepper = optional_env_secret("FORGE_INTEGRATIONS_PEPPER");
+        let verification_pepper = optional_env_secret("FORGE_VERIFICATION_PEPPER");
         let webauthn_rp_id = optional_env_secret("FORGE_WEBAUTHN_RP_ID");
         let webauthn_origin = optional_env_secret("FORGE_WEBAUTHN_ORIGIN");
         let tenant_mode = parse_tenant_mode(std::env::var("FORGE_TENANT_MODE").ok().as_deref())?;
@@ -358,6 +361,7 @@ impl AppConfig {
             mfa_pepper,
             api_key_pepper,
             integrations_pepper,
+            verification_pepper,
             member_cors_origins,
             webauthn_rp_id,
             webauthn_origin,
@@ -405,6 +409,7 @@ impl AppConfig {
             mfa_pepper: None,
             api_key_pepper: None,
             integrations_pepper: None,
+            verification_pepper: None,
             member_cors_origins: Vec::new(),
             webauthn_rp_id: None,
             webauthn_origin: None,
@@ -701,6 +706,7 @@ mod tests {
             mfa_pepper: None,
             api_key_pepper: None,
             integrations_pepper: None,
+            verification_pepper: None,
             member_cors_origins: Vec::new(),
             webauthn_rp_id: None,
             webauthn_origin: None,

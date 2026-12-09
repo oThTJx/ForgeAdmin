@@ -112,6 +112,22 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .modules
         .iter()
         .any(|row| row.enable && row.module == forge_module_member::MODULE_ID);
+    let verification_pepper =
+        resolve_verification_pepper(config.verification_pepper.as_deref(), loopback)?;
+    let verification_policies: Arc<
+        dyn forge_module_integrations::verification_policy::VerificationPolicyStore,
+    > = Arc::new(forge_module_integrations::PgVerificationPolicyStore::new(
+        db.clone(),
+    ));
+    let verification_inbox: Arc<
+        dyn forge_module_integrations::verification_policy::VerificationTestInbox,
+    > = Arc::new(
+        forge_module_integrations::PgVerificationTestInbox::with_pepper(
+            db.clone(),
+            &verification_pepper,
+        )
+        .map_err(|error| format!("verification test inbox: {error}"))?,
+    );
     let inbox_store: Arc<dyn forge_module_messaging::InboxStore> =
         Arc::new(PgInboxStore::new(db.clone()));
     let campaign_store: Arc<dyn forge_module_messaging::CampaignStore> =
@@ -715,6 +731,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     config_change: integration_config_change.clone(),
                     audit: audit.clone(),
                     config: config.clone(),
+                    verification_policies: verification_policies.clone(),
+                    verification_inbox: verification_inbox.clone(),
                 },
             );
     #[cfg(feature = "member")]
@@ -861,6 +879,26 @@ fn resolve_integrations_pepper(
         return Ok(b"forge-dev-FORGE_INTEGRATIONS_PEPPER-pepper".to_vec());
     }
     Err("FORGE_INTEGRATIONS_PEPPER is required for non-loopback binds".into())
+}
+
+fn resolve_verification_pepper(
+    configured: Option<&str>,
+    loopback: bool,
+) -> Result<Vec<u8>, String> {
+    if let Some(raw) = configured {
+        let bytes = raw.as_bytes().to_vec();
+        if bytes.is_empty() {
+            return Err("FORGE_VERIFICATION_PEPPER is empty".into());
+        }
+        return Ok(bytes);
+    }
+    if loopback {
+        tracing::warn!(
+            "FORGE_VERIFICATION_PEPPER unset; using ephemeral loopback pepper (dev only)"
+        );
+        return Ok(b"forge-dev-FORGE_VERIFICATION_PEPPER-pepper".to_vec());
+    }
+    Err("FORGE_VERIFICATION_PEPPER is required for non-loopback binds".into())
 }
 
 #[cfg(feature = "module-payment")]

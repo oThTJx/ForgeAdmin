@@ -264,6 +264,7 @@ mod tests {
         let transport = SmtpEmailTransport::try_new(&config).unwrap();
         let request = forge_module_messaging_api::VerificationRequest {
             channel: forge_module_messaging_api::VerificationChannel::Email,
+            challenge_key: "challenge-1".into(),
             destination: "member@example.com".into(),
             code: "123456".into(),
             expires_in_secs: 300,

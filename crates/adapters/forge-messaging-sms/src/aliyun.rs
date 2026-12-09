@@ -308,6 +308,7 @@ mod tests {
         let client = AliyunSmsClient::new(config, reqwest::Client::new()).unwrap();
         let request = VerificationRequest {
             channel: VerificationChannel::Email,
+            challenge_key: "challenge-1".into(),
             destination: "member@example.com".into(),
             code: "123456".into(),
             expires_in_secs: 300,
