@@ -10,7 +10,9 @@ mod budget;
 mod config;
 mod credential;
 mod executor;
+mod gateway;
 mod openai_compat;
+mod persistence;
 mod preset;
 mod prompt;
 mod provider;
@@ -41,7 +43,12 @@ pub use config::{
     Purpose,
 };
 pub use executor::{CircuitBreaker, FallbackReason, GatewayCompletion, GatewayError, ModelGateway};
+pub use gateway::{ModelGatewayBuilder, UnifiedModelGateway};
 pub use openai_compat::{message, OpenAiCompatProvider};
+pub use persistence::{
+    AttemptRecord, InvocationFinish, InvocationSink, InvocationStart, MediaJobSink,
+    MemoryInvocationSink, MemoryMediaJobSink, PromptSnapshot, RecordingAdmissionLog,
+};
 pub use preset::{
     AuthScheme, ParameterSchema, PresetEndpoint, PresetRegistry, ProviderPreset, RateLimitHeaderMap,
     RateLimitPolicy,
