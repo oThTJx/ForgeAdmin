@@ -11,10 +11,14 @@ use forge_module_payment_api::{
 };
 use std::sync::Arc;
 use wxpay_rs::notify::NotifyHeaders;
+use wxpay_rs::services::payments::app::AppRequest;
+use wxpay_rs::services::payments::h5::{H5Info, H5Request, SceneInfo};
 use wxpay_rs::services::payments::jsapi::Amount;
+use wxpay_rs::services::payments::jsapi::{JsapiRequest, Payer};
 use wxpay_rs::services::payments::native::NativeRequest;
 use wxpay_rs::{WxPayClient, WxPayConfig, WxPayError};
 
+#[derive(Clone)]
 pub struct WechatCredentials {
     pub app_id: String,
     pub merchant_id: String,
@@ -44,39 +48,65 @@ impl std::fmt::Debug for WechatCredentials {
 pub struct WechatNativeAdapter {
     client: Arc<WxPayClient>,
     notify_url: String,
+    scene: PaymentScene,
 }
 
 impl WechatNativeAdapter {
     pub async fn new(credentials: WechatCredentials) -> Result<Self, PaymentError> {
-        let mut builder = WxPayConfig::builder()
-            .app_id(credentials.app_id)
-            .merchant_id(credentials.merchant_id)
-            .api_v3_key(credentials.api_v3_key)
-            .private_key(credentials.private_key_pem)
-            .cert_serial_number(credentials.cert_serial);
-        for certificate in credentials.platform_certificates {
-            builder = builder.platform_certificate(certificate);
-        }
-        for (key_id, pem) in credentials.platform_public_keys {
-            builder = builder.platform_public_key(key_id, pem);
-        }
-        let config = builder.build().map_err(map_sdk_error)?;
-        let client = WxPayClient::new(config).await.map_err(map_sdk_error)?;
+        Self::new_for_scene(credentials, PaymentScene::WechatNative).await
+    }
+
+    pub async fn new_for_scene(
+        credentials: WechatCredentials,
+        scene: PaymentScene,
+    ) -> Result<Self, PaymentError> {
+        let client = Self::build_client(&credentials).await?;
         Ok(Self {
-            client: Arc::new(client),
+            client,
             notify_url: credentials.notify_url,
+            scene,
         })
     }
 
+    pub async fn build_client(
+        credentials: &WechatCredentials,
+    ) -> Result<Arc<WxPayClient>, PaymentError> {
+        let mut builder = WxPayConfig::builder()
+            .app_id(credentials.app_id.clone())
+            .merchant_id(credentials.merchant_id.clone())
+            .api_v3_key(credentials.api_v3_key.clone())
+            .private_key(credentials.private_key_pem.clone())
+            .cert_serial_number(credentials.cert_serial.clone());
+        for certificate in &credentials.platform_certificates {
+            let certificate = certificate.clone();
+            builder = builder.platform_certificate(certificate);
+        }
+        for (key_id, pem) in &credentials.platform_public_keys {
+            builder = builder.platform_public_key(key_id.clone(), pem.clone());
+        }
+        let config = builder.build().map_err(map_sdk_error)?;
+        let client = WxPayClient::new(config).await.map_err(map_sdk_error)?;
+        Ok(Arc::new(client))
+    }
+
     pub fn from_client(client: Arc<WxPayClient>, notify_url: impl Into<String>) -> Self {
+        Self::from_client_for_scene(client, notify_url, PaymentScene::WechatNative)
+    }
+
+    pub fn from_client_for_scene(
+        client: Arc<WxPayClient>,
+        notify_url: impl Into<String>,
+        scene: PaymentScene,
+    ) -> Self {
         Self {
             client,
             notify_url: notify_url.into(),
+            scene,
         }
     }
 
     fn validate_context(&self, context: &PaymentContext) -> Result<(), PaymentError> {
-        if context.scene != PaymentScene::WechatNative {
+        if context.scene != self.scene {
             return Err(PaymentError::UnsupportedScene(
                 context.scene.as_str().into(),
             ));
@@ -95,7 +125,7 @@ impl WechatNativeAdapter {
 
 impl PaymentAdapter for WechatNativeAdapter {
     fn scene(&self) -> PaymentScene {
-        PaymentScene::WechatNative
+        self.scene
     }
 
     fn capabilities(&self) -> AdapterCapabilities {
@@ -116,33 +146,145 @@ impl PaymentAdapter for WechatNativeAdapter {
     ) -> PaymentFuture<'a, PaymentOrderResult> {
         Box::pin(async move {
             self.validate_context(context)?;
-            let response = self
-                .client
-                .native()
-                .create_order(&NativeRequest {
-                    appid: context.application.app_id.clone(),
-                    mchid: context.merchant.merchant_id.clone(),
-                    description: request.description.clone(),
-                    out_trade_no: request.out_trade_no.clone(),
-                    amount: Some(Amount {
-                        total: u64::try_from(request.amount_minor).map_err(|_| {
-                            PaymentError::InvalidRequest(
-                                "payment amount must be a positive integer".into(),
-                            )
-                        })?,
-                        currency: Some(request.currency.clone()),
-                    }),
-                    notify_url: Some(self.notify_url.clone()),
-                })
-                .await
-                .map_err(map_sdk_error)?;
+            let amount = Some(Amount {
+                total: u64::try_from(request.amount_minor).map_err(|_| {
+                    PaymentError::InvalidRequest("payment amount must be a positive integer".into())
+                })?,
+                currency: Some(request.currency.clone()),
+            });
+            let action = match self.scene {
+                PaymentScene::WechatNative => {
+                    let response = self
+                        .client
+                        .native()
+                        .create_order(&NativeRequest {
+                            appid: context.application.app_id.clone(),
+                            mchid: context.merchant.merchant_id.clone(),
+                            description: request.description.clone(),
+                            out_trade_no: request.out_trade_no.clone(),
+                            amount,
+                            notify_url: Some(self.notify_url.clone()),
+                        })
+                        .await
+                        .map_err(map_sdk_error)?;
+                    PaymentAction::QrCodeUrl {
+                        url: response.code_url,
+                    }
+                }
+                PaymentScene::WechatH5 => {
+                    let ip = request.client_context.client_ip.clone().ok_or_else(|| {
+                        PaymentError::InvalidRequest(
+                            "WeChat H5 payment requires a trusted client IP".into(),
+                        )
+                    })?;
+                    let response = self
+                        .client
+                        .h5()
+                        .create_order(&H5Request {
+                            appid: context.application.app_id.clone(),
+                            mchid: context.merchant.merchant_id.clone(),
+                            description: request.description.clone(),
+                            out_trade_no: request.out_trade_no.clone(),
+                            amount,
+                            notify_url: Some(self.notify_url.clone()),
+                            scene_info: Some(SceneInfo {
+                                payer_client_ip: Some(ip),
+                                device_id: None,
+                                h5_info: Some(H5Info {
+                                    r#type: "Wap".into(),
+                                }),
+                            }),
+                        })
+                        .await
+                        .map_err(map_sdk_error)?;
+                    PaymentAction::RedirectUrl {
+                        url: response.h5_url,
+                    }
+                }
+                PaymentScene::WechatApp => {
+                    let response = self
+                        .client
+                        .app()
+                        .create_order(&AppRequest {
+                            appid: context.application.app_id.clone(),
+                            mchid: context.merchant.merchant_id.clone(),
+                            description: request.description.clone(),
+                            out_trade_no: request.out_trade_no.clone(),
+                            amount,
+                            notify_url: Some(self.notify_url.clone()),
+                        })
+                        .await
+                        .map_err(map_sdk_error)?;
+                    let params = self
+                        .client
+                        .app()
+                        .generate_pay_params_for_app(
+                            &context.application.app_id,
+                            &response.prepay_id,
+                        )
+                        .await
+                        .map_err(map_sdk_error)?;
+                    PaymentAction::App {
+                        params: forge_module_payment_api::AppParams {
+                            app_id: params.appid,
+                            partner_id: params.partnerid,
+                            prepay_id: params.prepayid,
+                            package: params.package,
+                            nonce_str: params.noncestr,
+                            time_stamp: params.timestamp,
+                            sign: params.sign,
+                        },
+                    }
+                }
+                PaymentScene::WechatJsapi | PaymentScene::WechatMiniProgram => {
+                    let openid = request.payer_id.clone().ok_or_else(|| {
+                        PaymentError::InvalidRequest(
+                            "WeChat JSAPI payment requires a linked OpenID".into(),
+                        )
+                    })?;
+                    let response = self
+                        .client
+                        .jsapi()
+                        .create_order(&JsapiRequest {
+                            appid: context.application.app_id.clone(),
+                            mchid: context.merchant.merchant_id.clone(),
+                            description: request.description.clone(),
+                            out_trade_no: request.out_trade_no.clone(),
+                            amount,
+                            payer: Some(Payer { openid }),
+                            notify_url: Some(self.notify_url.clone()),
+                        })
+                        .await
+                        .map_err(map_sdk_error)?;
+                    let params = self
+                        .client
+                        .jsapi()
+                        .generate_pay_params_for_app(
+                            &context.application.app_id,
+                            &response.prepay_id,
+                        )
+                        .await
+                        .map_err(map_sdk_error)?;
+                    PaymentAction::Jsapi {
+                        params: forge_module_payment_api::JsapiParams {
+                            app_id: params.appid,
+                            time_stamp: params.timestamp,
+                            nonce_str: params.nonce_str,
+                            package: params.package,
+                            sign_type: params.sign_type,
+                            pay_sign: params.pay_sign,
+                        },
+                    }
+                }
+                scene => {
+                    return Err(PaymentError::UnsupportedScene(scene.as_str().into()));
+                }
+            };
             Ok(PaymentOrderResult {
                 provider_trade_no: None,
                 amount_minor: request.amount_minor,
                 currency: request.currency.clone(),
-                action: PaymentAction::QrCodeUrl {
-                    url: response.code_url,
-                },
+                action,
             })
         })
     }

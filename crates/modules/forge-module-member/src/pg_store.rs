@@ -82,6 +82,26 @@ impl MemberStore for PgMemberStore {
         Ok(row.as_ref().map(map_member))
     }
 
+    async fn find_social_by_member(
+        &self,
+        member_id: &str,
+        provider: &str,
+    ) -> Result<Option<String>, String> {
+        let row = sqlx::query_as::<_, (String,)>(
+            r#"SELECT openid
+                 FROM forge_member_social_binds
+                WHERE member_id = $1 AND provider = $2
+                ORDER BY created_at DESC
+                LIMIT 1"#,
+        )
+        .bind(member_id)
+        .bind(provider)
+        .fetch_optional(self.db.pool())
+        .await
+        .map_err(|error| error.to_string())?;
+        Ok(row.map(|(openid,)| openid))
+    }
+
     async fn find_by_unionid(&self, unionid: &str) -> Result<Option<Member>, String> {
         let row = sqlx::query(
             r#"SELECT m.id, m.mobile, m.nickname, m.avatar, m.status,

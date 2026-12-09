@@ -353,6 +353,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 Arc::new(forge_module_payment::DefaultPaymentService::new(
                     store.clone(),
                     runtime.clone(),
+                    payer_auth.clone(),
                     resolvers,
                     Arc::new(forge_module_payment::SystemPaymentClock),
                     Arc::new(forge_module_payment::UuidPaymentIdGenerator),
@@ -854,13 +855,19 @@ impl forge_module_payment_api::PaymentProviderFactory for HostWechatPaymentFacto
     ) -> forge_module_payment_api::PaymentFuture<'a, forge_module_payment_api::PaymentProviderRuntime>
     {
         Box::pin(async move {
-            if scenes
-                .iter()
-                .any(|scene| *scene != forge_module_payment_api::PaymentScene::WechatNative)
-            {
-                return Err(forge_module_payment_api::PaymentError::UnsupportedScene(
-                    "WeChat payment scene is not compiled yet".into(),
-                ));
+            for scene in scenes {
+                if !matches!(
+                    scene,
+                    forge_module_payment_api::PaymentScene::WechatNative
+                        | forge_module_payment_api::PaymentScene::WechatJsapi
+                        | forge_module_payment_api::PaymentScene::WechatMiniProgram
+                        | forge_module_payment_api::PaymentScene::WechatApp
+                        | forge_module_payment_api::PaymentScene::WechatH5
+                ) {
+                    return Err(forge_module_payment_api::PaymentError::UnsupportedScene(
+                        scene.as_str().into(),
+                    ));
+                }
             }
             let public_url = self.public_url.as_deref().ok_or_else(|| {
                 forge_module_payment_api::PaymentError::PaymentConfigInvalid(
@@ -905,28 +912,44 @@ impl forge_module_payment_api::PaymentProviderFactory for HostWechatPaymentFacto
                 public_url.trim_end_matches('/'),
                 context.binding_public_id
             );
-            let adapter = Arc::new(
-                forge_payment_wechat::WechatNativeAdapter::new(
-                    forge_payment_wechat::WechatCredentials {
-                        app_id: context.application.app_id.clone(),
-                        merchant_id: context.merchant.merchant_id.clone(),
-                        api_v3_key,
-                        private_key_pem: private_key,
-                        cert_serial,
-                        notify_url,
-                        platform_certificates,
-                        platform_public_keys,
-                    },
-                )
-                .await?,
-            );
+            let credentials = forge_payment_wechat::WechatCredentials {
+                app_id: context.application.app_id.clone(),
+                merchant_id: context.merchant.merchant_id.clone(),
+                api_v3_key,
+                private_key_pem: private_key,
+                cert_serial,
+                notify_url,
+                platform_certificates,
+                platform_public_keys,
+            };
+            let client =
+                forge_payment_wechat::WechatNativeAdapter::build_client(&credentials).await?;
+            let requested: std::collections::BTreeSet<_> = if scenes.is_empty() {
+                [forge_module_payment_api::PaymentScene::WechatNative]
+                    .into_iter()
+                    .collect()
+            } else {
+                scenes.iter().copied().collect()
+            };
+            let mut adapters = Vec::new();
+            let mut verifier = None;
+            for scene in requested {
+                let adapter = Arc::new(
+                    forge_payment_wechat::WechatNativeAdapter::from_client_for_scene(
+                        client.clone(),
+                        credentials.notify_url.clone(),
+                        scene,
+                    ),
+                );
+                if verifier.is_none() {
+                    verifier = Some(adapter.clone()
+                        as Arc<dyn forge_module_payment_api::PaymentNotificationVerifier>);
+                }
+                adapters.push(adapter as Arc<dyn forge_module_payment_api::PaymentAdapter>);
+            }
             let verifier: Arc<dyn forge_module_payment_api::PaymentNotificationVerifier> =
-                adapter.clone();
-            let adapter: Arc<dyn forge_module_payment_api::PaymentAdapter> = adapter;
-            Ok(forge_module_payment_api::PaymentProviderRuntime {
-                adapters: vec![adapter],
-                verifier,
-            })
+                verifier.expect("at least one WeChat adapter");
+            Ok(forge_module_payment_api::PaymentProviderRuntime { adapters, verifier })
         })
     }
 }
@@ -1031,6 +1054,30 @@ impl forge_module_payment_api::PaymentPayerAuth for HostPaymentPayerAuth {
                 tenant_id: "default".into(),
                 payer_id: member.id,
             })
+        })
+    }
+
+    fn provider_subject<'a>(
+        &'a self,
+        principal: &'a forge_module_payment_api::PaymentPrincipal,
+        provider: &'a forge_module_integrations_api::ProviderKey,
+        scene: forge_module_payment_api::PaymentScene,
+    ) -> forge_module_payment_api::PaymentFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let provider_key = if provider != &forge_module_integrations_api::ProviderKey::wechat()
+            {
+                return Ok(None);
+            } else {
+                match scene {
+                    forge_module_payment_api::PaymentScene::WechatJsapi => "wechat_oa",
+                    forge_module_payment_api::PaymentScene::WechatMiniProgram => "wechat_mnp",
+                    _ => return Ok(None),
+                }
+            };
+            self.store
+                .find_social_by_member(&principal.payer_id, provider_key)
+                .await
+                .map_err(forge_module_payment_api::PaymentError::Internal)
         })
     }
 }

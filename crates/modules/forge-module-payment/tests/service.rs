@@ -9,10 +9,10 @@ use forge_module_payment::{
 };
 use forge_module_payment_api::{
     CreatePaymentInput, PayableRef, PayableResolver, PayableResolverRegistry, PayableSnapshot,
-    PaymentAction, PaymentAdapter, PaymentAttemptStatus, PaymentBindingId, PaymentContext,
-    PaymentError, PaymentFuture, PaymentMethodId, PaymentNotificationVerifier, PaymentOrderRequest,
-    PaymentOrderResult, PaymentPrincipal, PaymentQuery, PaymentQueryResult, PaymentScene,
-    PaymentService, RawNotification, VerifiedNotification,
+    PayerCredential, PaymentAction, PaymentAdapter, PaymentAttemptStatus, PaymentBindingId,
+    PaymentContext, PaymentError, PaymentFuture, PaymentMethodId, PaymentNotificationVerifier,
+    PaymentOrderRequest, PaymentOrderResult, PaymentPayerAuth, PaymentPrincipal, PaymentQuery,
+    PaymentQueryResult, PaymentScene, PaymentService, RawNotification, VerifiedNotification,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -124,6 +124,17 @@ impl PaymentAdapter for FakeAdapter {
 }
 
 struct NoopVerifier;
+
+struct NoopPayerAuth;
+
+impl PaymentPayerAuth for NoopPayerAuth {
+    fn require_payer<'a>(
+        &'a self,
+        _credential: PayerCredential<'a>,
+    ) -> PaymentFuture<'a, PaymentPrincipal> {
+        Box::pin(async { Err(PaymentError::Unauthorized("noop".into())) })
+    }
+}
 
 impl PaymentNotificationVerifier for NoopVerifier {
     fn provider(&self) -> ProviderKey {
@@ -242,6 +253,7 @@ async fn fixture_service(mode: AdapterMode, amount_minor: i64) -> DefaultPayment
     DefaultPaymentService::new(
         store,
         runtime,
+        Arc::new(NoopPayerAuth),
         Arc::new(
             PayableResolverRegistry::new(vec![Arc::new(OrdersResolver { amount_minor })]).unwrap(),
         ),

@@ -4,8 +4,8 @@ use crate::PaymentRuntime;
 use forge_module_payment_api::{
     ClientContext, CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolverRegistry,
     PaymentAttemptId, PaymentAttemptStatus, PaymentAttemptView, PaymentError, PaymentFuture,
-    PaymentMethodId, PaymentMethodView, PaymentOrderRequest, PaymentPrincipal, PaymentRefundId,
-    PaymentRefundView, PaymentResult, PaymentService,
+    PaymentMethodId, PaymentMethodView, PaymentOrderRequest, PaymentPayerAuth, PaymentPrincipal,
+    PaymentRefundId, PaymentRefundView, PaymentResult, PaymentScene, PaymentService,
 };
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -44,6 +44,7 @@ impl PaymentIdGenerator for UuidPaymentIdGenerator {
 pub struct DefaultPaymentService {
     store: Arc<dyn PaymentStore>,
     runtime: Arc<PaymentRuntime>,
+    payer_auth: Arc<dyn PaymentPayerAuth>,
     resolvers: Arc<PayableResolverRegistry>,
     clock: Arc<dyn PaymentClock>,
     ids: Arc<dyn PaymentIdGenerator>,
@@ -53,6 +54,7 @@ impl DefaultPaymentService {
     pub fn new(
         store: Arc<dyn PaymentStore>,
         runtime: Arc<PaymentRuntime>,
+        payer_auth: Arc<dyn PaymentPayerAuth>,
         resolvers: Arc<PayableResolverRegistry>,
         clock: Arc<dyn PaymentClock>,
         ids: Arc<dyn PaymentIdGenerator>,
@@ -60,6 +62,7 @@ impl DefaultPaymentService {
         Self {
             store,
             runtime,
+            payer_auth,
             resolvers,
             clock,
             ids,
@@ -191,6 +194,23 @@ impl PaymentService for DefaultPaymentService {
             let method = &method_runtime.method;
             let binding = &method_runtime.binding;
             let context = &method_runtime.context;
+            let payer_subject = if matches!(
+                method.scene,
+                PaymentScene::WechatJsapi | PaymentScene::WechatMiniProgram
+            ) {
+                self.payer_auth
+                    .provider_subject(principal, &method.provider, method.scene)
+                    .await?
+                    .filter(|value| !value.trim().is_empty())
+                    .ok_or_else(|| {
+                        PaymentError::InvalidRequest(
+                            "payer is not linked to the required payment provider identity".into(),
+                        )
+                    })?
+                    .into()
+            } else {
+                None
+            };
             let now = self.clock.now_unix();
             let attempt = PaymentAttemptRecord {
                 id: PaymentAttemptId::new(self.ids.next_id("pay")),
@@ -241,7 +261,7 @@ impl PaymentService for DefaultPaymentService {
                 amount_minor: attempt.amount_minor,
                 currency: attempt.currency.clone(),
                 description: input.payable.payable_id.clone(),
-                payer_id: Some(principal.payer_id.clone()),
+                payer_id: payer_subject,
                 client_context: input.client_context.clone(),
                 return_url: input.client_context.return_url.clone(),
             };

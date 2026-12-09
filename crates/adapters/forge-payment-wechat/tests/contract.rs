@@ -164,6 +164,17 @@ async fn adapter_with_verifier<V>(http: Arc<MockHttp>, verifier: V) -> WechatNat
 where
     V: Verifier + 'static,
 {
+    adapter_with_verifier_and_scene(http, verifier, PaymentScene::WechatNative).await
+}
+
+async fn adapter_with_verifier_and_scene<V>(
+    http: Arc<MockHttp>,
+    verifier: V,
+    scene: PaymentScene,
+) -> WechatNativeAdapter
+where
+    V: Verifier + 'static,
+{
     let config = WxPayConfig::builder()
         .app_id("wx-app")
         .merchant_id("mch-1")
@@ -180,10 +191,15 @@ where
         .build()
         .await
         .unwrap();
-    WechatNativeAdapter::from_client(
+    WechatNativeAdapter::from_client_for_scene(
         Arc::new(client),
         "https://example.com/webhooks/payment/wechat/binding-public",
+        scene,
     )
+}
+
+async fn adapter_for_scene(http: Arc<MockHttp>, scene: PaymentScene) -> WechatNativeAdapter {
+    adapter_with_verifier_and_scene(http, AcceptVerifier, scene).await
 }
 
 struct ExactNotificationVerifier {
@@ -476,6 +492,81 @@ async fn close_maps_to_one_normalized_result() {
         )
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn app_payment_returns_signed_client_parameters() {
+    let http = MockHttp::success(r#"{"prepay_id":"wx-prepay-app"}"#);
+    let adapter = adapter_for_scene(http, PaymentScene::WechatApp).await;
+    let result = adapter
+        .create_order(
+            &fixture_context(PaymentScene::WechatApp),
+            &order_request(199),
+        )
+        .await
+        .unwrap();
+    match result.action {
+        PaymentAction::App { params } => {
+            assert_eq!(params.app_id, "wx-app");
+            assert_eq!(params.partner_id, "mch-1");
+            assert_eq!(params.prepay_id, "wx-prepay-app");
+            assert_eq!(params.package, "Sign=WXPay");
+        }
+        other => panic!("unexpected action: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn h5_payment_requires_client_ip_and_returns_redirect() {
+    let http = MockHttp::success(
+        r#"{"h5_url":"https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=x"}"#,
+    );
+    let adapter = adapter_for_scene(http, PaymentScene::WechatH5).await;
+    let mut request = order_request(199);
+    request.client_context.client_ip = None;
+    let err = adapter
+        .create_order(&fixture_context(PaymentScene::WechatH5), &request)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_INVALID_REQUEST");
+}
+
+#[tokio::test]
+async fn h5_payment_maps_redirect_when_ip_is_present() {
+    let http = MockHttp::success(
+        r#"{"h5_url":"https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=x"}"#,
+    );
+    let adapter = adapter_for_scene(http, PaymentScene::WechatH5).await;
+    let result = adapter
+        .create_order(
+            &fixture_context(PaymentScene::WechatH5),
+            &order_request(199),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(result.action, PaymentAction::RedirectUrl { .. }));
+}
+
+#[tokio::test]
+async fn jsapi_and_mini_program_require_linked_openid() {
+    for scene in [PaymentScene::WechatJsapi, PaymentScene::WechatMiniProgram] {
+        let http = MockHttp::success(r#"{"prepay_id":"wx-prepay-jsapi"}"#);
+        let adapter = adapter_for_scene(http, scene).await;
+        let mut request = order_request(199);
+        request.payer_id = Some("openid-1".into());
+        let result = adapter
+            .create_order(&fixture_context(scene), &request)
+            .await
+            .unwrap();
+        match result.action {
+            PaymentAction::Jsapi { params } => {
+                assert_eq!(params.app_id, "wx-app");
+                assert_eq!(params.package, "prepay_id=wx-prepay-jsapi");
+                assert_eq!(params.sign_type, "RSA");
+            }
+            other => panic!("unexpected action: {other:?}"),
+        }
+    }
 }
 
 #[test]

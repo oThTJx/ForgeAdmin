@@ -322,6 +322,15 @@ pub trait PaymentPayerAuth: Send + Sync {
         &'a self,
         credential: PayerCredential<'a>,
     ) -> PaymentFuture<'a, PaymentPrincipal>;
+
+    fn provider_subject<'a>(
+        &'a self,
+        _principal: &'a PaymentPrincipal,
+        _provider: &'a ProviderKey,
+        _scene: PaymentScene,
+    ) -> PaymentFuture<'a, Option<String>> {
+        Box::pin(async { Ok(None) })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
