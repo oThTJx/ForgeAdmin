@@ -22,6 +22,7 @@ axum = { workspace = true }
 forge-data = { workspace = true }
 forge-jobs = { workspace = true }
 forge-module-integrations-api = { workspace = true }
+forge-module-messaging-api = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

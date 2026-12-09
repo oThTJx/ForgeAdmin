@@ -1,7 +1,9 @@
 //! Verification-code normalization, secrets, challenges, and rate limits.
 
 use async_trait::async_trait;
-use forge_module_messaging_api::VerificationDeliveryMode;
+use forge_module_messaging_api::{
+    normalize_verification_destination, VerificationDeliveryMode,
+};
 pub use forge_module_messaging_api::VerificationChannel;
 use hmac::{Hmac, Mac};
 use rand_core::{OsRng, RngCore};
@@ -40,18 +42,8 @@ impl VerificationDestination {
         channel: VerificationChannel,
         raw: &str,
     ) -> Result<Self, VerificationError> {
-        let normalized = match channel {
-            VerificationChannel::Email => {
-                let email = raw.trim().to_ascii_lowercase();
-                if !email_address::EmailAddress::is_valid(&email) {
-                    return Err(VerificationError::InvalidDestination(
-                        "invalid email address".into(),
-                    ));
-                }
-                email
-            }
-            VerificationChannel::Sms => normalize_mobile(raw)?,
-        };
+        let normalized = normalize_verification_destination(channel, raw)
+            .map_err(VerificationError::InvalidDestination)?;
         Ok(Self { channel, normalized })
     }
 
@@ -62,30 +54,6 @@ impl VerificationDestination {
     pub fn normalized(&self) -> &str {
         &self.normalized
     }
-}
-
-fn normalize_mobile(raw: &str) -> Result<String, VerificationError> {
-    let mut normalized = String::with_capacity(raw.len());
-    for character in raw.trim().chars() {
-        if character.is_ascii_digit() {
-            normalized.push(character);
-        } else if character == '+' && normalized.is_empty() {
-            normalized.push(character);
-        } else if matches!(character, ' ' | '-' | '(' | ')' | '.') {
-            continue;
-        } else {
-            return Err(VerificationError::InvalidDestination(
-                "invalid mobile number".into(),
-            ));
-        }
-    }
-    let digits = normalized.strip_prefix('+').unwrap_or(&normalized);
-    if digits.len() < 6 || digits.len() > 15 {
-        return Err(VerificationError::InvalidDestination(
-            "invalid mobile number".into(),
-        ));
-    }
-    Ok(normalized)
 }
 
 pub trait VerificationCodeGenerator: Send + Sync {

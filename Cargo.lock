@@ -2251,6 +2251,7 @@ dependencies = [
  "forge-jobs",
  "forge-kernel",
  "forge-module-integrations-api",
+ "forge-module-messaging-api",
  "forge-secret",
  "forge-web-axum",
  "http",
@@ -2297,7 +2298,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum 0.8.9",
- "email_address",
  "forge-admin-runtime",
  "forge-assembly",
  "forge-auth",
@@ -2351,6 +2351,7 @@ dependencies = [
 name = "forge-module-messaging-api"
 version = "0.1.0"
 dependencies = [
+ "email_address",
  "forge-kernel",
  "serde",
  "serde_json",

@@ -390,3 +390,37 @@ pub fn select_verification_delivery(
         VerificationDeliveryMode::Live
     }
 }
+
+pub fn normalize_verification_destination(
+    channel: VerificationChannel,
+    raw: &str,
+) -> Result<String, String> {
+    match channel {
+        VerificationChannel::Email => {
+            let email = raw.trim().to_ascii_lowercase();
+            if !email_address::EmailAddress::is_valid(&email) {
+                return Err("invalid email address".into());
+            }
+            Ok(email)
+        }
+        VerificationChannel::Sms => {
+            let mut normalized = String::with_capacity(raw.len());
+            for character in raw.trim().chars() {
+                if character.is_ascii_digit() {
+                    normalized.push(character);
+                } else if character == '+' && normalized.is_empty() {
+                    normalized.push('+');
+                } else if matches!(character, ' ' | '-' | '(' | ')' | '.') {
+                    continue;
+                } else {
+                    return Err("invalid mobile number".into());
+                }
+            }
+            let digits = normalized.strip_prefix('+').unwrap_or(&normalized);
+            if digits.len() < 6 || digits.len() > 15 {
+                return Err("invalid mobile number".into());
+            }
+            Ok(normalized)
+        }
+    }
+}
