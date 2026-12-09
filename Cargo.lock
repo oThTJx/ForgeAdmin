@@ -2658,6 +2658,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-module-payment"
+version = "0.1.0"
+dependencies = [
+ "forge-admin-runtime",
+ "forge-data-postgres",
+ "forge-module-integrations-api",
+ "forge-module-payment-api",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+]
+
+[[package]]
 name = "forge-module-payment-api"
 version = "0.1.0"
 dependencies = [

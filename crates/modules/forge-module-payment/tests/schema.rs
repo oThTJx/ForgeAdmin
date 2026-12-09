@@ -1,0 +1,31 @@
+use forge_module_payment::payment_migration_fragments;
+
+#[test]
+fn payment_schema_has_expected_fragment_order_and_constraints() {
+    let fragments = payment_migration_fragments();
+    let names: Vec<_> = fragments
+        .iter()
+        .map(|fragment| fragment.name.clone())
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            "payment-bindings",
+            "payment-methods",
+            "payment-attempts",
+            "payment-notifications",
+            "payment-refunds",
+        ]
+    );
+
+    let all_sql = fragments
+        .iter()
+        .map(|fragment| fragment.up_sql.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(all_sql.contains("UNIQUE (public_id)"));
+    assert!(all_sql.contains("UNIQUE (binding_id, scene)"));
+    assert!(all_sql.contains("UNIQUE (tenant_id, out_trade_no)"));
+    assert!(all_sql.contains("UNIQUE (binding_id, provider_event_id)"));
+    assert!(all_sql.contains("UNIQUE (tenant_id, out_refund_no)"));
+}
