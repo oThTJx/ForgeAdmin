@@ -39,7 +39,7 @@ pub fn kind_access_perm(kind: &str) -> &'static str {
         "storage" => "integrations.storage.access",
         "channel" => "integrations.channel.access",
         "payment" => "integrations.payment.access",
-        "ai" => "integrations.ai.access",
+        "ai" => "ai.connection.read",
         // OIDC / unknown kinds stay behind the umbrella access code.
         _ => "integrations.access",
     }

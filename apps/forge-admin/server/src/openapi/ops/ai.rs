@@ -15,7 +15,7 @@ pub fn document_ai_policy_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "getAiPolicy",
                 "Get effective AI policy",
                 "ai",
-                "integrations.ai.access",
+                "ai.connection.read",
             )
             .json_response("200", "OkEnvelope"),
         )
@@ -59,7 +59,7 @@ pub fn document_ai_policy_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "resolveAiPurpose",
                 "Preview purpose → model resolution",
                 "ai",
-                "integrations.ai.access",
+                "ai.connection.read",
             )
             .json_response("200", "OkEnvelope"),
         )

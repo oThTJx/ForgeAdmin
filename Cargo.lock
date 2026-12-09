@@ -1847,6 +1847,7 @@ dependencies = [
  "forge-messaging-smtp",
  "forge-model",
  "forge-module-affiliate",
+ "forge-module-ai",
  "forge-module-case-analysis",
  "forge-module-crm",
  "forge-module-distribution",
@@ -2324,7 +2325,9 @@ name = "forge-module-ai"
 version = "0.1.0"
 dependencies = [
  "forge-admin-runtime",
+ "forge-assembly",
  "forge-data-postgres",
+ "forge-kernel",
  "forge-model",
  "forge-module-ai-api",
  "forge-secret",

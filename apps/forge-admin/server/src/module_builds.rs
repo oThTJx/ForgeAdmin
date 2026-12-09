@@ -97,3 +97,8 @@ pub fn forge_module_case_analysis(
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
     forge_module_case_analysis::build()
 }
+
+#[cfg(feature = "module-ai")]
+pub fn forge_module_ai(_host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    forge_module_ai::build()
+}

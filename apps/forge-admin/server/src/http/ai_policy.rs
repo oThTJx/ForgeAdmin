@@ -92,7 +92,7 @@ pub async fn get_policy(
     State(store): State<SharedConnections>,
     State(policy_store): State<Arc<AiPolicyStore>>,
 ) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "integrations.ai.access")
+    require_perm(&user, "ai.connection.read")
         .or_else(|_| require_perm(&user, "integrations.access"))?;
     let live = ai.get();
     let overlay = policy_store
@@ -282,7 +282,7 @@ pub async fn resolve_purpose(
     State(ai): State<SharedAiConfig>,
     Json(body): Json<ResolveIn>,
 ) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "integrations.ai.access")
+    require_perm(&user, "ai.connection.read")
         .or_else(|_| require_perm(&user, "integrations.access"))?;
     let purpose = Purpose::parse(&body.purpose)
         .ok_or_else(|| WebError::BadRequest(format!("unknown purpose `{}`", body.purpose)))?;

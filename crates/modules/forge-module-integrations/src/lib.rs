@@ -90,7 +90,6 @@ fn permission_codes() -> Vec<&'static str> {
         "integrations.storage.access",
         "integrations.channel.access",
         "integrations.payment.access",
-        "integrations.ai.access",
     ]
 }
 
@@ -176,62 +175,6 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             permission: Some("integrations.payment.access".into()),
             menu_type: "menu".into(),
             sort: 5,
-            owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
-        },
-        MenuSeed {
-            id: "system.infra.ai".into(),
-            parent_id: Some("system.infra".into()),
-            title: "大模型".into(),
-            title_i18n: i18n_map("大模型", "AI models"),
-            path: None,
-            component_key: None,
-            permission: Some("integrations.ai.access".into()),
-            menu_type: "dir".into(),
-            sort: 6,
-            owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
-        },
-        MenuSeed {
-            id: "system.infra.ai.providers".into(),
-            parent_id: Some("system.infra.ai".into()),
-            title: "供应商管理".into(),
-            title_i18n: i18n_map("供应商管理", "Providers"),
-            path: Some("/system/infra/ai/providers".into()),
-            component_key: Some("system.infra.ai.providers".into()),
-            permission: Some("integrations.ai.access".into()),
-            menu_type: "menu".into(),
-            sort: 1,
-            owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
-        },
-        MenuSeed {
-            id: "system.infra.ai.models".into(),
-            parent_id: Some("system.infra.ai".into()),
-            title: "模型管理".into(),
-            title_i18n: i18n_map("模型管理", "Models"),
-            path: Some("/system/infra/ai/models".into()),
-            component_key: Some("system.infra.ai.models".into()),
-            permission: Some("integrations.ai.access".into()),
-            menu_type: "menu".into(),
-            sort: 2,
-            owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
-        },
-        MenuSeed {
-            id: "system.infra.ai.routing".into(),
-            parent_id: Some("system.infra.ai".into()),
-            title: "用途路由".into(),
-            title_i18n: i18n_map("用途路由", "Purpose routing"),
-            path: Some("/system/infra/ai/routing".into()),
-            component_key: Some("system.infra.ai.routing".into()),
-            permission: Some("integrations.ai.access".into()),
-            menu_type: "menu".into(),
-            sort: 3,
             owner_id: MODULE_ID.into(),
         icon: Some("ri:links-line".into()),
         ..MenuSeed::default()

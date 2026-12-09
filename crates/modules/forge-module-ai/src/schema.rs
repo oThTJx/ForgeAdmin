@@ -2,8 +2,6 @@
 
 use forge_admin_runtime::MigrationFragment;
 
-pub const MODULE_ID: &str = "forge.module.ai";
-
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_ai_provider_connection (
     id TEXT PRIMARY KEY,

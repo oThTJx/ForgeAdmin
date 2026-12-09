@@ -15,6 +15,8 @@ postgres = ["dep:forge-data-postgres", "dep:sqlx", "dep:tokio"]
 forge-module-ai-api = { workspace = true }
 forge-model = { workspace = true }
 forge-secret = { workspace = true }
+forge-kernel = { workspace = true }
+forge-assembly = { workspace = true }
 forge-admin-runtime = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -32,6 +34,8 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 forge-secret = { workspace = true }
 forge-model = { workspace = true }
 forge-module-ai-api = { workspace = true }
+forge-kernel = { workspace = true }
+forge-assembly = { workspace = true }
 forge-data-postgres = { workspace = true }
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
