@@ -153,6 +153,7 @@ async fn maps_tool_calls_and_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap();
@@ -209,6 +210,7 @@ async fn rejects_reserved_provider_option_overrides() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap_err();
@@ -236,6 +238,7 @@ async fn rejects_reserved_provider_option_overrides() {
                 credential: &credential,
                 request: &request,
                 deadline: None,
+            meta: Default::default(),
             })
             .await
             .unwrap_err();
@@ -287,6 +290,7 @@ async fn stream_finishes_with_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap();

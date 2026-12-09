@@ -127,6 +127,7 @@ async fn unsupported_lifecycle_methods_return_stable_code() {
         credential: &credential,
         request: &request,
         deadline: None,
+    meta: Default::default(),
     };
     let _ = adapter.invoke(call).await.unwrap();
 
@@ -138,6 +139,7 @@ async fn unsupported_lifecycle_methods_return_stable_code() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
     {

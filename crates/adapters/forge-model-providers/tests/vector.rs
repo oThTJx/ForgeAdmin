@@ -148,6 +148,7 @@ async fn embedding_preserves_batch_order_dimensions_and_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap();
@@ -195,6 +196,7 @@ async fn embedding_rejects_vector_length_mismatch() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap_err();
@@ -225,6 +227,7 @@ async fn embedding_rejects_count_mismatch() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap_err();
@@ -275,6 +278,7 @@ async fn rerank_maps_scores_top_n_and_document_count() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap();
@@ -313,6 +317,7 @@ async fn rerank_validates_top_n_and_max_docs() {
                 provider_options: Value::Null,
             }),
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap_err();
@@ -331,6 +336,7 @@ async fn rerank_validates_top_n_and_max_docs() {
                 provider_options: Value::Null,
             }),
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap_err();
@@ -350,6 +356,7 @@ async fn rerank_validates_top_n_and_max_docs() {
                 provider_options: Value::Null,
             }),
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap_err();
@@ -379,6 +386,7 @@ async fn rerank_rejects_malformed_results() {
                 provider_options: Value::Null,
             }),
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap_err();

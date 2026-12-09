@@ -184,6 +184,7 @@ async fn maps_system_images_tools_and_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap();
@@ -249,6 +250,7 @@ async fn stream_emits_text_and_final_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap();
@@ -299,6 +301,7 @@ async fn rejects_reserved_overrides() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap_err();

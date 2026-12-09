@@ -7,8 +7,10 @@
 mod common;
 pub mod anthropic_messages;
 pub mod http;
+pub mod media;
 pub mod openai_chat;
 pub mod openai_responses;
+pub mod realtime;
 pub mod translation;
 pub mod vector;
 
@@ -21,8 +23,10 @@ pub use http::{
     map_provider_http_error, normalize_rate_limit_headers, ByteStream, EgressPolicy,
     GuardedHttpClient, RedactedHeader,
 };
+pub use media::OpenAiMediaAdapter;
 pub use openai_chat::OpenAiChatAdapter;
 pub use openai_responses::OpenAiResponsesAdapter;
+pub use realtime::OpenAiRealtimeAdapter;
 pub use translation::TranslationAdapter;
 pub use vector::{OpenAiEmbeddingAdapter, OpenAiStyleRerankAdapter};
 
@@ -44,6 +48,8 @@ pub fn register_builtins(
     registry.register(Arc::new(OpenAiStyleRerankAdapter::with_shared(Arc::clone(
         &http,
     ))))?;
-    registry.register(Arc::new(TranslationAdapter::with_shared(http)))?;
+    registry.register(Arc::new(TranslationAdapter::with_shared(Arc::clone(&http))))?;
+    registry.register(Arc::new(OpenAiMediaAdapter::with_shared(Arc::clone(&http))))?;
+    registry.register(Arc::new(OpenAiRealtimeAdapter::with_shared(http)))?;
     Ok(())
 }

@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use futures_util::Stream;
 use forge_module_ai_api::{
-    AiError, AdapterId, MediaJobHandle, MediaJobState, ModelOutput, ModelRequest, OperationKind,
-    ProviderFeedback, RealtimeRequest, Usage,
+    AdapterId, AiError, MediaJobHandle, MediaJobState, ModelOutput, ModelRequest, OperationKind,
+    ProviderFeedback, RealtimeRequest, RouteKey, Usage,
 };
 use forge_secret::SecretString;
 
@@ -31,6 +31,14 @@ impl std::fmt::Debug for CredentialLease {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct AdapterCallMeta<'a> {
+    pub invocation_id: Option<&'a str>,
+    pub tenant_id: Option<&'a str>,
+    pub route: Option<&'a RouteKey>,
+    pub idempotency_key: Option<&'a str>,
+}
+
 pub struct AdapterCall<'a> {
     pub connection: &'a ProviderConnection,
     pub deployment: &'a ModelDeployment,
@@ -38,6 +46,7 @@ pub struct AdapterCall<'a> {
     pub credential: &'a CredentialLease,
     pub request: &'a ModelRequest,
     pub deadline: Option<Duration>,
+    pub meta: AdapterCallMeta<'a>,
 }
 
 #[derive(Debug, Clone)]

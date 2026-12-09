@@ -124,6 +124,7 @@ impl TranslationAdapter {
             credential: call.credential,
             request: &model_request,
             deadline: call.deadline,
+            meta: call.meta,
         };
         let outcome = self.chat.invoke(chat_call).await?;
         let text = extract_chat_text(&outcome.output)?;

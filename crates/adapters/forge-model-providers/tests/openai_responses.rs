@@ -170,6 +170,7 @@ async fn maps_instructions_input_tools_and_structured_output() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap();
@@ -232,6 +233,7 @@ async fn stream_finishes_with_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap();
@@ -282,6 +284,7 @@ async fn rejects_reserved_overrides() {
             credential: &credential,
             request: &request,
             deadline: None,
+        meta: Default::default(),
         })
         .await
         .unwrap_err();

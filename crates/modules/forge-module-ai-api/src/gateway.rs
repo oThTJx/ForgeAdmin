@@ -4,6 +4,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use futures_util::Stream;
+use serde_json::Value;
 
 use crate::types::{
     AiError, CallContext, InvocationOutcome, MediaJobHandle, MediaJobState, ModelInvocation,
@@ -19,8 +20,39 @@ pub type ModelStream =
 pub type AiStreamFuture<'a> =
     Pin<Box<dyn Future<Output = Result<ModelStream, AiError>> + Send + 'a>>;
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum RealtimeClientEvent {
+    Text { text: String },
+    Audio { pcm16: Vec<u8> },
+    ToolResult { call_id: String, output: Value },
+    Cancel,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RealtimeServerEvent {
+    SessionReady { session_id: String },
+    TextDelta { text: String },
+    AudioDelta { pcm16: Vec<u8> },
+    ToolCall {
+        call_id: String,
+        name: String,
+        arguments: Value,
+    },
+    Error { code: String, message: String },
+    Closed,
+}
+
 /// Opaque realtime session handle. Concrete adapters own the transport.
 pub trait RealtimeSession: Send {
+    fn send<'a>(
+        &'a mut self,
+        event: RealtimeClientEvent,
+    ) -> Pin<Box<dyn Future<Output = Result<(), AiError>> + Send + 'a>>;
+
+    fn recv<'a>(
+        &'a mut self,
+    ) -> Pin<Box<dyn Future<Output = Result<RealtimeServerEvent, AiError>> + Send + 'a>>;
+
     fn close<'a>(&'a mut self) -> Pin<Box<dyn Future<Output = Result<(), AiError>> + Send + 'a>>;
 }
 

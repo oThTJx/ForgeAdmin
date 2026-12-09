@@ -9,6 +9,6 @@ mod types;
 
 pub use gateway::{
     AiFuture, AiGateway, AiStreamFuture, BoxedRealtimeSession, MediaJobFuture, ModelStream,
-    RealtimeFuture, RealtimeSession,
+    RealtimeClientEvent, RealtimeFuture, RealtimeServerEvent, RealtimeSession,
 };
 pub use types::*;

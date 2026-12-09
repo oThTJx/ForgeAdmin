@@ -149,6 +149,8 @@ fn register_builtins_registers_chat_protocols() {
     assert!(registry.contains(&forge_module_ai_api::AdapterId::new("openai_embeddings")));
     assert!(registry.contains(&forge_module_ai_api::AdapterId::new("openai_rerank")));
     assert!(registry.contains(&forge_module_ai_api::AdapterId::new("translation")));
-    assert_eq!(registry.len(), 6);
+    assert!(registry.contains(&forge_module_ai_api::AdapterId::new("openai_media")));
+    assert!(registry.contains(&forge_module_ai_api::AdapterId::new("openai_realtime")));
+    assert_eq!(registry.len(), 8);
     let _ = Arc::new(registry);
 }
