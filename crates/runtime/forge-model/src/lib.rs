@@ -4,6 +4,9 @@
 //! Absent `[ai]` disables the subsystem without failing profile load.
 
 mod adapter;
+mod admission;
+mod billing;
+mod budget;
 mod config;
 mod credential;
 mod executor;
@@ -22,6 +25,12 @@ pub use adapter::{
     AdapterRegistry, AdapterStreamEvent, AdapterStreamFuture, MediaFuture, ProviderAdapter,
     RealtimeAdapterFuture,
 };
+pub use admission::{
+    AdmissionContext, AdmissionController, AdmissionDecision, AdmissionLease,
+    CompositeAdmissionController, InMemoryAdmissionController, RateLimitScope,
+};
+pub use billing::{estimate_cost, settle_cost, CostMicros};
+pub use budget::{BudgetLedger, BudgetLease, BudgetRequest, MemoryBudgetLedger};
 pub use credential::{
     CredentialContext, CredentialHealth, CredentialLease, CredentialLimits, CredentialPool,
     ProviderCredential, SelectReason, SelectedCredential,
