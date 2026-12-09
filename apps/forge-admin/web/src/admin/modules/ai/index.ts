@@ -16,7 +16,7 @@ export {
   SUPPORTED_OPERATIONS,
   billingPayload,
   connectionDraftFromPreset,
-  deploymentStatusLabel,
+  deploymentStatus,
   discoveryDraftsFromPreset,
   resolveDeploymentSaveId,
 } from "./presets";

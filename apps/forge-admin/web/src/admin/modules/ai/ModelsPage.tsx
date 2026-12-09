@@ -1,7 +1,13 @@
-import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import {
+  DeploymentUnitOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+} from "@ant-design/icons";
 import { DIALOG_WIDTHS } from "@/admin";
 import { adminQueryKeys } from "@/admin/query/keys";
 import { queryPolicy } from "@/admin/query/policies";
+import { AdminPage } from "@/components/AdminPage";
+import { responsiveTableCell } from "@/components/responsiveTableCell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   App,
@@ -12,20 +18,28 @@ import {
   InputNumber,
   Radio,
   Select,
-  Space,
   Switch,
   Table,
-  Tag,
   Typography,
 } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "@/components/AdminPage";
+import {
+  AiCodeValue,
+  AiDataSurface,
+  AiEmptyState,
+  AiEntityIdentity,
+  AiOperationTag,
+  AiPageToolbar,
+  AiSection,
+  AiStatusTag,
+  AiWorkspaceSummary,
+} from "./AiUi";
 import { aiAdminApi } from "./api";
 import {
   AI_PRESETS,
   billingPayload,
-  deploymentStatusLabel,
+  deploymentStatus,
   discoveryDraftsFromPreset,
   PRESET_ONLY_OPERATIONS,
   resolveDeploymentSaveId,
@@ -137,11 +151,11 @@ export function ModelsPage() {
 
   const discoverMutation = useMutation({
     mutationFn: async (connection: AiConnection) => {
-      const preset = AI_PRESETS.find((p) => p.id === connection.preset_id);
-      const ops = (preset?.suggested_operations ?? ["chat"]).filter((op) =>
+      const preset = AI_PRESETS.find((item) => item.id === connection.preset_id);
+      const operations = (preset?.suggested_operations ?? ["chat"]).filter((op) =>
         (SUPPORTED_OPERATIONS as readonly string[]).includes(op),
       );
-      const drafts = discoveryDraftsFromPreset(connection.id, ops);
+      const drafts = discoveryDraftsFromPreset(connection.id, operations);
       for (const draft of drafts) {
         await aiAdminApi.upsertModel({
           ...draft,
@@ -167,22 +181,22 @@ export function ModelsPage() {
   });
 
   const openCreate = (seedOperation?: SupportedOperation) => {
-    const op = seedOperation ?? "chat";
-    const ep = defaultEndpoint(op);
+    const nextOperation = seedOperation ?? "chat";
+    const endpoint = defaultEndpoint(nextOperation);
     setEditingId(null);
     form.setFieldsValue({
       id: `model_${Date.now()}`,
       alias: "",
       connection_id: connectionsQuery.data?.[0]?.id,
       upstream_model: "",
-      operation: op,
+      operation: nextOperation,
       enabled: true,
-      adapter_id: ep.adapter_id,
-      endpoint_path: ep.endpoint_path,
+      adapter_id: endpoint.adapter_id,
+      endpoint_path: endpoint.endpoint_path,
       billing_kind: "tokens",
       input_per_million: 0.15,
       output_per_million: 0.6,
-      conformance: PRESET_ONLY_OPERATIONS.has(op) ? "contract_first" : "unknown",
+      conformance: PRESET_ONLY_OPERATIONS.has(nextOperation) ? "contract_first" : "unknown",
     });
     setOpen(true);
   };
@@ -207,13 +221,19 @@ export function ModelsPage() {
   };
 
   const rows = modelsQuery.data ?? [];
+  const readyCount = rows.filter(
+    (row) => deploymentStatus(row.operation, row.conformance ?? "unknown") === "ready",
+  ).length;
+  const operationCount = new Set(rows.map((row) => row.operation)).size;
+  const connectionName = (id: string) =>
+    connectionsQuery.data?.find((connection) => connection.id === id)?.display_name ?? id;
 
   return (
     <AdminPage
+      className="fa-ai-page"
       title={t("ai.modelsTitle")}
-      subtitle={t("ai.modelsHint")}
       extra={
-        <Space>
+        <AiPageToolbar>
           <Button
             icon={<ReloadOutlined />}
             onClick={() => void modelsQuery.refetch()}
@@ -234,52 +254,104 @@ export function ModelsPage() {
           <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
             {t("ai.addModel")}
           </Button>
-        </Space>
+        </AiPageToolbar>
       }
     >
-      <Table
-        rowKey="id"
-        loading={modelsQuery.isFetching}
-        dataSource={rows}
-        columns={[
-          { title: t("ai.alias"), dataIndex: "alias" },
+      <div className="fa-ai-workspace">
+        <AiWorkspaceSummary
+          icon={<DeploymentUnitOutlined />}
+          title={t("ai.modelsTitle")}
+          description={t("ai.modelsHint")}
+          metrics={[
+            {
+              label: t("ai.metric.deployments"),
+              value: rows.length,
+            },
+            {
+              label: t("ai.metric.readyDeployments"),
+              value: readyCount,
+            },
+            {
+              label: t("ai.metric.operations"),
+              value: operationCount,
+            },
+          ]}
+        />
+        <AiDataSurface>
+          <Table
+            className="fa-responsive-table"
+            rowKey="id"
+            loading={modelsQuery.isFetching}
+            dataSource={rows}
+            locale={{
+              emptyText: (
+                <AiEmptyState
+                  title={t("ai.emptyModelsTitle")}
+                  description={t("ai.emptyModelsBody")}
+                  action={
+                    <Button type="primary" onClick={() => openCreate()}>
+                      {t("ai.addModel")}
+                    </Button>
+                  }
+                />
+              ),
+            }}
+            columns={[
+          {
+            title: t("ai.alias"),
+            dataIndex: "alias",
+            onCell: responsiveTableCell(t("ai.alias")),
+            render: (value: string, row: AiModelDeployment) => (
+              <AiEntityIdentity
+                title={value || row.id}
+                subtitle={<AiCodeValue>{row.id}</AiCodeValue>}
+                meta={<AiStatusTag status={row.enabled ? "enabled" : "disabled"} />}
+              />
+            ),
+          },
           {
             title: t("ai.upstreamModel"),
             dataIndex: "upstream_model",
-            render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
+            onCell: responsiveTableCell(t("ai.upstreamModel")),
+            render: (value: string) => <AiCodeValue>{value}</AiCodeValue>,
           },
           {
             title: t("ai.operation"),
             dataIndex: "operation",
-            render: (v: string) => <Tag>{v}</Tag>,
+            onCell: responsiveTableCell(t("ai.operation")),
+            render: (value: string) => <AiOperationTag operation={value} />,
           },
-          { title: t("ai.connection"), dataIndex: "connection_id" },
+          {
+            title: t("ai.connection"),
+            dataIndex: "connection_id",
+            onCell: responsiveTableCell(t("ai.connection")),
+            render: (value: string) => connectionName(value),
+          },
           {
             title: t("ai.status"),
             key: "status",
-            render: (_: unknown, row: AiModelDeployment) => {
-              const label = deploymentStatusLabel(
-                row.operation,
-                row.conformance ?? "unknown",
-              );
-              return (
-                <Tag data-testid={`status-${row.id}`} color={label === "Ready" ? "green" : "default"}>
-                  {label}
-                </Tag>
-              );
-            },
+            onCell: responsiveTableCell(t("ai.status")),
+            render: (_: unknown, row: AiModelDeployment) => (
+              <AiStatusTag
+                status={deploymentStatus(row.operation, row.conformance ?? "unknown")}
+                testId={`status-${row.id}`}
+              />
+            ),
           },
           {
             title: t("ai.actions"),
             key: "actions",
+            onCell: responsiveTableCell(t("ai.actions")),
             render: (_: unknown, row: AiModelDeployment) => (
               <Button size="small" onClick={() => openEdit(row)}>
                 {t("ai.edit")}
               </Button>
             ),
           },
-        ]}
-      />
+            ]}
+          />
+        </AiDataSurface>
+      </div>
 
       <Drawer
         title={editingId ? t("ai.editModel") : t("ai.addModel")}
@@ -289,7 +361,7 @@ export function ModelsPage() {
           setEditingId(null);
           form.resetFields();
         }}
-        width={DIALOG_WIDTHS.detailDrawer}
+        width={DIALOG_WIDTHS.formDrawerWide}
         destroyOnHidden
         extra={
           <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>
@@ -301,7 +373,7 @@ export function ModelsPage() {
           form={form}
           layout="vertical"
           onFinish={(values) => {
-            const previous = rows.find((r) => r.id === editingId)?.operation;
+            const previous = rows.find((row) => row.id === editingId)?.operation;
             const id = resolveDeploymentSaveId(
               editingId,
               values.id,
@@ -311,120 +383,131 @@ export function ModelsPage() {
             saveMutation.mutate(toDeployment({ ...values, id }));
           }}
         >
-          <Form.Item name="id" label="ID" rules={[{ required: true }]}>
-            <Input disabled={Boolean(editingId)} />
-          </Form.Item>
-          <Form.Item name="alias" label={t("ai.alias")} rules={[{ required: true }]}>
-            <Input data-testid="model-alias" />
-          </Form.Item>
-          <Form.Item
-            name="upstream_model"
-            label={t("ai.upstreamModel")}
-            rules={[{ required: true }]}
+          <AiSection title={t("ai.sectionIdentity")} description={t("ai.sectionIdentityHint")}>
+            <Form.Item name="id" label="ID" rules={[{ required: true }]}>
+              <Input disabled={Boolean(editingId)} />
+            </Form.Item>
+            <Form.Item name="alias" label={t("ai.alias")} rules={[{ required: true }]}>
+              <Input data-testid="model-alias" />
+            </Form.Item>
+            <Form.Item name="enabled" label={t("ai.enabled")} valuePropName="checked">
+              <Switch />
+            </Form.Item>
+          </AiSection>
+          <AiSection title={t("ai.sectionRouting")} description={t("ai.sectionRoutingHint")}>
+            <Form.Item
+              name="upstream_model"
+              label={t("ai.upstreamModel")}
+              rules={[{ required: true }]}
+            >
+              <Input data-testid="model-upstream" />
+            </Form.Item>
+            <Form.Item
+              name="connection_id"
+              label={t("ai.connection")}
+              rules={[{ required: true }]}
+            >
+              <Select
+                options={(connectionsQuery.data ?? []).map((connection) => ({
+                  value: connection.id,
+                  label: connection.display_name || connection.id,
+                }))}
+              />
+            </Form.Item>
+            <Form.Item
+              name="operation"
+              label={t("ai.operation")}
+              rules={[{ required: true }]}
+              extra={t("ai.oneOperationHint")}
+            >
+              <Select
+                options={SUPPORTED_OPERATIONS.map((op) => ({
+                  value: op,
+                  label: t(`ai.operationLabel.${op}`),
+                }))}
+                onChange={(nextOperation: SupportedOperation) => {
+                  const endpoint = defaultEndpoint(nextOperation);
+                  form.setFieldsValue({
+                    adapter_id: endpoint.adapter_id,
+                    endpoint_path: endpoint.endpoint_path,
+                    conformance: PRESET_ONLY_OPERATIONS.has(nextOperation)
+                      ? "contract_first"
+                      : "unknown",
+                  });
+                }}
+              />
+            </Form.Item>
+            <Form.Item name="adapter_id" label={t("ai.adapter")} rules={[{ required: true }]}>
+              <Input />
+            </Form.Item>
+            <Form.Item
+              name="endpoint_path"
+              label={t("ai.endpointPath")}
+              rules={[{ required: true }]}
+            >
+              <Input />
+            </Form.Item>
+          </AiSection>
+          <AiSection
+            title={t("ai.sectionCapabilities")}
+            description={t("ai.sectionCapabilitiesHint")}
           >
-            <Input data-testid="model-upstream" />
-          </Form.Item>
-          <Form.Item
-            name="connection_id"
-            label={t("ai.connection")}
-            rules={[{ required: true }]}
-          >
-            <Select
-              options={(connectionsQuery.data ?? []).map((c) => ({
-                value: c.id,
-                label: c.display_name || c.id,
-              }))}
-            />
-          </Form.Item>
-          <Form.Item
-            name="operation"
-            label={t("ai.operation")}
-            rules={[{ required: true }]}
-            extra={t("ai.oneOperationHint")}
-          >
-            <Select
-              options={SUPPORTED_OPERATIONS.map((op) => ({
-                value: op,
-                label: op,
-              }))}
-              onChange={(op: SupportedOperation) => {
-                const ep = defaultEndpoint(op);
-                form.setFieldsValue({
-                  adapter_id: ep.adapter_id,
-                  endpoint_path: ep.endpoint_path,
-                  conformance: PRESET_ONLY_OPERATIONS.has(op) ? "contract_first" : "unknown",
-                });
-              }}
-            />
-          </Form.Item>
-          <Form.Item name="adapter_id" label={t("ai.adapter")} rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item
-            name="endpoint_path"
-            label={t("ai.endpointPath")}
-            rules={[{ required: true }]}
-          >
-            <Input />
-          </Form.Item>
-          <Form.Item name="enabled" label={t("ai.enabled")} valuePropName="checked">
-            <Switch />
-          </Form.Item>
-          <Form.Item name="conformance" label={t("ai.conformance")}>
-            <Select
-              options={[
-                { value: "unknown", label: "unknown" },
-                { value: "contract_first", label: "contract_first" },
-                { value: "passed", label: "passed" },
-                { value: "failed", label: "failed" },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item
-            name="billing_kind"
-            label={t("ai.billing")}
-            rules={[{ required: true }]}
-          >
-            <Radio.Group
-              options={[
-                { value: "tokens", label: "tokens" },
-                { value: "per_image", label: "per_image" },
-                { value: "per_second", label: "per_second" },
-                { value: "per_character", label: "per_character" },
-                { value: "hybrid", label: "hybrid" },
-              ]}
-            />
-          </Form.Item>
-          {billingKind === "tokens" || billingKind === "hybrid" ? (
-            <>
-              <Form.Item name="input_per_million" label={t("ai.costIn")}>
-                <InputNumber style={{ width: "100%" }} />
+            <Form.Item name="conformance" label={t("ai.conformance")}>
+              <Select
+                options={[
+                  { value: "unknown", label: t("ai.statusLabel.unknown") },
+                  { value: "contract_first", label: t("ai.statusLabel.contractFirst") },
+                  { value: "passed", label: t("ai.statusLabel.ready") },
+                  { value: "failed", label: t("ai.statusLabel.failed") },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
+              name="billing_kind"
+              label={t("ai.billing")}
+              rules={[{ required: true }]}
+            >
+              <Radio.Group
+                options={[
+                  { value: "tokens", label: t("ai.operationLabel.chat") },
+                  { value: "per_image", label: t("ai.operationLabel.image_generation") },
+                  { value: "per_second", label: t("ai.operationLabel.video_generation") },
+                  { value: "per_character", label: t("ai.operationLabel.translation") },
+                  { value: "hybrid", label: t("ai.billingHybrid") },
+                ]}
+              />
+            </Form.Item>
+            {billingKind === "tokens" || billingKind === "hybrid" ? (
+              <div className="fa-ai-filter-grid">
+                <Form.Item name="input_per_million" label={t("ai.costIn")}>
+                  <InputNumber style={{ width: "100%" }} min={0} />
+                </Form.Item>
+                <Form.Item name="output_per_million" label={t("ai.costOut")}>
+                  <InputNumber style={{ width: "100%" }} min={0} />
+                </Form.Item>
+              </div>
+            ) : null}
+            {billingKind === "per_image" ? (
+              <Form.Item name="price_per_image" label={t("ai.pricePerImage")}>
+                <InputNumber style={{ width: "100%" }} min={0} />
               </Form.Item>
-              <Form.Item name="output_per_million" label={t("ai.costOut")}>
-                <InputNumber style={{ width: "100%" }} />
+            ) : null}
+            {billingKind === "per_second" ? (
+              <Form.Item name="price_per_second" label={t("ai.pricePerSecond")}>
+                <InputNumber style={{ width: "100%" }} min={0} />
               </Form.Item>
-            </>
-          ) : null}
-          {billingKind === "per_image" ? (
-            <Form.Item name="price_per_image" label={t("ai.pricePerImage")}>
-              <InputNumber style={{ width: "100%" }} />
-            </Form.Item>
-          ) : null}
-          {billingKind === "per_second" ? (
-            <Form.Item name="price_per_second" label={t("ai.pricePerSecond")}>
-              <InputNumber style={{ width: "100%" }} />
-            </Form.Item>
-          ) : null}
-          {billingKind === "per_character" ? (
-            <Form.Item name="price_per_character" label={t("ai.pricePerCharacter")}>
-              <InputNumber style={{ width: "100%" }} />
-            </Form.Item>
-          ) : null}
-          {operation && PRESET_ONLY_OPERATIONS.has(operation) ? (
-            <Typography.Paragraph type="secondary">
-              {t("ai.presetOnlyStatusHint")}
-            </Typography.Paragraph>
-          ) : null}
+            ) : null}
+            {billingKind === "per_character" ? (
+              <Form.Item name="price_per_character" label={t("ai.pricePerCharacter")}>
+                <InputNumber style={{ width: "100%" }} min={0} />
+              </Form.Item>
+            ) : null}
+            {operation && PRESET_ONLY_OPERATIONS.has(operation) ? (
+              <Typography.Paragraph type="secondary">
+                {t("ai.presetOnlyStatusHint")}
+              </Typography.Paragraph>
+            ) : null}
+          </AiSection>
         </Form>
       </Drawer>
     </AdminPage>

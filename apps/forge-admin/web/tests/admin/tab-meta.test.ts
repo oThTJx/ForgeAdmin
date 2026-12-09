@@ -30,12 +30,14 @@ describe("tab meta", () => {
         title: "Pinned",
         componentKey: "pinned",
         fixedTab: true,
+        icon: "ri:pushpin-line",
       }),
       "/dashboard",
     );
     expect(home?.closable).toBe(false);
     expect(fixed?.closable).toBe(false);
     expect(fixed?.fixed).toBe(true);
+    expect(fixed?.icon).toBe("ri:pushpin-line");
   });
 
   it("uses __iframe__ component key for iframe links", () => {

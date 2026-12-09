@@ -1,382 +1,374 @@
 import {
-  App,
-  Button,
-  Card,
-  Form,
-  Input,
-  InputNumber,
-  Popconfirm,
-  Space,
-  Spin,
-  Switch,
-  Table,
-  Tag,
-  Typography,
-} from "antd";
+  CloudServerOutlined,
+  MailOutlined,
+  MessageOutlined,
+  PayCircleOutlined,
+  ReloadOutlined,
+  SafetyCertificateOutlined,
+} from "@ant-design/icons";
+import { App, Button, Skeleton, Tabs } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router";
+import { hasPermission, useIdentity } from "@/admin";
 import { AdminPage } from "@/components/AdminPage";
 import { AdminState } from "@/components/AdminState";
+import { adminQueryKeys } from "@/admin/query/keys";
 import { adminApi } from "@/forge-client";
-import { TABLE_LOADING_DELAY_MS, tableLoading } from "@/shell/table-loading";
 import { useAsyncResource } from "@/shell/use-async-resource";
-
-type ProviderCard = {
-  provider_key: string;
-  kind: string;
-  title: { "zh-CN"?: string; "en-US"?: string };
-  secret_fields: string[];
-  config_fields: string[];
-  connection?: {
-    enabled: boolean;
-    config: Record<string, unknown>;
-    status: string;
-    source: string;
-    secrets_configured: string[];
-    last_probe_error?: string | null;
-    last_secret_rotated_at?: string | null;
-  } | null;
-};
+import {
+  isExclusiveDefaultKind,
+  localize,
+  orderProviders,
+  providerState,
+  type ProviderCard,
+} from "./model";
+import { PaymentEventsPanel } from "./PaymentEventsPanel";
+import { ProviderWorkbench } from "./ProviderWorkbench";
 
 type KindFilter = string | "*";
 
-function humanizeField(field: string): string {
-  return field
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
+const KIND_META: Record<
+  string,
+  { titleKey: string; hintKey: string; icon: React.ReactNode }
+> = {
+  email: {
+    titleKey: "integrations.page.email.title",
+    hintKey: "integrations.page.email.hint",
+    icon: <MailOutlined />,
+  },
+  sms: {
+    titleKey: "integrations.page.sms.title",
+    hintKey: "integrations.page.sms.hint",
+    icon: <MessageOutlined />,
+  },
+  storage: {
+    titleKey: "integrations.page.storage.title",
+    hintKey: "integrations.page.storage.hint",
+    icon: <CloudServerOutlined />,
+  },
+  channel: {
+    titleKey: "integrations.page.channel.title",
+    hintKey: "integrations.page.channel.hint",
+    icon: <SafetyCertificateOutlined />,
+  },
+  payment: {
+    titleKey: "integrations.page.payment.title",
+    hintKey: "integrations.page.payment.hint",
+    icon: <PayCircleOutlined />,
+  },
+};
+
+const DEFAULT_KIND_META = {
+  titleKey: "integrations.title",
+  hintKey: "integrations.hint",
+  icon: <SafetyCertificateOutlined />,
+};
 
 export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
   const { t, i18n } = useTranslation();
-  const { message } = App.useApp();
+  const navigate = useNavigate();
+  const { modal } = App.useApp();
+  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const allowWrite = hasPermission(identity?.permissions ?? [], "integrations", "update");
+  const [selectedKey, setSelectedKey] = useState<string>();
+  const [dirtyProvider, setDirtyProvider] = useState(false);
+  const [paymentView, setPaymentView] = useState<"providers" | "callbacks">("providers");
+  const kindMeta = KIND_META[kind] ?? DEFAULT_KIND_META;
+  const exclusiveDefault = kind === "*" ? true : isExclusiveDefaultKind(kind);
   const resource = useAsyncResource(
-    ["integrations", "providers", kind],
+    adminQueryKeys.integrations.providers(kind),
     useCallback(async () => {
-      const res = await adminApi.integrations.list();
-      const all = (res.providers ?? []) as ProviderCard[];
-      return kind === "*" ? all : all.filter((provider) => provider.kind === kind);
+      const response = await adminApi.integrations.list(kind === "*" ? undefined : kind);
+      return (response.providers ?? []) as ProviderCard[];
     }, [kind]),
     [] as ProviderCard[],
-    {
-      onError: (text) => message.error(text),
-    },
   );
-  const providers = resource.data;
+  const providers = useMemo(
+    () => orderProviders(kind, resource.data),
+    [kind, resource.data],
+  );
+  const selectedProvider =
+    providers.find((provider) => provider.provider_key === selectedKey) ?? providers[0];
 
-  const localeTitle = useMemo(
-    () => (p: ProviderCard) =>
-      i18n.language?.startsWith("zh")
-        ? p.title["zh-CN"] ?? p.provider_key
-        : p.title["en-US"] ?? p.provider_key,
-    [i18n.language],
-  );
+  useEffect(() => {
+    if (!providers.length) {
+      setSelectedKey(undefined);
+      return;
+    }
+    if (!providers.some((provider) => provider.provider_key === selectedKey)) {
+      setSelectedKey(providers[0].provider_key);
+    }
+  }, [providers, selectedKey]);
+
+  const summary = useMemo(() => {
+    let configured = 0;
+    let active = 0;
+    let needsAttention = 0;
+    for (const provider of providers) {
+      if (provider.connection) configured += 1;
+      if (provider.connection?.enabled) active += 1;
+      if (["attention", "error", "pending"].includes(providerState(provider).key)) {
+        needsAttention += 1;
+      }
+    }
+    return { configured, active, needsAttention };
+  }, [providers]);
+
+  const selectProvider = (nextKey: string) => {
+    if (nextKey === selectedProvider?.provider_key) return;
+    if (!dirtyProvider) {
+      setSelectedKey(nextKey);
+      return;
+    }
+    modal.confirm({
+      title: t("integrations.unsavedTitle"),
+      content: t("integrations.unsavedBody"),
+      okText: t("integrations.leaveWithoutSaving"),
+      cancelText: t("integrations.stayOnProvider"),
+      onOk: () => {
+        setDirtyProvider(false);
+        setSelectedKey(nextKey);
+      },
+    });
+  };
 
   return (
     <AdminPage
-      title={t("integrations.title")}
-      subtitle={t("integrations.hint")}
+      title={t(kindMeta.titleKey)}
       extra={
-        <Button loading={resource.loading} onClick={() => void resource.reload()}>
+        <Button
+          icon={<ReloadOutlined />}
+          loading={resource.loading}
+          onClick={() => void resource.reload()}
+        >
           {t("common.refresh")}
         </Button>
       }
     >
-      <Spin
-        spinning={resource.loading && providers.length === 0}
-        delay={TABLE_LOADING_DELAY_MS}
-      >
-        <Space direction="vertical" size="large" style={{ width: "100%" }}>
-          {providers.map((p) => (
-            <ProviderFormCard
-              key={p.provider_key}
-              provider={p}
-              title={localeTitle(p)}
-              onSaved={() => resource.reload()}
-            />
-          ))}
-          {!resource.loading && providers.length === 0 ? (
-            <AdminState
-              title={t("states.noRecordsTitle")}
-              description={resource.error ?? t("states.noRecordsBody")}
-              action={
-                resource.error ? (
-                  <Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>
-                ) : undefined
-              }
+      {resource.initialLoading ? (
+        <div className="fa-integrations-skeleton" aria-label={t("states.loading")}>
+          <Skeleton active paragraph={{ rows: 2 }} />
+          <Skeleton active paragraph={{ rows: 8 }} />
+        </div>
+      ) : resource.error && providers.length === 0 ? (
+        <AdminState
+          tone="error"
+          title={t("states.loadFailedTitle")}
+          description={resource.error}
+          action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
+        />
+      ) : providers.length === 0 ? (
+        <AdminState
+          title={t("states.noRecordsTitle")}
+          description={t("integrations.noProviders")}
+        />
+      ) : (
+        <div className="fa-integrations-surface">
+          <section className="fa-integrations-summary" aria-label={t("integrations.summary")}>
+            <div className="fa-integrations-summary-heading">
+              <span className="fa-integrations-summary-icon">{kindMeta.icon}</span>
+              <div>
+                <strong>{t(kindMeta.titleKey)}</strong>
+                <p>{t(kindMeta.hintKey)}</p>
+              </div>
+            </div>
+            <dl className="fa-integrations-metrics">
+              <div>
+                <dt>{t("integrations.metric.providers")}</dt>
+                <dd>{providers.length}</dd>
+              </div>
+              <div>
+                <dt>{t("integrations.metric.configured")}</dt>
+                <dd>{summary.configured}</dd>
+              </div>
+              <div>
+                <dt>
+                  {t(
+                    exclusiveDefault
+                      ? "integrations.metric.default"
+                      : "integrations.metric.enabled",
+                  )}
+                </dt>
+                <dd>{summary.active}</dd>
+              </div>
+              <div
+                className={
+                  summary.needsAttention > 0 ? "is-attention" : undefined
+                }
+              >
+                <dt>{t("integrations.metric.attention")}</dt>
+                <dd>{summary.needsAttention}</dd>
+              </div>
+            </dl>
+          </section>
+
+          {kind === "payment" ? (
+            <Tabs
+              className="fa-integrations-subnav"
+              activeKey={paymentView}
+              onChange={(key) => setPaymentView(key as "providers" | "callbacks")}
+              items={[
+                {
+                  key: "providers",
+                  label: t("integrations.paymentView.providers"),
+                },
+                {
+                  key: "callbacks",
+                  label: t("integrations.paymentView.callbacks"),
+                },
+              ]}
             />
           ) : null}
-          {kind === "payment" ? <PaymentEventsPanel /> : null}
-        </Space>
-      </Spin>
+
+          {kind === "payment" && paymentView === "callbacks" ? (
+            <PaymentEventsPanel allowWrite={allowWrite} />
+          ) : (
+            <>
+              <div className="fa-integrations-workbench">
+                <nav className="fa-provider-switcher" aria-label={t("integrations.providerList")}>
+                  <div className="fa-provider-switcher-heading">
+                    <span>{t("integrations.providers")}</span>
+                    <span>{providers.length}</span>
+                  </div>
+                  <div>
+                    {providers.map((provider) => {
+                      const state = providerState(provider);
+                      const title = localize(provider.title, i18n.language, provider.provider_key);
+                      return (
+                        <button
+                          key={provider.provider_key}
+                          type="button"
+                          aria-current={
+                            selectedProvider?.provider_key === provider.provider_key
+                              ? "true"
+                              : undefined
+                          }
+                          className={`fa-provider-option${
+                            selectedProvider?.provider_key === provider.provider_key
+                              ? " is-selected"
+                              : ""
+                          }`}
+                          onClick={() => selectProvider(provider.provider_key)}
+                        >
+                          <span
+                            className={`fa-config-state-dot fa-config-state-dot--${state.tone}`}
+                          />
+                          <span className="fa-provider-option-copy">
+                            <strong>{title}</strong>
+                            <small>{t(state.labelKey)}</small>
+                          </span>
+                          {provider.connection?.enabled ? (
+                            <span className="fa-provider-default-mark">
+                              {t(
+                                exclusiveDefault
+                                  ? "integrations.defaultShort"
+                                  : "integrations.enabledShort",
+                              )}
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="fa-provider-switcher-note">
+                    {t(
+                      exclusiveDefault
+                        ? "integrations.singleActiveHint"
+                        : "integrations.concurrentActiveHint",
+                    )}
+                  </p>
+                </nav>
+
+                {selectedProvider ? (
+                  <ProviderWorkbench
+                    provider={selectedProvider}
+                    onSaved={() => resource.reload({ silent: true })}
+                    onDirtyChange={setDirtyProvider}
+                    allowWrite={allowWrite}
+                  />
+                ) : null}
+              </div>
+
+              <IntegrationRelatedOperations kind={kind} onNavigate={navigate} />
+            </>
+          )}
+        </div>
+      )}
     </AdminPage>
   );
 }
 
-type PaymentEventRow = {
-  provider: string;
-  event_id: string;
-  status: string;
-  out_trade_no?: string | null;
-  amount_cents?: number | null;
-  trade_state?: string | null;
-  enqueue_error?: string | null;
-  created_at_unix: number;
-};
-
-function PaymentEventsPanel() {
-  const { t } = useTranslation();
-  const { message } = App.useApp();
-  const resource = useAsyncResource(
-    ["integrations", "payment-events"],
-    useCallback(() => adminApi.integrations.paymentEvents({ start: 0, limit: 50 }), []),
-    { data: [] as PaymentEventRow[], total: 0 },
-    { onError: (text) => message.error(text) },
-  );
-  const rows = resource.data.data ?? [];
-
-  const redrive = async (row: PaymentEventRow) => {
-    try {
-      await adminApi.integrations.redrivePaymentEvent(row.provider, row.event_id);
-      message.success(t("integrations.redriveOk"));
-      await resource.reload();
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  return (
-    <Card title={t("integrations.paymentEventsTitle")} extra={
-      <Button onClick={() => void resource.reload()} loading={resource.loading}>{t("common.refresh")}</Button>
-    }>
-      <Table<PaymentEventRow>
-        rowKey={(r) => `${r.provider}:${r.event_id}`}
-        size="small"
-        loading={tableLoading(resource.loading)}
-        dataSource={rows}
-        pagination={false}
-        columns={[
-          { title: t("integrations.provider"), dataIndex: "provider", width: 120 },
-          { title: "event_id", dataIndex: "event_id", ellipsis: true },
-          { title: t("messaging.status"), dataIndex: "status", width: 130 },
-          {
-            title: "out_trade_no",
-            dataIndex: "out_trade_no",
-            render: (v?: string | null) => v || "—",
-          },
-          {
-            title: t("integrations.amountCents"),
-            dataIndex: "amount_cents",
-            width: 110,
-            render: (v?: number | null) => (v == null ? "—" : String(v)),
-          },
-          {
-            title: t("integrations.enqueueError"),
-            dataIndex: "enqueue_error",
-            ellipsis: true,
-            render: (v?: string | null) => v || "—",
-          },
-          {
-            title: t("common.operations"),
-            key: "ops",
-            width: 100,
-            render: (_: unknown, row) =>
-              ["claimed", "enqueue_failed"].includes(row.status) ? (
-                <Button type="link" onClick={() => void redrive(row)}>
-                  {t("integrations.redrive")}
-                </Button>
-              ) : null,
-          },
-        ]}
-      />
-    </Card>
-  );
-}
-
-function ProviderFormCard({
-  provider,
-  title,
-  onSaved,
+function IntegrationRelatedOperations({
+  kind,
+  onNavigate,
 }: {
-  provider: ProviderCard;
-  title: string;
-  onSaved: () => Promise<void> | void;
+  kind: KindFilter;
+  onNavigate: (path: string) => void;
 }) {
   const { t } = useTranslation();
-  const { message } = App.useApp();
-  const [form] = Form.useForm();
-  const [testTarget, setTestTarget] = useState("");
-  const conn = provider.connection;
-  const configuredSecrets = new Set(conn?.secrets_configured ?? []);
-  const needsTestTarget = provider.kind === "email" || provider.kind === "sms";
-
-  useEffect(() => {
-    form.setFieldsValue({
-      enabled: conn?.enabled ?? false,
-      ...(conn?.config ?? {}),
-    });
-  }, [conn, form, provider.provider_key]);
-
-  const save = async () => {
-    const values = await form.validateFields();
-    const { enabled, ...rest } = values as Record<string, unknown> & {
-      enabled?: boolean;
-    };
-    const config: Record<string, unknown> = {};
-    const secrets: Record<string, string | null> = {};
-    for (const key of provider.config_fields) {
-      if (rest[key] !== undefined && rest[key] !== null && rest[key] !== "") {
-        config[key] = rest[key];
-      }
-    }
-    for (const key of provider.secret_fields) {
-      const v = rest[key];
-      if (typeof v === "string") {
-        secrets[key] = v;
-      }
-    }
-    try {
-      await adminApi.integrations.put(provider.provider_key, {
-        enabled: Boolean(enabled),
-        config,
-        secrets,
-      });
-      message.success(t("integrations.saved"));
-      await onSaved();
-      form.setFields(
-        provider.secret_fields.map((k) => ({ name: k, value: undefined })),
-      );
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  const test = async () => {
-    if (needsTestTarget && !testTarget.trim()) {
-      message.warning(t("integrations.testTargetRequired"));
-      return;
-    }
-    try {
-      const res = await adminApi.integrations.test(provider.provider_key, {
-        target: needsTestTarget ? testTarget.trim() : undefined,
-      });
-      if (res.ok) message.success(t("integrations.testOk"));
-      else message.warning(res.error || t("integrations.testFail"));
-      await onSaved();
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  const disable = async () => {
-    try {
-      await adminApi.integrations.disable(provider.provider_key);
-      message.success(t("integrations.disabled"));
-      await onSaved();
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : String(e));
-    }
-  };
-
+  const links =
+    kind === "email" || kind === "sms"
+      ? [
+          {
+            path: "/ops/messaging/deliveries",
+            label: t("integrations.related.deliveryLog"),
+            hint: t("integrations.related.deliveryLogHint"),
+          },
+        ]
+      : kind === "storage"
+        ? [
+            {
+              path: "/ops/files",
+              label: t("integrations.related.fileLibrary"),
+              hint: t("integrations.related.fileLibraryHint"),
+            },
+          ]
+        : [];
+  if (!links.length) return null;
   return (
-    <Card
-      title={
-        <Space>
-          <span>{title}</span>
-          <Tag>{provider.provider_key}</Tag>
-          {conn ? (
-            <Tag color={conn.enabled ? "green" : "default"}>
-              {conn.enabled ? t("integrations.enabled") : t("integrations.off")}
-            </Tag>
-          ) : (
-            <Tag>{t("integrations.unset")}</Tag>
-          )}
-          {conn?.source ? <Tag>{conn.source}</Tag> : null}
-          {conn?.status ? <Tag>{conn.status}</Tag> : null}
-        </Space>
-      }
-      extra={
-        <Space>
-          <Button onClick={() => void test()}>{t("integrations.test")}</Button>
-          <Popconfirm
-            title={`${t("integrations.disable")}?`}
-            okText={t("integrations.disable")}
-            okButtonProps={{ danger: true }}
-            onConfirm={() => disable()}
+    <section className="fa-integration-related" aria-label={t("integrations.related.title")}>
+      <strong>{t("integrations.related.title")}</strong>
+      <div>
+        {links.map((link) => (
+          <button
+            key={link.path}
+            type="button"
+            className="fa-integration-related-link"
+            onClick={() => onNavigate(link.path)}
           >
-            <Button danger>{t("integrations.disable")}</Button>
-          </Popconfirm>
-          <Button type="primary" onClick={() => void save()}>
-            {t("integrations.save")}
-          </Button>
-        </Space>
-      }
-    >
-      <Form form={form} layout="vertical">
-        <Form.Item name="enabled" label={t("integrations.enabled")} valuePropName="checked">
-          <Switch />
-        </Form.Item>
-        {provider.config_fields.map((field) => (
-          <Form.Item
-            key={field}
-            name={field}
-            label={t(`integrations.fields.${field}`, { defaultValue: humanizeField(field) })}
-          >
-            {field === "port" ? <InputNumber style={{ width: "100%" }} /> : <Input />}
-          </Form.Item>
+            <span>
+              <b>{link.label}</b>
+              <small>{link.hint}</small>
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
         ))}
-        {provider.secret_fields.map((field) => (
-          <Form.Item
-            key={field}
-            name={field}
-            label={`${t(`integrations.fields.${field}`, { defaultValue: humanizeField(field) })}${
-              configuredSecrets.has(field) ? ` (${t("integrations.configured")})` : ""
-            }`}
-            extra={t("integrations.secretHint")}
-          >
-            <Input.Password placeholder={configuredSecrets.has(field) ? "••••••••" : undefined} />
-          </Form.Item>
-        ))}
-        {needsTestTarget ? (
-          <Form.Item label={t("integrations.testTarget")} required>
-            <Input
-              value={testTarget}
-              onChange={(e) => setTestTarget(e.target.value)}
-              placeholder={
-                provider.kind === "email"
-                  ? t("integrations.testTargetEmailHint")
-                  : t("integrations.testTargetSmsHint")
-              }
-            />
-          </Form.Item>
-        ) : null}
-      </Form>
-      {conn?.last_secret_rotated_at ? (
-        <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
-          {t("integrations.lastSecretRotated")}: {conn.last_secret_rotated_at}
-        </Typography.Paragraph>
-      ) : null}
-      {conn?.last_probe_error ? (
-        <Typography.Text type="danger">{conn.last_probe_error}</Typography.Text>
-      ) : null}
-    </Card>
+      </div>
+    </section>
   );
 }
 
 export function MailConfigPage() {
   return <IntegrationsKindPage kind="email" />;
 }
+
 export function SmsConfigPage() {
   return <IntegrationsKindPage kind="sms" />;
 }
+
 export function StorageConfigPage() {
   return <IntegrationsKindPage kind="storage" />;
 }
+
 export function ChannelsConfigPage() {
   return <IntegrationsKindPage kind="channel" />;
 }
+
 export function PaymentConfigPage() {
   return <IntegrationsKindPage kind="payment" />;
 }
+
 /** Legacy route: redirect to the providers console. */
 export function AiConfigPage() {
   if (typeof window !== "undefined") {

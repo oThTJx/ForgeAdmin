@@ -298,8 +298,12 @@ describe("AI UsagePage", () => {
         expect(screen.getByText("2026-12-01")).toBeTruthy();
       });
       await waitFor(() => {
-        expect(screen.getByText("100")).toBeTruthy();
+        expect(screen.getAllByText("$0.0001").length).toBeGreaterThan(0);
       });
+      const chart = screen.getByTestId("usage-chart");
+      expect(chart.dataset.metric).toBe("cost");
+      fireEvent.click(screen.getByRole("radio", { name: "Input tokens" }));
+      await waitFor(() => expect(chart.dataset.metric).toBe("input"));
       expect(screen.queryByText(/sk-/i)).toBeNull();
       expect(api.listUsage).toHaveBeenCalled();
     },

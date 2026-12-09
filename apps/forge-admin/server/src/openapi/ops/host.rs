@@ -134,6 +134,26 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
                 ),
             )
             .operation(
+                Method::POST,
+                "/admin/assistant/runs/{run_id}/reconcile",
+                protected(
+                    "assistantOperatorReconcile",
+                    "Reconcile an unknown assistant tool effect",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
+                Method::POST,
+                "/admin/assistant/runs/{run_id}/abandon",
+                protected(
+                    "assistantOperatorAbandon",
+                    "Abandon an unknown assistant tool effect",
+                    "ai",
+                    "authenticated",
+                ),
+            )
+            .operation(
                 Method::GET,
                 "/admin/kb/status",
                 protected(

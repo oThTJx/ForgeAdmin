@@ -1,22 +1,23 @@
-import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { FileTextOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { DIALOG_WIDTHS } from "@/admin";
 import { adminQueryKeys } from "@/admin/query/keys";
 import { queryPolicy } from "@/admin/query/policies";
+import { AdminPage } from "@/components/AdminPage";
+import { responsiveTableCell } from "@/components/responsiveTableCell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  App,
-  Button,
-  Drawer,
-  Form,
-  Input,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from "antd";
+import { App, Button, Drawer, Form, Input, Space, Table, Tag } from "antd";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "@/components/AdminPage";
+import {
+  AiCodeValue,
+  AiDataSurface,
+  AiEmptyState,
+  AiEntityIdentity,
+  AiPageToolbar,
+  AiSection,
+  AiStatusTag,
+  AiWorkspaceSummary,
+} from "./AiUi";
 import { aiAdminApi } from "./api";
 import { PromptVersionEditor } from "./PromptVersionEditor";
 import { invalidateAiOverview, invalidateAiPrompts } from "./query";
@@ -49,7 +50,6 @@ export function PromptsPage() {
   const [draftMessages, setDraftMessages] = useState<
     Array<{ role: string; content: string }>
   >([]);
-  /** UI gate: publish requires explicit permission flag (mirrored from session in product). */
   const [canPublish] = useState(true);
 
   const promptsQuery = useQuery({
@@ -72,7 +72,7 @@ export function PromptsPage() {
 
   const saveMutation = useMutation({
     mutationFn: async (values: PromptForm) => {
-      const existing = promptsQuery.data?.find((p) => p.key === values.key);
+      const existing = promptsQuery.data?.find((prompt) => prompt.key === values.key);
       const versions =
         existing?.versions ??
         ([
@@ -107,10 +107,10 @@ export function PromptsPage() {
   const persistVersionMutation = useMutation({
     mutationFn: async () => {
       if (!detail || !activeVersionId) return;
-      const versions = (detail.versions ?? []).map((v) =>
-        v.version_id === activeVersionId
-          ? { ...v, messages: draftMessages }
-          : v,
+      const versions = (detail.versions ?? []).map((version) =>
+        version.version_id === activeVersionId
+          ? { ...version, messages: draftMessages }
+          : version,
       );
       const body: AiPromptRecord = {
         ...detail,
@@ -138,11 +138,15 @@ export function PromptsPage() {
       message.success(t("ai.published"));
       if (detail) await invalidateAiPrompts(queryClient, detail.key);
       const refreshed = await aiAdminApi.listPrompts();
-      const next = (refreshed.items as AiPromptRecord[]).find((p) => p.key === detail?.key);
+      const next = (refreshed.items as AiPromptRecord[]).find(
+        (prompt) => prompt.key === detail?.key,
+      );
       if (next) {
         setDetail(next);
-        const ver = next.versions?.find((v) => v.version_id === activeVersionId);
-        if (ver) setDraftMessages(asMessages(ver.messages));
+        const version = next.versions?.find(
+          (candidate) => candidate.version_id === activeVersionId,
+        );
+        if (version) setDraftMessages(asMessages(version.messages));
       }
     },
     onError: (err: Error) => message.error(err.message),
@@ -151,21 +155,24 @@ export function PromptsPage() {
   const bindings = useMemo(() => {
     if (!detail) return [];
     return (routesQuery.data ?? []).filter(
-      (r) => r.prompt_binding?.prompt_key === detail.key,
+      (route) => route.prompt_binding?.prompt_key === detail.key,
     );
   }, [detail, routesQuery.data]);
 
   const activeVersion =
-    detail?.versions?.find((v) => v.version_id === activeVersionId) ?? null;
-
+    detail?.versions?.find((version) => version.version_id === activeVersionId) ?? null;
   const rows = promptsQuery.data ?? [];
+  const publishedCount = rows.filter((row) => Boolean(row.active_version)).length;
+  const promptBindingCount = (routesQuery.data ?? []).filter(
+    (route) => Boolean(route.prompt_binding?.prompt_key),
+  ).length;
 
   return (
     <AdminPage
+      className="fa-ai-page"
       title={t("ai.promptsTitle")}
-      subtitle={t("ai.promptsHint")}
       extra={
-        <Space>
+        <AiPageToolbar>
           <Button
             icon={<ReloadOutlined />}
             onClick={() => void promptsQuery.refetch()}
@@ -183,34 +190,90 @@ export function PromptsPage() {
           >
             {t("ai.addPrompt")}
           </Button>
-        </Space>
+        </AiPageToolbar>
       }
     >
-      <Table
-        rowKey="key"
-        loading={promptsQuery.isFetching}
-        dataSource={rows}
-        columns={[
+      <div className="fa-ai-workspace">
+        <AiWorkspaceSummary
+          icon={<FileTextOutlined />}
+          title={t("ai.promptsTitle")}
+          description={t("ai.promptsHint")}
+          metrics={[
+            { label: t("ai.metric.promptKeys"), value: rows.length },
+            { label: t("ai.metric.published"), value: publishedCount },
+            { label: t("ai.metric.promptBindings"), value: promptBindingCount },
+          ]}
+        />
+        <AiDataSurface>
+          <Table
+            className="fa-responsive-table"
+            rowKey="key"
+            loading={promptsQuery.isFetching}
+            dataSource={rows}
+            locale={{
+              emptyText: (
+                <AiEmptyState
+                  title={t("ai.emptyPromptsTitle")}
+                  description={t("ai.emptyPromptsBody")}
+                  action={
+                    <Button type="primary" onClick={() => setOpen(true)}>
+                      {t("ai.addPrompt")}
+                    </Button>
+                  }
+                />
+              ),
+            }}
+            columns={[
           {
             title: "Key",
             dataIndex: "key",
-            render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
+            onCell: responsiveTableCell("Key"),
+            render: (value: string, row: AiPromptRecord) => {
+              const active = row.versions?.find(
+                (version) => version.version_id === row.active_version,
+              );
+              return (
+                <AiEntityIdentity
+                  title={<AiCodeValue>{value}</AiCodeValue>}
+                  subtitle={`${t("ai.owner")}: ${row.owner}`}
+                  meta={
+                    <AiStatusTag
+                      status={
+                        active?.status ?? (row.active_version ? "published" : "draft")
+                      }
+                    />
+                  }
+                />
+              );
+            },
           },
-          { title: t("ai.owner"), dataIndex: "owner" },
           {
             title: t("ai.activeVersion"),
             dataIndex: "active_version",
-            render: (v?: string | null) => v ?? "—",
+            onCell: responsiveTableCell(t("ai.activeVersion")),
+            render: (value?: string | null) =>
+              value ? <AiCodeValue>{value}</AiCodeValue> : "—",
+          },
+          {
+            title: t("ai.version"),
+            key: "versions",
+            onCell: responsiveTableCell(t("ai.version")),
+            render: (_: unknown, row: AiPromptRecord) => (
+              <Tag>{row.versions?.length ?? 0}</Tag>
+            ),
           },
           {
             title: t("ai.actions"),
             key: "actions",
+            onCell: responsiveTableCell(t("ai.actions")),
             render: (_: unknown, row: AiPromptRecord) => (
               <Button
                 size="small"
                 onClick={() => {
                   setDetail(row);
-                  const first = row.versions?.[0];
+                  const first =
+                    row.versions?.find((version) => version.version_id === row.active_version) ??
+                    row.versions?.[0];
                   setActiveVersionId(first?.version_id ?? null);
                   setDraftMessages(asMessages(first?.messages));
                 }}
@@ -219,14 +282,16 @@ export function PromptsPage() {
               </Button>
             ),
           },
-        ]}
-      />
+            ]}
+          />
+        </AiDataSurface>
+      </div>
 
       <Drawer
         title={t("ai.addPrompt")}
         open={open}
         onClose={() => setOpen(false)}
-        width={DIALOG_WIDTHS.formModal}
+        width={DIALOG_WIDTHS.formDrawer}
         destroyOnHidden
         extra={
           <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>
@@ -234,72 +299,87 @@ export function PromptsPage() {
           </Button>
         }
       >
-        <Form form={form} layout="vertical" onFinish={(v) => saveMutation.mutate(v)}>
-          <Form.Item name="key" label="Key" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="owner" label={t("ai.owner")} rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
+        <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
+          <AiSection title={t("ai.sectionIdentity")} description={t("ai.promptsHint")}>
+            <Form.Item name="key" label="Key" rules={[{ required: true }]}>
+              <Input />
+            </Form.Item>
+            <Form.Item name="owner" label={t("ai.owner")} rules={[{ required: true }]}>
+              <Input />
+            </Form.Item>
+          </AiSection>
         </Form>
       </Drawer>
 
       <Drawer
-        title={detail ? `${t("ai.promptsTitle")}: ${detail.key}` : ""}
+        title={detail ? detail.key : ""}
         open={Boolean(detail)}
         onClose={() => {
           setDetail(null);
           setActiveVersionId(null);
         }}
-        width={DIALOG_WIDTHS.detailDrawer}
+        width={DIALOG_WIDTHS.formDrawerWide}
         destroyOnHidden
       >
         {detail ? (
           <Space direction="vertical" style={{ width: "100%" }} size="large">
-            <div>
-              <Typography.Text type="secondary">{t("ai.routeBindings")}</Typography.Text>
-              <div data-testid="prompt-route-bindings">
-                {bindings.length === 0
-                  ? "—"
-                  : bindings.map((r) => (
-                      <Tag key={r.key}>{r.key}</Tag>
-                    ))}
+            <div className="fa-ai-detail-summary">
+              <div className="fa-ai-detail-stat">
+                <span>{t("ai.owner")}</span>
+                <strong>{detail.owner}</strong>
+              </div>
+              <div className="fa-ai-detail-stat">
+                <span>{t("ai.activeVersion")}</span>
+                <strong>{detail.active_version ?? "—"}</strong>
+              </div>
+              <div className="fa-ai-detail-stat">
+                <span>{t("ai.routeBindings")}</span>
+                <strong>{bindings.length}</strong>
               </div>
             </div>
-            <Space wrap>
-              {(detail.versions ?? []).map((v) => (
-                <Button
-                  key={v.version_id}
-                  type={v.version_id === activeVersionId ? "primary" : "default"}
-                  onClick={() => {
-                    setActiveVersionId(v.version_id);
-                    setDraftMessages(asMessages(v.messages));
-                  }}
-                >
-                  {v.version_id} ({v.status})
-                </Button>
-              ))}
-            </Space>
-            {activeVersion ? (
-              <>
-                <PromptVersionEditor
-                  versionId={activeVersion.version_id}
-                  status={activeVersion.status}
-                  messages={draftMessages}
-                  variables={[{ name: "name", required: true }]}
-                  canPublish={canPublish}
-                  onChangeMessages={setDraftMessages}
-                  onPublish={() => publishMutation.mutateAsync()}
-                />
-                {activeVersion.status === "draft" ? (
+            <AiSection title={t("ai.sectionBindings")} description={t("ai.sectionBindingsHint")}>
+              <div className="fa-ai-tabs" data-testid="prompt-route-bindings">
+                {bindings.length === 0 ? (
+                  <span>—</span>
+                ) : (
+                  bindings.map((route) => <Tag key={route.key}>{route.key}</Tag>)
+                )}
+              </div>
+            </AiSection>
+            <AiSection title={t("ai.promptVersion")} description={t("ai.promptsHint")}>
+              <div className="fa-ai-tabs">
+                {(detail.versions ?? []).map((version) => (
                   <Button
-                    loading={persistVersionMutation.isPending}
-                    onClick={() => persistVersionMutation.mutate()}
+                    key={version.version_id}
+                    type={version.version_id === activeVersionId ? "primary" : "default"}
+                    onClick={() => {
+                      setActiveVersionId(version.version_id);
+                      setDraftMessages(asMessages(version.messages));
+                    }}
                   >
-                    {t("ai.saveDraft")}
+                    {version.version_id}
                   </Button>
-                ) : null}
-              </>
+                ))}
+              </div>
+            </AiSection>
+            {activeVersion ? (
+              <PromptVersionEditor
+                versionId={activeVersion.version_id}
+                status={activeVersion.status}
+                messages={draftMessages}
+                variables={[{ name: "name", required: true }]}
+                canPublish={canPublish}
+                onChangeMessages={setDraftMessages}
+                onPublish={() => publishMutation.mutateAsync()}
+                onSaveDraft={
+                  activeVersion.status === "draft"
+                    ? async () => {
+                        await persistVersionMutation.mutateAsync();
+                      }
+                    : undefined
+                }
+                savePending={persistVersionMutation.isPending}
+              />
             ) : null}
           </Space>
         ) : null}

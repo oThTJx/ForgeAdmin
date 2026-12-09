@@ -244,6 +244,10 @@ export function AdminLayout() {
         }}
         menuProps={{
           motion: MENU_MOTION_OFF,
+          // ProLayout/Ant Menu default to prefix match; pin the exact leaf so
+          // a parent path like `/system/infra/ai` cannot stay selected with
+          // `/system/infra/ai/routes`.
+          selectedKeys: [selectedPath],
           onMouseEnter: (event) => {
             const key = submenuKey(event.target);
             if (key) preloadMenu(key);

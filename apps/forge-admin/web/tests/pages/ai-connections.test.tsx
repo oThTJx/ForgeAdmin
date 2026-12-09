@@ -130,7 +130,7 @@ describe("AI CredentialPool", () => {
       const secretInput = within(modal).getByPlaceholderText(/Leave blank to keep/i);
       expect((secretInput as HTMLInputElement).value).toBe("");
       fireEvent.change(secretInput, { target: { value: "sk-new-secret-value" } });
-      fireEvent.click(within(modal).getByRole("button", { name: /^OK$/i }));
+      fireEvent.click(within(modal).getByRole("button", { name: /^Save$/i }));
 
       await waitFor(() => expect(api.upsertCredential).toHaveBeenCalled());
       expect(api.upsertCredential.mock.calls[0][1].secret).toBe("sk-new-secret-value");
@@ -154,7 +154,7 @@ describe("AI CredentialPool", () => {
       fireEvent.change(within(modal).getByLabelText(/^Secret$/i), {
         target: { value: "sk-other" },
       });
-      fireEvent.click(within(modal).getByRole("button", { name: /^OK$/i }));
+      fireEvent.click(within(modal).getByRole("button", { name: /^Save$/i }));
 
       await waitFor(() => {
         expect(

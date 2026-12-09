@@ -124,14 +124,19 @@ export function billingPayload(
   }
 }
 
-/** UI status for a deployment — preset-only/media never show Ready. */
-export function deploymentStatusLabel(operation: string, conformance: string): string {
+export type DeploymentStatus = "ready" | "config" | "conformance" | "unknown";
+
+/** UI status for a deployment; preset-only/media never become Ready. */
+export function deploymentStatus(
+  operation: string,
+  conformance: string,
+): DeploymentStatus {
   if (PRESET_ONLY_OPERATIONS.has(operation)) {
-    return conformance === "failed" ? "Conformance" : "Config";
+    return conformance === "failed" ? "conformance" : "config";
   }
-  if (conformance === "passed") return "Ready";
-  if (conformance === "failed") return "Conformance";
-  return conformance === "contract_first" ? "Config" : "Unknown";
+  if (conformance === "passed") return "ready";
+  if (conformance === "failed") return "conformance";
+  return conformance === "contract_first" ? "config" : "unknown";
 }
 
 /** Switching Operation on an existing Deployment creates a new id — never an Operation map. */

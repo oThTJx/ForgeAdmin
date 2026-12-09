@@ -9,13 +9,15 @@ mod schema;
 mod vault;
 mod webhooks;
 
-pub use catalog::{catalog, catalog_json, find as find_provider, ProviderDef};
+pub use catalog::{
+    catalog, catalog_json, field_json, find as find_provider, FieldSpec, ProviderDef,
+};
 pub use forge_secret::{SecretRef, SecretStore, SecretStoreSlot};
 #[cfg(feature = "postgres")]
 pub use payment_events::PgPaymentEventStore;
 pub use payment_events::{
-    MemoryPaymentEventStore, PaymentEvent, PaymentEventStatus, PaymentEventStore,
-    PaymentEventStoreSlot, SettlementClaim, SharedPaymentEvents,
+    MemoryPaymentEventStore, PaymentEvent, PaymentEventFilter, PaymentEventStatus,
+    PaymentEventStore, PaymentEventStoreSlot, SettlementClaim, SharedPaymentEvents,
 };
 pub use payment_verify::{
     assert_amount_match, decrypt_wechat_resource, parse_alipay_settlement, parse_wechat_settlement,
@@ -24,7 +26,7 @@ pub use payment_verify::{
 pub use platform_secrets::{empty_platform_secrets, platform_secrets_slot};
 pub use routes::SharedConnections;
 pub use routes::{
-    kind_access_perm, probe_kind_requires_target,
+    kind_access_perm, kind_exclusive_default, probe_kind_requires_target,
     protected_routes as integrations_protected_routes, require_kind_write, IntegrationsHttpState,
 };
 pub use schema::{CONNECTIONS_V4_SQL, PAYMENT_EVENTS_SQL, PAYMENT_EVENTS_V3_SQL, SCHEMA_SQL};

@@ -6,6 +6,11 @@
 
 ### Added
 
+- Unified email, SMS, storage, channel, and payment configuration workbench:
+  provider field metadata and server-side validation, explicit saved/verified
+  state, per-capability default activation, write-only secret clearing, payment
+  callback filters/detail/redrive, and focused integration frontend/backend
+  tests.
 - Unified AI model gateway (`forge.module.ai` / `module-ai`): RouteKey-based
   `AiGateway`, control-plane Admin UI, credential pools, budgets, prompts,
   invocation/usage surfaces, conformance fixtures, and ops runbook
@@ -25,6 +30,11 @@
 
 ### Changed
 
+- File storage now defaults to an OpenDAL-backed local filesystem provider,
+  supports runtime-selected S3/OSS-compatible providers with path/virtual-host
+  addressing, streams uploads/downloads and SHA-256 verification, records
+  provider/fingerprint identity per file, and removes the Base64 upload route
+  and `storage-s3` build feature.
 - AI Profile TOML is slim (`enabled` / `bootstrap_seed`); connections, models,
   and routes are control-plane records. Removed Purpose / single-row policy JSON
   path with no compatibility shim.

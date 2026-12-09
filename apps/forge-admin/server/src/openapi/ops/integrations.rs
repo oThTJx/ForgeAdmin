@@ -70,7 +70,7 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "listPaymentEvents",
                 "List payment webhook settlement events",
                 "payments",
-                "integrations.access",
+                "integrations.payment.access",
             )
             .json_response("200", "OkEnvelope"),
         )
@@ -81,7 +81,7 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "getPaymentEvent",
                 "Get one payment webhook event",
                 "payments",
-                "integrations.access",
+                "integrations.payment.access",
             )
             .json_response("200", "OkEnvelope"),
         )

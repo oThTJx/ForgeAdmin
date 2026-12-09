@@ -13,6 +13,8 @@
 @import "./styles/command-palette.css";
 @import "./styles/login.css";
 @import "./styles/assistant.css";
+@import "./styles/ai.css";
+@import "./styles/integrations.css";
 @import "./styles/responsive.css";
 @import "./layout/compact/compact.css";
 

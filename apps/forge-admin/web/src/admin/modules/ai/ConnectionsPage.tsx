@@ -1,7 +1,9 @@
-import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { ApiOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { DIALOG_WIDTHS } from "@/admin";
 import { adminQueryKeys } from "@/admin/query/keys";
 import { queryPolicy } from "@/admin/query/policies";
+import { AdminPage } from "@/components/AdminPage";
+import { responsiveTableCell } from "@/components/responsiveTableCell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   App,
@@ -10,17 +12,24 @@ import {
   Form,
   Input,
   InputNumber,
-  Modal,
   Select,
   Space,
   Switch,
   Table,
-  Tag,
   Typography,
 } from "antd";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "@/components/AdminPage";
+import {
+  AiCodeValue,
+  AiDataSurface,
+  AiEmptyState,
+  AiEntityIdentity,
+  AiPageToolbar,
+  AiSection,
+  AiStatusTag,
+  AiWorkspaceSummary,
+} from "./AiUi";
 import { aiAdminApi } from "./api";
 import { CredentialPool } from "./CredentialPool";
 import {
@@ -83,7 +92,8 @@ export function ConnectionsPage() {
   });
 
   const policyMutation = useMutation({
-    mutationFn: (body: AiRateLimitPolicy) => aiAdminApi.upsertRateLimitPolicy(body),
+    mutationFn: (body: AiRateLimitPolicy & { id: string }) =>
+      aiAdminApi.upsertRateLimitPolicy(body),
     onSuccess: async () => {
       message.success(t("ai.saved"));
       await Promise.all([
@@ -93,6 +103,7 @@ export function ConnectionsPage() {
         invalidateAiConnectionTree(queryClient, detail?.id),
       ]);
     },
+    onError: (err: Error) => message.error(err.message),
   });
 
   const testMutation = useMutation({
@@ -103,7 +114,7 @@ export function ConnectionsPage() {
 
   const rows = listQuery.data ?? [];
   const presetsById = useMemo(
-    () => new Map(AI_PRESETS.map((p) => [p.id, p])),
+    () => new Map(AI_PRESETS.map((preset) => [preset.id, preset])),
     [],
   );
 
@@ -118,16 +129,15 @@ export function ConnectionsPage() {
     draftPreset ??
     (detail?.preset_id ? presetsById.get(detail.preset_id) ?? null : null);
   const overridePolicy =
-    policiesQuery.data?.find((p) => p.id === detail?.id) ??
-    policiesQuery.data?.find((p) => p.id === `${detail?.id}_rate`) ??
-    undefined;
+    policiesQuery.data?.find((policy) => policy.id === detail?.id) ??
+    policiesQuery.data?.find((policy) => policy.id === `${detail?.id}_rate`);
 
   return (
     <AdminPage
+      className="fa-ai-page"
       title={t("ai.connectionsTitle")}
-      subtitle={t("ai.connectionsHint")}
       extra={
-        <Space>
+        <AiPageToolbar>
           <Button
             icon={<ReloadOutlined />}
             onClick={() => void listQuery.refetch()}
@@ -136,11 +146,11 @@ export function ConnectionsPage() {
             {t("ai.refresh")}
           </Button>
           <Select
-            style={{ width: 220 }}
+            className="fa-ai-toolbar-select"
             placeholder={t("ai.presetQuickConnect")}
-            options={AI_PRESETS.map((p) => ({
-              value: p.id,
-              label: p.display_name,
+            options={AI_PRESETS.map((preset) => ({
+              value: preset.id,
+              label: preset.display_name,
             }))}
             onSelect={(id) => {
               const preset = presetsById.get(id);
@@ -164,35 +174,84 @@ export function ConnectionsPage() {
           >
             {t("ai.addConnection")}
           </Button>
-        </Space>
+        </AiPageToolbar>
       }
     >
-      <Table
-        rowKey="id"
-        loading={listQuery.isFetching}
-        dataSource={rows}
-        columns={[
+      <div className="fa-ai-workspace">
+        <AiWorkspaceSummary
+          icon={<ApiOutlined />}
+          title={t("ai.connectionsTitle")}
+          description={t("ai.connectionsHint")}
+          metrics={[
+            {
+              label: t("ai.metric.connections"),
+              value: rows.length,
+            },
+            {
+              label: t("ai.metric.activeConnections"),
+              value: rows.filter((row) => row.enabled).length,
+            },
+            {
+              label: t("ai.metric.presets"),
+              value: AI_PRESETS.length,
+            },
+          ]}
+        />
+        <AiDataSurface>
+          <Table
+            className="fa-responsive-table"
+            rowKey="id"
+            loading={listQuery.isFetching}
+            dataSource={rows}
+            locale={{
+              emptyText: (
+                <AiEmptyState
+                  title={t("ai.emptyConnectionsTitle")}
+                  description={t("ai.emptyConnectionsBody")}
+                  action={
+                    <Button type="primary" onClick={() => setEditorOpen(true)}>
+                      {t("ai.addConnection")}
+                    </Button>
+                  }
+                />
+              ),
+            }}
+            columns={[
           {
-            title: "ID",
-            dataIndex: "id",
-            render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
+            title: t("ai.connection"),
+            dataIndex: "display_name",
+            onCell: responsiveTableCell(t("ai.connection")),
+            render: (value: string, row: AiConnection) => (
+              <AiEntityIdentity
+                title={value || row.id}
+                subtitle={<AiCodeValue>{row.id}</AiCodeValue>}
+                meta={
+                  <AiStatusTag
+                    status={row.enabled ? "enabled" : "disabled"}
+                    text={row.enabled ? t("ai.enabled") : t("ai.disabled")}
+                  />
+                }
+              />
+            ),
           },
-          { title: t("ai.displayName"), dataIndex: "display_name" },
-          { title: t("ai.baseUrl"), dataIndex: "base_url", ellipsis: true },
           {
             title: t("ai.preset"),
             dataIndex: "preset_id",
-            render: (v?: string | null) => v ?? "—",
+            onCell: responsiveTableCell(t("ai.preset")),
+            render: (value?: string | null) =>
+              value ? presetsById.get(value)?.display_name ?? value : "—",
           },
           {
-            title: t("ai.enabled"),
-            dataIndex: "enabled",
-            render: (v: boolean) =>
-              v ? <Tag color="green">{t("ai.enabled")}</Tag> : <Tag>{t("ai.disabled")}</Tag>,
+            title: t("ai.baseUrl"),
+            dataIndex: "base_url",
+            ellipsis: true,
+            onCell: responsiveTableCell(t("ai.baseUrl")),
+            render: (value: string) => <AiCodeValue title={value}>{value || "—"}</AiCodeValue>,
           },
           {
             title: t("ai.actions"),
             key: "actions",
+            onCell: responsiveTableCell(t("ai.actions")),
             render: (_: unknown, row: AiConnection) => (
               <Space>
                 <Button size="small" onClick={() => setDetail(row)}>
@@ -200,7 +259,7 @@ export function ConnectionsPage() {
                 </Button>
                 <Button
                   size="small"
-                  loading={testMutation.isPending}
+                  loading={testMutation.isPending && testMutation.variables === row.id}
                   onClick={() => testMutation.mutate(row.id)}
                 >
                   {t("ai.test")}
@@ -208,52 +267,69 @@ export function ConnectionsPage() {
               </Space>
             ),
           },
-        ]}
-      />
+            ]}
+          />
+        </AiDataSurface>
+      </div>
 
-      <Modal
-        title={t("ai.addConnection")}
+      <Drawer
+        title={draftPreset ? t("ai.presetQuickConnect") : t("ai.addConnection")}
         open={editorOpen}
-        onCancel={() => {
+        onClose={() => {
           setEditorOpen(false);
           setDraftPreset(null);
           form.resetFields();
         }}
-        onOk={() => form.submit()}
-        confirmLoading={saveMutation.isPending}
-        width={DIALOG_WIDTHS.formModal}
+        width={DIALOG_WIDTHS.formDrawer}
         destroyOnHidden
+        extra={
+          <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>
+            {t("ai.save")}
+          </Button>
+        }
       >
         {draftPreset ? (
-          <Typography.Paragraph type="secondary">
-            {t("ai.presetDraftHint", { name: draftPreset.display_name })}
-          </Typography.Paragraph>
-        ) : null}
-        <Form form={form} layout="vertical" onFinish={(v) => saveMutation.mutate(v)}>
-          <Form.Item name="id" label="ID" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="preset_id" label={t("ai.preset")} hidden>
-            <Input />
-          </Form.Item>
-          <Form.Item
-            name="display_name"
-            label={t("ai.displayName")}
-            rules={[{ required: true }]}
+          <AiSection
+            title={draftPreset.display_name}
+            description={t("ai.presetDraftHint", { name: draftPreset.display_name })}
           >
-            <Input />
-          </Form.Item>
-          <Form.Item name="base_url" label={t("ai.baseUrl")} rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="enabled" label={t("ai.enabled")} valuePropName="checked">
-            <Switch />
-          </Form.Item>
+            <Typography.Text type="secondary">
+              {t("ai.rateLimitDefaults")}:{" "}
+              {draftPreset.rate_limit_defaults.requests_per_minute ?? "—"} RPM
+            </Typography.Text>
+          </AiSection>
+        ) : null}
+        <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
+          <AiSection title={t("ai.sectionIdentity")} description={t("ai.sectionIdentityHint")}>
+            <Form.Item name="id" label="ID" rules={[{ required: true }]}>
+              <Input disabled={Boolean(draftPreset)} />
+            </Form.Item>
+            <Form.Item name="preset_id" label={t("ai.preset")} hidden>
+              <Input />
+            </Form.Item>
+            <Form.Item
+              name="display_name"
+              label={t("ai.displayName")}
+              rules={[{ required: true }]}
+            >
+              <Input />
+            </Form.Item>
+            <Form.Item
+              name="base_url"
+              label={t("ai.baseUrl")}
+              rules={[{ required: true }]}
+            >
+              <Input inputMode="url" />
+            </Form.Item>
+            <Form.Item name="enabled" label={t("ai.enabled")} valuePropName="checked">
+              <Switch />
+            </Form.Item>
+          </AiSection>
         </Form>
-      </Modal>
+      </Drawer>
 
       <Drawer
-        title={detail ? `${t("ai.connectionsTitle")}: ${detail.id}` : ""}
+        title={detail ? detail.display_name : ""}
         open={Boolean(detail)}
         onClose={() => setDetail(null)}
         width={DIALOG_WIDTHS.detailDrawer}
@@ -261,49 +337,85 @@ export function ConnectionsPage() {
       >
         {detail ? (
           <Space direction="vertical" style={{ width: "100%" }} size="large">
-            <Typography.Paragraph>
-              {detail.display_name} · <Typography.Text code>{detail.base_url}</Typography.Text>
-            </Typography.Paragraph>
-            <CredentialPool
-              connectionId={detail.id}
-              rateLimitDefaults={activePreset?.rate_limit_defaults}
-              rateLimitOverride={overridePolicy}
-            />
-            <Typography.Title level={5}>{t("ai.editRateLimitPolicy")}</Typography.Title>
-            <Form
-              form={policyForm}
-              layout="inline"
-              initialValues={{
-                id: `${detail.id}_rate`,
-                requests_per_minute: overridePolicy?.requests_per_minute ?? undefined,
-                tokens_per_minute: overridePolicy?.tokens_per_minute ?? undefined,
-                max_concurrency: overridePolicy?.max_concurrency ?? undefined,
-              }}
-              onFinish={(values) =>
-                policyMutation.mutate({
-                  id: values.id || `${detail.id}_rate`,
-                  requests_per_minute: values.requests_per_minute ?? null,
-                  tokens_per_minute: values.tokens_per_minute ?? null,
-                  max_concurrency: values.max_concurrency ?? null,
-                })
-              }
+            <div className="fa-ai-detail-summary">
+              <div className="fa-ai-detail-stat">
+                <span>{t("ai.provider")}</span>
+                <strong>
+                  {(detail.preset_id && presetsById.get(detail.preset_id)?.display_name) ??
+                    detail.preset_id ??
+                    "—"}
+                </strong>
+              </div>
+              <div className="fa-ai-detail-stat">
+                <span>ID</span>
+                <strong>{detail.id}</strong>
+              </div>
+              <div className="fa-ai-detail-stat">
+                <span>{t("ai.status")}</span>
+                <strong>
+                  <AiStatusTag
+                    status={detail.enabled ? "enabled" : "disabled"}
+                    text={detail.enabled ? t("ai.enabled") : t("ai.disabled")}
+                  />
+                </strong>
+              </div>
+            </div>
+            <AiSection
+              title={t("ai.sectionCredentials")}
+              description={t("ai.sectionCredentialsHint")}
             >
-              <Form.Item name="id" hidden>
-                <Input />
-              </Form.Item>
-              <Form.Item name="requests_per_minute" label="RPM">
-                <InputNumber />
-              </Form.Item>
-              <Form.Item name="tokens_per_minute" label="TPM">
-                <InputNumber />
-              </Form.Item>
-              <Form.Item name="max_concurrency" label="Conc">
-                <InputNumber />
-              </Form.Item>
-              <Button type="primary" htmlType="submit" loading={policyMutation.isPending}>
-                {t("ai.savePolicy")}
-              </Button>
-            </Form>
+              <CredentialPool
+                connectionId={detail.id}
+                rateLimitDefaults={activePreset?.rate_limit_defaults}
+                rateLimitOverride={overridePolicy}
+              />
+            </AiSection>
+            <AiSection
+              title={t("ai.editRateLimitPolicy")}
+              description={t("ai.sectionRateLimitsHint")}
+            >
+              <Form
+                form={policyForm}
+                layout="vertical"
+                initialValues={{
+                  id: `${detail.id}_rate`,
+                  requests_per_minute: overridePolicy?.requests_per_minute ?? undefined,
+                  tokens_per_minute: overridePolicy?.tokens_per_minute ?? undefined,
+                  max_concurrency: overridePolicy?.max_concurrency ?? undefined,
+                }}
+                onFinish={(values) =>
+                  policyMutation.mutate({
+                    id: values.id || `${detail.id}_rate`,
+                    requests_per_minute: values.requests_per_minute ?? null,
+                    tokens_per_minute: values.tokens_per_minute ?? null,
+                    max_concurrency: values.max_concurrency ?? null,
+                  })
+                }
+              >
+                <Form.Item name="id" hidden>
+                  <Input />
+                </Form.Item>
+                <div className="fa-ai-filter-grid">
+                  <Form.Item name="requests_per_minute" label="RPM">
+                    <InputNumber style={{ width: "100%" }} min={1} />
+                  </Form.Item>
+                  <Form.Item name="tokens_per_minute" label="TPM">
+                    <InputNumber style={{ width: "100%" }} min={1} />
+                  </Form.Item>
+                  <Form.Item name="max_concurrency" label={t("ai.concurrency")}>
+                    <InputNumber style={{ width: "100%" }} min={1} />
+                  </Form.Item>
+                </div>
+                <Button
+                  type="primary"
+                  htmlType="submit"
+                  loading={policyMutation.isPending}
+                  style={{ marginTop: 12 }}
+                >
+                  {t("ai.savePolicy")}
+                </Button>
+              </Form>
+            </AiSection>
           </Space>
         ) : null}
       </Drawer>

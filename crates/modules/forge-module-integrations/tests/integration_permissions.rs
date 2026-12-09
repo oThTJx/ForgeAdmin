@@ -3,8 +3,8 @@
 use forge_auth::{CurrentUser, UserAccount, UserStatus};
 use forge_kernel::core::{AttrMap, Identity};
 use forge_module_integrations::{
-    kind_access_perm, probe_kind_requires_target, require_kind_write, ConnectionStore,
-    IntegrationApply, MemoryConnectionStore,
+    kind_access_perm, kind_exclusive_default, probe_kind_requires_target, require_kind_write,
+    ConnectionStore, IntegrationApply, MemoryConnectionStore,
 };
 use forge_web_axum::WebError;
 use serde_json::json;
@@ -58,6 +58,68 @@ fn test_target_required_for_mail_sms() {
     assert!(probe_kind_requires_target("sms"));
     assert!(!probe_kind_requires_target("storage"));
     assert!(!probe_kind_requires_target("payment"));
+}
+
+#[test]
+fn exclusive_default_kinds() {
+    assert!(kind_exclusive_default("email"));
+    assert!(kind_exclusive_default("sms"));
+    assert!(kind_exclusive_default("storage"));
+    assert!(!kind_exclusive_default("payment"));
+    assert!(!kind_exclusive_default("channel"));
+}
+
+async fn demote_siblings_if_exclusive(
+    store: &dyn ConnectionStore,
+    kind: &str,
+    keep_provider_key: &str,
+) {
+    if !kind_exclusive_default(kind) {
+        return;
+    }
+    for other in store.list().await.unwrap() {
+        if other.kind == kind && other.provider_key != keep_provider_key && other.enabled {
+            store.set_enabled(&other.provider_key, false).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn exclusive_kinds_demote_siblings_concurrent_kinds_do_not() {
+    let store = Arc::new(MemoryConnectionStore::with_pepper(b"test-pepper").unwrap());
+    store
+        .upsert("smtp", "email", true, json!({}), BTreeMap::new())
+        .await
+        .unwrap();
+    store
+        .upsert("wechat_pay", "payment", true, json!({}), BTreeMap::new())
+        .await
+        .unwrap();
+    store
+        .upsert("alipay", "payment", true, json!({}), BTreeMap::new())
+        .await
+        .unwrap();
+
+    // Enabling a second email would demote smtp; enabling alipay must not
+    // demote wechat_pay.
+    store
+        .upsert("smtp_backup", "email", true, json!({}), BTreeMap::new())
+        .await
+        .unwrap();
+    demote_siblings_if_exclusive(store.as_ref(), "email", "smtp_backup").await;
+    demote_siblings_if_exclusive(store.as_ref(), "payment", "alipay").await;
+
+    let rows = store.list().await.unwrap();
+    let enabled = |key: &str| {
+        rows.iter()
+            .find(|r| r.provider_key == key)
+            .map(|r| r.enabled)
+            .unwrap_or(false)
+    };
+    assert!(!enabled("smtp"), "exclusive email demotes previous default");
+    assert!(enabled("smtp_backup"));
+    assert!(enabled("wechat_pay"), "payment keeps sibling enabled");
+    assert!(enabled("alipay"));
 }
 
 struct FailApply;

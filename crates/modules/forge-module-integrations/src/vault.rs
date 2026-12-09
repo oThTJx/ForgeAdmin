@@ -158,6 +158,9 @@ impl ConnectionStore for MemoryConnectionStore {
         row.enabled = enabled;
         row.config_json = config_json;
         row.source = "db".into();
+        row.status = "configured".into();
+        row.last_probe_at = None;
+        row.last_probe_error = None;
         for (k, v) in secrets {
             match v {
                 None => {}
@@ -357,13 +360,16 @@ mod pg {
             let row = if rotated {
                 sqlx::query(
                     r#"INSERT INTO forge_integration_connections
-                         (id, provider_key, kind, enabled, config_json, source,
+                         (id, provider_key, kind, enabled, config_json, status, source,
                           last_secret_rotated_at, updated_at)
-                       VALUES ($1, $2, $3, $4, $5, 'db', NOW(), NOW())
+                       VALUES ($1, $2, $3, $4, $5, 'configured', 'db', NOW(), NOW())
                        ON CONFLICT (provider_key) DO UPDATE SET
                          kind = EXCLUDED.kind,
                          enabled = EXCLUDED.enabled,
                          config_json = EXCLUDED.config_json,
+                         status = 'configured',
+                         last_probe_at = NULL,
+                         last_probe_error = NULL,
                          source = 'db',
                          last_secret_rotated_at = NOW(),
                          updated_at = NOW()
@@ -380,12 +386,15 @@ mod pg {
             } else {
                 sqlx::query(
                     r#"INSERT INTO forge_integration_connections
-                         (id, provider_key, kind, enabled, config_json, source, updated_at)
-                       VALUES ($1, $2, $3, $4, $5, 'db', NOW())
+                         (id, provider_key, kind, enabled, config_json, status, source, updated_at)
+                       VALUES ($1, $2, $3, $4, $5, 'configured', 'db', NOW())
                        ON CONFLICT (provider_key) DO UPDATE SET
                          kind = EXCLUDED.kind,
                          enabled = EXCLUDED.enabled,
                          config_json = EXCLUDED.config_json,
+                         status = 'configured',
+                         last_probe_at = NULL,
+                         last_probe_error = NULL,
                          source = 'db',
                          updated_at = NOW()
                        RETURNING id"#,

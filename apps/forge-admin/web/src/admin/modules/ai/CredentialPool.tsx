@@ -2,14 +2,15 @@ import { PlusOutlined } from "@ant-design/icons";
 import { DIALOG_WIDTHS } from "@/admin";
 import { adminQueryKeys } from "@/admin/query/keys";
 import { queryPolicy } from "@/admin/query/policies";
+import { responsiveTableCell } from "@/components/responsiveTableCell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   App,
   Button,
+  Drawer,
   Form,
   Input,
   InputNumber,
-  Modal,
   Popconfirm,
   Space,
   Switch,
@@ -20,6 +21,7 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { aiAdminApi } from "./api";
+import { AiEmptyState, AiEntityIdentity, AiStatusTag } from "./AiUi";
 import { invalidateAiConnectionTree } from "./query";
 import type { AiCredentialView } from "./types";
 
@@ -133,19 +135,22 @@ export function CredentialPool({
       {leaked ? (
         <Typography.Text type="danger">{t("ai.secretLeak")}</Typography.Text>
       ) : null}
-      <div>
-        <Typography.Text type="secondary">{t("ai.rateLimitEffective")}</Typography.Text>
-        <div data-testid="rate-limit-defaults">
-          {t("ai.rateLimitDefaults")}: rpm=
-          {rateLimitDefaults?.requests_per_minute ?? "—"} tpm=
-          {rateLimitDefaults?.tokens_per_minute ?? "—"} conc=
-          {rateLimitDefaults?.max_concurrency ?? "—"}
+      <div className="fa-ai-detail-summary">
+        <div className="fa-ai-detail-stat">
+          <span>{t("ai.rateLimitDefaults")}</span>
+          <strong className="fa-ai-rate-summary" data-testid="rate-limit-defaults">
+            rpm={rateLimitDefaults?.requests_per_minute ?? "—"} tpm=
+            {rateLimitDefaults?.tokens_per_minute ?? "—"} conc=
+            {rateLimitDefaults?.max_concurrency ?? "—"}
+          </strong>
         </div>
-        <div data-testid="rate-limit-overrides">
-          {t("ai.rateLimitOverrides")}: rpm=
-          {rateLimitOverride?.requests_per_minute ?? "—"} tpm=
-          {rateLimitOverride?.tokens_per_minute ?? "—"} conc=
-          {rateLimitOverride?.max_concurrency ?? "—"}
+        <div className="fa-ai-detail-stat">
+          <span>{t("ai.rateLimitOverrides")}</span>
+          <strong className="fa-ai-rate-summary" data-testid="rate-limit-overrides">
+            rpm={rateLimitOverride?.requests_per_minute ?? "—"} tpm=
+            {rateLimitOverride?.tokens_per_minute ?? "—"} conc=
+            {rateLimitOverride?.max_concurrency ?? "—"}
+          </strong>
         </div>
       </div>
       <Button
@@ -167,34 +172,55 @@ export function CredentialPool({
         {t("ai.addCredential")}
       </Button>
       <Table
+        className="fa-responsive-table"
         rowKey="id"
         size="small"
         loading={credsQuery.isFetching}
         dataSource={rows}
         pagination={false}
+        locale={{
+          emptyText: (
+            <AiEmptyState
+              title={t("ai.emptyCredentialsTitle")}
+              description={t("ai.emptyCredentialsBody")}
+            />
+          ),
+        }}
         columns={[
           {
             title: t("ai.credentialLabel"),
             dataIndex: "label",
+            onCell: responsiveTableCell(t("ai.credentialLabel")),
+            render: (value: string, row: AiCredentialView) => (
+              <AiEntityIdentity
+                title={value}
+                subtitle={row.id}
+                meta={<AiStatusTag status={row.enabled ? "enabled" : "disabled"} />}
+              />
+            ),
           },
           {
             title: t("ai.secretPresent"),
             dataIndex: "secret_present",
+            onCell: responsiveTableCell(t("ai.secretPresent")),
             render: (v: boolean) =>
               v ? <Tag color="green">{t("ai.configured")}</Tag> : <Tag>{t("ai.unset")}</Tag>,
           },
           {
             title: t("ai.priority"),
             dataIndex: "priority",
+            onCell: responsiveTableCell(t("ai.priority")),
           },
           {
             title: t("ai.enabled"),
             dataIndex: "enabled",
+            onCell: responsiveTableCell(t("ai.enabled")),
             render: (v: boolean) => (v ? t("ai.enabled") : t("ai.disabled")),
           },
           {
             title: t("ai.cooldown"),
             key: "cooldown",
+            onCell: responsiveTableCell(t("ai.cooldown")),
             render: (_: unknown, row: AiCredentialView) => (
               <span data-testid={`cooldown-${row.id}`}>
                 {row.cooling_until
@@ -209,6 +235,7 @@ export function CredentialPool({
           {
             title: t("ai.actions"),
             key: "actions",
+            onCell: responsiveTableCell(t("ai.actions")),
             render: (_: unknown, row: AiCredentialView) => (
               <Space>
                 <Button
@@ -248,18 +275,21 @@ export function CredentialPool({
         ]}
       />
 
-      <Modal
+      <Drawer
         title={rotateTarget ? t("ai.rotateSecret") : t("ai.addCredential")}
         open={open}
-        onCancel={() => {
+        onClose={() => {
           setOpen(false);
           setRotateTarget(null);
           form.resetFields();
         }}
-        onOk={() => form.submit()}
-        confirmLoading={saveMutation.isPending}
-        width={DIALOG_WIDTHS.formModal}
+        width={DIALOG_WIDTHS.formDrawer}
         destroyOnHidden
+        extra={
+          <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>
+            {t("ai.save")}
+          </Button>
+        }
       >
         <Form
           form={form}
@@ -294,7 +324,7 @@ export function CredentialPool({
             <Input.Password placeholder={rotateTarget ? t("ai.leaveBlankKeep") : undefined} />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
     </Space>
   );
 }

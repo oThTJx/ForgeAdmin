@@ -32,6 +32,15 @@ export const adminQueryKeys = {
     channels: () => [admin, "messaging", "channels"] as const,
     suppressions: () => [admin, "messaging", "suppressions"] as const,
   },
+  integrations: {
+    providers: (kind: string) => [admin, "integrations", "providers", kind] as const,
+    paymentEvents: (filter: {
+      start?: number;
+      limit?: number;
+      status?: string;
+      provider?: string;
+    } = {}) => [admin, "integrations", "payment-events", filter] as const,
+  },
   permissions: {
     codes: () => [admin, "permissions", "codes"] as const,
   },

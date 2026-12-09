@@ -1,11 +1,21 @@
-import { ReloadOutlined } from "@ant-design/icons";
+import {
+  ApiOutlined,
+  ArrowRightOutlined,
+  BarChartOutlined,
+  CloudServerOutlined,
+  FileTextOutlined,
+  ReloadOutlined,
+  SafetyCertificateOutlined,
+} from "@ant-design/icons";
 import { adminQueryKeys } from "@/admin/query/keys";
 import { queryPolicy } from "@/admin/query/policies";
+import { AdminPage } from "@/components/AdminPage";
 import { useQueryErrorNotice } from "@/shell/use-query-error-notice";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Col, Row, Statistic, Typography } from "antd";
+import { Alert, App, Button } from "antd";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "@/components/AdminPage";
+import { useNavigate } from "react-router";
+import { AiStatusTag } from "./AiUi";
 import { aiAdminApi } from "./api";
 import { isConfiguredOverview, type AiOverview } from "./types";
 
@@ -27,6 +37,7 @@ function asOverview(data: unknown): AiOverview | null {
 export function OverviewPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
+  const navigate = useNavigate();
   const overviewQuery = useQuery({
     queryKey: adminQueryKeys.ai.overview(),
     queryFn: () => aiAdminApi.overview(),
@@ -41,11 +52,48 @@ export function OverviewPage() {
     encoded.includes("sk-") ||
     encoded.includes("api_key") ||
     encoded.includes("secret_value");
+  const configuredCount = [
+    overview?.connections,
+    overview?.deployments,
+    overview?.routes,
+    overview?.prompts,
+  ].filter((count) => (count ?? 0) > 0).length;
+
+  const pipeline = [
+    {
+      key: "connections",
+      title: t("ai.overviewStepConnections"),
+      hint: t("ai.overviewStepConnectionsHint"),
+      count: overview?.connections ?? 0,
+      path: "/system/infra/ai/connections",
+    },
+    {
+      key: "models",
+      title: t("ai.overviewStepModels"),
+      hint: t("ai.overviewStepModelsHint"),
+      count: overview?.deployments ?? 0,
+      path: "/system/infra/ai/models",
+    },
+    {
+      key: "routes",
+      title: t("ai.overviewStepRoutes"),
+      hint: t("ai.overviewStepRoutesHint"),
+      count: overview?.routes ?? 0,
+      path: "/system/infra/ai/routes",
+    },
+    {
+      key: "prompts",
+      title: t("ai.overviewStepPrompts"),
+      hint: t("ai.overviewStepPromptsHint"),
+      count: overview?.prompts ?? 0,
+      path: "/system/infra/ai/prompts",
+    },
+  ] as const;
 
   return (
     <AdminPage
+      className="fa-ai-page"
       title={t("ai.overviewTitle")}
-      subtitle={t("ai.overviewHint")}
       extra={
         <Button
           icon={<ReloadOutlined />}
@@ -56,51 +104,165 @@ export function OverviewPage() {
         </Button>
       }
     >
-      {leakedSecret ? (
-        <Alert type="error" showIcon style={{ marginBottom: 16 }} message={t("ai.secretLeak")} />
-      ) : null}
-      {!overviewQuery.isLoading && !configured ? (
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message={t("ai.unconfiguredTitle")}
-          description={t("ai.unconfiguredBody")}
-        />
-      ) : null}
-      {configured ? (
-        <Alert
-          type="success"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message={t("ai.configuredTitle")}
-          description={t("ai.configuredBody", {
-            version: overview?.control_plane_version ?? 0,
-          })}
-        />
-      ) : null}
-      <Row gutter={[16, 16]}>
-        {(
-          [
-            ["connections", overview?.connections],
-            ["credentials", overview?.credentials],
-            ["deployments", overview?.deployments],
-            ["routes", overview?.routes],
-            ["prompts", overview?.prompts],
-            ["rateLimitPolicies", overview?.rate_limit_policies],
-            ["budgetPolicies", overview?.budget_policies],
-          ] as const
-        ).map(([key, value]) => (
-          <Col xs={24} sm={12} md={8} lg={6} key={key}>
-            <Card size="small" loading={overviewQuery.isLoading}>
-              <Statistic title={t(`ai.stat.${key}`)} value={value ?? 0} />
-            </Card>
-          </Col>
-        ))}
-      </Row>
-      <Typography.Paragraph type="secondary" style={{ marginTop: 16 }}>
-        {t("ai.overviewFooter")}
-      </Typography.Paragraph>
+      <div className="fa-ai-overview">
+        {leakedSecret ? (
+          <Alert type="error" showIcon message={t("ai.secretLeak")} />
+        ) : null}
+
+        <section
+          className={`fa-ai-control-status ${configured ? "is-ready" : "is-empty"}`}
+          data-testid="ai-overview-status"
+          aria-busy={overviewQuery.isLoading}
+        >
+          <div className="fa-ai-control-status-main">
+            <div className="fa-ai-control-status-meta">
+              <AiStatusTag
+                status={configured ? "ready" : "config"}
+                text={configured ? t("ai.configuredTitle") : t("ai.unconfiguredTitle")}
+              />
+              <span className="fa-ai-eyebrow">
+                {t("ai.overviewConfiguredCount", { count: configuredCount })}
+              </span>
+            </div>
+            <div className="fa-ai-control-status-title">
+              <h2>
+                {configured ? t("ai.overviewReadyTitle") : t("ai.overviewStartTitle")}
+              </h2>
+              <span>
+                {t("ai.configuredBody", {
+                  version: overview?.control_plane_version ?? 0,
+                })}
+              </span>
+            </div>
+            <p>
+              {configured
+                ? t("ai.overviewReadyBody", {
+                    version: overview?.control_plane_version ?? 0,
+                  })
+                : t("ai.overviewStartBody")}
+            </p>
+          </div>
+          <div className="fa-ai-control-status-actions">
+            <Button
+              type="primary"
+              icon={<CloudServerOutlined />}
+              onClick={() => navigate("/system/infra/ai/connections")}
+            >
+              {configured ? t("ai.connectionsTitle") : t("ai.addConnection")}
+            </Button>
+            <Button
+              icon={<FileTextOutlined />}
+              onClick={() => navigate("/system/infra/ai/invocations")}
+            >
+              {t("ai.overviewInvocationsLink")}
+            </Button>
+          </div>
+        </section>
+
+        <div className="fa-ai-overview-layout">
+          <section className="fa-ai-overview-chain" data-testid="ai-overview-chain">
+            <header className="fa-ai-overview-section-head">
+              <div>
+                <span className="fa-ai-eyebrow">{t("ai.overviewQuickLinks")}</span>
+                <h3>{t("ai.overviewChainTitle")}</h3>
+                <p>{t("ai.overviewChainHint")}</p>
+              </div>
+            </header>
+            <div className="fa-ai-overview-chain-list">
+              {pipeline.map((step, index) => (
+                <button
+                  key={step.key}
+                  type="button"
+                  className="fa-ai-overview-chain-row"
+                  onClick={() => navigate(step.path)}
+                >
+                  <span className="fa-ai-overview-chain-index">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <span className="fa-ai-overview-chain-copy">
+                    <strong>{step.title}</strong>
+                    <small>{step.hint}</small>
+                  </span>
+                  <span
+                    className={`fa-ai-overview-chain-state${
+                      step.count > 0 ? " is-ready" : ""
+                    }`}
+                  >
+                    {step.count > 0
+                      ? t("ai.overviewConfigured")
+                      : t("ai.overviewPending")}
+                  </span>
+                  <span className="fa-ai-overview-chain-count">{step.count}</span>
+                  <ArrowRightOutlined />
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <aside className="fa-ai-overview-rail">
+            <section className="fa-ai-overview-facts">
+              <header>
+                <span className="fa-ai-eyebrow">{t("ai.overviewOperationalLinks")}</span>
+                <h3>{t("ai.overviewControlFacts")}</h3>
+              </header>
+              <dl>
+                <div>
+                  <dt>{t("ai.stat.credentials")}</dt>
+                  <dd>{overview?.credentials ?? 0}</dd>
+                </div>
+                <div>
+                  <dt>{t("ai.stat.rateLimitPolicies")}</dt>
+                  <dd>{overview?.rate_limit_policies ?? 0}</dd>
+                </div>
+                <div>
+                  <dt>{t("ai.stat.budgetPolicies")}</dt>
+                  <dd>{overview?.budget_policies ?? 0}</dd>
+                </div>
+              </dl>
+              <div className="fa-ai-overview-rail-links">
+                <button type="button" onClick={() => navigate("/system/infra/ai/usage")}>
+                  <BarChartOutlined />
+                  <span>
+                    <strong>{t("ai.overviewUsageLink")}</strong>
+                    <small>{t("ai.overviewUsageHint")}</small>
+                  </span>
+                  <ArrowRightOutlined />
+                </button>
+                <button type="button" onClick={() => navigate("/system/infra/ai/invocations")}>
+                  <ApiOutlined />
+                  <span>
+                    <strong>{t("ai.overviewInvocationsLink")}</strong>
+                    <small>{t("ai.overviewInvocationsHint")}</small>
+                  </span>
+                  <ArrowRightOutlined />
+                </button>
+              </div>
+            </section>
+
+            <section className="fa-ai-overview-safety">
+              <header>
+                <h3>{t("ai.overviewSafetyTitle")}</h3>
+                <p>{t("ai.overviewSafetyRules")}</p>
+              </header>
+              <ul className="fa-ai-safety-list">
+                <li>
+                  <SafetyCertificateOutlined />
+                  <span>{t("ai.secretHint")}</span>
+                </li>
+                <li>
+                  <SafetyCertificateOutlined />
+                  <span>{t("ai.overviewTenantAuthority")}</span>
+                </li>
+                <li>
+                  <SafetyCertificateOutlined />
+                  <span>{t("ai.overviewOutcomeUnknownRule")}</span>
+                </li>
+              </ul>
+            </section>
+          </aside>
+        </div>
+
+      </div>
     </AdminPage>
   );
 }

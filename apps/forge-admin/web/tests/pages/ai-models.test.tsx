@@ -7,7 +7,7 @@ import i18n from "../../src/i18n";
 import { ModelsPage } from "../../src/admin/modules/ai/ModelsPage";
 import {
   billingPayload,
-  deploymentStatusLabel,
+  deploymentStatus,
   discoveryDraftsFromPreset,
   PRESET_ONLY_OPERATIONS,
   resolveDeploymentSaveId,
@@ -59,11 +59,13 @@ describe("AI ModelsPage helpers", () => {
 
   it("never marks preset-only/media deployments Ready", () => {
     for (const op of PRESET_ONLY_OPERATIONS) {
-      expect(deploymentStatusLabel(op, "passed")).toBe("Config");
-      expect(deploymentStatusLabel(op, "failed")).toBe("Conformance");
-      expect(deploymentStatusLabel(op, "contract_first")).toBe("Config");
+      expect(deploymentStatus(op, "passed")).toBe("config");
+      expect(deploymentStatus(op, "failed")).toBe("conformance");
+      expect(deploymentStatus(op, "contract_first")).toBe("config");
     }
-    expect(deploymentStatusLabel("chat", "passed")).toBe("Ready");
+    expect(deploymentStatus("chat", "passed")).toBe("ready");
+    expect(deploymentStatus("chat", "failed")).toBe("conformance");
+    expect(deploymentStatus("chat", "unknown")).toBe("unknown");
   });
 
   it("offers only supported operations and discovery drafts stay disabled", () => {
@@ -149,7 +151,14 @@ describe("AI ModelsPage", () => {
 
   it("keeps alias and upstream model as separate fields", async () => {
     renderPage();
-    await screen.findByText("gpt-4o");
+    const alias = await screen.findByText("gpt-4o");
+    expect(screen.getByTestId("ai-workspace-summary").textContent).toContain(
+      "Ready deployments",
+    );
+    expect(screen.getByTestId("ai-workspace-summary").textContent).toContain(
+      "Operations",
+    );
+    expect(alias.closest("td")?.getAttribute("data-label")).toBe("Alias");
     expect(screen.getByText("gpt-4o-2024")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: /^Edit$/i })[0]);
     expect(await screen.findByTestId("model-alias")).toBeTruthy();
@@ -181,7 +190,7 @@ describe("AI ModelsPage", () => {
   it("shows Config/Conformance for preset-only media and never Ready", async () => {
     renderPage();
     await screen.findByTestId("status-img1");
-    expect(screen.getByTestId("status-img1").textContent).toBe("Config");
+    expect(screen.getByTestId("status-img1").textContent).toBe("Config only");
     expect(screen.getByTestId("status-gpt4").textContent).toBe("Ready");
   });
 

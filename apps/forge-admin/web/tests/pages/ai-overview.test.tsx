@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
 import { OverviewPage } from "../../src/admin/modules/ai/OverviewPage";
@@ -20,7 +21,9 @@ function renderPage() {
       <I18nextProvider i18n={i18n}>
         <ConfigProvider>
           <App>
+          <MemoryRouter>
             <OverviewPage />
+          </MemoryRouter>
           </App>
         </ConfigProvider>
       </I18nextProvider>
@@ -89,7 +92,9 @@ describe("AI OverviewPage", () => {
     await waitFor(() => {
       expect(screen.getByText(/Gateway configured/i)).toBeTruthy();
     });
-    expect(screen.getByText(/version 3/i)).toBeTruthy();
+    expect(screen.getByTestId("ai-overview-status")).toBeTruthy();
+    expect(screen.getByTestId("ai-overview-chain")).toBeTruthy();
+    expect(screen.getAllByText(/version 3/i).length).toBeGreaterThan(0);
     expect(screen.getByText("2")).toBeTruthy();
     expect(screen.getByText("4")).toBeTruthy();
     expect(screen.queryByText(/sk-secret/i)).toBeNull();

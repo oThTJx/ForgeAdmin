@@ -5,6 +5,7 @@ export type AppTab = {
   title: string;
   title_i18n?: Record<string, string> | null;
   component_key: string;
+  icon?: string | null;
   closable: boolean;
   hidden: boolean;
   fixed: boolean;
@@ -31,6 +32,7 @@ export function resolveTabMeta(item: MenuItem, homePath: string): AppTab | null 
     title: item.title,
     title_i18n: item.titleI18n,
     component_key: componentKey,
+    icon: item.icon ?? null,
     closable: !fixed && item.path !== homePath,
     hidden: Boolean(item.hideTab),
     fixed,

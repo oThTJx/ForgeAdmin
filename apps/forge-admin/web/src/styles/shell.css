@@ -1309,12 +1309,16 @@
   white-space: nowrap;
 }
 
-.fa-tab-label > .anticon {
+.fa-tab-label > .anticon,
+.fa-tab-label > .fa-tab-icon,
+.fa-tab-drag-preview > .anticon,
+.fa-tab-drag-preview > .fa-tab-icon {
   flex: none;
   color: var(--fa-text-3);
 }
 
-.fa-tab-label > .anticon + span {
+.fa-tab-label > .anticon + span,
+.fa-tab-label > .fa-tab-icon + span {
   margin-inline-start: 0;
 }
 

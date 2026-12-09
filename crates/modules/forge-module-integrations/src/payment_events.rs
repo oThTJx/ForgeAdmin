@@ -55,6 +55,12 @@ pub struct PaymentEvent {
     pub created_at_unix: u64,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct PaymentEventFilter {
+    pub provider: Option<String>,
+    pub status: Option<PaymentEventStatus>,
+}
+
 /// Inputs for an idempotent payment webhook claim.
 #[derive(Debug, Clone)]
 pub struct SettlementClaim<'a> {
@@ -86,6 +92,13 @@ pub trait PaymentEventStore: Send + Sync {
     async fn get(&self, provider: &str, event_id: &str) -> Result<Option<PaymentEvent>, String>;
 
     async fn list(&self, offset: u64, limit: u64) -> Result<(Vec<PaymentEvent>, u64), String>;
+
+    async fn list_filtered(
+        &self,
+        offset: u64,
+        limit: u64,
+        filter: &PaymentEventFilter,
+    ) -> Result<(Vec<PaymentEvent>, u64), String>;
 
     /// Events that need a payment.settled job retry.
     async fn list_redriveable(&self, limit: u64) -> Result<Vec<PaymentEvent>, String>;
@@ -180,7 +193,27 @@ impl PaymentEventStore for MemoryPaymentEventStore {
     }
 
     async fn list(&self, offset: u64, limit: u64) -> Result<(Vec<PaymentEvent>, u64), String> {
+        self.list_filtered(offset, limit, &PaymentEventFilter::default())
+            .await
+    }
+
+    async fn list_filtered(
+        &self,
+        offset: u64,
+        limit: u64,
+        filter: &PaymentEventFilter,
+    ) -> Result<(Vec<PaymentEvent>, u64), String> {
         let mut rows: Vec<_> = self.seen.lock().await.values().cloned().collect();
+        rows.retain(|row| {
+            filter
+                .provider
+                .as_deref()
+                .is_none_or(|provider| row.provider == provider)
+                && filter
+                    .status
+                    .as_ref()
+                    .is_none_or(|status| &row.status == status)
+        });
         rows.sort_by_key(|a| std::cmp::Reverse(a.created_at_unix));
         let total = rows.len() as u64;
         let items = rows
@@ -224,7 +257,9 @@ fn _touch_value(v: Value) -> Value {
 
 #[cfg(feature = "postgres")]
 mod pg {
-    use super::{PaymentEvent, PaymentEventStatus, PaymentEventStore, SettlementClaim};
+    use super::{
+        PaymentEvent, PaymentEventFilter, PaymentEventStatus, PaymentEventStore, SettlementClaim,
+    };
     use forge_data_postgres::PgDatabase;
 
     pub struct PgPaymentEventStore {
@@ -355,11 +390,28 @@ mod pg {
         }
 
         async fn list(&self, offset: u64, limit: u64) -> Result<(Vec<PaymentEvent>, u64), String> {
-            let (total,): (i64,) =
-                sqlx::query_as("SELECT COUNT(*) FROM forge_payment_webhook_events")
-                    .fetch_one(self.db.pool())
-                    .await
-                    .map_err(|e| e.to_string())?;
+            self.list_filtered(offset, limit, &PaymentEventFilter::default())
+                .await
+        }
+
+        async fn list_filtered(
+            &self,
+            offset: u64,
+            limit: u64,
+            filter: &PaymentEventFilter,
+        ) -> Result<(Vec<PaymentEvent>, u64), String> {
+            let provider = filter.provider.as_deref();
+            let status = filter.status.as_ref().map(PaymentEventStatus::as_str);
+            let (total,): (i64,) = sqlx::query_as(
+                r#"SELECT COUNT(*) FROM forge_payment_webhook_events
+                   WHERE ($1::text IS NULL OR provider = $1)
+                     AND ($2::text IS NULL OR COALESCE(status, 'claimed') = $2)"#,
+            )
+            .bind(provider)
+            .bind(status)
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
             let rows = sqlx::query_as::<
                 _,
                 (
@@ -378,9 +430,13 @@ mod pg {
                           amount_cents, trade_state, enqueue_error,
                           EXTRACT(EPOCH FROM created_at)::bigint
                    FROM forge_payment_webhook_events
+                   WHERE ($1::text IS NULL OR provider = $1)
+                     AND ($2::text IS NULL OR COALESCE(status, 'claimed') = $2)
                    ORDER BY created_at DESC
-                   LIMIT $1 OFFSET $2"#,
+                   LIMIT $3 OFFSET $4"#,
             )
+            .bind(provider)
+            .bind(status)
             .bind(limit as i64)
             .bind(offset as i64)
             .fetch_all(self.db.pool())

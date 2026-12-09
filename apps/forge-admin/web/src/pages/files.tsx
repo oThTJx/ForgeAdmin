@@ -1,13 +1,13 @@
 import { DeleteOutlined, DownloadOutlined, InboxOutlined, ReloadOutlined, UploadOutlined } from "@ant-design/icons";
 import {
   downloadBlob,
-  fileToBase64,
   formatBytes,
   formatDateTime,
   hasPermission,
   useIdentity,
   type FileRow,
 } from "@/admin";
+import { resolveUploadTarget } from "@/admin/modules/integrations/model";
 import {
   App,
   Button,
@@ -23,7 +23,7 @@ import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
-import { adminApi } from "../forge-client";
+import { adminApi, client } from "../forge-client";
 import { ListSurfacePending } from "../shell/list-surface";
 import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";
@@ -53,7 +53,6 @@ export function FilesPage() {
       total: 0,
       usage_bytes: 0,
       quota_bytes: 0,
-      direct_upload: false,
     },
     { onError: (text) => message.error(text) },
   );
@@ -62,31 +61,32 @@ export function FilesPage() {
   const hasRows = rows.length > 0;
   const usageBytes = resource.data.usage_bytes ?? 0;
   const quotaBytes = resource.data.quota_bytes ?? 0;
-  const directUpload = Boolean(resource.data.direct_upload);
 
   const upload = async () => {
     if (!file) return;
     setUploading(true);
     try {
-      if (directUpload) {
-        const intent = await adminApi.createUploadUrl({
-          filename: file.name,
-          content_type: file.type || "application/octet-stream",
-          expected_size: file.size,
-        });
-        const headers = new Headers(intent.headers ?? {});
-        if (!headers.has("content-type")) {
-          headers.set("content-type", file.type || "application/octet-stream");
-        }
-        const put = await fetch(intent.url, { method: "PUT", headers, body: file });
-        if (!put.ok) {
-          throw new Error(`direct upload failed (${put.status})`);
-        }
-        await adminApi.completeUpload(intent.intent_id);
-      } else {
-        const content = await fileToBase64(file);
-        await adminApi.uploadFile(file.name, content);
+      const intent = await adminApi.createUploadUrl({
+        filename: file.name,
+        content_type: file.type || "application/octet-stream",
+        expected_size: file.size,
+      });
+      const headers = new Headers(intent.headers ?? {});
+      if (!headers.has("content-type")) {
+        headers.set("content-type", file.type || "application/octet-stream");
       }
+      const target = resolveUploadTarget(client.baseUrl, intent);
+      // query-boundary-exception: signed upload target is an explicit command.
+      const put = await fetch(target, {
+        method: "PUT",
+        headers,
+        body: file,
+        credentials: "omit",
+      });
+      if (!put.ok) {
+        throw new Error(`upload failed (${put.status})`);
+      }
+      await adminApi.completeUpload(intent.intent_id);
       message.success(t("common.uploaded"));
       setUploadOpen(false);
       setFile(null);
@@ -167,7 +167,6 @@ export function FilesPage() {
           {t("files.usage")}: {formatBytes(usageBytes)}
           {quotaBytes > 0 ? ` / ${formatBytes(quotaBytes)}` : ""}
         </Tag>
-        {directUpload ? <Tag color="processing">{t("files.directUpload")}</Tag> : null}
       </Space>
       <div className="fa-card fa-table-card">
         <Table<FileRow>
@@ -256,9 +255,6 @@ export function FilesPage() {
         okText={t("common.upload")}
         cancelText={t("common.cancel")}
       >
-        {directUpload ? (
-          <Typography.Paragraph type="secondary">{t("files.directUploadHint")}</Typography.Paragraph>
-        ) : null}
         <Upload.Dragger
           accept="*"
           maxCount={1}

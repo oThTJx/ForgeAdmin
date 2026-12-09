@@ -14,8 +14,8 @@ impl Seeder for MenusSeeder {
     }
 
     fn version(&self) -> u64 {
-        // v9: full MenuSeed fields + sync_menu_seeds + role menu_ids backfill.
-        9
+        // v10: AI overview path `/system/infra/ai/overview` (avoid ProLayout prefix clash).
+        10
     }
 
     fn order(&self) -> i32 {
@@ -23,7 +23,7 @@ impl Seeder for MenusSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v9-menu-presentation-sync"
+        "v10-ai-overview-path"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {

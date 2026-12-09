@@ -424,6 +424,15 @@
   min-width: 0;
 }
 
+/* Keep drag handles on a fixed left rail; indent only the title body. */
+.fa-menu-title-body {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .fa-menu-drag-handle,
 .fa-menu-expand-btn {
   flex: 0 0 auto;

@@ -28,11 +28,6 @@ export interface MenuTree {
   data: unknown[];
 }
 
-export interface FileUploadRequest {
-  filename: string;
-  content_base64: string;
-}
-
 export interface XlsxImportRequest {
   content_base64: string;
 }

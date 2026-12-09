@@ -315,12 +315,13 @@ export function createAdminApi(client: AdminApiHttpClient) {
         page_size?: number;
         usage_bytes?: number;
         quota_bytes?: number;
-        direct_upload?: boolean;
       }>(`/admin/files${suffix}`);
     },
     fileCapabilities: () =>
       client.get<{
-        direct_upload: boolean;
+        upload_mode: "api_proxy";
+        provider?: string;
+        backend_fingerprint?: string;
         max_bytes: number;
         quota_bytes_per_owner: number;
         allowed_exts: string[];
@@ -334,6 +335,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
     }) =>
       client.post<{
         intent_id: string;
+        delivery: "api_proxy";
         url: string;
         key: string;
         expires_at: number;
@@ -348,11 +350,6 @@ export function createAdminApi(client: AdminApiHttpClient) {
       );
     },
     reaperFiles: () => client.post<{ ok: boolean; purged: number }>("/admin/files/reaper"),
-    uploadFile: (filename: string, contentBase64: string) =>
-      client.post<{ data: FileRow }>("/admin/files", {
-        filename,
-        content_base64: contentBase64,
-      }),
     downloadFile: (id: string) => client.blob(`/admin/files/${encodeURIComponent(id)}/download`),
     deleteFile: (id: string) => client.del<{ ok: boolean }>(`/admin/files/${encodeURIComponent(id)}`),
 
@@ -363,11 +360,15 @@ export function createAdminApi(client: AdminApiHttpClient) {
       ),
 
     integrations: {
-      list: () =>
-        client.get<{
+      list: (kind?: string) => {
+        const params = new URLSearchParams();
+        if (kind) params.set("kind", kind);
+        const suffix = params.toString() ? `?${params.toString()}` : "";
+        return client.get<{
           providers: Array<Record<string, unknown>>;
           catalog: unknown;
-        }>("/admin/integrations"),
+        }>(`/admin/integrations${suffix}`);
+      },
       get: (providerKey: string) =>
         client.get<Record<string, unknown>>(
           `/admin/integrations/${encodeURIComponent(providerKey)}`,
@@ -393,14 +394,22 @@ export function createAdminApi(client: AdminApiHttpClient) {
           `/admin/integrations/${encodeURIComponent(providerKey)}/test`,
           body,
         ),
-      paymentEvents: (query: { start?: number; limit?: number } = {}) => {
+      paymentEvents: (query: {
+        start?: number;
+        limit?: number;
+        status?: string;
+        provider?: string;
+      } = {}) => {
         const qs = new URLSearchParams();
         qs.set("_start", String(query.start ?? 0));
         qs.set("_limit", String(query.limit ?? 50));
+        if (query.status) qs.set("status", query.status);
+        if (query.provider) qs.set("provider", query.provider);
         return client.get<
           ListEnvelope<{
             provider: string;
             event_id: string;
+            summary: string;
             status: string;
             out_trade_no?: string | null;
             amount_cents?: number | null;

@@ -218,31 +218,36 @@ export function MenuTreeTable({
         const hasChildren = Boolean(row.children?.length);
         const expanded = expandedKeys.includes(row.id);
         return (
-          <div className="fa-menu-title-cell" style={{ paddingInlineStart: depth * 20 }}>
+          <div className="fa-menu-title-cell">
             <DragHandle />
-            {hasChildren ? (
-              <button
-                type="button"
-                className={`fa-menu-expand-btn${expanded ? " is-expanded" : ""}`}
-                aria-label={expanded ? t("menus.collapseRow") : t("menus.expandRow")}
-                aria-expanded={expanded}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  toggleExpand(row);
-                }}
-              >
-                {expanded ? <DownOutlined /> : <RightOutlined />}
-              </button>
-            ) : (
-              <span className="fa-menu-expand-spacer" aria-hidden />
-            )}
-            <span className="fa-menu-title-main">
-              <MenuIcon icon={row.icon} width={16} height={16} />
-              <span className="fa-menu-title-text">{title}</span>
-              {row.owner_id ? (
-                <Tag>{t("menus.builtin", { defaultValue: "Built-in" })}</Tag>
-              ) : null}
-            </span>
+            <div
+              className="fa-menu-title-body"
+              style={{ paddingInlineStart: depth * 20 }}
+            >
+              {hasChildren ? (
+                <button
+                  type="button"
+                  className={`fa-menu-expand-btn${expanded ? " is-expanded" : ""}`}
+                  aria-label={expanded ? t("menus.collapseRow") : t("menus.expandRow")}
+                  aria-expanded={expanded}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    toggleExpand(row);
+                  }}
+                >
+                  {expanded ? <DownOutlined /> : <RightOutlined />}
+                </button>
+              ) : (
+                <span className="fa-menu-expand-spacer" aria-hidden />
+              )}
+              <span className="fa-menu-title-main">
+                <MenuIcon icon={row.icon} width={16} height={16} />
+                <span className="fa-menu-title-text">{title}</span>
+                {row.owner_id ? (
+                  <Tag>{t("menus.builtin", { defaultValue: "Built-in" })}</Tag>
+                ) : null}
+              </span>
+            </div>
           </div>
         );
       },

@@ -47,7 +47,9 @@ pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
             parent_id: Some("system.infra.ai".into()),
             title: "概览".into(),
             title_i18n: i18n_map("概览", "Overview"),
-            path: Some("/system/infra/ai".into()),
+            // Leaf path must not be a prefix of sibling routes — ProLayout
+            // matches by prefix and would highlight Overview + e.g. Routes.
+            path: Some("/system/infra/ai/overview".into()),
             component_key: Some("system.infra.ai.overview".into()),
             permission: Some("ai.connection.read".into()),
             menu_type: "menu".into(),

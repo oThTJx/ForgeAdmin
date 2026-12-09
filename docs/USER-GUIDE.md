@@ -112,7 +112,7 @@ The file area supports metadata listing, upload, and download. Depending on
 deployment and storage driver:
 
 - local storage serves private downloads through the application
-- S3 uses expiring, owner-bound direct-upload intents
+- Local and S3 uploads use expiring, owner-bound, size-bounded API-proxy intents
 - file size and extension allowlists are enforced by the server
 
 If an upload is rejected, check the configured maximum and allowed extensions
@@ -133,8 +133,31 @@ job history for the final result.
 
 ## Integrations and AI configuration
 
-The integrations area stores connection metadata and secrets used by optional
-drivers, such as email, SMS, object storage, payment, or AI providers.
+The integrations area stores connection metadata and write-only secrets used by
+optional drivers, such as email, SMS, object storage, channels, and payments.
+
+Email, SMS, and storage keep multiple saved providers but only one active
+default. Payment and channel providers are complementary and may stay enabled
+together (for example WeChat Pay + Alipay, or Official Account + Mini Program).
+The workbench keeps these states explicit:
+
+- **Not configured**: no saved connection.
+- **Standby**: saved but not the active driver.
+- **Needs verification**: active or saved configuration has not been tested.
+- **Verified**: the latest delivery or storage probe succeeded.
+- **Configuration validated**: required material and credentials are complete;
+  this is not a connectivity claim for providers without a live probe.
+- **Failed**: runtime apply or the latest probe failed.
+
+Save changes before testing. Saving new credentials rotates the stored secret
+without returning plaintext to the browser. Clearing a required credential can
+move an active provider to standby if the live driver cannot be rebuilt.
+
+For payment providers, use the in-page **Provider setup** and **Callback
+processing** views instead of scrolling through one long page. Callback
+processing supports provider/status filters, detail inspection, and redrive for
+`claimed` or `enqueue_failed` events. Re-drive only after confirming the
+original settlement was not handled by another path.
 
 For AI operations (Module `forge.module.ai`):
 

@@ -35,8 +35,19 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { MenuIcon } from "../components/icon";
 import { resolveI18n } from "../i18n";
 import { useTabs, type AppTab } from "../tab-context";
+
+function TabGlyph({ tab, isHome }: { tab: AppTab; isHome: boolean }) {
+  if (tab.icon) {
+    return <MenuIcon icon={tab.icon} className="fa-tab-icon" width={14} height={14} />;
+  }
+  if (isHome) {
+    return <HomeOutlined aria-hidden className="fa-tab-icon" />;
+  }
+  return null;
+}
 
 function SortableTab({
   tab,
@@ -106,7 +117,7 @@ function SortableTab({
         }}
       >
         <span className="fa-tab-label">
-          {index === 0 ? <HomeOutlined aria-hidden /> : null}
+          <TabGlyph tab={tab} isHome={index === 0} />
           <span>{label}</span>
         </span>
         {tab.badgeText?.trim() ? (
@@ -449,7 +460,7 @@ export function MultiTabs() {
           >
             {dragTab ? (
               <div className="fa-tab-drag-preview" aria-hidden>
-                {dragIndex === 0 ? <HomeOutlined /> : null}
+                <TabGlyph tab={dragTab} isHome={dragIndex === 0} />
                 <span>{resolveI18n(dragTab.title_i18n, dragTab.title)}</span>
                 {dragTab.badgeText?.trim() ? (
                   <span className="fa-tab-badge">{dragTab.badgeText}</span>
