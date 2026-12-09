@@ -31,13 +31,6 @@ pub enum CacheDriver {
     Redis,
 }
 
-/// Object-byte driver (`FORGE_STORAGE_DRIVER=local|s3`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StorageDriver {
-    Local,
-    S3,
-}
-
 /// Multi-tenant filter mode (`FORGE_TENANT_MODE=off|required`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TenantMode {
@@ -59,8 +52,10 @@ pub struct AppConfig {
     pub listen: HttpListenConfig,
     pub admin_password: String,
     pub storage: StorageConfig,
-    /// Selected object store backend (local filesystem or S3).
-    pub storage_driver: StorageDriver,
+    /// Deployment-owned root for the local bootstrap/provider.
+    pub storage_local_root: std::path::PathBuf,
+    /// HMAC key for same-origin local upload URLs.
+    pub storage_upload_signing_key: Vec<u8>,
     pub trust_forwarded: bool,
     pub otlp_endpoint: Option<String>,
     pub session_ttl: Duration,
@@ -191,18 +186,22 @@ impl AppConfig {
             }
         };
 
-        let storage_driver =
-            parse_storage_driver(std::env::var("FORGE_STORAGE_DRIVER").ok().as_deref())?;
-        let mut storage = StorageConfig::from_env();
+        let storage = StorageConfig::from_env();
         if storage.max_bytes == 0 {
             return Err("FORGE_MAX_UPLOAD_BYTES must be > 0".into());
         }
-        // Direct browser upload intents are only offered for the S3 driver.
-        storage.direct_upload = matches!(storage_driver, StorageDriver::S3);
-        if matches!(storage_driver, StorageDriver::S3) {
-            // Fail closed early when bucket is missing (credentials still come from AWS chain).
-            forge_storage_s3_config_probe()?;
-        }
+        let storage_local_root = std::env::var("FORGE_STORAGE_LOCAL_ROOT")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "./data/files".into())
+            .into();
+        let storage_upload_signing_key = parse_storage_signing_key(
+            std::env::var("FORGE_STORAGE_UPLOAD_SIGNING_KEY")
+                .ok()
+                .as_deref(),
+            loopback,
+        )?;
 
         let trust_forwarded = std::env::var("FORGE_TRUST_FORWARDED").as_deref() == Ok("1");
 
@@ -336,7 +335,8 @@ impl AppConfig {
             listen,
             admin_password,
             storage,
-            storage_driver,
+            storage_local_root,
+            storage_upload_signing_key,
             trust_forwarded,
             otlp_endpoint,
             session_ttl: Duration::from_secs(session_secs),
@@ -379,14 +379,13 @@ impl AppConfig {
             listen: HttpListenConfig::new("127.0.0.1", 0),
             admin_password: TEST_ADMIN_PASSWORD.to_string(),
             storage: StorageConfig {
-                root: std::env::temp_dir().join("forge-admin-server-test"),
                 max_bytes: 1024 * 1024,
                 allowed_exts: vec!["txt".into()],
                 upload_intent_ttl_secs: 900,
-                direct_upload: false,
                 quota_bytes_per_owner: 0,
             },
-            storage_driver: StorageDriver::Local,
+            storage_local_root: std::env::temp_dir().join("forge-admin-server-test"),
+            storage_upload_signing_key: b"forge-test-upload-signing-key-32bytes".to_vec(),
             trust_forwarded: false,
             otlp_endpoint: None,
             session_ttl: Duration::from_secs(60),
@@ -439,71 +438,19 @@ pub fn parse_env_bool(raw: Option<&str>, default: bool, name: &str) -> Result<bo
     }
 }
 
-/// Parse `FORGE_STORAGE_DRIVER` (`local` default, or `s3`).
-pub fn parse_storage_driver(raw: Option<&str>) -> Result<StorageDriver, String> {
-    let raw = raw
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("local");
-    match raw.to_ascii_lowercase().as_str() {
-        "local" | "fs" | "filesystem" => Ok(StorageDriver::Local),
-        "s3" => Ok(StorageDriver::S3),
-        other => Err(format!(
-            "FORGE_STORAGE_DRIVER must be local|s3, got {other}"
-        )),
-    }
-}
-
-fn forge_storage_s3_config_probe() -> Result<(), String> {
-    #[cfg(feature = "storage-s3")]
-    {
-        forge_storage_s3::S3Config::from_env()
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    }
-    #[cfg(not(feature = "storage-s3"))]
-    {
-        Err(
-            "FORGE_STORAGE_DRIVER=s3 requires building forge-admin-server with --features storage-s3"
-                .into(),
-        )
-    }
-}
-
-/// Build the process `ObjectStore` from config (local filesystem or live S3).
-pub async fn build_object_store(
-    config: &AppConfig,
-) -> Result<std::sync::Arc<dyn forge_contracts::storage::ObjectStore>, String> {
-    match config.storage_driver {
-        StorageDriver::Local => {
-            let signing_key = std::env::var("FORGE_STORAGE_SIGNING_KEY")
-                .unwrap_or_else(|_| "forge-local-object-signing-key".into());
-            let store = forge_storage::LocalObjectStore::new(
-                config.storage.root.clone(),
-                signing_key.into_bytes(),
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(std::sync::Arc::new(store))
+/// Parse the local upload signing key, requiring it off loopback.
+pub fn parse_storage_signing_key(raw: Option<&str>, loopback: bool) -> Result<Vec<u8>, String> {
+    if let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) {
+        if raw.len() < 32 {
+            return Err("FORGE_STORAGE_UPLOAD_SIGNING_KEY must be at least 32 bytes".into());
         }
-        StorageDriver::S3 => {
-            #[cfg(feature = "storage-s3")]
-            {
-                let s3 = forge_storage_s3::S3Config::from_env().map_err(|e| e.to_string())?;
-                let store = forge_storage_s3::S3ObjectStore::connect_live(s3)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                Ok(std::sync::Arc::new(store))
-            }
-            #[cfg(not(feature = "storage-s3"))]
-            {
-                let _ = config;
-                Err(
-                    "FORGE_STORAGE_DRIVER=s3 requires building forge-admin-server with --features storage-s3"
-                        .into(),
-                )
-            }
-        }
+        return Ok(raw.as_bytes().to_vec());
     }
+    if loopback {
+        tracing::warn!("FORGE_STORAGE_UPLOAD_SIGNING_KEY unset; using loopback development key");
+        return Ok(b"forge-loopback-local-upload-signing-key".to_vec());
+    }
+    Err("FORGE_STORAGE_UPLOAD_SIGNING_KEY is required for non-loopback binds".into())
 }
 
 /// Parse `FORGE_WS_ALLOWED_ORIGINS`.
@@ -677,14 +624,13 @@ mod tests {
             listen: HttpListenConfig::new("127.0.0.1", 1),
             admin_password: "x".into(),
             storage: StorageConfig {
-                root: "/tmp".into(),
                 max_bytes: 100,
                 allowed_exts: vec![],
                 upload_intent_ttl_secs: 900,
-                direct_upload: false,
                 quota_bytes_per_owner: 0,
             },
-            storage_driver: StorageDriver::Local,
+            storage_local_root: "/tmp".into(),
+            storage_upload_signing_key: b"test-upload-signing-key".to_vec(),
             trust_forwarded: false,
             otlp_endpoint: None,
             session_ttl: Duration::from_secs(1),
@@ -830,47 +776,26 @@ mod tests {
     }
 
     #[test]
-    fn storage_driver_defaults_to_local() {
-        assert_eq!(parse_storage_driver(None).unwrap(), StorageDriver::Local);
-        assert_eq!(
-            parse_storage_driver(Some("local")).unwrap(),
-            StorageDriver::Local
-        );
-    }
-
-    #[test]
-    fn storage_driver_rejects_unknown() {
-        let err = parse_storage_driver(Some("minio")).unwrap_err();
-        assert!(err.contains("FORGE_STORAGE_DRIVER"), "{err}");
-    }
-
-    #[test]
-    fn s3_driver_without_feature_or_bucket_fails_probe() {
-        // Without `storage-s3`, selecting S3 fails closed at probe time.
-        let err = forge_storage_s3_config_probe().unwrap_err();
-        assert!(
-            err.contains("storage-s3") || err.contains("FORGE_S3_BUCKET"),
-            "{err}"
-        );
-    }
-
-    #[tokio::test]
-    async fn local_driver_builds_local_object_store() {
+    fn storage_local_root_is_deployment_owned() {
         let cfg = AppConfig::for_test("postgres://x");
-        assert_eq!(cfg.storage_driver, StorageDriver::Local);
-        let store = build_object_store(&cfg).await.expect("local store");
-        let key = forge_contracts::storage::ObjectKey::new("probe.txt").unwrap();
-        store
-            .put(forge_contracts::storage::PutObject {
-                key: key.clone(),
-                bytes: b"hi".to_vec(),
-                content_type: "text/plain".into(),
-            })
-            .await
-            .expect("put");
-        let bytes = store.get_bytes(&key).await.expect("get");
-        assert_eq!(bytes, b"hi");
-        let _ = store.delete(&key).await;
+        assert_eq!(
+            cfg.storage_local_root,
+            std::env::temp_dir().join("forge-admin-server-test")
+        );
+        assert!(cfg.storage_upload_signing_key.len() >= 32);
+    }
+
+    #[test]
+    fn non_loopback_requires_upload_signing_key() {
+        let err = parse_storage_signing_key(None, false).unwrap_err();
+        assert!(err.contains("FORGE_STORAGE_UPLOAD_SIGNING_KEY"), "{err}");
+        assert!(parse_storage_signing_key(None, true).is_ok());
+    }
+
+    #[test]
+    fn upload_signing_key_rejects_short_secret() {
+        let err = parse_storage_signing_key(Some("short"), true).unwrap_err();
+        assert!(err.contains("32 bytes"), "{err}");
     }
 
     #[test]

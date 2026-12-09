@@ -1,24 +1,32 @@
 //! Hot-swappable channel drivers driven by the integrations vault.
 
-use crate::wiring::integration_drivers::{build_s3_from_vault, smtp_from_row};
-use forge_contracts::storage::{
-    ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
-    SignDownloadRequest, SignUploadRequest, SignedDownload, SignedUpload,
+use crate::wiring::integration_drivers::{
+    build_local_from_defaults, build_s3_from_vault, smtp_from_row,
 };
+use forge_contracts::storage::{ObjectKey, ObjectStore, ObjectStoreError};
 use forge_kernel::HotSwap;
 use forge_messaging_smtp::SmtpEmailTransport;
 use forge_module_integrations::{empty_platform_secrets, ConnectionStore, IntegrationApply};
 use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
 use forge_module_messaging_api::{EmailTransport, MsgFuture, SmsMessage, SmsTransport};
 use forge_secret::SecretStore;
+use forge_storage::ObjectStoreRegistry;
+use std::path::PathBuf;
 use std::sync::Arc;
+
+#[derive(Clone)]
+pub struct StorageRuntimeDefaults {
+    pub local_root: PathBuf,
+    pub upload_signing_key: Vec<u8>,
+}
 
 /// Process-wide swappable drivers bound once into messaging/storage DI.
 pub struct IntegrationsRuntime {
     pub store: Arc<dyn ConnectionStore>,
     pub email: Arc<HotSwap<dyn EmailTransport>>,
     pub sms: Arc<HotSwap<dyn SmsTransport>>,
-    pub objects: Arc<HotSwap<dyn ObjectStore>>,
+    pub objects: Arc<ObjectStoreRegistry>,
+    pub storage_defaults: StorageRuntimeDefaults,
     pub secrets: Arc<dyn SecretStore>,
 }
 
@@ -27,23 +35,33 @@ impl IntegrationsRuntime {
         store: Arc<dyn ConnectionStore>,
         email: Arc<dyn EmailTransport>,
         sms: Arc<dyn SmsTransport>,
-        objects: Arc<dyn ObjectStore>,
+        storage_defaults: StorageRuntimeDefaults,
+        objects: Arc<ObjectStoreRegistry>,
     ) -> Arc<Self> {
-        Self::with_secrets(store, email, sms, objects, empty_platform_secrets())
+        Self::with_secrets(
+            store,
+            email,
+            sms,
+            storage_defaults,
+            objects,
+            empty_platform_secrets(),
+        )
     }
 
     pub fn with_secrets(
         store: Arc<dyn ConnectionStore>,
         email: Arc<dyn EmailTransport>,
         sms: Arc<dyn SmsTransport>,
-        objects: Arc<dyn ObjectStore>,
+        storage_defaults: StorageRuntimeDefaults,
+        objects: Arc<ObjectStoreRegistry>,
         secrets: Arc<dyn SecretStore>,
     ) -> Arc<Self> {
         Arc::new(Self {
             store,
             email: HotSwap::shared(email),
             sms: HotSwap::shared(sms),
-            objects: HotSwap::shared(objects),
+            objects,
+            storage_defaults,
             secrets,
         })
     }
@@ -57,16 +75,20 @@ impl IntegrationsRuntime {
     }
 
     pub fn objects_facade(&self) -> Arc<dyn ObjectStore> {
-        Arc::new(HotSwapObjects(self.objects.clone()))
+        self.objects.facade()
+    }
+
+    pub fn object_registry(&self) -> Arc<ObjectStoreRegistry> {
+        self.objects.clone()
     }
 
     pub async fn boot_apply_all(&self) -> Result<(), String> {
-        // AI model credentials are owned by forge.module.ai — not integrations.
+        self.ensure_default_storage_provider().await?;
+        self.apply_all_storage_providers().await?;
         let keys = vec![
             "smtp".to_string(),
             "aliyun_sms".to_string(),
             "tencent_sms".to_string(),
-            "s3".to_string(),
         ];
         let mut failures = Vec::new();
         for key in keys {
@@ -105,6 +127,56 @@ impl IntegrationsRuntime {
         }
     }
 
+    pub async fn ensure_default_storage_provider(&self) -> Result<(), String> {
+        let has_storage = self
+            .store
+            .list()
+            .await?
+            .iter()
+            .any(|row| row.kind == "storage");
+        if !has_storage {
+            self.store
+                .upsert(
+                    "local",
+                    "storage",
+                    true,
+                    serde_json::json!({}),
+                    Default::default(),
+                )
+                .await?;
+            tracing::info!("seeded default local storage provider");
+        }
+        Ok(())
+    }
+
+    pub async fn apply_all_storage_providers(&self) -> Result<(), String> {
+        let rows = self.store.list().await?;
+        let mut active_error = None;
+        let mut any_registered = false;
+        for row in rows.iter().filter(|row| row.kind == "storage") {
+            match self.apply_storage_provider(row).await {
+                Ok(()) => any_registered = true,
+                Err(error) if row.enabled => {
+                    active_error = Some(format!("{}: {error}", row.provider_key))
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        provider = %row.provider_key,
+                        error = %error,
+                        "standby storage provider could not be registered"
+                    );
+                }
+            }
+        }
+        if let Some(error) = active_error {
+            return Err(error);
+        }
+        if !any_registered {
+            return Err("no storage provider could be registered".into());
+        }
+        Ok(())
+    }
+
     async fn apply_provider(&self, provider_key: &str) -> Result<(), String> {
         let Some(row) = self.store.get(provider_key).await? else {
             return Ok(());
@@ -115,6 +187,9 @@ impl IntegrationsRuntime {
                 "ignoring legacy AI integrations card; use forge.module.ai"
             );
             return Ok(());
+        }
+        if row.kind == "storage" {
+            return self.apply_storage_provider(&row).await;
         }
         if !row.enabled {
             match provider_key {
@@ -151,12 +226,28 @@ impl IntegrationsRuntime {
                 .await?;
                 self.sms.replace(Arc::new(driver));
             }
-            "s3" => {
-                let store =
-                    build_s3_from_vault(&self.store, provider_key, &row.config_json).await?;
-                self.objects.replace(store);
-            }
             _ => {}
+        }
+        Ok(())
+    }
+
+    async fn apply_storage_provider(
+        &self,
+        row: &forge_module_integrations::ConnectionRow,
+    ) -> Result<(), String> {
+        let (store, backend) = match row.provider_key.as_str() {
+            "local" => build_local_from_defaults(
+                &self.storage_defaults.local_root,
+                &self.storage_defaults.upload_signing_key,
+            )?,
+            "s3" => build_s3_from_vault(&self.store, &row.provider_key, &row.config_json).await?,
+            other => return Err(format!("unknown storage provider `{other}`")),
+        };
+        self.objects.register(backend.clone(), store);
+        if row.enabled {
+            self.objects
+                .activate(backend)
+                .map_err(|error| error.to_string())?;
         }
         Ok(())
     }
@@ -200,10 +291,13 @@ impl IntegrationApply for IntegrationsRuntime {
                     .await
                     .map_err(|e| e.to_string())
             }
-            "s3" => {
-                let objects = self.objects.get();
+            "local" | "s3" => {
+                let active = self.objects.active().map_err(|error| error.to_string())?;
+                if active.backend.provider != provider_key {
+                    return Err(format!("storage provider `{provider_key}` is not active"));
+                }
                 let key = ObjectKey::generate("probe", "txt");
-                match objects.head(&key).await {
+                match active.store.head(&key).await {
                     Ok(_) | Err(ObjectStoreError::NotFound(_)) => Ok(()),
                     Err(e) => Err(e.to_string()),
                 }
@@ -290,42 +384,5 @@ impl SmsTransport for HotSwapSms {
     fn send_message<'a>(&'a self, msg: &'a SmsMessage) -> MsgFuture<'a, ()> {
         let driver = self.0.get();
         Box::pin(async move { driver.send_message(msg).await })
-    }
-}
-
-struct HotSwapObjects(Arc<HotSwap<dyn ObjectStore>>);
-
-impl ObjectStore for HotSwapObjects {
-    fn put<'a>(&'a self, object: PutObject) -> ObjectStoreFuture<'a, ObjectMetadata> {
-        let driver = self.0.get();
-        Box::pin(async move { driver.put(object).await })
-    }
-
-    fn get_bytes<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, Vec<u8>> {
-        let driver = self.0.get();
-        Box::pin(async move { driver.get_bytes(key).await })
-    }
-
-    fn head<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectMetadata> {
-        let driver = self.0.get();
-        Box::pin(async move { driver.head(key).await })
-    }
-
-    fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()> {
-        let driver = self.0.get();
-        Box::pin(async move { driver.delete(key).await })
-    }
-
-    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
-        let driver = self.0.get();
-        Box::pin(async move { driver.sign_upload(req).await })
-    }
-
-    fn sign_download<'a>(
-        &'a self,
-        req: SignDownloadRequest,
-    ) -> ObjectStoreFuture<'a, SignedDownload> {
-        let driver = self.0.get();
-        Box::pin(async move { driver.sign_download(req).await })
     }
 }

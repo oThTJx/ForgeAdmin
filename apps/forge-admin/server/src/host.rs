@@ -22,6 +22,7 @@ use forge_module_system::{
     SharedCatalog, SharedHasher, SharedSavedViews, SharedSessions, SharedUsers,
 };
 use forge_module_system_api::LoginMfaDeps;
+use forge_storage::ObjectStoreRegistry;
 use std::sync::Arc;
 
 type AppAdmin = Arc<AdminRuntime<PermissionPolicy>>;
@@ -121,10 +122,24 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         None => Arc::new(LogEmailTransport),
     };
     let sms0: Arc<dyn SmsTransport> = Arc::new(DisabledSmsTransport::default());
-    let objects0 = crate::config::build_object_store(&config).await?;
+    let storage_defaults = wiring::integrations_runtime::StorageRuntimeDefaults {
+        local_root: config.storage_local_root.clone(),
+        upload_signing_key: config.storage_upload_signing_key.clone(),
+    };
+    let object_registry = Arc::new(ObjectStoreRegistry::new());
+    let (local_store, local_backend) = wiring::integration_drivers::build_local_from_defaults(
+        &storage_defaults.local_root,
+        &storage_defaults.upload_signing_key,
+    )?;
+    object_registry.register(local_backend.clone(), local_store);
+    object_registry
+        .activate(local_backend)
+        .map_err(|error| error.to_string())?;
+    let objects0 = object_registry.facade();
+    let mut integrations_runtime = None;
 
     let platform_secrets = forge_module_integrations::empty_platform_secrets();
-    let (email_driver, sms_driver, objects_driver, integrations_slots, vault_for_wechat) =
+    let (email_driver, sms_driver, _objects_driver, integrations_slots, vault_for_wechat) =
         if integrations_enabled {
             let pepper =
                 resolve_integrations_pepper(config.integrations_pepper.as_deref(), loopback)?;
@@ -136,17 +151,11 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 store.clone(),
                 email0,
                 sms0,
-                objects0,
+                storage_defaults,
+                object_registry.clone(),
                 platform_secrets.clone(),
             );
-            if let Err(e) = runtime.boot_apply_all().await {
-                // Do not abort boot — operators fix vault via Admin; failures are logged
-                // and each connection is marked `apply_error` for health/status surfaces.
-                tracing::warn!(
-                    error = %e,
-                    "integrations boot apply incomplete; see connection status"
-                );
-            }
+            integrations_runtime = Some(runtime.clone());
             let apply: Arc<dyn forge_module_integrations::IntegrationApply> = runtime.clone();
             let payment_events: Arc<dyn forge_module_integrations::PaymentEventStore> = Arc::new(
                 forge_module_integrations::PgPaymentEventStore::new(db.clone()),
@@ -394,6 +403,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     crate::database::migrations::assert_removal_guard(&db, &modules.migration_owners).await?;
     crate::database::migrations::run_with_fragments(&db, modules.migration_fragments.clone())
         .await?;
+    if let Some(runtime) = &integrations_runtime {
+        runtime
+            .boot_apply_all()
+            .await
+            .map_err(|error| format!("apply storage/integrations providers: {error}"))?;
+    }
     #[cfg(feature = "module-ai")]
     if let Some(rt) = &ai_runtime {
         rt.publish_after_migrate().await?;
@@ -438,7 +453,13 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     if let Some(slot) = &assistant_slot {
         crate::assistant_host::start(db.clone(), slot.clone(), &mut jobs.role_runtime);
     }
-    let storage = wiring::storage::build(&config, &db, objects_driver).await?;
+    let storage = wiring::storage::build(
+        &config,
+        &db,
+        object_registry.clone(),
+        config.storage_upload_signing_key.clone(),
+    )
+    .await?;
 
     let uow: Arc<dyn AdminUnitOfWork> = Arc::new(db.clone());
     // Keep a copy for OpenAPI CRUD docs — `build_runtime` consumes the vec.
@@ -552,7 +573,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     };
     #[cfg(feature = "mcp-http")]
     let mcp_gateway = crate::http::McpHttpGateway::from_admin(admin.clone(), audit.clone());
-    let objects = storage.object_store().clone();
+    let objects = object_registry.facade();
     #[cfg(feature = "agent-run")]
     let runs_gateway = {
         let handles =

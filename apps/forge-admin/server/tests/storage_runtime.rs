@@ -1,0 +1,61 @@
+//! Storage provider registry apply behavior.
+
+use forge_admin_server::wiring::integrations_runtime::{
+    IntegrationsRuntime, StorageRuntimeDefaults,
+};
+use forge_module_integrations::{
+    empty_platform_secrets, ConnectionStore, IntegrationApply, MemoryConnectionStore,
+};
+use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
+use forge_storage::{LocalObjectStore, ObjectStoreRegistry};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+#[tokio::test]
+async fn storage_apply_failure_keeps_previous_registry_active() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let defaults = StorageRuntimeDefaults {
+        local_root: root.path().to_path_buf(),
+        upload_signing_key: b"storage-runtime-test-key-32-bytes".to_vec(),
+    };
+    let local = LocalObjectStore::new(
+        defaults.local_root.clone(),
+        defaults.upload_signing_key.clone(),
+    )
+    .expect("local");
+    let backend = local.backend_ref().clone();
+    let registry = Arc::new(ObjectStoreRegistry::single(
+        backend.provider,
+        backend.fingerprint,
+        Arc::new(local),
+    ));
+    let store = Arc::new(MemoryConnectionStore::with_pepper(b"test-pepper").unwrap());
+    store
+        .upsert(
+            "s3",
+            "storage",
+            true,
+            json!({
+                "bucket": "",
+                "region": "auto",
+                "addressing_style": "path",
+                "credential_mode": "static"
+            }),
+            BTreeMap::new(),
+        )
+        .await
+        .unwrap();
+    let runtime = IntegrationsRuntime::with_secrets(
+        store,
+        Arc::new(LogEmailTransport),
+        Arc::new(DisabledSmsTransport::default()),
+        defaults,
+        registry.clone(),
+        empty_platform_secrets(),
+    );
+
+    let result = runtime.after_save("s3").await;
+    assert!(result.is_err());
+    assert_eq!(registry.active().unwrap().backend.provider, "local");
+}

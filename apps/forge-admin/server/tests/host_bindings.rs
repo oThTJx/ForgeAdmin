@@ -10,7 +10,7 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 #[tokio::test]
-async fn host_build_constructs_runtime_without_tcp_bind() {
+async fn host_build_seeds_local_storage_and_mounts_public_upload() {
     let Ok(database_url) = std::env::var("FORGE_DATABASE_URL") else {
         eprintln!("skipping live host::build: FORGE_DATABASE_URL not set");
         return;
@@ -34,9 +34,12 @@ async fn host_build_constructs_runtime_without_tcp_bind() {
         .await
         .expect("migrations for host_bindings");
 
-    let built = host::build(HostBuildInput { config, database })
-        .await
-        .expect("host::build");
+    let built = host::build(HostBuildInput {
+        config,
+        database: database.clone(),
+    })
+    .await
+    .expect("host::build");
 
     let response = built
         .router
@@ -50,6 +53,33 @@ async fn host_build_constructs_runtime_without_tcp_bind() {
         .await
         .expect("assembled router response");
     assert_eq!(response.status(), http::StatusCode::OK);
+
+    let local_provider: (String, bool) = sqlx::query_as(
+        "SELECT kind, enabled FROM forge_integration_connections WHERE provider_key = 'local'",
+    )
+    .fetch_one(database.pool())
+    .await
+    .expect("local storage provider seeded");
+    assert_eq!(local_provider, ("storage".into(), true));
+
+    let upload = built
+        .router
+        .clone()
+        .oneshot(
+            http::Request::builder()
+                .method("PUT")
+                .uri("/files/upload?token=invalid")
+                .header(http::header::CONTENT_TYPE, "text/plain")
+                .body(axum::body::Body::from("x"))
+                .expect("upload request"),
+        )
+        .await
+        .expect("upload response");
+    assert_eq!(
+        upload.status(),
+        http::StatusCode::BAD_REQUEST,
+        "public local upload route must reach token validation without a session"
+    );
 
     let _admin: Arc<AdminRuntime<PermissionPolicy>> = Arc::clone(&built.admin);
 

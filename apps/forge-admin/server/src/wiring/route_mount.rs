@@ -181,10 +181,14 @@ pub fn mount_product_routes(
     protected = protected.merge(saved);
 
     if let Some(storage) = input.storage {
-        let mounted = forge_module_storage::storage_protected_routes(StorageHttpState {
+        let state = StorageHttpState {
             storage,
             audit: input.audit.clone(),
-        });
+        };
+        let public_mounted = forge_module_storage::storage_public_routes(state.clone());
+        public = public.merge(public_mounted.router);
+        public_catalog.merge(public_mounted.catalog);
+        let mounted = forge_module_storage::storage_protected_routes(state);
         protected = protected.merge(mounted.router);
         protected_catalog.merge(mounted.catalog);
     }

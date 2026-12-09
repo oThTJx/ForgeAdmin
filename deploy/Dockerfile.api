@@ -29,7 +29,7 @@ COPY --from=kb-index --chown=forge:forge /app/scripts/kb/out/index.json /app/scr
 USER forge
 WORKDIR /app
 ENV FORGE_HTTP_ADDR=0.0.0.0:3020 \
-    FORGE_STORAGE_DIR=/app/data/files
+    FORGE_STORAGE_LOCAL_ROOT=/app/data/files
 EXPOSE 3020
 HEALTHCHECK --interval=10s --timeout=3s --retries=6 \
     CMD curl -fsS http://127.0.0.1:3020/ready >/dev/null || exit 1

@@ -1,9 +1,12 @@
 //! Vault → driver construction for HotSwap apply (kept out of IntegrationsRuntime).
 
-use forge_contracts::storage::ObjectStore;
+use forge_contracts::storage::{ObjectBackendRef, ObjectStore};
 use forge_messaging_smtp::{SmtpConfig, SmtpTls};
 use forge_module_integrations::ConnectionStore;
+use forge_storage::LocalObjectStore;
+use forge_storage_s3::{S3AddressingStyle, S3CredentialMode, S3ObjectStore};
 use serde_json::Value;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 pub async fn smtp_from_row(
@@ -47,7 +50,7 @@ pub async fn build_s3_from_vault(
     store: &Arc<dyn ConnectionStore>,
     provider_key: &str,
     config: &Value,
-) -> Result<Arc<dyn ObjectStore>, String> {
+) -> Result<(Arc<dyn ObjectStore>, ObjectBackendRef), String> {
     let bucket = config
         .get("bucket")
         .and_then(|v| v.as_str())
@@ -68,43 +71,68 @@ pub async fn build_s3_from_vault(
         .and_then(|v| v.as_str())
         .unwrap_or("objects")
         .to_string();
-    let public_base = config
-        .get("public_base")
-        .and_then(|v| v.as_str())
-        .unwrap_or("https://s3.example")
-        .to_string();
-    let signing = store
-        .secret(provider_key, "signing_key")
-        .await?
-        .unwrap_or_else(|| "dev-only-signing-key".into());
+    let addressing_style = match config
+        .get("addressing_style")
+        .and_then(|value| value.as_str())
+        .unwrap_or("path")
+    {
+        "path" => S3AddressingStyle::Path,
+        "virtual_host" => S3AddressingStyle::VirtualHost,
+        other => return Err(format!("unknown S3 addressing_style `{other}`")),
+    };
+    let credential_mode = match config
+        .get("credential_mode")
+        .and_then(|value| value.as_str())
+        .unwrap_or("ambient")
+    {
+        "ambient" => S3CredentialMode::Ambient,
+        "static" => S3CredentialMode::Static,
+        "assume_role" => S3CredentialMode::AssumeRole,
+        other => return Err(format!("unknown S3 credential_mode `{other}`")),
+    };
+    let allow_http = config
+        .get("allow_http")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let access_key_id = store.secret(provider_key, "access_key_id").await?;
+    let secret_access_key = store.secret(provider_key, "secret_access_key").await?;
+    let session_token = store.secret(provider_key, "session_token").await?;
+    let external_id = store.secret(provider_key, "external_id").await?;
+    let role_arn = config
+        .get("role_arn")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     let s3 = forge_storage_s3::S3Config {
         bucket,
         region,
         endpoint,
         prefix,
-        signing_key: signing.into_bytes(),
-        public_base_url: public_base,
+        addressing_style,
+        allow_http,
+        credential_mode,
+        access_key_id,
+        secret_access_key,
+        session_token,
+        role_arn,
+        external_id,
     };
-    let ak = store
-        .secret(provider_key, "access_key")
-        .await?
-        .ok_or("s3.access_key required")?;
-    let sk = store
-        .secret(provider_key, "secret_key")
-        .await?
-        .ok_or("s3.secret_key required")?;
-    #[cfg(feature = "storage-s3")]
-    {
-        let live = forge_storage_s3::S3ObjectStore::connect_static(s3, ak, sk)
-            .await
-            .map_err(|e| e.to_string())?;
-        Ok(Arc::new(live))
-    }
-    #[cfg(not(feature = "storage-s3"))]
-    {
-        let _ = (ak, sk);
-        // Without `storage-s3`/live SDK, keep a deterministic fake backend so Admin
-        // save/test still exercises the HotSwap path.
-        Ok(Arc::new(forge_storage_s3::S3ObjectStore::fake(s3)))
-    }
+    let backend = S3ObjectStore::fingerprint(&s3);
+    let store = S3ObjectStore::connect(s3).map_err(|error| error.to_string())?;
+    Ok((
+        Arc::new(store),
+        ObjectBackendRef {
+            provider: provider_key.to_string(),
+            fingerprint: backend,
+        },
+    ))
+}
+
+pub fn build_local_from_defaults(
+    root: &PathBuf,
+    signing_key: &[u8],
+) -> Result<(Arc<dyn ObjectStore>, ObjectBackendRef), String> {
+    let store = LocalObjectStore::new(root.clone(), signing_key.to_vec())
+        .map_err(|error| error.to_string())?;
+    let backend = store.backend_ref().clone();
+    Ok((Arc::new(store), backend))
 }
