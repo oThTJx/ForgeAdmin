@@ -8,8 +8,10 @@ bundles = ["base", "admin"]
 enabled = true
 bootstrap_seed = "default"
 
-# Optional assistant (Plan 3B). Ignored unless built with `--features assistant`
-# (also needs `module-ai` + configured AI routes/credentials at runtime).
+# Optional assistant policy. Compiling `--features assistant` only makes the
+# Module available; this default Profile does NOT enable forge.module.assistant.
+# Use apps/forge-admin/profile.assistant.toml (bundles includes "assistant") or
+# an explicit Module row to mount chat/KB routes.
 [assistant.operator]
 instructions = "You are the Forge operator assistant. Use the docs.search tool for product guidance and never invent SQL."
 locale = "zh-CN"
@@ -31,8 +33,7 @@ tools = ["docs.search"]
 max_turns = 10
 handoff_queue = "support"
 
-# Optional knowledge base (Plan 3B Task 13 / 0.4). Requires `--features assistant`
-# (pulls assistant-kb).
+# Knowledge base policy for forge.module.assistant (when Profile-enabled).
 [assistant.knowledge]
 enabled = true
 tool = "docs.search"

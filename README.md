@@ -63,11 +63,13 @@ Login: username `admin`, password = `FORGE_ADMIN_PASSWORD`. Entry `admin`.
 
 Default binary links **orders + crm + health + worker**. Profile TOML may carry
 `[ai]` / `[assistant.*]` / `[agent.runs]` **policy text**, but routes and DI
-only activate when you build the matching Cargo features:
+only activate when you **both** compile the matching Cargo feature **and**
+enable the Module (or policy) in the Profile:
 
 ```bash
 # Operator/customer assistant + KB (needs OPENAI_API_KEY / provider env)
-cargo run -p forge-admin-server --features assistant
+cargo run -p forge-admin-server --features assistant -- \
+  --profile apps/forge-admin/profile.assistant.toml
 
 # Durable agent runs (+ optional case-analysis tracer)
 cargo run -p forge-admin-server --features agent-run,module-case-analysis

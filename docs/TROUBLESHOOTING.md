@@ -92,9 +92,11 @@ See also [`ops/AI-MODEL-GATEWAY.md`](ops/AI-MODEL-GATEWAY.md).
 
 ### AI pages exist but chat route is missing
 
-AI Admin pages require `--features module-ai` and an enabled Module. Assistant
-chat additionally requires `--features assistant`. Rebuild the API with the
-needed features.
+AI Admin pages require `--features module-ai` and an enabled `forge.module.ai`
+row. Assistant chat additionally needs `--features assistant` (or
+`module-assistant`) **and** a Profile that enables `forge.module.assistant`
+(for example `--profile apps/forge-admin/profile.assistant.toml`). Compiling
+the feature alone does not mount routes.
 
 ### `missing credentials for ...`
 

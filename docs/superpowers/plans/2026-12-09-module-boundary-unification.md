@@ -679,11 +679,11 @@ git commit -m "refactor(host): assemble assistant through the module registry"
   - Entry docs (`GETTING-STARTED`, root `README`, `apps/forge-admin/README`) no longer
     imply `--features assistant` alone enables routes.
 
-- [ ] **Step 1: Remove `requires` from every `modules.toml` row**
+- [x] **Step 1: Remove `requires` from every `modules.toml` row**
 
 Keep `id`, `crate`, `api`, `descriptor`, `contract_version`, `feature`, and `build`.
 
-- [ ] **Step 2: Update architecture and operator documentation**
+- [x] **Step 2: Update architecture and operator documentation**
 
 Document the feature/Profile distinction, the assistant Module graph, and the required assistant
 Bundle opt-in. Update `profile.toml` comments to distinguish compile-time availability from runtime
@@ -700,7 +700,7 @@ enablement without adding the assistant bundle to the default Profile. Rewrite e
 - `assistant` as a compatibility feature alias
 - why default boots keep assistant disabled
 
-- [ ] **Step 3: Run module and documentation checks**
+- [x] **Step 3: Run module and documentation checks**
 
 Run: `node scripts/check-modules.mjs`
 
@@ -714,7 +714,7 @@ Run: `node scripts/check-admin-frontends.mjs`
 
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add modules.toml docs README.md apps/forge-admin/profile.toml apps/forge-admin/profile.assistant.toml apps/forge-admin/README.md
