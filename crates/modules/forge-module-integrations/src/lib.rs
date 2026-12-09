@@ -172,20 +172,6 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             icon: Some("ri:links-line".into()),
             ..MenuSeed::default()
         },
-        MenuSeed {
-            id: "system.infra.payment".into(),
-            parent_id: Some("system.infra".into()),
-            title: "支付配置".into(),
-            title_i18n: i18n_map("支付配置", "Payments"),
-            path: Some("/system/infra/payment".into()),
-            component_key: Some("system.infra.payment".into()),
-            permission: Some("integrations.payment.access".into()),
-            menu_type: "menu".into(),
-            sort: 5,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:links-line".into()),
-            ..MenuSeed::default()
-        },
     ]
 }
 

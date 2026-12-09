@@ -290,9 +290,55 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         }
     });
 
+    #[cfg(feature = "module-payment")]
+    let payment_slots = {
+        let payment_enabled = resolved
+            .modules
+            .iter()
+            .any(|row| row.enable && row.module == forge_module_payment::MODULE_ID);
+        if payment_enabled {
+            let catalog = integration_catalog
+                .clone()
+                .ok_or("payment requires integrations application catalog")?;
+            let store: Arc<dyn forge_module_payment::PaymentStore> =
+                Arc::new(forge_module_payment::PgPaymentStore::new(db.clone()));
+            let adapters = Arc::new(
+                forge_module_payment_api::PaymentAdapterRegistry::new(Vec::new())
+                    .map_err(|error| error.to_string())?,
+            );
+            let resolvers = Arc::new(
+                forge_module_payment_api::PayableResolverRegistry::new(Vec::new())
+                    .map_err(|error| error.to_string())?,
+            );
+            let service: Arc<dyn forge_module_payment_api::PaymentService> =
+                Arc::new(forge_module_payment::DefaultPaymentService::new(
+                    store.clone(),
+                    adapters.clone(),
+                    resolvers,
+                    catalog.clone(),
+                    Arc::new(forge_module_payment::SystemPaymentClock),
+                    Arc::new(forge_module_payment::UuidPaymentIdGenerator),
+                ));
+            let webhooks = Arc::new(forge_module_payment::PaymentWebhookService::new(
+                store,
+                adapters,
+                catalog,
+                Arc::new(forge_module_payment::SystemPaymentClock),
+                Arc::new(forge_module_payment::UuidPaymentIdGenerator),
+            ));
+            Some(forge_module_payment::PaymentAssembleSlots {
+                runtime: forge_module_payment::PaymentRuntime { service, webhooks },
+            })
+        } else {
+            None
+        }
+    };
+
     let extra = wiring::modules::ExtraAssembleSlots {
         integration_catalog,
         integrations: integrations_slots,
+        #[cfg(feature = "module-payment")]
+        payment: payment_slots,
         #[cfg(feature = "member")]
         member: member_slots,
     };

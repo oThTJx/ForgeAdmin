@@ -44,6 +44,12 @@ pub fn forge_module_integrations(host: &HostServices) -> ModuleResult<Arc<dyn Co
     )
 }
 
+#[cfg(feature = "module-payment")]
+pub fn forge_module_payment(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let slots = host.require_payment()?;
+    forge_module_payment::build(slots.clone())
+}
+
 #[cfg(feature = "member")]
 pub fn forge_module_member(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
     let slots = host.require_member()?;

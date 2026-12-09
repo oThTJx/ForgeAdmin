@@ -203,6 +203,8 @@ pub struct ExtraAssembleSlots {
     pub integration_catalog:
         Option<std::sync::Arc<dyn forge_module_integrations_api::IntegrationCatalog>>,
     pub integrations: Option<IntegrationsAssembleSlots>,
+    #[cfg(feature = "module-payment")]
+    pub payment: Option<forge_module_payment::PaymentAssembleSlots>,
     #[cfg(feature = "member")]
     pub member: Option<MemberAssembleSlots>,
 }

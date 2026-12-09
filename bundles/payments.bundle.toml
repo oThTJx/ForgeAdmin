@@ -1,0 +1,6 @@
+name = "payments"
+
+[[modules]]
+id = "payment"
+module = "forge.module.payment"
+enable = true

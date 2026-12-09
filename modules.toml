@@ -47,6 +47,14 @@ contract_version = "0.1.0"
 feature = ""
 
 [[module]]
+id = "forge.module.payment"
+crate = "forge-module-payment"
+api = "forge-module-payment-api"
+descriptor = "PaymentModule::catalog_descriptor"
+contract_version = "0.1.0"
+feature = "module-payment"
+
+[[module]]
 id = "forge.module.ai"
 crate = "forge-module-ai"
 api = "forge-module-ai-api"

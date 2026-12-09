@@ -99,6 +99,7 @@ impl MemberModule {
             .try_version(env!("CARGO_PKG_VERSION"))
             .expect("CARGO_PKG_VERSION must be valid semver")
             .provides("member.auth")
+            .provides("payer.auth")
             .requires("integrations.vault")
     }
 }

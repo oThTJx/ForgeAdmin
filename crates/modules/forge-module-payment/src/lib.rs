@@ -22,3 +22,117 @@ pub use store::{
     PaymentStore,
 };
 pub use webhooks::PaymentWebhookService;
+
+use forge_admin_runtime::{
+    i18n_map, MenuContribution, MenuSeed, MigrationContribution, PermissionContribution,
+};
+use forge_assembly::{ContributedModule, ModuleContributions};
+use forge_kernel::module::{
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
+};
+use forge_module_payment_api::PaymentService;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+pub const MODULE_ID: &str = "forge.module.payment";
+
+#[derive(Clone)]
+pub struct PaymentRuntime {
+    pub service: Arc<dyn PaymentService>,
+    pub webhooks: Arc<PaymentWebhookService>,
+}
+
+#[derive(Clone)]
+pub struct PaymentAssembleSlots {
+    pub runtime: PaymentRuntime,
+}
+
+pub struct PaymentModule {
+    runtime: PaymentRuntime,
+}
+
+impl PaymentModule {
+    pub fn new(runtime: PaymentRuntime) -> Self {
+        Self { runtime }
+    }
+
+    pub fn catalog_descriptor() -> ModuleDescriptor {
+        ModuleDescriptor::new(MODULE_ID)
+            .try_version(env!("CARGO_PKG_VERSION"))
+            .expect("CARGO_PKG_VERSION must be valid semver")
+            .provides("payments")
+            .provides("jobs.payments")
+            .requires("integrations.vault")
+            .requires("jobs.queue")
+            .requires("platform.secrets")
+            .requires("payer.auth")
+    }
+
+    fn menus() -> Vec<MenuSeed> {
+        vec![MenuSeed {
+            id: "system.infra.payment".into(),
+            parent_id: Some("system.infra".into()),
+            title: "支付配置".into(),
+            title_i18n: i18n_map("支付配置", "Payments"),
+            path: Some("/system/infra/payment".into()),
+            component_key: Some("system.infra.payment".into()),
+            permission: Some("payment.access".into()),
+            menu_type: "menu".into(),
+            sort: 5,
+            owner_id: MODULE_ID.into(),
+            icon: Some("ri:bank-card-line".into()),
+            ..MenuSeed::default()
+        }]
+    }
+
+    fn permissions() -> Vec<&'static str> {
+        vec![
+            "payment.access",
+            "payment.create",
+            "payment.update",
+            "payment.query",
+            "payment.refund",
+            "payment.reconcile",
+        ]
+    }
+}
+
+pub fn build(slots: PaymentAssembleSlots) -> ModuleResult<Arc<dyn ContributedModule>> {
+    Ok(Arc::new(PaymentModule::new(slots.runtime)))
+}
+
+impl Module for PaymentModule {
+    fn descriptor(&self) -> ModuleDescriptor {
+        Self::catalog_descriptor()
+    }
+
+    fn initialize<'a>(
+        &'a self,
+        _ctx: &'a ModuleInitContext,
+    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn shutdown<'a>(
+        &'a self,
+        _ctx: &'a ModuleShutdownContext,
+    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for PaymentModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        let _ = &self.runtime;
+        Ok(ModuleContributions {
+            migrations: MigrationContribution::from_fragments(
+                MODULE_ID,
+                payment_migration_fragments(),
+            ),
+            menus: MenuContribution::from_seeds(Self::menus()),
+            permissions: PermissionContribution::from_codes(Self::permissions()),
+            ..ModuleContributions::default()
+        })
+    }
+}
