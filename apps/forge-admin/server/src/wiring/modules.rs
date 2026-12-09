@@ -206,12 +206,24 @@ pub struct ExtraAssembleSlots {
     pub member: Option<MemberAssembleSlots>,
 }
 
+/// Typed AI Module factory inputs (feature `module-ai`).
+#[cfg(feature = "module-ai")]
+#[derive(Clone)]
+pub struct AiAssembleSlots {
+    pub secret_store: std::sync::Arc<dyn forge_secret::SecretStore>,
+    pub gateway: forge_module_ai::SharedAiGateway,
+    pub audit: forge_admin_runtime::SharedAudit,
+    pub snapshot: forge_model::SnapshotStore,
+    pub bootstrap: Option<forge_module_ai::AiBootstrapSeed>,
+}
+
 /// Admin host path: typed [`HostServices`] then [`build_modules`].
 pub async fn assemble(
     db: &PgDatabase,
     resolved: &ResolvedProfile,
     messaging: Option<MessagingAssembleSlots>,
     extra: ExtraAssembleSlots,
+    #[cfg(feature = "module-ai")] ai: Option<AiAssembleSlots>,
 ) -> Result<ModuleAssembly, String> {
     let executor: Arc<dyn Executor> = Arc::new(db.clone());
     #[cfg_attr(not(feature = "module-distribution"), allow(unused_mut))]
@@ -219,6 +231,8 @@ pub async fn assemble(
         executor: Some(SharedExecutor(executor)),
         messaging,
         extra,
+        #[cfg(feature = "module-ai")]
+        ai,
         ..HostServices::default()
     };
     // Seed one DistributionService instance for distribution + mall/affiliate factories.

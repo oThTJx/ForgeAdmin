@@ -1,8 +1,23 @@
-use forge_kernel::module::Module;
+use std::sync::Arc;
+
+use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
+use forge_model::SnapshotStore;
 use forge_module_ai::{
     build, catalog_descriptor, credential_is_admin_resource, menu_seeds, permission_codes,
-    resource_definitions, AiModule, MENU_COMPONENT_KEYS, MODULE_ID,
+    resource_definitions, AiBootstrapSeed, AiModule, AiModuleBuildInput, NoopAiGateway,
+    SharedAiGateway, MENU_COMPONENT_KEYS, MODULE_ID,
 };
+use forge_secret::MemorySecretStore;
+
+fn build_input() -> AiModuleBuildInput {
+    AiModuleBuildInput {
+        secret_store: Arc::new(MemorySecretStore::default()),
+        gateway: Arc::new(NoopAiGateway) as SharedAiGateway,
+        audit: Arc::new(MemoryAuditLog::new()) as SharedAudit,
+        snapshot: SnapshotStore::empty(),
+        bootstrap: None,
+    }
+}
 
 #[test]
 fn descriptor_id_and_seams() {
@@ -10,8 +25,8 @@ fn descriptor_id_and_seams() {
     assert_eq!(d.id.as_str(), MODULE_ID);
     assert!(d.provides.iter().any(|s| s == "ai.model_gateway"));
     assert!(d.requires.iter().any(|s| s == "platform.secrets"));
-    let module = AiModule;
-    assert_eq!(module.descriptor().id.as_str(), MODULE_ID);
+    let module = AiModule::catalog_descriptor();
+    assert_eq!(module.id.as_str(), MODULE_ID);
 }
 
 #[test]
@@ -59,7 +74,7 @@ fn permission_codes_cover_spec_matrix() {
 
 #[test]
 fn migration_owner_is_module_id() {
-    let module = build().expect("build");
+    let module = build(build_input()).expect("build");
     let contrib = module.contribute().expect("contribute");
     assert!(contrib.migrations.owners.iter().any(|o| o == MODULE_ID));
     assert!(!contrib.migrations.fragments.is_empty());
@@ -109,19 +124,20 @@ fn admin_resources_match_spec_and_exclude_credentials() {
 }
 
 #[test]
-fn contribute_exposes_resources_menus_permissions() {
-    let module = build().expect("build");
+fn contribute_exposes_resources_menus_permissions_and_routes() {
+    let module = build(build_input()).expect("build");
     let contrib = module.contribute().expect("contribute");
     assert!(!contrib.menus.seeds.is_empty());
     assert!(!contrib.permissions.codes.is_empty());
     assert!(!contrib.resources.resources.is_empty());
+    assert!(!contrib.protected_routes.catalog.routes().is_empty());
 }
 
 #[test]
-fn no_host_assembly_free_function_bypass_on_module_surface() {
-    // Task 16 contract: public assembly is `build` → ContributedModule only.
-    // Typed gateway host wiring arrives in Task 17; do not reintroduce host
-    // free-function assemblers on this crate root.
-    let _ = build().expect("build");
-    let _ = catalog_descriptor();
+fn bootstrap_seed_loads_without_secrets() {
+    let mut input = build_input();
+    input.bootstrap = Some(AiBootstrapSeed::default_seed());
+    let module = build(input).expect("build with seed");
+    let contrib = module.contribute().expect("contribute");
+    assert!(!contrib.protected_routes.catalog.routes().is_empty());
 }

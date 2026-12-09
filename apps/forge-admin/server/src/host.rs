@@ -291,8 +291,41 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         member: member_slots,
     };
 
+    // Audit sink is created before Module assemble so AI Admin HTTP can audit writes.
+    let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
+    let audit: Arc<dyn AuditSink> = pg_audit;
+
+    #[cfg(feature = "module-ai")]
+    let ai_slots = {
+        let ai_enabled = resolved
+            .modules
+            .iter()
+            .any(|row| row.enable && row.module == forge_module_ai::MODULE_ID);
+        if ai_enabled {
+            let gateway: forge_module_ai::SharedAiGateway =
+                Arc::new(forge_module_ai::NoopAiGateway);
+            Some(wiring::modules::AiAssembleSlots {
+                secret_store: platform_secrets.clone(),
+                gateway,
+                audit: audit.clone(),
+                snapshot: forge_model::SnapshotStore::empty(),
+                bootstrap: Some(forge_module_ai::AiBootstrapSeed::default_seed()),
+            })
+        } else {
+            None
+        }
+    };
+
     // assemble = register Contributions → capability catalog preflight.
-    let mut modules = wiring::modules::assemble(&db, &resolved, messaging_slots, extra).await?;
+    let mut modules = wiring::modules::assemble(
+        &db,
+        &resolved,
+        messaging_slots,
+        extra,
+        #[cfg(feature = "module-ai")]
+        ai_slots,
+    )
+    .await?;
     let capability_ids: Vec<String> = modules
         .capability_catalog
         .inspect()
@@ -335,8 +368,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     );
     let storage = wiring::storage::build(&config, &db, objects_driver).await?;
 
-    let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
-    let audit: Arc<dyn AuditSink> = pg_audit;
     let uow: Arc<dyn AdminUnitOfWork> = Arc::new(db.clone());
     // Keep a copy for OpenAPI CRUD docs — `build_runtime` consumes the vec.
     let openapi_resources = modules.resources.clone();
@@ -513,7 +544,18 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             job_admin: Some(jobs.job_admin),
             messaging: messaging_http,
             integrations: integrations_http,
-            ai_policy: Some(ai_policy_http),
+            ai_policy: {
+                // Module Contribution owns `/admin/ai/*` when `module-ai` is compiled in.
+                #[cfg(feature = "module-ai")]
+                {
+                    let _ = ai_policy_http;
+                    None
+                }
+                #[cfg(not(feature = "module-ai"))]
+                {
+                    Some(ai_policy_http)
+                }
+            },
             realtime: Some(crate::http::RealtimeState {
                 hub: realtime_hub,
                 policy: Arc::new(config.ws_origins.clone()),

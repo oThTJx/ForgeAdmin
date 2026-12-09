@@ -2324,18 +2324,24 @@ dependencies = [
 name = "forge-module-ai"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "forge-admin-runtime",
  "forge-assembly",
+ "forge-auth",
  "forge-data-postgres",
  "forge-kernel",
  "forge-model",
  "forge-module-ai-api",
  "forge-secret",
+ "forge-web-axum",
+ "http 1.6.0",
  "serde",
  "serde_json",
  "sqlx",
  "thiserror",
  "tokio",
+ "tower 0.5.3",
+ "uuid",
 ]
 
 [[package]]

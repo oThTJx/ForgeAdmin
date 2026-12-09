@@ -99,6 +99,13 @@ pub fn forge_module_case_analysis(
 }
 
 #[cfg(feature = "module-ai")]
-pub fn forge_module_ai(_host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
-    forge_module_ai::build()
+pub fn forge_module_ai(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let slots = host.require_ai()?;
+    forge_module_ai::build(forge_module_ai::AiModuleBuildInput {
+        secret_store: slots.secret_store.clone(),
+        gateway: slots.gateway.clone(),
+        audit: slots.audit.clone(),
+        snapshot: slots.snapshot.clone(),
+        bootstrap: slots.bootstrap.clone(),
+    })
 }

@@ -1,24 +1,26 @@
 //! First-class AI gateway Module (`forge.module.ai`).
-//!
-//! Persistence/stores live alongside Contributions; Admin HTTP lands in Task 17.
 
 #![forbid(unsafe_code)]
 
+mod admin_plane;
 mod catalog;
+mod noop_gateway;
+mod routes;
 mod schema;
 mod seed;
 #[cfg(feature = "postgres")]
 mod store;
 
+pub use admin_plane::{AdminPlane, CredentialView, PromptAdminRecord, PromptVersionView};
+pub use noop_gateway::NoopAiGateway;
 pub use catalog::{
     credential_is_admin_resource, menu_seeds, permission_codes, resource_definitions,
     MENU_COMPONENT_KEYS,
 };
-
-/// Host fixture alias (matches other modules' `contributed_menu_seeds`).
-pub fn contributed_menu_seeds() -> Vec<forge_admin_runtime::MenuSeed> {
-    menu_seeds()
-}
+pub use routes::{
+    build_http_state, legacy_admin_paths, owned_admin_paths, protected_routes, AiHttpState,
+    AiModuleBuildInput, SharedAdminPlane, SharedAiGateway,
+};
 pub use schema::{migration_fragments, schema_mentions_legacy_policy, SCHEMA_SQL};
 pub use seed::{AiBootstrapSeed, SeedPrompt, SeedRateLimitPolicy, SeedReport};
 
@@ -26,6 +28,11 @@ pub use seed::{AiBootstrapSeed, SeedPrompt, SeedRateLimitPolicy, SeedReport};
 pub use seed::apply_if_control_plane_empty;
 #[cfg(feature = "postgres")]
 pub use store::{ControlPlaneStore, PgBudgetLedger, PgInvocationSink, PgMediaJobSink};
+
+/// Host fixture alias (matches other modules' `contributed_menu_seeds`).
+pub fn contributed_menu_seeds() -> Vec<forge_admin_runtime::MenuSeed> {
+    menu_seeds()
+}
 
 use std::future::Future;
 use std::pin::Pin;
@@ -41,8 +48,10 @@ use forge_kernel::module::{
 
 pub const MODULE_ID: &str = "forge.module.ai";
 
-/// Lifecycle / Contribution owner. Host mounts HTTP in Task 17.
-pub struct AiModule;
+/// Lifecycle / Contribution owner.
+pub struct AiModule {
+    http: AiHttpState,
+}
 
 impl AiModule {
     pub fn catalog_descriptor() -> ModuleDescriptor {
@@ -59,8 +68,10 @@ pub fn catalog_descriptor() -> ModuleDescriptor {
     AiModule::catalog_descriptor()
 }
 
-pub fn build() -> ModuleResult<Arc<dyn ContributedModule>> {
-    Ok(Arc::new(AiModule))
+pub fn build(input: AiModuleBuildInput) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let http = build_http_state(input)
+        .map_err(|e| forge_kernel::module::ModuleError::Message(e.message().to_string()))?;
+    Ok(Arc::new(AiModule { http }))
 }
 
 pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
@@ -94,6 +105,7 @@ impl ContributedModule for AiModule {
             menus: MenuContribution::from_seeds(menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(resource_definitions()),
+            protected_routes: protected_routes(self.http.clone()),
             ..ModuleContributions::default()
         })
     }

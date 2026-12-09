@@ -17,7 +17,12 @@ forge-model = { workspace = true }
 forge-secret = { workspace = true }
 forge-kernel = { workspace = true }
 forge-assembly = { workspace = true }
-forge-admin-runtime = { workspace = true }
+forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
+forge-auth = { workspace = true, features = ["web"] }
+forge-web-axum = { workspace = true }
+axum = { workspace = true }
+http = { workspace = true }
+uuid = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -36,6 +41,11 @@ forge-model = { workspace = true }
 forge-module-ai-api = { workspace = true }
 forge-kernel = { workspace = true }
 forge-assembly = { workspace = true }
+forge-auth = { workspace = true, features = ["web"] }
+forge-web-axum = { workspace = true }
+axum = { workspace = true }
+tower = { workspace = true }
+http = { workspace = true }
 forge-data-postgres = { workspace = true }
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",

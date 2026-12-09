@@ -221,10 +221,16 @@ pub fn mount_product_routes(
         protected_catalog.merge(mounted.catalog);
     }
 
+    // Legacy Purpose-policy Admin routes — only when the unified AI Module is not compiled in.
+    #[cfg(not(feature = "module-ai"))]
     if let Some(ai_policy) = input.ai_policy {
         let mounted = crate::http::ai_policy::protected_routes(ai_policy);
         protected = protected.merge(mounted.router);
         protected_catalog.merge(mounted.catalog);
+    }
+    #[cfg(feature = "module-ai")]
+    {
+        let _ = input.ai_policy;
     }
 
     if let Some(realtime) = input.realtime {

@@ -22,6 +22,9 @@ pub struct HostServices {
     pub distribution_memory: Option<std::sync::Arc<MemoryDistributionService>>,
     #[cfg(feature = "module-distribution")]
     pub distribution_shared: Option<SharedDistributionService>,
+    /// AI Module assemble slots (feature `module-ai`).
+    #[cfg(feature = "module-ai")]
+    pub ai: Option<crate::wiring::modules::AiAssembleSlots>,
 }
 
 impl HostServices {
@@ -59,5 +62,17 @@ impl HostServices {
         self.distribution_shared
             .clone()
             .ok_or(ModuleError::MissingService("SharedDistributionService"))
+    }
+
+    #[cfg(feature = "module-ai")]
+    pub fn require_ai(&self) -> ModuleResult<&crate::wiring::modules::AiAssembleSlots> {
+        self.ai
+            .as_ref()
+            .ok_or(ModuleError::MissingService("AiAssembleSlots"))
+    }
+
+    #[cfg(feature = "module-ai")]
+    pub fn require_ai_gateway(&self) -> ModuleResult<forge_module_ai::SharedAiGateway> {
+        Ok(self.require_ai()?.gateway.clone())
     }
 }
