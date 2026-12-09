@@ -1,7 +1,12 @@
 use forge_module_ai_api::{
     AiError, EmbeddingRequest, ModelInvocation, ModelRequest, OperationKind, RealtimeInvocation,
-    RealtimeRequest, RouteKey,
+    RealtimeRequest, RouteKey, MODULE_ID,
 };
+
+#[test]
+fn module_id_is_stable() {
+    assert_eq!(MODULE_ID, "forge.module.ai");
+}
 
 #[test]
 fn route_key_rejects_invalid_segments() {

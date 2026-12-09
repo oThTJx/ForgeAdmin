@@ -1,0 +1,15 @@
+[package]
+name = "forge-module-assistant"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "First-class AI assistant Module (forge.module.assistant)"
+publish = false
+
+[dependencies]
+forge-kernel = { workspace = true }
+forge-module-ai-api = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

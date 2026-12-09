@@ -48,7 +48,7 @@ use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 
-pub const MODULE_ID: &str = "forge.module.ai";
+pub use forge_module_ai_api::MODULE_ID;
 
 /// Lifecycle / Contribution owner.
 pub struct AiModule {
