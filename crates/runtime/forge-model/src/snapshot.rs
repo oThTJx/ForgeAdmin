@@ -127,6 +127,10 @@ pub struct AdmissionPolicyCatalog {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AdmissionPolicyRecord {
     pub id: String,
+    #[serde(default)]
+    pub version: u64,
+    #[serde(default)]
+    pub policy: crate::preset::RateLimitPolicy,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -137,6 +141,15 @@ pub struct BudgetPolicyCatalog {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BudgetPolicyRecord {
     pub id: String,
+    #[serde(default)]
+    pub version: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    pub budget_micros: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alert_threshold_bps: Option<u32>,
 }
 
 #[derive(Debug, Clone)]

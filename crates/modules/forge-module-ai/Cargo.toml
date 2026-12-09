@@ -1,0 +1,40 @@
+[package]
+name = "forge-module-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Optional AI model gateway control-plane module"
+publish = false
+
+[features]
+default = []
+postgres = ["dep:forge-data-postgres", "dep:sqlx", "dep:tokio"]
+
+[dependencies]
+forge-module-ai-api = { workspace = true }
+forge-model = { workspace = true }
+forge-secret = { workspace = true }
+forge-admin-runtime = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, optional = true, features = ["rt-multi-thread", "macros"] }
+forge-data-postgres = { workspace = true, optional = true }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "json",
+], optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+forge-secret = { workspace = true }
+forge-model = { workspace = true }
+forge-module-ai-api = { workspace = true }
+forge-data-postgres = { workspace = true }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+] }
+serde_json = { workspace = true }
