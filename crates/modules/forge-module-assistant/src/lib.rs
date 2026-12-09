@@ -10,7 +10,10 @@ mod runtime;
 mod store;
 
 pub use catalog::catalog_descriptor;
-pub use http::{operator_routes, PERMISSION_CHAT};
+pub use http::{
+    customer_routes, operator_routes, CustomerSessionSigner, CUSTOMER_SESSION_SECRET_ENV,
+    PERMISSION_CHAT,
+};
 pub use runtime::{
     AssistantRuntimeSlot, AssistantRuntimeState, AssistantStartupError, CustomerRuntimeState,
     OperatorRuntimeState,
@@ -65,11 +68,15 @@ impl Module for AssistantModule {
 
 impl ContributedModule for AssistantModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
-        Ok(ModuleContributions {
+        let mut contrib = ModuleContributions {
             protected_routes: operator_routes(self.runtime.clone()),
             menus: MenuContribution::from_seeds(menus::menu_seeds()),
             permissions: PermissionContribution::from_codes(menus::permission_codes()),
             ..ModuleContributions::default()
-        })
+        };
+        if self.runtime.has_customer() {
+            contrib.public_routes = customer_routes(self.runtime.clone());
+        }
+        Ok(contrib)
     }
 }
