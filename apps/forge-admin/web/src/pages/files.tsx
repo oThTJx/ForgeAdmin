@@ -4,9 +4,17 @@ import {
   formatBytes,
   formatDateTime,
   hasPermission,
-  useIdentity,
   type FileRow,
 } from "@/admin";
+import { useIdentity } from "@/admin/auth/identity";
+import { adminQueryKeys } from "@/admin/query/keys";
+import {
+  acceptedExtensions,
+  bytesToMiB,
+  formatForFilename,
+  validateCandidateFile,
+} from "@/admin/modules/storage/model";
+import type { StorageCapabilities } from "@/admin/modules/storage/types";
 import { resolveUploadTarget } from "@/admin/modules/integrations/model";
 import {
   App,
@@ -19,7 +27,7 @@ import {
   Typography,
   Upload,
 } from "antd";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
@@ -27,6 +35,31 @@ import { adminApi, client } from "../forge-client";
 import { ListSurfacePending } from "../shell/list-surface";
 import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";
+
+function formatMiBLabel(bytes: number): string {
+  const mib = bytesToMiB(bytes);
+  return Number.isInteger(mib) ? String(mib) : mib.toFixed(1);
+}
+
+function emptyCapabilities(): StorageCapabilities {
+  return {
+    upload_mode: "api_proxy",
+    quota_bytes_per_owner: 0,
+    default_policy: {
+      policy_key: "default",
+      boundary_revision: 0,
+      policy_revision: 0,
+      max_file_bytes: 0,
+      allowed_formats: [],
+      max_image_width: 0,
+      max_image_height: 0,
+      max_image_pixels: 0,
+      quota_bytes_per_owner: 0,
+      upload_intent_ttl_secs: 0,
+    },
+    format_catalog: [],
+  };
+}
 
 export function FilesPage() {
   const { t, i18n } = useTranslation();
@@ -43,7 +76,7 @@ export function FilesPage() {
   const [uploading, setUploading] = useState(false);
 
   const resource = useAsyncResource(
-    ["storage", "files", page, pageSize, query],
+    adminQueryKeys.storage.files(page, pageSize, query),
     useCallback(
       () => adminApi.files({ page, page_size: pageSize, q: query || undefined }),
       [page, pageSize, query],
@@ -56,24 +89,69 @@ export function FilesPage() {
     },
     { onError: (text) => message.error(text) },
   );
+  const capabilities = useAsyncResource(
+    adminQueryKeys.storage.capabilities(),
+    useCallback(async () => adminApi.fileCapabilities(), []),
+    emptyCapabilities(),
+  );
+
   const rows = resource.data.data ?? [];
   const total = resource.data.total ?? 0;
   const hasRows = rows.length > 0;
   const usageBytes = resource.data.usage_bytes ?? 0;
   const quotaBytes = resource.data.quota_bytes ?? 0;
+  const capsReady =
+    !capabilities.initialLoading &&
+    !capabilities.error &&
+    capabilities.data.format_catalog.length > 0 &&
+    capabilities.data.default_policy.max_file_bytes > 0;
+  const policy = capabilities.data.default_policy;
+  const catalog = capabilities.data.format_catalog;
+  const accept = useMemo(
+    () => (capsReady ? acceptedExtensions(catalog).join(",") : undefined),
+    [capsReady, catalog],
+  );
+  const formatLabels = useMemo(() => {
+    const locale = i18n.language === "zh-CN" ? "zh-CN" : "en-US";
+    return catalog
+      .filter((format) => policy.allowed_formats.map(String).includes(String(format.id)))
+      .map((format) => format.name[locale] ?? format.id)
+      .join(", ");
+  }, [catalog, i18n.language, policy.allowed_formats]);
+  const showFormatColumn = rows.some((row) => row.format);
+  const showDimensionsColumn = rows.some(
+    (row) => row.image_width != null && row.image_height != null,
+  );
+
+  const translateValidation = (reason: string | null): string | null => {
+    if (!reason) return null;
+    if (reason.includes("format")) return t("files.unsupportedFormat");
+    if (reason.includes("too large")) return t("files.fileTooLarge");
+    return reason;
+  };
 
   const upload = async () => {
-    if (!file) return;
+    if (!file || !capsReady) return;
+    const invalid = translateValidation(validateCandidateFile(file, policy, catalog));
+    if (invalid) {
+      message.error(invalid);
+      return;
+    }
+    const format = formatForFilename(catalog, file.name);
+    if (!format) {
+      message.error(t("files.unsupportedFormat"));
+      return;
+    }
     setUploading(true);
     try {
       const intent = await adminApi.createUploadUrl({
         filename: file.name,
-        content_type: file.type || "application/octet-stream",
+        content_type: format.content_type,
         expected_size: file.size,
       });
       const headers = new Headers(intent.headers ?? {});
       if (!headers.has("content-type")) {
-        headers.set("content-type", file.type || "application/octet-stream");
+        headers.set("content-type", format.content_type);
       }
       const target = resolveUploadTarget(client.baseUrl, intent);
       // query-boundary-exception: signed upload target is an explicit command.
@@ -127,7 +205,14 @@ export function FilesPage() {
       subtitle={t("files.subtitle")}
       extra={
         <Space wrap>
-          <Button icon={<ReloadOutlined />} loading={resource.loading} onClick={() => void resource.reload()}>
+          <Button
+            icon={<ReloadOutlined />}
+            loading={resource.loading || capabilities.loading}
+            onClick={() => {
+              void resource.reload();
+              void capabilities.reload();
+            }}
+          >
             {t("common.refresh")}
           </Button>
           {allowDelete ? (
@@ -146,13 +231,26 @@ export function FilesPage() {
             </Button>
           ) : null}
           {allowUpload ? (
-            <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>
+            <Button
+              type="primary"
+              icon={<UploadOutlined />}
+              disabled={!capsReady}
+              onClick={() => setUploadOpen(true)}
+            >
               {t("common.upload")}
             </Button>
           ) : null}
         </Space>
       }
     >
+      {capabilities.error ? (
+        <AdminState
+          tone="error"
+          title={t("files.capabilitiesFailed")}
+          description={capabilities.error}
+          action={<Button onClick={() => void capabilities.reload()}>{t("common.retry")}</Button>}
+        />
+      ) : null}
       <Space wrap style={{ marginBottom: 12 }}>
         <Input.Search
           allowClear
@@ -215,6 +313,29 @@ export function FilesPage() {
             },
             { title: t("files.size"), dataIndex: "size", width: 120, render: (value: number) => formatBytes(value) },
             { title: t("files.type"), dataIndex: "content_type", width: 200, ellipsis: true },
+            ...(showFormatColumn
+              ? [
+                  {
+                    title: t("files.format"),
+                    dataIndex: "format",
+                    width: 120,
+                    render: (value?: string | null) => value || "-",
+                  },
+                ]
+              : []),
+            ...(showDimensionsColumn
+              ? [
+                  {
+                    title: t("files.dimensions"),
+                    key: "dimensions",
+                    width: 140,
+                    render: (_: unknown, row: FileRow) =>
+                      row.image_width != null && row.image_height != null
+                        ? `${row.image_width}×${row.image_height}`
+                        : "-",
+                  },
+                ]
+              : []),
             { title: t("files.uploader"), dataIndex: "uploaded_by", width: 180, ellipsis: true },
             {
               title: t("common.time"),
@@ -246,7 +367,7 @@ export function FilesPage() {
         title={t("files.uploadTitle")}
         open={uploadOpen}
         confirmLoading={uploading}
-        okButtonProps={{ disabled: !file }}
+        okButtonProps={{ disabled: !file || !capsReady }}
         onOk={() => void upload()}
         onCancel={() => {
           setUploadOpen(false);
@@ -256,9 +377,19 @@ export function FilesPage() {
         cancelText={t("common.cancel")}
       >
         <Upload.Dragger
-          accept="*"
+          accept={accept}
           maxCount={1}
           beforeUpload={(next) => {
+            if (!capsReady) {
+              message.error(t("files.uploadHintUnavailable"));
+              return Upload.LIST_IGNORE;
+            }
+            const invalid = translateValidation(validateCandidateFile(next, policy, catalog));
+            if (invalid) {
+              message.error(invalid);
+              setFile(null);
+              return Upload.LIST_IGNORE;
+            }
             setFile(next);
             return false;
           }}
@@ -269,7 +400,14 @@ export function FilesPage() {
             <InboxOutlined />
           </p>
           <p className="ant-upload-text">{t("files.dropHint")}</p>
-          <p className="ant-upload-hint">{t("files.uploadHint")}</p>
+          <p className="ant-upload-hint">
+            {capsReady
+              ? t("files.uploadHint", {
+                  size: formatMiBLabel(policy.max_file_bytes),
+                  formats: formatLabels || "-",
+                })
+              : t("files.uploadHintUnavailable")}
+          </p>
         </Upload.Dragger>
       </Modal>
     </AdminPage>

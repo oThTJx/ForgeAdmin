@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { App, ConfigProvider } from "antd";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { I18nextProvider } from "react-i18next";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fieldVisible,
   fieldRequired,
@@ -9,6 +14,29 @@ import {
   backendIdentityChanged,
   type ProviderCard,
 } from "../../src/admin/modules/integrations/model";
+import i18n from "../../src/i18n";
+import { FilesPage } from "../../src/pages/files";
+
+const api = vi.hoisted(() => ({
+  files: vi.fn(),
+  fileCapabilities: vi.fn(),
+  createUploadUrl: vi.fn(),
+  completeUpload: vi.fn(),
+  reaperFiles: vi.fn(),
+  downloadFile: vi.fn(),
+  deleteFile: vi.fn(),
+}));
+
+vi.mock("@/forge-client", () => ({
+  adminApi: api,
+  client: { baseUrl: "/api" },
+}));
+
+vi.mock("@/admin/auth/identity", () => ({
+  useIdentity: () => ({
+    data: { permissions: ["*", "storage.upload", "storage.delete"] },
+  }),
+}));
 
 function provider(provider_key: string, kind = "storage"): ProviderCard {
   return {
@@ -20,6 +48,89 @@ function provider(provider_key: string, kind = "storage"): ProviderCard {
     fields: [],
     connection: null,
   };
+}
+
+const formats = [
+  {
+    id: "png",
+    kind: "image",
+    name: { "zh-CN": "PNG", "en-US": "PNG" },
+    content_type: "image/png",
+    extensions: ["png"],
+    image: true,
+  },
+  {
+    id: "jpeg",
+    kind: "image",
+    name: { "zh-CN": "JPEG", "en-US": "JPEG" },
+    content_type: "image/jpeg",
+    extensions: ["jpg", "jpeg"],
+    image: true,
+  },
+];
+
+function defaultCapabilities(overrides?: {
+  max_file_bytes?: number;
+}) {
+  const max_file_bytes = overrides?.max_file_bytes ?? 2 * 1024 * 1024;
+  return {
+    upload_mode: "api_proxy" as const,
+    provider: "local",
+    backend_fingerprint: "local:test",
+    quota_bytes_per_owner: 0,
+    default_policy: {
+      policy_key: "default",
+      boundary_revision: 1,
+      policy_revision: 1,
+      max_file_bytes,
+      allowed_formats: ["png", "jpeg"],
+      max_image_width: 4096,
+      max_image_height: 4096,
+      max_image_pixels: 16_777_216,
+      quota_bytes_per_owner: 0,
+      upload_intent_ttl_secs: 900,
+    },
+    format_catalog: formats,
+  };
+}
+
+function wrap(ui: React.ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <I18nextProvider i18n={i18n}>
+          <ConfigProvider>
+            <App>{ui}</App>
+          </ConfigProvider>
+        </I18nextProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
+async function openUploadModal() {
+  await waitFor(() => {
+    const trigger = screen.getByRole("button", { name: /Upload/i });
+    expect(trigger.hasAttribute("disabled")).toBe(false);
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Upload/i }));
+  await screen.findByText(/Click or drop a file here/i);
+}
+
+function fileInput(): HTMLInputElement {
+  const input = document.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) {
+    throw new Error("file input missing");
+  }
+  return input;
+}
+
+async function chooseFile(file: File) {
+  await openUploadModal();
+  fireEvent.change(fileInput(), { target: { files: [file] } });
 }
 
 describe("storage presentation helpers", () => {
@@ -146,5 +257,100 @@ describe("storage presentation helpers", () => {
     );
     expect(source).not.toContain("fileToBase64");
     expect(source).not.toContain("uploadFile(");
+  });
+});
+
+describe("files page upload capabilities", () => {
+  beforeAll(async () => {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        dispatchEvent: () => false,
+      }),
+    });
+    const getComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element) =>
+      getComputedStyle(element),
+    );
+    await i18n.changeLanguage("en-US");
+  });
+
+  beforeEach(() => {
+    cleanup();
+    for (const fn of Object.values(api)) fn.mockReset();
+    api.files.mockResolvedValue({
+      data: [],
+      total: 0,
+      usage_bytes: 0,
+      quota_bytes: 0,
+    });
+    api.fileCapabilities.mockResolvedValue(defaultCapabilities());
+    api.createUploadUrl.mockResolvedValue({
+      intent_id: "intent-1",
+      delivery: "api_proxy",
+      url: "/files/upload?token=abc",
+      key: "objects/a",
+      expires_at: 1,
+      headers: {},
+    });
+    api.completeUpload.mockResolvedValue({
+      data: {
+        id: "f1",
+        name: "photo.jpeg",
+        size: 1,
+        content_type: "image/jpeg",
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, status: 200 }),
+    );
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("uses the default policy limit instead of hard-coded 20 MB", async () => {
+    api.fileCapabilities.mockResolvedValue(
+      defaultCapabilities({ max_file_bytes: 2 * 1024 * 1024 }),
+    );
+    wrap(<FilesPage />);
+    await openUploadModal();
+    expect(await screen.findByText(/2 MiB/)).toBeTruthy();
+    expect(screen.queryByText(/20 MB/)).toBeNull();
+  });
+
+  it("rejects an unknown extension before creating an upload intent", async () => {
+    wrap(<FilesPage />);
+    await chooseFile(new File(["x"], "bad.svg", { type: "image/svg+xml" }));
+    const uploadButtons = screen.getAllByRole("button", { name: /Upload/i });
+    fireEvent.click(uploadButtons[uploadButtons.length - 1]!);
+    await waitFor(() => expect(api.createUploadUrl).not.toHaveBeenCalled());
+  });
+
+  it("sends the canonical MIME for a JPEG alias", async () => {
+    wrap(<FilesPage />);
+    await chooseFile(new File(["x"], "photo.jpeg", { type: "image/jpeg" }));
+    const uploadButtons = screen.getAllByRole("button", { name: /Upload/i });
+    fireEvent.click(uploadButtons[uploadButtons.length - 1]!);
+    await waitFor(() =>
+      expect(api.createUploadUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          filename: "photo.jpeg",
+          content_type: "image/jpeg",
+          expected_size: 1,
+        }),
+      ),
+    );
   });
 });
