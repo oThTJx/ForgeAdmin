@@ -5,6 +5,7 @@ mod format;
 mod policy;
 mod policy_routes;
 mod policy_store;
+mod reservation;
 mod routes;
 mod store;
 
@@ -23,13 +24,14 @@ pub use policy_store::{
     BoundaryDraft, CreateUploadPolicy, MemoryUploadPolicyStore, PolicyStoreError,
     PolicyStoreFuture, UploadPolicyDraft, UploadPolicyStore,
 };
+pub use reservation::{ReservedUpload, UploadIntentInput, UploadReservationError};
 pub use routes::{
     protected_routes as storage_protected_routes, public_routes as storage_public_routes,
     SharedStorage, StorageHttpState,
 };
 pub use store::{
     guess_content_type, sha256_hex, validate_upload, FileFuture, FileRecord, FileResult, FileStore,
-    FileUploadIntent, MemoryFileStore, StorageConfig, StorageState,
+    FileUploadIntent, MemoryFileStore, StorageConfig, StorageState, UploadIntentPhase,
 };
 
 #[cfg(feature = "postgres")]
@@ -43,6 +45,7 @@ pub use pg_store::{
     PgFileStore, FILE_BACKEND_IDENTITY_SQL as PG_FILE_BACKEND_IDENTITY_SQL,
     INTENT_CLEANUP_SQL as PG_INTENT_CLEANUP_SQL, SCHEMA_SQL as PG_FILES_SCHEMA_SQL,
     UPLOAD_INTENTS_SCHEMA_SQL as PG_UPLOAD_INTENTS_SCHEMA_SQL,
+    UPLOAD_INTENT_POLICY_SQL as PG_UPLOAD_INTENT_POLICY_SQL,
 };
 
 use forge_admin_runtime::{i18n_map, AdminResourceSpec, MenuSeed, MigrationFragment};

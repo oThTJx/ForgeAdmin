@@ -150,6 +150,7 @@ async fn local_upload_token_binds_intent_key_type_size_and_expiry() {
         "uploads/a.png",
         "image/png",
         12,
+        "policy-digest",
         4_000_000_000_000,
     );
     let claims = verify_upload_token(b"secret", &token).expect("token");
@@ -160,6 +161,7 @@ async fn local_upload_token_binds_intent_key_type_size_and_expiry() {
             object_key: "uploads/a.png".into(),
             content_type: "image/png".into(),
             max_bytes: 12,
+            policy_digest: "policy-digest".into(),
             expires_at_unix_ms: 4_000_000_000_000,
         }
     );
@@ -170,13 +172,22 @@ async fn local_upload_token_binds_intent_key_type_size_and_expiry() {
         "uploads/b.png",
         "image/jpeg",
         13,
+        "other-policy-digest",
         4_000_000_000_001,
     );
     assert_ne!(token, different);
     assert!(matches!(
         verify_upload_token(
             b"secret",
-            &sign_upload_token(b"secret", "expired", "x", "text/plain", 1, 1)
+            &sign_upload_token(
+                b"secret",
+                "expired",
+                "x",
+                "text/plain",
+                1,
+                "policy-digest",
+                1
+            )
         ),
         Err(ObjectStoreError::Expired)
     ));

@@ -12,6 +12,7 @@ pub struct TokenClaims {
     pub object_key: String,
     pub content_type: String,
     pub max_bytes: u64,
+    pub policy_digest: String,
     pub expires_at_unix_ms: u64,
 }
 
@@ -21,10 +22,12 @@ pub fn sign_upload_token(
     object_key: &str,
     content_type: &str,
     max_bytes: u64,
+    policy_digest: &str,
     expires_at_unix_ms: u64,
 ) -> String {
-    let payload =
-        format!("up|{intent_id}|{object_key}|{content_type}|{max_bytes}|{expires_at_unix_ms}");
+    let payload = format!(
+        "up|{intent_id}|{object_key}|{content_type}|{max_bytes}|{policy_digest}|{expires_at_unix_ms}"
+    );
     encode(key, &payload)
 }
 
@@ -45,7 +48,9 @@ pub fn verify_upload_token(key: &[u8], token: &str) -> ObjectStoreResult<TokenCl
         .map_err(|_| ObjectStoreError::Forbidden("bad token signature".into()))?;
 
     let parts: Vec<_> = payload.split('|').collect();
-    let ["up", intent_id, object_key, content_type, max_bytes, expires] = parts.as_slice() else {
+    let ["up", intent_id, object_key, content_type, max_bytes, policy_digest, expires] =
+        parts.as_slice()
+    else {
         return Err(ObjectStoreError::Invalid("unknown token kind".into()));
     };
     let max_bytes = max_bytes
@@ -62,6 +67,7 @@ pub fn verify_upload_token(key: &[u8], token: &str) -> ObjectStoreResult<TokenCl
         object_key: (*object_key).to_string(),
         content_type: (*content_type).to_string(),
         max_bytes,
+        policy_digest: (*policy_digest).to_string(),
         expires_at_unix_ms,
     })
 }

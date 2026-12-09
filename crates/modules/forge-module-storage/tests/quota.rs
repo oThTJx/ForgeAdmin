@@ -1,11 +1,21 @@
 //! Per-owner storage quota accounting.
 
 use forge_module_storage::{
-    seeded_upload_boundary, seeded_upload_policies, FileRecord, FileStore, MemoryFileStore,
-    MemoryUploadPolicyStore, StorageConfig, StorageState,
+    resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, EffectiveUploadPolicy,
+    FileRecord, FileStore, MemoryFileStore, MemoryUploadPolicyStore, StorageConfig, StorageState,
+    UploadIntentPhase,
 };
 use forge_storage::{MemoryObjectStore, ObjectStoreRegistry};
 use std::sync::Arc;
+
+fn sample_policy() -> EffectiveUploadPolicy {
+    let boundary = seeded_upload_boundary();
+    let policy = seeded_upload_policies()
+        .into_iter()
+        .find(|policy| policy.key == "default")
+        .unwrap();
+    resolve_upload_policy(&boundary, &policy).unwrap()
+}
 
 #[tokio::test]
 async fn owner_usage_counts_only_own_files() {
@@ -108,6 +118,10 @@ async fn completion_rejects_quota_overrun_atomically() {
         completed_at_unix: None,
         cleanup_attempted_at_unix: None,
         cleanup_error: None,
+        policy: sample_policy(),
+        phase: UploadIntentPhase::Uploaded,
+        upload_lease_until_unix: None,
+        uploaded_at_unix: Some(1),
     };
     store.create_upload_intent(intent).await.unwrap();
     let second = FileRecord {

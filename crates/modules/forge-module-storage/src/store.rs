@@ -5,6 +5,7 @@
 //! metadata catalog and upload policy surface used by capability routes.
 
 use crate::policy_store::UploadPolicyStore;
+use crate::EffectiveUploadPolicy;
 use forge_storage::ObjectStoreRegistry;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -28,6 +29,16 @@ pub struct FileRecord {
 }
 
 /// Pending direct-upload reservation. Object keys are server-generated.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UploadIntentPhase {
+    Pending,
+    Uploading,
+    Uploaded,
+    Completed,
+    Expired,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FileUploadIntent {
     pub id: String,
@@ -42,6 +53,10 @@ pub struct FileUploadIntent {
     pub completed_at_unix: Option<u64>,
     pub cleanup_attempted_at_unix: Option<u64>,
     pub cleanup_error: Option<String>,
+    pub policy: EffectiveUploadPolicy,
+    pub phase: UploadIntentPhase,
+    pub upload_lease_until_unix: Option<u64>,
+    pub uploaded_at_unix: Option<u64>,
 }
 
 pub type FileResult<T> = Result<T, String>;
@@ -55,6 +70,14 @@ pub trait FileStore: Send + Sync {
     fn create_upload_intent(&self, intent: FileUploadIntent) -> FileFuture<'_, ()>;
     fn get_upload_intent(&self, id: String) -> FileFuture<'_, Option<FileUploadIntent>>;
     fn delete_upload_intent(&self, id: String) -> FileFuture<'_, ()>;
+    fn claim_upload_intent(
+        &self,
+        id: String,
+        now_unix: u64,
+        lease_until_unix: u64,
+    ) -> FileFuture<'_, FileUploadIntent>;
+    fn mark_upload_intent_uploaded(&self, id: String, uploaded_at_unix: u64) -> FileFuture<'_, ()>;
+    fn release_upload_claim(&self, id: String) -> FileFuture<'_, ()>;
     fn complete_upload_intent(
         &self,
         id: String,
@@ -302,6 +325,87 @@ impl FileStore for MemoryFileStore {
         })
     }
 
+    fn claim_upload_intent(
+        &self,
+        id: String,
+        now_unix: u64,
+        lease_until_unix: u64,
+    ) -> FileFuture<'_, FileUploadIntent> {
+        Box::pin(async move {
+            let mut guard = self.inner.lock().expect("poison");
+            let intent = guard
+                .intents
+                .iter_mut()
+                .find(|intent| intent.id == id)
+                .ok_or_else(|| format!("upload intent not found: {id}"))?;
+            match intent.phase {
+                UploadIntentPhase::Uploaded => {
+                    return Err(format!("upload intent already uploaded: {id}"))
+                }
+                UploadIntentPhase::Completed => {
+                    return Err(format!("upload intent already completed: {id}"))
+                }
+                UploadIntentPhase::Uploading
+                    if intent
+                        .upload_lease_until_unix
+                        .is_some_and(|lease| lease > now_unix) =>
+                {
+                    return Err(format!("upload intent has an active lease: {id}"))
+                }
+                UploadIntentPhase::Expired if now_unix > intent.expires_at_unix => {
+                    return Err(format!("upload intent expired: {id}"))
+                }
+                UploadIntentPhase::Pending
+                | UploadIntentPhase::Uploading
+                | UploadIntentPhase::Expired => {}
+            }
+            if now_unix > intent.expires_at_unix {
+                return Err(format!("upload intent expired: {id}"));
+            }
+            intent.phase = UploadIntentPhase::Uploading;
+            intent.upload_lease_until_unix = Some(lease_until_unix);
+            intent.uploaded_at_unix = None;
+            Ok(intent.clone())
+        })
+    }
+
+    fn mark_upload_intent_uploaded(&self, id: String, uploaded_at_unix: u64) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            let mut guard = self.inner.lock().expect("poison");
+            let intent = guard
+                .intents
+                .iter_mut()
+                .find(|intent| intent.id == id)
+                .ok_or_else(|| format!("upload intent not found: {id}"))?;
+            if intent.phase != UploadIntentPhase::Uploading {
+                return Err(format!("upload intent is not uploading: {id}"));
+            }
+            intent.phase = UploadIntentPhase::Uploaded;
+            intent.upload_lease_until_unix = None;
+            intent.uploaded_at_unix = Some(uploaded_at_unix);
+            Ok(())
+        })
+    }
+
+    fn release_upload_claim(&self, id: String) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            if let Some(intent) = self
+                .inner
+                .lock()
+                .expect("poison")
+                .intents
+                .iter_mut()
+                .find(|intent| intent.id == id)
+            {
+                if intent.phase == UploadIntentPhase::Uploading {
+                    intent.phase = UploadIntentPhase::Pending;
+                    intent.upload_lease_until_unix = None;
+                }
+            }
+            Ok(())
+        })
+    }
+
     fn complete_upload_intent(
         &self,
         id: String,
@@ -314,8 +418,13 @@ impl FileStore for MemoryFileStore {
                 Some(idx) => idx,
                 None => return Err(format!("upload intent not found: {id}")),
             };
-            if guard.intents[idx].completed_at_unix.is_some() {
+            if guard.intents[idx].completed_at_unix.is_some()
+                || guard.intents[idx].phase == UploadIntentPhase::Completed
+            {
                 return Err(format!("upload intent already completed: {id}"));
+            }
+            if guard.intents[idx].phase != UploadIntentPhase::Uploaded {
+                return Err(format!("upload intent is not uploaded: {id}"));
             }
             if guard.files.iter().any(|f| f.id == record.id) {
                 return Err(format!("file already exists: {}", record.id));
@@ -337,6 +446,7 @@ impl FileStore for MemoryFileStore {
                 }
             }
             guard.intents[idx].completed_at_unix = Some(now_unix());
+            guard.intents[idx].phase = UploadIntentPhase::Completed;
             guard.files.push(record);
             Ok(())
         })

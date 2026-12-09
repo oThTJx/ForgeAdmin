@@ -13,6 +13,7 @@ use forge_module_storage::{
     FileStore, MemoryFileStore, MemoryUploadPolicyStore, SharedStorage, StorageConfig, StorageState,
 };
 use forge_storage::{sign_upload_token, LocalObjectStore, ObjectStoreRegistry};
+use futures_util::StreamExt;
 use http::StatusCode;
 use std::sync::Arc;
 use support::{body_json, call, call_raw, storage_app};
@@ -149,7 +150,21 @@ async fn local_proxy_upload_streams_body_then_complete_succeeds() {
 async fn local_proxy_rejects_expired_token() {
     let fixture = fixture().await;
     let (intent_id, key, _) = issue_local_upload(&fixture).await;
-    let expired = sign_upload_token(b"upload-test-key", &intent_id, &key, "text/plain", 5, 1);
+    let intent = fixture
+        .metadata
+        .get_upload_intent(intent_id.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    let expired = sign_upload_token(
+        b"upload-test-key",
+        &intent_id,
+        &key,
+        "text/plain",
+        5,
+        &intent.policy.digest().unwrap(),
+        1,
+    );
     let response = call_raw(
         &fixture.router,
         "PUT",
@@ -164,6 +179,49 @@ async fn local_proxy_rejects_expired_token() {
         fixture.objects.head(&ObjectKey::new(key).unwrap()).await,
         Err(forge_contracts::storage::ObjectStoreError::NotFound(_))
     ));
+}
+
+#[tokio::test]
+async fn local_proxy_rejects_second_successful_put_for_same_intent() {
+    let fixture = fixture().await;
+    let (_, key, url) = issue_local_upload(&fixture).await;
+    let first = call_raw(
+        &fixture.router,
+        "PUT",
+        &url,
+        "",
+        b"hello".to_vec(),
+        Some("text/plain"),
+    )
+    .await;
+    assert_eq!(first.status(), StatusCode::NO_CONTENT);
+
+    let second = call_raw(
+        &fixture.router,
+        "PUT",
+        &url,
+        "",
+        b"other".to_vec(),
+        Some("text/plain"),
+    )
+    .await;
+    assert_eq!(second.status(), StatusCode::CONFLICT);
+    let stored = fixture
+        .objects
+        .open(&ObjectKey::new(key).unwrap())
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(
+        axum::body::Body::from_stream(
+            stored
+                .body
+                .map(|chunk| chunk.map_err(std::io::Error::other)),
+        ),
+        usize::MAX,
+    )
+    .await
+    .unwrap();
+    assert_eq!(bytes.as_ref(), b"hello");
 }
 
 #[tokio::test]

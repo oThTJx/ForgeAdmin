@@ -2,6 +2,7 @@
 #![cfg(feature = "postgres")]
 
 use crate::format::FileFormat;
+use crate::pg_store::UPLOAD_INTENT_POLICY_SQL;
 use crate::policy::{
     resolve_upload_policy, UploadBoundary, UploadPolicy, UploadPolicyOverrides, DEFAULT_POLICY_KEY,
 };
@@ -73,11 +74,10 @@ ON CONFLICT (key) DO NOTHING;
 "#;
 
 pub fn upload_policy_migration_fragments() -> Vec<MigrationFragment> {
-    vec![MigrationFragment::new(
-        1,
-        "upload-policy-v1",
-        UPLOAD_POLICY_SCHEMA_SQL,
-    )]
+    vec![
+        MigrationFragment::new(1, "upload-policy-v1", UPLOAD_POLICY_SCHEMA_SQL),
+        MigrationFragment::new(2, "upload-intent-policy-v2", UPLOAD_INTENT_POLICY_SQL),
+    ]
 }
 
 type BoundaryRow = (

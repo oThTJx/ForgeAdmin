@@ -4,7 +4,20 @@
 
 mod support;
 
-use forge_module_storage::{sha256_hex, FileRecord, FileStore, FileUploadIntent, MemoryFileStore};
+use forge_module_storage::{
+    resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, sha256_hex,
+    EffectiveUploadPolicy, FileRecord, FileStore, FileUploadIntent, MemoryFileStore,
+    UploadIntentPhase,
+};
+
+fn sample_policy() -> EffectiveUploadPolicy {
+    let boundary = seeded_upload_boundary();
+    let policy = seeded_upload_policies()
+        .into_iter()
+        .find(|policy| policy.key == "default")
+        .unwrap();
+    resolve_upload_policy(&boundary, &policy).unwrap()
+}
 
 fn sample_intent(id: &str, owner: &str) -> FileUploadIntent {
     FileUploadIntent {
@@ -20,7 +33,53 @@ fn sample_intent(id: &str, owner: &str) -> FileUploadIntent {
         completed_at_unix: None,
         cleanup_attempted_at_unix: None,
         cleanup_error: None,
+        policy: sample_policy(),
+        phase: UploadIntentPhase::Pending,
+        upload_lease_until_unix: None,
+        uploaded_at_unix: None,
     }
+}
+
+#[tokio::test]
+async fn uploaded_intent_rejects_second_claim() {
+    let store = MemoryFileStore::new();
+    let mut intent = sample_intent("i1", "alice");
+    intent.phase = UploadIntentPhase::Uploaded;
+    store.create_upload_intent(intent).await.unwrap();
+
+    let err = store
+        .claim_upload_intent("i1".into(), 100, 200)
+        .await
+        .unwrap_err();
+
+    assert!(err.contains("already uploaded"), "{err}");
+}
+
+#[tokio::test]
+async fn upload_claim_rejects_active_lease_and_allows_expired_retry() {
+    let store = MemoryFileStore::new();
+    store
+        .create_upload_intent(sample_intent("i2", "alice"))
+        .await
+        .unwrap();
+
+    let claimed = store
+        .claim_upload_intent("i2".into(), 100, 200)
+        .await
+        .unwrap();
+    assert_eq!(claimed.phase, UploadIntentPhase::Uploading);
+    assert_eq!(claimed.upload_lease_until_unix, Some(200));
+    assert!(store
+        .claim_upload_intent("i2".into(), 150, 250)
+        .await
+        .unwrap_err()
+        .contains("active"));
+
+    let reclaimed = store
+        .claim_upload_intent("i2".into(), 200, 300)
+        .await
+        .unwrap();
+    assert_eq!(reclaimed.upload_lease_until_unix, Some(300));
 }
 
 fn sample_record(id: &str, owner: &str, key: &str) -> FileRecord {
@@ -127,7 +186,9 @@ async fn expired_intent_is_retained_until_cleanup_completes() {
 #[tokio::test]
 async fn memory_complete_is_one_time() {
     let store = MemoryFileStore::new();
-    let intent = sample_intent("intent-2", "bob");
+    let mut intent = sample_intent("intent-2", "bob");
+    intent.phase = UploadIntentPhase::Uploaded;
+    intent.uploaded_at_unix = Some(1);
     store
         .create_upload_intent(intent.clone())
         .await
@@ -213,6 +274,18 @@ mod postgres {
         Some(store)
     }
 
+    async fn mark_uploaded(store: &PgFileStore, intent_id: &str) {
+        let now = forge_auth::unix_now();
+        store
+            .claim_upload_intent(intent_id.to_string(), now, now + 300)
+            .await
+            .unwrap();
+        store
+            .mark_upload_intent_uploaded(intent_id.to_string(), now)
+            .await
+            .unwrap();
+    }
+
     #[tokio::test]
     async fn pg_create_get_complete_roundtrip() {
         let Some(store) = open_store().await else {
@@ -235,6 +308,7 @@ mod postgres {
         assert_eq!(got.storage_provider, "local");
         assert_eq!(got.storage_fingerprint, "local:test");
         assert!(got.completed_at_unix.is_none());
+        mark_uploaded(&store, &intent_id).await;
 
         store
             .complete_upload_intent(
@@ -291,6 +365,7 @@ mod postgres {
             .insert(sample_record(&file_id, "other", "uploads/other.png"))
             .await
             .expect("preinsert");
+        mark_uploaded(&store, &intent_id).await;
 
         let err = store
             .complete_upload_intent(
@@ -334,6 +409,7 @@ mod postgres {
         let intent_id = format!("intent-quota-{suffix}");
         let intent = sample_intent(&intent_id, &owner);
         store.create_upload_intent(intent.clone()).await.unwrap();
+        mark_uploaded(&store, &intent_id).await;
         let err = store
             .complete_upload_intent(
                 intent_id.clone(),
@@ -360,8 +436,8 @@ mod http {
     };
     use forge_kernel::core::AttrMap;
     use forge_module_storage::{
-        FileStore, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore, SharedStorage,
-        StorageConfig, StorageState,
+        BoundaryDraft, FileStore, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore,
+        SharedStorage, StorageConfig, StorageState, UploadIntentPhase,
     };
     use forge_storage::ObjectStoreRegistry;
     use futures_util::StreamExt;
@@ -472,6 +548,7 @@ mod http {
         router: Router,
         objects: Arc<FakeObjectStore>,
         metadata: Arc<MemoryFileStore>,
+        storage: SharedStorage,
         alice: String,
         bob: String,
     }
@@ -532,11 +609,12 @@ mod http {
             b"test-upload-key".to_vec(),
         ));
         let audit: SharedAudit = MemoryAuditLog::shared();
-        let router = storage_app(auth, storage, audit);
+        let router = storage_app(auth, storage.clone(), audit);
         Fx {
             router,
             objects,
             metadata,
+            storage,
             alice,
             bob,
         }
@@ -564,6 +642,66 @@ mod http {
         )
     }
 
+    async fn mark_uploaded(fx: &Fx, intent_id: &str) {
+        let now = forge_auth::unix_now();
+        fx.metadata
+            .claim_upload_intent(intent_id.to_string(), now, now + 300)
+            .await
+            .unwrap();
+        fx.metadata
+            .mark_upload_intent_uploaded(intent_id.to_string(), now)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn generic_route_rejects_client_policy_key() {
+        let fx = fx(false).await;
+        let response = call(
+            &fx.router,
+            "POST",
+            "/admin/files/upload-url",
+            &fx.alice,
+            serde_json::json!({
+                "filename": "photo.png",
+                "content_type": "image/png",
+                "expected_size": 5,
+                "policy_key": "document"
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn in_flight_intent_keeps_policy_snapshot_after_boundary_update() {
+        let fx = fx(false).await;
+        let (intent_id, object_key) = issue_intent(&fx).await;
+        let before = fx
+            .metadata
+            .get_upload_intent(intent_id.clone())
+            .await
+            .unwrap()
+            .unwrap();
+        let boundary = fx.storage.policy_store().get_boundary().await.unwrap();
+        let mut draft: BoundaryDraft = boundary.clone().into();
+        draft.max_file_bytes = 30 * 1024 * 1024;
+        fx.storage
+            .policy_store()
+            .update_boundary(boundary.revision, draft, "admin".into())
+            .await
+            .unwrap();
+        let after = fx
+            .metadata
+            .get_upload_intent(intent_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(after.object_key, object_key);
+        assert_eq!(after.policy, before.policy);
+        assert_eq!(after.policy.max_file_bytes, 20 * 1024 * 1024);
+    }
+
     #[tokio::test]
     async fn upload_url_and_complete_success() {
         let fx = fx(true).await;
@@ -576,6 +714,7 @@ mod http {
             })
             .await
             .unwrap();
+        mark_uploaded(&fx, &intent_id).await;
         let response = call(
             &fx.router,
             "POST",
@@ -629,6 +768,10 @@ mod http {
             completed_at_unix: None,
             cleanup_attempted_at_unix: None,
             cleanup_error: None,
+            policy: super::sample_policy(),
+            phase: UploadIntentPhase::Pending,
+            upload_lease_until_unix: None,
+            uploaded_at_unix: None,
         };
         fx.metadata.create_upload_intent(intent).await.unwrap();
         let response = call(
@@ -646,6 +789,7 @@ mod http {
     async fn missing_object_fails() {
         let fx = fx(true).await;
         let (intent_id, _) = issue_intent(&fx).await;
+        mark_uploaded(&fx, &intent_id).await;
         let response = call(
             &fx.router,
             "POST",
@@ -669,6 +813,7 @@ mod http {
             })
             .await
             .unwrap();
+        mark_uploaded(&fx, &intent_id).await;
         let before = fx.objects.get_count();
         let response = call(
             &fx.router,
@@ -695,6 +840,7 @@ mod http {
             })
             .await
             .unwrap();
+        mark_uploaded(&fx, &intent_id).await;
         let response = call(
             &fx.router,
             "POST",
@@ -719,6 +865,7 @@ mod http {
             })
             .await
             .unwrap();
+        mark_uploaded(&fx, &intent_id).await;
         let first = call(
             &fx.router,
             "POST",

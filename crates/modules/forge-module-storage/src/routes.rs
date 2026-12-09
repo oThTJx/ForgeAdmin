@@ -2,10 +2,10 @@
 
 use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy, DEFAULT_POLICY_KEY};
 use crate::policy_routes;
-use crate::store::{FileRecord, FileUploadIntent, StorageState};
-use crate::FileFormat;
+use crate::reservation::{UploadIntentInput, UploadReservationError};
+use crate::store::{FileRecord, FileUploadIntent, StorageState, UploadIntentPhase};
 use axum::body::Body;
-use axum::extract::{Path, Query, State};
+use axum::extract::{rejection::JsonRejection, Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -13,7 +13,7 @@ use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_contracts::storage::{ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectStoreError};
 use forge_kernel::core::permissions_grant;
-use forge_storage::{sign_upload_token, verify_upload_token};
+use forge_storage::verify_upload_token;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use futures_util::StreamExt;
 use http::{HeaderMap, Method, StatusCode};
@@ -25,6 +25,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub type SharedStorage = Arc<StorageState>;
+const UPLOAD_LEASE_SECS: u64 = 300;
 
 pub(crate) fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
     if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
@@ -84,6 +85,21 @@ fn map_object_err(err: ObjectStoreError) -> WebError {
         }
         ObjectStoreError::Expired => WebError::BadRequest("upload URL expired".into()),
         ObjectStoreError::Backend(_) => WebError::Internal("storage backend error".into()),
+    }
+}
+
+fn map_reservation_error(error: UploadReservationError) -> WebError {
+    match error {
+        UploadReservationError::PolicyNotFound(_) | UploadReservationError::PolicyDisabled(_) => {
+            WebError::Unavailable(error.to_string())
+        }
+        UploadReservationError::Invalid(message) => WebError::BadRequest(message),
+        UploadReservationError::TooLarge => WebError::PayloadTooLarge(error.to_string()),
+        UploadReservationError::QuotaExceeded => WebError::PayloadTooLarge(error.to_string()),
+        UploadReservationError::Internal(message) => {
+            tracing::error!(error = %message, "upload reservation failure");
+            WebError::Internal("upload reservation error".into())
+        }
     }
 }
 
@@ -240,6 +256,7 @@ async fn storage_capabilities(
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct UploadUrlIn {
     filename: String,
     content_type: String,
@@ -250,90 +267,32 @@ struct UploadUrlIn {
 async fn create_upload_url(
     user: CurrentUser,
     State(state): State<SharedStorage>,
-    Json(input): Json<UploadUrlIn>,
+    payload: Result<Json<UploadUrlIn>, JsonRejection>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
-    let policy = default_upload_policy(&state).await?;
-    if input.expected_size == 0 {
-        return Err(WebError::BadRequest("invalid expected_size".into()));
-    }
-    if input.expected_size > policy.max_file_bytes {
-        return Err(WebError::PayloadTooLarge(format!(
-            "file exceeds {} bytes",
-            policy.max_file_bytes
-        )));
-    }
-    if input.content_type.trim().is_empty() {
-        return Err(WebError::BadRequest("content_type required".into()));
-    }
-    let ext = std::path::Path::new(&input.filename)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .map(|extension| extension.to_ascii_lowercase())
-        .ok_or_else(|| WebError::BadRequest("file has no extension".into()))?;
-    let format = FileFormat::from_extension(&ext)
-        .ok_or_else(|| WebError::BadRequest(format!("extension .{ext} is not supported")))?;
-    if !policy.allowed_formats.contains(&format) {
-        return Err(WebError::BadRequest(format!(
-            "extension .{ext} is not allowed"
-        )));
-    }
-    if FileFormat::from_content_type(&input.content_type) != Some(format) {
-        return Err(WebError::BadRequest(
-            "content type does not match the filename format".into(),
-        ));
-    }
-    enforce_quota(
-        &state,
-        &user.user.id,
-        input.expected_size,
-        policy.quota_bytes_per_owner,
-    )
-    .await?;
-
-    let active = state.registry().active().map_err(map_object_err)?;
-    let intent_id = Uuid::new_v4().to_string();
-    let object_key = format!("uploads/{}.{}", Uuid::new_v4(), ext);
-    ObjectKey::new(object_key.clone()).map_err(map_object_err)?;
-    let expires_at = forge_auth::unix_now().saturating_add(policy.upload_intent_ttl_secs);
-    let intent = FileUploadIntent {
-        id: intent_id.clone(),
-        object_key: object_key.clone(),
-        filename: input.filename,
-        content_type: input.content_type.clone(),
-        expected_size: input.expected_size,
-        uploaded_by: user.user.id.clone(),
-        storage_provider: active.backend.provider.clone(),
-        storage_fingerprint: active.backend.fingerprint.clone(),
-        expires_at_unix: expires_at,
-        completed_at_unix: None,
-        cleanup_attempted_at_unix: None,
-        cleanup_error: None,
-    };
-    state
-        .store()
-        .create_upload_intent(intent)
+    let Json(input) = payload.map_err(|rejection| WebError::BadRequest(rejection.body_text()))?;
+    let reserved = state
+        .reserve_upload(
+            &user.user.id,
+            DEFAULT_POLICY_KEY,
+            UploadIntentInput {
+                filename: input.filename,
+                content_type: input.content_type,
+                expected_size: input.expected_size,
+                expected_sha256: input.expected_sha256,
+            },
+        )
         .await
-        .map_err(WebError::Internal)?;
-
-    let expires_at_unix_ms = expires_at.saturating_mul(1000);
-    let token = sign_upload_token(
-        state.upload_signing_key(),
-        &intent_id,
-        &object_key,
-        &input.content_type,
-        input.expected_size,
-        expires_at_unix_ms,
-    );
+        .map_err(map_reservation_error)?;
 
     Ok(Json(json!({
-        "intent_id": intent_id,
+        "intent_id": reserved.intent_id,
         "delivery": "api_proxy",
-        "url": format!("/files/upload?token={token}"),
-        "key": object_key,
-        "expires_at": expires_at,
-        "headers": { "content-type": input.content_type },
-        "expected_sha256": input.expected_sha256,
+        "url": reserved.url,
+        "key": reserved.object_key,
+        "expires_at": reserved.expires_at_unix,
+        "headers": reserved.headers,
+        "expected_sha256": reserved.expected_sha256,
     })))
 }
 
@@ -354,9 +313,14 @@ async fn complete_upload(
     if intent.uploaded_by != user.user.id {
         return Err(WebError::Forbidden("upload_intent_not_owned".into()));
     }
-    if intent.completed_at_unix.is_some() {
+    if intent.completed_at_unix.is_some() || intent.phase == UploadIntentPhase::Completed {
         return Err(WebError::BadRequest(
             "upload intent already completed".into(),
+        ));
+    }
+    if intent.phase != UploadIntentPhase::Uploaded {
+        return Err(WebError::BadRequest(
+            "upload intent has not uploaded bytes".into(),
         ));
     }
     if forge_auth::unix_now() > intent.expires_at_unix {
@@ -364,7 +328,6 @@ async fn complete_upload(
     }
 
     let key = ObjectKey::new(intent.object_key.clone()).map_err(map_object_err)?;
-    let policy = default_upload_policy(&state).await?;
     let objects = state
         .registry()
         .resolve(&intent_backend(&intent))
@@ -373,7 +336,7 @@ async fn complete_upload(
         Ok(metadata) => metadata,
         Err(error) => return Err(map_object_err(error)),
     };
-    if head.size > policy.max_file_bytes
+    if head.size > intent.policy.max_file_bytes
         || head.size > intent.expected_size
         || head.size != intent.expected_size
     {
@@ -392,7 +355,7 @@ async fn complete_upload(
             return Err(map_object_err(error));
         }
     };
-    let (digest, size) = match body_sha256(read.body, policy.max_file_bytes).await {
+    let (digest, size) = match body_sha256(read.body, intent.policy.max_file_bytes).await {
         Ok(result) => result,
         Err(error) => {
             let _ = objects.delete(&key).await;
@@ -413,7 +376,13 @@ async fn complete_upload(
             return Err(WebError::BadRequest("hash mismatch".into()));
         }
     }
-    enforce_quota(&state, &user.user.id, size, policy.quota_bytes_per_owner).await?;
+    enforce_quota(
+        &state,
+        &user.user.id,
+        size,
+        intent.policy.quota_bytes_per_owner,
+    )
+    .await?;
 
     let record = FileRecord {
         id: Uuid::new_v4().to_string(),
@@ -432,7 +401,7 @@ async fn complete_upload(
         .complete_upload_intent(
             intent_id.clone(),
             record.clone(),
-            policy.quota_bytes_per_owner,
+            intent.policy.quota_bytes_per_owner,
         )
         .await
     {
@@ -475,7 +444,7 @@ async fn local_upload_proxy(
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
-    if intent.completed_at_unix.is_some() {
+    if intent.completed_at_unix.is_some() || intent.phase == UploadIntentPhase::Completed {
         return Err(WebError::BadRequest(
             "upload intent already completed".into(),
         ));
@@ -488,6 +457,11 @@ async fn local_upload_proxy(
             .content_type
             .eq_ignore_ascii_case(&claims.content_type)
         || intent.expected_size != claims.max_bytes
+        || intent
+            .policy
+            .digest()
+            .map(|digest| digest != claims.policy_digest)
+            .unwrap_or(true)
     {
         return Err(WebError::BadRequest(
             "upload token does not match intent".into(),
@@ -506,6 +480,15 @@ async fn local_upload_proxy(
         .registry()
         .resolve(&intent_backend(&intent))
         .map_err(map_object_err)?;
+    let now = forge_auth::unix_now();
+    let lease_until = intent
+        .expires_at_unix
+        .min(now.saturating_add(UPLOAD_LEASE_SECS));
+    let intent = state
+        .store()
+        .claim_upload_intent(claims.intent_id.clone(), now, lease_until)
+        .await
+        .map_err(|error| WebError::Conflict(error))?;
     if let Err(error) = objects
         .put_stream(
             key.clone(),
@@ -516,8 +499,17 @@ async fn local_upload_proxy(
         .await
     {
         let _ = objects.delete(&key).await;
+        let _ = state
+            .store()
+            .release_upload_claim(claims.intent_id.clone())
+            .await;
         return Err(map_object_err(error));
     }
+    state
+        .store()
+        .mark_upload_intent_uploaded(claims.intent_id, forge_auth::unix_now())
+        .await
+        .map_err(WebError::Internal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

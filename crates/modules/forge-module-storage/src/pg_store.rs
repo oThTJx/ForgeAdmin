@@ -1,7 +1,10 @@
 //! Postgres-backed [`FileStore`] (product persistence).
 #![cfg(feature = "postgres")]
 
-use crate::store::{FileFuture, FileRecord, FileResult, FileStore, FileUploadIntent};
+use crate::store::{
+    FileFuture, FileRecord, FileResult, FileStore, FileUploadIntent, UploadIntentPhase,
+};
+use crate::EffectiveUploadPolicy;
 use forge_data_postgres::PgDatabase;
 
 pub const UPLOAD_INTENTS_SCHEMA_SQL: &str = r#"
@@ -38,6 +41,30 @@ ALTER TABLE forge_file_upload_intents
 CREATE INDEX IF NOT EXISTS forge_file_upload_intents_cleanup_idx
     ON forge_file_upload_intents (expires_at_unix, cleanup_attempted_at_unix)
     WHERE completed_at_unix IS NULL;
+"#;
+
+pub const UPLOAD_INTENT_POLICY_SQL: &str = r#"
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+          FROM information_schema.columns
+         WHERE table_name = 'forge_file_upload_intents'
+           AND column_name = 'policy_snapshot'
+    ) THEN
+        DELETE FROM forge_file_upload_intents;
+    END IF;
+END $$;
+ALTER TABLE forge_file_upload_intents
+    ADD COLUMN IF NOT EXISTS policy_snapshot JSONB NOT NULL;
+ALTER TABLE forge_file_upload_intents
+    ADD COLUMN IF NOT EXISTS phase TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE forge_file_upload_intents
+    ADD COLUMN IF NOT EXISTS upload_lease_until_unix BIGINT;
+ALTER TABLE forge_file_upload_intents
+    ADD COLUMN IF NOT EXISTS uploaded_at_unix BIGINT;
+CREATE INDEX IF NOT EXISTS forge_file_upload_intents_phase_idx
+    ON forge_file_upload_intents (phase, expires_at_unix);
 "#;
 
 pub const SCHEMA_SQL: &str = r#"
@@ -93,6 +120,10 @@ type IntentRow = (
     Option<i64>,
     Option<i64>,
     Option<String>,
+    serde_json::Value,
+    String,
+    Option<i64>,
+    Option<i64>,
 );
 
 fn row_to_record(r: Row) -> FileRecord {
@@ -136,6 +167,10 @@ fn row_to_intent(r: IntentRow) -> FileUploadIntent {
         completed_at_unix,
         cleanup_attempted_at_unix,
         cleanup_error,
+        policy_snapshot,
+        phase,
+        upload_lease_until_unix,
+        uploaded_at_unix,
     ) = r;
     FileUploadIntent {
         id,
@@ -150,19 +185,45 @@ fn row_to_intent(r: IntentRow) -> FileUploadIntent {
         completed_at_unix: completed_at_unix.map(|v| v as u64),
         cleanup_attempted_at_unix: cleanup_attempted_at_unix.map(|v| v as u64),
         cleanup_error,
+        policy: serde_json::from_value::<EffectiveUploadPolicy>(policy_snapshot)
+            .unwrap_or_else(|error| panic!("invalid upload policy snapshot: {error}")),
+        phase: phase_from_db(&phase),
+        upload_lease_until_unix: upload_lease_until_unix.map(|v| v as u64),
+        uploaded_at_unix: uploaded_at_unix.map(|v| v as u64),
     }
 }
 
 const SELECT_COLS: &str =
     "id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix";
 
-const INTENT_COLS: &str = "id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error";
+const INTENT_COLS: &str = "id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error, policy_snapshot, phase, upload_lease_until_unix, uploaded_at_unix";
 
 fn now_unix() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+fn phase_to_db(phase: UploadIntentPhase) -> &'static str {
+    match phase {
+        UploadIntentPhase::Pending => "pending",
+        UploadIntentPhase::Uploading => "uploading",
+        UploadIntentPhase::Uploaded => "uploaded",
+        UploadIntentPhase::Completed => "completed",
+        UploadIntentPhase::Expired => "expired",
+    }
+}
+
+fn phase_from_db(phase: &str) -> UploadIntentPhase {
+    match phase {
+        "pending" => UploadIntentPhase::Pending,
+        "uploading" => UploadIntentPhase::Uploading,
+        "uploaded" => UploadIntentPhase::Uploaded,
+        "completed" => UploadIntentPhase::Completed,
+        "expired" => UploadIntentPhase::Expired,
+        other => panic!("unknown upload intent phase: {other}"),
+    }
 }
 
 #[derive(Clone)]
@@ -185,6 +246,10 @@ impl PgFileStore {
             .await
             .map_err(|e| e.to_string())?;
         sqlx::raw_sql(INTENT_CLEANUP_SQL)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+        sqlx::raw_sql(UPLOAD_INTENT_POLICY_SQL)
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -266,8 +331,8 @@ impl FileStore for PgFileStore {
         Box::pin(async move {
             sqlx::query(
                 "INSERT INTO forge_file_upload_intents
-                    (id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                    (id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error, policy_snapshot, phase, upload_lease_until_unix, uploaded_at_unix)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
             )
             .bind(&intent.id)
             .bind(&intent.object_key)
@@ -281,6 +346,13 @@ impl FileStore for PgFileStore {
             .bind(intent.completed_at_unix.map(|v| v as i64))
             .bind(intent.cleanup_attempted_at_unix.map(|v| v as i64))
             .bind(&intent.cleanup_error)
+            .bind(
+                serde_json::to_value(&intent.policy)
+                    .map_err(|error| error.to_string())?,
+            )
+            .bind(phase_to_db(intent.phase))
+            .bind(intent.upload_lease_until_unix.map(|v| v as i64))
+            .bind(intent.uploaded_at_unix.map(|v| v as i64))
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -307,6 +379,72 @@ impl FileStore for PgFileStore {
                 .execute(self.db.pool())
                 .await
                 .map_err(|error| error.to_string())?;
+            Ok(())
+        })
+    }
+
+    fn claim_upload_intent(
+        &self,
+        id: String,
+        now_unix: u64,
+        lease_until_unix: u64,
+    ) -> FileFuture<'_, FileUploadIntent> {
+        Box::pin(async move {
+            let sql = format!(
+                "UPDATE forge_file_upload_intents
+                 SET phase = 'uploading', upload_lease_until_unix = $3, uploaded_at_unix = NULL
+                 WHERE id = $1
+                   AND expires_at_unix >= $2
+                   AND (
+                       phase = 'pending'
+                       OR phase = 'expired'
+                       OR (phase = 'uploading' AND upload_lease_until_unix <= $2)
+                   )
+                 RETURNING {INTENT_COLS}"
+            );
+            let row = sqlx::query_as::<_, IntentRow>(&sql)
+                .bind(&id)
+                .bind(now_unix as i64)
+                .bind(lease_until_unix as i64)
+                .fetch_optional(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("upload intent cannot be claimed: {id}"))?;
+            Ok(row_to_intent(row))
+        })
+    }
+
+    fn mark_upload_intent_uploaded(&self, id: String, uploaded_at_unix: u64) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            let updated = sqlx::query(
+                "UPDATE forge_file_upload_intents
+                 SET phase = 'uploaded', upload_lease_until_unix = NULL,
+                     uploaded_at_unix = $2
+                 WHERE id = $1 AND phase = 'uploading'",
+            )
+            .bind(id)
+            .bind(uploaded_at_unix as i64)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+            if updated.rows_affected() != 1 {
+                return Err("upload intent is not uploading".into());
+            }
+            Ok(())
+        })
+    }
+
+    fn release_upload_claim(&self, id: String) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            sqlx::query(
+                "UPDATE forge_file_upload_intents
+                 SET phase = 'pending', upload_lease_until_unix = NULL
+                 WHERE id = $1 AND phase = 'uploading'",
+            )
+            .bind(id)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
             Ok(())
         })
     }
@@ -365,8 +503,8 @@ impl FileStore for PgFileStore {
 
             let updated = sqlx::query(
                 "UPDATE forge_file_upload_intents
-                 SET completed_at_unix = $1
-                 WHERE id = $2 AND completed_at_unix IS NULL",
+                 SET completed_at_unix = $1, phase = 'completed'
+                 WHERE id = $2 AND completed_at_unix IS NULL AND phase = 'uploaded'",
             )
             .bind(now_unix())
             .bind(&id)
@@ -422,7 +560,14 @@ impl FileStore for PgFileStore {
                  WHERE id IN (
                      SELECT id FROM forge_file_upload_intents
                      WHERE completed_at_unix IS NULL
-                       AND expires_at_unix < $2
+                       AND (
+                           expires_at_unix < $2
+                           OR (
+                               phase = 'uploading'
+                               AND upload_lease_until_unix IS NOT NULL
+                               AND upload_lease_until_unix < $2
+                           )
+                       )
                        AND (cleanup_attempted_at_unix IS NULL OR cleanup_attempted_at_unix < $3)
                      ORDER BY expires_at_unix
                      LIMIT 100

@@ -13,8 +13,9 @@ use forge_contracts::storage::{
 };
 use forge_kernel::core::AttrMap;
 use forge_module_storage::{
-    seeded_upload_boundary, seeded_upload_policies, FileRecord, FileStore, FileUploadIntent,
-    MemoryFileStore, MemoryUploadPolicyStore, SharedStorage, StorageConfig, StorageState,
+    resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, EffectiveUploadPolicy,
+    FileRecord, FileStore, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore,
+    SharedStorage, StorageConfig, StorageState, UploadIntentPhase,
 };
 use forge_storage::ObjectStoreRegistry;
 use futures_util::StreamExt;
@@ -23,6 +24,15 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use support::{body_json, call, storage_app};
+
+fn sample_policy() -> EffectiveUploadPolicy {
+    let boundary = seeded_upload_boundary();
+    let policy = seeded_upload_policies()
+        .into_iter()
+        .find(|policy| policy.key == "default")
+        .unwrap();
+    resolve_upload_policy(&boundary, &policy).unwrap()
+}
 
 #[derive(Default)]
 struct FakeObjects {
@@ -224,7 +234,25 @@ fn intent(id: &str, key: &str, size: u64, expires_at_unix: u64) -> FileUploadInt
         completed_at_unix: None,
         cleanup_attempted_at_unix: None,
         cleanup_error: None,
+        policy: sample_policy(),
+        phase: UploadIntentPhase::Pending,
+        upload_lease_until_unix: None,
+        uploaded_at_unix: None,
     }
+}
+
+async fn mark_uploaded(fixture: &Fixture, intent_id: &str) {
+    let now = forge_auth::unix_now();
+    fixture
+        .metadata
+        .claim_upload_intent(intent_id.to_string(), now, now + 300)
+        .await
+        .unwrap();
+    fixture
+        .metadata
+        .mark_upload_intent_uploaded(intent_id.to_string(), now)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -300,6 +328,7 @@ async fn size_mismatch_on_complete_deletes_object() {
         })
         .await
         .unwrap();
+    mark_uploaded(&fixture, "sz").await;
     let response = call(
         &fixture.router,
         "POST",
@@ -339,6 +368,7 @@ async fn hash_mismatch_query_rejected() {
         })
         .await
         .unwrap();
+    mark_uploaded(&fixture, "hash").await;
     let response = call(
         &fixture.router,
         "POST",
