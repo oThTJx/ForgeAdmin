@@ -12,6 +12,8 @@ pub enum PaymentError {
     UnsupportedScene(String),
     #[error("payment unsupported capability: {0}")]
     UnsupportedCapability(String),
+    #[error("payment duplicate adapter: {0}")]
+    DuplicateAdapter(String),
     #[error("payment unauthorized: {0}")]
     Unauthorized(String),
     #[error("payment forbidden: {0}")]
@@ -42,6 +44,7 @@ impl PaymentError {
             Self::InvalidRequest(_) => "PAYMENT_INVALID_REQUEST",
             Self::UnsupportedScene(_) => "PAYMENT_UNSUPPORTED_SCENE",
             Self::UnsupportedCapability(_) => "PAYMENT_UNSUPPORTED_CAPABILITY",
+            Self::DuplicateAdapter(_) => "PAYMENT_DUPLICATE_ADAPTER",
             Self::Unauthorized(_) => "PAYMENT_UNAUTHORIZED",
             Self::Forbidden(_) => "PAYMENT_FORBIDDEN",
             Self::NotFound => "PAYMENT_NOT_FOUND",

@@ -4,7 +4,19 @@
 mod error;
 mod types;
 
+mod adapter;
+mod service;
+
+pub use adapter::{
+    AdapterCapabilities, PaymentAdapter, PaymentAdapterRegistry, PaymentClose, PaymentContext,
+    PaymentOrderRequest, PaymentOrderResult, PaymentQuery, PaymentQueryResult, RawNotification,
+    RefundQuery, RefundRequest, RefundResult, VerifiedNotification, VerifiedSettlement,
+};
 pub use error::{PaymentError, PaymentFuture};
+pub use service::{
+    PayableResolver, PayableResolverRegistry, PaymentService, PaymentSettlementSink,
+    SettlementOutcome, SettlementSinkRegistry,
+};
 pub use types::{
     AppParams, ClientContext, ClientType, CreatePaymentInput, JsapiParams, PayableRef,
     PayableSnapshot, PayerCredential, PaymentAction, PaymentAttemptId, PaymentAttemptStatus,

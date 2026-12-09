@@ -43,7 +43,7 @@ string_id!(PaymentAttemptId);
 string_id!(PaymentNotificationId);
 string_id!(PaymentRefundId);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaymentScene {
     WechatNative,
