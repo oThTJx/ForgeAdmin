@@ -62,7 +62,7 @@ pub struct AdapterCapabilities {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawNotification {
-    pub headers: BTreeMap<String, String>,
+    pub headers: Vec<(String, String)>,
     pub query: BTreeMap<String, String>,
     pub body: Vec<u8>,
     pub received_at_unix: u64,
@@ -218,6 +218,22 @@ pub trait PaymentNotificationVerifier: Send + Sync {
     ) -> PaymentFuture<'a, VerifiedNotification>;
 }
 
+#[derive(Clone)]
+pub struct PaymentProviderRuntime {
+    pub adapters: Vec<Arc<dyn PaymentAdapter>>,
+    pub verifier: Arc<dyn PaymentNotificationVerifier>,
+}
+
+pub trait PaymentProviderFactory: Send + Sync {
+    fn provider(&self) -> ProviderKey;
+
+    fn build<'a>(
+        &'a self,
+        context: &'a NotificationContext,
+        scenes: &'a [PaymentScene],
+    ) -> PaymentFuture<'a, PaymentProviderRuntime>;
+}
+
 fn unsupported<T: 'static>(capability: &'static str) -> PaymentFuture<'static, T> {
     Box::pin(async move { Err(PaymentError::UnsupportedCapability(capability.into())) })
 }
@@ -303,6 +319,46 @@ impl PaymentNotificationVerifierRegistry {
         self.get(provider).ok_or_else(|| {
             PaymentError::UnsupportedScene(format!(
                 "notification verifier for {}",
+                provider.as_str()
+            ))
+        })
+    }
+}
+
+#[derive(Clone)]
+pub struct PaymentProviderFactoryRegistry {
+    factories: BTreeMap<ProviderKey, Arc<dyn PaymentProviderFactory>>,
+}
+
+impl std::fmt::Debug for PaymentProviderFactoryRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_set().entries(self.factories.keys()).finish()
+    }
+}
+
+impl PaymentProviderFactoryRegistry {
+    pub fn new(factories: Vec<Arc<dyn PaymentProviderFactory>>) -> Result<Self, PaymentError> {
+        let mut by_provider = BTreeMap::new();
+        for factory in factories {
+            let provider = factory.provider();
+            if by_provider.insert(provider.clone(), factory).is_some() {
+                return Err(PaymentError::DuplicateProviderFactory(
+                    provider.as_str().into(),
+                ));
+            }
+        }
+        Ok(Self {
+            factories: by_provider,
+        })
+    }
+
+    pub fn require(
+        &self,
+        provider: &ProviderKey,
+    ) -> Result<Arc<dyn PaymentProviderFactory>, PaymentError> {
+        self.factories.get(provider).cloned().ok_or_else(|| {
+            PaymentError::PaymentConfigInvalid(format!(
+                "no payment provider factory for {}",
                 provider.as_str()
             ))
         })

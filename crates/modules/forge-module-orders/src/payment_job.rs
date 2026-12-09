@@ -18,22 +18,36 @@ impl MarkOrderPaidJob {
 }
 
 fn order_id_from_payload(payload: &serde_json::Value) -> Result<String, JobError> {
+    if payload.get("source").and_then(|v| v.as_str()) != Some("orders") {
+        return Err(JobError::Message(
+            "payment.settled not owned by orders".into(),
+        ));
+    }
     payload
-        .get("out_trade_no")
+        .get("payable_id")
         .and_then(|v| v.as_str())
-        .or_else(|| payload.get("order_id").and_then(|v| v.as_str()))
-        .or_else(|| payload.get("event_id").and_then(|v| v.as_str()))
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-        .ok_or_else(|| JobError::Message("payment.settled missing out_trade_no".into()))
+        .ok_or_else(|| JobError::Message("payment.settled missing payable_id".into()))
+}
+
+fn tenant_id_from_payload(payload: &serde_json::Value) -> Result<String, JobError> {
+    payload
+        .get("tenant_id")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| JobError::Message("payment.settled missing tenant_id".into()))
 }
 
 impl JobHandler for MarkOrderPaidJob {
     fn invoke<'a>(&'a self, ctx: JobInvokeContext<'a>) -> JobFuture<'a> {
         Box::pin(async move {
             let order_id = order_id_from_payload(&ctx.payload)?;
-            let updated = mark_paid_from_payment(self.db.as_ref(), &order_id)
+            let tenant_id = tenant_id_from_payload(&ctx.payload)?;
+            let updated = mark_paid_from_payment(self.db.as_ref(), &tenant_id, &order_id)
                 .await
                 .map_err(JobError::Message)?;
 
@@ -60,16 +74,16 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn parses_out_trade_no() {
-        assert_eq!(
-            order_id_from_payload(&json!({ "out_trade_no": "o1" })).unwrap(),
-            "o1"
-        );
-        assert_eq!(
-            order_id_from_payload(&json!({ "event_id": "e1" })).unwrap(),
-            "e1"
-        );
-        assert!(order_id_from_payload(&json!({})).is_err());
+    fn parses_only_the_orders_payable_id() {
+        let payload = json!({
+            "source": "orders",
+            "payable_id": "o1",
+            "tenant_id": "acme"
+        });
+        assert_eq!(order_id_from_payload(&payload).unwrap(), "o1");
+        assert_eq!(tenant_id_from_payload(&payload).unwrap(), "acme");
+        assert!(order_id_from_payload(&json!({ "out_trade_no": "trade-1" })).is_err());
+        assert!(order_id_from_payload(&json!({ "event_id": "e1" })).is_err());
     }
 
     #[tokio::test]
@@ -114,7 +128,11 @@ mod tests {
             .invoke(JobInvokeContext {
                 job: &jc,
                 principal: &principal,
-                payload: json!({ "out_trade_no": "missing" }),
+                payload: json!({
+                    "source": "orders",
+                    "payable_id": "missing",
+                    "tenant_id": "acme"
+                }),
             })
             .await
             .unwrap();

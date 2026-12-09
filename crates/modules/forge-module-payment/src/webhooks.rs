@@ -60,6 +60,7 @@ impl PaymentWebhookService {
         }
         let binding = binding_runtime.binding;
         let context = binding_runtime.context;
+        let payload_sha256 = hex::encode(Sha256::digest(&raw.body));
         let verified = binding_runtime
             .verifier
             .verify_notification(&context, raw)
@@ -75,6 +76,7 @@ impl PaymentWebhookService {
                 None,
                 &verified,
                 PaymentNotificationStatus::Orphaned,
+                &payload_sha256,
                 Some("PAYMENT_NOT_FOUND"),
                 Some("notification does not match a local attempt"),
                 None,
@@ -91,6 +93,7 @@ impl PaymentWebhookService {
                 None,
                 &verified,
                 PaymentNotificationStatus::Orphaned,
+                &payload_sha256,
                 Some("PAYMENT_NOT_FOUND"),
                 Some("notification does not belong to this payment binding"),
                 None,
@@ -104,6 +107,7 @@ impl PaymentWebhookService {
                 Some(&attempt),
                 &verified,
                 PaymentNotificationStatus::Rejected,
+                &payload_sha256,
                 Some("PAYMENT_MERCHANT_MISMATCH"),
                 Some("notification merchant mismatch"),
                 None,
@@ -119,6 +123,7 @@ impl PaymentWebhookService {
                 Some(&attempt),
                 &verified,
                 PaymentNotificationStatus::Rejected,
+                &payload_sha256,
                 Some("PAYMENT_MERCHANT_MISMATCH"),
                 Some("notification application mismatch"),
                 None,
@@ -134,6 +139,7 @@ impl PaymentWebhookService {
                 Some(&attempt),
                 &verified,
                 PaymentNotificationStatus::Rejected,
+                &payload_sha256,
                 Some("PAYMENT_AMOUNT_MISMATCH"),
                 Some("notification amount mismatch"),
                 None,
@@ -187,6 +193,7 @@ impl PaymentWebhookService {
             Some(&attempt),
             &verified,
             PaymentNotificationStatus::Applied,
+            &payload_sha256,
             None,
             None,
             Some((transition, event)),
@@ -201,6 +208,7 @@ impl PaymentWebhookService {
         attempt: Option<&PaymentAttemptRecord>,
         verified: &VerifiedNotification,
         status: PaymentNotificationStatus,
+        payload_sha256: &str,
         error_code: Option<&str>,
         error_message: Option<&str>,
         settlement: Option<(Option<AttemptTransition>, EventEnvelope)>,
@@ -213,18 +221,7 @@ impl PaymentWebhookService {
             attempt_id: attempt.map(|attempt| attempt.id.clone()),
             provider_event_id: verified.provider_event_id.clone(),
             event_type: "payment.notify".into(),
-            payload_sha256: hex::encode(Sha256::digest(
-                serde_json::to_vec(&json!({
-                    "event_id": &verified.provider_event_id,
-                    "out_trade_no": &verified.out_trade_no,
-                    "merchant_id": &verified.merchant_id,
-                    "app_id": &verified.app_id,
-                    "amount_minor": verified.amount_minor,
-                    "currency": &verified.currency,
-                    "trade_state": &verified.trade_state,
-                }))
-                .unwrap_or_default(),
-            )),
+            payload_sha256: payload_sha256.into(),
             sanitized_payload_json: json!({
                 "merchant_id": verified.merchant_id,
                 "app_id": verified.app_id,

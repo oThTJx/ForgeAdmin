@@ -39,6 +39,7 @@ members = [
     "crates/adapters/forge-cache-redis",
     "crates/adapters/forge-messaging-smtp",
     "crates/adapters/forge-model-providers",
+    "crates/adapters/forge-payment-wechat",
     # Platform modules (ADR-021)
     "crates/modules/forge-module-system-api",
     "crates/modules/forge-module-ai-api",
@@ -156,6 +157,8 @@ forge-module-messaging-api = { path = "crates/modules/forge-module-messaging-api
 forge-module-messaging = { path = "crates/modules/forge-module-messaging" }
 forge-module-payment-api = { path = "crates/modules/forge-module-payment-api" }
 forge-module-payment = { path = "crates/modules/forge-module-payment" }
+forge-payment-wechat = { path = "crates/adapters/forge-payment-wechat" }
+wxpay-rs = "=2.1.1"
 forge-module-integrations-api = { path = "crates/modules/forge-module-integrations-api" }
 forge-module-integrations = { path = "crates/modules/forge-module-integrations" }
 forge-module-member = { path = "crates/modules/forge-module-member" }

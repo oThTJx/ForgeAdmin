@@ -157,10 +157,13 @@ impl PaymentSettlementSink for OrdersSettlementSink {
                     event.payable_id
                 )));
             }
-            let updated =
-                crate::lifecycle::mark_paid_from_payment(self.db.as_ref(), &event.payable_id)
-                    .await
-                    .map_err(PaymentError::Internal)?;
+            let updated = crate::lifecycle::mark_paid_from_payment(
+                self.db.as_ref(),
+                &event.tenant_id,
+                &event.payable_id,
+            )
+            .await
+            .map_err(PaymentError::Internal)?;
             Ok(if updated > 0 {
                 SettlementOutcome::Applied
             } else {

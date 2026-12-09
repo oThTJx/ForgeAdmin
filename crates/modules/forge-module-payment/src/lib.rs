@@ -3,6 +3,7 @@
 mod admin_routes;
 mod config;
 mod model;
+mod routes_member;
 mod schema;
 mod service;
 mod store;
@@ -17,6 +18,7 @@ pub use model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
     PaymentRefundRecord,
 };
+pub use routes_member::PaymentPublicState;
 pub use schema::payment_migration_fragments;
 pub use service::{
     DefaultPaymentService, PaymentClock, PaymentIdGenerator, SystemPaymentClock,
@@ -37,7 +39,7 @@ use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
-use forge_module_payment_api::PaymentService;
+use forge_module_payment_api::{PaymentPayerAuth, PaymentService};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -51,6 +53,7 @@ pub struct PaymentModuleRuntime {
     pub loader: Arc<PaymentRuntimeLoader>,
     pub service: Arc<dyn PaymentService>,
     pub webhooks: Arc<PaymentWebhookService>,
+    pub payer_auth: Arc<dyn PaymentPayerAuth>,
 }
 
 #[derive(Clone)]
@@ -142,6 +145,11 @@ impl ContributedModule for PaymentModule {
             ),
             menus: MenuContribution::from_seeds(Self::menus()),
             permissions: PermissionContribution::from_codes(Self::permissions()),
+            public_routes: routes_member::public_routes(PaymentPublicState {
+                service: self.runtime.service.clone(),
+                webhooks: self.runtime.webhooks.clone(),
+                payer_auth: self.runtime.payer_auth.clone(),
+            }),
             protected_routes: payment_admin_routes(PaymentAdminState {
                 store: self.runtime.store.clone(),
                 runtime: self.runtime.runtime.clone(),

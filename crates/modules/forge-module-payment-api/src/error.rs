@@ -16,6 +16,8 @@ pub enum PaymentError {
     DuplicateAdapter(String),
     #[error("payment duplicate notification verifier: {0}")]
     DuplicateNotificationVerifier(String),
+    #[error("payment duplicate provider factory: {0}")]
+    DuplicateProviderFactory(String),
     #[error("payment unauthorized: {0}")]
     Unauthorized(String),
     #[error("payment forbidden: {0}")]
@@ -52,6 +54,7 @@ impl PaymentError {
             Self::UnsupportedCapability(_) => "PAYMENT_UNSUPPORTED_CAPABILITY",
             Self::DuplicateAdapter(_) => "PAYMENT_DUPLICATE_ADAPTER",
             Self::DuplicateNotificationVerifier(_) => "PAYMENT_DUPLICATE_NOTIFICATION_VERIFIER",
+            Self::DuplicateProviderFactory(_) => "PAYMENT_DUPLICATE_PROVIDER_FACTORY",
             Self::Unauthorized(_) => "PAYMENT_UNAUTHORIZED",
             Self::Forbidden(_) => "PAYMENT_FORBIDDEN",
             Self::NotFound => "PAYMENT_NOT_FOUND",

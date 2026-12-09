@@ -115,7 +115,6 @@ struct MethodIn {
     display_name: String,
     allowed_return_urls: Option<Vec<String>>,
     enabled: Option<bool>,
-    config_version: Option<u64>,
 }
 
 async fn put_method(
@@ -125,9 +124,19 @@ async fn put_method(
     Json(body): Json<MethodIn>,
 ) -> Result<Json<Value>, WebError> {
     require(&user, "payment.update")?;
+    let tenant_id = tenant(&user);
+    let config_version = state
+        .store
+        .list_methods(&tenant_id)
+        .await
+        .map_err(WebError::Internal)?
+        .into_iter()
+        .find(|existing| existing.id.as_str() == id)
+        .map(|existing| existing.config_version.saturating_add(1))
+        .unwrap_or(1);
     let method = PaymentMethodRecord {
         id: PaymentMethodId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?,
-        tenant_id: tenant(&user),
+        tenant_id,
         binding_id: PaymentBindingId::parse(body.binding_id)
             .map_err(|error| WebError::BadRequest(error.to_string()))?,
         provider: ProviderKey::parse(body.provider)
@@ -137,7 +146,7 @@ async fn put_method(
         display_name: body.display_name,
         allowed_return_urls: body.allowed_return_urls.unwrap_or_default(),
         enabled: body.enabled.unwrap_or(false),
-        config_version: body.config_version.unwrap_or(1),
+        config_version,
     };
     let view = PaymentMethodView {
         id: method.id.clone(),

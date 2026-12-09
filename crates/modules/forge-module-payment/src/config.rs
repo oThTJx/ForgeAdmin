@@ -2,8 +2,8 @@ use crate::model::{PaymentBindingRecord, PaymentMethodRecord};
 use crate::store::PaymentStore;
 use forge_module_integrations_api::{ApplicationId, IntegrationCatalog, MerchantCredentialId};
 use forge_module_payment_api::{
-    NotificationContext, PaymentAdapter, PaymentAdapterRegistry, PaymentContext, PaymentError,
-    PaymentNotificationVerifier, PaymentNotificationVerifierRegistry,
+    NotificationContext, PaymentAdapter, PaymentContext, PaymentError, PaymentNotificationVerifier,
+    PaymentProviderFactoryRegistry,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -208,22 +208,19 @@ impl PaymentRuntime {
 pub struct PaymentRuntimeLoader {
     store: Arc<dyn PaymentStore>,
     catalog: Arc<dyn IntegrationCatalog>,
-    adapters: Arc<PaymentAdapterRegistry>,
-    verifiers: Arc<PaymentNotificationVerifierRegistry>,
+    factories: Arc<PaymentProviderFactoryRegistry>,
 }
 
 impl PaymentRuntimeLoader {
     pub fn new(
         store: Arc<dyn PaymentStore>,
         catalog: Arc<dyn IntegrationCatalog>,
-        adapters: Arc<PaymentAdapterRegistry>,
-        verifiers: Arc<PaymentNotificationVerifierRegistry>,
+        factories: Arc<PaymentProviderFactoryRegistry>,
     ) -> Self {
         Self {
             store,
             catalog,
-            adapters,
-            verifiers,
+            factories,
         }
     }
 
@@ -265,8 +262,16 @@ impl PaymentRuntimeLoader {
             .list_methods(tenant_id)
             .await
             .map_err(PaymentError::Internal)?;
+        let mut scenes_by_binding: BTreeMap<&str, Vec<_>> = BTreeMap::new();
+        for method in &methods {
+            scenes_by_binding
+                .entry(method.binding_id.as_str())
+                .or_default()
+                .push(method.scene);
+        }
 
         let mut binding_runtimes = Vec::with_capacity(bindings.len());
+        let mut provider_runtimes = BTreeMap::new();
         for binding in &bindings {
             let application = integration
                 .application(&ApplicationId::new(&binding.application_id))
@@ -297,7 +302,17 @@ impl PaymentRuntimeLoader {
                 config_version: integration.generation,
                 trust_keys: integration.trust_keys.clone(),
             };
-            let verifier = self.verifiers.require(&context.provider)?;
+            let scenes = scenes_by_binding
+                .get(binding.id.as_str())
+                .cloned()
+                .unwrap_or_default();
+            let factory = self.factories.require(&context.provider)?;
+            let provider_runtime = factory.build(&context, &scenes).await?;
+            if provider_runtime.verifier.provider() != context.provider {
+                return invalid("provider factory returned a mismatched verifier");
+            }
+            let verifier = provider_runtime.verifier.clone();
+            provider_runtimes.insert(binding.id.as_str().to_string(), provider_runtime);
             binding_runtimes.push(PaymentBindingRuntime {
                 binding: binding.clone(),
                 context,
@@ -322,7 +337,21 @@ impl PaymentRuntimeLoader {
                     method.id
                 ));
             }
-            let adapter = self.adapters.require(method.scene)?;
+            let adapter = provider_runtimes
+                .get(method.binding_id.as_str())
+                .and_then(|runtime| {
+                    runtime
+                        .adapters
+                        .iter()
+                        .find(|adapter| adapter.scene() == method.scene)
+                        .cloned()
+                })
+                .ok_or_else(|| {
+                    PaymentError::UnsupportedScene(format!(
+                        "provider factory did not build {}",
+                        method.scene.as_str()
+                    ))
+                })?;
             let context = PaymentContext {
                 tenant_id: tenant_id.into(),
                 binding_id: method.binding_id.as_str().into(),

@@ -9,9 +9,10 @@ use forge_module_payment::{
     PaymentStore,
 };
 use forge_module_payment_api::{
-    AdapterCapabilities, NotificationContext, PaymentAdapter, PaymentAdapterRegistry,
-    PaymentBindingId, PaymentContext, PaymentFuture, PaymentMethodId, PaymentNotificationVerifier,
-    PaymentNotificationVerifierRegistry, PaymentScene, RawNotification, VerifiedNotification,
+    AdapterCapabilities, NotificationContext, PaymentAdapter, PaymentBindingId, PaymentContext,
+    PaymentFuture, PaymentMethodId, PaymentNotificationVerifier, PaymentProviderFactory,
+    PaymentProviderFactoryRegistry, PaymentProviderRuntime, PaymentScene, RawNotification,
+    VerifiedNotification,
 };
 use std::sync::Arc;
 
@@ -35,6 +36,27 @@ impl PaymentAdapter for NoopAdapter {
 }
 
 struct NoopVerifier;
+
+struct NoopFactory;
+
+impl PaymentProviderFactory for NoopFactory {
+    fn provider(&self) -> ProviderKey {
+        ProviderKey::wechat()
+    }
+
+    fn build<'a>(
+        &'a self,
+        _context: &'a NotificationContext,
+        _scenes: &'a [PaymentScene],
+    ) -> PaymentFuture<'a, PaymentProviderRuntime> {
+        Box::pin(async {
+            Ok(PaymentProviderRuntime {
+                adapters: vec![Arc::new(NoopAdapter)],
+                verifier: Arc::new(NoopVerifier),
+            })
+        })
+    }
+}
 
 struct Catalog(IntegrationSnapshot);
 
@@ -249,14 +271,10 @@ async fn published_snapshot_stays_authoritative_after_store_changes() {
     let store = Arc::new(MemoryPaymentStore::new());
     store.upsert_binding(binding()).await.unwrap();
     store.upsert_method(method()).await.unwrap();
-    let adapters = Arc::new(PaymentAdapterRegistry::new(vec![Arc::new(NoopAdapter)]).unwrap());
-    let verifiers =
-        Arc::new(PaymentNotificationVerifierRegistry::new(vec![Arc::new(NoopVerifier)]).unwrap());
     let loader = PaymentRuntimeLoader::new(
         store.clone(),
         Arc::new(Catalog(integration_snapshot())),
-        adapters,
-        verifiers,
+        Arc::new(PaymentProviderFactoryRegistry::new(vec![Arc::new(NoopFactory)]).unwrap()),
     );
     let runtime = PaymentRuntime::empty();
     loader.reload(&runtime, "acme").await.unwrap();

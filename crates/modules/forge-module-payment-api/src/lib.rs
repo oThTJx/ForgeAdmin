@@ -10,8 +10,10 @@ mod service;
 pub use adapter::{
     AdapterCapabilities, NotificationContext, PaymentAdapter, PaymentAdapterRegistry, PaymentClose,
     PaymentContext, PaymentNotificationVerifier, PaymentNotificationVerifierRegistry,
-    PaymentOrderRequest, PaymentOrderResult, PaymentQuery, PaymentQueryResult, RawNotification,
-    RefundQuery, RefundRequest, RefundResult, VerifiedNotification, VerifiedSettlement,
+    PaymentOrderRequest, PaymentOrderResult, PaymentProviderFactory,
+    PaymentProviderFactoryRegistry, PaymentProviderRuntime, PaymentQuery, PaymentQueryResult,
+    RawNotification, RefundQuery, RefundRequest, RefundResult, VerifiedNotification,
+    VerifiedSettlement,
 };
 pub use error::{PaymentError, PaymentFuture};
 pub use service::{

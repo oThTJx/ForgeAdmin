@@ -416,12 +416,21 @@ async fn put_integration_application(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
     require_kind_write(&user, "payment")?;
+    let tenant_id = config_tenant(&user);
+    let config_version = store
+        .list_applications(&tenant_id)
+        .await
+        .map_err(WebError::Internal)?
+        .into_iter()
+        .find(|existing| existing.id.as_str() == id)
+        .map(|existing| existing.config_version.saturating_add(1))
+        .unwrap_or(1);
     let application = store
         .upsert_application(
             forge_module_integrations_api::IntegrationApplication {
                 id: forge_module_integrations_api::ApplicationId::parse(id)
                     .map_err(|error| WebError::BadRequest(error.to_string()))?,
-                tenant_id: config_tenant(&user),
+                tenant_id,
                 connection_id: String::new(),
                 provider: forge_module_integrations_api::ProviderKey::parse(body.provider)
                     .map_err(|error| WebError::BadRequest(error.to_string()))?,
@@ -429,7 +438,7 @@ async fn put_integration_application(
                 app_id: body.app_id,
                 display_name: body.display_name,
                 enabled: body.enabled.unwrap_or(false),
-                config_version: 1,
+                config_version,
             },
             body.secrets.unwrap_or_default(),
         )
@@ -472,19 +481,28 @@ async fn put_merchant_credential(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
     require_kind_write(&user, "payment")?;
+    let tenant_id = config_tenant(&user);
+    let config_version = store
+        .list_merchants(&tenant_id)
+        .await
+        .map_err(WebError::Internal)?
+        .into_iter()
+        .find(|existing| existing.id.as_str() == id)
+        .map(|existing| existing.config_version.saturating_add(1))
+        .unwrap_or(1);
     let merchant = store
         .upsert_merchant(
             forge_module_integrations_api::MerchantCredential {
                 id: forge_module_integrations_api::MerchantCredentialId::parse(id)
                     .map_err(|error| WebError::BadRequest(error.to_string()))?,
-                tenant_id: config_tenant(&user),
+                tenant_id,
                 connection_id: String::new(),
                 provider: forge_module_integrations_api::ProviderKey::parse(body.provider)
                     .map_err(|error| WebError::BadRequest(error.to_string()))?,
                 merchant_id: body.merchant_id,
                 display_name: body.display_name,
                 enabled: body.enabled.unwrap_or(false),
-                config_version: 1,
+                config_version,
             },
             body.secrets.unwrap_or_default(),
         )

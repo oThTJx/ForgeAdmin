@@ -17,6 +17,7 @@ fn record(id: &str, status: &str) -> Record {
             "id": id,
             "title": "t",
             "status": status,
+            "tenant_id": "default",
             "deleted": false,
             "version": 1,
         }),
