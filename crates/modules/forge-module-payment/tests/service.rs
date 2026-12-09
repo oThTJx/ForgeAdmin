@@ -8,11 +8,13 @@ use forge_module_payment::{
     PaymentRuntimeSnapshot, PaymentStore,
 };
 use forge_module_payment_api::{
-    CreatePaymentInput, PayableRef, PayableResolver, PayableResolverRegistry, PayableSnapshot,
-    PayerCredential, PaymentAction, PaymentAdapter, PaymentAttemptStatus, PaymentBindingId,
-    PaymentContext, PaymentError, PaymentFuture, PaymentMethodId, PaymentNotificationVerifier,
-    PaymentOrderRequest, PaymentOrderResult, PaymentPayerAuth, PaymentPrincipal, PaymentQuery,
-    PaymentQueryResult, PaymentScene, PaymentService, RawNotification, VerifiedNotification,
+    CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolver, PayableResolverRegistry,
+    PayableSnapshot, PayerCredential, PaymentAction, PaymentAdapter, PaymentAttemptStatus,
+    PaymentBindingId, PaymentContext, PaymentError, PaymentFuture, PaymentMethodId,
+    PaymentNotificationVerifier, PaymentOrderRequest, PaymentOrderResult, PaymentPayerAuth,
+    PaymentPrincipal, PaymentQuery, PaymentQueryResult, PaymentRefundStatus, PaymentScene,
+    PaymentService, RawNotification, RefundQuery, RefundRequest, RefundResult,
+    VerifiedNotification,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -79,8 +81,8 @@ impl PaymentAdapter for FakeAdapter {
             query_order: true,
             verify_notification: true,
             close_order: false,
-            create_refund: false,
-            query_refund: false,
+            create_refund: true,
+            query_refund: true,
         }
     }
 
@@ -118,6 +120,36 @@ impl PaymentAdapter for FakeAdapter {
                 currency: Some("CNY".into()),
                 status: PaymentAttemptStatus::Paid,
                 trade_state: "SUCCESS".into(),
+            })
+        })
+    }
+
+    fn create_refund<'a>(
+        &'a self,
+        _context: &'a PaymentContext,
+        request: &'a RefundRequest,
+    ) -> PaymentFuture<'a, RefundResult> {
+        Box::pin(async move {
+            Ok(RefundResult {
+                provider_refund_id: Some("wx-refund-1".into()),
+                status: PaymentRefundStatus::Pending,
+                amount_minor: request.amount_minor,
+                currency: request.currency.clone(),
+            })
+        })
+    }
+
+    fn query_refund<'a>(
+        &'a self,
+        _context: &'a PaymentContext,
+        request: &'a RefundQuery,
+    ) -> PaymentFuture<'a, RefundResult> {
+        Box::pin(async move {
+            Ok(RefundResult {
+                provider_refund_id: Some(request.out_refund_no.clone()),
+                status: PaymentRefundStatus::Succeeded,
+                amount_minor: 100,
+                currency: "CNY".into(),
             })
         })
     }
@@ -178,7 +210,10 @@ fn integration_fixture() -> IntegrationSnapshot {
     }
 }
 
-async fn fixture_service(mode: AdapterMode, amount_minor: i64) -> DefaultPaymentService {
+async fn fixture_service_parts(
+    mode: AdapterMode,
+    amount_minor: i64,
+) -> (DefaultPaymentService, Arc<MemoryPaymentStore>) {
     let store = Arc::new(MemoryPaymentStore::new());
     let integration_snapshot = integration_fixture();
     let binding = PaymentBindingRecord {
@@ -250,8 +285,8 @@ async fn fixture_service(mode: AdapterMode, amount_minor: i64) -> DefaultPayment
         ))
         .await
         .unwrap();
-    DefaultPaymentService::new(
-        store,
+    let service = DefaultPaymentService::new(
+        store.clone(),
         runtime,
         Arc::new(NoopPayerAuth),
         Arc::new(
@@ -259,7 +294,12 @@ async fn fixture_service(mode: AdapterMode, amount_minor: i64) -> DefaultPayment
         ),
         Arc::new(FixedClock),
         Arc::new(SequentialIds(AtomicU64::new(1))),
-    )
+    );
+    (service, store)
+}
+
+async fn fixture_service(mode: AdapterMode, amount_minor: i64) -> DefaultPaymentService {
+    fixture_service_parts(mode, amount_minor).await.0
 }
 
 fn fixture_principal() -> PaymentPrincipal {
@@ -319,4 +359,74 @@ async fn reused_key_with_different_request_is_a_conflict() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), "PAYMENT_CONFLICT");
+}
+
+async fn paid_attempt() -> (
+    DefaultPaymentService,
+    Arc<MemoryPaymentStore>,
+    forge_module_payment_api::PaymentAttemptId,
+) {
+    let (service, store) = fixture_service_parts(AdapterMode::Success, 100).await;
+    let payment = service
+        .create_payment(&fixture_principal(), fixture_input("pm_wechat_native"))
+        .await
+        .unwrap();
+    store
+        .transition_attempt(
+            "acme",
+            &payment.attempt_id,
+            PaymentAttemptStatus::Pending,
+            PaymentAttemptStatus::Paid,
+            2,
+        )
+        .await
+        .unwrap();
+    (service, store, payment.attempt_id)
+}
+
+#[tokio::test]
+async fn duplicate_refund_request_returns_existing_refund() {
+    let (service, _, attempt_id) = paid_attempt().await;
+    let input = CreateRefundInput {
+        attempt_id,
+        amount_minor: 60,
+        idempotency_key: "refund-idem-1".into(),
+        reason: Some("requested".into()),
+    };
+    let first = service
+        .refund(&fixture_principal(), input.clone())
+        .await
+        .unwrap();
+    let second = service.refund(&fixture_principal(), input).await.unwrap();
+    assert_eq!(first.id, second.id);
+}
+
+#[tokio::test]
+async fn refund_above_remaining_amount_is_rejected() {
+    let (service, _, attempt_id) = paid_attempt().await;
+    service
+        .refund(
+            &fixture_principal(),
+            CreateRefundInput {
+                attempt_id: attempt_id.clone(),
+                amount_minor: 60,
+                idempotency_key: "refund-idem-1".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
+    let err = service
+        .refund(
+            &fixture_principal(),
+            CreateRefundInput {
+                attempt_id,
+                amount_minor: 50,
+                idempotency_key: "refund-idem-2".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_AMOUNT_MISMATCH");
 }

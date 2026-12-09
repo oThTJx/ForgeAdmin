@@ -1,5 +1,5 @@
 use crate::{
-    ClientContext, PaymentAction, PaymentAttemptId, PaymentError, PaymentFuture, PaymentRefundId,
+    ClientContext, PaymentAction, PaymentAttemptId, PaymentError, PaymentFuture,
     PaymentRefundStatus, PaymentScene, PaymentStatus,
 };
 use forge_module_integrations_api::{
@@ -135,6 +135,7 @@ pub struct RefundRequest {
     pub out_trade_no: String,
     pub out_refund_no: String,
     pub amount_minor: i64,
+    pub original_amount_minor: i64,
     pub currency: String,
     pub reason: Option<String>,
 }
@@ -147,7 +148,6 @@ pub struct RefundQuery {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RefundResult {
-    pub refund_id: PaymentRefundId,
     pub provider_refund_id: Option<String>,
     pub status: PaymentRefundStatus,
     pub amount_minor: i64,

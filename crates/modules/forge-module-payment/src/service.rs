@@ -5,7 +5,8 @@ use forge_module_payment_api::{
     ClientContext, CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolverRegistry,
     PaymentAttemptId, PaymentAttemptStatus, PaymentAttemptView, PaymentError, PaymentFuture,
     PaymentMethodId, PaymentMethodView, PaymentOrderRequest, PaymentPayerAuth, PaymentPrincipal,
-    PaymentRefundId, PaymentRefundView, PaymentResult, PaymentScene, PaymentService,
+    PaymentRefundId, PaymentRefundStatus, PaymentRefundView, PaymentResult, PaymentScene,
+    PaymentService, RefundQuery, RefundRequest,
 };
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -108,6 +109,27 @@ impl DefaultPaymentService {
             currency: attempt.currency,
             action,
         }
+    }
+
+    fn refund_view(refund: crate::PaymentRefundRecord) -> PaymentRefundView {
+        PaymentRefundView {
+            id: refund.id,
+            attempt_id: refund.attempt_id,
+            status: refund.status,
+            amount_minor: refund.amount_minor,
+            currency: refund.currency,
+        }
+    }
+
+    fn refund_request_hash(input: &CreateRefundInput) -> Result<String, PaymentError> {
+        let canonical = serde_json::json!({
+            "attempt_id": input.attempt_id.as_str(),
+            "amount_minor": input.amount_minor,
+            "reason": input.reason,
+        });
+        let bytes = serde_json::to_vec(&canonical)
+            .map_err(|error| PaymentError::Internal(error.to_string()))?;
+        Ok(hex::encode(Sha256::digest(bytes)))
     }
 
     fn request_hash(input: &CreatePaymentInput) -> Result<String, PaymentError> {
@@ -382,17 +404,224 @@ impl PaymentService for DefaultPaymentService {
 
     fn refund<'a>(
         &'a self,
-        _principal: &'a PaymentPrincipal,
-        _input: CreateRefundInput,
+        principal: &'a PaymentPrincipal,
+        input: CreateRefundInput,
     ) -> PaymentFuture<'a, PaymentRefundView> {
-        Box::pin(async { Err(PaymentError::UnsupportedCapability("refund".into())) })
+        Box::pin(async move {
+            let attempt = self
+                .store
+                .get_attempt(&principal.tenant_id, &input.attempt_id)
+                .await
+                .map_err(PaymentError::Internal)?
+                .ok_or(PaymentError::NotFound)?;
+            if !matches!(
+                attempt.status,
+                PaymentAttemptStatus::Paid | PaymentAttemptStatus::PartiallyRefunded
+            ) {
+                return Err(PaymentError::Conflict(
+                    "only paid payments can be refunded".into(),
+                ));
+            }
+            let payable = self
+                .resolvers
+                .resolve(
+                    principal,
+                    &PayableRef {
+                        source: attempt.source.clone(),
+                        payable_id: attempt.payable_id.clone(),
+                    },
+                )
+                .await?;
+            if payable.amount_minor != attempt.amount_minor || payable.currency != attempt.currency
+            {
+                return Err(PaymentError::AmountMismatch(
+                    "payment attempt no longer matches payable".into(),
+                ));
+            }
+            let request_sha256 = Self::refund_request_hash(&input)?;
+            let existing = self
+                .store
+                .list_refunds_for_attempt(&principal.tenant_id, &input.attempt_id)
+                .await
+                .map_err(PaymentError::Internal)?
+                .into_iter()
+                .find(|refund| refund.idempotency_key == input.idempotency_key);
+            if let Some(existing) = existing {
+                if existing.request_sha256 != request_sha256 {
+                    return Err(PaymentError::Conflict(
+                        "refund idempotency key reused with different request".into(),
+                    ));
+                }
+                return Ok(Self::refund_view(existing));
+            }
+            let reserved: i64 = self
+                .store
+                .list_refunds_for_attempt(&principal.tenant_id, &input.attempt_id)
+                .await
+                .map_err(PaymentError::Internal)?
+                .into_iter()
+                .filter(|refund| {
+                    !matches!(
+                        refund.status,
+                        PaymentRefundStatus::Failed | PaymentRefundStatus::Closed
+                    )
+                })
+                .map(|refund| refund.amount_minor)
+                .sum();
+            if input.amount_minor <= 0
+                || input.amount_minor > attempt.amount_minor.saturating_sub(reserved)
+            {
+                return Err(PaymentError::AmountMismatch(
+                    "refund exceeds remaining refundable amount".into(),
+                ));
+            }
+            let snapshot = self
+                .runtime
+                .current(&principal.tenant_id)
+                .await
+                .ok_or_else(|| {
+                    PaymentError::PaymentConfigUnavailable(
+                        "payment configuration has not been applied".into(),
+                    )
+                })?;
+            let method_runtime = snapshot
+                .method(attempt.method_id.as_str())
+                .cloned()
+                .ok_or(PaymentError::NotFound)?;
+            let now = self.clock.now_unix();
+            let refund = crate::PaymentRefundRecord {
+                id: PaymentRefundId::new(self.ids.next_id("refund")),
+                tenant_id: principal.tenant_id.clone(),
+                attempt_id: attempt.id.clone(),
+                out_refund_no: self.ids.next_id("refund_trade"),
+                amount_minor: input.amount_minor,
+                currency: attempt.currency.clone(),
+                status: PaymentRefundStatus::Submitting,
+                provider_refund_id: None,
+                idempotency_key: input.idempotency_key.clone(),
+                request_sha256,
+                failure_code: None,
+                failure_message: None,
+                created_at_unix: now,
+                updated_at_unix: now,
+            };
+            let created = self
+                .store
+                .create_refund(refund.clone())
+                .await
+                .map_err(|error| {
+                    if error.contains("PAYMENT_IDEMPOTENCY_CONFLICT") {
+                        PaymentError::Conflict(error)
+                    } else {
+                        PaymentError::Internal(error)
+                    }
+                })?;
+            if created.id != refund.id {
+                return Ok(Self::refund_view(created));
+            }
+            let result = method_runtime
+                .adapter
+                .create_refund(
+                    &method_runtime.context,
+                    &RefundRequest {
+                        out_trade_no: attempt.out_trade_no.clone(),
+                        out_refund_no: refund.out_refund_no.clone(),
+                        amount_minor: refund.amount_minor,
+                        original_amount_minor: attempt.amount_minor,
+                        currency: refund.currency.clone(),
+                        reason: input.reason,
+                    },
+                )
+                .await;
+            let mut updated = refund;
+            updated.updated_at_unix = self.clock.now_unix();
+            match result {
+                Ok(result) => {
+                    updated.status = result.status;
+                    updated.provider_refund_id = result.provider_refund_id;
+                }
+                Err(PaymentError::TimeoutUnknown(message)) => {
+                    updated.status = PaymentRefundStatus::Unknown;
+                    updated.failure_code = Some("PAYMENT_TIMEOUT_UNKNOWN".into());
+                    updated.failure_message = Some(message);
+                }
+                Err(error) => {
+                    updated.status = PaymentRefundStatus::Failed;
+                    updated.failure_code = Some(error.code().into());
+                    updated.failure_message = Some(error.to_string());
+                }
+            }
+            let updated = self
+                .store
+                .update_refund(updated, PaymentRefundStatus::Submitting)
+                .await
+                .map_err(PaymentError::Internal)?;
+            Ok(Self::refund_view(updated))
+        })
     }
 
     fn query_refund<'a>(
         &'a self,
-        _principal: &'a PaymentPrincipal,
-        _refund_id: &'a PaymentRefundId,
+        principal: &'a PaymentPrincipal,
+        refund_id: &'a PaymentRefundId,
     ) -> PaymentFuture<'a, PaymentRefundView> {
-        Box::pin(async { Err(PaymentError::UnsupportedCapability("query_refund".into())) })
+        Box::pin(async move {
+            let refund = self
+                .store
+                .get_refund(&principal.tenant_id, refund_id)
+                .await
+                .map_err(PaymentError::Internal)?
+                .ok_or(PaymentError::NotFound)?;
+            let attempt = self
+                .store
+                .get_attempt(&principal.tenant_id, &refund.attempt_id)
+                .await
+                .map_err(PaymentError::Internal)?
+                .ok_or(PaymentError::NotFound)?;
+            let _ = self
+                .resolvers
+                .resolve(
+                    principal,
+                    &PayableRef {
+                        source: attempt.source.clone(),
+                        payable_id: attempt.payable_id.clone(),
+                    },
+                )
+                .await?;
+            let snapshot = self
+                .runtime
+                .current(&principal.tenant_id)
+                .await
+                .ok_or_else(|| {
+                    PaymentError::PaymentConfigUnavailable(
+                        "payment configuration has not been applied".into(),
+                    )
+                })?;
+            let method_runtime = snapshot
+                .method(attempt.method_id.as_str())
+                .cloned()
+                .ok_or(PaymentError::NotFound)?;
+            let result = method_runtime
+                .adapter
+                .query_refund(
+                    &method_runtime.context,
+                    &RefundQuery {
+                        out_refund_no: refund.out_refund_no.clone(),
+                        provider_refund_id: refund.provider_refund_id.clone(),
+                    },
+                )
+                .await?;
+            let expected_status = refund.status;
+            let mut updated = refund;
+            updated.status = result.status;
+            updated.provider_refund_id = result.provider_refund_id;
+            updated.updated_at_unix = self.clock.now_unix();
+            let updated = self
+                .store
+                .update_refund(updated.clone(), expected_status)
+                .await
+                .map_err(PaymentError::Internal)?;
+            Ok(Self::refund_view(updated))
+        })
     }
 }

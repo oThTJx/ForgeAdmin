@@ -20,6 +20,7 @@ default = [
     "member",
     "module-payment",
     "payment-wechat",
+    "payment-alipay",
     "profile-health",
     "profile-worker",
 ]
@@ -30,6 +31,7 @@ crm = ["dep:forge-module-crm"]
 member = ["dep:forge-module-member"]
 module-payment = ["dep:forge-module-payment"]
 payment-wechat = ["dep:forge-payment-wechat"]
+payment-alipay = ["dep:forge-payment-alipay"]
 module-distribution = ["dep:forge-module-distribution"]
 module-mall = ["dep:forge-module-mall", "module-distribution"]
 module-affiliate = ["dep:forge-module-affiliate", "module-distribution"]
@@ -85,6 +87,7 @@ forge-module-integrations-api = { workspace = true }
 forge-module-payment-api = { workspace = true }
 forge-module-payment = { workspace = true, optional = true, features = ["postgres"] }
 forge-payment-wechat = { workspace = true, optional = true }
+forge-payment-alipay = { workspace = true, optional = true }
 forge-module-member = { workspace = true, optional = true, features = ["postgres"] }
 forge-messaging-smtp = { workspace = true }
 forge-storage = { workspace = true }

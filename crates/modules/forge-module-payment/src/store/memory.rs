@@ -6,7 +6,7 @@ use crate::model::{
 use forge_events::EventEnvelope;
 use forge_module_payment_api::{
     PaymentAction, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
-    PaymentNotificationId, PaymentRefundId,
+    PaymentNotificationId, PaymentRefundId, PaymentRefundStatus,
 };
 use std::collections::BTreeMap;
 use tokio::sync::Mutex;
@@ -369,5 +369,37 @@ impl PaymentStore for MemoryPaymentStore {
             .await
             .get(&(tenant_id.to_string(), refund_id.as_str().to_string()))
             .cloned())
+    }
+
+    async fn list_refunds_for_attempt(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+    ) -> Result<Vec<PaymentRefundRecord>, String> {
+        Ok(self
+            .refunds
+            .lock()
+            .await
+            .values()
+            .filter(|refund| refund.tenant_id == tenant_id && &refund.attempt_id == attempt_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn update_refund(
+        &self,
+        refund: PaymentRefundRecord,
+        expected_status: PaymentRefundStatus,
+    ) -> Result<PaymentRefundRecord, String> {
+        let mut guard = self.refunds.lock().await;
+        let key = (refund.tenant_id.clone(), refund.id.as_str().to_string());
+        let existing = guard
+            .get(&key)
+            .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?;
+        if existing.status != expected_status {
+            return Err("PAYMENT_STATE_CONFLICT: refund state mismatch".into());
+        }
+        guard.insert(key, refund.clone());
+        Ok(refund)
     }
 }

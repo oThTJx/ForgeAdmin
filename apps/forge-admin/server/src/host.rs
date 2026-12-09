@@ -310,6 +310,16 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     public_url: config.public_url.clone(),
                 }));
             }
+            #[cfg(feature = "payment-alipay")]
+            {
+                let vault = vault_for_wechat
+                    .clone()
+                    .ok_or("payment-alipay requires the integrations secret vault")?;
+                provider_factories.push(Arc::new(HostAlipayPaymentFactory {
+                    vault,
+                    public_url: config.public_url.clone(),
+                }));
+            }
             let factories = Arc::new(
                 forge_module_payment_api::PaymentProviderFactoryRegistry::new(provider_factories)
                     .map_err(|error| error.to_string())?,
@@ -954,7 +964,7 @@ impl forge_module_payment_api::PaymentProviderFactory for HostWechatPaymentFacto
     }
 }
 
-#[cfg(feature = "payment-wechat")]
+#[cfg(any(feature = "payment-wechat", feature = "payment-alipay"))]
 async fn payment_secret(
     vault: &Arc<dyn forge_module_integrations::ConnectionStore>,
     connection_id: &str,
@@ -976,7 +986,7 @@ async fn payment_secret(
         })
 }
 
-#[cfg(feature = "payment-wechat")]
+#[cfg(any(feature = "payment-wechat", feature = "payment-alipay"))]
 fn payment_secret_ref(
     secret_ref: &str,
 ) -> Result<(&str, &str), forge_module_payment_api::PaymentError> {
@@ -1020,6 +1030,156 @@ fn wechat_key_matches(
             key.scope_id.as_deref() == Some(context.merchant.id.as_str())
         }
     }
+}
+
+#[cfg(feature = "payment-alipay")]
+struct HostAlipayPaymentFactory {
+    vault: Arc<dyn forge_module_integrations::ConnectionStore>,
+    public_url: Option<String>,
+}
+
+#[cfg(feature = "payment-alipay")]
+#[async_trait::async_trait]
+impl forge_module_payment_api::PaymentProviderFactory for HostAlipayPaymentFactory {
+    fn provider(&self) -> forge_module_integrations_api::ProviderKey {
+        forge_module_integrations_api::ProviderKey::alipay()
+    }
+
+    fn build<'a>(
+        &'a self,
+        context: &'a forge_module_payment_api::NotificationContext,
+        scenes: &'a [forge_module_payment_api::PaymentScene],
+    ) -> forge_module_payment_api::PaymentFuture<'a, forge_module_payment_api::PaymentProviderRuntime>
+    {
+        Box::pin(async move {
+            for scene in scenes {
+                if !matches!(
+                    scene,
+                    forge_module_payment_api::PaymentScene::AlipayPage
+                        | forge_module_payment_api::PaymentScene::AlipayWap
+                        | forge_module_payment_api::PaymentScene::AlipayApp
+                        | forge_module_payment_api::PaymentScene::AlipayMiniProgram
+                ) {
+                    return Err(forge_module_payment_api::PaymentError::UnsupportedScene(
+                        scene.as_str().into(),
+                    ));
+                }
+            }
+            let public_url = self.public_url.as_deref().ok_or_else(|| {
+                forge_module_payment_api::PaymentError::PaymentConfigInvalid(
+                    "FORGE_PUBLIC_URL is required for Alipay callbacks".into(),
+                )
+            })?;
+            let private_key =
+                payment_secret(&self.vault, &context.merchant.connection_id, "private_key").await?;
+            let app_cert_sn = optional_payment_secret(
+                &self.vault,
+                &context.merchant.connection_id,
+                "app_cert_sn",
+            )
+            .await?;
+            let root_cert_sn = optional_payment_secret(
+                &self.vault,
+                &context.merchant.connection_id,
+                "root_cert_sn",
+            )
+            .await?;
+            let mut alipay_public_keys = Vec::new();
+            for key in &context.trust_keys {
+                if !key.enabled
+                    || key.provider != context.provider
+                    || !alipay_key_matches(key, context)
+                {
+                    continue;
+                }
+                let (connection_id, field) = payment_secret_ref(&key.secret_ref)?;
+                alipay_public_keys.push(payment_secret(&self.vault, connection_id, field).await?);
+            }
+            if alipay_public_keys.is_empty() {
+                return Err(
+                    forge_module_payment_api::PaymentError::PaymentConfigInvalid(
+                        "Alipay requires a trusted Alipay public key".into(),
+                    ),
+                );
+            }
+            let credentials = forge_payment_alipay::AlipayCredentials {
+                app_id: context.application.app_id.clone(),
+                merchant_id: context.merchant.merchant_id.clone(),
+                private_key,
+                alipay_public_keys,
+                app_cert_sn,
+                root_cert_sn,
+                gateway_url: "https://openapi.alipay.com/gateway.do".into(),
+                notify_url: format!(
+                    "{}/webhooks/payment/alipay/{}",
+                    public_url.trim_end_matches('/'),
+                    context.binding_public_id
+                ),
+                sandbox: false,
+            };
+            let transport: Arc<dyn forge_payment_alipay::AlipayTransport> = Arc::new(
+                forge_payment_alipay::ReqwestAlipayTransport::new()
+                    .map_err(|error| forge_module_payment_api::PaymentError::Internal(error))?,
+            );
+            let requested: std::collections::BTreeSet<_> = if scenes.is_empty() {
+                [forge_module_payment_api::PaymentScene::AlipayPage]
+                    .into_iter()
+                    .collect()
+            } else {
+                scenes.iter().copied().collect()
+            };
+            let mut adapters = Vec::new();
+            let mut verifier = None;
+            for scene in requested {
+                let adapter = Arc::new(forge_payment_alipay::AlipayAdapter::from_credentials(
+                    credentials.clone(),
+                    transport.clone(),
+                    scene,
+                )?);
+                if verifier.is_none() {
+                    verifier = Some(adapter.clone()
+                        as Arc<dyn forge_module_payment_api::PaymentNotificationVerifier>);
+                }
+                adapters.push(adapter as Arc<dyn forge_module_payment_api::PaymentAdapter>);
+            }
+            Ok(forge_module_payment_api::PaymentProviderRuntime {
+                adapters,
+                verifier: verifier.expect("at least one Alipay adapter"),
+            })
+        })
+    }
+}
+
+#[cfg(feature = "payment-alipay")]
+fn alipay_key_matches(
+    key: &forge_module_integrations_api::ProviderTrustKey,
+    context: &forge_module_payment_api::NotificationContext,
+) -> bool {
+    match key.scope {
+        forge_module_integrations_api::TrustKeyScope::Provider => true,
+        forge_module_integrations_api::TrustKeyScope::Application => {
+            key.scope_id.as_deref() == Some(context.application.id.as_str())
+        }
+        forge_module_integrations_api::TrustKeyScope::Merchant => {
+            key.scope_id.as_deref() == Some(context.merchant.id.as_str())
+        }
+    }
+}
+
+#[cfg(any(feature = "payment-wechat", feature = "payment-alipay"))]
+async fn optional_payment_secret(
+    vault: &Arc<dyn forge_module_integrations::ConnectionStore>,
+    connection_id: &str,
+    field: &str,
+) -> Result<Option<String>, forge_module_payment_api::PaymentError> {
+    vault
+        .secret_by_connection(connection_id, field)
+        .await
+        .map_err(|_| {
+            forge_module_payment_api::PaymentError::PaymentConfigInvalid(format!(
+                "unable to read payment secret field `{field}`"
+            ))
+        })
 }
 
 #[cfg(feature = "member")]

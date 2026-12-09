@@ -819,4 +819,50 @@ impl PaymentStore for PgPaymentStore {
             .map_err(map_error)?;
         row.map(refund_from_row).transpose()
     }
+
+    async fn list_refunds_for_attempt(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+    ) -> Result<Vec<PaymentRefundRecord>, String> {
+        let query =
+            format!("{REFUND_SELECT} WHERE tenant_id = $1 AND attempt_id = $2 ORDER BY created_at");
+        let rows = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(attempt_id.as_str())
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        rows.into_iter().map(refund_from_row).collect()
+    }
+
+    async fn update_refund(
+        &self,
+        refund: PaymentRefundRecord,
+        expected_status: PaymentRefundStatus,
+    ) -> Result<PaymentRefundRecord, String> {
+        let result = sqlx::query(
+            r#"UPDATE payment_refunds
+                  SET status = $3, provider_refund_id = $4, failure_code = $5,
+                      failure_message = $6, updated_at = to_timestamp($7)
+                WHERE tenant_id = $1 AND id = $2 AND status = $8"#,
+        )
+        .bind(&refund.tenant_id)
+        .bind(refund.id.as_str())
+        .bind(refund.status.as_str())
+        .bind(&refund.provider_refund_id)
+        .bind(&refund.failure_code)
+        .bind(&refund.failure_message)
+        .bind(refund.updated_at_unix as i64)
+        .bind(expected_status.as_str())
+        .execute(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        if result.rows_affected() == 0 {
+            return Err("PAYMENT_STATE_CONFLICT: refund state mismatch".into());
+        }
+        self.get_refund(&refund.tenant_id, &refund.id)
+            .await?
+            .ok_or_else(|| "PAYMENT_NOT_FOUND: updated refund vanished".into())
+    }
 }

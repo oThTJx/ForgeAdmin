@@ -6,8 +6,8 @@
 use forge_module_payment_api::{
     AdapterCapabilities, PaymentAction, PaymentAdapter, PaymentContext, PaymentError,
     PaymentFuture, PaymentNotificationVerifier, PaymentOrderRequest, PaymentOrderResult,
-    PaymentQuery, PaymentQueryResult, PaymentScene, PaymentStatus, RawNotification,
-    VerifiedNotification,
+    PaymentQuery, PaymentQueryResult, PaymentRefundStatus, PaymentScene, PaymentStatus,
+    RawNotification, RefundQuery, RefundRequest, RefundResult, VerifiedNotification,
 };
 use std::sync::Arc;
 use wxpay_rs::notify::NotifyHeaders;
@@ -16,6 +16,9 @@ use wxpay_rs::services::payments::h5::{H5Info, H5Request, SceneInfo};
 use wxpay_rs::services::payments::jsapi::Amount;
 use wxpay_rs::services::payments::jsapi::{JsapiRequest, Payer};
 use wxpay_rs::services::payments::native::NativeRequest;
+use wxpay_rs::services::refund::{
+    RefundAmount as WxRefundAmount, RefundRequest as WxRefundRequest,
+};
 use wxpay_rs::{WxPayClient, WxPayConfig, WxPayError};
 
 #[derive(Clone)]
@@ -134,8 +137,8 @@ impl PaymentAdapter for WechatNativeAdapter {
             query_order: true,
             verify_notification: true,
             close_order: true,
-            create_refund: false,
-            query_refund: false,
+            create_refund: true,
+            query_refund: true,
         }
     }
 
@@ -351,6 +354,95 @@ impl PaymentAdapter for WechatNativeAdapter {
                 .map_err(map_sdk_error)?;
             Ok(())
         })
+    }
+
+    fn create_refund<'a>(
+        &'a self,
+        context: &'a PaymentContext,
+        request: &'a RefundRequest,
+    ) -> PaymentFuture<'a, RefundResult> {
+        Box::pin(async move {
+            self.validate_context(context)?;
+            let response = self
+                .client
+                .refund()
+                .create_refund(&WxRefundRequest {
+                    transaction_id: None,
+                    out_trade_no: Some(request.out_trade_no.clone()),
+                    out_refund_no: request.out_refund_no.clone(),
+                    reason: request.reason.clone(),
+                    amount: WxRefundAmount {
+                        refund: u64::try_from(request.amount_minor).map_err(|_| {
+                            PaymentError::InvalidRequest("refund amount is invalid".into())
+                        })?,
+                        total: u64::try_from(request.original_amount_minor).map_err(|_| {
+                            PaymentError::InvalidRequest(
+                                "original payment amount is invalid".into(),
+                            )
+                        })?,
+                        currency: request.currency.clone(),
+                    },
+                    notify_url: None,
+                })
+                .await
+                .map_err(map_sdk_error)?;
+            Ok(refund_result(
+                response,
+                request.amount_minor,
+                &request.currency,
+            ))
+        })
+    }
+
+    fn query_refund<'a>(
+        &'a self,
+        context: &'a PaymentContext,
+        request: &'a RefundQuery,
+    ) -> PaymentFuture<'a, RefundResult> {
+        Box::pin(async move {
+            self.validate_context(context)?;
+            let response = self
+                .client
+                .refund()
+                .query_refund(&request.out_refund_no)
+                .await
+                .map_err(map_sdk_error)?;
+            let amount_minor = response
+                .amount
+                .as_ref()
+                .map(|amount| i64::try_from(amount.refund))
+                .transpose()
+                .map_err(|_| PaymentError::ProviderRejected("refund amount overflow".into()))?;
+            let currency = response
+                .amount
+                .as_ref()
+                .map(|amount| amount.currency.clone())
+                .unwrap_or_else(|| "CNY".into());
+            Ok(refund_result(
+                response,
+                amount_minor.unwrap_or_default(),
+                &currency,
+            ))
+        })
+    }
+}
+
+fn refund_result(
+    response: wxpay_rs::services::refund::RefundResponse,
+    amount_minor: i64,
+    currency: &str,
+) -> RefundResult {
+    RefundResult {
+        provider_refund_id: (!response.refund_id.is_empty()).then_some(response.refund_id),
+        status: match response.status.as_str() {
+            "SUCCESS" => PaymentRefundStatus::Succeeded,
+            "PROCESSING" => PaymentRefundStatus::Pending,
+            "CLOSED" => PaymentRefundStatus::Closed,
+            "ABNORMAL" => PaymentRefundStatus::Failed,
+            _ => PaymentRefundStatus::Unknown,
+        },
+        amount_minor,
+        currency: currency.into(),
     }
 }
 

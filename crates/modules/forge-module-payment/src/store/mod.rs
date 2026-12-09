@@ -13,7 +13,7 @@ use crate::model::{
 use forge_events::EventEnvelope;
 use forge_module_payment_api::{
     PaymentAction, PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
-    PaymentNotificationId, PaymentRefundId,
+    PaymentNotificationId, PaymentRefundId, PaymentRefundStatus,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,4 +131,14 @@ pub trait PaymentStore: Send + Sync {
         tenant_id: &str,
         refund_id: &PaymentRefundId,
     ) -> Result<Option<PaymentRefundRecord>, String>;
+    async fn list_refunds_for_attempt(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+    ) -> Result<Vec<PaymentRefundRecord>, String>;
+    async fn update_refund(
+        &self,
+        refund: PaymentRefundRecord,
+        expected_status: PaymentRefundStatus,
+    ) -> Result<PaymentRefundRecord, String>;
 }

@@ -359,6 +359,7 @@ pub struct AppParams {
 pub enum PaymentAction {
     Jsapi { params: JsapiParams },
     App { params: AppParams },
+    AppOrder { order: String },
     RedirectUrl { url: String },
     QrCodeUrl { url: String },
     FormHtml { html: String },

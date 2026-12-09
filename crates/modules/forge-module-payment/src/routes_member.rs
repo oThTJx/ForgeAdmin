@@ -1,7 +1,8 @@
 use crate::PaymentWebhookService;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::{header, HeaderMap, Method};
+use axum::http::{header, HeaderMap, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_module_payment_api::{
@@ -174,7 +175,7 @@ async fn payment_callback(
     Path((provider, binding_public_id)): Path<(String, String)>,
     headers: HeaderMap,
     body: Bytes,
-) -> Result<Json<Value>, WebError> {
+) -> Result<Response, WebError> {
     let mut raw_headers = Vec::new();
     for name in headers.keys() {
         for value in headers.get_all(name).iter() {
@@ -201,7 +202,11 @@ async fn payment_callback(
         )
         .await
         .map_err(payment_error)?;
-    Ok(Json(json!({ "code": "SUCCESS", "message": "成功" })))
+    if provider == "alipay" {
+        Ok((StatusCode::OK, "success").into_response())
+    } else {
+        Ok(Json(json!({ "code": "SUCCESS", "message": "成功" })).into_response())
+    }
 }
 
 fn payment_error(error: PaymentError) -> WebError {
