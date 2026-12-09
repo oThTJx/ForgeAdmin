@@ -215,7 +215,38 @@ async fn customer_turn_returns_run_scoped_to_principal() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["conversation_id"], "c1");
-    assert!(body["run_id"].as_str().is_some());
-    assert_eq!(body["status"], "done");
+    let run_id = body["run_id"].as_str().expect("run_id");
+    assert!(!run_id.is_empty());
+    // Accept returns immediately; drive continues asynchronously.
+    assert_eq!(body["status"], "awaiting_model");
+
+    let client = reqwest::Client::new();
+    let token = CustomerSessionSigner::new(CUSTOMER_SECRET)
+        .expect("signer")
+        .issue("alice", u64::MAX);
+    let mut finished = false;
+    for _ in 0..50 {
+        let resp = client
+            .get(format!("http://{addr}/assistant/conversations/c1"))
+            .header(http::header::AUTHORIZATION, format!("Bearer {token}"))
+            .send()
+            .await
+            .expect("get conversation");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let hist: Value = resp.json().await.expect("json");
+        if hist["active_run_id"].is_null() {
+            assert!(
+                hist["messages"]
+                    .as_array()
+                    .map(|a| !a.is_empty())
+                    .unwrap_or(false),
+                "expected messages after drive: {hist}"
+            );
+            finished = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(finished, "async drive should clear active_run_id");
     handle.abort();
 }

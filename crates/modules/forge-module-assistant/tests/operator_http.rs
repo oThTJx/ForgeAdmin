@@ -247,16 +247,26 @@ async fn start_turn_returns_run_and_old_chat_absent() {
     let body: Value = start.json().await.unwrap();
     assert_eq!(body["conversation_id"], "c1");
     assert!(body["run_id"].as_str().unwrap().len() > 8);
-    assert_eq!(body["status"], "done");
-    assert!(hits.load(Ordering::SeqCst) >= 1);
+    // Accept returns immediately; drive continues asynchronously.
+    assert_eq!(body["status"], "awaiting_model");
 
-    let hist = client
-        .get(format!("http://{addr}/admin/assistant/conversations/c1"))
-        .header(header::COOKIE, &cookie)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(hist.status(), StatusCode::OK);
-    let hist_body: Value = hist.json().await.unwrap();
+    let mut hist_body = json!({});
+    for _ in 0..50 {
+        let hist = client
+            .get(format!("http://{addr}/admin/assistant/conversations/c1"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(hist.status(), StatusCode::OK);
+        hist_body = hist.json().await.unwrap();
+        let done = hist_body["active_run_id"].is_null()
+            || hist_body["active_run_status"] == "done";
+        if done && hits.load(Ordering::SeqCst) >= 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(hits.load(Ordering::SeqCst) >= 1, "async drive should invoke tools");
     assert!(hist_body["messages"].as_array().unwrap().len() >= 1);
 }

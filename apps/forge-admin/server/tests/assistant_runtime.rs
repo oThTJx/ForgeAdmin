@@ -69,7 +69,21 @@ fn runtime_matrix_smoke_cases_are_listed() {
         .iter()
         .filter_map(|c| c["id"].as_str())
         .collect();
-    for smoke in ["simple-count", "write-approval", "reject-write"] {
+    for smoke in [
+        "simple-count",
+        "parallel-three-calls",
+        "sequential-followup",
+        "write-approval",
+        "reject-write",
+        "destructive-self-approval-denied",
+        "destructive-independent-review",
+        "page-context-does-not-grant-access",
+        "audit-pre-call-failure",
+        "sse-watermark-gap-fill",
+        "cancel-mid-run",
+        "mixed-batch-approval",
+        "customer-tool-isolation",
+    ] {
         assert!(ids.contains(&smoke), "smoke case missing from matrix: {smoke}");
     }
 }

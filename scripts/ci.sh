@@ -81,10 +81,12 @@ cargo test -p forge-admin-runtime --test p0_security --test sql_safety
 cargo check -p forge-admin-server
 
 echo "== agent/background conformance =="
-cargo test -p forge-agent-rig --test adapter --test fit
+cargo test -p forge-agent --tests
+cargo test -p forge-assistant --tests
+cargo test -p forge-assistant --features postgres --test pg_agent_store
 cargo test -p forge-obs-langfuse --test export
 cargo test -p forge-conformance --test jobs --test agent --test observability
-# PostgreSQL job/agent suites stay #[ignore] unless FORGE_DATABASE_URL is set (ci-pg.sh).
+# PostgreSQL job/agent suites stay soft-skip unless FORGE_DATABASE_URL is set (ci-pg.sh).
 
 echo "== admin schema drift =="
 # Fail when regenerated Admin Stable v1 artifact differs from the committed file.

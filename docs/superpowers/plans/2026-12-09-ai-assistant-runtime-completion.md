@@ -32,16 +32,16 @@ metadata permissions + fencing/renew, cancel NOTIFY). Remaining gaps below.
 
 Still open:
 
-- Task 12: full 46-case executable matrix (smoke subset only via `--execute`).
-- Task 13: full cargo/frontend/standards evidence pack.
-- Design clarification: `/admin/runs` does **not** share `invoke_capability_tool`
-  with the assistant (RunKind executors). Checklist updated accordingly.
-- PG suite must run in CI with `--features postgres` + `FORGE_DATABASE_URL`.
+- Task 12: remaining matrix ids beyond the executable `matrix_case_*` subset
+  (13 cases via `--execute`).
+- Task 13 Step 5 release pack is focused-gate evidence only (not full
+  workspace clippy/fmt/`cargo test --workspace`).
 
-Recently closed in remediation: Pg store + tools + audit wiring, SSE/JSON poll,
-host recovery + LISTEN wake, accept_turn (HTTP returns then drives async),
-strict `tool_call_key`, remove obsolete `AgentStep` tests, fixture gated behind
-`test`/`test-fixtures`.
+Recently closed: Pg store + tools + audit, SSE, host recovery/LISTEN,
+`accept_turn` async drive, strict `tool_call_key`, AgentStep cutover, CI
+drop of `forge-agent-rig`, expanded executable smoke matrix (13 ids),
+PG `pg_agent_store` round-trip with `FORGE_DATABASE_URL`, HTTP accept tests
+aligned to async `awaiting_model` + poll-to-done, Task 13 focused gates.
 
 ## Global Constraints
 
@@ -2081,12 +2081,13 @@ The integration test uses the real assistant turn service and strict Capability
 projection with fake model responses. It must not call a provider.
 
 *Current:* fixture dry-run + OpenAPI/id listing remain. Executable smoke subset
-(`simple-count`, `write-approval`, `reject-write`) via
+(13 ids: prior 9 plus `sequential-followup`, `cancel-mid-run`,
+`mixed-batch-approval`, `customer-tool-isolation`) via
 `node scripts/ai-eval/run-assistant-eval.mjs --execute` →
 `cargo test -p forge-assistant --test turn matrix_case_`. Full matrix still
-declarative-only.
+declarative-only beyond those 13.
 
-- [ ] **Step 4: Run GREEN**
+- [x] **Step 4: Run GREEN**
 
 Run:
 
@@ -2098,6 +2099,9 @@ cargo test -p forge-admin-server --features module-assistant --test assistant_ru
 ```
 
 Expected: PASS for smoke; remaining matrix ids still need turn harness coverage.
+
+*Evidence (2026-03-09):* `assistant-eval dry-run PASS`; `assistant-eval execute PASS`
+(`ok cargo smoke cases=13`); remaining matrix ids still declarative-only.
 
 ---
 
@@ -2145,7 +2149,7 @@ in the final evidence.
 *Evidence (remediation):* `docs-link OK (43 live docs)`; `docs claims ok (17 files)`;
 `check-agent-runtime-boundaries PASS`.
 
-- [ ] **Step 3: Run focused Rust verification**
+- [x] **Step 3: Run focused Rust verification**
 
 ```powershell
 cargo test -p forge-model -p forge-module-ai-api -p forge-contracts
@@ -2169,7 +2173,15 @@ and scans for `ModelLoop`, `AssistantRuntime`, `AgentRunner`, `Planner`,
 `MemoryCheckpointer`, `LegacyUnspecified`, `/admin/assistant/chat`, and
 `assistant_conversation` as forbidden production symbols.
 
-- [ ] **Step 4: Run structural and frontend gates**
+*Evidence (2026-03-09):* model/ai-api/contracts PASS; agent + agent-postgres PASS;
+assistant + module-assistant PASS (HTTP accept asserts `awaiting_model`, then
+polls conversation to clear `active_run_id`); admin-server
+`profile_assistant` + `assistant_runtime` PASS;
+`check-agent-runtime-boundaries PASS`. PG:
+`cargo test -p forge-assistant --features postgres --test pg_agent_store`
+with `FORGE_DATABASE_URL` → `pg_thread_run_event_round_trip` ok.
+
+- [x] **Step 4: Run structural and frontend gates**
 
 ```powershell
 pnpm --filter forge-admin-web lint
@@ -2186,7 +2198,12 @@ CI must run the persistence/lease/recovery suites against a real PostgreSQL
 service. Soft-skipping when `FORGE_DATABASE_URL` is absent is allowed only for a
 local convenience run and is a release-gate failure in CI.
 
-- [ ] **Step 5: Record release evidence**
+*Evidence (2026-03-09):* web lint/typecheck PASS; vitest assistant-runtime +
+assistant-event-stream 6/6; `ADMIN FRONTENDS OK`; standards OK; ADR-001
+dep-edges OK. `ci-pg.sh` includes
+`forge-assistant --features postgres --test pg_agent_store`.
+
+- [x] **Step 5: Record release evidence**
 
 Capture:
 
@@ -2196,6 +2213,13 @@ Capture:
 - no-provider deterministic proof;
 - live-provider evidence only when credentials exist and route/model/cost are
   recorded without secrets.
+
+*Evidence pack (focused, 2026-03-09):*
+- Eval: `assistant-eval dry-run PASS`; `execute PASS` (`ok cargo smoke cases=13`);
+  `agent-eval dry-run PASS`. Remaining matrix ids declarative-only.
+- Features: `module-assistant` host tests; `postgres` for `pg_agent_store`.
+- No-provider: ScriptedModel / memory stub turn harness + fixture dry-run.
+- Live-provider: not run (no credentials in this session).
 
 ---
 

@@ -23,8 +23,18 @@ const execute = process.argv.includes("--execute");
 /** Matrix ids with executable `forge-assistant` turn tests (`matrix_case_*`). */
 const EXECUTED_SMOKE_IDS = [
   "simple-count",
+  "parallel-three-calls",
+  "sequential-followup",
   "write-approval",
   "reject-write",
+  "destructive-self-approval-denied",
+  "destructive-independent-review",
+  "page-context-does-not-grant-access",
+  "audit-pre-call-failure",
+  "sse-watermark-gap-fill",
+  "cancel-mid-run",
+  "mixed-batch-approval",
+  "customer-tool-isolation",
 ];
 
 const REQUIRED_RUNTIME_IDS = [

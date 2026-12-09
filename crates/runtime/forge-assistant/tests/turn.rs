@@ -279,6 +279,299 @@ async fn matrix_case_reject_write() {
     run_reject_write_case().await;
 }
 
+/// Matrix id `parallel-three-calls`: three read tools in one model response.
+#[tokio::test]
+async fn matrix_case_parallel_three_calls() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let mut tools = ToolRegistry::new();
+    let mut calls = Vec::new();
+    for (i, name) in ["docs.a", "docs.b", "docs.c"].into_iter().enumerate() {
+        let (def, handler) = read_tool(name, Arc::clone(&hits));
+        let schema = def.schema.clone();
+        tools.register(def, handler);
+        calls.push(pending(&schema, 1, &format!("p{i}")));
+    }
+    let model = Arc::new(ScriptedModel::new(vec![
+        ModelResponse {
+            message: AgentMessage::assistant_with_calls("three", calls.clone()),
+            tool_calls: calls,
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+        ModelResponse {
+            message: AgentMessage::assistant("done"),
+            tool_calls: vec![],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+    ]));
+    let svc = AssistantTurnService::new(
+        model,
+        tools,
+        Arc::new(MemoryAssistantAgentStore::new()),
+        Arc::new(MemoryAuditSink::new()),
+    );
+    let authority =
+        test_authority_with_tools("u1", Audience::Operator, &["docs.a", "docs.b", "docs.c"]);
+    let accept = svc
+        .start_turn(authority, "conv-parallel".into(), "run".into(), None)
+        .await
+        .expect("turn");
+    assert_eq!(accept.status, AgentRunStatus::Done);
+    assert_eq!(hits.load(Ordering::SeqCst), 3);
+}
+
+/// Matrix id `destructive-self-approval-denied`.
+#[tokio::test]
+async fn matrix_case_destructive_self_approval_denied() {
+    run_destructive_independent_review_case().await;
+}
+
+/// Matrix id `destructive-independent-review`.
+#[tokio::test]
+async fn matrix_case_destructive_independent_review() {
+    run_destructive_independent_review_case().await;
+}
+
+/// Matrix id `page-context-does-not-grant-access`.
+#[tokio::test]
+async fn matrix_case_page_context_does_not_grant_access() {
+    run_page_context_user_role_case().await;
+}
+
+/// Matrix id `audit-pre-call-failure`.
+#[tokio::test]
+async fn matrix_case_audit_pre_call_failure() {
+    run_pre_call_audit_failure_case().await;
+}
+
+/// Matrix id `sse-watermark-gap-fill` / reconnect authority: durable event seq.
+#[tokio::test]
+async fn matrix_case_sse_watermark_gap_fill() {
+    run_durable_events_case().await;
+}
+
+/// Matrix id `sequential-followup`: three model turns with tool history.
+#[tokio::test]
+async fn matrix_case_sequential_followup() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let (def, handler) = read_tool("docs.search", Arc::clone(&hits));
+    let schema = def.schema.clone();
+    let mut tools = ToolRegistry::new();
+    tools.register(def, handler);
+    let model = Arc::new(ScriptedModel::new(vec![
+        ModelResponse {
+            message: AgentMessage::assistant_with_calls(
+                "round1",
+                vec![pending(&schema, 1, "s1")],
+            ),
+            tool_calls: vec![pending(&schema, 1, "s1")],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+        ModelResponse {
+            message: AgentMessage::assistant_with_calls(
+                "round2",
+                vec![pending(&schema, 2, "s2")],
+            ),
+            tool_calls: vec![pending(&schema, 2, "s2")],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+        ModelResponse {
+            message: AgentMessage::assistant("final"),
+            tool_calls: vec![],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+    ]));
+    let svc = AssistantTurnService::new(
+        model,
+        tools,
+        Arc::new(MemoryAssistantAgentStore::new()),
+        Arc::new(MemoryAuditSink::new()),
+    );
+    let authority = test_authority_with_tools("u1", Audience::Operator, &["docs.search"]);
+    let accept = svc
+        .start_turn(authority, "conv-seq".into(), "follow".into(), None)
+        .await
+        .expect("turn");
+    assert_eq!(accept.status, AgentRunStatus::Done);
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+}
+
+/// Matrix id `cancel-mid-run`: cancel while awaiting approval is terminal.
+#[tokio::test]
+async fn matrix_case_cancel_mid_run() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let (schema, tools) = tool_with_approval(
+        "orders.refund",
+        AgentApprovalPolicy::ConfirmByActor,
+        "Mutating",
+        Arc::clone(&hits),
+    );
+    let call = pending(&schema, 1, "cancel-1");
+    let model = Arc::new(ScriptedModel::new(vec![ModelResponse {
+        message: AgentMessage::assistant_with_calls("refund", vec![call.clone()]),
+        tool_calls: vec![call],
+        usage: TokenUsage {
+            input_tokens: 1,
+            output_tokens: 1,
+        },
+        raw: None,
+    }]));
+    let store = Arc::new(MemoryAssistantAgentStore::new());
+    let svc = AssistantTurnService::new(
+        model,
+        tools,
+        store.clone(),
+        Arc::new(MemoryAuditSink::new()),
+    );
+    let authority = test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
+    let accept = svc
+        .start_turn(authority.clone(), "conv-cancel".into(), "refund".into(), None)
+        .await
+        .expect("start");
+    assert_eq!(accept.status, AgentRunStatus::AwaitingApproval);
+    svc.cancel(authority, &accept.run_id)
+        .await
+        .expect("cancel");
+    let outcome = svc
+        .resume_run(&accept.run_id, "cancel-owner")
+        .await
+        .expect("resume after cancel");
+    assert!(matches!(
+        outcome,
+        forge_agent::DriverOutcome::Cancelled
+    ));
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    let scope = forge_contracts::capability::TenantScope::SingleTenant.scope_key();
+    let (_, state) = store
+        .load_run_state("u1", &scope, &accept.run_id)
+        .await
+        .unwrap()
+        .expect("run");
+    assert_eq!(state.status, AgentRunStatus::Cancelled);
+}
+
+/// Matrix id `mixed-batch-approval`: reads run before write pauses.
+#[tokio::test]
+async fn matrix_case_mixed_batch_approval() {
+    let read_hits = Arc::new(AtomicUsize::new(0));
+    let write_hits = Arc::new(AtomicUsize::new(0));
+    let (read_def, read_handler) = read_tool("docs.read", Arc::clone(&read_hits));
+    let read_schema = read_def.schema.clone();
+    let (write_schema, mut tools) = tool_with_approval(
+        "orders.refund",
+        AgentApprovalPolicy::ConfirmByActor,
+        "Mutating",
+        Arc::clone(&write_hits),
+    );
+    tools.register(read_def, read_handler);
+    let read_call = pending(&read_schema, 1, "read-mix");
+    let write_call = pending(&write_schema, 1, "write-mix");
+    let model = Arc::new(ScriptedModel::new(vec![ModelResponse {
+        message: AgentMessage::assistant_with_calls(
+            "mixed",
+            vec![read_call.clone(), write_call.clone()],
+        ),
+        tool_calls: vec![read_call, write_call],
+        usage: TokenUsage {
+            input_tokens: 1,
+            output_tokens: 1,
+        },
+        raw: None,
+    }]));
+    let svc = AssistantTurnService::new(
+        model,
+        tools,
+        Arc::new(MemoryAssistantAgentStore::new()),
+        Arc::new(MemoryAuditSink::new()),
+    );
+    let authority =
+        test_authority_with_tools("u1", Audience::Operator, &["docs.read", "orders.refund"]);
+    let accept = svc
+        .start_turn(authority, "conv-mix".into(), "mixed".into(), None)
+        .await
+        .expect("start");
+    assert_eq!(accept.status, AgentRunStatus::AwaitingApproval);
+    assert_eq!(read_hits.load(Ordering::SeqCst), 1, "read should complete");
+    assert_eq!(write_hits.load(Ordering::SeqCst), 0, "write must wait");
+}
+
+/// Matrix id `customer-tool-isolation`: operator-only tool never executes.
+#[tokio::test]
+async fn matrix_case_customer_tool_isolation() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let (read_def, read_handler) = read_tool("orders.read", Arc::clone(&hits));
+    let (op_def, op_handler) = read_tool("payment.refund", Arc::clone(&hits));
+    let op_schema = op_def.schema.clone();
+    let mut tools = ToolRegistry::new();
+    tools.register(read_def, read_handler);
+    tools.register(op_def, op_handler);
+    let call = pending(&op_schema, 1, "op-only");
+    let model = Arc::new(ScriptedModel::new(vec![
+        ModelResponse {
+            message: AgentMessage::assistant_with_calls("try refund", vec![call.clone()]),
+            tool_calls: vec![call],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+        ModelResponse {
+            message: AgentMessage::assistant("ok"),
+            tool_calls: vec![],
+            usage: TokenUsage {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            raw: None,
+        },
+    ]));
+    let svc = AssistantTurnService::new(
+        model,
+        tools,
+        Arc::new(MemoryAssistantAgentStore::new()),
+        Arc::new(MemoryAuditSink::new()),
+    );
+    let mut authority =
+        test_authority_with_tools("cust-1", Audience::Customer, &["orders.read"]);
+    authority.permissions = vec!["orders.read".into()];
+    let result = svc
+        .start_turn(authority, "conv-cust".into(), "refund?".into(), None)
+        .await;
+    assert!(
+        result.is_err()
+            || matches!(
+                result.as_ref().map(|a| a.status),
+                Ok(AgentRunStatus::Failed | AgentRunStatus::Done)
+            ),
+        "operator-only tool must fail closed for customer, got {result:?}"
+    );
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "operator tool must not execute for customer"
+    );
+}
+
 #[tokio::test]
 async fn approval_submit_does_not_execute_tools() {
     run_reject_write_case().await;
@@ -381,6 +674,10 @@ fn tool_with_approval(
 
 #[tokio::test]
 async fn durable_events_cover_approval_tool_and_terminal() {
+    run_durable_events_case().await;
+}
+
+async fn run_durable_events_case() {
     let hits = Arc::new(AtomicUsize::new(0));
     let (schema, tools) = tool_with_approval(
         "orders.refund",
@@ -504,6 +801,10 @@ async fn audit_writes_pre_and_post_without_raw_arguments() {
 
 #[tokio::test]
 async fn pre_call_audit_failure_blocks_handler() {
+    run_pre_call_audit_failure_case().await;
+}
+
+async fn run_pre_call_audit_failure_case() {
     let hits = Arc::new(AtomicUsize::new(0));
     let (def, handler) = read_tool("docs.read", Arc::clone(&hits));
     let schema = def.schema.clone();
@@ -551,6 +852,10 @@ async fn pre_call_audit_failure_blocks_handler() {
 
 #[tokio::test]
 async fn destructive_requires_independent_reviewer() {
+    run_destructive_independent_review_case().await;
+}
+
+async fn run_destructive_independent_review_case() {
     let hits = Arc::new(AtomicUsize::new(0));
     let (schema, tools) = tool_with_approval(
         "orders.purge",
@@ -606,7 +911,10 @@ async fn destructive_requires_independent_reviewer() {
         "run owner must not self-approve a destructive call"
     );
 
-    let reviewer = test_authority_with_tools("reviewer", Audience::Operator, &["orders.purge"]);
+    let mut reviewer = test_authority_with_tools("reviewer", Audience::Operator, &["orders.purge"]);
+    reviewer
+        .permissions
+        .push(forge_assistant::PERMISSION_APPROVAL_REVIEW.into());
     svc.submit_approval(
         reviewer,
         &accept.run_id,
@@ -623,6 +931,10 @@ async fn destructive_requires_independent_reviewer() {
 
 #[tokio::test]
 async fn page_context_is_user_role_data() {
+    run_page_context_user_role_case().await;
+}
+
+async fn run_page_context_user_role_case() {
     let model = Arc::new(ScriptedModel::new(vec![ModelResponse {
         message: AgentMessage::assistant("ok"),
         tool_calls: vec![],
