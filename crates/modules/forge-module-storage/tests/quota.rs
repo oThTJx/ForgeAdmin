@@ -1,6 +1,9 @@
 //! Per-owner storage quota accounting.
 
-use forge_module_storage::{FileRecord, FileStore, MemoryFileStore, StorageConfig, StorageState};
+use forge_module_storage::{
+    seeded_upload_boundary, seeded_upload_policies, FileRecord, FileStore, MemoryFileStore,
+    MemoryUploadPolicyStore, StorageConfig, StorageState,
+};
 use forge_storage::{MemoryObjectStore, ObjectStoreRegistry};
 use std::sync::Arc;
 
@@ -47,16 +50,33 @@ async fn quota_config_is_honored_on_state() {
     let registry = Arc::new(ObjectStoreRegistry::single("local", "local:test", objects));
     let state = StorageState::new(
         StorageConfig {
-            max_bytes: 1024,
-            allowed_exts: vec!["txt".into()],
-            upload_intent_ttl_secs: 60,
-            quota_bytes_per_owner: 100,
+            absolute_max_upload_bytes: 1024,
+            absolute_max_image_pixels: 4_000_000,
         },
         MemoryFileStore::shared(),
+        Arc::new(
+            MemoryUploadPolicyStore::new(
+                forge_module_storage::UploadBoundary {
+                    quota_bytes_per_owner: 100,
+                    upload_intent_ttl_secs: 60,
+                    ..seeded_upload_boundary()
+                },
+                seeded_upload_policies(),
+            )
+            .expect("policy store"),
+        ),
         registry,
         b"upload-test-key".to_vec(),
     );
-    assert_eq!(state.config().quota_bytes_per_owner, 100);
+    assert_eq!(
+        state
+            .policy_store()
+            .get_boundary()
+            .await
+            .unwrap()
+            .quota_bytes_per_owner,
+        100
+    );
 }
 
 #[tokio::test]

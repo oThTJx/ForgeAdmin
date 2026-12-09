@@ -13,8 +13,8 @@ use forge_contracts::storage::{
 };
 use forge_kernel::core::AttrMap;
 use forge_module_storage::{
-    FileRecord, FileStore, FileUploadIntent, MemoryFileStore, SharedStorage, StorageConfig,
-    StorageState,
+    seeded_upload_boundary, seeded_upload_policies, FileRecord, FileStore, FileUploadIntent,
+    MemoryFileStore, MemoryUploadPolicyStore, SharedStorage, StorageConfig, StorageState,
 };
 use forge_storage::ObjectStoreRegistry;
 use futures_util::StreamExt;
@@ -168,12 +168,20 @@ async fn fixture(quota: u64) -> Fixture {
     let audit: SharedAudit = audit_log.clone();
     let storage: SharedStorage = Arc::new(StorageState::new(
         StorageConfig {
-            max_bytes: 1024,
-            allowed_exts: vec!["txt".into(), "png".into()],
-            upload_intent_ttl_secs: 900,
-            quota_bytes_per_owner: quota,
+            absolute_max_upload_bytes: 1024,
+            absolute_max_image_pixels: 4_000_000,
         },
         metadata.clone(),
+        Arc::new(
+            MemoryUploadPolicyStore::new(
+                forge_module_storage::UploadBoundary {
+                    quota_bytes_per_owner: quota,
+                    ..seeded_upload_boundary()
+                },
+                seeded_upload_policies(),
+            )
+            .expect("policy store"),
+        ),
         registry,
         b"upload-test-key".to_vec(),
     ));

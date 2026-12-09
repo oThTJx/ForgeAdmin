@@ -360,7 +360,8 @@ mod http {
     };
     use forge_kernel::core::AttrMap;
     use forge_module_storage::{
-        FileStore, FileUploadIntent, MemoryFileStore, SharedStorage, StorageConfig, StorageState,
+        FileStore, FileUploadIntent, MemoryFileStore, MemoryUploadPolicyStore, SharedStorage,
+        StorageConfig, StorageState,
     };
     use forge_storage::ObjectStoreRegistry;
     use futures_util::StreamExt;
@@ -522,12 +523,11 @@ mod http {
         ));
         let storage: SharedStorage = Arc::new(StorageState::new(
             StorageConfig {
-                max_bytes: 64,
-                allowed_exts: vec!["png".into()],
-                upload_intent_ttl_secs: 900,
-                quota_bytes_per_owner: 0,
+                absolute_max_upload_bytes: 64,
+                absolute_max_image_pixels: 4_000_000,
             },
             metadata.clone(),
+            std::sync::Arc::new(MemoryUploadPolicyStore::seeded()),
             registry,
             b"test-upload-key".to_vec(),
         ));

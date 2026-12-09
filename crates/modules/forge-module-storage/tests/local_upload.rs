@@ -10,7 +10,7 @@ use forge_auth::{
 use forge_contracts::storage::{ObjectKey, ObjectStore};
 use forge_kernel::core::AttrMap;
 use forge_module_storage::{
-    FileStore, MemoryFileStore, SharedStorage, StorageConfig, StorageState,
+    FileStore, MemoryFileStore, MemoryUploadPolicyStore, SharedStorage, StorageConfig, StorageState,
 };
 use forge_storage::{sign_upload_token, LocalObjectStore, ObjectStoreRegistry};
 use http::StatusCode;
@@ -65,12 +65,11 @@ async fn fixture() -> Fixture {
     let metadata = MemoryFileStore::shared();
     let storage: SharedStorage = Arc::new(StorageState::new(
         StorageConfig {
-            max_bytes: 64,
-            allowed_exts: vec!["txt".into()],
-            upload_intent_ttl_secs: 900,
-            quota_bytes_per_owner: 0,
+            absolute_max_upload_bytes: 64,
+            absolute_max_image_pixels: 4_000_000,
         },
         metadata.clone(),
+        Arc::new(MemoryUploadPolicyStore::seeded()),
         registry,
         b"upload-test-key".to_vec(),
     ));

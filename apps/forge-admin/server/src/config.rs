@@ -187,9 +187,6 @@ impl AppConfig {
         };
 
         let storage = StorageConfig::from_env();
-        if storage.max_bytes == 0 {
-            return Err("FORGE_MAX_UPLOAD_BYTES must be > 0".into());
-        }
         let storage_local_root = std::env::var("FORGE_STORAGE_LOCAL_ROOT")
             .ok()
             .map(|value| value.trim().to_string())
@@ -379,10 +376,8 @@ impl AppConfig {
             listen: HttpListenConfig::new("127.0.0.1", 0),
             admin_password: TEST_ADMIN_PASSWORD.to_string(),
             storage: StorageConfig {
-                max_bytes: 1024 * 1024,
-                allowed_exts: vec!["txt".into()],
-                upload_intent_ttl_secs: 900,
-                quota_bytes_per_owner: 0,
+                absolute_max_upload_bytes: 1024 * 1024,
+                absolute_max_image_pixels: 4_000_000,
             },
             storage_local_root: std::env::temp_dir().join("forge-admin-server-test"),
             storage_upload_signing_key: b"forge-test-upload-signing-key-32bytes".to_vec(),
@@ -418,9 +413,11 @@ impl AppConfig {
         }
     }
 
-    /// Request body cap with room for base64/JSON overhead over the upload limit.
+    /// Request body cap derived from the deployment-owned absolute upload envelope.
     pub fn max_body_bytes(&self) -> usize {
-        self.storage.max_bytes.saturating_mul(2) + 256 * 1024
+        usize::try_from(self.storage.absolute_max_upload_bytes)
+            .unwrap_or(usize::MAX)
+            .saturating_add(256 * 1024)
     }
 }
 
@@ -624,10 +621,8 @@ mod tests {
             listen: HttpListenConfig::new("127.0.0.1", 1),
             admin_password: "x".into(),
             storage: StorageConfig {
-                max_bytes: 100,
-                allowed_exts: vec![],
-                upload_intent_ttl_secs: 900,
-                quota_bytes_per_owner: 0,
+                absolute_max_upload_bytes: 100,
+                absolute_max_image_pixels: 100,
             },
             storage_local_root: "/tmp".into(),
             storage_upload_signing_key: b"test-upload-signing-key".to_vec(),
@@ -661,7 +656,7 @@ mod tests {
             tenant_mode: TenantMode::Off,
             tenant_unscoped_allow: default_tenant_unscoped_allow(),
         };
-        assert_eq!(cfg.max_body_bytes(), 100 * 2 + 256 * 1024);
+        assert_eq!(cfg.max_body_bytes(), 100 + 256 * 1024);
     }
 
     #[test]

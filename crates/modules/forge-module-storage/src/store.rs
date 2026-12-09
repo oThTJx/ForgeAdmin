@@ -4,6 +4,7 @@
 //! (`forge-storage` / `forge-storage-s3`). This module remains the Admin
 //! metadata catalog and upload policy surface used by capability routes.
 
+use crate::policy_store::UploadPolicyStore;
 use forge_storage::ObjectStoreRegistry;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -84,55 +85,29 @@ pub trait FileStore: Send + Sync {
 
 #[derive(Debug, Clone)]
 pub struct StorageConfig {
-    pub max_bytes: usize,
-    pub allowed_exts: Vec<String>,
-    /// TTL for direct-upload intents (`FORGE_UPLOAD_INTENT_TTL_SECS`, default 900).
-    pub upload_intent_ttl_secs: u64,
-    /// Per-owner byte quota (`FORGE_STORAGE_QUOTA_BYTES`). `0` = unlimited.
-    pub quota_bytes_per_owner: u64,
+    /// Deployment envelope; business upload limits live in the upload boundary.
+    pub absolute_max_upload_bytes: u64,
+    /// Deployment envelope for image decompression safety.
+    pub absolute_max_image_pixels: u64,
 }
 
 impl StorageConfig {
     pub fn from_env() -> Self {
-        let max_bytes = std::env::var("FORGE_MAX_UPLOAD_BYTES")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(10 * 1024 * 1024);
-        let allowed_exts = std::env::var("FORGE_UPLOAD_EXTS")
-            .ok()
-            .map(|s| {
-                s.split(',')
-                    .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
-                    .filter(|e| !e.is_empty())
-                    .collect()
-            })
-            .unwrap_or_else(default_exts);
-        let upload_intent_ttl_secs = std::env::var("FORGE_UPLOAD_INTENT_TTL_SECS")
+        let absolute_max_upload_bytes = std::env::var("FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES")
             .ok()
             .and_then(|s| s.parse().ok())
             .filter(|n| *n > 0)
-            .unwrap_or(900);
-        let quota_bytes_per_owner = std::env::var("FORGE_STORAGE_QUOTA_BYTES")
+            .unwrap_or(512 * 1024 * 1024);
+        let absolute_max_image_pixels = std::env::var("FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS")
             .ok()
             .and_then(|s| s.parse().ok())
-            .unwrap_or(0);
+            .filter(|n| *n > 0)
+            .unwrap_or(64_000_000);
         Self {
-            max_bytes,
-            allowed_exts,
-            upload_intent_ttl_secs,
-            quota_bytes_per_owner,
+            absolute_max_upload_bytes,
+            absolute_max_image_pixels,
         }
     }
-}
-
-fn default_exts() -> Vec<String> {
-    [
-        "png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "csv", "json", "zip", "doc", "docx",
-        "xls", "xlsx", "ppt", "pptx",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect()
 }
 
 /// Validate an upload and return the normalized extension.
@@ -195,6 +170,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 pub struct StorageState {
     config: Arc<StorageConfig>,
     store: Arc<dyn FileStore>,
+    policy_store: Arc<dyn UploadPolicyStore>,
     registry: Arc<ObjectStoreRegistry>,
     upload_signing_key: Arc<Vec<u8>>,
 }
@@ -203,12 +179,14 @@ impl StorageState {
     pub fn new(
         config: StorageConfig,
         metadata: Arc<dyn FileStore>,
+        policy_store: Arc<dyn UploadPolicyStore>,
         registry: Arc<ObjectStoreRegistry>,
         upload_signing_key: Vec<u8>,
     ) -> Self {
         Self {
             config: Arc::new(config),
             store: metadata,
+            policy_store,
             registry,
             upload_signing_key: Arc::new(upload_signing_key),
         }
@@ -220,6 +198,10 @@ impl StorageState {
 
     pub fn store(&self) -> &Arc<dyn FileStore> {
         &self.store
+    }
+
+    pub fn policy_store(&self) -> &Arc<dyn UploadPolicyStore> {
+        &self.policy_store
     }
 
     pub fn registry(&self) -> &Arc<ObjectStoreRegistry> {

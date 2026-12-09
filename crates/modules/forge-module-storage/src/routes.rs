@@ -1,6 +1,8 @@
 //! Storage HTTP routes: metadata, direct upload intents, streaming bytes.
 
-use crate::store::{validate_upload, FileRecord, FileUploadIntent, StorageState};
+use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy, DEFAULT_POLICY_KEY};
+use crate::store::{FileRecord, FileUploadIntent, StorageState};
+use crate::FileFormat;
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
@@ -113,8 +115,8 @@ async fn enforce_quota(
     state: &StorageState,
     owner_id: &str,
     additional_bytes: u64,
+    quota: u64,
 ) -> Result<(), WebError> {
-    let quota = state.config().quota_bytes_per_owner;
     if quota == 0 {
         return Ok(());
     }
@@ -129,6 +131,26 @@ async fn enforce_quota(
         )));
     }
     Ok(())
+}
+
+async fn default_upload_policy(state: &StorageState) -> Result<EffectiveUploadPolicy, WebError> {
+    let boundary = state
+        .policy_store()
+        .get_boundary()
+        .await
+        .map_err(|error| WebError::Internal(error.to_string()))?;
+    let policy = state
+        .policy_store()
+        .get_policy(DEFAULT_POLICY_KEY.to_string())
+        .await
+        .map_err(|error| WebError::Internal(error.to_string()))?
+        .ok_or_else(|| WebError::Internal("default upload policy is missing".into()))?;
+    if !policy.enabled {
+        return Err(WebError::Unavailable(
+            "default upload policy is disabled".into(),
+        ));
+    }
+    resolve_upload_policy(&boundary, &policy).map_err(|error| WebError::Internal(error.to_string()))
 }
 
 async fn list_files(
@@ -184,13 +206,18 @@ async fn list_files(
         .owner_usage_bytes(user.user.id.clone())
         .await
         .unwrap_or(0);
+    let boundary = state
+        .policy_store()
+        .get_boundary()
+        .await
+        .map_err(|error| WebError::Internal(error.to_string()))?;
     Ok(Json(json!({
         "data": data,
         "total": total,
         "page": page,
         "page_size": page_size,
         "usage_bytes": usage,
-        "quota_bytes": state.config().quota_bytes_per_owner,
+        "quota_bytes": boundary.quota_bytes_per_owner,
     })))
 }
 
@@ -200,14 +227,20 @@ async fn storage_capabilities(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.access")?;
     let active = state.registry().active().map_err(map_object_err)?;
+    let policy = default_upload_policy(&state).await?;
+    let allowed_exts: Vec<&str> = policy
+        .allowed_formats
+        .iter()
+        .flat_map(|format| format.descriptor().extensions.iter().copied())
+        .collect();
     Ok(Json(json!({
         "provider": active.backend.provider,
         "backend_fingerprint": active.backend.fingerprint,
         "upload_mode": "api_proxy",
-        "max_bytes": state.config().max_bytes,
-        "quota_bytes_per_owner": state.config().quota_bytes_per_owner,
-        "allowed_exts": state.config().allowed_exts,
-        "upload_intent_ttl_secs": state.config().upload_intent_ttl_secs,
+        "max_bytes": policy.max_file_bytes,
+        "quota_bytes_per_owner": policy.quota_bytes_per_owner,
+        "allowed_exts": allowed_exts,
+        "upload_intent_ttl_secs": policy.upload_intent_ttl_secs,
     })))
 }
 
@@ -225,28 +258,49 @@ async fn create_upload_url(
     Json(input): Json<UploadUrlIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
-    let expected_size = usize::try_from(input.expected_size)
-        .map_err(|_| WebError::BadRequest("expected_size is too large".into()))?;
-    let ext = validate_upload(
-        &input.filename,
-        expected_size.max(1),
-        &state.config().allowed_exts,
-        state.config().max_bytes,
-    )
-    .map_err(WebError::BadRequest)?;
+    let policy = default_upload_policy(&state).await?;
     if input.expected_size == 0 {
         return Err(WebError::BadRequest("invalid expected_size".into()));
+    }
+    if input.expected_size > policy.max_file_bytes {
+        return Err(WebError::PayloadTooLarge(format!(
+            "file exceeds {} bytes",
+            policy.max_file_bytes
+        )));
     }
     if input.content_type.trim().is_empty() {
         return Err(WebError::BadRequest("content_type required".into()));
     }
-    enforce_quota(&state, &user.user.id, input.expected_size).await?;
+    let ext = std::path::Path::new(&input.filename)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| extension.to_ascii_lowercase())
+        .ok_or_else(|| WebError::BadRequest("file has no extension".into()))?;
+    let format = FileFormat::from_extension(&ext)
+        .ok_or_else(|| WebError::BadRequest(format!("extension .{ext} is not supported")))?;
+    if !policy.allowed_formats.contains(&format) {
+        return Err(WebError::BadRequest(format!(
+            "extension .{ext} is not allowed"
+        )));
+    }
+    if FileFormat::from_content_type(&input.content_type) != Some(format) {
+        return Err(WebError::BadRequest(
+            "content type does not match the filename format".into(),
+        ));
+    }
+    enforce_quota(
+        &state,
+        &user.user.id,
+        input.expected_size,
+        policy.quota_bytes_per_owner,
+    )
+    .await?;
 
     let active = state.registry().active().map_err(map_object_err)?;
     let intent_id = Uuid::new_v4().to_string();
     let object_key = format!("uploads/{}.{}", Uuid::new_v4(), ext);
     ObjectKey::new(object_key.clone()).map_err(map_object_err)?;
-    let expires_at = forge_auth::unix_now().saturating_add(state.config().upload_intent_ttl_secs);
+    let expires_at = forge_auth::unix_now().saturating_add(policy.upload_intent_ttl_secs);
     let intent = FileUploadIntent {
         id: intent_id.clone(),
         object_key: object_key.clone(),
@@ -315,6 +369,7 @@ async fn complete_upload(
     }
 
     let key = ObjectKey::new(intent.object_key.clone()).map_err(map_object_err)?;
+    let policy = default_upload_policy(&state).await?;
     let objects = state
         .registry()
         .resolve(&intent_backend(&intent))
@@ -323,7 +378,7 @@ async fn complete_upload(
         Ok(metadata) => metadata,
         Err(error) => return Err(map_object_err(error)),
     };
-    if head.size > state.config().max_bytes as u64
+    if head.size > policy.max_file_bytes
         || head.size > intent.expected_size
         || head.size != intent.expected_size
     {
@@ -342,7 +397,7 @@ async fn complete_upload(
             return Err(map_object_err(error));
         }
     };
-    let (digest, size) = match body_sha256(read.body, state.config().max_bytes as u64).await {
+    let (digest, size) = match body_sha256(read.body, policy.max_file_bytes).await {
         Ok(result) => result,
         Err(error) => {
             let _ = objects.delete(&key).await;
@@ -363,7 +418,7 @@ async fn complete_upload(
             return Err(WebError::BadRequest("hash mismatch".into()));
         }
     }
-    enforce_quota(&state, &user.user.id, size).await?;
+    enforce_quota(&state, &user.user.id, size, policy.quota_bytes_per_owner).await?;
 
     let record = FileRecord {
         id: Uuid::new_v4().to_string(),
@@ -382,7 +437,7 @@ async fn complete_upload(
         .complete_upload_intent(
             intent_id.clone(),
             record.clone(),
-            state.config().quota_bytes_per_owner,
+            policy.quota_bytes_per_owner,
         )
         .await
     {
