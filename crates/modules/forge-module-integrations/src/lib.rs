@@ -6,6 +6,7 @@ mod payment_verify;
 mod platform_secrets;
 mod routes;
 mod schema;
+mod schema_v5;
 mod vault;
 mod webhooks;
 
@@ -28,6 +29,7 @@ pub use routes::{
     protected_routes as integrations_protected_routes, require_kind_write, IntegrationsHttpState,
 };
 pub use schema::{CONNECTIONS_V4_SQL, PAYMENT_EVENTS_SQL, PAYMENT_EVENTS_V3_SQL, SCHEMA_SQL};
+pub use schema_v5::payment_migration_fragments;
 pub use vault::{ConnectionRow, ConnectionStore, MemoryConnectionStore};
 pub use webhooks::{
     public_routes as integrations_public_routes, PaymentJobQueueSlot, PaymentMemberAuth,
@@ -70,12 +72,14 @@ pub struct ConnectionStoreSlot(pub Arc<dyn ConnectionStore>);
 pub struct OptionalApplySlot(pub Option<Arc<dyn IntegrationApply>>);
 
 fn migration_fragments() -> Vec<MigrationFragment> {
-    vec![
+    let mut fragments = vec![
         MigrationFragment::new(1, "integrations-vault", SCHEMA_SQL),
         MigrationFragment::new(2, "integrations-payment-events", PAYMENT_EVENTS_SQL),
         MigrationFragment::new(3, "integrations-payment-settlement", PAYMENT_EVENTS_V3_SQL),
         MigrationFragment::new(4, "integrations-secret-rotation", CONNECTIONS_V4_SQL),
-    ]
+    ];
+    fragments.extend(payment_migration_fragments());
+    fragments
 }
 
 fn permission_codes() -> Vec<&'static str> {
