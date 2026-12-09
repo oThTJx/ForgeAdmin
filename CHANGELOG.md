@@ -14,6 +14,10 @@
   configuration/operations Admin surfaces. Old flat payment cards, fixed
   callbacks, `/member/payments/intent`, and the old webhook event store were
   removed with no compatibility path.
+- Payment operations now include atomic refund reservation, provider-query
+  reconciliation with transactional settlement, notification redrive,
+  audit on every payment write, per-peer H5 IP handling, exact return-URL
+  allowlists, and bounded domain metrics.
 - Unified AI model gateway (`forge.module.ai` / `module-ai`): RouteKey-based
   `AiGateway`, control-plane Admin UI, credential pools, budgets, prompts,
   invocation/usage surfaces, conformance fixtures, and ops runbook

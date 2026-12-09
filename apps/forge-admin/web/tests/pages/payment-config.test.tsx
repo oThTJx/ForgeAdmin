@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   methods: vi.fn(),
   attempts: vi.fn(),
   notifications: vi.fn(),
+  redriveNotification: vi.fn(),
   refunds: vi.fn(),
   putApplication: vi.fn(),
   putMerchant: vi.fn(),
@@ -105,5 +106,24 @@ describe("Payment admin surfaces", () => {
     expect(await screen.findByText("Payment attempts")).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Notifications" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Refunds" })).toBeTruthy();
+  });
+
+  it("redrives only applied settlement notifications", async () => {
+    api.notifications.mockResolvedValue({
+      data: [
+        {
+          id: "ntf_1",
+          provider_event_id: "evt_1",
+          attempt_id: "pay_1",
+          status: "applied",
+          payload_sha256: "abc",
+        },
+      ],
+    });
+    api.redriveNotification.mockResolvedValue({ data: { status: "enqueued" } });
+    wrap(<PaymentOperationsPage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Notifications" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Redrive" }));
+    await waitFor(() => expect(api.redriveNotification).toHaveBeenCalledWith("ntf_1"));
   });
 });

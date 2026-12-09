@@ -320,7 +320,7 @@ impl PaymentStore for PgPaymentStore {
             r#"SELECT id, tenant_id, binding_id, provider, scene, display_name,
                       allowed_return_urls, enabled, config_version
                  FROM payment_methods
-                WHERE tenant_id = $1 AND enabled = TRUE
+                WHERE tenant_id = $1
                 ORDER BY display_name, id"#,
         )
         .bind(tenant_id)
@@ -559,6 +559,64 @@ impl PaymentStore for PgPaymentStore {
             .ok_or_else(|| "PAYMENT_NOT_FOUND: updated attempt vanished".into())
     }
 
+    async fn settle_attempt_from_query(
+        &self,
+        tenant_id: &str,
+        transition: AttemptTransition,
+        provider_trade_no: &str,
+        settlement_event: EventEnvelope,
+    ) -> Result<PaymentAttemptRecord, String> {
+        let mut tx = self.db.pool().begin().await.map_err(map_error)?;
+        let updated = sqlx::query(
+            r#"UPDATE payment_attempts
+                  SET status = $4,
+                      provider_trade_no = $5,
+                      paid_at = CASE WHEN $6::bigint IS NULL THEN paid_at
+                                     ELSE to_timestamp($6) END,
+                      updated_at = to_timestamp($7)
+                WHERE tenant_id = $1 AND id = $2 AND status = $3"#,
+        )
+        .bind(tenant_id)
+        .bind(transition.attempt_id.as_str())
+        .bind(transition.expected.as_str())
+        .bind(transition.next.as_str())
+        .bind(provider_trade_no)
+        .bind(transition.paid_at_unix.map(|value| value as i64))
+        .bind(transition.updated_at_unix as i64)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_error)?;
+        if updated.rows_affected() == 0 {
+            tx.rollback().await.map_err(map_error)?;
+            return Err("PAYMENT_STATE_CONFLICT: reconcile expected state mismatch".into());
+        }
+        sqlx::query(
+            r#"INSERT INTO forge_outbox
+                 (id, name, version, occurred_at_ms, actor, trace_context,
+                  payload, attempt, status)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
+               ON CONFLICT (id) DO NOTHING"#,
+        )
+        .bind(&settlement_event.id)
+        .bind(&settlement_event.name)
+        .bind(settlement_event.version as i32)
+        .bind(settlement_event.occurred_at_ms as i64)
+        .bind(&settlement_event.actor)
+        .bind(
+            serde_json::to_value(&settlement_event.trace_context)
+                .map_err(|error| error.to_string())?,
+        )
+        .bind(&settlement_event.payload)
+        .bind(settlement_event.attempt as i32)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_error)?;
+        tx.commit().await.map_err(map_error)?;
+        self.get_attempt(tenant_id, &transition.attempt_id)
+            .await?
+            .ok_or_else(|| "PAYMENT_NOT_FOUND: reconciled attempt vanished".into())
+    }
+
     async fn finish_attempt_submission(
         &self,
         tenant_id: &str,
@@ -608,8 +666,11 @@ impl PaymentStore for PgPaymentStore {
             r#"INSERT INTO payment_notifications
                  (id, tenant_id, binding_id, attempt_id, provider_event_id,
                   event_type, payload_sha256, sanitized_payload_json, status,
-                  error_code, error_message, created_at)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,to_timestamp($12))
+                  error_code, error_message, verified_at, processed_at, created_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
+                       CASE WHEN $12::bigint IS NULL THEN NULL ELSE to_timestamp($12) END,
+                       CASE WHEN $13::bigint IS NULL THEN NULL ELSE to_timestamp($13) END,
+                       to_timestamp($14))
                ON CONFLICT (binding_id, provider_event_id) DO NOTHING"#,
         )
         .bind(notification.id.as_str())
@@ -628,6 +689,8 @@ impl PaymentStore for PgPaymentStore {
         .bind(notification.status.as_str())
         .bind(&notification.error_code)
         .bind(&notification.error_message)
+        .bind(notification.verified_at_unix.map(|value| value as i64))
+        .bind(notification.processed_at_unix.map(|value| value as i64))
         .bind(notification.created_at_unix as i64)
         .execute(self.db.pool())
         .await
@@ -718,6 +781,55 @@ impl PaymentStore for PgPaymentStore {
         settlement_event: Option<EventEnvelope>,
     ) -> Result<CreateNotificationResult, String> {
         let mut tx = self.db.pool().begin().await.map_err(map_error)?;
+        let inserted = sqlx::query(
+            r#"INSERT INTO payment_notifications
+                 (id, tenant_id, binding_id, attempt_id, provider_event_id,
+                  event_type, payload_sha256, sanitized_payload_json, status,
+                  error_code, error_message, verified_at, processed_at, created_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
+                       CASE WHEN $12::bigint IS NULL THEN NULL ELSE to_timestamp($12) END,
+                       CASE WHEN $13::bigint IS NULL THEN NULL ELSE to_timestamp($13) END,
+                       to_timestamp($14))
+               ON CONFLICT (binding_id, provider_event_id) DO NOTHING"#,
+        )
+        .bind(notification.id.as_str())
+        .bind(&notification.tenant_id)
+        .bind(notification.binding_id.as_str())
+        .bind(
+            notification
+                .attempt_id
+                .as_ref()
+                .map(PaymentAttemptId::as_str),
+        )
+        .bind(&notification.provider_event_id)
+        .bind(&notification.event_type)
+        .bind(&notification.payload_sha256)
+        .bind(&notification.sanitized_payload_json)
+        .bind(notification.status.as_str())
+        .bind(&notification.error_code)
+        .bind(&notification.error_message)
+        .bind(notification.verified_at_unix.map(|value| value as i64))
+        .bind(notification.processed_at_unix.map(|value| value as i64))
+        .bind(notification.created_at_unix as i64)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_error)?
+        .rows_affected()
+            > 0;
+        if !inserted {
+            tx.rollback().await.map_err(map_error)?;
+            let query =
+                format!("{NOTIFICATION_SELECT} WHERE binding_id = $1 AND provider_event_id = $2");
+            let row = sqlx::query(&query)
+                .bind(notification.binding_id.as_str())
+                .bind(&notification.provider_event_id)
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(map_error)?;
+            return Ok(CreateNotificationResult::Duplicate(notification_from_row(
+                row,
+            )?));
+        }
         if let Some(transition) = transition {
             let updated = sqlx::query(
                 r#"UPDATE payment_attempts
@@ -741,82 +853,92 @@ impl PaymentStore for PgPaymentStore {
                 return Err("PAYMENT_STATE_CONFLICT: callback expected state mismatch".into());
             }
         }
-        let inserted = sqlx::query(
-            r#"INSERT INTO payment_notifications
-                 (id, tenant_id, binding_id, attempt_id, provider_event_id,
-                  event_type, payload_sha256, sanitized_payload_json, status,
-                  error_code, error_message, created_at)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,to_timestamp($12))
-               ON CONFLICT (binding_id, provider_event_id) DO NOTHING"#,
-        )
-        .bind(notification.id.as_str())
-        .bind(&notification.tenant_id)
-        .bind(notification.binding_id.as_str())
-        .bind(
-            notification
-                .attempt_id
-                .as_ref()
-                .map(PaymentAttemptId::as_str),
-        )
-        .bind(&notification.provider_event_id)
-        .bind(&notification.event_type)
-        .bind(&notification.payload_sha256)
-        .bind(&notification.sanitized_payload_json)
-        .bind(notification.status.as_str())
-        .bind(&notification.error_code)
-        .bind(&notification.error_message)
-        .bind(notification.created_at_unix as i64)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_error)?
-        .rows_affected()
-            > 0;
-        if inserted {
-            if let Some(event) = settlement_event {
-                sqlx::query(
-                    r#"INSERT INTO forge_outbox
-                         (id, name, version, occurred_at_ms, actor, trace_context,
-                          payload, attempt, status)
-                       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
-                       ON CONFLICT (id) DO NOTHING"#,
-                )
-                .bind(&event.id)
-                .bind(&event.name)
-                .bind(event.version as i32)
-                .bind(event.occurred_at_ms as i64)
-                .bind(&event.actor)
-                .bind(
-                    serde_json::to_value(&event.trace_context)
-                        .map_err(|error| error.to_string())?,
-                )
-                .bind(&event.payload)
-                .bind(event.attempt as i32)
-                .execute(&mut *tx)
-                .await
-                .map_err(map_error)?;
-            }
-            tx.commit().await.map_err(map_error)?;
-            return Ok(CreateNotificationResult::Created(notification));
-        }
-        tx.rollback().await.map_err(map_error)?;
-        let query =
-            format!("{NOTIFICATION_SELECT} WHERE binding_id = $1 AND provider_event_id = $2");
-        let row = sqlx::query(&query)
-            .bind(notification.binding_id.as_str())
-            .bind(&notification.provider_event_id)
-            .fetch_one(self.db.pool())
+        if let Some(event) = settlement_event {
+            sqlx::query(
+                r#"INSERT INTO forge_outbox
+                     (id, name, version, occurred_at_ms, actor, trace_context,
+                      payload, attempt, status)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
+                   ON CONFLICT (id) DO NOTHING"#,
+            )
+            .bind(&event.id)
+            .bind(&event.name)
+            .bind(event.version as i32)
+            .bind(event.occurred_at_ms as i64)
+            .bind(&event.actor)
+            .bind(serde_json::to_value(&event.trace_context).map_err(|error| error.to_string())?)
+            .bind(&event.payload)
+            .bind(event.attempt as i32)
+            .execute(&mut *tx)
             .await
             .map_err(map_error)?;
-        Ok(CreateNotificationResult::Duplicate(notification_from_row(
-            row,
-        )?))
+        }
+        tx.commit().await.map_err(map_error)?;
+        Ok(CreateNotificationResult::Created(notification))
     }
 
     async fn create_refund(
         &self,
         refund: PaymentRefundRecord,
     ) -> Result<PaymentRefundRecord, String> {
-        let inserted = sqlx::query(
+        let mut tx = self.db.pool().begin().await.map_err(map_error)?;
+        let attempt = sqlx::query(
+            "SELECT amount_minor, status FROM payment_attempts \
+             WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(&refund.tenant_id)
+        .bind(refund.attempt_id.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_error)?
+        .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?;
+        let attempt_amount: i64 = attempt.try_get("amount_minor").map_err(map_error)?;
+        let attempt_status = PaymentAttemptStatus::parse(
+            &attempt.try_get::<String, _>("status").map_err(map_error)?,
+        )
+        .map_err(|error| error.to_string())?;
+        if !matches!(
+            attempt_status,
+            PaymentAttemptStatus::Paid
+                | PaymentAttemptStatus::Refunding
+                | PaymentAttemptStatus::PartiallyRefunded
+        ) {
+            tx.rollback().await.map_err(map_error)?;
+            return Err("PAYMENT_STATE_CONFLICT: attempt is not refundable".into());
+        }
+        let existing = sqlx::query(&format!(
+            "{REFUND_SELECT} WHERE tenant_id = $1 AND attempt_id = $2 \
+             AND idempotency_key = $3 LIMIT 1"
+        ))
+        .bind(&refund.tenant_id)
+        .bind(refund.attempt_id.as_str())
+        .bind(&refund.idempotency_key)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_error)?;
+        if let Some(row) = existing {
+            let existing = refund_from_row(row)?;
+            tx.rollback().await.map_err(map_error)?;
+            if existing.request_sha256 != refund.request_sha256 {
+                return Err("PAYMENT_IDEMPOTENCY_CONFLICT: refund request differs".into());
+            }
+            return Ok(existing);
+        }
+        let (reserved,): (i64,) = sqlx::query_as(
+            "SELECT COALESCE(SUM(amount_minor), 0)::bigint FROM payment_refunds \
+             WHERE tenant_id = $1 AND attempt_id = $2 \
+             AND status NOT IN ('failed', 'closed')",
+        )
+        .bind(&refund.tenant_id)
+        .bind(refund.attempt_id.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_error)?;
+        if refund.amount_minor > attempt_amount.saturating_sub(reserved) {
+            tx.rollback().await.map_err(map_error)?;
+            return Err("PAYMENT_AMOUNT_MISMATCH: refund exceeds remaining amount".into());
+        }
+        sqlx::query(
             r#"INSERT INTO payment_refunds
                  (id, tenant_id, attempt_id, out_refund_no, amount_minor, currency,
                   status, provider_refund_id, idempotency_key, request_sha256,
@@ -838,31 +960,22 @@ impl PaymentStore for PgPaymentStore {
         .bind(&refund.failure_code)
         .bind(&refund.failure_message)
         .bind(refund.created_at_unix as i64)
-        .execute(self.db.pool())
+        .execute(&mut *tx)
         .await
-        .map_err(map_error)?
-        .rows_affected()
-            > 0;
-        if inserted {
-            return Ok(refund);
-        }
-        let query = format!(
-            "{REFUND_SELECT} WHERE tenant_id = $1 AND \
-             (out_refund_no = $2 OR (attempt_id = $3 AND idempotency_key = $4)) LIMIT 1"
-        );
-        let row = sqlx::query(&query)
-            .bind(&refund.tenant_id)
-            .bind(&refund.out_refund_no)
-            .bind(refund.attempt_id.as_str())
-            .bind(&refund.idempotency_key)
-            .fetch_one(self.db.pool())
-            .await
-            .map_err(map_error)?;
-        let existing = refund_from_row(row)?;
-        if existing.request_sha256 != refund.request_sha256 {
-            return Err("PAYMENT_IDEMPOTENCY_CONFLICT: refund request differs".into());
-        }
-        Ok(existing)
+        .map_err(map_error)?;
+        sqlx::query(
+            "UPDATE payment_attempts SET status = 'refunding', updated_at = to_timestamp($3) \
+             WHERE tenant_id = $1 AND id = $2 \
+             AND status IN ('paid', 'partially_refunded', 'refunding')",
+        )
+        .bind(&refund.tenant_id)
+        .bind(refund.attempt_id.as_str())
+        .bind(refund.updated_at_unix as i64)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_error)?;
+        tx.commit().await.map_err(map_error)?;
+        Ok(refund)
     }
 
     async fn get_refund(
@@ -951,6 +1064,87 @@ impl PaymentStore for PgPaymentStore {
         if result.rows_affected() == 0 {
             return Err("PAYMENT_STATE_CONFLICT: refund state mismatch".into());
         }
+        self.get_refund(&refund.tenant_id, &refund.id)
+            .await?
+            .ok_or_else(|| "PAYMENT_NOT_FOUND: updated refund vanished".into())
+    }
+
+    async fn apply_refund_result(
+        &self,
+        refund: PaymentRefundRecord,
+        expected_status: PaymentRefundStatus,
+    ) -> Result<PaymentRefundRecord, String> {
+        let mut tx = self.db.pool().begin().await.map_err(map_error)?;
+        let (attempt_amount,): (i64,) = sqlx::query_as(
+            "SELECT amount_minor FROM payment_attempts \
+             WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(&refund.tenant_id)
+        .bind(refund.attempt_id.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_error)?;
+        let updated = sqlx::query(
+            r#"UPDATE payment_refunds
+                  SET status = $3, provider_refund_id = $4, failure_code = $5,
+                      failure_message = $6, updated_at = to_timestamp($7)
+                WHERE tenant_id = $1 AND id = $2 AND status = $8"#,
+        )
+        .bind(&refund.tenant_id)
+        .bind(refund.id.as_str())
+        .bind(refund.status.as_str())
+        .bind(&refund.provider_refund_id)
+        .bind(&refund.failure_code)
+        .bind(&refund.failure_message)
+        .bind(refund.updated_at_unix as i64)
+        .bind(expected_status.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_error)?;
+        if updated.rows_affected() == 0 {
+            tx.rollback().await.map_err(map_error)?;
+            return Err("PAYMENT_STATE_CONFLICT: refund state mismatch".into());
+        }
+        let (succeeded,): (i64,) = sqlx::query_as(
+            "SELECT COALESCE(SUM(amount_minor), 0)::bigint FROM payment_refunds \
+             WHERE tenant_id = $1 AND attempt_id = $2 AND status = 'succeeded'",
+        )
+        .bind(&refund.tenant_id)
+        .bind(refund.attempt_id.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_error)?;
+        let (active,): (i64,) = sqlx::query_as(
+            "SELECT COUNT(*)::bigint FROM payment_refunds \
+             WHERE tenant_id = $1 AND attempt_id = $2 \
+             AND status IN ('submitting', 'pending', 'unknown')",
+        )
+        .bind(&refund.tenant_id)
+        .bind(refund.attempt_id.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_error)?;
+        let next = if succeeded >= attempt_amount {
+            PaymentAttemptStatus::Refunded
+        } else if active > 0 {
+            PaymentAttemptStatus::Refunding
+        } else if succeeded > 0 {
+            PaymentAttemptStatus::PartiallyRefunded
+        } else {
+            PaymentAttemptStatus::Paid
+        };
+        sqlx::query(
+            "UPDATE payment_attempts SET status = $3, updated_at = to_timestamp($4) \
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(&refund.tenant_id)
+        .bind(refund.attempt_id.as_str())
+        .bind(next.as_str())
+        .bind(refund.updated_at_unix as i64)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_error)?;
+        tx.commit().await.map_err(map_error)?;
         self.get_refund(&refund.tenant_id, &refund.id)
             .await?
             .ok_or_else(|| "PAYMENT_NOT_FOUND: updated refund vanished".into())

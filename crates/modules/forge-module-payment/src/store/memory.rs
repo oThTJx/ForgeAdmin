@@ -100,7 +100,7 @@ impl PaymentStore for MemoryPaymentStore {
             .lock()
             .await
             .values()
-            .filter(|method| method.tenant_id == tenant_id && method.enabled)
+            .filter(|method| method.tenant_id == tenant_id)
             .cloned()
             .collect())
     }
@@ -232,6 +232,36 @@ impl PaymentStore for MemoryPaymentStore {
         attempt.status = next;
         attempt.updated_at_unix = updated_at_unix;
         Ok(attempt.clone())
+    }
+
+    async fn settle_attempt_from_query(
+        &self,
+        tenant_id: &str,
+        transition: AttemptTransition,
+        provider_trade_no: &str,
+        settlement_event: EventEnvelope,
+    ) -> Result<PaymentAttemptRecord, String> {
+        let mut attempts = self.attempts.lock().await;
+        let attempt = attempts
+            .get_mut(&(
+                tenant_id.to_string(),
+                transition.attempt_id.as_str().to_string(),
+            ))
+            .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?;
+        if attempt.status != transition.expected {
+            return Err("PAYMENT_STATE_CONFLICT: reconcile expected state mismatch".into());
+        }
+        attempt.status = transition.next;
+        attempt.updated_at_unix = transition.updated_at_unix;
+        attempt.paid_at_unix = transition.paid_at_unix;
+        attempt.provider_trade_no = Some(provider_trade_no.to_string());
+        let updated = attempt.clone();
+        drop(attempts);
+        let mut outbox = self.outbox.lock().await;
+        if !outbox.iter().any(|event| event.id == settlement_event.id) {
+            outbox.push(settlement_event);
+        }
+        Ok(updated)
     }
 
     async fn finish_attempt_submission(
@@ -401,10 +431,48 @@ impl PaymentStore for MemoryPaymentStore {
                 Err("PAYMENT_IDEMPOTENCY_CONFLICT: refund key reused".into())
             };
         }
+        let mut attempts = self.attempts.lock().await;
+        let attempt = attempts
+            .get(&(
+                refund.tenant_id.clone(),
+                refund.attempt_id.as_str().to_string(),
+            ))
+            .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?;
+        if !matches!(
+            attempt.status,
+            PaymentAttemptStatus::Paid
+                | PaymentAttemptStatus::Refunding
+                | PaymentAttemptStatus::PartiallyRefunded
+        ) {
+            return Err("PAYMENT_STATE_CONFLICT: attempt is not refundable".into());
+        }
+        let reserved: i64 = guard
+            .values()
+            .filter(|row| {
+                row.tenant_id == refund.tenant_id
+                    && row.attempt_id == refund.attempt_id
+                    && !matches!(
+                        row.status,
+                        PaymentRefundStatus::Failed | PaymentRefundStatus::Closed
+                    )
+            })
+            .map(|row| row.amount_minor)
+            .sum();
+        if refund.amount_minor > attempt.amount_minor.saturating_sub(reserved) {
+            return Err("PAYMENT_AMOUNT_MISMATCH: refund exceeds remaining amount".into());
+        }
         guard.insert(
             (refund.tenant_id.clone(), refund.id.as_str().to_string()),
             refund.clone(),
         );
+        let attempt = attempts
+            .get_mut(&(
+                refund.tenant_id.clone(),
+                refund.attempt_id.as_str().to_string(),
+            ))
+            .expect("attempt locked above");
+        attempt.status = PaymentAttemptStatus::Refunding;
+        attempt.updated_at_unix = refund.updated_at_unix;
         Ok(refund)
     }
 
@@ -475,6 +543,60 @@ impl PaymentStore for MemoryPaymentStore {
             return Err("PAYMENT_STATE_CONFLICT: refund state mismatch".into());
         }
         guard.insert(key, refund.clone());
+        Ok(refund)
+    }
+
+    async fn apply_refund_result(
+        &self,
+        refund: PaymentRefundRecord,
+        expected_status: PaymentRefundStatus,
+    ) -> Result<PaymentRefundRecord, String> {
+        let mut refunds = self.refunds.lock().await;
+        let key = (refund.tenant_id.clone(), refund.id.as_str().to_string());
+        let existing = refunds
+            .get(&key)
+            .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?;
+        if existing.status != expected_status {
+            return Err("PAYMENT_STATE_CONFLICT: refund state mismatch".into());
+        }
+        refunds.insert(key, refund.clone());
+        let succeeded: i64 = refunds
+            .values()
+            .filter(|row| {
+                row.tenant_id == refund.tenant_id
+                    && row.attempt_id == refund.attempt_id
+                    && row.status == PaymentRefundStatus::Succeeded
+            })
+            .map(|row| row.amount_minor)
+            .sum();
+        let has_active = refunds.values().any(|row| {
+            row.tenant_id == refund.tenant_id
+                && row.attempt_id == refund.attempt_id
+                && matches!(
+                    row.status,
+                    PaymentRefundStatus::Submitting
+                        | PaymentRefundStatus::Pending
+                        | PaymentRefundStatus::Unknown
+                )
+        });
+        drop(refunds);
+        let mut attempts = self.attempts.lock().await;
+        let attempt = attempts
+            .get_mut(&(
+                refund.tenant_id.clone(),
+                refund.attempt_id.as_str().to_string(),
+            ))
+            .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?;
+        attempt.status = if succeeded >= attempt.amount_minor {
+            PaymentAttemptStatus::Refunded
+        } else if has_active {
+            PaymentAttemptStatus::Refunding
+        } else if succeeded > 0 {
+            PaymentAttemptStatus::PartiallyRefunded
+        } else {
+            PaymentAttemptStatus::Paid
+        };
+        attempt.updated_at_unix = refund.updated_at_unix;
         Ok(refund)
     }
 }

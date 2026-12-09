@@ -2797,6 +2797,7 @@ dependencies = [
  "forge-admin-runtime",
  "forge-assembly",
  "forge-auth",
+ "forge-contracts",
  "forge-data-postgres",
  "forge-events",
  "forge-jobs",
@@ -2812,6 +2813,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower 0.5.3",
+ "tracing",
  "uuid",
 ]
 

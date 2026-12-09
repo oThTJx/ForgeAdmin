@@ -109,6 +109,10 @@ Hard edges ignore optional / dev / build dependencies.
   factories.
 - `forge-module-payment` owns bindings, methods, attempts, notifications,
   refunds, callback orchestration, runtime snapshots, and jobs.
+- `forge-module-payment` contributes `payment.create`, `payment.query`,
+  `payment.close`, `payment.refund`, and `payment.reconcile` Capability
+  bindings. Admin, Agent, and C-end surfaces call the same typed domain service;
+  payment has no dry-run settlement switch.
 - `forge-payment-wechat` and `forge-payment-alipay` are protocol adapters.
   Provider SDK or HTTP types do not cross into business modules.
 

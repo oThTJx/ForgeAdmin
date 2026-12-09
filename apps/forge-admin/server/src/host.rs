@@ -51,6 +51,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     forge_kernel::install_bind_context(loopback);
     forge_kernel::assert_safe_for_bind(loopback)?;
     let role_plan = RuntimeRolePlan::for_role(config.process_role);
+    let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
+    let audit: Arc<dyn AuditSink> = pg_audit;
 
     let users = Arc::new(PgUserDirectory::new(db.clone()));
     let catalog: SharedCatalog = Arc::new(PgCatalog::new(db.clone()));
@@ -381,15 +383,21 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     format!("payment runtime snapshot for tenant `{tenant_id}`: {error}")
                 })?;
             }
-            let service: Arc<dyn forge_module_payment_api::PaymentService> =
-                Arc::new(forge_module_payment::DefaultPaymentService::new(
+            let service: Arc<dyn forge_module_payment_api::PaymentService> = Arc::new(
+                forge_module_payment::DefaultPaymentService::new(
                     store.clone(),
                     runtime.clone(),
                     payer_auth.clone(),
                     resolvers,
                     Arc::new(forge_module_payment::SystemPaymentClock),
                     Arc::new(forge_module_payment::UuidPaymentIdGenerator),
-                ));
+                )
+                .with_job_queue(shared_job_queue.clone()),
+            );
+            let reconciler = Arc::new(forge_module_payment::PaymentReconciler::new(
+                store.clone(),
+                runtime.clone(),
+            ));
             let webhooks = Arc::new(forge_module_payment::PaymentWebhookService::new(
                 store.clone(),
                 runtime.clone(),
@@ -401,10 +409,13 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     store,
                     runtime,
                     loader,
+                    reconciler,
+                    jobs: shared_job_queue.clone(),
                     service,
                     webhooks,
                     payer_auth,
                     sinks,
+                    audit: audit.clone(),
                 },
             })
         } else {
@@ -438,9 +449,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     };
 
     // Audit sink is created before Module assemble so AI Admin HTTP can audit writes.
-    let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
-    let audit: Arc<dyn AuditSink> = pg_audit;
-
     // Shared across AI Module Admin HTTP and assistant/run consumers.
     #[cfg(feature = "module-ai")]
     let ai_runtime = {

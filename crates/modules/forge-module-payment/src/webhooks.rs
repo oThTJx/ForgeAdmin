@@ -48,11 +48,6 @@ impl PaymentWebhookService {
             .binding_by_public_id(binding_public_id)
             .await
             .ok_or(PaymentError::NotFound)?;
-        if !binding_runtime.binding.enabled {
-            return Err(PaymentError::InvalidRequest(
-                "payment binding disabled".into(),
-            ));
-        }
         if binding_runtime.context.provider != provider {
             return Err(PaymentError::ProviderRejected(
                 "provider does not match binding".into(),

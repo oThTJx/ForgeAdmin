@@ -174,6 +174,17 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "OkEnvelope"),
         )
         .operation(
+            Method::GET,
+            "/admin/payment-attempts/{id}",
+            protected(
+                "getPaymentAttempt",
+                "Get one payment attempt",
+                "payments",
+                "payment.query",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
             Method::POST,
             "/admin/payment-attempts/{id}/reconcile",
             protected(
@@ -192,6 +203,28 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "List verified payment notifications",
                 "payments",
                 "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-notifications/{id}",
+            protected(
+                "getPaymentNotification",
+                "Get one verified payment notification",
+                "payments",
+                "payment.query",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/payment-notifications/{id}/redrive",
+            protected(
+                "redrivePaymentNotification",
+                "Enqueue settlement delivery again for an applied notification",
+                "payments",
+                "payment.notification.redrive",
             )
             .json_response("200", "OkEnvelope"),
         )

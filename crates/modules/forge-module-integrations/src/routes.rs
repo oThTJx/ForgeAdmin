@@ -412,19 +412,40 @@ async fn put_integration_application(
     Path(id): Path<String>,
     State(store): State<SharedIntegrationAdmin>,
     State(config_change): State<IntegrationConfigChangeSlot>,
+    State(audit): State<SharedAudit>,
     Json(body): Json<ApplicationIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
     require_kind_write(&user, "payment")?;
     let tenant_id = config_tenant(&user);
-    let config_version = store
+    let existing = store
         .list_applications(&tenant_id)
         .await
         .map_err(WebError::Internal)?
         .into_iter()
-        .find(|existing| existing.id.as_str() == id)
+        .find(|existing| existing.id.as_str() == id);
+    let config_version = existing
+        .as_ref()
         .map(|existing| existing.config_version.saturating_add(1))
         .unwrap_or(1);
+    let provider = forge_module_integrations_api::ProviderKey::parse(body.provider)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let app_type = application_type(&body.app_type)?;
+    let expected_provider = match app_type {
+        forge_module_integrations_api::IntegrationApplicationType::WechatOfficialAccount
+        | forge_module_integrations_api::IntegrationApplicationType::WechatMiniProgram
+        | forge_module_integrations_api::IntegrationApplicationType::WechatMobileApp => {
+            forge_module_integrations_api::ProviderKey::wechat()
+        }
+        forge_module_integrations_api::IntegrationApplicationType::AlipayApplication => {
+            forge_module_integrations_api::ProviderKey::alipay()
+        }
+    };
+    if provider != expected_provider {
+        return Err(WebError::BadRequest(
+            "application type does not match provider".into(),
+        ));
+    }
     let application = store
         .upsert_application(
             forge_module_integrations_api::IntegrationApplication {
@@ -432,9 +453,8 @@ async fn put_integration_application(
                     .map_err(|error| WebError::BadRequest(error.to_string()))?,
                 tenant_id,
                 connection_id: String::new(),
-                provider: forge_module_integrations_api::ProviderKey::parse(body.provider)
-                    .map_err(|error| WebError::BadRequest(error.to_string()))?,
-                app_type: application_type(&body.app_type)?,
+                provider,
+                app_type,
                 app_id: body.app_id,
                 display_name: body.display_name,
                 enabled: body.enabled.unwrap_or(false),
@@ -445,6 +465,23 @@ async fn put_integration_application(
         .await
         .map_err(WebError::Internal)?;
     let apply_status = apply_config_change(&config_change, Some(&application.tenant_id)).await;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "integrations.payment.application",
+        Some(application.id.as_str()),
+        "upsert",
+        existing
+            .map(|record| {
+                serde_json::to_value(record).map_err(|error| WebError::Internal(error.to_string()))
+            })
+            .transpose()?,
+        Some(json!({
+            "record": application,
+            "apply_status": apply_status,
+        })),
+    )
+    .await?;
     Ok(Json(json!({
         "data": application,
         "apply_status": apply_status,
@@ -477,17 +514,20 @@ async fn put_merchant_credential(
     Path(id): Path<String>,
     State(store): State<SharedIntegrationAdmin>,
     State(config_change): State<IntegrationConfigChangeSlot>,
+    State(audit): State<SharedAudit>,
     Json(body): Json<MerchantIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
     require_kind_write(&user, "payment")?;
     let tenant_id = config_tenant(&user);
-    let config_version = store
+    let existing = store
         .list_merchants(&tenant_id)
         .await
         .map_err(WebError::Internal)?
         .into_iter()
-        .find(|existing| existing.id.as_str() == id)
+        .find(|existing| existing.id.as_str() == id);
+    let config_version = existing
+        .as_ref()
         .map(|existing| existing.config_version.saturating_add(1))
         .unwrap_or(1);
     let merchant = store
@@ -509,6 +549,23 @@ async fn put_merchant_credential(
         .await
         .map_err(WebError::Internal)?;
     let apply_status = apply_config_change(&config_change, Some(&merchant.tenant_id)).await;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "integrations.payment.merchant",
+        Some(merchant.id.as_str()),
+        "upsert",
+        existing
+            .map(|record| {
+                serde_json::to_value(record).map_err(|error| WebError::Internal(error.to_string()))
+            })
+            .transpose()?,
+        Some(json!({
+            "record": merchant,
+            "apply_status": apply_status,
+        })),
+    )
+    .await?;
     Ok(Json(json!({
         "data": merchant,
         "apply_status": apply_status,
@@ -532,6 +589,7 @@ async fn put_trust_key(
     Path(id): Path<String>,
     State(store): State<SharedIntegrationAdmin>,
     State(config_change): State<IntegrationConfigChangeSlot>,
+    State(audit): State<SharedAudit>,
     Json(body): Json<TrustKeyIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
@@ -563,6 +621,19 @@ async fn put_trust_key(
         .await
         .map_err(WebError::Internal)?;
     let apply_status = apply_config_change(&config_change, None).await;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "integrations.payment.trust_key",
+        Some(key.id.as_str()),
+        "upsert",
+        None,
+        Some(json!({
+            "record": key,
+            "apply_status": apply_status,
+        })),
+    )
+    .await?;
     Ok(Json(json!({
         "data": key,
         "apply_status": apply_status,
@@ -659,10 +730,7 @@ pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
             "/admin/integration-merchant-credentials/{id}",
             axum::routing::put(put_merchant_credential),
         )
-        .route(
-            "/admin/integration-trust-keys",
-            get(list_trust_keys),
-        )
+        .route("/admin/integration-trust-keys", get(list_trust_keys))
         .route(
             "/admin/integration-trust-keys/{id}",
             axum::routing::put(put_trust_key),

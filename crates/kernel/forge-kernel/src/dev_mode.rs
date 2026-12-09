@@ -1,4 +1,4 @@
-//! Dangerous development overrides (SMS/OAuth/payment dry-run, etc.).
+//! Dangerous development overrides (SMS/OAuth dry-run).
 //!
 //! Defaults **off**. An override is active only when the env var is explicitly
 //! truthy **and** the process bind host is loopback. Hosts should call
@@ -10,9 +10,8 @@ use std::sync::RwLock;
 /// Well-known override env names used by product modules.
 pub const ENV_SMS_DRY_RUN: &str = "FORGE_SMS_DRY_RUN";
 pub const ENV_OAUTH_DRY_RUN: &str = "FORGE_OAUTH_DRY_RUN";
-pub const ENV_PAYMENT_DRY_RUN: &str = "FORGE_PAYMENT_DRY_RUN";
 
-const DANGEROUS_ENVS: &[&str] = &[ENV_SMS_DRY_RUN, ENV_OAUTH_DRY_RUN, ENV_PAYMENT_DRY_RUN];
+const DANGEROUS_ENVS: &[&str] = &[ENV_SMS_DRY_RUN, ENV_OAUTH_DRY_RUN];
 
 /// `None` = not installed (treat as non-loopback → overrides off).
 static LOOPBACK_BIND: RwLock<Option<bool>> = RwLock::new(None);
@@ -64,10 +63,6 @@ pub fn sms_dry_run() -> bool {
 
 pub fn oauth_dry_run() -> bool {
     dangerous_override(ENV_OAUTH_DRY_RUN)
-}
-
-pub fn payment_dry_run() -> bool {
-    dangerous_override(ENV_PAYMENT_DRY_RUN)
 }
 
 /// Fail boot when dangerous override envs are set on a non-loopback bind.

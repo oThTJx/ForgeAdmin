@@ -452,6 +452,11 @@ export function createAdminApi(client: AdminApiHttpClient) {
         client.get<{ data: Record<string, unknown> }>(
           `/admin/payment-notifications/${encodeURIComponent(id)}`,
         ),
+      redriveNotification: (id: string) =>
+        client.post<{ data: { status: string } }>(
+          `/admin/payment-notifications/${encodeURIComponent(id)}/redrive`,
+          {},
+        ),
       refunds: () =>
         client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-refunds?_start=0&_limit=100"),
     },

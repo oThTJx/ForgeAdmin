@@ -1,3 +1,4 @@
+use forge_jobs::JobQueue;
 use forge_module_integrations_api::{
     ApplicationId, IntegrationApplication, IntegrationApplicationType, IntegrationSnapshot,
     MerchantCredential, MerchantCredentialId, ProviderKey,
@@ -47,10 +48,13 @@ impl PayableResolver for OrdersResolver {
 
     fn resolve<'a>(
         &'a self,
-        _principal: &'a PaymentPrincipal,
+        principal: &'a PaymentPrincipal,
         payable_id: &'a str,
     ) -> PaymentFuture<'a, PayableSnapshot> {
         Box::pin(async move {
+            if principal.payer_id != "member-a" {
+                return Err(PaymentError::NotFound);
+            }
             let mut snapshot =
                 PayableSnapshot::new("orders", payable_id, self.amount_minor, "CNY", true)?;
             snapshot.owner_id = Some("member-a".into());
@@ -80,7 +84,7 @@ impl PaymentAdapter for FakeAdapter {
             create_order: true,
             query_order: true,
             verify_notification: true,
-            close_order: false,
+            close_order: true,
             create_refund: true,
             query_refund: true,
         }
@@ -122,6 +126,14 @@ impl PaymentAdapter for FakeAdapter {
                 trade_state: "SUCCESS".into(),
             })
         })
+    }
+
+    fn close_order<'a>(
+        &'a self,
+        _context: &'a PaymentContext,
+        _request: &'a forge_module_payment_api::PaymentClose,
+    ) -> PaymentFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
     }
 
     fn create_refund<'a>(
@@ -214,6 +226,14 @@ async fn fixture_service_parts(
     mode: AdapterMode,
     amount_minor: i64,
 ) -> (DefaultPaymentService, Arc<MemoryPaymentStore>) {
+    fixture_service_parts_with_queue(mode, amount_minor, None).await
+}
+
+async fn fixture_service_parts_with_queue(
+    mode: AdapterMode,
+    amount_minor: i64,
+    jobs: Option<Arc<dyn forge_jobs::JobQueue>>,
+) -> (DefaultPaymentService, Arc<MemoryPaymentStore>) {
     let store = Arc::new(MemoryPaymentStore::new());
     let integration_snapshot = integration_fixture();
     let binding = PaymentBindingRecord {
@@ -285,7 +305,7 @@ async fn fixture_service_parts(
         ))
         .await
         .unwrap();
-    let service = DefaultPaymentService::new(
+    let mut service = DefaultPaymentService::new(
         store.clone(),
         runtime,
         Arc::new(NoopPayerAuth),
@@ -295,6 +315,9 @@ async fn fixture_service_parts(
         Arc::new(FixedClock),
         Arc::new(SequentialIds(AtomicU64::new(1))),
     );
+    if let Some(jobs) = jobs {
+        service = service.with_job_queue(jobs);
+    }
     (service, store)
 }
 
@@ -348,6 +371,32 @@ async fn timeout_after_submit_becomes_unknown() {
 }
 
 #[tokio::test]
+async fn timeout_enqueues_idempotent_reconciliation_job() {
+    let queue = Arc::new(forge_jobs::MemoryJobQueue::new());
+    let (service, _) =
+        fixture_service_parts_with_queue(AdapterMode::Timeout, 100, Some(queue.clone())).await;
+    service
+        .create_payment(&fixture_principal(), fixture_input("pm_wechat_native"))
+        .await
+        .unwrap();
+    assert_eq!(queue.len().await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn create_payment_rejects_return_url_outside_method_allowlist() {
+    let service = fixture_service(AdapterMode::Success, 100).await;
+    let mut input = fixture_input("pm_wechat_native");
+    input.client_context.return_url = Some("https://evil.example/return".into());
+
+    let err = service
+        .create_payment(&fixture_principal(), input)
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.code(), "PAYMENT_INVALID_REQUEST");
+}
+
+#[tokio::test]
 async fn reused_key_with_different_request_is_a_conflict() {
     let service = fixture_service(AdapterMode::Success, 100).await;
     service
@@ -359,6 +408,20 @@ async fn reused_key_with_different_request_is_a_conflict() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), "PAYMENT_CONFLICT");
+}
+
+#[tokio::test]
+async fn close_marks_pending_attempt_closed() {
+    let service = fixture_service(AdapterMode::Success, 100).await;
+    let payment = service
+        .create_payment(&fixture_principal(), fixture_input("pm_wechat_native"))
+        .await
+        .unwrap();
+    let closed = service
+        .close_payment(&fixture_principal(), &payment.attempt_id)
+        .await
+        .unwrap();
+    assert_eq!(closed.status, PaymentAttemptStatus::Closed);
 }
 
 async fn paid_attempt() -> (
@@ -429,4 +492,92 @@ async fn refund_above_remaining_amount_is_rejected() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), "PAYMENT_AMOUNT_MISMATCH");
+}
+
+#[tokio::test]
+async fn refund_reserves_amount_before_provider_dispatch() {
+    let (service, store, attempt_id) = paid_attempt().await;
+    service
+        .refund(
+            &fixture_principal(),
+            CreateRefundInput {
+                attempt_id: attempt_id.clone(),
+                amount_minor: 60,
+                idempotency_key: "refund-idem-1".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let attempt = store
+        .get_attempt("acme", &attempt_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(attempt.status, PaymentAttemptStatus::Refunding);
+}
+
+#[tokio::test]
+async fn concurrent_refunds_cannot_exceed_original_amount() {
+    let (service, _, attempt_id) = paid_attempt().await;
+    let first_service = service.clone();
+    let second_service = service.clone();
+    let first_attempt_id = attempt_id.clone();
+    let second_attempt_id = attempt_id;
+    let first = tokio::spawn(async move {
+        first_service
+            .refund(
+                &fixture_principal(),
+                CreateRefundInput {
+                    attempt_id: first_attempt_id,
+                    amount_minor: 80,
+                    idempotency_key: "refund-idem-a".into(),
+                    reason: None,
+                },
+            )
+            .await
+    });
+    let second = tokio::spawn(async move {
+        second_service
+            .refund(
+                &fixture_principal(),
+                CreateRefundInput {
+                    attempt_id: second_attempt_id,
+                    amount_minor: 80,
+                    idempotency_key: "refund-idem-b".into(),
+                    reason: None,
+                },
+            )
+            .await
+    });
+    let outcomes = [first.await.unwrap(), second.await.unwrap()];
+    assert_eq!(outcomes.iter().filter(|result| result.is_ok()).count(), 1);
+    assert!(outcomes
+        .iter()
+        .filter_map(|result| result.as_ref().err())
+        .any(|error| error.code() == "PAYMENT_AMOUNT_MISMATCH"));
+}
+
+#[tokio::test]
+async fn another_payer_cannot_query_a_terminal_refund() {
+    let (service, _, attempt_id) = paid_attempt().await;
+    let refund = service
+        .refund(
+            &fixture_principal(),
+            CreateRefundInput {
+                attempt_id,
+                amount_minor: 100,
+                idempotency_key: "refund-idem-owner".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
+    let other = PaymentPrincipal {
+        tenant_id: "acme".into(),
+        payer_id: "member-b".into(),
+    };
+    let err = service.query_refund(&other, &refund.id).await.unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_NOT_FOUND");
 }

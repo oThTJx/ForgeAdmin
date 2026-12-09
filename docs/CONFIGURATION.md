@@ -145,7 +145,6 @@ Integration dry-run switches default to safe local behavior:
 
 - `FORGE_SMS_DRY_RUN`
 - `FORGE_WECHAT_DRY_RUN`
-- `FORGE_PAYMENT_DRY_RUN`
 - `FORGE_OAUTH_DRY_RUN`
 
 Set a dry-run switch to `0` only after the matching live adapter and vault

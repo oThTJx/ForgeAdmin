@@ -46,6 +46,50 @@
 - Duplicate creates, callbacks, Outbox deliveries, and settlement jobs must not create duplicate financial effects.
 - Missing configuration, key material, adapter feature, or host slot must fail closed while preserving the previous valid runtime snapshot.
 
+## Review Corrections (binding before Task 22)
+
+The Task 21 review found correctness gaps that must close before operations
+are built on top of the domain. These are not compatibility work and do not
+retain any obsolete payment path.
+
+1. **Audit every payment write.** Binding, method, reconciliation, redrive,
+   and refund management mutations append an audit entry with actor, record,
+   action, and sanitized before/after data. Secrets and raw callbacks never
+   enter audit payloads.
+2. **Validate configuration before persistence.** A binding and method must be
+   checked against the current integration catalog before their rows are
+   committed. A method provider must equal both the scene provider and the
+   bound application/merchant provider.
+3. **Make the Admin view complete without activating disabled records.** Admin
+   lists all bindings/methods. Client-facing runtime methods are enabled-only;
+   a valid disabled method may remain in the immutable snapshot for in-flight
+   close/query/callback work, while incomplete disabled records never fail
+   publication.
+4. **Enforce return-URL and client-IP trust boundaries.** Client return URLs
+   match the selected method's exact HTTPS allowlist. WeChat H5 uses the
+   observed peer address, not an unconfigured trust-all `x-real-ip` header.
+5. **Make reconciliation settle business state.** Reconciliation validates the
+   exact provider amount/currency, uses CAS with the real clock, and commits a
+   paid transition plus the same `payment.settled` Outbox event used by
+   callbacks. `payment.reconcile` and `payment.refund` jobs call the same
+   operations.
+6. **Make refund reservation atomic.** The database transaction locks the
+   attempt, checks remaining refundable amount, inserts the idempotent refund,
+   and moves the attempt to `refunding`. Provider completion atomically derives
+   `partially_refunded` or `refunded` from successful refund totals.
+7. **Make close/reconcile identity-safe.** Operations may use current key
+   material after rotation, but must fail closed if the method's binding,
+   application, merchant, provider, or scene no longer matches the immutable
+   attempt identity.
+8. **Expose operations end to end.** Add notification redrive, C-end refund
+   request/query, binding edit, and the corresponding frontend actions. A
+   redrive is permitted only for an applied notification whose settlement
+   delivery is explicitly requested again; the settlement sink remains the
+   final idempotency boundary.
+9. **Emit bounded domain telemetry.** Record payment create, provider error,
+   callback rejection, unknown outcome, settlement retry, and refund outcomes
+   with bounded names on the host metrics surface.
+
 ## Delivery Milestones
 
 - **M1 Contracts and persistence (Tasks 1-11):** API crates, migrations, stores, services, orders bridge, callback transaction core, Module composition.

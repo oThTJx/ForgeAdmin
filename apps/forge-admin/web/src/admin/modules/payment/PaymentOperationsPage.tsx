@@ -65,12 +65,22 @@ function AttemptsPanel() {
 
 function NotificationsPanel() {
   const { message } = App.useApp();
+  const queryClient = useQueryClient();
   const resource = useAsyncResource(
     adminQueryKeys.payment.notifications(),
     useCallback(async () => (await adminApi.payment.notifications()).data ?? [], []),
     [] as Row[],
     { onError: message.error },
   );
+  const redrive = useMutation({
+    mutationFn: (notificationId: string) =>
+      adminApi.payment.redriveNotification(notificationId),
+    onSuccess: async () => {
+      message.success("Settlement redrive enqueued");
+      await queryClient.invalidateQueries({ queryKey: adminQueryKeys.payment.notifications() });
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : String(error)),
+  });
   return (
     <Card title="Notifications">
       <Typography.Paragraph type="secondary">
@@ -89,6 +99,20 @@ function NotificationsPanel() {
           { title: "Status", dataIndex: "status", render: (value) => <Tag>{String(value)}</Tag> },
           { title: "Payload SHA-256", dataIndex: "payload_sha256", ellipsis: true },
           { title: "Error", dataIndex: "error_code" },
+          {
+            title: "",
+            width: 110,
+            render: (_, row) =>
+              row.status === "applied" ? (
+                <Button
+                  type="link"
+                  loading={redrive.isPending && redrive.variables === row.id}
+                  onClick={() => redrive.mutate(String(row.id))}
+                >
+                  Redrive
+                </Button>
+              ) : null,
+          },
         ]}
       />
     </Card>

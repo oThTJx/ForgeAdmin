@@ -29,8 +29,8 @@ pub use idempotency::{
 };
 pub use listen::HttpListenConfig;
 pub use metrics::{
-    install_metrics, record_domain_failure, Metrics, DOMAIN_DELIVERY, DOMAIN_JOB, DOMAIN_LOGIN,
-    DOMAIN_WEBHOOK,
+    install_metrics, record_domain_event, record_domain_failure, Metrics, DOMAIN_DELIVERY,
+    DOMAIN_JOB, DOMAIN_LOGIN, DOMAIN_WEBHOOK,
 };
 pub use middleware::{
     access_log_middleware, cors_middleware, rate_limit_middleware, request_id_middleware,

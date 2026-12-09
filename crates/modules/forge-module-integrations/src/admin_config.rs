@@ -477,8 +477,7 @@ mod pg {
             .map_err(map_err)?;
             rows.into_iter()
                 .map(|row| {
-                    let scope = match row.try_get::<String, _>("scope").map_err(map_err)?.as_str()
-                    {
+                    let scope = match row.try_get::<String, _>("scope").map_err(map_err)?.as_str() {
                         "provider" => TrustKeyScope::Provider,
                         "application" => TrustKeyScope::Application,
                         "merchant" => TrustKeyScope::Merchant,

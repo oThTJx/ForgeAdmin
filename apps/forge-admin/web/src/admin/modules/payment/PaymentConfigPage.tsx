@@ -475,8 +475,27 @@ function BindingsPanel() {
     onError: (error) => message.error(error instanceof Error ? error.message : String(error)),
   });
 
+  const edit = (row?: Row) => {
+    form.resetFields();
+    form.setFieldsValue(
+      row
+        ? {
+            id: row.id,
+            public_id: row.public_id,
+            application_id: row.application_id,
+            merchant_credential_id: row.merchant_credential_id,
+            enabled: row.enabled,
+          }
+        : { enabled: true },
+    );
+    setOpen(true);
+  };
+
   return (
-    <Card title="Application / merchant bindings" extra={<Button onClick={() => { form.resetFields(); form.setFieldsValue({ enabled: true }); setOpen(true); }}>New binding</Button>}>
+    <Card
+      title="Application / merchant bindings"
+      extra={<Button onClick={() => edit()}>New binding</Button>}
+    >
       <Typography.Paragraph type="secondary">
         A binding authorizes one existing application to use one existing merchant. Its opaque
         public ID is the callback routing key.
@@ -491,6 +510,11 @@ function BindingsPanel() {
           { title: "Merchant credential", dataIndex: "merchant_credential_id" },
           { title: "Callback public ID", dataIndex: "public_id" },
           { title: "Enabled", dataIndex: "enabled", render: (v) => (v ? "Yes" : "No") },
+          {
+            title: "",
+            width: 90,
+            render: (_, row) => <Button type="link" onClick={() => edit(row)}>Edit</Button>,
+          },
         ]}
       />
       <Modal

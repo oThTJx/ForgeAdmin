@@ -24,7 +24,7 @@ pub use types::{
     AppParams, ClientContext, ClientType, CreatePaymentInput, JsapiParams, PayableRef,
     PayableSnapshot, PayerCredential, PaymentAction, PaymentAttemptId, PaymentAttemptStatus,
     PaymentAttemptView, PaymentBindingId, PaymentConfigVerificationState, PaymentMethodId,
-    PaymentMethodView,
-    PaymentNotificationId, PaymentNotificationStatus, PaymentPayerAuth, PaymentPrincipal,
-    PaymentRefundId, PaymentRefundStatus, PaymentResult, PaymentScene, PaymentStatus,
+    PaymentMethodView, PaymentNotificationId, PaymentNotificationStatus, PaymentPayerAuth,
+    PaymentPrincipal, PaymentRefundId, PaymentRefundStatus, PaymentResult, PaymentScene,
+    PaymentStatus,
 };

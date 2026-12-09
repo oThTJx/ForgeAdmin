@@ -104,7 +104,7 @@ pub struct CreateRefundInput {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PaymentRefundView {
     pub id: PaymentRefundId,
     pub attempt_id: PaymentAttemptId,

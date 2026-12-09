@@ -1,26 +1,38 @@
 //! Payment Module persistence and orchestration.
 
 mod admin_routes;
+mod capabilities;
 mod config;
 mod jobs;
 mod model;
+mod reconcile;
 mod routes_member;
 mod schema;
 mod service;
 mod store;
 mod webhooks;
 
-pub use admin_routes::{protected_routes as payment_admin_routes, PaymentAdminState};
+pub use admin_routes::{
+    protected_route_catalog as payment_admin_route_catalog,
+    protected_routes as payment_admin_routes, PaymentAdminState,
+};
 pub use config::{
     PaymentBindingRuntime, PaymentMethodRuntime, PaymentRuntime, PaymentRuntimeLoader,
     PaymentRuntimeSnapshot,
 };
-pub use jobs::{PaymentSettlementJob, JOB_PAYMENT_SETTLED};
+pub use jobs::{
+    PaymentReconcileJob, PaymentRefundJob, PaymentSettlementJob, JOB_PAYMENT_RECONCILE,
+    JOB_PAYMENT_REFUND, JOB_PAYMENT_SETTLED,
+};
 pub use model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
     PaymentRefundRecord,
 };
-pub use routes_member::PaymentPublicState;
+pub use reconcile::{PaymentReconciler, ReconcileResult};
+pub use routes_member::{
+    public_route_catalog as payment_public_route_catalog, public_routes as payment_public_routes,
+    PaymentPublicState,
+};
 pub use schema::payment_migration_fragments;
 pub use service::{
     DefaultPaymentService, PaymentClock, PaymentIdGenerator, SystemPaymentClock,
@@ -36,6 +48,7 @@ pub use webhooks::PaymentWebhookService;
 
 use forge_admin_runtime::{
     i18n_map, MenuContribution, MenuSeed, MigrationContribution, PermissionContribution,
+    SharedAudit,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_jobs::JobHandlerContribution;
@@ -54,10 +67,13 @@ pub struct PaymentModuleRuntime {
     pub store: Arc<dyn PaymentStore>,
     pub runtime: Arc<PaymentRuntime>,
     pub loader: Arc<PaymentRuntimeLoader>,
+    pub reconciler: Arc<PaymentReconciler>,
+    pub jobs: Arc<dyn forge_jobs::JobQueue>,
     pub service: Arc<dyn PaymentService>,
     pub webhooks: Arc<PaymentWebhookService>,
     pub payer_auth: Arc<dyn PaymentPayerAuth>,
     pub sinks: Arc<SettlementSinkRegistry>,
+    pub audit: SharedAudit,
 }
 
 #[derive(Clone)]
@@ -123,10 +139,12 @@ impl PaymentModule {
         vec![
             "payment.access",
             "payment.create",
+            "payment.close",
             "payment.update",
             "payment.query",
             "payment.refund",
             "payment.reconcile",
+            "payment.notification.redrive",
         ]
     }
 }
@@ -158,6 +176,18 @@ impl Module for PaymentModule {
 impl ContributedModule for PaymentModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
         let _ = &self.runtime;
+        let mut jobs = JobHandlerContribution::single(
+            PaymentSettlementJob::definition(),
+            Arc::new(PaymentSettlementJob::new(self.runtime.sinks.clone())),
+        );
+        jobs.merge(JobHandlerContribution::single(
+            PaymentReconcileJob::definition(),
+            Arc::new(PaymentReconcileJob::new(self.runtime.reconciler.clone())),
+        ));
+        jobs.merge(JobHandlerContribution::single(
+            PaymentRefundJob::definition(),
+            Arc::new(PaymentRefundJob::new(self.runtime.reconciler.clone())),
+        ));
         Ok(ModuleContributions {
             migrations: MigrationContribution::from_fragments(
                 MODULE_ID,
@@ -165,10 +195,9 @@ impl ContributedModule for PaymentModule {
             ),
             menus: MenuContribution::from_seeds(Self::menus()),
             permissions: PermissionContribution::from_codes(Self::permissions()),
-            jobs: JobHandlerContribution::single(
-                PaymentSettlementJob::definition(),
-                Arc::new(PaymentSettlementJob::new(self.runtime.sinks.clone())),
-            ),
+            jobs,
+            capabilities: vec![capabilities::contribution(&self.runtime)
+                .map_err(|error| forge_kernel::module::ModuleError::Message(error.to_string()))?],
             public_routes: routes_member::public_routes(PaymentPublicState {
                 service: self.runtime.service.clone(),
                 webhooks: self.runtime.webhooks.clone(),
@@ -178,6 +207,9 @@ impl ContributedModule for PaymentModule {
                 store: self.runtime.store.clone(),
                 runtime: self.runtime.runtime.clone(),
                 loader: self.runtime.loader.clone(),
+                reconciler: self.runtime.reconciler.clone(),
+                jobs: self.runtime.jobs.clone(),
+                audit: self.runtime.audit.clone(),
             }),
             ..ModuleContributions::default()
         })

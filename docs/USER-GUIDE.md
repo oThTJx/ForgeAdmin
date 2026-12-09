@@ -143,6 +143,9 @@ the required payment scenes.
 Payment attempts, callbacks, reconciliation, and refunds are on the separate
 **Payment operations** page. Provider callbacks use binding-specific public
 URLs; old global payment provider cards and fixed callbacks no longer exist.
+Pending or unknown attempts can be reconciled from the operations page.
+Applied notifications can be redriven when settlement delivery must be
+retried; the business settlement handler is idempotent.
 
 For AI operations (Module `forge.module.ai`):
 

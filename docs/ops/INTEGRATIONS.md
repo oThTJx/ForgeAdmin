@@ -30,14 +30,22 @@ Forge Admin is the **configuration surface**. The same host also exposes **C-end
 - `GET/PUT /admin/payment-bindings`
 - `GET/PUT /admin/payment-methods`
 - `GET /admin/payment-attempts`
-- `GET /admin/payment-notifications`
-- `GET /admin/payment-refunds`
+- `GET /admin/payment-attempts/{id}`
 - `POST /admin/payment-attempts/{id}/reconcile`
+- `GET /admin/payment-notifications`
+- `GET /admin/payment-notifications/{id}`
+- `POST /admin/payment-notifications/{id}/redrive`
+- `GET /admin/payment-refunds`
 - `GET /admin/members` — member list
 
 The payment area is one configuration workbench for applications, merchants,
 trust keys, bindings, and methods. Attempts, notifications, and refunds live on
 a separate payment operations page.
+
+All Admin payment configuration and operation writes are audited. Audit
+payloads contain resource identities, apply state, and sanitized provider
+outcomes; they never contain merchant secrets, signing keys, or raw callback
+bodies.
 
 ## C-end routes (server paths)
 
@@ -57,8 +65,14 @@ Do **not** register a second `/api` prefix on the Rust router (SPA already proxi
 | `POST /member/payments` | Create a server-authoritative payment from `payable` + `method_id` |
 | `GET /member/payments/{attempt_id}` | Read an owned payment attempt |
 | `POST /member/payments/{attempt_id}/close` | Close an owned pending payment |
+| `POST /member/payments/{attempt_id}/refunds` | Request an owned refund |
+| `GET /member/refunds/{refund_id}` | Query an owned refund |
 
 Member tokens are **outside** `CompositeAuth` (admin session / `forge_` API keys).
+Payment creation accepts only `payable`, `method_id`, and an idempotency key.
+An optional return URL must exactly match the selected method's HTTPS
+allowlist. WeChat H5 uses the observed peer address; unconfigured forwarding
+headers are not trusted.
 
 ## Payment callbacks
 
@@ -83,6 +97,14 @@ trust keys. There is no global callback fallback.
 - Notification insertion, attempt state transition, and the
   `payment.settled` Outbox event commit in one transaction.
 - Duplicate callbacks return success without a second settlement effect.
+- Reconciliation requires the provider to return the exact expected amount and
+  currency. A paid query result commits the paid transition and a
+  `payment.settled` Outbox event in one transaction.
+- `payment.reconcile` retries transport-ambiguous creates and active payment
+  queries. `payment.refund` queries non-terminal refunds.
+- Redrive is available only for an applied notification. It enqueues settlement
+  delivery again; the business settlement sink remains the final idempotency
+  boundary.
 - `FORGE_PUBLIC_URL` is required to construct callback URLs.
 
 Merchant connection fields:
@@ -99,6 +121,14 @@ Provider code is isolated in `forge-payment-wechat` and
 `forge-payment-alipay`. The WeChat adapter uses pinned `wxpay-rs = 2.1.1`.
 The Alipay adapter uses adapter-local RSA2 because the reviewed SDK candidates
 failed build or license gates.
+
+Refund reservation is atomic. The transaction locks the original attempt,
+checks all non-failed/non-closed refunds, inserts the idempotent refund request,
+and moves the attempt to `refunding`. Provider completion derives
+`partially_refunded` or `refunded` from successful totals.
+
+`/metrics` exposes bounded `payment`, `payment_refund`, `payment_callback`, and
+`payment_settlement` domain event counters in addition to the HTTP metrics.
 
 ## HotSwap apply
 
@@ -120,5 +150,6 @@ Set `FORGE_MEMBER_CORS_ORIGINS` for browser H5 clients. Mini-programs typically 
 | `FORGE_WECHAT_DRY_RUN` | `1` | Synthetic openid until channel secrets + live HTTP |
 | `FORGE_OAUTH_DRY_RUN` | off | Loopback-only: synthetic OAuth login; otherwise 503 until IdP adapter |
 | `FORGE_PUBLIC_URL` | unset | Absolute public HTTPS base used to build provider callback URLs |
+| `FORGE_PAYMENT_LIVE` | off | Explicit opt-in for live provider tests; never enable in ordinary CI |
 
 Also: `FORGE_SMTP_*`, `FORGE_STORAGE_DRIVER`, `FORGE_S3_*`, `FORGE_INTEGRATIONS_PEPPER`.

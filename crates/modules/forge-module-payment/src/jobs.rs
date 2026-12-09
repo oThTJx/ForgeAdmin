@@ -1,12 +1,14 @@
 use forge_jobs::{JobDefinition, JobError, JobFuture, JobHandler, JobInvokeContext};
 use forge_module_payment_api::{
-    PaymentAttemptId, PaymentSettlementSink, SettlementOutcome, SettlementSinkRegistry,
-    VerifiedNotification, VerifiedSettlement,
+    PaymentAttemptId, PaymentError, PaymentRefundId, PaymentSettlementSink, SettlementOutcome,
+    SettlementSinkRegistry, VerifiedNotification, VerifiedSettlement,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
 
 pub const JOB_PAYMENT_SETTLED: &str = "payment.settled";
+pub const JOB_PAYMENT_RECONCILE: &str = "payment.reconcile";
+pub const JOB_PAYMENT_REFUND: &str = "payment.refund";
 
 pub struct PaymentSettlementJob {
     sinks: Arc<SettlementSinkRegistry>,
@@ -29,14 +31,16 @@ impl JobHandler for PaymentSettlementJob {
     fn invoke<'a>(&'a self, ctx: JobInvokeContext<'a>) -> JobFuture<'a> {
         Box::pin(async move {
             let event = settlement_from_payload(&ctx.payload)?;
-            let sink: Arc<dyn PaymentSettlementSink> = self
-                .sinks
-                .require(&event.source)
-                .map_err(|error| JobError::Message(error.to_string()))?;
-            let outcome = sink
-                .payment_settled(event)
-                .await
-                .map_err(|error| JobError::Message(error.code().to_string()))?;
+            let sink: Arc<dyn PaymentSettlementSink> =
+                self.sinks.require(&event.source).map_err(|error| {
+                    forge_web_axum::record_domain_event("payment_settlement", "retry");
+                    JobError::Message(error.to_string())
+                })?;
+            let outcome = sink.payment_settled(event).await.map_err(|error| {
+                forge_web_axum::record_domain_event("payment_settlement", "retry");
+                JobError::Message(error.code().to_string())
+            })?;
+            forge_web_axum::record_domain_event("payment_settlement", "applied");
             Ok(json!({
                 "status": match outcome {
                     SettlementOutcome::Applied => "applied",
@@ -45,6 +49,100 @@ impl JobHandler for PaymentSettlementJob {
             }))
         })
     }
+}
+
+pub struct PaymentReconcileJob {
+    reconciler: Arc<crate::PaymentReconciler>,
+}
+
+impl PaymentReconcileJob {
+    pub fn new(reconciler: Arc<crate::PaymentReconciler>) -> Self {
+        Self { reconciler }
+    }
+
+    pub fn definition() -> JobDefinition {
+        JobDefinition::new(JOB_PAYMENT_RECONCILE)
+            .permission("payment.reconcile")
+            .max_attempts(8)
+            .retryable(true)
+    }
+}
+
+impl JobHandler for PaymentReconcileJob {
+    fn invoke<'a>(&'a self, ctx: JobInvokeContext<'a>) -> JobFuture<'a> {
+        Box::pin(async move {
+            let tenant_id = required_text(&ctx.payload, "tenant_id")?;
+            let attempt_id = PaymentAttemptId::parse(required_text(&ctx.payload, "attempt_id")?)
+                .map_err(|error| JobError::Message(error.to_string()))?;
+            let result = self
+                .reconciler
+                .reconcile(&tenant_id, &attempt_id)
+                .await
+                .map_err(|error| {
+                    forge_web_axum::record_domain_event("payment_reconcile", "retry");
+                    match error {
+                        PaymentError::NotFound => JobError::Message("PAYMENT_NOT_FOUND".into()),
+                        other => JobError::Message(other.code().into()),
+                    }
+                })?;
+            forge_web_axum::record_domain_event("payment_reconcile", "converged");
+            Ok(json!({
+                "attempt_id": result.attempt.id.as_str(),
+                "status": result.attempt.status.as_str(),
+                "provider_status": result.provider_status.as_str(),
+            }))
+        })
+    }
+}
+
+pub struct PaymentRefundJob {
+    reconciler: Arc<crate::PaymentReconciler>,
+}
+
+impl PaymentRefundJob {
+    pub fn new(reconciler: Arc<crate::PaymentReconciler>) -> Self {
+        Self { reconciler }
+    }
+
+    pub fn definition() -> JobDefinition {
+        JobDefinition::new(JOB_PAYMENT_REFUND)
+            .permission("payment.refund")
+            .max_attempts(8)
+            .retryable(true)
+    }
+}
+
+impl JobHandler for PaymentRefundJob {
+    fn invoke<'a>(&'a self, ctx: JobInvokeContext<'a>) -> JobFuture<'a> {
+        Box::pin(async move {
+            let tenant_id = required_text(&ctx.payload, "tenant_id")?;
+            let refund_id = PaymentRefundId::parse(required_text(&ctx.payload, "refund_id")?)
+                .map_err(|error| JobError::Message(error.to_string()))?;
+            let refund = self
+                .reconciler
+                .reconcile_refund(&tenant_id, &refund_id)
+                .await
+                .map_err(|error| {
+                    forge_web_axum::record_domain_event("payment_refund", "retry");
+                    JobError::Message(error.code().into())
+                })?;
+            forge_web_axum::record_domain_event("payment_refund", "reconciled");
+            Ok(json!({
+                "refund_id": refund.id.as_str(),
+                "status": refund.status.as_str(),
+            }))
+        })
+    }
+}
+
+fn required_text(payload: &Value, key: &str) -> Result<String, JobError> {
+    payload
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| JobError::Message(format!("{JOB_PAYMENT_RECONCILE} missing {key}")))
 }
 
 fn settlement_from_payload(payload: &Value) -> Result<VerifiedSettlement, JobError> {

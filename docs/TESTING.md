@@ -190,6 +190,9 @@ cargo test -p forge-payment-wechat
 cargo test -p forge-payment-alipay
 cargo test -p forge-module-orders
 cargo test -p forge-module-integrations
+cargo test -p forge-module-payment --test native_flow
+cargo test -p forge-admin-server --test payment_operations
+cargo test -p forge-admin-server --test obsolete_payment_removed
 pnpm --filter forge-admin-web test -- payment
 pnpm --filter forge-admin-web typecheck
 node scripts/check-admin-frontends.mjs
@@ -198,4 +201,15 @@ node scripts/check-admin-frontends.mjs
 Provider contract tests use injected HTTP transports and generated RSA
 fixtures. Live merchant tests are opt-in and must be reported separately from
 ordinary CI evidence.
+
+Live tests skip unless both `FORGE_PAYMENT_LIVE=1` and the provider-specific
+test credentials are present:
+
+- `FORGE_WECHAT_PAY_TEST_*` uses a dedicated test merchant and creates a
+  minimum-value real Native payment. Never point it at production.
+- `FORGE_ALIPAY_PAY_TEST_*` queries a known sandbox/order number and requires a
+  test application, seller, private key, and verification public key.
+
+Ordinary CI must report these as explicit skips, not as verified provider
+transactions.
 

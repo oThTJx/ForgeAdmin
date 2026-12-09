@@ -95,6 +95,13 @@ pub trait PaymentStore: Send + Sync {
         next: PaymentAttemptStatus,
         updated_at_unix: u64,
     ) -> Result<PaymentAttemptRecord, String>;
+    async fn settle_attempt_from_query(
+        &self,
+        tenant_id: &str,
+        transition: AttemptTransition,
+        provider_trade_no: &str,
+        settlement_event: EventEnvelope,
+    ) -> Result<PaymentAttemptRecord, String>;
     async fn finish_attempt_submission(
         &self,
         tenant_id: &str,
@@ -155,6 +162,11 @@ pub trait PaymentStore: Send + Sync {
         limit: u64,
     ) -> Result<(Vec<PaymentRefundRecord>, u64), String>;
     async fn update_refund(
+        &self,
+        refund: PaymentRefundRecord,
+        expected_status: PaymentRefundStatus,
+    ) -> Result<PaymentRefundRecord, String>;
+    async fn apply_refund_result(
         &self,
         refund: PaymentRefundRecord,
         expected_status: PaymentRefundStatus,

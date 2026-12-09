@@ -241,6 +241,76 @@ impl PaymentRuntimeLoader {
         Ok(candidate)
     }
 
+    pub async fn validate_binding(
+        &self,
+        binding: &PaymentBindingRecord,
+    ) -> Result<(), PaymentError> {
+        let integration = self
+            .catalog
+            .load_snapshot(&binding.tenant_id)
+            .await
+            .map_err(|error| PaymentError::PaymentConfigInvalid(error.to_string()))?;
+        let application = integration
+            .application(&ApplicationId::new(&binding.application_id))
+            .ok_or_else(|| {
+                PaymentError::PaymentConfigInvalid(format!(
+                    "application `{}` unavailable",
+                    binding.application_id
+                ))
+            })?;
+        let merchant = integration
+            .merchant(&MerchantCredentialId::new(&binding.merchant_credential_id))
+            .ok_or_else(|| {
+                PaymentError::PaymentConfigInvalid(format!(
+                    "merchant `{}` unavailable",
+                    binding.merchant_credential_id
+                ))
+            })?;
+        validate_binding_tenant(&binding.tenant_id, application, merchant)
+    }
+
+    pub async fn validate_method(
+        &self,
+        binding: &PaymentBindingRecord,
+        method: &PaymentMethodRecord,
+    ) -> Result<(), PaymentError> {
+        if method.tenant_id != binding.tenant_id {
+            return invalid("method and binding tenants differ");
+        }
+        if method.binding_id != binding.id {
+            return invalid("method references a different binding");
+        }
+        if method.provider != method.scene.provider() {
+            return invalid("method provider does not match payment scene");
+        }
+        let integration = self
+            .catalog
+            .load_snapshot(&binding.tenant_id)
+            .await
+            .map_err(|error| PaymentError::PaymentConfigInvalid(error.to_string()))?;
+        let application = integration
+            .application(&ApplicationId::new(&binding.application_id))
+            .ok_or_else(|| {
+                PaymentError::PaymentConfigInvalid(format!(
+                    "application `{}` unavailable",
+                    binding.application_id
+                ))
+            })?;
+        let merchant = integration
+            .merchant(&MerchantCredentialId::new(&binding.merchant_credential_id))
+            .ok_or_else(|| {
+                PaymentError::PaymentConfigInvalid(format!(
+                    "merchant `{}` unavailable",
+                    binding.merchant_credential_id
+                ))
+            })?;
+        validate_binding_tenant(&binding.tenant_id, application, merchant)?;
+        if application.provider != method.provider || merchant.provider != method.provider {
+            return invalid("method provider does not match its application and merchant");
+        }
+        Ok(())
+    }
+
     async fn load(
         &self,
         tenant_id: &str,
@@ -275,6 +345,9 @@ impl PaymentRuntimeLoader {
         let mut binding_runtimes = Vec::with_capacity(bindings.len());
         let mut provider_runtimes = BTreeMap::new();
         for binding in &bindings {
+            if !scenes_by_binding.contains_key(binding.id.as_str()) {
+                continue;
+            }
             let application = integration
                 .application(&ApplicationId::new(&binding.application_id))
                 .cloned()
@@ -309,7 +382,15 @@ impl PaymentRuntimeLoader {
                 .cloned()
                 .unwrap_or_default();
             let factory = self.factories.require(&context.provider)?;
-            let provider_runtime = factory.build(&context, &scenes).await?;
+            let required = binding.enabled
+                && methods
+                    .iter()
+                    .any(|method| method.binding_id == binding.id && method.enabled);
+            let provider_runtime = match factory.build(&context, &scenes).await {
+                Ok(runtime) => runtime,
+                Err(_) if !required => continue,
+                Err(error) => return Err(error),
+            };
             if provider_runtime.verifier.provider() != context.provider {
                 return invalid("provider factory returned a mismatched verifier");
             }
@@ -328,6 +409,9 @@ impl PaymentRuntimeLoader {
                 .iter()
                 .find(|runtime| runtime.binding.id == method.binding_id)
             else {
+                if !method.enabled {
+                    continue;
+                }
                 return invalid(format!(
                     "payment method `{}` references a missing binding",
                     method.id
@@ -347,13 +431,16 @@ impl PaymentRuntimeLoader {
                         .iter()
                         .find(|adapter| adapter.scene() == method.scene)
                         .cloned()
-                })
-                .ok_or_else(|| {
-                    PaymentError::UnsupportedScene(format!(
+                });
+            let Some(adapter) = adapter else {
+                if method.enabled {
+                    return Err(PaymentError::UnsupportedScene(format!(
                         "provider factory did not build {}",
                         method.scene.as_str()
-                    ))
-                })?;
+                    )));
+                }
+                continue;
+            };
             let context = PaymentContext {
                 tenant_id: tenant_id.into(),
                 binding_id: method.binding_id.as_str().into(),

@@ -1,16 +1,18 @@
 use crate::model::{PaymentBindingRecord, PaymentMethodRecord};
 use crate::store::PaymentStore;
-use crate::{PaymentRuntime, PaymentRuntimeLoader, PaymentRuntimeSnapshot};
+use crate::{PaymentReconciler, PaymentRuntime, PaymentRuntimeLoader, PaymentRuntimeSnapshot};
 use axum::extract::{Path, Query, State};
 use axum::http::Method;
 use axum::routing::{get, put};
 use axum::{Json, Router};
+use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
+use forge_jobs::{JobEnvelope, JobQueue};
 use forge_kernel::core::permissions_grant;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
-    PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId, PaymentMethodView,
-    PaymentNotificationId, PaymentQuery, PaymentScene,
+    PaymentAttemptId, PaymentBindingId, PaymentMethodId, PaymentMethodView, PaymentNotificationId,
+    PaymentScene,
 };
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use serde::Deserialize;
@@ -22,6 +24,15 @@ pub struct PaymentAdminState {
     pub store: Arc<dyn PaymentStore>,
     pub runtime: Arc<PaymentRuntime>,
     pub loader: Arc<PaymentRuntimeLoader>,
+    pub reconciler: Arc<PaymentReconciler>,
+    pub jobs: Arc<dyn JobQueue>,
+    pub audit: SharedAudit,
+}
+
+impl axum::extract::FromRef<PaymentAdminState> for SharedAudit {
+    fn from_ref(state: &PaymentAdminState) -> Self {
+        state.audit.clone()
+    }
 }
 
 fn require(user: &CurrentUser, permission: &str) -> Result<(), WebError> {
@@ -69,17 +80,35 @@ async fn put_binding(
     user: CurrentUser,
     Path(id): Path<String>,
     State(state): State<PaymentAdminState>,
+    State(audit): State<SharedAudit>,
     Json(body): Json<BindingIn>,
 ) -> Result<Json<Value>, WebError> {
     require(&user, "payment.update")?;
+    let binding_id =
+        PaymentBindingId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let tenant_id = tenant(&user);
+    let before = state
+        .store
+        .get_binding(&tenant_id, &binding_id)
+        .await
+        .map_err(WebError::Internal)?
+        .map(|binding| {
+            serde_json::to_value(binding).map_err(|error| WebError::Internal(error.to_string()))
+        })
+        .transpose()?;
     let binding = PaymentBindingRecord {
-        id: PaymentBindingId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?,
+        id: binding_id,
         public_id: body.public_id,
-        tenant_id: tenant(&user),
+        tenant_id,
         application_id: body.application_id,
         merchant_credential_id: body.merchant_credential_id,
         enabled: body.enabled.unwrap_or(false),
     };
+    state
+        .loader
+        .validate_binding(&binding)
+        .await
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
     state
         .store
         .upsert_binding(binding.clone())
@@ -89,9 +118,25 @@ async fn put_binding(
         .loader
         .reload(&state.runtime, &binding.tenant_id)
         .await;
+    let apply = apply_status(apply);
+    let after =
+        serde_json::to_value(&binding).map_err(|error| WebError::Internal(error.to_string()))?;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "payment.binding",
+        Some(binding.id.as_str()),
+        "upsert",
+        before,
+        Some(json!({
+            "record": after,
+            "apply_status": apply,
+        })),
+    )
+    .await?;
     Ok(Json(json!({
         "data": binding,
-        "apply_status": apply_status(apply),
+        "apply_status": apply,
     })))
 }
 
@@ -122,21 +167,31 @@ async fn put_method(
     user: CurrentUser,
     Path(id): Path<String>,
     State(state): State<PaymentAdminState>,
+    State(audit): State<SharedAudit>,
     Json(body): Json<MethodIn>,
 ) -> Result<Json<Value>, WebError> {
     require(&user, "payment.update")?;
     let tenant_id = tenant(&user);
-    let config_version = state
+    let method_id =
+        PaymentMethodId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let before = state
         .store
-        .list_methods(&tenant_id)
+        .get_method(&tenant_id, &method_id)
         .await
         .map_err(WebError::Internal)?
-        .into_iter()
-        .find(|existing| existing.id.as_str() == id)
+        .map(|method| {
+            serde_json::to_value(method).map_err(|error| WebError::Internal(error.to_string()))
+        })
+        .transpose()?;
+    let config_version = state
+        .store
+        .get_method(&tenant_id, &method_id)
+        .await
+        .map_err(WebError::Internal)?
         .map(|existing| existing.config_version.saturating_add(1))
         .unwrap_or(1);
     let method = PaymentMethodRecord {
-        id: PaymentMethodId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?,
+        id: method_id,
         tenant_id,
         binding_id: PaymentBindingId::parse(body.binding_id)
             .map_err(|error| WebError::BadRequest(error.to_string()))?,
@@ -163,15 +218,42 @@ async fn put_method(
         view.allow_return_url(url)
             .map_err(|error| WebError::BadRequest(error.to_string()))?;
     }
+    let binding = state
+        .store
+        .get_binding(&method.tenant_id, &method.binding_id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or_else(|| WebError::BadRequest("payment binding does not exist".into()))?;
+    state
+        .loader
+        .validate_method(&binding, &method)
+        .await
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
     state
         .store
         .upsert_method(method.clone())
         .await
         .map_err(WebError::Internal)?;
     let apply = state.loader.reload(&state.runtime, &method.tenant_id).await;
+    let apply = apply_status(apply);
+    let after =
+        serde_json::to_value(&method).map_err(|error| WebError::Internal(error.to_string()))?;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "payment.method",
+        Some(method.id.as_str()),
+        "upsert",
+        before,
+        Some(json!({
+            "record": after,
+            "apply_status": apply,
+        })),
+    )
+    .await?;
     Ok(Json(json!({
         "data": method,
-        "apply_status": apply_status(apply),
+        "apply_status": apply,
     })))
 }
 
@@ -239,83 +321,60 @@ async fn reconcile_attempt(
     user: CurrentUser,
     Path(id): Path<String>,
     State(state): State<PaymentAdminState>,
+    State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
     require(&user, "payment.reconcile")?;
     let tenant_id = tenant(&user);
     let attempt_id =
         PaymentAttemptId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
-    let attempt = state
-        .store
-        .get_attempt(&tenant_id, &attempt_id)
+    let result = state
+        .reconciler
+        .reconcile(&tenant_id, &attempt_id)
         .await
-        .map_err(WebError::Internal)?
-        .ok_or(WebError::NotFound)?;
-    if !matches!(
-        attempt.status,
-        PaymentAttemptStatus::Unknown | PaymentAttemptStatus::Pending
-    ) {
-        return Err(WebError::Conflict(
-            "only pending or unknown attempts can be reconciled".into(),
-        ));
-    }
-    let snapshot = state
-        .runtime
-        .current(&tenant_id)
-        .await
-        .ok_or_else(|| WebError::Unavailable("payment configuration unavailable".into()))?;
-    let method = snapshot
-        .method(attempt.method_id.as_str())
-        .cloned()
-        .ok_or(WebError::NotFound)?;
-    let result = method
-        .adapter
-        .query_order(
-            &method.context,
-            &PaymentQuery {
-                out_trade_no: Some(attempt.out_trade_no.clone()),
-                provider_trade_no: attempt.provider_trade_no.clone(),
-            },
-        )
-        .await
-        .map_err(|error| WebError::Unavailable(error.code().into()))?;
-    if result
-        .amount_minor
-        .is_some_and(|amount| amount != attempt.amount_minor)
-        || result
-            .currency
-            .as_deref()
-            .is_some_and(|currency| currency != attempt.currency)
-    {
-        return Err(WebError::Conflict("provider amount mismatch".into()));
-    }
-    let updated = if result.status != attempt.status {
-        state
-            .store
-            .transition_attempt(
-                &tenant_id,
-                &attempt_id,
-                attempt.status,
-                result.status,
-                state
-                    .runtime
-                    .current(&tenant_id)
-                    .await
-                    .map(|snapshot| snapshot.generation)
-                    .unwrap_or(1),
-            )
-            .await
-            .map_err(WebError::Internal)?
-    } else {
-        attempt
-    };
+        .map_err(payment_admin_error)?;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "payment.attempt",
+        Some(attempt_id.as_str()),
+        "reconcile",
+        None,
+        Some(json!({
+            "status": result.attempt.status,
+            "provider_trade_no": result.provider_trade_no,
+            "provider_status": result.provider_status,
+        })),
+    )
+    .await?;
     Ok(Json(json!({
-        "data": updated,
+        "data": result.attempt,
         "provider": {
-            "status": result.status,
+            "status": result.provider_status,
             "trade_state": result.trade_state,
             "provider_trade_no": result.provider_trade_no,
         }
     })))
+}
+
+fn payment_admin_error(error: forge_module_payment_api::PaymentError) -> WebError {
+    use forge_module_payment_api::PaymentError;
+    match error {
+        PaymentError::NotFound => WebError::NotFound,
+        PaymentError::InvalidRequest(message)
+        | PaymentError::UnsupportedScene(message)
+        | PaymentError::UnsupportedCapability(message)
+        | PaymentError::ProviderRejected(message) => WebError::BadRequest(message),
+        PaymentError::Conflict(message)
+        | PaymentError::AmountMismatch(message)
+        | PaymentError::MerchantMismatch(message)
+        | PaymentError::TimeoutUnknown(message) => WebError::Conflict(message),
+        PaymentError::Unauthorized(message) => WebError::Unauthorized(message),
+        PaymentError::Forbidden(message) => WebError::Forbidden(message),
+        PaymentError::ProviderUnavailable(message)
+        | PaymentError::PaymentConfigInvalid(message)
+        | PaymentError::PaymentConfigUnavailable(message) => WebError::Unavailable(message),
+        other => WebError::Internal(other.code().into()),
+    }
 }
 
 async fn list_notifications(
@@ -353,6 +412,93 @@ async fn get_notification(
     Ok(Json(json!({ "data": row })))
 }
 
+async fn redrive_notification(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(state): State<PaymentAdminState>,
+    State(audit): State<SharedAudit>,
+) -> Result<Json<Value>, WebError> {
+    require(&user, "payment.notification.redrive")?;
+    let tenant_id = tenant(&user);
+    let notification_id = PaymentNotificationId::parse(id)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let notification = state
+        .store
+        .get_notification_by_id(&tenant_id, &notification_id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::NotFound)?;
+    if notification.status != forge_module_payment_api::PaymentNotificationStatus::Applied {
+        return Err(WebError::Conflict(
+            "only applied notifications can be redriven".into(),
+        ));
+    }
+    let attempt_id = notification
+        .attempt_id
+        .clone()
+        .ok_or_else(|| WebError::Conflict("applied notification has no payment attempt".into()))?;
+    let attempt = state
+        .store
+        .get_attempt(&tenant_id, &attempt_id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::NotFound)?;
+    let provider_trade_no = attempt
+        .provider_trade_no
+        .clone()
+        .ok_or_else(|| WebError::Conflict("payment attempt has no provider trade number".into()))?;
+    let merchant_id = notification
+        .sanitized_payload_json
+        .get("merchant_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| WebError::Conflict("notification has no merchant identity".into()))?;
+    let app_id = notification
+        .sanitized_payload_json
+        .get("app_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| WebError::Conflict("notification has no application identity".into()))?;
+    let mut envelope = JobEnvelope::new(
+        crate::JOB_PAYMENT_SETTLED,
+        json!({
+            "tenant_id": &attempt.tenant_id,
+            "provider": attempt.provider.as_str(),
+            "binding_id": attempt.binding_id.as_str(),
+            "event_id": format!("redrive:{}", notification.id),
+            "provider_trade_no": provider_trade_no,
+            "merchant_id": merchant_id,
+            "app_id": app_id,
+            "seller_id": Value::Null,
+            "attempt_id": attempt.id.as_str(),
+            "source": &attempt.source,
+            "payable_id": &attempt.payable_id,
+            "out_trade_no": &attempt.out_trade_no,
+            "amount_minor": attempt.amount_minor,
+            "currency": &attempt.currency,
+            "trade_state": "REDRIVEN",
+        }),
+    );
+    envelope.unique_key = Some(format!("payment:redrive:{}", notification.id));
+    state
+        .jobs
+        .enqueue(envelope)
+        .await
+        .map_err(|error| WebError::Unavailable(error.to_string()))?;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "payment.notification",
+        Some(notification.id.as_str()),
+        "redrive",
+        None,
+        Some(json!({
+            "attempt_id": attempt.id.as_str(),
+            "provider_event_id": notification.provider_event_id,
+        })),
+    )
+    .await?;
+    Ok(Json(json!({ "data": { "status": "enqueued" } })))
+}
+
 async fn list_refunds(
     user: CurrentUser,
     State(state): State<PaymentAdminState>,
@@ -371,8 +517,8 @@ async fn list_refunds(
     Ok(Json(json!({ "data": rows, "total": total })))
 }
 
-pub fn protected_routes(state: PaymentAdminState) -> RouterContribution {
-    let catalog = RouteCatalog::new()
+pub fn protected_route_catalog() -> RouteCatalog {
+    RouteCatalog::new()
         .route(Method::GET, "/admin/payment-bindings")
         .route(Method::PUT, "/admin/payment-bindings/{id}")
         .route(Method::GET, "/admin/payment-methods")
@@ -382,7 +528,12 @@ pub fn protected_routes(state: PaymentAdminState) -> RouterContribution {
         .route(Method::POST, "/admin/payment-attempts/{id}/reconcile")
         .route(Method::GET, "/admin/payment-notifications")
         .route(Method::GET, "/admin/payment-notifications/{id}")
-        .route(Method::GET, "/admin/payment-refunds");
+        .route(Method::POST, "/admin/payment-notifications/{id}/redrive")
+        .route(Method::GET, "/admin/payment-refunds")
+}
+
+pub fn protected_routes(state: PaymentAdminState) -> RouterContribution {
+    let catalog = protected_route_catalog();
     let router = Router::new()
         .route("/admin/payment-bindings", get(list_bindings))
         .route("/admin/payment-bindings/{id}", put(put_binding))
@@ -396,6 +547,10 @@ pub fn protected_routes(state: PaymentAdminState) -> RouterContribution {
         )
         .route("/admin/payment-notifications", get(list_notifications))
         .route("/admin/payment-notifications/{id}", get(get_notification))
+        .route(
+            "/admin/payment-notifications/{id}/redrive",
+            axum::routing::post(redrive_notification),
+        )
         .route("/admin/payment-refunds", get(list_refunds))
         .with_state(state);
     RouterContribution::new(router, catalog)

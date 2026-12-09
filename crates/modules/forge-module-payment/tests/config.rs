@@ -16,11 +16,11 @@ use forge_module_payment_api::{
 };
 use std::sync::Arc;
 
-struct NoopAdapter;
+struct NoopAdapter(PaymentScene);
 
 impl PaymentAdapter for NoopAdapter {
     fn scene(&self) -> PaymentScene {
-        PaymentScene::WechatNative
+        self.0
     }
 
     fn capabilities(&self) -> AdapterCapabilities {
@@ -51,7 +51,10 @@ impl PaymentProviderFactory for NoopFactory {
     ) -> PaymentFuture<'a, PaymentProviderRuntime> {
         Box::pin(async {
             Ok(PaymentProviderRuntime {
-                adapters: vec![Arc::new(NoopAdapter)],
+                adapters: _scenes
+                    .iter()
+                    .map(|scene| Arc::new(NoopAdapter(*scene)) as Arc<dyn PaymentAdapter>)
+                    .collect(),
                 verifier: Arc::new(NoopVerifier),
             })
         })
@@ -192,7 +195,7 @@ fn valid_snapshot(generation: u64) -> PaymentRuntimeSnapshot {
             method: method(),
             binding: binding.clone(),
             context: payment_context(),
-            adapter: Arc::new(NoopAdapter),
+            adapter: Arc::new(NoopAdapter(PaymentScene::WechatNative)),
         }],
         vec![PaymentBindingRuntime {
             binding,
@@ -244,7 +247,7 @@ async fn invalid_snapshot_keeps_previous_generation() {
             method: method(),
             binding: binding(),
             context: payment_context(),
-            adapter: Arc::new(NoopAdapter),
+            adapter: Arc::new(NoopAdapter(PaymentScene::WechatNative)),
         }],
         Vec::new(),
     );
@@ -292,4 +295,79 @@ async fn published_snapshot_stays_authoritative_after_store_changes() {
     );
     assert!(current.method("pm-1").unwrap().method.enabled);
     assert_eq!(current.method("pm-1").unwrap().method.config_version, 1);
+}
+
+#[tokio::test]
+async fn disabled_methods_remain_visible_for_admin_and_inflight_operations() {
+    let store = Arc::new(MemoryPaymentStore::new());
+    store.upsert_binding(binding()).await.unwrap();
+    store.upsert_method(method()).await.unwrap();
+    let mut disabled = method();
+    disabled.id = PaymentMethodId::new("pm-disabled");
+    disabled.scene = PaymentScene::WechatJsapi;
+    disabled.enabled = false;
+    store.upsert_method(disabled).await.unwrap();
+
+    let rows = store.list_methods("acme").await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|row| row.id.as_str() == "pm-disabled"));
+
+    let loader = PaymentRuntimeLoader::new(
+        store,
+        Arc::new(Catalog(integration_snapshot())),
+        Arc::new(PaymentProviderFactoryRegistry::new(vec![Arc::new(NoopFactory)]).unwrap()),
+    );
+    let runtime = PaymentRuntime::empty();
+    let snapshot = loader.reload(&runtime, "acme").await.unwrap();
+    assert!(snapshot.method("pm-1").is_some());
+    assert!(!snapshot.method("pm-disabled").unwrap().method.enabled);
+}
+
+#[tokio::test]
+async fn disabled_binding_with_incomplete_identity_does_not_poison_runtime() {
+    let store = Arc::new(MemoryPaymentStore::new());
+    store.upsert_binding(binding()).await.unwrap();
+    store.upsert_method(method()).await.unwrap();
+    store
+        .upsert_binding(PaymentBindingRecord {
+            id: PaymentBindingId::new("binding-disabled"),
+            public_id: "public-disabled".into(),
+            tenant_id: "acme".into(),
+            application_id: "missing-application".into(),
+            merchant_credential_id: "missing-merchant".into(),
+            enabled: false,
+        })
+        .await
+        .unwrap();
+
+    let loader = PaymentRuntimeLoader::new(
+        store,
+        Arc::new(Catalog(integration_snapshot())),
+        Arc::new(PaymentProviderFactoryRegistry::new(vec![Arc::new(NoopFactory)]).unwrap()),
+    );
+    let snapshot = loader
+        .reload(&PaymentRuntime::empty(), "acme")
+        .await
+        .unwrap();
+    assert_eq!(snapshot.bindings.len(), 1);
+    assert_eq!(snapshot.bindings[0].binding.id.as_str(), "binding-1");
+}
+
+#[tokio::test]
+async fn method_provider_must_match_bound_application_and_merchant() {
+    let loader = PaymentRuntimeLoader::new(
+        Arc::new(MemoryPaymentStore::new()),
+        Arc::new(Catalog(integration_snapshot())),
+        Arc::new(PaymentProviderFactoryRegistry::new(vec![Arc::new(NoopFactory)]).unwrap()),
+    );
+    let mut wrong = method();
+    wrong.provider = ProviderKey::alipay();
+    wrong.scene = PaymentScene::AlipayPage;
+
+    let err = loader
+        .validate_method(&binding(), &wrong)
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.code(), "PAYMENT_CONFIG_INVALID");
 }
