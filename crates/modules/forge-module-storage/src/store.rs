@@ -4,9 +4,9 @@
 //! (`forge-storage` / `forge-storage-s3`). This module remains the Admin
 //! metadata catalog and upload policy surface used by capability routes.
 
+use forge_storage::ObjectStoreRegistry;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
-use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
@@ -21,6 +21,8 @@ pub struct FileRecord {
     pub content_type: Option<String>,
     pub sha256: String,
     pub uploaded_by: Option<String>,
+    pub storage_provider: String,
+    pub storage_fingerprint: String,
     pub created_at_unix: u64,
 }
 
@@ -33,6 +35,8 @@ pub struct FileUploadIntent {
     pub content_type: String,
     pub expected_size: u64,
     pub uploaded_by: String,
+    pub storage_provider: String,
+    pub storage_fingerprint: String,
     pub expires_at_unix: u64,
     pub completed_at_unix: Option<u64>,
 }
@@ -47,6 +51,7 @@ pub trait FileStore: Send + Sync {
     fn delete(&self, id: String) -> FileFuture<'_, ()>;
     fn create_upload_intent(&self, intent: FileUploadIntent) -> FileFuture<'_, ()>;
     fn get_upload_intent(&self, id: String) -> FileFuture<'_, Option<FileUploadIntent>>;
+    fn delete_upload_intent(&self, id: String) -> FileFuture<'_, ()>;
     fn complete_upload_intent(&self, id: String, record: FileRecord) -> FileFuture<'_, ()>;
 
     /// Sum of stored file sizes for an owner (quota accounting).
@@ -61,31 +66,22 @@ pub trait FileStore: Send + Sync {
         })
     }
 
-    /// Drop expired, incomplete upload intents. Returns how many were removed.
-    fn purge_expired_intents(&self, now_unix: u64) -> FileFuture<'_, u64> {
-        let _ = now_unix;
-        Box::pin(async { Ok(0) })
-    }
+    /// Atomically remove and return expired, incomplete upload intents.
+    fn take_expired_intents(&self, now_unix: u64) -> FileFuture<'_, Vec<FileUploadIntent>>;
 }
 
 #[derive(Debug, Clone)]
 pub struct StorageConfig {
-    pub root: PathBuf,
     pub max_bytes: usize,
     pub allowed_exts: Vec<String>,
     /// TTL for direct-upload intents (`FORGE_UPLOAD_INTENT_TTL_SECS`, default 900).
     pub upload_intent_ttl_secs: u64,
-    /// When false, `POST /admin/files/upload-url` is rejected (local driver default).
-    pub direct_upload: bool,
     /// Per-owner byte quota (`FORGE_STORAGE_QUOTA_BYTES`). `0` = unlimited.
     pub quota_bytes_per_owner: u64,
 }
 
 impl StorageConfig {
     pub fn from_env() -> Self {
-        let root = std::env::var("FORGE_STORAGE_DIR")
-            .unwrap_or_else(|_| "./data/files".into())
-            .into();
         let max_bytes = std::env::var("FORGE_MAX_UPLOAD_BYTES")
             .ok()
             .and_then(|s| s.parse().ok())
@@ -104,23 +100,14 @@ impl StorageConfig {
             .and_then(|s| s.parse().ok())
             .filter(|n| *n > 0)
             .unwrap_or(900);
-        let direct_upload = matches!(
-            std::env::var("FORGE_STORAGE_DRIVER")
-                .unwrap_or_else(|_| "local".into())
-                .to_ascii_lowercase()
-                .as_str(),
-            "s3"
-        );
         let quota_bytes_per_owner = std::env::var("FORGE_STORAGE_QUOTA_BYTES")
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(0);
         Self {
-            root,
             max_bytes,
             allowed_exts,
             upload_intent_ttl_secs,
-            direct_upload,
             quota_bytes_per_owner,
         }
     }
@@ -196,19 +183,22 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 pub struct StorageState {
     config: Arc<StorageConfig>,
     store: Arc<dyn FileStore>,
-    objects: Arc<dyn forge_contracts::storage::ObjectStore>,
+    registry: Arc<ObjectStoreRegistry>,
+    upload_signing_key: Arc<Vec<u8>>,
 }
 
 impl StorageState {
     pub fn new(
         config: StorageConfig,
         metadata: Arc<dyn FileStore>,
-        objects: Arc<dyn forge_contracts::storage::ObjectStore>,
+        registry: Arc<ObjectStoreRegistry>,
+        upload_signing_key: Vec<u8>,
     ) -> Self {
         Self {
             config: Arc::new(config),
             store: metadata,
-            objects,
+            registry,
+            upload_signing_key: Arc::new(upload_signing_key),
         }
     }
 
@@ -220,8 +210,12 @@ impl StorageState {
         &self.store
     }
 
-    pub fn object_store(&self) -> &Arc<dyn forge_contracts::storage::ObjectStore> {
-        &self.objects
+    pub fn registry(&self) -> &Arc<ObjectStoreRegistry> {
+        &self.registry
+    }
+
+    pub fn upload_signing_key(&self) -> &[u8] {
+        self.upload_signing_key.as_slice()
     }
 }
 
@@ -333,14 +327,30 @@ impl FileStore for MemoryFileStore {
         })
     }
 
-    fn purge_expired_intents(&self, now_unix: u64) -> FileFuture<'_, u64> {
+    fn delete_upload_intent(&self, id: String) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            self.inner
+                .lock()
+                .expect("poison")
+                .intents
+                .retain(|intent| intent.id != id);
+            Ok(())
+        })
+    }
+
+    fn take_expired_intents(&self, now_unix: u64) -> FileFuture<'_, Vec<FileUploadIntent>> {
         Box::pin(async move {
             let mut guard = self.inner.lock().expect("poison");
-            let before = guard.intents.len();
-            guard
-                .intents
-                .retain(|i| i.completed_at_unix.is_some() || i.expires_at_unix >= now_unix);
-            Ok((before - guard.intents.len()) as u64)
+            let mut expired = Vec::new();
+            guard.intents.retain(|intent| {
+                if intent.completed_at_unix.is_none() && intent.expires_at_unix < now_unix {
+                    expired.push(intent.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+            Ok(expired)
         })
     }
 }
@@ -381,6 +391,8 @@ mod tests {
             content_type: Some("image/png".into()),
             sha256: sha256_hex(b"abc"),
             uploaded_by: Some("alice".into()),
+            storage_provider: "local".into(),
+            storage_fingerprint: "local:test".into(),
             created_at_unix: 1,
         };
         store.insert(rec.clone()).await.unwrap();

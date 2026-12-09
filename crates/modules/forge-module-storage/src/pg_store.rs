@@ -19,6 +19,17 @@ CREATE INDEX IF NOT EXISTS forge_file_upload_intents_owner_idx
     ON forge_file_upload_intents (uploaded_by, expires_at_unix);
 "#;
 
+pub const FILE_BACKEND_IDENTITY_SQL: &str = r#"
+ALTER TABLE forge_files
+    ADD COLUMN IF NOT EXISTS storage_provider TEXT NOT NULL DEFAULT 'local';
+ALTER TABLE forge_files
+    ADD COLUMN IF NOT EXISTS storage_fingerprint TEXT NOT NULL DEFAULT 'unavailable';
+ALTER TABLE forge_file_upload_intents
+    ADD COLUMN IF NOT EXISTS storage_provider TEXT NOT NULL DEFAULT 'local';
+ALTER TABLE forge_file_upload_intents
+    ADD COLUMN IF NOT EXISTS storage_fingerprint TEXT NOT NULL DEFAULT 'unavailable';
+"#;
+
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_files (
     id TEXT PRIMARY KEY,
@@ -54,6 +65,8 @@ type Row = (
     Option<String>,
     String,
     Option<String>,
+    String,
+    String,
     i64,
 );
 
@@ -64,12 +77,25 @@ type IntentRow = (
     String,
     i64,
     String,
+    String,
+    String,
     i64,
     Option<i64>,
 );
 
 fn row_to_record(r: Row) -> FileRecord {
-    let (id, name, stored_name, size, content_type, sha256, uploaded_by, created_at_unix) = r;
+    let (
+        id,
+        name,
+        stored_name,
+        size,
+        content_type,
+        sha256,
+        uploaded_by,
+        storage_provider,
+        storage_fingerprint,
+        created_at_unix,
+    ) = r;
     FileRecord {
         id,
         name,
@@ -78,6 +104,8 @@ fn row_to_record(r: Row) -> FileRecord {
         content_type,
         sha256,
         uploaded_by,
+        storage_provider,
+        storage_fingerprint,
         created_at_unix: created_at_unix as u64,
     }
 }
@@ -90,6 +118,8 @@ fn row_to_intent(r: IntentRow) -> FileUploadIntent {
         content_type,
         expected_size,
         uploaded_by,
+        storage_provider,
+        storage_fingerprint,
         expires_at_unix,
         completed_at_unix,
     ) = r;
@@ -100,15 +130,17 @@ fn row_to_intent(r: IntentRow) -> FileUploadIntent {
         content_type,
         expected_size: expected_size as u64,
         uploaded_by,
+        storage_provider,
+        storage_fingerprint,
         expires_at_unix: expires_at_unix as u64,
         completed_at_unix: completed_at_unix.map(|v| v as u64),
     }
 }
 
 const SELECT_COLS: &str =
-    "id, name, stored_name, size, content_type, sha256, uploaded_by, created_at_unix";
+    "id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix";
 
-const INTENT_COLS: &str = "id, object_key, filename, content_type, expected_size, uploaded_by, expires_at_unix, completed_at_unix";
+const INTENT_COLS: &str = "id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix";
 
 fn now_unix() -> i64 {
     std::time::SystemTime::now()
@@ -153,8 +185,8 @@ impl FileStore for PgFileStore {
         Box::pin(async move {
             sqlx::query(
                 "INSERT INTO forge_files
-                    (id, name, stored_name, size, content_type, sha256, uploaded_by, created_at_unix)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
                  ON CONFLICT (id) DO UPDATE SET
                     name = EXCLUDED.name,
                     stored_name = EXCLUDED.stored_name,
@@ -162,6 +194,8 @@ impl FileStore for PgFileStore {
                     content_type = EXCLUDED.content_type,
                     sha256 = EXCLUDED.sha256,
                     uploaded_by = EXCLUDED.uploaded_by,
+                    storage_provider = EXCLUDED.storage_provider,
+                    storage_fingerprint = EXCLUDED.storage_fingerprint,
                     created_at_unix = EXCLUDED.created_at_unix",
             )
             .bind(&record.id)
@@ -171,6 +205,8 @@ impl FileStore for PgFileStore {
             .bind(&record.content_type)
             .bind(&record.sha256)
             .bind(&record.uploaded_by)
+            .bind(&record.storage_provider)
+            .bind(&record.storage_fingerprint)
             .bind(record.created_at_unix as i64)
             .execute(self.db.pool())
             .await
@@ -206,8 +242,8 @@ impl FileStore for PgFileStore {
         Box::pin(async move {
             sqlx::query(
                 "INSERT INTO forge_file_upload_intents
-                    (id, object_key, filename, content_type, expected_size, uploaded_by, expires_at_unix, completed_at_unix)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+                    (id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
             )
             .bind(&intent.id)
             .bind(&intent.object_key)
@@ -215,6 +251,8 @@ impl FileStore for PgFileStore {
             .bind(&intent.content_type)
             .bind(intent.expected_size as i64)
             .bind(&intent.uploaded_by)
+            .bind(&intent.storage_provider)
+            .bind(&intent.storage_fingerprint)
             .bind(intent.expires_at_unix as i64)
             .bind(intent.completed_at_unix.map(|v| v as i64))
             .execute(self.db.pool())
@@ -236,6 +274,17 @@ impl FileStore for PgFileStore {
         })
     }
 
+    fn delete_upload_intent(&self, id: String) -> FileFuture<'_, ()> {
+        Box::pin(async move {
+            sqlx::query("DELETE FROM forge_file_upload_intents WHERE id = $1")
+                .bind(id)
+                .execute(self.db.pool())
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(())
+        })
+    }
+
     fn complete_upload_intent(&self, id: String, record: FileRecord) -> FileFuture<'_, ()> {
         Box::pin(async move {
             let mut tx = self.db.pool().begin().await.map_err(|e| e.to_string())?;
@@ -243,8 +292,8 @@ impl FileStore for PgFileStore {
             // Insert without ON CONFLICT so primary-key collisions abort the whole tx.
             sqlx::query(
                 "INSERT INTO forge_files
-                    (id, name, stored_name, size, content_type, sha256, uploaded_by, created_at_unix)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
             )
             .bind(&record.id)
             .bind(&record.name)
@@ -253,6 +302,8 @@ impl FileStore for PgFileStore {
             .bind(&record.content_type)
             .bind(&record.sha256)
             .bind(&record.uploaded_by)
+            .bind(&record.storage_provider)
+            .bind(&record.storage_fingerprint)
             .bind(record.created_at_unix as i64)
             .execute(&mut *tx)
             .await
@@ -305,17 +356,19 @@ impl FileStore for PgFileStore {
         })
     }
 
-    fn purge_expired_intents(&self, now_unix: u64) -> FileFuture<'_, u64> {
+    fn take_expired_intents(&self, now_unix: u64) -> FileFuture<'_, Vec<FileUploadIntent>> {
         Box::pin(async move {
-            let res = sqlx::query(
+            let sql = format!(
                 "DELETE FROM forge_file_upload_intents
-                 WHERE completed_at_unix IS NULL AND expires_at_unix < $1",
-            )
-            .bind(now_unix as i64)
-            .execute(self.db.pool())
-            .await
-            .map_err(|e| e.to_string())?;
-            Ok(res.rows_affected())
+                 WHERE completed_at_unix IS NULL AND expires_at_unix < $1
+                 RETURNING {INTENT_COLS}"
+            );
+            let rows = sqlx::query_as::<_, IntentRow>(&sql)
+                .bind(now_unix as i64)
+                .fetch_all(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(rows.into_iter().map(row_to_intent).collect())
         })
     }
 }

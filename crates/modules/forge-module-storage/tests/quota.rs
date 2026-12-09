@@ -1,45 +1,8 @@
-//! Per-owner storage quota accounting (Task 14).
+//! Per-owner storage quota accounting.
 
 use forge_module_storage::{FileRecord, FileStore, MemoryFileStore, StorageConfig, StorageState};
-use std::path::PathBuf;
+use forge_storage::{MemoryObjectStore, ObjectStoreRegistry};
 use std::sync::Arc;
-
-use forge_contracts::storage::{
-    ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
-    SignDownloadRequest, SignUploadRequest, SignedDownload, SignedUpload,
-};
-
-#[derive(Default)]
-struct NoopObjects;
-
-impl ObjectStore for NoopObjects {
-    fn put<'a>(&'a self, _object: PutObject) -> ObjectStoreFuture<'a, ObjectMetadata> {
-        Box::pin(async { Err(ObjectStoreError::Invalid("unused".into())) })
-    }
-
-    fn get_bytes<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, Vec<u8>> {
-        Box::pin(async move { Err(ObjectStoreError::NotFound(key.to_string())) })
-    }
-
-    fn head<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectMetadata> {
-        Box::pin(async move { Err(ObjectStoreError::NotFound(key.to_string())) })
-    }
-
-    fn delete<'a>(&'a self, _key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()> {
-        Box::pin(async { Ok(()) })
-    }
-
-    fn sign_upload<'a>(&'a self, _req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
-        Box::pin(async { Err(ObjectStoreError::Invalid("unused".into())) })
-    }
-
-    fn sign_download<'a>(
-        &'a self,
-        _req: SignDownloadRequest,
-    ) -> ObjectStoreFuture<'a, SignedDownload> {
-        Box::pin(async { Err(ObjectStoreError::Invalid("unused".into())) })
-    }
-}
 
 #[tokio::test]
 async fn owner_usage_counts_only_own_files() {
@@ -53,6 +16,8 @@ async fn owner_usage_counts_only_own_files() {
             content_type: None,
             sha256: "x".into(),
             uploaded_by: Some("alice".into()),
+            storage_provider: "local".into(),
+            storage_fingerprint: "local:test".into(),
             created_at_unix: 1,
         })
         .await
@@ -66,6 +31,8 @@ async fn owner_usage_counts_only_own_files() {
             content_type: None,
             sha256: "y".into(),
             uploaded_by: Some("bob".into()),
+            storage_provider: "local".into(),
+            storage_fingerprint: "local:test".into(),
             created_at_unix: 1,
         })
         .await
@@ -76,17 +43,18 @@ async fn owner_usage_counts_only_own_files() {
 
 #[tokio::test]
 async fn quota_config_is_honored_on_state() {
+    let objects = Arc::new(MemoryObjectStore::new(b"test"));
+    let registry = Arc::new(ObjectStoreRegistry::single("local", "local:test", objects));
     let state = StorageState::new(
         StorageConfig {
-            root: PathBuf::from("./unused"),
             max_bytes: 1024,
             allowed_exts: vec!["txt".into()],
             upload_intent_ttl_secs: 60,
-            direct_upload: false,
             quota_bytes_per_owner: 100,
         },
         MemoryFileStore::shared(),
-        Arc::new(NoopObjects),
+        registry,
+        b"upload-test-key".to_vec(),
     );
     assert_eq!(state.config().quota_bytes_per_owner, 100);
 }

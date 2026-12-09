@@ -14,6 +14,8 @@ fn sample_intent(id: &str, owner: &str) -> FileUploadIntent {
         content_type: "image/png".into(),
         expected_size: 12,
         uploaded_by: owner.into(),
+        storage_provider: "local".into(),
+        storage_fingerprint: "local:test".into(),
         expires_at_unix: 4_000_000_000,
         completed_at_unix: None,
     }
@@ -28,6 +30,8 @@ fn sample_record(id: &str, owner: &str, key: &str) -> FileRecord {
         content_type: Some("image/png".into()),
         sha256: sha256_hex(b"hello-world!"),
         uploaded_by: Some(owner.into()),
+        storage_provider: "local".into(),
+        storage_fingerprint: "local:test".into(),
         created_at_unix: 1_700_000_000,
     }
 }
@@ -51,8 +55,58 @@ async fn memory_create_get_preserves_ownership_fields() {
     assert_eq!(got.content_type, intent.content_type);
     assert_eq!(got.expected_size, intent.expected_size);
     assert_eq!(got.uploaded_by, "alice");
+    assert_eq!(got.storage_provider, "local");
+    assert_eq!(got.storage_fingerprint, "local:test");
     assert_eq!(got.expires_at_unix, intent.expires_at_unix);
     assert!(got.completed_at_unix.is_none());
+}
+
+#[tokio::test]
+async fn memory_intent_preserves_backend_identity() {
+    let store = MemoryFileStore::new();
+    let mut intent = sample_intent("intent-backend", "alice");
+    intent.storage_provider = "s3".into();
+    intent.storage_fingerprint = "s3:archive".into();
+    store
+        .create_upload_intent(intent.clone())
+        .await
+        .expect("create");
+    let got = store.get_upload_intent(intent.id).await.unwrap().unwrap();
+    assert_eq!(got.storage_provider, "s3");
+    assert_eq!(got.storage_fingerprint, "s3:archive");
+}
+
+#[tokio::test]
+async fn memory_take_expired_returns_each_intent_once() {
+    let store = MemoryFileStore::new();
+    let mut expired = sample_intent("expired", "alice");
+    expired.expires_at_unix = 10;
+    let mut live = sample_intent("live", "alice");
+    live.expires_at_unix = 30;
+    store.create_upload_intent(expired).await.unwrap();
+    store.create_upload_intent(live).await.unwrap();
+
+    let taken = store.take_expired_intents(20).await.unwrap();
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0].id, "expired");
+    assert_eq!(taken[0].storage_provider, "local");
+    assert!(store.take_expired_intents(20).await.unwrap().is_empty());
+    assert!(store
+        .get_upload_intent("live".into())
+        .await
+        .unwrap()
+        .is_some());
+}
+
+#[tokio::test]
+async fn expired_intent_is_removed_before_object_cleanup() {
+    let store = MemoryFileStore::new();
+    let mut expired = sample_intent("cleanup", "alice");
+    expired.expires_at_unix = 1;
+    store.create_upload_intent(expired.clone()).await.unwrap();
+    let taken = store.take_expired_intents(2).await.unwrap();
+    assert_eq!(taken[0].object_key, expired.object_key);
+    assert!(store.get_upload_intent(expired.id).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -162,6 +216,8 @@ mod postgres {
             .unwrap()
             .expect("intent");
         assert_eq!(got.uploaded_by, "dave");
+        assert_eq!(got.storage_provider, "local");
+        assert_eq!(got.storage_fingerprint, "local:test");
         assert!(got.completed_at_unix.is_none());
 
         store
@@ -173,7 +229,30 @@ mod postgres {
             .expect("complete");
         let done = store.get_upload_intent(intent_id).await.unwrap().unwrap();
         assert!(done.completed_at_unix.is_some());
-        assert!(store.get(file_id).await.unwrap().is_some());
+        let file = store.get(file_id).await.unwrap().expect("file");
+        assert_eq!(file.storage_provider, "local");
+        assert_eq!(file.storage_fingerprint, "local:test");
+    }
+
+    #[tokio::test]
+    async fn pg_take_expired_returns_each_intent_once() {
+        let Some(store) = open_store().await else {
+            return;
+        };
+        let suffix = unique_suffix();
+        let expired_id = format!("intent-expired-{suffix}");
+        let mut expired = sample_intent(&expired_id, "frank");
+        expired.expires_at_unix = 10;
+        store.create_upload_intent(expired).await.unwrap();
+
+        let taken = store.take_expired_intents(20).await.unwrap();
+        assert!(taken.iter().any(|intent| intent.id == expired_id));
+        assert!(!store
+            .take_expired_intents(20)
+            .await
+            .unwrap()
+            .iter()
+            .any(|intent| intent.id == expired_id));
     }
 
     #[tokio::test]
@@ -228,22 +307,23 @@ mod http {
         shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory, UserAccount, UserStatus,
     };
     use forge_contracts::storage::{
-        ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
-        SignDownloadRequest, SignUploadRequest, SignedDownload, SignedUpload,
+        ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead, ObjectStore, ObjectStoreError,
+        ObjectStoreFuture, PutObject, SignUploadRequest, SignedUpload, UploadDelivery,
     };
     use forge_kernel::core::AttrMap;
     use forge_module_storage::{
         FileStore, FileUploadIntent, MemoryFileStore, SharedStorage, StorageConfig, StorageState,
     };
+    use forge_storage::ObjectStoreRegistry;
+    use futures_util::StreamExt;
     use http::StatusCode;
     use serde_json::Value;
     use std::collections::HashMap;
-    use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
 
     #[derive(Default)]
     struct FakeObjectStore {
-        objects: Mutex<HashMap<String, (ObjectMetadata, Vec<u8>)>>,
+        objects: Mutex<HashMap<String, (ObjectMetadata, bytes::Bytes)>>,
         gets: Mutex<u64>,
         deletes: Mutex<Vec<String>>,
     }
@@ -266,10 +346,11 @@ mod http {
                 let meta = ObjectMetadata {
                     key: object.key.clone(),
                     size: object.bytes.len() as u64,
-                    content_type: object.content_type,
-                    sha256: forge_module_storage::sha256_hex(&object.bytes),
-                    created_at_unix_ms: 1,
-                    tags: Default::default(),
+                    ..ObjectMetadata::from_bytes(
+                        &object.key,
+                        object.bytes.as_ref(),
+                        object.content_type,
+                    )
                 };
                 self.objects.lock().unwrap().insert(
                     object.key.as_str().to_string(),
@@ -278,15 +359,45 @@ mod http {
                 Ok(meta)
             })
         }
-        fn get_bytes<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, Vec<u8>> {
+        fn put_stream<'a>(
+            &'a self,
+            key: ObjectKey,
+            content_type: String,
+            max_bytes: u64,
+            mut body: ObjectByteStream,
+        ) -> ObjectStoreFuture<'a, ObjectMetadata> {
             Box::pin(async move {
-                *self.gets.lock().unwrap() += 1;
+                let mut bytes = Vec::new();
+                while let Some(chunk) = body.next().await {
+                    let chunk = chunk?;
+                    if bytes.len().saturating_add(chunk.len()) as u64 > max_bytes {
+                        return Err(ObjectStoreError::TooLarge { max: max_bytes });
+                    }
+                    bytes.extend_from_slice(&chunk);
+                }
+                let bytes = bytes::Bytes::from(bytes);
+                let meta = ObjectMetadata::from_bytes(&key, bytes.as_ref(), content_type);
                 self.objects
                     .lock()
                     .unwrap()
+                    .insert(key.as_str().to_string(), (meta.clone(), bytes));
+                Ok(meta)
+            })
+        }
+        fn open<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectRead> {
+            Box::pin(async move {
+                *self.gets.lock().unwrap() += 1;
+                let (metadata, bytes) = self
+                    .objects
+                    .lock()
+                    .unwrap()
                     .get(key.as_str())
-                    .map(|(_, b)| b.clone())
-                    .ok_or_else(|| ObjectStoreError::NotFound(key.to_string()))
+                    .cloned()
+                    .ok_or_else(|| ObjectStoreError::NotFound(key.to_string()))?;
+                Ok(ObjectRead {
+                    metadata,
+                    body: Box::pin(futures_util::stream::once(async move { Ok(bytes) })),
+                })
             })
         }
         fn head<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectMetadata> {
@@ -313,24 +424,12 @@ mod http {
             Box::pin(async move {
                 Ok(SignedUpload {
                     key: req.key,
+                    delivery: UploadDelivery::ApiProxy,
                     url: "https://example.test/presigned-put".into(),
                     expires_at_unix_ms: 9_999_999_999,
                     content_type: req.content_type,
                     max_bytes: req.max_bytes,
                     headers: Default::default(),
-                })
-            })
-        }
-        fn sign_download<'a>(
-            &'a self,
-            req: SignDownloadRequest,
-        ) -> ObjectStoreFuture<'a, SignedDownload> {
-            Box::pin(async move {
-                Ok(SignedDownload {
-                    key: req.key,
-                    url: "https://example.test/presigned-get".into(),
-                    expires_at_unix_ms: 9_999_999_999,
-                    via_proxy: req.sensitive,
                 })
             })
         }
@@ -344,7 +443,7 @@ mod http {
         bob: String,
     }
 
-    async fn fx(direct_upload: bool) -> Fx {
+    async fn fx(_direct_upload: bool) -> Fx {
         let users = Arc::new(MemoryUserDirectory::new());
         let sessions = Arc::new(MemorySessionStore::new());
         let svc = AuthService::new(users.clone(), sessions);
@@ -384,17 +483,21 @@ mod http {
         let bob = auth.login("bob", "secret").await.unwrap().session_id;
         let objects = FakeObjectStore::new();
         let metadata = MemoryFileStore::shared();
+        let registry = Arc::new(ObjectStoreRegistry::single(
+            "local",
+            "local:test",
+            objects.clone(),
+        ));
         let storage: SharedStorage = Arc::new(StorageState::new(
             StorageConfig {
-                root: PathBuf::from("./unused"),
                 max_bytes: 64,
                 allowed_exts: vec!["png".into()],
                 upload_intent_ttl_secs: 900,
-                direct_upload,
                 quota_bytes_per_owner: 0,
             },
             metadata.clone(),
-            objects.clone(),
+            registry,
+            b"test-upload-key".to_vec(),
         ));
         let audit: SharedAudit = MemoryAuditLog::shared();
         let router = storage_app(auth, storage, audit);
@@ -430,32 +533,13 @@ mod http {
     }
 
     #[tokio::test]
-    async fn local_driver_rejects_upload_url() {
-        let fx = fx(false).await;
-        let body = serde_json::json!({
-            "filename": "photo.png",
-            "content_type": "image/png",
-            "expected_size": 5
-        });
-        let response = call(
-            &fx.router,
-            "POST",
-            "/admin/files/upload-url",
-            &fx.alice,
-            body,
-        )
-        .await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    }
-
-    #[tokio::test]
     async fn upload_url_and_complete_success() {
         let fx = fx(true).await;
         let (intent_id, key) = issue_intent(&fx).await;
         fx.objects
             .put(PutObject {
                 key: ObjectKey::new(key.clone()).unwrap(),
-                bytes: b"hello".to_vec(),
+                bytes: b"hello".to_vec().into(),
                 content_type: "image/png".into(),
             })
             .await
@@ -471,7 +555,6 @@ mod http {
         assert_eq!(response.status(), StatusCode::OK);
         let v = body_json(response).await;
         assert_eq!(v["data"]["stored_name"], key);
-        assert_eq!(v["download"]["url"], "https://example.test/presigned-get");
         assert!(fx.objects.get_count() >= 1);
     }
 
@@ -482,7 +565,7 @@ mod http {
         fx.objects
             .put(PutObject {
                 key: ObjectKey::new(key).unwrap(),
-                bytes: b"hello".to_vec(),
+                bytes: b"hello".to_vec().into(),
                 content_type: "image/png".into(),
             })
             .await
@@ -508,6 +591,8 @@ mod http {
             content_type: "image/png".into(),
             expected_size: 5,
             uploaded_by: "alice".into(),
+            storage_provider: "local".into(),
+            storage_fingerprint: "local:test".into(),
             expires_at_unix: 1,
             completed_at_unix: None,
         };
@@ -545,7 +630,7 @@ mod http {
         fx.objects
             .put(PutObject {
                 key: ObjectKey::new(key.clone()).unwrap(),
-                bytes: vec![0u8; 80],
+                bytes: vec![0u8; 80].into(),
                 content_type: "image/png".into(),
             })
             .await
@@ -571,7 +656,7 @@ mod http {
         fx.objects
             .put(PutObject {
                 key: ObjectKey::new(key.clone()).unwrap(),
-                bytes: b"hello".to_vec(),
+                bytes: b"hello".to_vec().into(),
                 content_type: "application/octet-stream".into(),
             })
             .await
@@ -595,7 +680,7 @@ mod http {
         fx.objects
             .put(PutObject {
                 key: ObjectKey::new(key).unwrap(),
-                bytes: b"hello".to_vec(),
+                bytes: b"hello".to_vec().into(),
                 content_type: "image/png".into(),
             })
             .await

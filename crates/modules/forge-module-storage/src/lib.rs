@@ -7,7 +7,10 @@ mod store;
 #[cfg(feature = "postgres")]
 mod pg_store;
 
-pub use routes::{protected_routes as storage_protected_routes, SharedStorage, StorageHttpState};
+pub use routes::{
+    protected_routes as storage_protected_routes, public_routes as storage_public_routes,
+    SharedStorage, StorageHttpState,
+};
 pub use store::{
     guess_content_type, sha256_hex, validate_upload, FileFuture, FileRecord, FileResult, FileStore,
     FileUploadIntent, MemoryFileStore, StorageConfig, StorageState,
@@ -15,8 +18,8 @@ pub use store::{
 
 #[cfg(feature = "postgres")]
 pub use pg_store::{
-    PgFileStore, SCHEMA_SQL as PG_FILES_SCHEMA_SQL,
-    UPLOAD_INTENTS_SCHEMA_SQL as PG_UPLOAD_INTENTS_SCHEMA_SQL,
+    PgFileStore, FILE_BACKEND_IDENTITY_SQL as PG_FILE_BACKEND_IDENTITY_SQL,
+    SCHEMA_SQL as PG_FILES_SCHEMA_SQL, UPLOAD_INTENTS_SCHEMA_SQL as PG_UPLOAD_INTENTS_SCHEMA_SQL,
 };
 
 use forge_admin_runtime::{i18n_map, AdminResourceSpec, MenuSeed};

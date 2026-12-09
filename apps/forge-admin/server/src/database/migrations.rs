@@ -171,6 +171,11 @@ fn host_migrations() -> Vec<Migration> {
             "menu-presentation-fields",
             forge_module_system::MENU_PRESENTATION_SQL.to_string(),
         ),
+        Migration::new(
+            20,
+            "file-storage-backend-identity",
+            forge_module_storage::PG_FILE_BACKEND_IDENTITY_SQL.to_string(),
+        ),
     ];
     migrations
 }
