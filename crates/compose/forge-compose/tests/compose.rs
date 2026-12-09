@@ -1,6 +1,7 @@
 use forge_compose::{
-    apply_patches, dump_profile, preflight_seams, resolve_profile, HostKind, ModuleRow,
-    ProfileManifest, ResolvedProfile,
+    apply_patches, dump_profile, load_resolved_with_catalog, preflight_seams, resolve_from_parts,
+    resolve_profile, EmbeddedProfile, HostKind, ModuleRow, ProfileManifest, ProfileSource,
+    ResolvedProfile,
 };
 use forge_kernel::module::ModuleDescriptor;
 use std::path::PathBuf;
@@ -74,11 +75,109 @@ fn profile_loads_repo_bundles() {
 }
 
 #[test]
+fn resolve_from_parts_retains_ai_and_assistant() {
+    let profile = ProfileManifest {
+        name: "cfg".into(),
+        kind: HostKind::Admin,
+        bundles: vec![],
+        modules: vec![],
+        ai: Some(toml::from_str("enabled = true").unwrap()),
+        assistant: Some(toml::from_str("[operator]\ninstructions = \"ops\"").unwrap()),
+    };
+    let resolved = resolve_from_parts(profile, &[]).expect("resolve");
+    assert_eq!(
+        resolved.ai,
+        Some(toml::from_str("enabled = true").unwrap())
+    );
+    assert_eq!(
+        resolved.assistant,
+        Some(toml::from_str("[operator]\ninstructions = \"ops\"").unwrap())
+    );
+}
+
+#[test]
+fn load_resolved_with_catalog_expands_deps_and_rejects_contract_mismatch() {
+    let embedded = EmbeddedProfile {
+        profile_toml: r#"
+name = "mall-only"
+kind = "admin"
+bundles = []
+
+[[modules]]
+id = "mall"
+module = "forge.module.mall"
+enable = true
+"#,
+        bundles: &[],
+    };
+    let describe = |id: &str| match id {
+        "forge.module.distribution" => Some(
+            ModuleDescriptor::new("forge.module.distribution")
+                .try_version("0.2.0")
+                .expect("semver")
+                .provides("distribution"),
+        ),
+        "forge.module.mall" => Some(
+            ModuleDescriptor::new("forge.module.mall")
+                .try_version("0.2.0")
+                .expect("semver")
+                .depends_on("forge.module.distribution")
+                .depends_on_contract("forge.module.distribution", "^0.2")
+                .requires("distribution"),
+        ),
+        "forge.module.mall-strict" => Some(
+            ModuleDescriptor::new("forge.module.mall-strict")
+                .try_version("0.2.0")
+                .expect("semver")
+                .depends_on("forge.module.distribution")
+                .depends_on_contract("forge.module.distribution", "^0.3")
+                .requires("distribution"),
+        ),
+        _ => None,
+    };
+
+    let resolved =
+        load_resolved_with_catalog(ProfileSource::Embedded, embedded, describe).expect("expand");
+    let ids: Vec<_> = resolved.modules.iter().map(|m| m.module.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec!["forge.module.distribution", "forge.module.mall"]
+    );
+
+    let mismatch = EmbeddedProfile {
+        profile_toml: r#"
+name = "mall-mismatch"
+kind = "admin"
+bundles = []
+
+[[modules]]
+id = "dist"
+module = "forge.module.distribution"
+enable = true
+
+[[modules]]
+id = "mall"
+module = "forge.module.mall-strict"
+enable = true
+"#,
+        bundles: &[],
+    };
+    let err = load_resolved_with_catalog(ProfileSource::Embedded, mismatch, describe)
+        .expect_err("contract mismatch");
+    assert!(
+        err.contains("^0.3") || err.to_lowercase().contains("contract"),
+        "{err}"
+    );
+}
+
+#[test]
 fn preflight_rejects_unknown_module() {
     let resolved = ResolvedProfile {
         name: "x".into(),
         kind: HostKind::Admin,
         modules: vec![row("ghost", "forge.module.missing")],
+        ai: None,
+        assistant: None,
     };
     let err = preflight_seams(&resolved, |_| None).expect_err("unknown");
     assert!(err.to_string().contains("unknown") || err.to_string().contains("missing"));
@@ -90,6 +189,8 @@ fn preflight_rejects_missing_seam() {
         name: "x".into(),
         kind: HostKind::Minimal,
         modules: vec![row("task", "forge.module.task")],
+        ai: None,
+        assistant: None,
     };
     let err = preflight_seams(&resolved, |id| match id {
         "forge.module.task" => {
@@ -111,6 +212,8 @@ fn preflight_rejects_duplicate_seam_provider() {
         name: "x".into(),
         kind: HostKind::Admin,
         modules: vec![row("a", "forge.module.a"), row("b", "forge.module.b")],
+        ai: None,
+        assistant: None,
     };
     let err = preflight_seams(&resolved, |id| match id {
         "forge.module.a" => Some(ModuleDescriptor::new("forge.module.a").provides("auth")),
@@ -132,6 +235,8 @@ fn preflight_ok_when_requires_satisfied() {
             row("system", "forge.module.system"),
             row("task", "forge.module.task"),
         ],
+        ai: None,
+        assistant: None,
     };
     preflight_seams(&resolved, |id| match id {
         "forge.module.system" => {

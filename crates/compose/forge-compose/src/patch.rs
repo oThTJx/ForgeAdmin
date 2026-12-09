@@ -66,6 +66,8 @@ pub fn resolve_from_parts(
         name: profile.name,
         kind: profile.kind,
         modules: rows,
+        ai: profile.ai,
+        assistant: profile.assistant,
     })
 }
 
@@ -207,6 +209,8 @@ pub fn resolve_with_catalog(
         name: profile.name.clone(),
         kind: profile.kind,
         modules: ordered,
+        ai: profile.ai.clone(),
+        assistant: profile.assistant.clone(),
     })
 }
 

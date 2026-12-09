@@ -211,6 +211,8 @@ fn valid_non_crud_module_passes() {
         name: "demo".into(),
         kind: HostKind::Minimal,
         modules: vec![row("forge.module.ok")],
+        ai: None,
+        assistant: None,
     };
     check_module_conformance(ModuleConformanceInput {
         modules: vec![Arc::new(OkModule)],
