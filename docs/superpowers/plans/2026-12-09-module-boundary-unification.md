@@ -57,7 +57,7 @@
 - Produces: `pub fn load_resolved_with_catalog(source: ProfileSource, embedded: EmbeddedProfile, describe: impl FnMut(&str) -> Option<forge_kernel::module::ModuleDescriptor>) -> Result<ResolvedProfile, String>`
 - Produces: `resolve_from_parts` and `resolve_with_catalog` preserve the source `ProfileManifest.ai` and `ProfileManifest.assistant`.
 
-- [ ] **Step 1: Write failing Profile configuration tests**
+- [x] **Step 1: Write failing Profile configuration tests**
 
 Add assertions in `compose.rs`:
 
@@ -71,25 +71,25 @@ assert_eq!(
 
 Add a loader test proving the catalog-aware path auto-adds a required dependency and rejects a contract mismatch.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `cargo test -p forge-compose --tests`
 
 Expected: FAIL because `ResolvedProfile` has no `ai` or `assistant` fields and `load_resolved_with_catalog` does not exist.
 
-- [ ] **Step 3: Extend `ResolvedProfile` and both resolution paths**
+- [x] **Step 3: Extend `ResolvedProfile` and both resolution paths**
 
 Populate `ai` and `assistant` by cloning from the resolved `ProfileManifest`. Update every direct `ResolvedProfile { ... }` fixture.
 
-- [ ] **Step 4: Add `load_resolved_with_catalog`**
+- [x] **Step 4: Add `load_resolved_with_catalog`**
 
 Mirror the embedded, directory, and file source branches of `load_resolved`, but call `resolve_with_catalog` with the supplied `describe` callback.
 
-- [ ] **Step 5: Update all affected fixtures**
+- [x] **Step 5: Update all affected fixtures**
 
 Add `ai: None` and `assistant: None` to CLI and conformance fixtures that do not need configuration.
 
-- [ ] **Step 6: Run focused tests**
+- [x] **Step 6: Run focused tests**
 
 Run: `cargo test -p forge-compose --tests`
 
@@ -99,7 +99,7 @@ Run: `cargo test -p forge-cli --test diagnostics`
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add crates/compose/forge-compose crates/tools/forge-cli/src/commands/check.rs crates/testing/forge-conformance/tests/module.rs
@@ -133,7 +133,7 @@ git commit -m "refactor(compose): retain profile config and load with module cat
   - Seam provision `ai.assistant`
 - Preserves: `forge_module_ai::MODULE_ID` as an alias of the API constant.
 
-- [ ] **Step 1: Write the failing descriptor tests**
+- [x] **Step 1: Write the failing descriptor tests**
 
 In `forge-module-ai-api/tests/contract.rs`:
 
@@ -151,17 +151,17 @@ assert!(d.requires.iter().any(|s| s == "ai.model_gateway"));
 assert!(d.provides.iter().any(|s| s == "ai.assistant"));
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cargo test -p forge-module-ai-api --test contract -p forge-module-assistant --test module`
 
 Expected: FAIL because the stable AI module ID and assistant crate do not exist.
 
-- [ ] **Step 3: Add the stable AI module ID**
+- [x] **Step 3: Add the stable AI module ID**
 
 Export `MODULE_ID` from `forge-module-ai-api` and make the AI implementation re-export it instead of duplicating the literal.
 
-- [ ] **Step 4: Create the assistant crate and descriptor**
+- [x] **Step 4: Create the assistant crate and descriptor**
 
 Use package name `forge-module-assistant`. Add the workspace member and workspace dependency.
 
@@ -174,13 +174,13 @@ The descriptor must call:
 .provides("ai.assistant")
 ```
 
-- [ ] **Step 5: Run descriptor tests**
+- [x] **Step 5: Run descriptor tests**
 
 Run: `cargo test -p forge-module-ai-api --test contract -p forge-module-assistant --test module`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Cargo.toml crates/modules/forge-module-ai-api crates/modules/forge-module-ai/src/lib.rs crates/modules/forge-module-assistant
@@ -217,7 +217,7 @@ git commit -m "feat(assistant): declare first-class module dependency contract"
 - Produces: `AssistantRuntimeState` with operator route state, optional customer state, and optional KB gateway.
 - Existing TOML-based assistant loaders delegate to the new value-based loaders.
 
-- [ ] **Step 1: Write failing configuration and slot tests**
+- [x] **Step 1: Write failing configuration and slot tests**
 
 Add tests proving:
 
@@ -239,7 +239,7 @@ assert!(!slot.has_customer());
 assert!(!slot.has_knowledge());
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cargo test -p forge-assistant --test profile`
 
@@ -249,12 +249,12 @@ Run: `cargo test -p forge-module-assistant --test module`
 
 Expected: FAIL because the runtime slot does not exist.
 
-- [ ] **Step 3: Add value-based assistant configuration loaders**
+- [x] **Step 3: Add value-based assistant configuration loaders**
 
 Move parsing logic behind functions that accept `Option<&toml::Value>`. Keep `load_profiles`,
 `load_profiles_from_toml`, and `load_skills` behavior unchanged by delegating to the new functions.
 
-- [ ] **Step 4: Implement the runtime slot**
+- [x] **Step 4: Implement the runtime slot**
 
 Use `std::sync::OnceLock`. Construction parses and stores the assistant profiles, rejects an empty
 profile list, and exposes whether a customer or knowledge-base profile exists. Initialization must:
@@ -267,7 +267,7 @@ profile list, and exposes whether a customer or knowledge-base profile exists. I
 - publish the complete state with `OnceLock::set`
 - reject double initialization
 
-- [ ] **Step 5: Run focused tests**
+- [x] **Step 5: Run focused tests**
 
 Run: `cargo test -p forge-assistant --tests`
 
@@ -277,7 +277,7 @@ Run: `cargo test -p forge-module-assistant --test module`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/runtime/forge-assistant crates/modules/forge-module-assistant
@@ -310,7 +310,7 @@ git commit -m "refactor(assistant): support profile values and deferred runtime 
 - Route remains `POST /admin/assistant/chat`.
 - Response and request DTOs keep their existing JSON shape.
 
-- [ ] **Step 1: Move the existing operator tests and make them compile against the Module**
+- [x] **Step 1: Move the existing operator tests and make them compile against the Module**
 
 Copy `assistant_operator.rs` and the operator parts of `assistant_ui_contract.rs` to
 `forge-module-assistant/tests/operator.rs`.
@@ -324,29 +324,29 @@ Tests must cover:
 - audit rows record pending and confirmed decisions
 - uninitialized slot returns `503`
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cargo test -p forge-module-assistant --test operator`
 
 Expected: FAIL because the route module and store do not exist.
 
-- [ ] **Step 3: Move the operator handler and persistence store**
+- [x] **Step 3: Move the operator handler and persistence store**
 
 Preserve the user-scoped session id behavior and response DTOs. Replace the direct runtime field
 with a slot lookup. If the slot is absent, return `WebError::Unavailable` with
 `assistant runtime not initialized`.
 
-- [ ] **Step 4: Contribute operator routes from the Module**
+- [x] **Step 4: Contribute operator routes from the Module**
 
 `AssistantModule::contribute()` merges `operator_routes(input.runtime.clone())`.
 
-- [ ] **Step 5: Run focused tests**
+- [x] **Step 5: Run focused tests**
 
 Run: `cargo test -p forge-module-assistant --test operator`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/modules/forge-module-assistant
@@ -373,7 +373,7 @@ git commit -m "refactor(assistant): own operator routes and conversation persist
 - Preserves `FORGE_CUSTOMER_SESSION_SECRET`, bearer-token format, `POST /assistant/chat`, and `POST /assistant/escalate`.
 - Customer routes are contributed only when the configured runtime contains a customer profile.
 
-- [ ] **Step 1: Move customer tests and add missing-profile coverage**
+- [x] **Step 1: Move customer tests and add missing-profile coverage**
 
 Tests must cover:
 
@@ -383,29 +383,29 @@ Tests must cover:
 - operator-only tools are absent from the customer allowlist
 - missing customer profile causes no customer contribution
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cargo test -p forge-module-assistant --test customer`
 
 Expected: FAIL because the customer HTTP module does not exist.
 
-- [ ] **Step 3: Move the customer handler and signer**
+- [x] **Step 3: Move the customer handler and signer**
 
 Read runtime state from the slot. Keep principal-scoped session ids and the existing escalation
 record shape.
 
-- [ ] **Step 4: Contribute customer routes conditionally**
+- [x] **Step 4: Contribute customer routes conditionally**
 
 Build the public route contribution only when `slot.has_customer()` is true. This decision is made
 when the Module contributes its routes, before the deferred runtime is initialized.
 
-- [ ] **Step 5: Run focused tests**
+- [x] **Step 5: Run focused tests**
 
 Run: `cargo test -p forge-module-assistant --test customer`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/modules/forge-module-assistant
@@ -442,7 +442,7 @@ git commit -m "refactor(assistant): own customer chat and escalation routes"
 - Migration names are `assistant-menu-owner-remap`, `assistant-conversation`, and
   `assistant-postgres-fts`.
 
-- [ ] **Step 1: Move KB tests and add migration tests**
+- [x] **Step 1: Move KB tests and add migration tests**
 
 Tests must cover:
 
@@ -454,20 +454,20 @@ Tests must cover:
 - the owner-remap SQL changes `forge.host.assistant` / `forge.host.kb` to
   `forge.module.assistant` without changing menu ids or role `menu_ids`
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cargo test -p forge-module-assistant --tests`
 
 Expected: FAIL because KB and migration modules do not exist.
 
-- [ ] **Step 3: Move KB code and runtime initialization**
+- [x] **Step 3: Move KB code and runtime initialization**
 
 Keep `KbGateway` and its memory/Postgres stores in the assistant Module. Route handlers read
 `slot.get()?.kb`; they never capture a concrete gateway during contribution. Runtime initialization
 loads docs from the resolved `[assistant.knowledge]` section and publishes the KB gateway only when
 the `kb` feature is enabled.
 
-- [ ] **Step 4: Add typed module migration contributions**
+- [x] **Step 4: Add typed module migration contributions**
 
 Return:
 
@@ -484,13 +484,13 @@ Use local versions:
 The owner remap must run before menu seed synchronization. It updates only `owner_id`; it must not
 recreate the menu rows or rewrite role grants.
 
-- [ ] **Step 5: Run focused tests**
+- [x] **Step 5: Run focused tests**
 
 Run: `cargo test -p forge-module-assistant --tests`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add crates/modules/forge-module-assistant
@@ -558,7 +558,7 @@ git commit -m "refactor(assistant): own knowledge base routes and migrations"
   feature, and remain subject to assembled-route catalog retention.
 - Host no longer manually appends assistant/KB menus or manually mounts assistant routes.
 
-- [ ] **Step 1: Write failing Host behavior tests**
+- [x] **Step 1: Write failing Host behavior tests**
 
 Add Host tests proving:
 
@@ -575,13 +575,13 @@ Add Host tests proving:
 - a file Profile `[ai]` section overrides the embedded default
 - OpenAPI operations for assistant/KB match the assembled route catalog
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `cargo test -p forge-admin-server --features assistant,agent-run --test module_boundary`
 
 Expected: FAIL because the assistant Module row and Host slot do not exist.
 
-- [ ] **Step 3: Register the Module and generate the Host registry**
+- [x] **Step 3: Register the Module and generate the Host registry**
 
 Add the `forge.module.assistant` row with:
 
@@ -597,12 +597,12 @@ Add `BUNDLE_ASSISTANT` with `include_str!` and include it in `admin_embedded().b
 `profile.assistant.toml` from the Admin Profile with
 `bundles = ["base", "admin", "assistant"]`. Do not add the assistant row to the default Profile.
 
-- [ ] **Step 4: Replace Host feature aliases and dependency flags**
+- [x] **Step 4: Replace Host feature aliases and dependency flags**
 
 Remove direct `forge-assistant` dependency ownership from the Host. Keep `assistant` as a
 compatibility alias for `module-assistant`.
 
-- [ ] **Step 5: Add typed Host services and deferred initialization**
+- [x] **Step 5: Add typed Host services and deferred initialization**
 
 Create the assistant slot only when the resolved Profile enables
 `forge.module.assistant`. Pass the slot into the Module factory. After Module preflight and
@@ -611,19 +611,19 @@ migrations, initialize the slot before Module lifecycle start and listener bindi
 Require the shared AI gateway as a typed value before constructing the assistant slot. Missing or
 unavailable gateway state must return an error; do not substitute `NoopAiGateway`.
 
-- [ ] **Step 6: Remove Host-owned assistant surfaces**
+- [x] **Step 6: Remove Host-owned assistant surfaces**
 
 Delete the moved files and Host route-mount fields. Preserve agent-run wiring, but remove the old
 assistant half of `wiring/ai.rs`. Move assistant/KB OpenAPI operations to the
 `module-assistant` feature and keep document/path consistency checked against the final route
 catalog.
 
-- [ ] **Step 7: Remove Host assistant migration fragments**
+- [x] **Step 7: Remove Host assistant migration fragments**
 
 Delete Host ledger versions 17 and 18. Keep existing applied Host ledger rows untouched. Verify the
 new Module SQL succeeds on a database that already has those tables.
 
-- [ ] **Step 8: Update `catalog::describe` and Profile boot**
+- [x] **Step 8: Update `catalog::describe` and Profile boot**
 
 Switch `load_boot_profile` to the catalog-aware loader. Add
 `load_ai_profile_value(Option<&toml::Value>)`, make `load_ai_profile(&ProfileManifest)` delegate to
@@ -631,7 +631,7 @@ it, and validate `resolved.ai.as_ref()` before Module construction. Update both 
 bootstrap in `host.rs` and `wiring/ai_runtime.rs` callers to use the resolved section instead of
 re-parsing embedded TOML.
 
-- [ ] **Step 9: Run Host tests**
+- [x] **Step 9: Run Host tests**
 
 Run: `cargo test -p forge-admin-server --features assistant,agent-run --test module_boundary --test profile_assistant`
 
@@ -641,7 +641,7 @@ Run: `cargo check -p forge-admin-server --features assistant,agent-run`
 
 Expected: PASS.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add modules.toml bundles/assistant.bundle.toml apps/forge-admin/profile.assistant.toml apps/forge-admin/server

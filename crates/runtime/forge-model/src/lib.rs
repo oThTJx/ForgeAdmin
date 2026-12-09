@@ -41,7 +41,7 @@ pub use preset::{
     AuthScheme, ParameterSchema, PresetEndpoint, PresetRegistry, ProviderPreset, RateLimitHeaderMap,
     RateLimitPolicy,
 };
-pub use profile_ai::{load_ai_profile, AiProfileError, AiProfileSection};
+pub use profile_ai::{load_ai_profile, load_ai_profile_value, AiProfileError, AiProfileSection};
 pub use prompt::{
     compile_prompt, prompt_ref, CompiledPrompt, PromptDefinition, PromptFragment,
     PromptMessageTemplate, PromptStatus, PromptStore, PromptVarType, PromptVariable, PromptVersion,

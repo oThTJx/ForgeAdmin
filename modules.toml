@@ -59,6 +59,15 @@ feature = "module-ai"
 requires = ["forge.module.integrations"]
 
 [[module]]
+id = "forge.module.assistant"
+crate = "forge-module-assistant"
+api = ""
+descriptor = "catalog_descriptor"
+contract_version = "0.1.0"
+feature = "module-assistant"
+requires = ["forge.module.ai"]
+
+[[module]]
 id = "forge.module.member"
 crate = "forge-module-member"
 api = ""

@@ -25,6 +25,9 @@ pub struct HostServices {
     /// AI Module assemble slots (feature `module-ai`).
     #[cfg(feature = "module-ai")]
     pub ai: Option<crate::wiring::modules::AiAssembleSlots>,
+    /// Assistant Module assemble slots (feature `module-assistant`).
+    #[cfg(feature = "module-assistant")]
+    pub assistant: Option<crate::wiring::modules::AssistantAssembleSlots>,
 }
 
 impl HostServices {
@@ -74,5 +77,14 @@ impl HostServices {
     #[cfg(feature = "module-ai")]
     pub fn require_ai_gateway(&self) -> ModuleResult<forge_module_ai::SharedAiGateway> {
         Ok(self.require_ai()?.gateway.clone())
+    }
+
+    #[cfg(feature = "module-assistant")]
+    pub fn require_assistant(
+        &self,
+    ) -> ModuleResult<&crate::wiring::modules::AssistantAssembleSlots> {
+        self.assistant
+            .as_ref()
+            .ok_or(ModuleError::MissingService("AssistantAssembleSlots"))
     }
 }

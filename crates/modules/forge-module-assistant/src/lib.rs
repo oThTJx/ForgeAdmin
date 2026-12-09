@@ -22,6 +22,11 @@ pub use runtime::{
 };
 pub use store::{PgConversationStore, SCHEMA_SQL};
 
+/// Menu seeds for Host fixtures (include KB when `include_kb`).
+pub fn contributed_menu_seeds(include_kb: bool) -> Vec<forge_admin_runtime::MenuSeed> {
+    menus::menu_seeds(include_kb)
+}
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;

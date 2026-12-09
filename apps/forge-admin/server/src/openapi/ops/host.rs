@@ -80,7 +80,7 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
                 ),
             );
     }
-    #[cfg(feature = "assistant")]
+    #[cfg(feature = "module-assistant")]
     {
         builder = builder
             .operation(

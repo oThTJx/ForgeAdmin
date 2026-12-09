@@ -112,3 +112,9 @@ pub fn forge_module_ai(host: &HostServices) -> ModuleResult<Arc<dyn ContributedM
         credential_pool: Some(slots.credential_pool.clone()),
     })
 }
+
+#[cfg(feature = "module-assistant")]
+pub fn forge_module_assistant(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let slots = host.require_assistant()?;
+    forge_module_assistant::build(slots.runtime.clone())
+}

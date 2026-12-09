@@ -1,10 +1,10 @@
 //! Embedded admin profile resolution for released binaries.
 
 use forge_compose::{
-    dump_profile, load_resolved, select_profile_source, EmbeddedProfile, ProfileManifest,
-    ResolvedProfile,
+    dump_profile, load_resolved_with_catalog, select_profile_source, EmbeddedProfile,
+    ProfileManifest, ResolvedProfile,
 };
-use forge_model::load_ai_profile;
+use forge_model::load_ai_profile_value;
 use std::path::PathBuf;
 
 const ADMIN_PROFILE_TOML: &str =
@@ -16,6 +16,10 @@ const BUNDLE_BASE: &str = include_str!(concat!(
 const BUNDLE_ADMIN: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../bundles/admin.bundle.toml"
+));
+const BUNDLE_ASSISTANT: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../bundles/assistant.bundle.toml"
 ));
 const BUNDLE_API_MINIMAL: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -33,6 +37,7 @@ pub fn admin_embedded() -> EmbeddedProfile {
         bundles: &[
             ("base", BUNDLE_BASE),
             ("admin", BUNDLE_ADMIN),
+            ("assistant", BUNDLE_ASSISTANT),
             ("api-minimal", BUNDLE_API_MINIMAL),
             ("worker", BUNDLE_WORKER),
         ],
@@ -40,10 +45,8 @@ pub fn admin_embedded() -> EmbeddedProfile {
 }
 
 /// Fail closed when `[ai]` is present but invalid.
-pub fn validate_ai_section(profile_toml: &str) -> Result<(), String> {
-    let manifest: ProfileManifest =
-        toml::from_str(profile_toml).map_err(|e| format!("parse profile for [ai]: {e}"))?;
-    load_ai_profile(&manifest).map_err(|e| format!("[ai] config: {e}"))?;
+pub fn validate_ai_section(raw: Option<&toml::Value>) -> Result<(), String> {
+    load_ai_profile_value(raw).map_err(|e| format!("[ai] config: {e}"))?;
     Ok(())
 }
 
@@ -52,10 +55,11 @@ pub fn load_boot_profile(
     profile_cli: Option<PathBuf>,
     bundles_cli: Option<PathBuf>,
 ) -> Result<ResolvedProfile, String> {
-    // Embedded admin always carries the product `[ai]` section — validate once at boot.
-    validate_ai_section(ADMIN_PROFILE_TOML)?;
     let source = select_profile_source(profile_cli, bundles_cli);
-    load_resolved(source, admin_embedded())
+    let resolved =
+        load_resolved_with_catalog(source, admin_embedded(), crate::catalog::describe)?;
+    validate_ai_section(resolved.ai.as_ref())?;
+    Ok(resolved)
 }
 
 /// Format for `--check-profile`.
@@ -65,4 +69,14 @@ pub fn check_profile_text(
 ) -> Result<String, String> {
     let resolved = load_boot_profile(profile_cli, bundles_cli)?;
     Ok(dump_profile(&resolved))
+}
+
+/// Embedded default profile TOML (for tests / docs tooling).
+pub fn embedded_profile_toml() -> &'static str {
+    ADMIN_PROFILE_TOML
+}
+
+/// Parse a ProfileManifest from embedded admin TOML (tests).
+pub fn embedded_manifest() -> Result<ProfileManifest, String> {
+    toml::from_str(ADMIN_PROFILE_TOML).map_err(|e| format!("parse embedded profile: {e}"))
 }

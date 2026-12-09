@@ -297,16 +297,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             .iter()
             .any(|row| row.enable && row.module == forge_module_ai::MODULE_ID);
         if ai_enabled {
-            let ai_section = {
-                let manifest: forge_compose::ProfileManifest =
-                    toml::from_str(include_str!(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/../profile.toml"
-                    )))
-                    .map_err(|e| format!("parse embedded [ai]: {e}"))?;
-                forge_model::load_ai_profile(&manifest)
-                    .map_err(|e| format!("[ai] profile: {e}"))?
-            };
+            let ai_section = forge_model::load_ai_profile_value(resolved.ai.as_ref())
+                .map_err(|e| format!("[ai] profile: {e}"))?;
             let bootstrap = match ai_section.as_ref() {
                 Some(section) if section.enabled => match section.bootstrap_seed_id() {
                     Some("default") => Some(forge_module_ai::AiBootstrapSeed::default_seed()),
@@ -327,7 +319,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         }
     };
     #[cfg(feature = "module-ai")]
-    #[cfg_attr(not(feature = "assistant"), allow(unused_variables))]
+    #[cfg_attr(not(feature = "module-assistant"), allow(unused_variables))]
     let shared_ai_gateway: Option<forge_module_ai::SharedAiGateway> =
         ai_runtime.as_ref().map(|rt| Arc::clone(&rt.gateway));
     #[cfg(feature = "module-ai")]
@@ -342,6 +334,31 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         credential_pool: Arc::clone(&rt.credential_pool),
     });
 
+    #[cfg(feature = "module-assistant")]
+    let assistant_enabled = resolved
+        .modules
+        .iter()
+        .any(|row| row.enable && row.module == forge_module_assistant::MODULE_ID);
+    #[cfg(feature = "module-assistant")]
+    let assistant_slot = if assistant_enabled {
+        let gateway = shared_ai_gateway.clone().ok_or_else(|| {
+            "forge.module.assistant requires SharedAiGateway (enable forge.module.ai)".to_string()
+        })?;
+        let _ = gateway; // validated presence; initialize uses shared_ai_gateway later
+        Some(
+            forge_module_assistant::AssistantRuntimeSlot::new(resolved.assistant.clone())
+                .map_err(|e| format!("assistant runtime slot: {e}"))?,
+        )
+    } else {
+        None
+    };
+    #[cfg(feature = "module-assistant")]
+    let assistant_slots = assistant_slot
+        .as_ref()
+        .map(|runtime| wiring::modules::AssistantAssembleSlots {
+            runtime: runtime.clone(),
+        });
+
     // assemble = register Contributions → capability catalog preflight.
     let mut modules = wiring::modules::assemble(
         &db,
@@ -350,6 +367,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         extra,
         #[cfg(feature = "module-ai")]
         ai_slots,
+        #[cfg(feature = "module-assistant")]
+        assistant_slots,
     )
     .await?;
     let capability_ids: Vec<String> = modules
@@ -373,6 +392,19 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(feature = "module-ai")]
     if let Some(rt) = &ai_runtime {
         rt.publish_after_migrate().await?;
+    }
+    #[cfg(feature = "module-assistant")]
+    if let Some(slot) = &assistant_slot {
+        let gateway = shared_ai_gateway.clone().ok_or_else(|| {
+            "forge.module.assistant requires SharedAiGateway before initialize".to_string()
+        })?;
+        slot.initialize(
+            &db,
+            gateway as Arc<dyn forge_module_ai_api::AiGateway>,
+            &modules.capability_catalog,
+        )
+        .await
+        .map_err(|e| format!("assistant runtime initialize: {e}"))?;
     }
     modules
         .registration
@@ -446,10 +478,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     };
     let captchas = Arc::new(CaptchaSettings::new(captcha_store, config.captcha_required));
     let saved_views: SharedSavedViews = Arc::new(PgSavedViewStore::new(db.clone()));
-    #[cfg(feature = "assistant")]
-    crate::wiring::assistant_contrib::append(&mut modules.menus, &mut modules.permission_codes);
-    #[cfg(feature = "assistant")]
-    crate::wiring::kb_contrib::append(&mut modules.menus, &mut modules.permission_codes);
     #[cfg(feature = "mcp-http")]
     crate::wiring::mcp_contrib::append(&mut modules.menus, &mut modules.permission_codes);
     #[cfg(feature = "agent-run")]
@@ -508,18 +536,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         ),
         None => (None, None),
     };
-    #[cfg(feature = "assistant")]
-    let assistant_handles = {
-        let gateway = shared_ai_gateway.clone().ok_or_else(|| {
-            "feature `assistant` requires module-ai runtime (enable forge.module.ai)".to_string()
-        })?;
-        wiring::ai::build_assistant(
-            &db,
-            &modules.capability_catalog,
-            gateway as Arc<dyn forge_module_ai_api::AiGateway>,
-        )
-        .await?
-    };
     #[cfg(feature = "mcp-http")]
     let mcp_gateway = crate::http::McpHttpGateway::from_admin(admin.clone(), audit.clone());
     let objects = storage.object_store().clone();
@@ -569,12 +585,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             member_public,
             #[cfg(feature = "member")]
             member_protected,
-            #[cfg(feature = "assistant")]
-            assistant: Some(assistant_handles.operator),
-            #[cfg(feature = "assistant")]
-            customer_assistant: assistant_handles.customer,
-            #[cfg(all(feature = "assistant", feature = "assistant-kb"))]
-            kb: assistant_handles.kb,
             #[cfg(feature = "mcp-http")]
             mcp: Some(crate::http::mcp::McpHttpState {
                 gateway: mcp_gateway,

@@ -36,11 +36,13 @@ pub enum AiProfileError {
     Invalid(String),
 }
 
-/// Parse optional `[ai]` from a profile manifest. Absent section → `Ok(None)`.
-pub fn load_ai_profile(
-    manifest: &ProfileManifest,
+/// Parse optional `[ai]` from a raw TOML value (e.g. `ResolvedProfile.ai`).
+///
+/// Absent value → `Ok(None)`.
+pub fn load_ai_profile_value(
+    raw: Option<&toml::Value>,
 ) -> Result<Option<AiProfileSection>, AiProfileError> {
-    let Some(raw) = &manifest.ai else {
+    let Some(raw) = raw else {
         return Ok(None);
     };
     let section: AiProfileSection = raw.clone().try_into().map_err(|e| {
@@ -58,6 +60,13 @@ pub fn load_ai_profile(
         }
     }
     Ok(Some(section))
+}
+
+/// Parse optional `[ai]` from a profile manifest. Absent section → `Ok(None)`.
+pub fn load_ai_profile(
+    manifest: &ProfileManifest,
+) -> Result<Option<AiProfileSection>, AiProfileError> {
+    load_ai_profile_value(manifest.ai.as_ref())
 }
 
 fn validate_bootstrap_seed(seed: &str) -> Result<(), AiProfileError> {

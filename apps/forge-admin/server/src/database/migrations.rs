@@ -164,24 +164,14 @@ fn host_migrations() -> Vec<Migration> {
             "notifications-messaging-columns",
             NOTIFICATIONS_MESSAGING_COLUMNS_SQL.to_string(),
         ),
+        // Host ledger 17/18 (assistant-conversation / assistant-postgres-fts) moved to
+        // forge.module.assistant migration fragments (local versions 2/3). Keep version 19.
+        Migration::new(
+            19,
+            "menu-presentation-fields",
+            forge_module_system::MENU_PRESENTATION_SQL.to_string(),
+        ),
     ];
-    #[cfg(feature = "assistant")]
-    migrations.push(Migration::new(
-        17,
-        "assistant-conversation",
-        crate::assistant_store::SCHEMA_SQL.to_string(),
-    ));
-    #[cfg(feature = "assistant")]
-    migrations.push(Migration::new(
-        18,
-        "assistant-postgres-fts",
-        forge_assistant::PG_KB_SCHEMA_SQL.to_string(),
-    ));
-    migrations.push(Migration::new(
-        19,
-        "menu-presentation-fields",
-        forge_module_system::MENU_PRESENTATION_SQL.to_string(),
-    ));
     migrations
 }
 
