@@ -4,13 +4,72 @@
 
 mod catalog;
 mod config;
+mod http;
+mod menus;
 mod runtime;
+mod store;
 
 pub use catalog::catalog_descriptor;
+pub use http::{operator_routes, PERMISSION_CHAT};
 pub use runtime::{
     AssistantRuntimeSlot, AssistantRuntimeState, AssistantStartupError, CustomerRuntimeState,
     OperatorRuntimeState,
 };
+pub use store::{PgConversationStore, SCHEMA_SQL};
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use forge_admin_runtime::{MenuContribution, PermissionContribution};
+use forge_assembly::{ContributedModule, ModuleContributions};
+use forge_kernel::module::{
+    Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
+};
 
 /// Stable Module id.
 pub const MODULE_ID: &str = "forge.module.assistant";
+
+/// Lifecycle / Contribution owner.
+pub struct AssistantModule {
+    runtime: AssistantRuntimeSlot,
+}
+
+pub fn build(runtime: AssistantRuntimeSlot) -> ModuleResult<Arc<dyn ContributedModule>> {
+    Ok(Arc::new(AssistantModule { runtime }))
+}
+
+pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
+    (module_id == MODULE_ID).then(catalog_descriptor)
+}
+
+impl Module for AssistantModule {
+    fn descriptor(&self) -> ModuleDescriptor {
+        catalog_descriptor()
+    }
+
+    fn initialize<'a>(
+        &'a self,
+        _ctx: &'a ModuleInitContext,
+    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn shutdown<'a>(
+        &'a self,
+        _ctx: &'a ModuleShutdownContext,
+    ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl ContributedModule for AssistantModule {
+    fn contribute(&self) -> ModuleResult<ModuleContributions> {
+        Ok(ModuleContributions {
+            protected_routes: operator_routes(self.runtime.clone()),
+            menus: MenuContribution::from_seeds(menus::menu_seeds()),
+            permissions: PermissionContribution::from_codes(menus::permission_codes()),
+            ..ModuleContributions::default()
+        })
+    }
+}

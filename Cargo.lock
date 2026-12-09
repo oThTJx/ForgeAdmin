@@ -2356,6 +2356,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-module-assistant"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "forge-admin-runtime",
+ "forge-agent",
+ "forge-assembly",
+ "forge-assistant",
+ "forge-auth",
+ "forge-compose",
+ "forge-data",
+ "forge-data-postgres",
+ "forge-kernel",
+ "forge-module-ai-api",
+ "forge-web-axum",
+ "http 1.6.0",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "forge-module-case-analysis"
 version = "0.1.0"
 dependencies = [

@@ -6,14 +6,14 @@ use std::sync::{Arc, OnceLock};
 
 use forge_assistant::{
     apply_skills, load_profiles_from_value, load_skills_from_value, AssistantProfile,
-    AssistantRuntime, CapabilityToolSource, GatewayModelLoop, HandoffLog, MemoryConversationStore,
-    ToolDefinition,
+    AssistantRuntime, CapabilityToolSource, GatewayModelLoop, HandoffLog, ToolDefinition,
 };
 use forge_compose::CapabilityCatalog;
 use forge_data_postgres::PgDatabase;
 use forge_module_ai_api::AiGateway;
 
 use crate::config::knowledge_enabled;
+use crate::store::PgConversationStore;
 
 /// Fail-closed startup errors for assistant Module boot.
 #[derive(Debug, thiserror::Error)]
@@ -127,7 +127,7 @@ impl AssistantRuntimeSlot {
     /// Build runtime after capability preflight + migrations.
     pub fn initialize<'a>(
         &'a self,
-        _db: &'a PgDatabase,
+        db: &'a PgDatabase,
         gateway: Arc<dyn AiGateway>,
         catalog: &'a CapabilityCatalog,
     ) -> Pin<Box<dyn Future<Output = Result<(), AssistantStartupError>> + Send + 'a>> {
@@ -170,8 +170,11 @@ impl AssistantRuntimeSlot {
 
             let model: Arc<dyn forge_assistant::ModelLoop> =
                 Arc::new(GatewayModelLoop::operator_chat(gateway));
-            // Task 4 replaces this with PgConversationStore + schema prepare.
-            let store = Arc::new(MemoryConversationStore::default());
+            let store = Arc::new(PgConversationStore::new(db));
+            store
+                .ensure_schema()
+                .await
+                .map_err(|e| format!("assistant conversation schema: {e}"))?;
             let runtime = Arc::new(AssistantRuntime::new(model, sources, store));
 
             let operator = profiles
