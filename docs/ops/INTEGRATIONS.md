@@ -6,8 +6,9 @@ Forge Admin is the **configuration surface**. The same host also exposes **C-end
 
 | Module | Id | Role |
 |--------|-----|------|
-| `forge-module-integrations` | `forge.module.integrations` | Encrypted provider vault, Admin menus under 系统 → 基础设施, payment webhooks |
+| `forge-module-integrations` | `forge.module.integrations` | Encrypted provider vault, applications, merchant credentials, trust keys, and Admin menus under 系统 → 基础设施 |
 | `forge-module-member` | `forge.module.member` (Cargo feature `member`) | Member identity + `/member/auth/*`; Seam `requires integrations.vault` |
+| `forge-module-payment` | `forge.module.payment` | Payment bindings, methods, attempts, callbacks, refunds, snapshots, and operations |
 
 ## Secrets
 
@@ -23,9 +24,20 @@ Forge Admin is the **configuration surface**. The same host also exposes **C-end
 - `PUT /admin/integrations/{provider_key}` — upsert config/secrets
 - `POST /admin/integrations/{provider_key}/test`
 - `POST /admin/integrations/{provider_key}/disable`
+- `GET/PUT /admin/integration-applications`
+- `GET/PUT /admin/integration-merchant-credentials`
+- `GET/PUT /admin/integration-trust-keys`
+- `GET/PUT /admin/payment-bindings`
+- `GET/PUT /admin/payment-methods`
+- `GET /admin/payment-attempts`
+- `GET /admin/payment-notifications`
+- `GET /admin/payment-refunds`
+- `POST /admin/payment-attempts/{id}/reconcile`
 - `GET /admin/members` — member list
 
-Menus (seed version ≥ 3): mail / SMS / storage / channels / payment / AI.
+The payment area is one configuration workbench for applications, merchants,
+trust keys, bindings, and methods. Attempts, notifications, and refunds live on
+a separate payment operations page.
 
 ## C-end routes (server paths)
 
@@ -41,30 +53,52 @@ Do **not** register a second `/api` prefix on the Rust router (SPA already proxi
 | `GET /member/auth/oauth/{provider}/start` | OAuth start (**dry-run only** until IdP adapter) |
 | `POST /member/auth/oauth/{provider}/callback` | OAuth callback (**dry-run only** until IdP adapter) |
 | `GET /member/auth/me` | Bearer `mbr_…` session |
-| `POST /member/payments/intent` | C-end prepay skeleton (**requires `mbr_` Bearer**) |
+| `GET /member/payment-methods` | Enabled methods for the authenticated payer |
+| `POST /member/payments` | Create a server-authoritative payment from `payable` + `method_id` |
+| `GET /member/payments/{attempt_id}` | Read an owned payment attempt |
+| `POST /member/payments/{attempt_id}/close` | Close an owned pending payment |
 
 Member tokens are **outside** `CompositeAuth` (admin session / `forge_` API keys).
 
-## Payment webhooks
+## Payment callbacks
 
-Public (no admin auth):
+Callbacks are binding-specific:
 
-| Path | Purpose |
-|------|---------|
-| `POST /webhooks/payment/wechat_pay` | WeChat Pay notify |
-| `POST /webhooks/payment/alipay` | Alipay notify (plain-text `success` body) |
-| `GET /webhooks/payment/{provider}` | Ops info |
+```text
+POST /webhooks/payment/wechat/{binding_public_id}
+POST /webhooks/payment/alipay/{binding_public_id}
+```
 
-### Verification (default: live / fail-closed)
+The binding resolves the tenant, application, merchant credential, and provider
+trust keys. There is no global callback fallback.
 
-Dangerous dry-run overrides (`FORGE_PAYMENT_DRY_RUN`, `FORGE_SMS_DRY_RUN`, `FORGE_OAUTH_DRY_RUN`) default **off**. They only activate when the env is explicitly `1`/`true` **and** the process binds a loopback host; non-loopback + override env → **boot failure**.
+- WeChat API v3 callbacks are verified over the original body bytes, use the
+  `Wechatpay-Serial` key ID, enforce the 300-second window, then decrypt with
+  the merchant API v3 key.
+- Alipay callbacks are form-encoded; RSA2 verification uses the decoded,
+  sorted parameters excluding `sign` and `sign_type`. All configured trusted
+  Alipay public keys are accepted during rotation overlap.
+- Application, merchant/seller, tenant, order number, amount, currency, and
+  success state are checked before settlement.
+- Notification insertion, attempt state transition, and the
+  `payment.settled` Outbox event commit in one transaction.
+- Duplicate callbacks return success without a second settlement effect.
+- `FORGE_PUBLIC_URL` is required to construct callback URLs.
 
-- **WeChat Pay v3**: RSA-SHA256 over `timestamp\nnonce\nbody\n` using vault secret `platform_public_key`, plus ±300s timestamp skew.
-- **Alipay RSA2**: sorted `k=v` content (excluding `sign`/`sign_type`) using vault secret `alipay_public_key`.
-- Missing keys or bad signatures → **401** (fail closed).
-- Idempotency: `forge_payment_webhook_events` via `PgPaymentEventStore` (module migration **v2**).
-- Live prepay (non–dry-run intent) returns **503** until a provider prepay adapter is bound — no fake success.
-- SMS login codes are **never** echoed in HTTP responses (even in dry-run).
+Merchant connection fields:
+
+| Provider | Signing fields | Verification field |
+|----------|----------------|--------------------|
+| WeChat | `private_key`, `cert_serial`, `api_v3_key` | `platform_public_key` |
+| Alipay | `private_key`, optional `app_cert_sn`, `root_cert_sn` | `alipay_public_key` |
+
+Trust-key records use `secret_ref = "<merchant_connection_id>:<field>"`.
+Multiple enabled trust keys may overlap during rotation.
+
+Provider code is isolated in `forge-payment-wechat` and
+`forge-payment-alipay`. The WeChat adapter uses pinned `wxpay-rs = 2.1.1`.
+The Alipay adapter uses adapter-local RSA2 because the reviewed SDK candidates
+failed build or license gates.
 
 ## HotSwap apply
 
@@ -85,6 +119,6 @@ Set `FORGE_MEMBER_CORS_ORIGINS` for browser H5 clients. Mini-programs typically 
 | `FORGE_SMS_DRY_RUN` | off | Loopback-only: synthetic SMS path without echoing codes |
 | `FORGE_WECHAT_DRY_RUN` | `1` | Synthetic openid until channel secrets + live HTTP |
 | `FORGE_OAUTH_DRY_RUN` | off | Loopback-only: synthetic OAuth login; otherwise 503 until IdP adapter |
-| `FORGE_PAYMENT_DRY_RUN` | off | Loopback-only: skip RSA verify / allow dry prepay ids |
+| `FORGE_PUBLIC_URL` | unset | Absolute public HTTPS base used to build provider callback URLs |
 
 Also: `FORGE_SMTP_*`, `FORGE_STORAGE_DRIVER`, `FORGE_S3_*`, `FORGE_INTEGRATIONS_PEPPER`.

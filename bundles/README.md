@@ -6,7 +6,8 @@ names; `forge-compose` applies them in order with replace-by-id semantics.
 | File | Purpose |
 |------|---------|
 | `base.bundle.toml` | system + task + storage |
-| `admin.bundle.toml` | orders + crm (default Admin product; sample rows need `FORGE_SEED_SAMPLES=1`) |
+| `admin.bundle.toml` | orders + crm + member + payment + AI (default Admin product; sample rows need `FORGE_SEED_SAMPLES=1`) |
+| `payments.bundle.toml` | payment Module only, for Profiles that supply the required host slots |
 | `api-minimal.bundle.toml` | health (minimal API proof) |
 | `worker.bundle.toml` | worker (jobs-only proof) |
 | `case-analysis.bundle.toml` | optional **Proof** durable-run tracer (needs host feature `module-case-analysis`; not product CCC) |

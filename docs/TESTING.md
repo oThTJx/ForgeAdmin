@@ -179,3 +179,23 @@ A useful evidence record answers four questions:
 
 Do not report “tests pass” from a skipped suite, a dry-run that did not compile
 the changed path, or a subset that excluded the failing feature.
+## Payment architecture gates
+
+Run the focused provider and domain suites before closing payment changes:
+
+```powershell
+cargo test -p forge-module-payment-api
+cargo test -p forge-module-payment
+cargo test -p forge-payment-wechat
+cargo test -p forge-payment-alipay
+cargo test -p forge-module-orders
+cargo test -p forge-module-integrations
+pnpm --filter forge-admin-web test -- payment
+pnpm --filter forge-admin-web typecheck
+node scripts/check-admin-frontends.mjs
+```
+
+Provider contract tests use injected HTTP transports and generated RSA
+fixtures. Live merchant tests are opt-in and must be reported separately from
+ordinary CI evidence.
+

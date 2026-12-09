@@ -161,7 +161,10 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
   [ops/INTEGRATIONS.md](ops/INTEGRATIONS.md). SMS drivers are host-injected
   (`SmsTransportSlot`); default remains `LogSmsTransport` until a provider
   connection is applied.
-- Integrations migration **v2** adds `forge_payment_webhook_events` (idempotency).
+- Integrations migration **v2** historically added
+  `forge_payment_webhook_events`; migration **v8** now drops that table and the
+  obsolete flat payment rows. Payment authority has moved to
+  `forge.module.payment` with no compatibility migration.
   Do not mutate v1 SQL. If an interim build wrote payment DDL into v1 and
   checksum fails, reset that owner ledger row or recreate the DB in non-prod.
 - C-end member auth (`forge-module-member`, feature `member`): routes under

@@ -237,3 +237,24 @@ enables the Module.
 - Use explicit CORS/WebSocket origin allowlists.
 - Confirm `--check-profile` succeeds in the exact release image.
 - Confirm migration and seed policy before first production boot.
+### Payments
+
+Payment provider code is compiled through `payment-wechat` and
+`payment-alipay`. The Admin profile enables both by default; strip builds can
+omit either feature, and a Profile that enables a provider without its compiled
+factory fails closed.
+
+`FORGE_PUBLIC_URL` must be the absolute public HTTPS origin. Callback URLs are
+built as:
+
+```text
+{FORGE_PUBLIC_URL}/webhooks/payment/wechat/{binding_public_id}
+{FORGE_PUBLIC_URL}/webhooks/payment/alipay/{binding_public_id}
+```
+
+Payment applications, merchant credentials, and provider trust keys are stored
+through the integrations vault. Payment bindings and methods are stored by
+`forge.module.payment`. Admin writes rebuild an immutable runtime snapshot and
+atomically publish it; an invalid candidate leaves the previous generation
+active.
+

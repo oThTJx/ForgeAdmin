@@ -54,7 +54,7 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 | | |
 |--|--|
 | **Symptom** | Orders not `paid`; webhook 401/409; duplicate settlement |
-| **Diagnose** | Payment events Admin; `forge_payment_webhook_events`; signature/freshness logs; counter `forge_domain_failures_total{kind="webhook"}` |
+| **Diagnose** | Payment operations page; `payment_attempts`, `payment_notifications`, `payment_refunds`; provider query reconciliation; signature/freshness logs; counter `forge_domain_failures_total{kind="webhook"}` |
 | **Remediate** | Fix provider secret; clock skew; redrive event; never bypass verify in prod |
 | **Verify** | Replay fixture once → mark_paid; second replay idempotent |
 

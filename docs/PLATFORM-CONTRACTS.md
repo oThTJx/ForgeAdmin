@@ -100,3 +100,15 @@ Hard edges ignore optional / dev / build dependencies.
   contributions are not a `TypeId`/`Any` bag.
 - `modules.toml` is the generated source for the feature-gated product module
   registry; a drift check rejects hand-edited output.
+## Payment contracts
+
+- `forge-module-integrations-api` owns provider application, merchant
+  credential, trust-key, and integration catalog DTOs.
+- `forge-module-payment-api` owns normalized payment types, payer auth,
+  payable/settlement contracts, provider adapter traits, and provider runtime
+  factories.
+- `forge-module-payment` owns bindings, methods, attempts, notifications,
+  refunds, callback orchestration, runtime snapshots, and jobs.
+- `forge-payment-wechat` and `forge-payment-alipay` are protocol adapters.
+  Provider SDK or HTTP types do not cross into business modules.
+

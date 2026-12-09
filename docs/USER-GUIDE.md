@@ -133,8 +133,16 @@ job history for the final result.
 
 ## Integrations and AI configuration
 
-The integrations area stores connection metadata and secrets used by optional
-drivers, such as email, SMS, object storage, payment, or AI providers.
+The integrations area stores connection metadata and secrets used by email,
+SMS, object storage, and external application/merchant identities. Payment
+configuration lives under **Infrastructure → Payment configuration** and uses
+the same application record as channel/login. Enter each provider AppID once,
+then bind an existing application to an existing merchant credential and add
+the required payment scenes.
+
+Payment attempts, callbacks, reconciliation, and refunds are on the separate
+**Payment operations** page. Provider callbacks use binding-specific public
+URLs; old global payment provider cards and fixed callbacks no longer exist.
 
 For AI operations (Module `forge.module.ai`):
 
