@@ -2550,6 +2550,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-module-integrations-api"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "forge-module-mall"
 version = "0.1.0"
 dependencies = [

@@ -41,7 +41,7 @@ feature = ""
 [[module]]
 id = "forge.module.integrations"
 crate = "forge-module-integrations"
-api = ""
+api = "forge-module-integrations-api"
 descriptor = "IntegrationsModule::catalog_descriptor"
 contract_version = "0.1.0"
 feature = ""
