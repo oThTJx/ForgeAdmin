@@ -12,15 +12,17 @@ pub use auth::{
     assert_member_active, protected_routes as member_protected_routes,
     public_routes as member_public_routes, MemberProtectedState, MemberPublicState,
 };
-pub use schema::{MEMBERS_V2_SQL, MEMBERS_V3_SQL, SCHEMA_SQL};
+pub use schema::{MEMBERS_V2_SQL, MEMBERS_V3_SQL, MEMBERS_V4_SQL, SCHEMA_SQL};
 pub use store::{
-    oauth_dry_run, sms_dry_run, Member, MemberStore, MemoryMemberStore, SharedMembers,
-    SharedSmsCodes, SharedSmsLimiter, SharedWeChatLogin, SmsCodeRepository, SmsCodeStore,
-    SmsCodesSlot, SmsSendLimiter, WeChatLogin, WeChatLoginSlot,
+    oauth_dry_run, sms_dry_run, Member, MemberIdentity, MemberStore, MemoryMemberStore,
+    SharedMembers, SharedSmsCodes, SharedSmsLimiter, SharedWeChatLogin, SmsCodeRepository,
+    SmsCodeStore, SmsCodesSlot, SmsSendLimiter, WeChatLogin, WeChatLoginSlot,
 };
 
 #[cfg(feature = "postgres")]
-pub use pg_store::{PgMemberStore, PgSmsCodeStore};
+pub use pg_store::{
+    PgMemberStore, PgSmsCodeStore, PgVerificationChallengeStore, PgVerificationRateLimitStore,
+};
 
 use forge_admin_runtime::{
     i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
@@ -51,6 +53,7 @@ fn migration_fragments() -> Vec<MigrationFragment> {
         MigrationFragment::new(1, "member-identity", SCHEMA_SQL),
         MigrationFragment::new(2, "member-last-login", MEMBERS_V2_SQL),
         MigrationFragment::new(3, "member-sms-codes", MEMBERS_V3_SQL),
+        MigrationFragment::new(4, "member-verification", MEMBERS_V4_SQL),
     ]
 }
 

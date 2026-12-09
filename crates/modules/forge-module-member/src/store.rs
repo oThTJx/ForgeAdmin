@@ -9,16 +9,51 @@ use uuid::Uuid;
 #[derive(Debug, Clone)]
 pub struct Member {
     pub id: String,
+    pub email: Option<String>,
     pub mobile: Option<String>,
     pub nickname: String,
     pub avatar: String,
     pub status: String,
     pub last_login_at: Option<String>,
+    pub test_only: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MemberIdentity {
+    Email(String),
+    Mobile(String),
+}
+
+impl MemberIdentity {
+    pub fn email(raw: &str) -> Result<Self, String> {
+        crate::verification::VerificationDestination::parse(
+            crate::verification::VerificationChannel::Email,
+            raw,
+        )
+        .map(|destination| Self::Email(destination.normalized().to_string()))
+        .map_err(|error| error.to_string())
+    }
+
+    pub fn mobile(raw: &str) -> Result<Self, String> {
+        crate::verification::VerificationDestination::parse(
+            crate::verification::VerificationChannel::Sms,
+            raw,
+        )
+        .map(|destination| Self::Mobile(destination.normalized().to_string()))
+        .map_err(|error| error.to_string())
+    }
+
+    pub fn normalized(&self) -> &str {
+        match self {
+            Self::Email(value) | Self::Mobile(value) => value,
+        }
+    }
 }
 
 #[async_trait::async_trait]
 pub trait MemberStore: Send + Sync {
     async fn get(&self, id: &str) -> Result<Option<Member>, String>;
+    async fn find_by_identity(&self, identity: &MemberIdentity) -> Result<Option<Member>, String>;
     async fn find_by_mobile(&self, mobile: &str) -> Result<Option<Member>, String>;
     async fn find_by_social(&self, provider: &str, openid: &str) -> Result<Option<Member>, String>;
     async fn find_social_by_member(
@@ -27,6 +62,11 @@ pub trait MemberStore: Send + Sync {
         provider: &str,
     ) -> Result<Option<String>, String>;
     async fn find_by_unionid(&self, unionid: &str) -> Result<Option<Member>, String>;
+    async fn create_with_identity(
+        &self,
+        identity: Option<MemberIdentity>,
+        nickname: &str,
+    ) -> Result<Member, String>;
     async fn create(&self, mobile: Option<String>, nickname: &str) -> Result<Member, String>;
     async fn bind_social(
         &self,
@@ -36,6 +76,11 @@ pub trait MemberStore: Send + Sync {
         unionid: Option<&str>,
     ) -> Result<(), String>;
     async fn bind_mobile(&self, member_id: &str, mobile: &str) -> Result<Member, String>;
+    async fn bind_identity(
+        &self,
+        member_id: &str,
+        identity: &MemberIdentity,
+    ) -> Result<Member, String>;
     async fn list_page(
         &self,
         start: u64,
@@ -44,6 +89,7 @@ pub trait MemberStore: Send + Sync {
         status: Option<&str>,
     ) -> Result<(Vec<Member>, u64), String>;
     async fn set_status(&self, member_id: &str, status: &str) -> Result<Member, String>;
+    async fn set_test_only(&self, member_id: &str, test_only: bool) -> Result<Member, String>;
     async fn touch_last_login(&self, member_id: &str) -> Result<(), String>;
     async fn issue_session(&self, member_id: &str, ttl: Duration) -> Result<String, String>;
     async fn resolve_session(&self, token: &str) -> Result<Option<Member>, String>;
@@ -79,6 +125,13 @@ fn member_matches_list_filter(member: &Member, q: Option<&str>, status: Option<&
     if member.nickname.to_ascii_lowercase().contains(&q) {
         return true;
     }
+    if member
+        .email
+        .as_ref()
+        .is_some_and(|email| email.to_ascii_lowercase().contains(&q))
+    {
+        return true;
+    }
     member
         .mobile
         .as_ref()
@@ -94,6 +147,7 @@ fn unix_now() -> u64 {
 
 pub struct MemoryMemberStore {
     members: tokio::sync::Mutex<BTreeMap<String, Member>>,
+    by_email: tokio::sync::Mutex<BTreeMap<String, String>>,
     by_mobile: tokio::sync::Mutex<BTreeMap<String, String>>,
     social: tokio::sync::Mutex<BTreeMap<(String, String), String>>,
     union: tokio::sync::Mutex<BTreeMap<String, String>>,
@@ -104,6 +158,7 @@ impl MemoryMemberStore {
     pub fn new() -> Self {
         Self {
             members: tokio::sync::Mutex::new(BTreeMap::new()),
+            by_email: tokio::sync::Mutex::new(BTreeMap::new()),
             by_mobile: tokio::sync::Mutex::new(BTreeMap::new()),
             social: tokio::sync::Mutex::new(BTreeMap::new()),
             union: tokio::sync::Mutex::new(BTreeMap::new()),
@@ -126,6 +181,21 @@ impl MemberStore for MemoryMemberStore {
 
     async fn find_by_mobile(&self, mobile: &str) -> Result<Option<Member>, String> {
         let id = self.by_mobile.lock().await.get(mobile).cloned();
+        match id {
+            Some(id) => self.get(&id).await,
+            None => Ok(None),
+        }
+    }
+
+    async fn find_by_identity(&self, identity: &MemberIdentity) -> Result<Option<Member>, String> {
+        let id = match identity {
+            MemberIdentity::Email(email) => {
+                self.by_email.lock().await.get(email).cloned()
+            }
+            MemberIdentity::Mobile(mobile) => {
+                self.by_mobile.lock().await.get(mobile).cloned()
+            }
+        };
         match id {
             Some(id) => self.get(&id).await,
             None => Ok(None),
@@ -169,21 +239,51 @@ impl MemberStore for MemoryMemberStore {
         }
     }
 
-    async fn create(&self, mobile: Option<String>, nickname: &str) -> Result<Member, String> {
+    async fn create_with_identity(
+        &self,
+        identity: Option<MemberIdentity>,
+        nickname: &str,
+    ) -> Result<Member, String> {
+        if let Some(identity) = identity.as_ref() {
+            if self.find_by_identity(identity).await?.is_some() {
+                return Err("identity already bound".into());
+            }
+        }
         let id = Uuid::new_v4().to_string();
+        let email = match identity.as_ref() {
+            Some(MemberIdentity::Email(email)) => Some(email.clone()),
+            _ => None,
+        };
+        let mobile = match identity.as_ref() {
+            Some(MemberIdentity::Mobile(mobile)) => Some(mobile.clone()),
+            _ => None,
+        };
         let member = Member {
             id: id.clone(),
+            email: email.clone(),
             mobile: mobile.clone(),
             nickname: nickname.to_string(),
             avatar: String::new(),
             status: "active".into(),
             last_login_at: None,
+            test_only: false,
         };
         self.members.lock().await.insert(id.clone(), member.clone());
+        if let Some(email) = email {
+            self.by_email.lock().await.insert(email, id.clone());
+        }
         if let Some(m) = mobile {
             self.by_mobile.lock().await.insert(m, id);
         }
         Ok(member)
+    }
+
+    async fn create(&self, mobile: Option<String>, nickname: &str) -> Result<Member, String> {
+        let identity = match mobile {
+            Some(mobile) => Some(MemberIdentity::mobile(&mobile)?),
+            None => None,
+        };
+        self.create_with_identity(identity, nickname).await
     }
 
     async fn bind_social(
@@ -207,13 +307,18 @@ impl MemberStore for MemoryMemberStore {
     }
 
     async fn bind_mobile(&self, member_id: &str, mobile: &str) -> Result<Member, String> {
-        let mobile = mobile.trim().to_string();
-        if mobile.len() < 6 {
-            return Err("invalid mobile".into());
-        }
-        if let Some(existing) = self.find_by_mobile(&mobile).await? {
+        let identity = MemberIdentity::mobile(mobile)?;
+        self.bind_identity(member_id, &identity).await
+    }
+
+    async fn bind_identity(
+        &self,
+        member_id: &str,
+        identity: &MemberIdentity,
+    ) -> Result<Member, String> {
+        if let Some(existing) = self.find_by_identity(identity).await? {
             if existing.id != member_id {
-                return Err("mobile already bound".into());
+                return Err("identity already bound".into());
             }
             return Ok(existing);
         }
@@ -221,16 +326,42 @@ impl MemberStore for MemoryMemberStore {
         let Some(member) = g.get_mut(member_id) else {
             return Err("member not found".into());
         };
-        if let Some(old) = member.mobile.clone() {
-            self.by_mobile.lock().await.remove(&old);
+        let old_identity = match identity {
+            MemberIdentity::Email(email) => {
+                let old = member.email.replace(email.clone());
+                old.map(MemberIdentity::Email)
+            }
+            MemberIdentity::Mobile(mobile) => {
+                let old = member.mobile.replace(mobile.clone());
+                old.map(MemberIdentity::Mobile)
+            }
+        };
+        if let Some(old) = old_identity {
+            match old {
+                MemberIdentity::Email(email) => {
+                    self.by_email.lock().await.remove(&email);
+                }
+                MemberIdentity::Mobile(mobile) => {
+                    self.by_mobile.lock().await.remove(&mobile);
+                }
+            }
         }
-        member.mobile = Some(mobile.clone());
         let out = member.clone();
         drop(g);
-        self.by_mobile
-            .lock()
-            .await
-            .insert(mobile, member_id.to_string());
+        match identity {
+            MemberIdentity::Email(email) => {
+                self.by_email
+                    .lock()
+                    .await
+                    .insert(email.clone(), member_id.to_string());
+            }
+            MemberIdentity::Mobile(mobile) => {
+                self.by_mobile
+                    .lock()
+                    .await
+                    .insert(mobile.clone(), member_id.to_string());
+            }
+        }
         Ok(out)
     }
 
@@ -268,6 +399,15 @@ impl MemberStore for MemoryMemberStore {
             return Err("member not found".into());
         };
         member.status = status.to_string();
+        Ok(member.clone())
+    }
+
+    async fn set_test_only(&self, member_id: &str, test_only: bool) -> Result<Member, String> {
+        let mut g = self.members.lock().await;
+        let Some(member) = g.get_mut(member_id) else {
+            return Err("member not found".into());
+        };
+        member.test_only = test_only;
         Ok(member.clone())
     }
 
