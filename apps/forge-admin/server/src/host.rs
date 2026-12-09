@@ -264,8 +264,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let member_slots = member_slots;
     #[cfg(not(feature = "member"))]
     let _ = (vault_for_wechat, sms_for_member);
-    #[cfg(feature = "member")]
+    #[cfg(all(feature = "member", feature = "module-payment"))]
     let payment_payer_auth = payment_payer_auth;
+    #[cfg(all(feature = "member", not(feature = "module-payment")))]
+    let _ = payment_payer_auth;
     #[cfg(not(feature = "member"))]
     let payment_payer_auth: Option<Arc<dyn forge_module_payment_api::PaymentPayerAuth>> = None;
 
@@ -344,6 +346,26 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 forge_module_payment_api::PayableResolverRegistry::new(resolver_impls)
                     .map_err(|error| error.to_string())?,
             );
+            #[allow(unused_mut)]
+            let mut sink_impls: Vec<
+                Arc<dyn forge_module_payment_api::PaymentSettlementSink>,
+            > = Vec::new();
+            #[cfg(feature = "orders")]
+            if resolved
+                .modules
+                .iter()
+                .any(|row| row.enable && row.module == forge_module_orders::MODULE_ID)
+            {
+                sink_impls.push(Arc::new(
+                    forge_module_orders::payment_bridge::OrdersSettlementSink::new(Arc::new(
+                        db.clone(),
+                    )),
+                ));
+            }
+            let sinks = Arc::new(
+                forge_module_payment_api::SettlementSinkRegistry::new(sink_impls)
+                    .map_err(|error| error.to_string())?,
+            );
             let runtime = Arc::new(forge_module_payment::PaymentRuntime::empty());
             let loader = Arc::new(forge_module_payment::PaymentRuntimeLoader::new(
                 store.clone(),
@@ -382,6 +404,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     service,
                     webhooks,
                     payer_auth,
+                    sinks,
                 },
             })
         } else {

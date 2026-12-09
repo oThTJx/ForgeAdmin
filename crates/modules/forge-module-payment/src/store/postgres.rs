@@ -485,6 +485,36 @@ impl PaymentStore for PgPaymentStore {
         row.map(attempt_from_row).transpose()
     }
 
+    async fn list_attempts(
+        &self,
+        tenant_id: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<(Vec<PaymentAttemptRecord>, u64), String> {
+        let (total,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM payment_attempts WHERE tenant_id = $1")
+                .bind(tenant_id)
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(map_error)?;
+        let query = format!(
+            "{ATTEMPT_SELECT} WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"
+        );
+        let rows = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(limit as i64)
+            .bind(offset as i64)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        Ok((
+            rows.into_iter()
+                .map(attempt_from_row)
+                .collect::<Result<Vec<_>, _>>()?,
+            total.max(0) as u64,
+        ))
+    }
+
     async fn get_attempt_by_out_trade_no(
         &self,
         tenant_id: &str,
@@ -649,6 +679,36 @@ impl PaymentStore for PgPaymentStore {
             .await
             .map_err(map_error)?;
         row.map(notification_from_row).transpose()
+    }
+
+    async fn list_notifications(
+        &self,
+        tenant_id: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<(Vec<PaymentNotificationRecord>, u64), String> {
+        let (total,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM payment_notifications WHERE tenant_id = $1")
+                .bind(tenant_id)
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(map_error)?;
+        let query = format!(
+            "{NOTIFICATION_SELECT} WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"
+        );
+        let rows = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(limit as i64)
+            .bind(offset as i64)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        Ok((
+            rows.into_iter()
+                .map(notification_from_row)
+                .collect::<Result<Vec<_>, _>>()?,
+            total.max(0) as u64,
+        ))
     }
 
     async fn apply_notification(
@@ -834,6 +894,36 @@ impl PaymentStore for PgPaymentStore {
             .await
             .map_err(map_error)?;
         rows.into_iter().map(refund_from_row).collect()
+    }
+
+    async fn list_refunds(
+        &self,
+        tenant_id: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<(Vec<PaymentRefundRecord>, u64), String> {
+        let (total,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM payment_refunds WHERE tenant_id = $1")
+                .bind(tenant_id)
+                .fetch_one(self.db.pool())
+                .await
+                .map_err(map_error)?;
+        let query = format!(
+            "{REFUND_SELECT} WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"
+        );
+        let rows = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(limit as i64)
+            .bind(offset as i64)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        Ok((
+            rows.into_iter()
+                .map(refund_from_row)
+                .collect::<Result<Vec<_>, _>>()?,
+            total.max(0) as u64,
+        ))
     }
 
     async fn update_refund(

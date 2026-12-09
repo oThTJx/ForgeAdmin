@@ -1,7 +1,7 @@
 use crate::model::{PaymentBindingRecord, PaymentMethodRecord};
 use crate::store::PaymentStore;
 use crate::{PaymentRuntime, PaymentRuntimeLoader, PaymentRuntimeSnapshot};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::Method;
 use axum::routing::{get, put};
 use axum::{Json, Router};
@@ -9,7 +9,8 @@ use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
-    PaymentBindingId, PaymentMethodId, PaymentMethodView, PaymentScene,
+    PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId, PaymentMethodView,
+    PaymentNotificationId, PaymentQuery, PaymentScene,
 };
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use serde::Deserialize;
@@ -181,6 +182,7 @@ fn apply_status(
         Ok(snapshot) => json!({
             "status": "applied",
             "generation": snapshot.generation,
+            "verification_state": snapshot.verification_state,
         }),
         Err(error) => json!({
             "status": "apply_error",
@@ -190,17 +192,211 @@ fn apply_status(
     }
 }
 
+#[derive(Deserialize, Default)]
+struct PageQuery {
+    #[serde(alias = "_start")]
+    start: Option<u64>,
+    #[serde(alias = "_limit")]
+    limit: Option<u64>,
+}
+
+async fn list_attempts(
+    user: CurrentUser,
+    State(state): State<PaymentAdminState>,
+    Query(query): Query<PageQuery>,
+) -> Result<Json<Value>, WebError> {
+    require(&user, "payment.access")?;
+    let (rows, total) = state
+        .store
+        .list_attempts(
+            &tenant(&user),
+            query.start.unwrap_or(0),
+            query.limit.unwrap_or(50).clamp(1, 200),
+        )
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": rows, "total": total })))
+}
+
+async fn get_attempt(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(state): State<PaymentAdminState>,
+) -> Result<Json<Value>, WebError> {
+    require(&user, "payment.query")?;
+    let id =
+        PaymentAttemptId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let row = state
+        .store
+        .get_attempt(&tenant(&user), &id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::NotFound)?;
+    Ok(Json(json!({ "data": row })))
+}
+
+async fn reconcile_attempt(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(state): State<PaymentAdminState>,
+) -> Result<Json<Value>, WebError> {
+    require(&user, "payment.reconcile")?;
+    let tenant_id = tenant(&user);
+    let attempt_id =
+        PaymentAttemptId::parse(id).map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let attempt = state
+        .store
+        .get_attempt(&tenant_id, &attempt_id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::NotFound)?;
+    if !matches!(
+        attempt.status,
+        PaymentAttemptStatus::Unknown | PaymentAttemptStatus::Pending
+    ) {
+        return Err(WebError::Conflict(
+            "only pending or unknown attempts can be reconciled".into(),
+        ));
+    }
+    let snapshot = state
+        .runtime
+        .current(&tenant_id)
+        .await
+        .ok_or_else(|| WebError::Unavailable("payment configuration unavailable".into()))?;
+    let method = snapshot
+        .method(attempt.method_id.as_str())
+        .cloned()
+        .ok_or(WebError::NotFound)?;
+    let result = method
+        .adapter
+        .query_order(
+            &method.context,
+            &PaymentQuery {
+                out_trade_no: Some(attempt.out_trade_no.clone()),
+                provider_trade_no: attempt.provider_trade_no.clone(),
+            },
+        )
+        .await
+        .map_err(|error| WebError::Unavailable(error.code().into()))?;
+    if result
+        .amount_minor
+        .is_some_and(|amount| amount != attempt.amount_minor)
+        || result
+            .currency
+            .as_deref()
+            .is_some_and(|currency| currency != attempt.currency)
+    {
+        return Err(WebError::Conflict("provider amount mismatch".into()));
+    }
+    let updated = if result.status != attempt.status {
+        state
+            .store
+            .transition_attempt(
+                &tenant_id,
+                &attempt_id,
+                attempt.status,
+                result.status,
+                state
+                    .runtime
+                    .current(&tenant_id)
+                    .await
+                    .map(|snapshot| snapshot.generation)
+                    .unwrap_or(1),
+            )
+            .await
+            .map_err(WebError::Internal)?
+    } else {
+        attempt
+    };
+    Ok(Json(json!({
+        "data": updated,
+        "provider": {
+            "status": result.status,
+            "trade_state": result.trade_state,
+            "provider_trade_no": result.provider_trade_no,
+        }
+    })))
+}
+
+async fn list_notifications(
+    user: CurrentUser,
+    State(state): State<PaymentAdminState>,
+    Query(query): Query<PageQuery>,
+) -> Result<Json<Value>, WebError> {
+    require(&user, "payment.access")?;
+    let (rows, total) = state
+        .store
+        .list_notifications(
+            &tenant(&user),
+            query.start.unwrap_or(0),
+            query.limit.unwrap_or(50).clamp(1, 200),
+        )
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": rows, "total": total })))
+}
+
+async fn get_notification(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(state): State<PaymentAdminState>,
+) -> Result<Json<Value>, WebError> {
+    require(&user, "payment.query")?;
+    let id = PaymentNotificationId::parse(id)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let row = state
+        .store
+        .get_notification_by_id(&tenant(&user), &id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::NotFound)?;
+    Ok(Json(json!({ "data": row })))
+}
+
+async fn list_refunds(
+    user: CurrentUser,
+    State(state): State<PaymentAdminState>,
+    Query(query): Query<PageQuery>,
+) -> Result<Json<Value>, WebError> {
+    require(&user, "payment.access")?;
+    let (rows, total) = state
+        .store
+        .list_refunds(
+            &tenant(&user),
+            query.start.unwrap_or(0),
+            query.limit.unwrap_or(50).clamp(1, 200),
+        )
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": rows, "total": total })))
+}
+
 pub fn protected_routes(state: PaymentAdminState) -> RouterContribution {
     let catalog = RouteCatalog::new()
         .route(Method::GET, "/admin/payment-bindings")
         .route(Method::PUT, "/admin/payment-bindings/{id}")
         .route(Method::GET, "/admin/payment-methods")
-        .route(Method::PUT, "/admin/payment-methods/{id}");
+        .route(Method::PUT, "/admin/payment-methods/{id}")
+        .route(Method::GET, "/admin/payment-attempts")
+        .route(Method::GET, "/admin/payment-attempts/{id}")
+        .route(Method::POST, "/admin/payment-attempts/{id}/reconcile")
+        .route(Method::GET, "/admin/payment-notifications")
+        .route(Method::GET, "/admin/payment-notifications/{id}")
+        .route(Method::GET, "/admin/payment-refunds");
     let router = Router::new()
         .route("/admin/payment-bindings", get(list_bindings))
         .route("/admin/payment-bindings/{id}", put(put_binding))
         .route("/admin/payment-methods", get(list_methods))
         .route("/admin/payment-methods/{id}", put(put_method))
+        .route("/admin/payment-attempts", get(list_attempts))
+        .route("/admin/payment-attempts/{id}", get(get_attempt))
+        .route(
+            "/admin/payment-attempts/{id}/reconcile",
+            axum::routing::post(reconcile_attempt),
+        )
+        .route("/admin/payment-notifications", get(list_notifications))
+        .route("/admin/payment-notifications/{id}", get(get_notification))
+        .route("/admin/payment-refunds", get(list_refunds))
         .with_state(state);
     RouterContribution::new(router, catalog)
 }

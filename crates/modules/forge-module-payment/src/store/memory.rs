@@ -172,6 +172,31 @@ impl PaymentStore for MemoryPaymentStore {
             .cloned())
     }
 
+    async fn list_attempts(
+        &self,
+        tenant_id: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<(Vec<PaymentAttemptRecord>, u64), String> {
+        let mut rows: Vec<_> = self
+            .attempts
+            .lock()
+            .await
+            .values()
+            .filter(|attempt| attempt.tenant_id == tenant_id)
+            .cloned()
+            .collect();
+        rows.sort_by_key(|attempt| std::cmp::Reverse(attempt.created_at_unix));
+        let total = rows.len() as u64;
+        Ok((
+            rows.into_iter()
+                .skip(offset as usize)
+                .take(limit as usize)
+                .collect(),
+            total,
+        ))
+    }
+
     async fn get_attempt_by_out_trade_no(
         &self,
         tenant_id: &str,
@@ -291,6 +316,31 @@ impl PaymentStore for MemoryPaymentStore {
             .cloned())
     }
 
+    async fn list_notifications(
+        &self,
+        tenant_id: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<(Vec<PaymentNotificationRecord>, u64), String> {
+        let mut rows: Vec<_> = self
+            .notification_ids
+            .lock()
+            .await
+            .values()
+            .filter(|notification| notification.tenant_id == tenant_id)
+            .cloned()
+            .collect();
+        rows.sort_by_key(|notification| std::cmp::Reverse(notification.created_at_unix));
+        let total = rows.len() as u64;
+        Ok((
+            rows.into_iter()
+                .skip(offset as usize)
+                .take(limit as usize)
+                .collect(),
+            total,
+        ))
+    }
+
     async fn apply_notification(
         &self,
         notification: PaymentNotificationRecord,
@@ -384,6 +434,31 @@ impl PaymentStore for MemoryPaymentStore {
             .filter(|refund| refund.tenant_id == tenant_id && &refund.attempt_id == attempt_id)
             .cloned()
             .collect())
+    }
+
+    async fn list_refunds(
+        &self,
+        tenant_id: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<(Vec<PaymentRefundRecord>, u64), String> {
+        let mut rows: Vec<_> = self
+            .refunds
+            .lock()
+            .await
+            .values()
+            .filter(|refund| refund.tenant_id == tenant_id)
+            .cloned()
+            .collect();
+        rows.sort_by_key(|refund| std::cmp::Reverse(refund.created_at_unix));
+        let total = rows.len() as u64;
+        Ok((
+            rows.into_iter()
+                .skip(offset as usize)
+                .take(limit as usize)
+                .collect(),
+            total,
+        ))
     }
 
     async fn update_refund(

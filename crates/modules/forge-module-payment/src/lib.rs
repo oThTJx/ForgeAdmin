@@ -2,6 +2,7 @@
 
 mod admin_routes;
 mod config;
+mod jobs;
 mod model;
 mod routes_member;
 mod schema;
@@ -14,6 +15,7 @@ pub use config::{
     PaymentBindingRuntime, PaymentMethodRuntime, PaymentRuntime, PaymentRuntimeLoader,
     PaymentRuntimeSnapshot,
 };
+pub use jobs::{PaymentSettlementJob, JOB_PAYMENT_SETTLED};
 pub use model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
     PaymentRefundRecord,
@@ -36,10 +38,11 @@ use forge_admin_runtime::{
     i18n_map, MenuContribution, MenuSeed, MigrationContribution, PermissionContribution,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
+use forge_jobs::JobHandlerContribution;
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
-use forge_module_payment_api::{PaymentPayerAuth, PaymentService};
+use forge_module_payment_api::{PaymentPayerAuth, PaymentService, SettlementSinkRegistry};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -54,6 +57,7 @@ pub struct PaymentModuleRuntime {
     pub service: Arc<dyn PaymentService>,
     pub webhooks: Arc<PaymentWebhookService>,
     pub payer_auth: Arc<dyn PaymentPayerAuth>,
+    pub sinks: Arc<SettlementSinkRegistry>,
 }
 
 #[derive(Clone)]
@@ -83,20 +87,36 @@ impl PaymentModule {
     }
 
     fn menus() -> Vec<MenuSeed> {
-        vec![MenuSeed {
-            id: "system.infra.payment".into(),
-            parent_id: Some("system.infra".into()),
-            title: "支付配置".into(),
-            title_i18n: i18n_map("支付配置", "Payments"),
-            path: Some("/system/infra/payment".into()),
-            component_key: Some("system.infra.payment".into()),
-            permission: Some("payment.access".into()),
-            menu_type: "menu".into(),
-            sort: 5,
-            owner_id: MODULE_ID.into(),
-            icon: Some("ri:bank-card-line".into()),
-            ..MenuSeed::default()
-        }]
+        vec![
+            MenuSeed {
+                id: "system.infra.payment".into(),
+                parent_id: Some("system.infra".into()),
+                title: "支付配置".into(),
+                title_i18n: i18n_map("支付配置", "Payment configuration"),
+                path: Some("/system/infra/payment".into()),
+                component_key: Some("system.infra.payment".into()),
+                permission: Some("payment.access".into()),
+                menu_type: "menu".into(),
+                sort: 5,
+                owner_id: MODULE_ID.into(),
+                icon: Some("ri:bank-card-line".into()),
+                ..MenuSeed::default()
+            },
+            MenuSeed {
+                id: "system.infra.payment.operations".into(),
+                parent_id: Some("system.infra".into()),
+                title: "支付运营".into(),
+                title_i18n: i18n_map("支付运营", "Payment operations"),
+                path: Some("/system/infra/payment/operations".into()),
+                component_key: Some("system.infra.payment.operations".into()),
+                permission: Some("payment.access".into()),
+                menu_type: "menu".into(),
+                sort: 6,
+                owner_id: MODULE_ID.into(),
+                icon: Some("ri:bar-chart-box-line".into()),
+                ..MenuSeed::default()
+            },
+        ]
     }
 
     fn permissions() -> Vec<&'static str> {
@@ -145,6 +165,10 @@ impl ContributedModule for PaymentModule {
             ),
             menus: MenuContribution::from_seeds(Self::menus()),
             permissions: PermissionContribution::from_codes(Self::permissions()),
+            jobs: JobHandlerContribution::single(
+                PaymentSettlementJob::definition(),
+                Arc::new(PaymentSettlementJob::new(self.runtime.sinks.clone())),
+            ),
             public_routes: routes_member::public_routes(PaymentPublicState {
                 service: self.runtime.service.clone(),
                 webhooks: self.runtime.webhooks.clone(),

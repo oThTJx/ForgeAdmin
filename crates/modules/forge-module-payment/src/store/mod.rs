@@ -76,6 +76,12 @@ pub trait PaymentStore: Send + Sync {
         tenant_id: &str,
         attempt_id: &PaymentAttemptId,
     ) -> Result<Option<PaymentAttemptRecord>, String>;
+    async fn list_attempts(
+        &self,
+        tenant_id: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<(Vec<PaymentAttemptRecord>, u64), String>;
     async fn get_attempt_by_out_trade_no(
         &self,
         tenant_id: &str,
@@ -115,6 +121,12 @@ pub trait PaymentStore: Send + Sync {
         tenant_id: &str,
         notification_id: &PaymentNotificationId,
     ) -> Result<Option<PaymentNotificationRecord>, String>;
+    async fn list_notifications(
+        &self,
+        tenant_id: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<(Vec<PaymentNotificationRecord>, u64), String>;
     async fn apply_notification(
         &self,
         notification: PaymentNotificationRecord,
@@ -136,6 +148,12 @@ pub trait PaymentStore: Send + Sync {
         tenant_id: &str,
         attempt_id: &PaymentAttemptId,
     ) -> Result<Vec<PaymentRefundRecord>, String>;
+    async fn list_refunds(
+        &self,
+        tenant_id: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<(Vec<PaymentRefundRecord>, u64), String>;
     async fn update_refund(
         &self,
         refund: PaymentRefundRecord,

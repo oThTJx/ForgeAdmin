@@ -63,4 +63,147 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             )
             .json_response("200", "OkEnvelope"),
         )
+        .operation(
+            Method::GET,
+            "/admin/integration-applications",
+            protected(
+                "listIntegrationApplications",
+                "List provider applications",
+                "payments",
+                "integrations.payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/integration-applications/{id}",
+            protected(
+                "putIntegrationApplication",
+                "Upsert provider application",
+                "payments",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/integration-merchant-credentials",
+            protected(
+                "listIntegrationMerchants",
+                "List merchant credentials",
+                "payments",
+                "integrations.payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/integration-merchant-credentials/{id}",
+            protected(
+                "putIntegrationMerchant",
+                "Upsert merchant credentials",
+                "payments",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/integration-trust-keys",
+            protected(
+                "listIntegrationTrustKeys",
+                "List provider trust keys",
+                "payments",
+                "integrations.payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-bindings",
+            protected(
+                "listPaymentBindings",
+                "List payment bindings",
+                "payments",
+                "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/payment-bindings/{id}",
+            protected(
+                "putPaymentBinding",
+                "Upsert payment binding",
+                "payments",
+                "payment.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-methods",
+            protected(
+                "listPaymentMethods",
+                "List payment methods",
+                "payments",
+                "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/payment-methods/{id}",
+            protected(
+                "putPaymentMethod",
+                "Upsert payment method",
+                "payments",
+                "payment.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-attempts",
+            protected(
+                "listPaymentAttempts",
+                "List payment attempts",
+                "payments",
+                "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/payment-attempts/{id}/reconcile",
+            protected(
+                "reconcilePaymentAttempt",
+                "Reconcile a payment attempt with the provider",
+                "payments",
+                "payment.reconcile",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-notifications",
+            protected(
+                "listPaymentNotifications",
+                "List verified payment notifications",
+                "payments",
+                "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-refunds",
+            protected(
+                "listPaymentRefunds",
+                "List payment refunds",
+                "payments",
+                "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
 }

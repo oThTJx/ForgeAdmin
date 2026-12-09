@@ -286,6 +286,10 @@ async fn published_snapshot_stays_authoritative_after_store_changes() {
 
     let current = runtime.current("acme").await.unwrap();
     assert_eq!(current.generation, 1);
+    assert_eq!(
+        current.verification_state,
+        forge_module_payment_api::PaymentConfigVerificationState::KeysLoaded
+    );
     assert!(current.method("pm-1").unwrap().method.enabled);
     assert_eq!(current.method("pm-1").unwrap().method.config_version, 1);
 }

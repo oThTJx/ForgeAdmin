@@ -5,7 +5,8 @@ use forge_module_integrations_api::{
 };
 #[cfg(feature = "postgres")]
 use forge_module_integrations_api::{
-    IntegrationApplicationType, MerchantCredentialId, ProviderKey,
+    IntegrationApplicationType, MerchantCredentialId, ProviderKey, TrustKeyScope,
+    TrustedKeyVersionId,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -28,6 +29,7 @@ pub trait IntegrationAdminStore: Send + Sync {
         merchant: MerchantCredential,
         secrets: BTreeMap<String, Option<String>>,
     ) -> Result<MerchantCredential, String>;
+    async fn list_trust_keys(&self, tenant_id: &str) -> Result<Vec<ProviderTrustKey>, String>;
     async fn upsert_trust_key(&self, key: ProviderTrustKey) -> Result<ProviderTrustKey, String>;
 }
 
@@ -149,6 +151,38 @@ impl IntegrationAdminStore for MemoryIntegrationAdminStore {
         snapshot.trust_keys.push(key.clone());
         snapshot.validate().map_err(|error| error.to_string())?;
         Ok(key)
+    }
+
+    async fn list_trust_keys(&self, tenant_id: &str) -> Result<Vec<ProviderTrustKey>, String> {
+        let snapshot = self.snapshot.lock().await;
+        let application_ids: std::collections::BTreeSet<_> = snapshot
+            .applications
+            .iter()
+            .filter(|application| application.tenant_id == tenant_id)
+            .map(|application| application.id.as_str())
+            .collect();
+        let merchant_ids: std::collections::BTreeSet<_> = snapshot
+            .merchants
+            .iter()
+            .filter(|merchant| merchant.tenant_id == tenant_id)
+            .map(|merchant| merchant.id.as_str())
+            .collect();
+        Ok(snapshot
+            .trust_keys
+            .iter()
+            .filter(|key| match key.scope {
+                forge_module_integrations_api::TrustKeyScope::Provider => true,
+                forge_module_integrations_api::TrustKeyScope::Application => key
+                    .scope_id
+                    .as_deref()
+                    .is_some_and(|id| application_ids.contains(id)),
+                forge_module_integrations_api::TrustKeyScope::Merchant => key
+                    .scope_id
+                    .as_deref()
+                    .is_some_and(|id| merchant_ids.contains(id)),
+            })
+            .cloned()
+            .collect())
     }
 }
 
@@ -417,6 +451,64 @@ mod pg {
             .await
             .map_err(map_err)?;
             Ok(key)
+        }
+
+        async fn list_trust_keys(&self, tenant_id: &str) -> Result<Vec<ProviderTrustKey>, String> {
+            let rows = sqlx::query(
+                r#"SELECT id, provider, scope, scope_id, key_id, secret_ref,
+                          EXTRACT(EPOCH FROM valid_from)::bigint AS valid_from_unix,
+                          CASE WHEN valid_until IS NULL THEN NULL
+                               ELSE EXTRACT(EPOCH FROM valid_until)::bigint END
+                                   AS valid_until_unix,
+                          enabled
+                     FROM integration_provider_trust_keys
+                    WHERE scope = 'provider'
+                       OR (scope = 'application' AND scope_id IN (
+                            SELECT id FROM integration_applications WHERE tenant_id = $1
+                       ))
+                       OR (scope = 'merchant' AND scope_id IN (
+                            SELECT id FROM integration_merchant_credentials WHERE tenant_id = $1
+                       ))
+                    ORDER BY provider, key_id"#,
+            )
+            .bind(tenant_id)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_err)?;
+            rows.into_iter()
+                .map(|row| {
+                    let scope = match row.try_get::<String, _>("scope").map_err(map_err)?.as_str()
+                    {
+                        "provider" => TrustKeyScope::Provider,
+                        "application" => TrustKeyScope::Application,
+                        "merchant" => TrustKeyScope::Merchant,
+                        other => return Err(format!("unknown trust key scope `{other}`")),
+                    };
+                    Ok(ProviderTrustKey {
+                        id: TrustedKeyVersionId::parse(
+                            row.try_get::<String, _>("id").map_err(map_err)?,
+                        )
+                        .map_err(|error| error.to_string())?,
+                        provider: ProviderKey::parse(
+                            row.try_get::<String, _>("provider").map_err(map_err)?,
+                        )
+                        .map_err(|error| error.to_string())?,
+                        scope,
+                        scope_id: row.try_get("scope_id").map_err(map_err)?,
+                        key_id: row.try_get("key_id").map_err(map_err)?,
+                        secret_ref: row.try_get("secret_ref").map_err(map_err)?,
+                        valid_from_unix: row
+                            .try_get::<i64, _>("valid_from_unix")
+                            .map_err(map_err)?
+                            .max(0) as u64,
+                        valid_until_unix: row
+                            .try_get::<Option<i64>, _>("valid_until_unix")
+                            .map_err(map_err)?
+                            .map(|value| value.max(0) as u64),
+                        enabled: row.try_get("enabled").map_err(map_err)?,
+                    })
+                })
+                .collect()
         }
     }
 }

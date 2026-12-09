@@ -2,8 +2,8 @@ use crate::model::{PaymentBindingRecord, PaymentMethodRecord};
 use crate::store::PaymentStore;
 use forge_module_integrations_api::{ApplicationId, IntegrationCatalog, MerchantCredentialId};
 use forge_module_payment_api::{
-    NotificationContext, PaymentAdapter, PaymentContext, PaymentError, PaymentNotificationVerifier,
-    PaymentProviderFactoryRegistry,
+    NotificationContext, PaymentAdapter, PaymentConfigVerificationState, PaymentContext,
+    PaymentError, PaymentNotificationVerifier, PaymentProviderFactoryRegistry,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -30,6 +30,7 @@ pub struct PaymentRuntimeSnapshot {
     pub tenant_id: String,
     pub methods: Vec<PaymentMethodRuntime>,
     pub bindings: Vec<PaymentBindingRuntime>,
+    pub verification_state: PaymentConfigVerificationState,
 }
 
 impl PaymentRuntimeSnapshot {
@@ -46,6 +47,7 @@ impl PaymentRuntimeSnapshot {
             tenant_id: tenant_id.into(),
             methods,
             bindings,
+            verification_state: PaymentConfigVerificationState::KeysLoaded,
         }
     }
 

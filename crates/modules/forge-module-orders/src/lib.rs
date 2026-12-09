@@ -4,12 +4,10 @@
 
 mod lifecycle;
 pub mod payment_bridge;
-mod payment_job;
 
 pub use lifecycle::{
     register_lifecycle_actions, transition as order_status_transition, CancelAction, MarkPaidAction,
 };
-pub use payment_job::{MarkOrderPaidJob, JOB_PAYMENT_SETTLED};
 
 use forge_admin_runtime::{
     i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
@@ -20,7 +18,6 @@ use forge_admin_runtime::{
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{FieldKind, FieldValidation, ResourceViews, ViewKind, ViewSpec};
 use forge_data::{Executor, Statement};
-use forge_jobs::{JobDefinition, JobHandlerContribution};
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
@@ -322,13 +319,6 @@ impl ContributedModule for OrdersModule {
             menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(vec![resource_definition()]),
-            jobs: JobHandlerContribution::single(
-                JobDefinition::new(JOB_PAYMENT_SETTLED)
-                    .permission("orders.mark_paid")
-                    .max_attempts(5)
-                    .retryable(true),
-                Arc::new(MarkOrderPaidJob::new(self.db.clone())),
-            ),
             ..ModuleContributions::default()
         })
     }

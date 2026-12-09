@@ -569,6 +569,18 @@ async fn put_trust_key(
     })))
 }
 
+async fn list_trust_keys(
+    user: CurrentUser,
+    State(store): State<SharedIntegrationAdmin>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.payment.access")?;
+    let rows = store
+        .list_trust_keys(&config_tenant(&user))
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": rows })))
+}
+
 async fn apply_config_change(slot: &IntegrationConfigChangeSlot, tenant_id: Option<&str>) -> Value {
     let Some(apply) = slot.0.as_ref() else {
         return json!({ "status": "not_configured" });
@@ -618,6 +630,7 @@ pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
         .route(Method::PUT, "/admin/integration-applications/{id}")
         .route(Method::GET, "/admin/integration-merchant-credentials")
         .route(Method::PUT, "/admin/integration-merchant-credentials/{id}")
+        .route(Method::GET, "/admin/integration-trust-keys")
         .route(Method::PUT, "/admin/integration-trust-keys/{id}");
     let router = Router::new()
         .route("/admin/integrations", get(list_catalog))
@@ -645,6 +658,10 @@ pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
         .route(
             "/admin/integration-merchant-credentials/{id}",
             axum::routing::put(put_merchant_credential),
+        )
+        .route(
+            "/admin/integration-trust-keys",
+            get(list_trust_keys),
         )
         .route(
             "/admin/integration-trust-keys/{id}",
