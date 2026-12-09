@@ -1,5 +1,6 @@
 //! Admin HTTP surface for integration connections.
 
+use crate::admin_config::IntegrationAdminStore;
 use crate::catalog::{self, catalog_json};
 use crate::payment_events::SharedPaymentEvents;
 use crate::vault::{ConnectionRow, ConnectionStore};
@@ -18,6 +19,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+
+pub type SharedIntegrationAdmin = Arc<dyn IntegrationAdminStore>;
 
 pub type SharedConnections = Arc<dyn ConnectionStore>;
 
@@ -357,6 +360,185 @@ async fn test_one(
     })))
 }
 
+fn config_tenant(user: &CurrentUser) -> String {
+    user.user
+        .attrs
+        .get("tenant")
+        .map(str::to_string)
+        .unwrap_or_else(|| "default".into())
+}
+
+#[derive(Deserialize)]
+struct ApplicationIn {
+    provider: String,
+    app_type: String,
+    app_id: String,
+    display_name: String,
+    enabled: Option<bool>,
+    secrets: Option<BTreeMap<String, Option<String>>>,
+}
+
+fn application_type(
+    raw: &str,
+) -> Result<forge_module_integrations_api::IntegrationApplicationType, WebError> {
+    match raw {
+        "wechat_oa" => {
+            Ok(forge_module_integrations_api::IntegrationApplicationType::WechatOfficialAccount)
+        }
+        "wechat_mnp" => {
+            Ok(forge_module_integrations_api::IntegrationApplicationType::WechatMiniProgram)
+        }
+        "wechat_app" => {
+            Ok(forge_module_integrations_api::IntegrationApplicationType::WechatMobileApp)
+        }
+        "alipay_app" => {
+            Ok(forge_module_integrations_api::IntegrationApplicationType::AlipayApplication)
+        }
+        other => Err(WebError::BadRequest(format!("unknown app_type `{other}`"))),
+    }
+}
+
+async fn list_integration_applications(
+    user: CurrentUser,
+    State(store): State<SharedIntegrationAdmin>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.payment.access")?;
+    let rows = store
+        .list_applications(&config_tenant(&user))
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": rows })))
+}
+
+async fn put_integration_application(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(store): State<SharedIntegrationAdmin>,
+    Json(body): Json<ApplicationIn>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.update")?;
+    require_kind_write(&user, "payment")?;
+    let application = store
+        .upsert_application(
+            forge_module_integrations_api::IntegrationApplication {
+                id: forge_module_integrations_api::ApplicationId::parse(id)
+                    .map_err(|error| WebError::BadRequest(error.to_string()))?,
+                tenant_id: config_tenant(&user),
+                connection_id: String::new(),
+                provider: forge_module_integrations_api::ProviderKey::parse(body.provider)
+                    .map_err(|error| WebError::BadRequest(error.to_string()))?,
+                app_type: application_type(&body.app_type)?,
+                app_id: body.app_id,
+                display_name: body.display_name,
+                enabled: body.enabled.unwrap_or(false),
+                config_version: 1,
+            },
+            body.secrets.unwrap_or_default(),
+        )
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": application })))
+}
+
+#[derive(Deserialize)]
+struct MerchantIn {
+    provider: String,
+    merchant_id: String,
+    display_name: String,
+    enabled: Option<bool>,
+    secrets: Option<BTreeMap<String, Option<String>>>,
+}
+
+async fn list_merchant_credentials(
+    user: CurrentUser,
+    State(store): State<SharedIntegrationAdmin>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.payment.access")?;
+    let rows = store
+        .list_merchants(&config_tenant(&user))
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": rows })))
+}
+
+async fn put_merchant_credential(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(store): State<SharedIntegrationAdmin>,
+    Json(body): Json<MerchantIn>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.update")?;
+    require_kind_write(&user, "payment")?;
+    let merchant = store
+        .upsert_merchant(
+            forge_module_integrations_api::MerchantCredential {
+                id: forge_module_integrations_api::MerchantCredentialId::parse(id)
+                    .map_err(|error| WebError::BadRequest(error.to_string()))?,
+                tenant_id: config_tenant(&user),
+                connection_id: String::new(),
+                provider: forge_module_integrations_api::ProviderKey::parse(body.provider)
+                    .map_err(|error| WebError::BadRequest(error.to_string()))?,
+                merchant_id: body.merchant_id,
+                display_name: body.display_name,
+                enabled: body.enabled.unwrap_or(false),
+                config_version: 1,
+            },
+            body.secrets.unwrap_or_default(),
+        )
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": merchant })))
+}
+
+#[derive(Deserialize)]
+struct TrustKeyIn {
+    provider: String,
+    scope: String,
+    scope_id: Option<String>,
+    key_id: String,
+    secret_ref: String,
+    valid_from_unix: u64,
+    valid_until_unix: Option<u64>,
+    enabled: Option<bool>,
+}
+
+async fn put_trust_key(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(store): State<SharedIntegrationAdmin>,
+    Json(body): Json<TrustKeyIn>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.update")?;
+    require_kind_write(&user, "payment")?;
+    let scope = match body.scope.as_str() {
+        "provider" => forge_module_integrations_api::TrustKeyScope::Provider,
+        "application" => forge_module_integrations_api::TrustKeyScope::Application,
+        "merchant" => forge_module_integrations_api::TrustKeyScope::Merchant,
+        other => {
+            return Err(WebError::BadRequest(format!(
+                "unknown trust key scope `{other}`"
+            )));
+        }
+    };
+    let key = store
+        .upsert_trust_key(forge_module_integrations_api::ProviderTrustKey {
+            id: forge_module_integrations_api::TrustedKeyVersionId::parse(id)
+                .map_err(|error| WebError::BadRequest(error.to_string()))?,
+            provider: forge_module_integrations_api::ProviderKey::parse(body.provider)
+                .map_err(|error| WebError::BadRequest(error.to_string()))?,
+            scope,
+            scope_id: body.scope_id,
+            key_id: body.key_id,
+            secret_ref: body.secret_ref,
+            valid_from_unix: body.valid_from_unix,
+            valid_until_unix: body.valid_until_unix,
+            enabled: body.enabled.unwrap_or(false),
+        })
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": key })))
+}
+
 async fn list_payment_events(
     user: CurrentUser,
     State(events): State<SharedPaymentEvents>,
@@ -459,6 +641,7 @@ pub struct IntegrationsHttpState {
     pub events: SharedPaymentEvents,
     pub queue: SharedPaymentJobQueue,
     pub member_auth: SharedPaymentMemberAuth,
+    pub config: SharedIntegrationAdmin,
 }
 
 macro_rules! integ_from_ref {
@@ -476,6 +659,7 @@ integ_from_ref!(audit, SharedAudit);
 integ_from_ref!(events, SharedPaymentEvents);
 integ_from_ref!(queue, SharedPaymentJobQueue);
 integ_from_ref!(member_auth, SharedPaymentMemberAuth);
+integ_from_ref!(config, SharedIntegrationAdmin);
 
 /// Protected integrations routes (state already applied).
 pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
@@ -485,6 +669,11 @@ pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
         .route(Method::PUT, "/admin/integrations/{provider_key}")
         .route(Method::POST, "/admin/integrations/{provider_key}/disable")
         .route(Method::POST, "/admin/integrations/{provider_key}/test")
+        .route(Method::GET, "/admin/integration-applications")
+        .route(Method::PUT, "/admin/integration-applications/{id}")
+        .route(Method::GET, "/admin/integration-merchant-credentials")
+        .route(Method::PUT, "/admin/integration-merchant-credentials/{id}")
+        .route(Method::PUT, "/admin/integration-trust-keys/{id}")
         .route(Method::GET, "/admin/payment-events")
         .route(Method::GET, "/admin/payment-events/{provider}/{event_id}")
         .route(
@@ -502,6 +691,26 @@ pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
             post(disable_one),
         )
         .route("/admin/integrations/{provider_key}/test", post(test_one))
+        .route(
+            "/admin/integration-applications",
+            get(list_integration_applications),
+        )
+        .route(
+            "/admin/integration-applications/{id}",
+            axum::routing::put(put_integration_application),
+        )
+        .route(
+            "/admin/integration-merchant-credentials",
+            get(list_merchant_credentials),
+        )
+        .route(
+            "/admin/integration-merchant-credentials/{id}",
+            axum::routing::put(put_merchant_credential),
+        )
+        .route(
+            "/admin/integration-trust-keys/{id}",
+            axum::routing::put(put_trust_key),
+        )
         .route("/admin/payment-events", get(list_payment_events))
         .route(
             "/admin/payment-events/{provider}/{event_id}",

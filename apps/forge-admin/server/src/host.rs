@@ -156,11 +156,14 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         let payment_events: Arc<dyn forge_module_integrations::PaymentEventStore> = Arc::new(
             forge_module_integrations::PgPaymentEventStore::new(db.clone()),
         );
+        let config: Arc<dyn forge_module_integrations::IntegrationAdminStore> = Arc::new(
+            forge_module_integrations::PgIntegrationAdminStore::new(db.clone(), store.clone()),
+        );
         (
             runtime.email_facade(),
             runtime.sms_facade(),
             runtime.objects_facade(),
-            Some((store.clone(), apply, payment_events)),
+            Some((store.clone(), apply, payment_events, config)),
             Some(store),
             Some(
                 Arc::new(forge_module_integrations::PgIntegrationCatalog::new(
@@ -267,15 +270,19 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(not(feature = "member"))]
     let _ = (vault_for_wechat, sms_for_member);
 
-    let integrations_route_parts = integrations_slots.as_ref().map(|(store, apply, events)| {
-        (
-            store.clone(),
-            apply.clone(),
-            events.clone(),
-            Some(shared_job_queue.clone()),
-        )
-    });
-    let integrations_slots = integrations_slots.map(|(store, apply, payment_events)| {
+    let integrations_route_parts =
+        integrations_slots
+            .as_ref()
+            .map(|(store, apply, events, config)| {
+                (
+                    store.clone(),
+                    apply.clone(),
+                    events.clone(),
+                    config.clone(),
+                    Some(shared_job_queue.clone()),
+                )
+            });
+    let integrations_slots = integrations_slots.map(|(store, apply, payment_events, _config)| {
         wiring::modules::IntegrationsAssembleSlots {
             connections: forge_module_integrations::ConnectionStoreSlot(store),
             apply: forge_module_integrations::OptionalApplySlot(Some(apply)),
@@ -581,7 +588,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let integrations_http =
         integrations_route_parts
             .as_ref()
-            .map(|(connections, apply, events, queue)| {
+            .map(|(connections, apply, events, config, queue)| {
                 forge_module_integrations::IntegrationsHttpState {
                     connections: connections.clone(),
                     apply: apply.clone(),
@@ -589,6 +596,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     events: events.clone(),
                     queue: queue.clone(),
                     member_auth: payment_member_auth.clone(),
+                    config: config.clone(),
                 }
             });
     #[cfg(feature = "member")]
