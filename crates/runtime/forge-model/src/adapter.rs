@@ -6,6 +6,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::Stream;
 use forge_module_ai_api::{
     AiError, AdapterId, MediaJobHandle, MediaJobState, ModelOutput, ModelRequest, OperationKind,
     ProviderFeedback, RealtimeRequest, Usage,
@@ -45,10 +46,42 @@ pub struct AdapterOutcome {
     pub usage: Usage,
     pub feedback: ProviderFeedback,
     pub provider_request_id: Option<String>,
+    pub finish_reason: Option<String>,
+}
+
+/// Adapter-level stream events. Gateway maps the terminal event into a full
+/// `ModelResponse` (route / control-plane metadata live outside adapters).
+#[derive(Debug, Clone)]
+pub enum AdapterStreamEvent {
+    TextDelta {
+        text: String,
+    },
+    ToolCallDelta {
+        call_id: String,
+        name: String,
+        arguments_delta: String,
+    },
+    Error {
+        code: String,
+        message: String,
+    },
+    Completed {
+        output: ModelOutput,
+        usage: Usage,
+        feedback: ProviderFeedback,
+        finish_reason: Option<String>,
+        provider_request_id: Option<String>,
+    },
 }
 
 pub type AdapterFuture<'a> =
     Pin<Box<dyn Future<Output = Result<AdapterOutcome, AiError>> + Send + 'a>>;
+
+pub type AdapterEventStream =
+    Pin<Box<dyn Stream<Item = Result<AdapterStreamEvent, AiError>> + Send>>;
+
+pub type AdapterStreamFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<AdapterEventStream, AiError>> + Send + 'a>>;
 
 pub type MediaFuture<'a> =
     Pin<Box<dyn Future<Output = Result<MediaJobState, AiError>> + Send + 'a>>;
@@ -66,6 +99,10 @@ pub trait ProviderAdapter: Send + Sync {
     fn id(&self) -> &AdapterId;
     fn supports(&self, operation: OperationKind) -> bool;
     fn invoke<'a>(&'a self, call: AdapterCall<'a>) -> AdapterFuture<'a>;
+
+    fn stream<'a>(&'a self, _call: AdapterCall<'a>) -> AdapterStreamFuture<'a> {
+        Box::pin(async { Err(AiError::unsupported_operation(OperationKind::Chat)) })
+    }
 
     fn start_media<'a>(
         &'a self,

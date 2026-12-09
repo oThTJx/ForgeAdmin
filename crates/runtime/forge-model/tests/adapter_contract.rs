@@ -37,6 +37,7 @@ impl ProviderAdapter for StubAdapter {
                 usage: Usage::default(),
                 feedback: ProviderFeedback::default(),
                 provider_request_id: Some("req_1".into()),
+                finish_reason: Some("stop".into()),
             })
         })
     }

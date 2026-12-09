@@ -1,9 +1,13 @@
 //! Guarded HTTP client for provider adapters (no redirects, bounded bodies).
 
+use std::pin::Pin;
 use std::time::Duration;
 
-use forge_module_ai_api::{AiError, ProviderFeedback, error_codes};
+use bytes::Bytes;
+use forge_module_ai_api::{error_codes, AiError, ProviderFeedback};
 use forge_secret::SecretString;
+use futures_util::Stream;
+use futures_util::StreamExt;
 use http::HeaderMap;
 use reqwest::{Client, Method, Response, StatusCode};
 use serde_json::Value;
@@ -11,6 +15,10 @@ use url::Url;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
+const MAX_SSE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_ERROR_MESSAGE_CHARS: usize = 200;
+
+pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, AiError>> + Send>>;
 
 #[derive(Debug, Clone)]
 pub struct EgressPolicy {
@@ -130,6 +138,133 @@ impl GuardedHttpClient {
         })?;
         Ok((status, headers, json))
     }
+
+    /// POST JSON and return a bounded byte stream (SSE / chunked).
+    ///
+    /// Caller must validate HTTP status before consuming the body as events.
+    pub async fn post_stream(
+        &self,
+        base_url: &str,
+        path: &str,
+        auth: &RedactedHeader,
+        body: &Value,
+        deadline: Option<Duration>,
+    ) -> Result<(StatusCode, HeaderMap, ByteStream), AiError> {
+        let base = self.validate_base_url(base_url)?;
+        let url = base
+            .join(path.trim_start_matches('/'))
+            .map_err(|e| AiError::new(error_codes::AI_INVALID_REQUEST, e.to_string()))?;
+
+        let mut req = self
+            .client
+            .request(Method::POST, url)
+            .header(auth.name.as_str(), auth.value.reveal())
+            .header(http::header::CONTENT_TYPE, "application/json")
+            .header(http::header::ACCEPT, "text/event-stream")
+            .json(body);
+        if let Some(timeout) = deadline {
+            req = req.timeout(timeout);
+        }
+
+        let response = req.send().await.map_err(map_reqwest_error)?;
+        let status = response.status();
+        let headers = response.headers().clone();
+        let stream: ByteStream = Box::pin(response.bytes_stream().map(|item| {
+            item.map_err(map_reqwest_error)
+        }));
+        Ok((status, headers, Box::pin(bounded_byte_stream(stream))))
+    }
+}
+
+fn bounded_byte_stream(stream: ByteStream) -> impl Stream<Item = Result<Bytes, AiError>> + Send {
+    futures_util::stream::unfold((stream, 0usize), |(mut stream, mut total)| async move {
+        match stream.next().await {
+            None => None,
+            Some(Err(err)) => Some((Err(err), (stream, total))),
+            Some(Ok(chunk)) => {
+                total = total.saturating_add(chunk.len());
+                if total > MAX_SSE_BYTES {
+                    Some((
+                        Err(AiError::new(
+                            error_codes::AI_INVALID_PROVIDER_RESPONSE,
+                            "sse body exceeds size limit",
+                        )),
+                        (stream, total),
+                    ))
+                } else {
+                    Some((Ok(chunk), (stream, total)))
+                }
+            }
+        }
+    })
+}
+
+/// Map provider HTTP status + short error metadata to a stable `AiError`.
+/// Never embeds raw response bodies (may contain secrets or user content).
+pub fn map_provider_http_error(status: StatusCode, body: &Value) -> AiError {
+    let code = provider_error_code(body);
+    let message = provider_error_message(body);
+    let lowered = format!(
+        "{} {}",
+        code.as_deref().unwrap_or(""),
+        message.to_ascii_lowercase()
+    );
+
+    if looks_like_content_filter(&lowered) {
+        return AiError::new(error_codes::AI_PROVIDER_CONTENT_FILTER, message);
+    }
+    if looks_like_context_too_long(&lowered) {
+        return AiError::new(error_codes::AI_CONTEXT_TOO_LONG, message);
+    }
+
+    match status.as_u16() {
+        401 | 403 => AiError::new(error_codes::AI_PROVIDER_AUTH, message),
+        408 | 504 => AiError::new(error_codes::AI_DEADLINE_EXCEEDED, message),
+        429 => AiError::new(error_codes::AI_RATE_LIMITED, message),
+        400 | 422 => AiError::new(error_codes::AI_INVALID_REQUEST, message),
+        404 | 405 | 501 => AiError::new(error_codes::AI_UNSUPPORTED_OPERATION, message),
+        402 => AiError::new(error_codes::AI_QUOTA_EXHAUSTED, message),
+        s if (500..600).contains(&s) => {
+            AiError::new(error_codes::AI_PROVIDER_UNAVAILABLE, message)
+        }
+        _ => AiError::new(error_codes::AI_INVALID_PROVIDER_RESPONSE, message),
+    }
+}
+
+fn provider_error_code(body: &Value) -> Option<String> {
+    body.pointer("/error/code")
+        .or_else(|| body.pointer("/error/type"))
+        .or_else(|| body.pointer("/code"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+}
+
+fn provider_error_message(body: &Value) -> String {
+    let raw = body
+        .pointer("/error/message")
+        .or_else(|| body.pointer("/message"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("provider returned an error");
+    if raw.chars().count() > MAX_ERROR_MESSAGE_CHARS {
+        let truncated: String = raw.chars().take(MAX_ERROR_MESSAGE_CHARS).collect();
+        format!("{truncated}…")
+    } else {
+        raw.to_string()
+    }
+}
+
+fn looks_like_content_filter(text: &str) -> bool {
+    text.contains("content_filter")
+        || text.contains("content filter")
+        || text.contains("safety")
+            && (text.contains("blocked") || text.contains("policy"))
+}
+
+fn looks_like_context_too_long(text: &str) -> bool {
+    text.contains("context_length")
+        || text.contains("context length")
+        || text.contains("maximum context")
+        || text.contains("too many tokens")
 }
 
 pub fn normalize_rate_limit_headers(headers: &HeaderMap) -> ProviderFeedback {

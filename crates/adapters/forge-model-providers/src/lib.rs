@@ -5,15 +5,23 @@
 #![forbid(unsafe_code)]
 
 pub mod http;
+pub mod openai_chat;
 
 use std::sync::Arc;
 
 use forge_model::AdapterRegistry;
 
-pub use http::{normalize_rate_limit_headers, EgressPolicy, GuardedHttpClient, RedactedHeader};
+pub use http::{
+    map_provider_http_error, normalize_rate_limit_headers, ByteStream, EgressPolicy,
+    GuardedHttpClient, RedactedHeader,
+};
+pub use openai_chat::OpenAiChatAdapter;
 
-/// Register built-in adapters. Task 4 ships the HTTP harness; chat adapters land in later tasks.
-pub fn register_builtins(_registry: &mut AdapterRegistry) -> Result<(), forge_module_ai_api::AiError> {
-    let _ = Arc::new(());
+/// Register built-in protocol adapters into the compile-time registry.
+pub fn register_builtins(
+    registry: &mut AdapterRegistry,
+) -> Result<(), forge_module_ai_api::AiError> {
+    let http = Arc::new(GuardedHttpClient::new(EgressPolicy::default())?);
+    registry.register(Arc::new(OpenAiChatAdapter::with_shared(http)))?;
     Ok(())
 }

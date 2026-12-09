@@ -16,8 +16,9 @@ mod snapshot;
 mod usage;
 
 pub use adapter::{
-    AdapterCall, AdapterFuture, AdapterOutcome, AdapterRegistry, CredentialLease, MediaFuture,
-    ProviderAdapter, RealtimeAdapterFuture,
+    AdapterCall, AdapterEventStream, AdapterFuture, AdapterOutcome, AdapterRegistry,
+    AdapterStreamEvent, AdapterStreamFuture, CredentialLease, MediaFuture, ProviderAdapter,
+    RealtimeAdapterFuture,
 };
 pub use config::{
     ai_config_from_document, ai_config_to_document, load_ai_config, AiConfig, AiLimits,
