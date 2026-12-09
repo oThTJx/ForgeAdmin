@@ -6,9 +6,19 @@ mod support;
 
 use forge_module_storage::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, sha256_hex,
-    EffectiveUploadPolicy, FileRecord, FileStore, FileUploadIntent, MemoryFileStore,
+    EffectiveUploadPolicy, FileFormat, FileRecord, FileStore, FileUploadIntent, MemoryFileStore,
     UploadIntentPhase,
 };
+use image::{DynamicImage, ImageFormat};
+use std::io::Cursor;
+
+fn png_bytes(width: u32, height: u32) -> Vec<u8> {
+    let mut output = Cursor::new(Vec::new());
+    DynamicImage::new_rgba8(width, height)
+        .write_to(&mut output, ImageFormat::Png)
+        .unwrap();
+    output.into_inner()
+}
 
 fn sample_policy() -> EffectiveUploadPolicy {
     let boundary = seeded_upload_boundary();
@@ -94,6 +104,12 @@ fn sample_record(id: &str, owner: &str, key: &str) -> FileRecord {
         storage_provider: "local".into(),
         storage_fingerprint: "local:test".into(),
         created_at_unix: 1_700_000_000,
+        format: Some(FileFormat::Png),
+        policy_key: Some("default".into()),
+        policy_revision: Some(1),
+        image_width: Some(1),
+        image_height: Some(1),
+        image_pixels: Some(1),
     }
 }
 
@@ -600,7 +616,7 @@ mod http {
         ));
         let storage: SharedStorage = Arc::new(StorageState::new(
             StorageConfig {
-                absolute_max_upload_bytes: 64,
+                absolute_max_upload_bytes: 1024 * 1024,
                 absolute_max_image_pixels: 4_000_000,
             },
             metadata.clone(),
@@ -620,11 +636,12 @@ mod http {
         }
     }
 
-    async fn issue_intent(fx: &Fx) -> (String, String) {
+    async fn issue_intent(fx: &Fx) -> (String, String, Vec<u8>) {
+        let bytes = super::png_bytes(2, 2);
         let body = serde_json::json!({
             "filename": "photo.png",
             "content_type": "image/png",
-            "expected_size": 5
+            "expected_size": bytes.len()
         });
         let response = call(
             &fx.router,
@@ -639,6 +656,7 @@ mod http {
         (
             v["intent_id"].as_str().unwrap().to_string(),
             v["key"].as_str().unwrap().to_string(),
+            bytes,
         )
     }
 
@@ -676,7 +694,7 @@ mod http {
     #[tokio::test]
     async fn in_flight_intent_keeps_policy_snapshot_after_boundary_update() {
         let fx = fx(false).await;
-        let (intent_id, object_key) = issue_intent(&fx).await;
+        let (intent_id, object_key, _) = issue_intent(&fx).await;
         let before = fx
             .metadata
             .get_upload_intent(intent_id.clone())
@@ -705,11 +723,11 @@ mod http {
     #[tokio::test]
     async fn upload_url_and_complete_success() {
         let fx = fx(true).await;
-        let (intent_id, key) = issue_intent(&fx).await;
+        let (intent_id, key, bytes) = issue_intent(&fx).await;
         fx.objects
             .put(PutObject {
                 key: ObjectKey::new(key.clone()).unwrap(),
-                bytes: b"hello".to_vec().into(),
+                bytes: bytes.into(),
                 content_type: "image/png".into(),
             })
             .await
@@ -726,17 +744,19 @@ mod http {
         assert_eq!(response.status(), StatusCode::OK);
         let v = body_json(response).await;
         assert_eq!(v["data"]["stored_name"], key);
+        assert_eq!(v["data"]["format"], "png");
+        assert_eq!(v["data"]["content_type"], "image/png");
         assert!(fx.objects.get_count() >= 1);
     }
 
     #[tokio::test]
     async fn foreign_owner_cannot_complete() {
         let fx = fx(true).await;
-        let (intent_id, key) = issue_intent(&fx).await;
+        let (intent_id, key, bytes) = issue_intent(&fx).await;
         fx.objects
             .put(PutObject {
                 key: ObjectKey::new(key).unwrap(),
-                bytes: b"hello".to_vec().into(),
+                bytes: bytes.into(),
                 content_type: "image/png".into(),
             })
             .await
@@ -788,7 +808,7 @@ mod http {
     #[tokio::test]
     async fn missing_object_fails() {
         let fx = fx(true).await;
-        let (intent_id, _) = issue_intent(&fx).await;
+        let (intent_id, _, _) = issue_intent(&fx).await;
         mark_uploaded(&fx, &intent_id).await;
         let response = call(
             &fx.router,
@@ -804,11 +824,11 @@ mod http {
     #[tokio::test]
     async fn oversized_head_deletes_without_get_bytes() {
         let fx = fx(true).await;
-        let (intent_id, key) = issue_intent(&fx).await;
+        let (intent_id, key, bytes) = issue_intent(&fx).await;
         fx.objects
             .put(PutObject {
                 key: ObjectKey::new(key.clone()).unwrap(),
-                bytes: vec![0u8; 80].into(),
+                bytes: vec![0u8; bytes.len() + 80].into(),
                 content_type: "image/png".into(),
             })
             .await
@@ -831,11 +851,11 @@ mod http {
     #[tokio::test]
     async fn wrong_content_type_deletes_best_effort() {
         let fx = fx(true).await;
-        let (intent_id, key) = issue_intent(&fx).await;
+        let (intent_id, key, bytes) = issue_intent(&fx).await;
         fx.objects
             .put(PutObject {
                 key: ObjectKey::new(key.clone()).unwrap(),
-                bytes: b"hello".to_vec().into(),
+                bytes: bytes.into(),
                 content_type: "application/octet-stream".into(),
             })
             .await
@@ -856,11 +876,11 @@ mod http {
     #[tokio::test]
     async fn already_completed_intent_rejected() {
         let fx = fx(true).await;
-        let (intent_id, key) = issue_intent(&fx).await;
+        let (intent_id, key, bytes) = issue_intent(&fx).await;
         fx.objects
             .put(PutObject {
                 key: ObjectKey::new(key).unwrap(),
-                bytes: b"hello".to_vec().into(),
+                bytes: bytes.into(),
                 content_type: "image/png".into(),
             })
             .await

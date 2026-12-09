@@ -217,6 +217,12 @@ fn sample_record(id: &str, key: &str) -> FileRecord {
         storage_provider: "local".into(),
         storage_fingerprint: "local:test".into(),
         created_at_unix: 1,
+        format: Some(forge_module_storage::FileFormat::Txt),
+        policy_key: Some("default".into()),
+        policy_revision: Some(1),
+        image_width: None,
+        image_height: None,
+        image_pixels: None,
     }
 }
 

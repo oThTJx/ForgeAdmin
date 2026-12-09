@@ -4,7 +4,7 @@
 use crate::store::{
     FileFuture, FileRecord, FileResult, FileStore, FileUploadIntent, UploadIntentPhase,
 };
-use crate::EffectiveUploadPolicy;
+use crate::{EffectiveUploadPolicy, FileFormat};
 use forge_data_postgres::PgDatabase;
 
 pub const UPLOAD_INTENTS_SCHEMA_SQL: &str = r#"
@@ -67,6 +67,21 @@ CREATE INDEX IF NOT EXISTS forge_file_upload_intents_phase_idx
     ON forge_file_upload_intents (phase, expires_at_unix);
 "#;
 
+pub const FILE_INSPECTION_METADATA_SQL: &str = r#"
+ALTER TABLE forge_files
+    ADD COLUMN IF NOT EXISTS format TEXT;
+ALTER TABLE forge_files
+    ADD COLUMN IF NOT EXISTS policy_key TEXT;
+ALTER TABLE forge_files
+    ADD COLUMN IF NOT EXISTS policy_revision BIGINT;
+ALTER TABLE forge_files
+    ADD COLUMN IF NOT EXISTS image_width INTEGER;
+ALTER TABLE forge_files
+    ADD COLUMN IF NOT EXISTS image_height INTEGER;
+ALTER TABLE forge_files
+    ADD COLUMN IF NOT EXISTS image_pixels BIGINT;
+"#;
+
 pub const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS forge_files (
     id TEXT PRIMARY KEY,
@@ -105,6 +120,12 @@ type Row = (
     String,
     String,
     i64,
+    Option<String>,
+    Option<String>,
+    Option<i64>,
+    Option<i32>,
+    Option<i32>,
+    Option<i64>,
 );
 
 type IntentRow = (
@@ -138,6 +159,12 @@ fn row_to_record(r: Row) -> FileRecord {
         storage_provider,
         storage_fingerprint,
         created_at_unix,
+        format,
+        policy_key,
+        policy_revision,
+        image_width,
+        image_height,
+        image_pixels,
     ) = r;
     FileRecord {
         id,
@@ -150,7 +177,23 @@ fn row_to_record(r: Row) -> FileRecord {
         storage_provider,
         storage_fingerprint,
         created_at_unix: created_at_unix as u64,
+        format: format.and_then(|value| {
+            serde_json::from_value(serde_json::Value::String(value)).ok()
+        }),
+        policy_key,
+        policy_revision: policy_revision.map(|value| value as u64),
+        image_width: image_width.map(|value| value as u32),
+        image_height: image_height.map(|value| value as u32),
+        image_pixels: image_pixels.map(|value| value as u64),
     }
+}
+
+fn format_to_db(format: Option<FileFormat>) -> Option<String> {
+    format.and_then(|value| {
+        serde_json::to_value(value)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_string))
+    })
 }
 
 fn row_to_intent(r: IntentRow) -> FileUploadIntent {
@@ -194,7 +237,7 @@ fn row_to_intent(r: IntentRow) -> FileUploadIntent {
 }
 
 const SELECT_COLS: &str =
-    "id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix";
+    "id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels";
 
 const INTENT_COLS: &str = "id, object_key, filename, content_type, expected_size, uploaded_by, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error, policy_snapshot, phase, upload_lease_until_unix, uploaded_at_unix";
 
@@ -253,6 +296,10 @@ impl PgFileStore {
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
+        sqlx::raw_sql(FILE_INSPECTION_METADATA_SQL)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
         Ok(())
     }
 }
@@ -272,10 +319,11 @@ impl FileStore for PgFileStore {
 
     fn insert(&self, record: FileRecord) -> FileFuture<'_, ()> {
         Box::pin(async move {
+            let format = format_to_db(record.format);
             sqlx::query(
                 "INSERT INTO forge_files
-                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
                  ON CONFLICT (id) DO UPDATE SET
                     name = EXCLUDED.name,
                     stored_name = EXCLUDED.stored_name,
@@ -285,7 +333,13 @@ impl FileStore for PgFileStore {
                     uploaded_by = EXCLUDED.uploaded_by,
                     storage_provider = EXCLUDED.storage_provider,
                     storage_fingerprint = EXCLUDED.storage_fingerprint,
-                    created_at_unix = EXCLUDED.created_at_unix",
+                    created_at_unix = EXCLUDED.created_at_unix,
+                    format = EXCLUDED.format,
+                    policy_key = EXCLUDED.policy_key,
+                    policy_revision = EXCLUDED.policy_revision,
+                    image_width = EXCLUDED.image_width,
+                    image_height = EXCLUDED.image_height,
+                    image_pixels = EXCLUDED.image_pixels",
             )
             .bind(&record.id)
             .bind(&record.name)
@@ -297,6 +351,12 @@ impl FileStore for PgFileStore {
             .bind(&record.storage_provider)
             .bind(&record.storage_fingerprint)
             .bind(record.created_at_unix as i64)
+            .bind(&format)
+            .bind(&record.policy_key)
+            .bind(record.policy_revision.map(|value| value as i64))
+            .bind(record.image_width.map(|value| value as i32))
+            .bind(record.image_height.map(|value| value as i32))
+            .bind(record.image_pixels.map(|value| value as i64))
             .execute(self.db.pool())
             .await
             .map_err(|e| e.to_string())?;
@@ -482,10 +542,11 @@ impl FileStore for PgFileStore {
             }
 
             // Insert without ON CONFLICT so primary-key collisions abort the whole tx.
+            let format = format_to_db(record.format);
             sqlx::query(
                 "INSERT INTO forge_files
-                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
             )
             .bind(&record.id)
             .bind(&record.name)
@@ -497,6 +558,12 @@ impl FileStore for PgFileStore {
             .bind(&record.storage_provider)
             .bind(&record.storage_fingerprint)
             .bind(record.created_at_unix as i64)
+            .bind(&format)
+            .bind(&record.policy_key)
+            .bind(record.policy_revision.map(|value| value as i64))
+            .bind(record.image_width.map(|value| value as i32))
+            .bind(record.image_height.map(|value| value as i32))
+            .bind(record.image_pixels.map(|value| value as i64))
             .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;

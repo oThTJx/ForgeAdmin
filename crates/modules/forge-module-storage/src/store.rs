@@ -6,6 +6,7 @@
 
 use crate::policy_store::UploadPolicyStore;
 use crate::EffectiveUploadPolicy;
+use crate::FileFormat;
 use forge_storage::ObjectStoreRegistry;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -26,6 +27,12 @@ pub struct FileRecord {
     pub storage_provider: String,
     pub storage_fingerprint: String,
     pub created_at_unix: u64,
+    pub format: Option<FileFormat>,
+    pub policy_key: Option<String>,
+    pub policy_revision: Option<u64>,
+    pub image_width: Option<u32>,
+    pub image_height: Option<u32>,
+    pub image_pixels: Option<u64>,
 }
 
 /// Pending direct-upload reservation. Object keys are server-generated.
@@ -544,6 +551,12 @@ mod tests {
             storage_provider: "local".into(),
             storage_fingerprint: "local:test".into(),
             created_at_unix: 1,
+            format: Some(FileFormat::Png),
+            policy_key: Some("default".into()),
+            policy_revision: Some(1),
+            image_width: Some(1),
+            image_height: Some(1),
+            image_pixels: Some(1),
         };
         store.insert(rec.clone()).await.unwrap();
         assert_eq!(store.get("f1".into()).await.unwrap().unwrap().name, "a.png");

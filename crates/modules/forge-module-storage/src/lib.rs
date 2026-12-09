@@ -45,6 +45,7 @@ pub use pg_policy_store::{
 #[cfg(feature = "postgres")]
 pub use pg_store::{
     PgFileStore, FILE_BACKEND_IDENTITY_SQL as PG_FILE_BACKEND_IDENTITY_SQL,
+    FILE_INSPECTION_METADATA_SQL as PG_FILE_INSPECTION_METADATA_SQL,
     INTENT_CLEANUP_SQL as PG_INTENT_CLEANUP_SQL, SCHEMA_SQL as PG_FILES_SCHEMA_SQL,
     UPLOAD_INTENTS_SCHEMA_SQL as PG_UPLOAD_INTENTS_SCHEMA_SQL,
     UPLOAD_INTENT_POLICY_SQL as PG_UPLOAD_INTENT_POLICY_SQL,
@@ -130,7 +131,13 @@ fn audit_resources() -> Vec<AdminResourceSpec> {
         .field(AdminFieldSpec::text("content_type"))
         .field(AdminFieldSpec::text("sha256").read_only())
         .field(AdminFieldSpec::text("uploaded_by").read_only())
-        .field(AdminFieldSpec::int("created_at_unix").read_only());
+        .field(AdminFieldSpec::int("created_at_unix").read_only())
+        .field(AdminFieldSpec::text("format").read_only())
+        .field(AdminFieldSpec::text("policy_key").read_only())
+        .field(AdminFieldSpec::int("policy_revision").read_only())
+        .field(AdminFieldSpec::int("image_width").read_only())
+        .field(AdminFieldSpec::int("image_height").read_only())
+        .field(AdminFieldSpec::int("image_pixels").read_only());
     files.views = ResourceViews {
         list: ViewSpec {
             kind: ViewKind::List,
@@ -141,6 +148,7 @@ fn audit_resources() -> Vec<AdminResourceSpec> {
                 "name".into(),
                 "size".into(),
                 "content_type".into(),
+                "format".into(),
                 "uploaded_by".into(),
                 "created_at_unix".into(),
             ],
@@ -170,6 +178,12 @@ fn audit_resources() -> Vec<AdminResourceSpec> {
                 "stored_name".into(),
                 "size".into(),
                 "content_type".into(),
+                "format".into(),
+                "policy_key".into(),
+                "policy_revision".into(),
+                "image_width".into(),
+                "image_height".into(),
+                "image_pixels".into(),
                 "sha256".into(),
                 "uploaded_by".into(),
                 "created_at_unix".into(),

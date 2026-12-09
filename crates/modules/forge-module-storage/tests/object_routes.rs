@@ -230,6 +230,12 @@ fn record(id: &str, key: &str, provider: &str, fingerprint: &str) -> FileRecord 
         storage_provider: provider.into(),
         storage_fingerprint: fingerprint.into(),
         created_at_unix: 1,
+        format: Some(forge_module_storage::FileFormat::Png),
+        policy_key: Some("default".into()),
+        policy_revision: Some(1),
+        image_width: Some(1),
+        image_height: Some(1),
+        image_pixels: Some(1),
     }
 }
 
@@ -403,4 +409,166 @@ async fn backend_error_returns_500_without_backend_detail() {
     let body = String::from_utf8_lossy(&body_bytes(response).await).into_owned();
     assert!(!body.contains("missing.png"));
     assert!(!body.contains("backend secret"));
+}
+
+fn encode_png(width: u32, height: u32) -> Vec<u8> {
+    use image::{DynamicImage, ImageFormat};
+    use std::io::Cursor;
+    let mut output = Cursor::new(Vec::new());
+    DynamicImage::new_rgba8(width, height)
+        .write_to(&mut output, ImageFormat::Png)
+        .unwrap();
+    output.into_inner()
+}
+
+async fn mark_uploaded(fixture: &Fixture, intent_id: &str) {
+    let now = forge_auth::unix_now();
+    fixture
+        .metadata
+        .claim_upload_intent(intent_id.to_string(), now, now + 300)
+        .await
+        .unwrap();
+    fixture
+        .metadata
+        .mark_upload_intent_uploaded(intent_id.to_string(), now)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn renamed_image_is_deleted_and_never_enters_file_catalog() {
+    let fixture = fixture().await;
+    let png = encode_png(2, 2);
+    let response = call(
+        &fixture.router,
+        "POST",
+        "/admin/files/upload-url",
+        &fixture.session,
+        serde_json::json!({
+            "filename": "avatar.jpg",
+            "content_type": "image/jpeg",
+            "expected_size": png.len()
+        }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let value = body_json(response).await;
+    let intent_id = value["intent_id"].as_str().unwrap().to_string();
+    let object_key = value["key"].as_str().unwrap().to_string();
+    fixture
+        .objects
+        .put(PutObject {
+            key: ObjectKey::new(object_key.clone()).unwrap(),
+            bytes: png.into(),
+            content_type: "image/jpeg".into(),
+        })
+        .await
+        .unwrap();
+    mark_uploaded(&fixture, &intent_id).await;
+    let response = call(
+        &fixture.router,
+        "POST",
+        &format!("/admin/files/{intent_id}/complete"),
+        &fixture.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(fixture.metadata.list().await.unwrap().len(), 0);
+    assert!(!fixture
+        .objects
+        .objects
+        .lock()
+        .unwrap()
+        .contains_key(&object_key));
+}
+
+#[tokio::test]
+async fn accepted_image_record_uses_canonical_metadata() {
+    let fixture = fixture().await;
+    let png = encode_png(2, 2);
+    let response = call(
+        &fixture.router,
+        "POST",
+        "/admin/files/upload-url",
+        &fixture.session,
+        serde_json::json!({
+            "filename": "photo.png",
+            "content_type": "image/png",
+            "expected_size": png.len()
+        }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let value = body_json(response).await;
+    let intent_id = value["intent_id"].as_str().unwrap().to_string();
+    let object_key = value["key"].as_str().unwrap().to_string();
+    fixture
+        .objects
+        .put(PutObject {
+            key: ObjectKey::new(object_key).unwrap(),
+            bytes: png.into(),
+            content_type: "image/png".into(),
+        })
+        .await
+        .unwrap();
+    mark_uploaded(&fixture, &intent_id).await;
+    let response = call(
+        &fixture.router,
+        "POST",
+        &format!("/admin/files/{intent_id}/complete"),
+        &fixture.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let value = body_json(response).await;
+    assert_eq!(value["data"]["content_type"], "image/png");
+    assert_eq!(value["data"]["format"], "png");
+    assert_eq!(value["data"]["image_width"], 2);
+    assert_eq!(value["data"]["image_height"], 2);
+    assert_eq!(value["data"]["image_pixels"], 4);
+    assert_eq!(value["data"]["policy_key"], "default");
+}
+
+#[tokio::test]
+async fn download_sets_nosniff_and_attachment() {
+    let fixture = fixture().await;
+    let key = "obj-nosniff.png";
+    fixture
+        .objects
+        .put(PutObject {
+            key: ObjectKey::new(key).unwrap(),
+            bytes: b"payload".to_vec().into(),
+            content_type: "image/png".into(),
+        })
+        .await
+        .unwrap();
+    fixture
+        .metadata
+        .insert(record("f-nosniff", key, "local", "local:test"))
+        .await
+        .unwrap();
+    let response = call(
+        &fixture.router,
+        "GET",
+        "/admin/files/f-nosniff/download",
+        &fixture.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get("x-content-type-options")
+            .and_then(|value| value.to_str().ok()),
+        Some("nosniff")
+    );
+    assert!(response
+        .headers()
+        .get(http::header::CONTENT_DISPOSITION)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .starts_with("attachment;"));
 }

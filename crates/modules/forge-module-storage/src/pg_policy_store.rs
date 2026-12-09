@@ -77,6 +77,11 @@ pub fn upload_policy_migration_fragments() -> Vec<MigrationFragment> {
     vec![
         MigrationFragment::new(1, "upload-policy-v1", UPLOAD_POLICY_SCHEMA_SQL),
         MigrationFragment::new(2, "upload-intent-policy-v2", UPLOAD_INTENT_POLICY_SQL),
+        MigrationFragment::new(
+            3,
+            "file-inspection-metadata-v3",
+            crate::pg_store::FILE_INSPECTION_METADATA_SQL,
+        ),
     ]
 }
 

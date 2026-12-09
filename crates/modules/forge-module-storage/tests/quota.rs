@@ -32,6 +32,12 @@ async fn owner_usage_counts_only_own_files() {
             storage_provider: "local".into(),
             storage_fingerprint: "local:test".into(),
             created_at_unix: 1,
+            format: None,
+            policy_key: None,
+            policy_revision: None,
+            image_width: None,
+            image_height: None,
+            image_pixels: None,
         })
         .await
         .unwrap();
@@ -47,6 +53,12 @@ async fn owner_usage_counts_only_own_files() {
             storage_provider: "local".into(),
             storage_fingerprint: "local:test".into(),
             created_at_unix: 1,
+            format: None,
+            policy_key: None,
+            policy_revision: None,
+            image_width: None,
+            image_height: None,
+            image_pixels: None,
         })
         .await
         .unwrap();
@@ -103,6 +115,12 @@ async fn completion_rejects_quota_overrun_atomically() {
         storage_provider: "local".into(),
         storage_fingerprint: "local:test".into(),
         created_at_unix: 1,
+        format: Some(forge_module_storage::FileFormat::Txt),
+        policy_key: Some("default".into()),
+        policy_revision: Some(1),
+        image_width: None,
+        image_height: None,
+        image_pixels: None,
     };
     store.insert(base).await.unwrap();
     let intent = forge_module_storage::FileUploadIntent {
@@ -135,6 +153,12 @@ async fn completion_rejects_quota_overrun_atomically() {
         storage_provider: "local".into(),
         storage_fingerprint: "local:test".into(),
         created_at_unix: 2,
+        format: Some(forge_module_storage::FileFormat::Txt),
+        policy_key: Some("default".into()),
+        policy_revision: Some(1),
+        image_width: None,
+        image_height: None,
+        image_pixels: None,
     };
     let err = store
         .complete_upload_intent("intent".into(), second, 15)

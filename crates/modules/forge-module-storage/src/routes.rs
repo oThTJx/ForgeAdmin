@@ -1,9 +1,11 @@
 //! Storage HTTP routes: metadata, direct upload intents, streaming bytes.
 
+use crate::inspection::{inspect_upload_stream, InspectionError};
 use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy, DEFAULT_POLICY_KEY};
 use crate::policy_routes;
 use crate::reservation::{UploadIntentInput, UploadReservationError};
 use crate::store::{FileRecord, FileUploadIntent, StorageState, UploadIntentPhase};
+use crate::FileFormat;
 use axum::body::Body;
 use axum::extract::{rejection::JsonRejection, Path, Query, State};
 use axum::response::{IntoResponse, Response};
@@ -19,7 +21,6 @@ use futures_util::StreamExt;
 use http::{HeaderMap, Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -103,29 +104,23 @@ fn map_reservation_error(error: UploadReservationError) -> WebError {
     }
 }
 
+fn map_inspection_error(error: InspectionError) -> WebError {
+    match error {
+        InspectionError::TooLarge => WebError::PayloadTooLarge(error.to_string()),
+        InspectionError::Internal(message) => {
+            tracing::error!(error = %message, "upload content inspection failure");
+            WebError::Internal("upload content inspection error".into())
+        }
+        other => WebError::BadRequest(other.to_string()),
+    }
+}
+
 fn request_body_stream(body: Body) -> ObjectByteStream {
     body.into_data_stream()
         .map(|chunk| {
             chunk.map_err(|error| ObjectStoreError::Invalid(format!("upload body: {error}")))
         })
         .boxed()
-}
-
-async fn body_sha256(
-    mut body: ObjectByteStream,
-    max_bytes: u64,
-) -> Result<(String, u64), ObjectStoreError> {
-    let mut hasher = Sha256::new();
-    let mut total = 0u64;
-    while let Some(chunk) = body.next().await {
-        let chunk = chunk?;
-        total = total.saturating_add(chunk.len() as u64);
-        if total > max_bytes {
-            return Err(ObjectStoreError::TooLarge { max: max_bytes });
-        }
-        hasher.update(&chunk);
-    }
-    Ok((hex::encode(hasher.finalize()), total))
 }
 
 async fn enforce_quota(
@@ -348,6 +343,9 @@ async fn complete_upload(
         return Err(WebError::BadRequest("content type mismatch".into()));
     }
 
+    let expected_format = FileFormat::from_content_type(&intent.content_type).ok_or_else(|| {
+        WebError::BadRequest("upload intent content type is not a supported format".into())
+    })?;
     let read = match objects.open(&key).await {
         Ok(read) => read,
         Err(error) => {
@@ -355,14 +353,21 @@ async fn complete_upload(
             return Err(map_object_err(error));
         }
     };
-    let (digest, size) = match body_sha256(read.body, intent.policy.max_file_bytes).await {
+    let inspected = match inspect_upload_stream(
+        read.body,
+        expected_format,
+        &intent.policy,
+        state.config().absolute_max_image_pixels,
+    )
+    .await
+    {
         Ok(result) => result,
         Err(error) => {
             let _ = objects.delete(&key).await;
-            return Err(map_object_err(error));
+            return Err(map_inspection_error(error));
         }
     };
-    if size != intent.expected_size {
+    if inspected.size != intent.expected_size {
         let _ = objects.delete(&key).await;
         return Err(WebError::BadRequest("uploaded object size mismatch".into()));
     }
@@ -371,7 +376,7 @@ async fn complete_upload(
         .map(|value| value.trim())
         .filter(|value| !value.is_empty())
     {
-        if !expected.eq_ignore_ascii_case(&digest) {
+        if !expected.eq_ignore_ascii_case(&inspected.sha256) {
             let _ = objects.delete(&key).await;
             return Err(WebError::BadRequest("hash mismatch".into()));
         }
@@ -379,7 +384,7 @@ async fn complete_upload(
     enforce_quota(
         &state,
         &user.user.id,
-        size,
+        inspected.size,
         intent.policy.quota_bytes_per_owner,
     )
     .await?;
@@ -388,13 +393,19 @@ async fn complete_upload(
         id: Uuid::new_v4().to_string(),
         name: intent.filename.clone(),
         stored_name: intent.object_key.clone(),
-        size,
-        content_type: Some(intent.content_type.clone()),
-        sha256: digest,
+        size: inspected.size,
+        content_type: Some(inspected.content_type.clone()),
+        sha256: inspected.sha256.clone(),
         uploaded_by: Some(user.user.id.clone()),
         storage_provider: intent.storage_provider.clone(),
         storage_fingerprint: intent.storage_fingerprint.clone(),
         created_at_unix: forge_auth::unix_now(),
+        format: Some(inspected.format),
+        policy_key: Some(intent.policy.policy_key.clone()),
+        policy_revision: Some(intent.policy.policy_revision),
+        image_width: inspected.image_width,
+        image_height: inspected.image_height,
+        image_pixels: inspected.image_pixels,
     };
     if let Err(error) = state
         .store()
@@ -549,6 +560,10 @@ async fn download_file(
     if let Ok(value) = http::HeaderValue::from_str(&disposition) {
         headers.insert(http::header::CONTENT_DISPOSITION, value);
     }
+    headers.insert(
+        http::header::X_CONTENT_TYPE_OPTIONS,
+        http::HeaderValue::from_static("nosniff"),
+    );
     let body = Body::from_stream(
         read.body
             .map(|chunk| chunk.map_err(|error| std::io::Error::other(error.to_string()))),
