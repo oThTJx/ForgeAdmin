@@ -1,0 +1,43 @@
+name = "admin"
+kind = "admin"
+bundles = ["base", "admin", "assistant"]
+
+# Unified AI model gateway (ADR-026). Control-plane config lives in Admin;
+# this section only toggles enablement and optional bootstrap seed id.
+[ai]
+enabled = true
+bootstrap_seed = "default"
+
+# Opt-in assistant Module (forge.module.assistant). Requires a binary built with
+# `--features module-assistant` (pulls `module-ai`) and `forge.module.ai` enabled.
+[assistant.operator]
+instructions = "You are the Forge operator assistant. Use the docs.search tool for product guidance and never invent SQL."
+locale = "zh-CN"
+timezone = "Asia/Shanghai"
+sources = ["capabilities", "docs"]
+# Explicit allowlist — empty means no tools (least privilege).
+tools = ["docs.search"]
+[assistant.operator.escalation]
+max_turns = 20
+handoff_queue = "ops"
+
+[assistant.customer]
+instructions = "You help the signed-in customer with public product documentation. Never claim access to account data until a customer data source is configured."
+locale = "zh-CN"
+timezone = "Asia/Shanghai"
+sources = ["docs"]
+tools = ["docs.search"]
+[assistant.customer.escalation]
+max_turns = 10
+handoff_queue = "support"
+
+[assistant.knowledge]
+enabled = true
+tool = "docs.search"
+index = "scripts/kb/out/index.json"
+
+# Optional durable agent runs (Plan 5). Ignored unless built with `--features agent-run`
+# (case-analysis tracer also needs `module-case-analysis`).
+[agent.runs]
+enabled = true
+permission = "runs.create"

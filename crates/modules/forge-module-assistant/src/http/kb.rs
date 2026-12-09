@@ -1,4 +1,4 @@
-//! Knowledge-base operator API (Task 28) — feature `assistant-kb`.
+//! Knowledge-base operator API.
 
 use axum::extract::{Query, State};
 use axum::routing::{get, post};
@@ -13,6 +13,8 @@ use serde_json::json;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::runtime::AssistantRuntimeSlot;
 
 pub const PERMISSION_KB: &str = "kb.manage";
 
@@ -141,26 +143,37 @@ fn require_kb(user: &CurrentUser) -> Result<(), WebError> {
     }
 }
 
+fn gateway(slot: &AssistantRuntimeSlot) -> Result<&KbGateway, WebError> {
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
+    state
+        .kb
+        .as_ref()
+        .ok_or_else(|| WebError::Unavailable("knowledge base not initialized".into()))
+}
+
 /// `GET /admin/kb/status`
 pub async fn kb_status(
     user: CurrentUser,
-    State(gateway): State<KbGateway>,
+    State(slot): State<AssistantRuntimeSlot>,
 ) -> Result<Json<serde_json::Value>, WebError> {
     require_kb(&user)?;
-    Ok(Json(gateway.status_json().await))
+    Ok(Json(gateway(&slot)?.status_json().await))
 }
 
 /// `POST /admin/kb/rebuild`
 pub async fn kb_rebuild(
     user: CurrentUser,
-    State(gateway): State<KbGateway>,
+    State(slot): State<AssistantRuntimeSlot>,
 ) -> Result<Json<serde_json::Value>, WebError> {
     require_kb(&user)?;
-    let count = gateway.rebuild().await.map_err(WebError::BadRequest)?;
+    let gw = gateway(&slot)?;
+    let count = gw.rebuild().await.map_err(WebError::BadRequest)?;
     Ok(Json(json!({
         "ok": true,
         "document_count": count,
-        "index": gateway.index_path.display().to_string(),
+        "index": gw.index_path.display().to_string(),
     })))
 }
 
@@ -182,7 +195,7 @@ struct Citation {
 /// `GET /admin/kb/search?q=&audience=operator|customer&limit=`
 pub async fn kb_search(
     user: CurrentUser,
-    State(gateway): State<KbGateway>,
+    State(slot): State<AssistantRuntimeSlot>,
     Query(query): Query<KbSearchQuery>,
 ) -> Result<Json<serde_json::Value>, WebError> {
     require_kb(&user)?;
@@ -197,7 +210,7 @@ pub async fn kb_search(
     };
     let q = query.q.unwrap_or_default();
     let limit = query.limit.unwrap_or(10).clamp(1, 50);
-    let hits = gateway
+    let hits = gateway(&slot)?
         .search(&q, audience, limit)
         .await
         .map_err(WebError::Internal)?;
@@ -224,8 +237,8 @@ pub async fn kb_search(
     })))
 }
 
-/// Protected KB operator routes (state already applied).
-pub fn protected_routes(gateway: KbGateway) -> RouterContribution {
+/// Protected KB operator routes backed by the deferred runtime slot.
+pub fn kb_routes(slot: AssistantRuntimeSlot) -> RouterContribution {
     let catalog = RouteCatalog::new()
         .route(Method::GET, "/admin/kb/status")
         .route(Method::POST, "/admin/kb/rebuild")
@@ -234,6 +247,6 @@ pub fn protected_routes(gateway: KbGateway) -> RouterContribution {
         .route("/admin/kb/status", get(kb_status))
         .route("/admin/kb/rebuild", post(kb_rebuild))
         .route("/admin/kb/search", get(kb_search))
-        .with_state(gateway);
+        .with_state(slot);
     RouterContribution::new(router, catalog)
 }

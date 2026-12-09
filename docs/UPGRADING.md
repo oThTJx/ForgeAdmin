@@ -78,6 +78,29 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
   - fails closed on duplicate enabled paths, broken parents, cycles, or illegal
     types — it does **not** invent fixes;
   - does **not** backfill role `menu_ids` (that is seeder v9).
+- Host ledger versions **17** / **18** (`assistant-conversation` /
+  `assistant-postgres-fts`) are no longer emitted by new Host builds. Existing
+  applied rows stay; schema ownership moves to `forge.module.assistant`
+  fragments (local versions **2** / **3**, idempotent `IF NOT EXISTS`).
+
+## Assistant Module boundary (2026-12-09)
+
+- Chat / KB HTTP and menus move from Host (`forge.host.assistant` /
+  `forge.host.kb`) to first-class Module `forge.module.assistant`.
+- Cargo feature is `module-assistant` (implies `module-ai`). Compiling it alone
+  does **not** enable routes.
+- Default Admin Profile stays valid without the Module and without
+  `[assistant.*]` policy. To enable:
+  `--features module-assistant -- --profile apps/forge-admin/profile.assistant.toml`
+  (or an explicit Module row + `assistant` Bundle).
+- **Hard constraint on first upgraded boot that runs menu sync:** enable
+  `forge.module.assistant` (so Module migration local version **1** remaps
+  `ops.assistant` / `ops.kb` `owner_id` to `forge.module.assistant`). If the
+  Module is absent, seeder prune treats legacy `forge.host.assistant` /
+  `forge.host.kb` as inactive owners, deletes those menu rows, and strips role
+  `menu_ids` references.
+- Rollback: keep the previous Host binary that still owns Host ledger 17/18 and
+  Host-mounted routes; do not partially apply Module fragments on that binary.
 
 ## Menu management (2026-12-08)
 

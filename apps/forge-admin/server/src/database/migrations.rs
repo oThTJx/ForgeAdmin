@@ -164,30 +164,20 @@ fn host_migrations() -> Vec<Migration> {
             "notifications-messaging-columns",
             NOTIFICATIONS_MESSAGING_COLUMNS_SQL.to_string(),
         ),
+        // Versions 17/18 were historical Host assistant/KB SQL; ownership is now
+        // forge.module.assistant fragments. Keep 19 contiguous for applied ledgers.
+        Migration::new(
+            19,
+            "menu-presentation-fields",
+            forge_module_system::MENU_PRESENTATION_SQL.to_string(),
+        ),
     ];
-    #[cfg(feature = "assistant")]
-    migrations.push(Migration::new(
-        17,
-        "assistant-conversation",
-        crate::assistant_store::SCHEMA_SQL.to_string(),
-    ));
-    #[cfg(feature = "assistant")]
-    migrations.push(Migration::new(
-        18,
-        "assistant-postgres-fts",
-        forge_assistant::PG_KB_SCHEMA_SQL.to_string(),
-    ));
-    migrations.push(Migration::new(
-        19,
-        "menu-presentation-fields",
-        forge_module_system::MENU_PRESENTATION_SQL.to_string(),
-    ));
     migrations
 }
 
 /// Module fragments compiled into this binary (used by tests / CLI without ModuleApp).
 pub fn compiled_module_fragments() -> Vec<MigrationFragment> {
-    #[allow(unused_mut)] // extended under `crm`
+    #[allow(unused_mut)] // extended under optional features
     let mut out = Vec::new();
     #[cfg(feature = "crm")]
     {
@@ -195,6 +185,16 @@ pub fn compiled_module_fragments() -> Vec<MigrationFragment> {
             forge_admin_runtime::MigrationContribution::from_fragments(
                 "forge.module.crm",
                 forge_module_crm::migration_fragments(),
+            )
+            .fragments,
+        );
+    }
+    #[cfg(feature = "module-assistant")]
+    {
+        out.extend(
+            forge_admin_runtime::MigrationContribution::from_fragments(
+                forge_module_assistant::MODULE_ID,
+                forge_module_assistant::migration_fragments(),
             )
             .fragments,
         );

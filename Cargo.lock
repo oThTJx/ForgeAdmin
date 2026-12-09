@@ -1832,7 +1832,6 @@ dependencies = [
  "forge-admin-runtime",
  "forge-analytics",
  "forge-assembly",
- "forge-assistant",
  "forge-auth",
  "forge-cache",
  "forge-cache-redis",
@@ -1850,6 +1849,7 @@ dependencies = [
  "forge-module-affiliate",
  "forge-module-ai",
  "forge-module-ai-api",
+ "forge-module-assistant",
  "forge-module-case-analysis",
  "forge-module-crm",
  "forge-module-distribution",
@@ -2353,6 +2353,34 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "forge-module-assistant"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "base64 0.22.1",
+ "forge-admin-runtime",
+ "forge-agent",
+ "forge-assembly",
+ "forge-assistant",
+ "forge-auth",
+ "forge-compose",
+ "forge-data",
+ "forge-data-postgres",
+ "forge-kernel",
+ "forge-module-ai-api",
+ "forge-web-axum",
+ "hmac 0.12.1",
+ "http 1.6.0",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror",
+ "tokio",
+ "toml",
 ]
 
 [[package]]

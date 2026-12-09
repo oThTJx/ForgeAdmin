@@ -39,12 +39,12 @@ struct RawSkill {
     eval_cases: Vec<String>,
 }
 
-/// Load `[assistant.skills.*]` tables. Unknown tool refs against `tools` fail closed.
-pub fn load_skills(
-    profile: &ProfileManifest,
+/// Load `[assistant.skills.*]` from a raw TOML value. Unknown tool refs fail closed.
+pub fn load_skills_from_value(
+    assistant: Option<&toml::Value>,
     tools: &[ToolDefinition],
 ) -> Result<Vec<AssistantSkill>, String> {
-    let Some(assistant) = profile.assistant.as_ref() else {
+    let Some(assistant) = assistant else {
         return Ok(Vec::new());
     };
     let Some(skills_val) = assistant.get("skills") else {
@@ -87,6 +87,14 @@ pub fn load_skills(
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(out)
+}
+
+/// Load `[assistant.skills.*]` tables. Unknown tool refs against `tools` fail closed.
+pub fn load_skills(
+    profile: &ProfileManifest,
+    tools: &[ToolDefinition],
+) -> Result<Vec<AssistantSkill>, String> {
+    load_skills_from_value(profile.assistant.as_ref(), tools)
 }
 
 /// Merge enabled skill tools + instructions into a working profile view.

@@ -83,4 +83,8 @@ pub struct ResolvedProfile {
     pub name: String,
     pub kind: HostKind,
     pub modules: Vec<ModuleRow>,
+    /// Retained `[ai]` section from the source profile (if any).
+    pub ai: Option<toml::Value>,
+    /// Retained `[assistant]` section from the source profile (if any).
+    pub assistant: Option<toml::Value>,
 }

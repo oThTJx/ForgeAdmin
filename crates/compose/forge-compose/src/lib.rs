@@ -18,8 +18,8 @@ pub use capability_catalog::{
     CapabilityObservation, CAPABILITY_CATALOG_INSPECT_FORMAT,
 };
 pub use embedded::{
-    load_resolved, resolve_embedded, select_profile_source, BundleSource, EmbeddedProfile,
-    ProfileSource,
+    load_resolved, load_resolved_with_catalog, resolve_embedded, select_profile_source,
+    BundleSource, EmbeddedProfile, ProfileSource,
 };
 pub use error::{ComposeError, ComposeResult};
 pub use patch::{

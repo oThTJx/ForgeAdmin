@@ -47,6 +47,10 @@ import `forge-module-system` impl (ADR-023 / `check-dep-edges`).
     identity / org / authz / audit / files / jobs / events / workflow /
     search / analytics / observability.
 
+`modules.toml` lists inventory only (`id`, `crate`, `api`, `descriptor`,
+`contract_version`, `feature`, optional `build`). Do **not** put runtime
+`requires` there — dependencies and Seams belong on `ModuleDescriptor`.
+
 ## Boundaries
 
 - `forge-module-*` may depend on platform crates and other modules' `-api` only.
@@ -61,10 +65,19 @@ import `forge-module-system` impl (ADR-023 / `check-dep-edges`).
 
 See also [`scripts/ai-authoring/WIRING-CHECKLIST.md`](../scripts/ai-authoring/WIRING-CHECKLIST.md).
 
-1. Workspace member + `modules.toml` row  
-2. Host feature + `catalog::link_compiled_modules`  
-3. Bundle / profile enable  
-4. Export schema (`export-admin-schema`) and regenerate web spec/registry  
+1. Workspace member + `modules.toml` row + `node scripts/generate-module-registry.mjs`
+2. Host feature + typed `HostServices` / `module_builds` adapter when needed
+3. Bundle / profile enable (descriptor deps expanded by `resolve_with_catalog`)
+4. Export schema (`export-admin-schema`) and regenerate web spec/registry
 5. `check-modules` / `check-dep-edges` / `check-strip-matrix` / `check-admin-frontends`
 6. Capability Command sample (no CRUD): enable `module-distribution` or copy
    `scripts/ai-authoring/fixtures/refund-approval` shape (Destructive + approval)
+
+### Assistant Module (`forge.module.assistant`)
+
+- Cargo: `--features module-assistant` (pulls `module-ai`).
+- Profile: default Admin Profile does **not** enable the Module and does not
+  carry `[assistant.*]`. Use `apps/forge-admin/profile.assistant.toml`
+  (`bundles = ["base", "admin", "assistant"]`) or an explicit Module row.
+- Descriptor depends on `forge.module.ai` and requires seam `ai.model_gateway`.
+- Compiling the feature alone does not mount chat/KB routes.

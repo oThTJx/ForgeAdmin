@@ -1,0 +1,7 @@
+name = "assistant"
+
+# Opt-in AI assistant Module (operator chat, customer chat, KB).
+[[modules]]
+id = "assistant"
+module = "forge.module.assistant"
+enable = true

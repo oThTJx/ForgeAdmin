@@ -4,7 +4,7 @@ use forge_assistant::{ConversationState, ConversationStore, SessionId, StoreErro
 use forge_data::{Executor, Statement, Value as DataValue};
 use forge_data_postgres::PgDatabase;
 
-pub const SCHEMA_SQL: &str = r#"
+pub(crate) const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS assistant_conversation (
   session_id TEXT PRIMARY KEY,
   summary TEXT NOT NULL DEFAULT '',
@@ -14,21 +14,13 @@ CREATE TABLE IF NOT EXISTS assistant_conversation (
 "#;
 
 #[derive(Clone)]
-pub struct PgConversationStore {
+pub(crate) struct PgConversationStore {
     db: PgDatabase,
 }
 
 impl PgConversationStore {
-    pub fn new(db: &PgDatabase) -> Self {
+    pub(crate) fn new(db: &PgDatabase) -> Self {
         Self { db: db.clone() }
-    }
-
-    pub async fn ensure_schema(&self) -> Result<(), StoreError> {
-        self.db
-            .execute(Statement::new(SCHEMA_SQL, Vec::new()))
-            .await
-            .map(|_| ())
-            .map_err(|e| StoreError::Unavailable(e.to_string()))
     }
 
     fn load_state(&self, id: &SessionId) -> Result<Option<ConversationState>, StoreError> {

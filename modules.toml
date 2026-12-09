@@ -3,6 +3,8 @@
 # `api` empty until the module gains a `*-api` contract crate.
 # `build = "hostless"` uses the Module's zero-service builder directly from the
 # generated registry; omitted means the host adapter in `module_builds.rs`.
+# Runtime dependencies and Seams live on `ModuleDescriptor` only — do not
+# duplicate them here.
 
 [[module]]
 id = "forge.module.system"
@@ -11,7 +13,6 @@ api = "forge-module-system-api"
 descriptor = "catalog_descriptor"
 contract_version = "0.1.0"
 feature = ""
-requires = []
 
 [[module]]
 id = "forge.module.task"
@@ -20,7 +21,6 @@ api = ""
 descriptor = "catalog_descriptor"
 contract_version = "0.1.0"
 feature = ""
-requires = []
 
 [[module]]
 id = "forge.module.storage"
@@ -29,7 +29,6 @@ api = ""
 descriptor = "catalog_descriptor"
 contract_version = "0.1.0"
 feature = ""
-requires = []
 
 [[module]]
 id = "forge.module.messaging"
@@ -38,7 +37,6 @@ api = "forge-module-messaging-api"
 descriptor = "MessagingModule::catalog_descriptor"
 contract_version = "0.1.0"
 feature = ""
-requires = ["forge.module.task"]
 
 [[module]]
 id = "forge.module.integrations"
@@ -47,7 +45,6 @@ api = ""
 descriptor = "IntegrationsModule::catalog_descriptor"
 contract_version = "0.1.0"
 feature = ""
-requires = []
 
 [[module]]
 id = "forge.module.ai"
@@ -56,7 +53,14 @@ api = "forge-module-ai-api"
 descriptor = "catalog_descriptor"
 contract_version = "0.1.0"
 feature = "module-ai"
-requires = ["forge.module.integrations"]
+
+[[module]]
+id = "forge.module.assistant"
+crate = "forge-module-assistant"
+api = ""
+descriptor = "catalog_descriptor"
+contract_version = "0.1.0"
+feature = "module-assistant"
 
 [[module]]
 id = "forge.module.member"
@@ -65,7 +69,6 @@ api = ""
 descriptor = "MemberModule::catalog_descriptor"
 contract_version = "0.1.0"
 feature = "member"
-requires = ["forge.module.integrations"]
 
 [[module]]
 id = "forge.module.orders"
@@ -74,7 +77,6 @@ api = ""
 descriptor = "OrdersModule::catalog_descriptor"
 contract_version = "0.1.0"
 feature = "orders"
-requires = []
 
 [[module]]
 id = "forge.module.crm"
@@ -83,7 +85,6 @@ api = ""
 descriptor = "CrmModule::catalog_descriptor"
 contract_version = "0.1.0"
 feature = "crm"
-requires = []
 
 [[module]]
 id = "forge.module.distribution"
@@ -92,7 +93,6 @@ api = "forge-module-distribution-api"
 descriptor = "DistributionModule::catalog_descriptor"
 contract_version = "0.2.0"
 feature = "module-distribution"
-requires = []
 
 [[module]]
 id = "forge.module.mall"
@@ -101,7 +101,6 @@ api = ""
 descriptor = "MallModule::catalog_descriptor"
 contract_version = "0.2.0"
 feature = "module-mall"
-requires = ["forge.module.distribution"]
 
 [[module]]
 id = "forge.module.affiliate"
@@ -110,7 +109,6 @@ api = ""
 descriptor = "AffiliateModule::catalog_descriptor"
 contract_version = "0.2.0"
 feature = "module-affiliate"
-requires = ["forge.module.distribution"]
 
 [[module]]
 id = "forge.module.health"
@@ -120,7 +118,6 @@ descriptor = "catalog_descriptor"
 contract_version = "0.1.0"
 feature = "profile-health"
 build = "hostless"
-requires = []
 
 [[module]]
 id = "forge.module.worker"
@@ -130,7 +127,6 @@ descriptor = "catalog_descriptor"
 contract_version = "0.1.0"
 feature = "profile-worker"
 build = "hostless"
-requires = []
 
 [[module]]
 id = "forge.module.case_analysis"
@@ -139,4 +135,3 @@ api = ""
 descriptor = "catalog_descriptor"
 contract_version = "0.1.0"
 feature = "module-case-analysis"
-requires = []

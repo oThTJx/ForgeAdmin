@@ -1,8 +1,9 @@
 //! In-memory profile resolution (no repository tree required).
 
 use crate::error::{ComposeError, ComposeResult};
-use crate::patch::{load_bundle_file, load_profile_file, resolve_from_parts};
+use crate::patch::{load_bundle_file, load_profile_file, resolve_from_parts, resolve_with_catalog};
 use crate::types::{BundleManifest, ProfileManifest, ResolvedProfile};
+use forge_kernel::module::ModuleDescriptor;
 use std::path::{Path, PathBuf};
 
 /// Static profile + named bundle TOML snippets compiled into the binary.
@@ -112,6 +113,48 @@ pub fn load_resolved(
             let loaded =
                 bundles_for_source(&bundles, embedded).map_err(|e| format!("load bundles: {e}"))?;
             resolve_from_parts(manifest, &loaded).map_err(|e| format!("resolve profile: {e}"))
+        }
+    }
+}
+
+/// Like [`load_resolved`], but expands required Module dependencies and checks
+/// contract versions through `describe` (same path as [`resolve_with_catalog`]).
+pub fn load_resolved_with_catalog(
+    source: ProfileSource,
+    embedded: EmbeddedProfile,
+    mut describe: impl FnMut(&str) -> Option<ModuleDescriptor>,
+) -> Result<ResolvedProfile, String> {
+    match source {
+        ProfileSource::Embedded => {
+            let profile: ProfileManifest = toml::from_str(embedded.profile_toml)
+                .map_err(|e| format!("parse embedded profile: {e}"))?;
+            let bundles = parse_embedded_bundles(embedded.bundles)
+                .map_err(|e| format!("parse embedded bundles: {e}"))?;
+            resolve_with_catalog(&profile, &bundles, &mut describe)
+                .map_err(|e| format!("resolve embedded profile: {e}"))
+        }
+        ProfileSource::Dir(dir) => {
+            let profile_path = dir.join("profile.toml");
+            let profile = load_profile_file(&profile_path)
+                .map_err(|e| format!("load profile {}: {e}", profile_path.display()))?;
+            let bundles_dir = dir.join("bundles");
+            let bundles = if bundles_dir.is_dir() {
+                load_bundles_dir(&bundles_dir)
+                    .map_err(|e| format!("load bundles {}: {e}", bundles_dir.display()))?
+            } else {
+                parse_embedded_bundles(embedded.bundles)
+                    .map_err(|e| format!("parse embedded bundles: {e}"))?
+            };
+            resolve_with_catalog(&profile, &bundles, &mut describe)
+                .map_err(|e| format!("resolve profile: {e}"))
+        }
+        ProfileSource::File { profile, bundles } => {
+            let manifest = load_profile_file(&profile)
+                .map_err(|e| format!("load profile {}: {e}", profile.display()))?;
+            let loaded =
+                bundles_for_source(&bundles, embedded).map_err(|e| format!("load bundles: {e}"))?;
+            resolve_with_catalog(&manifest, &loaded, &mut describe)
+                .map_err(|e| format!("resolve profile: {e}"))
         }
     }
 }

@@ -93,6 +93,8 @@ Profile host 的 `catalog::describe(module_id)` **必须**返回真实 `Module::
 
 Profile 启用某 Module 但二进制未编入对应 Cargo feature → **启动失败**（`require_feature`），禁止静默少挂模块。Feature 只裁体积，不表达第二套启停协议；启停权威是 `profile.toml` + Bundle。
 
+依赖与 Seam **只**声明在 `ModuleDescriptor`（`depends_on` / `provides` / `requires`）。根 `modules.toml` 只登记 id / crate / feature / contract / descriptor；**禁止**再写运行时 `requires` 数组（与 descriptor 双源）。Compose `resolve_with_catalog` / `preflight_seams` 只读 descriptor。
+
 ### 2.4 Bundle / Profile / 薄宿主
 
 1. Bundle = `bundles/*.bundle.toml`（patch-by-id）。

@@ -220,6 +220,13 @@ pub struct AiAssembleSlots {
     pub credential_pool: std::sync::Arc<forge_model::CredentialPool>,
 }
 
+/// Typed assistant Module factory inputs (feature `module-assistant`).
+#[cfg(feature = "module-assistant")]
+#[derive(Clone)]
+pub struct AssistantAssembleSlots {
+    pub runtime: forge_module_assistant::AssistantRuntimeSlot,
+}
+
 /// Admin host path: typed [`HostServices`] then [`build_modules`].
 pub async fn assemble(
     db: &PgDatabase,
@@ -227,6 +234,7 @@ pub async fn assemble(
     messaging: Option<MessagingAssembleSlots>,
     extra: ExtraAssembleSlots,
     #[cfg(feature = "module-ai")] ai: Option<AiAssembleSlots>,
+    #[cfg(feature = "module-assistant")] assistant: Option<AssistantAssembleSlots>,
 ) -> Result<ModuleAssembly, String> {
     let executor: Arc<dyn Executor> = Arc::new(db.clone());
     #[cfg_attr(not(feature = "module-distribution"), allow(unused_mut))]
@@ -236,6 +244,8 @@ pub async fn assemble(
         extra,
         #[cfg(feature = "module-ai")]
         ai,
+        #[cfg(feature = "module-assistant")]
+        assistant,
         ..HostServices::default()
     };
     // Seed one DistributionService instance for distribution + mall/affiliate factories.

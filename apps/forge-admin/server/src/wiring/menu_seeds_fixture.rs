@@ -29,14 +29,12 @@ pub fn active_menu_seed_fixture() -> Vec<MenuSeed> {
     menus.extend(forge_module_case_analysis::contributed_menu_seeds());
     #[cfg(feature = "module-ai")]
     menus.extend(forge_module_ai::contributed_menu_seeds());
+    #[cfg(feature = "module-assistant")]
+    menus.extend(forge_module_assistant::contributed_menu_seeds(true));
 
-    #[cfg(any(feature = "assistant", feature = "mcp-http", feature = "agent-run"))]
+    #[cfg(any(feature = "mcp-http", feature = "agent-run"))]
     {
         let mut permission_codes: Vec<String> = Vec::new();
-        #[cfg(feature = "assistant")]
-        crate::wiring::assistant_contrib::append(&mut menus, &mut permission_codes);
-        #[cfg(feature = "assistant")]
-        crate::wiring::kb_contrib::append(&mut menus, &mut permission_codes);
         #[cfg(feature = "mcp-http")]
         crate::wiring::mcp_contrib::append(&mut menus, &mut permission_codes);
         #[cfg(feature = "agent-run")]

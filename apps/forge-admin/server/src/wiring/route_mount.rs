@@ -55,12 +55,6 @@ pub struct RouteMountInput {
     pub member_public: Option<forge_module_member::MemberPublicState>,
     #[cfg(feature = "member")]
     pub member_protected: Option<forge_module_member::MemberProtectedState>,
-    #[cfg(feature = "assistant")]
-    pub assistant: Option<crate::http::AssistantGateway>,
-    #[cfg(feature = "assistant")]
-    pub customer_assistant: Option<crate::http::CustomerAssistantGateway>,
-    #[cfg(all(feature = "assistant", feature = "assistant-kb"))]
-    pub kb: Option<crate::http::KbGateway>,
     #[cfg(feature = "mcp-http")]
     pub mcp: Option<crate::http::mcp::McpHttpState>,
     #[cfg(feature = "agent-run")]
@@ -239,24 +233,6 @@ pub fn mount_product_routes(
         protected_catalog.merge(mounted.catalog);
     }
 
-    #[cfg(feature = "assistant")]
-    if let Some(assistant) = input.assistant {
-        let mounted = crate::http::assistant::protected_routes(assistant);
-        protected = protected.merge(mounted.router);
-        protected_catalog.merge(mounted.catalog);
-    }
-    #[cfg(feature = "assistant")]
-    if let Some(customer) = input.customer_assistant {
-        let mounted = crate::http::customer_assistant::public_routes(customer);
-        public = public.merge(mounted.router);
-        public_catalog.merge(mounted.catalog);
-    }
-    #[cfg(all(feature = "assistant", feature = "assistant-kb"))]
-    if let Some(kb) = input.kb {
-        let mounted = crate::http::kb::protected_routes(kb);
-        protected = protected.merge(mounted.router);
-        protected_catalog.merge(mounted.catalog);
-    }
     #[cfg(feature = "mcp-http")]
     if let Some(mcp) = input.mcp {
         let mounted = crate::http::mcp::protected_routes(mcp);

@@ -23,9 +23,10 @@ pub use model_loop::{
     ROUTE_ASSISTANT_OPERATOR_CHAT,
 };
 pub use profile::{
-    load_profiles, load_profiles_from_toml, AssistantProfile, Audience, EscalationPolicy,
+    load_profiles, load_profiles_from_toml, load_profiles_from_value, AssistantProfile, Audience,
+    EscalationPolicy,
 };
-pub use skill::{apply_skills, load_skills, AssistantSkill};
+pub use skill::{apply_skills, load_skills, load_skills_from_value, AssistantSkill};
 #[cfg(feature = "kb")]
 pub use sources::{
     content_version, parse_index_file, DocAudience, DocHit, DocsToolSource, IndexedDoc, MemoryKb,

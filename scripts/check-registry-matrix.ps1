@@ -86,8 +86,19 @@ Assert-Same "module-case-analysis" `
     (Get-ModuleList @("--no-default-features", "--features", "module-case-analysis")) `
     ($core + @("forge.module.case_analysis"))
 
+Assert-Same "module-ai" `
+    (Get-ModuleList @("--no-default-features", "--features", "module-ai")) `
+    ($core + @("forge.module.ai"))
+
+# module-assistant / assistant alias pulls module-ai.
+Assert-Same "module-assistant" `
+    (Get-ModuleList @("--no-default-features", "--features", "module-assistant")) `
+    ($core + @("forge.module.ai", "forge.module.assistant"))
+
 $all = $core + @(
     "forge.module.affiliate",
+    "forge.module.ai",
+    "forge.module.assistant",
     "forge.module.case_analysis",
     "forge.module.crm",
     "forge.module.distribution",

@@ -136,8 +136,9 @@ not enable a Module that is absent from the Profile. See
 Common examples:
 
 ```powershell
-# Assistant, knowledge base, and assistant Admin UI/API
-cargo run -p forge-admin-server --features assistant
+# Assistant + KB: compile the Module, then enable it via Profile
+cargo run -p forge-admin-server --features module-assistant -- `
+  --profile apps/forge-admin/profile.assistant.toml
 
 # Read-only HTTP MCP endpoint
 cargo run -p forge-admin-server --features mcp-http

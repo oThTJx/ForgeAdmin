@@ -95,6 +95,8 @@ pub fn check_profile_compose(rows: &[ModuleRow]) -> CheckReport {
         name: profile.name.clone(),
         kind: profile.kind,
         modules: apply_patches(&[], &profile.modules),
+        ai: None,
+        assistant: None,
     };
     let _ = dump_profile(&resolved);
     match preflight_seams(&resolved, |module_id| {

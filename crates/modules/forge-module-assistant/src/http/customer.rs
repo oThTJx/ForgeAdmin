@@ -1,4 +1,4 @@
-//! Customer-facing assistant routes (feature `assistant`).
+//! Customer-facing assistant routes.
 
 use axum::extract::FromRequestParts;
 use axum::extract::State;
@@ -8,8 +8,8 @@ use axum::{Json, Router};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use forge_assistant::{
-    chat, customer_tool_allowlist, require_customer, AssistantRuntime, AssistantSession, ChatInput,
-    ChatReply, HandoffLog, SessionId, ToolCall,
+    chat, customer_tool_allowlist, require_customer, AssistantSession, ChatInput, ChatReply,
+    SessionId, ToolCall,
 };
 use forge_kernel::core::{AttrMap, Identity};
 use forge_web_axum::{PublicRouterContribution, RouteCatalog, WebError};
@@ -18,7 +18,8 @@ use http::{HeaderMap, Method};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::Sha256;
-use std::sync::Arc;
+
+use crate::runtime::AssistantRuntimeSlot;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -161,14 +162,6 @@ where
     }
 }
 
-/// DI bundle for customer assistant.
-#[derive(Clone)]
-pub struct CustomerAssistantGateway {
-    pub runtime: Arc<AssistantRuntime>,
-    pub profile: forge_assistant::AssistantProfile,
-    pub handoffs: Arc<HandoffLog>,
-}
-
 #[derive(Debug, Deserialize)]
 pub struct CustomerChatBody {
     pub message: String,
@@ -191,22 +184,29 @@ pub struct EscalateBody {
 /// `POST /assistant/chat` — requires a signed customer bearer token.
 pub async fn customer_assistant_chat(
     principal: CustomerPrincipal,
-    State(gateway): State<CustomerAssistantGateway>,
+    State(slot): State<AssistantRuntimeSlot>,
     Json(body): Json<CustomerChatBody>,
 ) -> Result<Json<serde_json::Value>, WebError> {
-    require_customer(&gateway.profile).map_err(WebError::Forbidden)?;
+    let state = slot.get().ok_or_else(|| {
+        WebError::Unavailable("assistant runtime not initialized".into())
+    })?;
+    let customer = state
+        .customer
+        .as_ref()
+        .ok_or_else(|| WebError::Unavailable("customer assistant not configured".into()))?;
+    require_customer(&customer.profile).map_err(WebError::Forbidden)?;
     // Operator-only tools must be absent from the catalog, not merely denied.
-    let _allow = customer_tool_allowlist(&gateway.profile);
+    let _allow = customer_tool_allowlist(&customer.profile);
     let session_id = customer_scoped_session_id(&principal.user_id, body.session_id)
         .map_err(WebError::BadRequest)?;
     let session = AssistantSession {
         id: SessionId(session_id),
         principal: principal.identity.clone(),
         permissions: Vec::new(),
-        profile: gateway.profile.clone(),
+        profile: customer.profile.clone(),
     };
     let reply = chat(
-        &gateway.runtime,
+        &customer.runtime,
         &session,
         ChatInput {
             message: body.message,
@@ -235,17 +235,24 @@ pub async fn customer_assistant_chat(
 /// `POST /assistant/escalate` — write one handoff record.
 pub async fn customer_assistant_escalate(
     principal: CustomerPrincipal,
-    State(gateway): State<CustomerAssistantGateway>,
+    State(slot): State<AssistantRuntimeSlot>,
     Json(body): Json<EscalateBody>,
 ) -> Result<Json<serde_json::Value>, WebError> {
-    require_customer(&gateway.profile).map_err(WebError::Forbidden)?;
+    let state = slot.get().ok_or_else(|| {
+        WebError::Unavailable("assistant runtime not initialized".into())
+    })?;
+    let customer = state
+        .customer
+        .as_ref()
+        .ok_or_else(|| WebError::Unavailable("customer assistant not configured".into()))?;
+    require_customer(&customer.profile).map_err(WebError::Forbidden)?;
     let session_id = body
         .session_id
         .unwrap_or_else(|| format!("cust:{}", principal.user_id));
-    let row = gateway.handoffs.escalate(
+    let row = customer.handoffs.escalate(
         session_id,
         principal.user_id.clone(),
-        gateway.profile.escalation.handoff_queue.clone(),
+        customer.profile.escalation.handoff_queue.clone(),
         body.note.unwrap_or_else(|| "customer escalate".into()),
     );
     Ok(Json(json!({
@@ -266,15 +273,15 @@ fn customer_scoped_session_id(
     Ok(format!("cust:{customer_id}:{label}"))
 }
 
-/// Public customer assistant routes (state already applied).
-pub fn public_routes(gateway: CustomerAssistantGateway) -> PublicRouterContribution {
+/// Public customer assistant routes backed by the deferred runtime slot.
+pub fn customer_routes(slot: AssistantRuntimeSlot) -> PublicRouterContribution {
     let catalog = RouteCatalog::new()
         .route(Method::POST, "/assistant/chat")
         .route(Method::POST, "/assistant/escalate");
     let router = Router::new()
         .route("/assistant/chat", post(customer_assistant_chat))
         .route("/assistant/escalate", post(customer_assistant_escalate))
-        .with_state(gateway);
+        .with_state(slot);
     PublicRouterContribution::new(router, catalog)
 }
 

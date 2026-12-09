@@ -16,8 +16,7 @@ pub use admin_plane::{
 };
 pub use noop_gateway::NoopAiGateway;
 pub use catalog::{
-    credential_is_admin_resource, menu_seeds, permission_codes, resource_definitions,
-    MENU_COMPONENT_KEYS,
+    credential_is_admin_resource, resource_definitions, MENU_COMPONENT_KEYS,
 };
 pub use routes::{
     build_http_state, legacy_admin_paths, owned_admin_paths, protected_routes, AiHttpState,
@@ -33,7 +32,12 @@ pub use store::{ControlPlaneStore, PgBudgetLedger, PgInvocationSink, PgMediaJobS
 
 /// Host fixture alias (matches other modules' `contributed_menu_seeds`).
 pub fn contributed_menu_seeds() -> Vec<forge_admin_runtime::MenuSeed> {
-    menu_seeds()
+    catalog::menu_seeds()
+}
+
+/// Permission codes contributed by this Module (Host fixtures / tests).
+pub fn contributed_permission_codes() -> Vec<&'static str> {
+    catalog::permission_codes()
 }
 
 use std::future::Future;
@@ -48,7 +52,7 @@ use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
 
-pub const MODULE_ID: &str = "forge.module.ai";
+pub use forge_module_ai_api::MODULE_ID;
 
 /// Lifecycle / Contribution owner.
 pub struct AiModule {
@@ -104,8 +108,8 @@ impl ContributedModule for AiModule {
     fn contribute(&self) -> ModuleResult<ModuleContributions> {
         Ok(ModuleContributions {
             migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
-            menus: MenuContribution::from_seeds(menu_seeds()),
-            permissions: PermissionContribution::from_codes(permission_codes()),
+            menus: MenuContribution::from_seeds(catalog::menu_seeds()),
+            permissions: PermissionContribution::from_codes(catalog::permission_codes()),
             resources: AdminResourceContribution::from_resources(resource_definitions()),
             protected_routes: protected_routes(self.http.clone()),
             ..ModuleContributions::default()

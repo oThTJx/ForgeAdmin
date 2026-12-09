@@ -1,0 +1,36 @@
+[package]
+name = "forge-module-assistant"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "First-class AI assistant Module (forge.module.assistant)"
+publish = false
+
+[dependencies]
+forge-kernel = { workspace = true }
+forge-module-ai-api = { workspace = true }
+forge-assistant = { workspace = true, features = ["kb", "postgres"] }
+forge-compose = { workspace = true }
+forge-agent = { workspace = true }
+forge-assembly = { workspace = true }
+forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
+forge-auth = { workspace = true, features = ["web"] }
+forge-web-axum = { workspace = true }
+forge-data = { workspace = true }
+forge-data-postgres = { workspace = true }
+axum = { workspace = true }
+http = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+tokio = { workspace = true }
+base64 = "0.22"
+hmac = "0.12"
+sha2 = "0.10"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+forge-auth = { workspace = true, features = ["web"] }

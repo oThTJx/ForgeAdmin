@@ -1,11 +1,9 @@
-//! `POST /admin/assistant/chat` — operator/customer assistant (feature `assistant`).
+//! `POST /admin/assistant/chat` — operator assistant.
 
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
-use forge_assistant::{
-    chat, AssistantRuntime, AssistantSession, ChatInput, ChatReply, SessionId, ToolCall,
-};
+use forge_assistant::{chat, AssistantSession, ChatInput, ChatReply, SessionId, ToolCall};
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
@@ -13,12 +11,9 @@ use http::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-/// DI handle for the process-local assistant runtime.
-#[derive(Clone)]
-pub struct AssistantGateway {
-    pub runtime: std::sync::Arc<AssistantRuntime>,
-    pub profile: forge_assistant::AssistantProfile,
-}
+use crate::runtime::AssistantRuntimeSlot;
+
+pub const PERMISSION_CHAT: &str = "assistant.chat";
 
 #[derive(Debug, Deserialize)]
 pub struct ChatRequestBody {
@@ -43,28 +38,31 @@ pub enum ChatResponseBody {
     },
 }
 
-/// Session-authenticated assistant chat. Feature-gated; requires `[ai]` + `assistant`.
+/// Session-authenticated operator assistant chat.
 pub async fn assistant_chat(
     user: CurrentUser,
-    State(gateway): State<AssistantGateway>,
+    State(slot): State<AssistantRuntimeSlot>,
     Json(body): Json<ChatRequestBody>,
 ) -> Result<Json<serde_json::Value>, WebError> {
     if !permissions_grant(
         user.user.permissions.iter().map(String::as_str),
-        crate::wiring::assistant_contrib::PERMISSION_CHAT,
+        PERMISSION_CHAT,
     ) {
         return Err(WebError::Forbidden("assistant.chat required".into()));
     }
+    let state = slot.get().ok_or_else(|| {
+        WebError::Unavailable("assistant runtime not initialized".into())
+    })?;
     let session_id = scoped_session_id(user.user.id.as_str(), body.session_id, &user.session_id)
         .map_err(WebError::BadRequest)?;
     let session = AssistantSession {
         id: SessionId(session_id),
         principal: user.identity.clone(),
         permissions: user.user.permissions.clone(),
-        profile: gateway.profile.clone(),
+        profile: state.operator.profile.clone(),
     };
     let reply = chat(
-        &gateway.runtime,
+        &state.operator.runtime,
         &session,
         ChatInput {
             message: body.message,
@@ -104,12 +102,12 @@ fn scoped_session_id(
     Ok(format!("{user_id}:{label}"))
 }
 
-/// Protected operator assistant routes (state already applied).
-pub fn protected_routes(gateway: AssistantGateway) -> RouterContribution {
+/// Protected operator assistant routes backed by the deferred runtime slot.
+pub fn operator_routes(slot: AssistantRuntimeSlot) -> RouterContribution {
     let catalog = RouteCatalog::new().route(Method::POST, "/admin/assistant/chat");
     let router = Router::new()
         .route("/admin/assistant/chat", post(assistant_chat))
-        .with_state(gateway);
+        .with_state(slot);
     RouterContribution::new(router, catalog)
 }
 

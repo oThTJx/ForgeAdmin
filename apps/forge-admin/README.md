@@ -1,7 +1,8 @@
 # Forge Admin
 
 开箱中后台产品：**Admin Profile**（`profile.toml` + `server` + `web`），模块来自 `crates/modules/`（清单 [`modules.toml`](../../modules.toml)）。  
-默认 feature：`orders` + `crm`（+ profile health/worker）。`profile.toml` 里的 `[ai]` / `[assistant]` / `[agent.runs]` 只是策略；要启用路由需 `--features assistant` / `agent-run` 等。  
+默认 feature：`orders` + `crm`（+ profile health/worker）。`profile.toml` 里的 `[ai]` / `[assistant]` / `[agent.runs]` 只是策略；要启用路由还需编译对应 Cargo feature，并对 Module 做 Profile 启用。  
+助手示例：`--features module-assistant -- --profile apps/forge-admin/profile.assistant.toml`（默认 Profile **不**启用该 Module，也不携带 `[assistant.*]` 策略）。  
 生态证明模块（mall/distribution/affiliate）默认 **不**进 Admin bundle。  
 前端是单一 Ant Design Pro SPA，内部分层为 `src/spec`（契约）→ `src/admin`（运行时）→ UI。详见 [docs/FRONTENDS.md](../../docs/FRONTENDS.md) 与 [ADR-021](../../docs/ADR/021-module-bundle-profile.md)。
 
