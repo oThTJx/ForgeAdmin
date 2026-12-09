@@ -323,6 +323,15 @@ pub enum VerificationChannel {
     Sms,
 }
 
+impl VerificationChannel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Email => "email",
+            Self::Sms => "sms",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VerificationDeliveryMode {
     Live,

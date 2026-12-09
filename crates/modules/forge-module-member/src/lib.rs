@@ -3,6 +3,7 @@
 mod auth;
 mod schema;
 mod store;
+pub mod verification;
 
 #[cfg(feature = "postgres")]
 mod pg_store;
