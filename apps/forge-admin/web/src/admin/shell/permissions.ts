@@ -33,6 +33,7 @@ const RESOURCE_LABEL_KEYS: Record<string, string> = {
   "messaging.campaign": "messaging.campaignsTitle",
   "messaging.delivery": "messaging.campaignsTitle",
   storage: "files.title",
+  "storage.policies": "storagePolicy.pageTitle",
   task: "jobs.title",
   integrations: "integrations.title",
   "integrations.mail": "integrations.permissionGroups.mail",

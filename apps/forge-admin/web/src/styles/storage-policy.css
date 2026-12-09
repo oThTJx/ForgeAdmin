@@ -1,0 +1,108 @@
+.fa-storage-config-tabs {
+  margin-top: 4px;
+}
+
+.fa-storage-policy-workbench {
+  display: grid;
+  gap: 24px;
+}
+
+.fa-storage-section-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+.fa-storage-section-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.fa-storage-section-header p {
+  margin: 4px 0 0;
+  color: var(--fa-text-2);
+}
+
+.fa-storage-revision {
+  color: var(--fa-text-2);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.fa-storage-boundary,
+.fa-storage-policy-list {
+  padding: 16px 18px;
+  border: 1px solid var(--fa-border);
+  border-radius: 12px;
+  background: var(--fa-surface-1);
+}
+
+.fa-storage-policy-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.fa-storage-policy-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--fa-border);
+  border-radius: 10px;
+  background: var(--fa-canvas);
+}
+
+.fa-storage-policy-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.fa-storage-policy-card p {
+  margin: 8px 0 0;
+  color: var(--fa-text-2);
+}
+
+.fa-storage-effective {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 12px 0 0;
+}
+
+.fa-storage-effective div {
+  min-width: 120px;
+}
+
+.fa-storage-effective dt {
+  color: var(--fa-text-2);
+  font-size: 0.8rem;
+}
+
+.fa-storage-effective dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+
+.fa-storage-policy-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+
+@media (max-width: 800px) {
+  .fa-storage-policy-card {
+    flex-direction: column;
+  }
+
+  .fa-storage-policy-card-actions {
+    flex-direction: row;
+  }
+}

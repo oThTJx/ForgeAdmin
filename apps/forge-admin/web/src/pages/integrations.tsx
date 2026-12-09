@@ -4,5 +4,5 @@ export {
   MailConfigPage,
   PaymentConfigPage,
   SmsConfigPage,
-  StorageConfigPage,
 } from "@/admin/modules/integrations/IntegrationsPage";
+export { StorageConfigPage } from "@/admin/modules/storage/StorageConfigPage";

@@ -72,10 +72,6 @@ export function SmsConfigPage() {
   return <IntegrationsKindPage kind="sms" />;
 }
 
-export function StorageConfigPage() {
-  return <IntegrationsKindPage kind="storage" />;
-}
-
 export function ChannelsConfigPage() {
   return <IntegrationsKindPage kind="channel" />;
 }
