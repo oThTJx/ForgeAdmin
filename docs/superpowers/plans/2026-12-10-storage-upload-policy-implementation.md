@@ -528,9 +528,9 @@ fn token_digest_binds_effective_policy() {
 }
 
 #[tokio::test]
-async fn generic_route_ignores_client_policy_key_and_snapshots_default() {
+async fn generic_route_rejects_client_policy_key() {
     let fx = intent_fixture().await;
-    let intent = fx
+    let response = fx
         .create_with_json(serde_json::json!({
             "filename": "a.png",
             "content_type": "image/png",
@@ -538,7 +538,7 @@ async fn generic_route_ignores_client_policy_key_and_snapshots_default() {
             "policy_key": "document"
         }))
         .await;
-    assert_eq!(intent.policy.policy_key, "default");
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -560,7 +560,7 @@ Run:
 ```powershell
 cargo test -p forge-storage token_digest_binds_effective_policy
 cargo test -p forge-module-storage uploaded_intent_rejects_second_claim
-cargo test -p forge-module-storage generic_route_ignores_client_policy_key_and_snapshots_default
+cargo test -p forge-module-storage generic_route_rejects_client_policy_key
 cargo test -p forge-module-storage in_flight_intent_keeps_policy_snapshot_after_policy_update
 ```
 
@@ -576,7 +576,7 @@ Claim only `pending` or lease-expired `uploading` rows atomically. Mark success 
 
 - [ ] **Step 5: Bind routes through the typed reservation API**
 
-Implement one internal reservation function that accepts a server-owned policy key. The generic route always passes `"default"`; no DTO field can select a policy. Feature-specific server handlers may pass another key after their own authorization. Resolve and snapshot the policy during intent creation. Use `intent.policy.upload_intent_ttl_secs` when calculating expiry and `intent.policy.quota_bytes_per_owner` for both early quota checks and completion. Include the policy digest in the signed upload token and compare it in the proxy.
+Implement one internal reservation function that accepts a server-owned policy key. The generic route always passes `"default"`; its DTO uses `deny_unknown_fields`, so a request containing `policy_key` returns 400. Feature-specific server handlers may pass another key after their own authorization. Resolve and snapshot the policy during intent creation. Use `intent.policy.upload_intent_ttl_secs` when calculating expiry and `intent.policy.quota_bytes_per_owner` for both early quota checks and completion. Include the policy digest in the signed upload token and compare it in the proxy.
 
 - [ ] **Step 6: Run focused tests**
 

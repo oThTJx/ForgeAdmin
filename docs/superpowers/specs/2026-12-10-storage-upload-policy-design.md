@@ -200,6 +200,8 @@ max_image_pixels = min(boundary.max_image_pixels, policy.max_image_pixels_overri
 Storage Module 暴露的内部 intent 创建函数接收已经解析的服务端策略绑定，
 不接受来自浏览器的裸 `policy_key`。通用文件库路由只解析 `default`。绑定
 指向不存在或已停用的策略时 fail closed，不回退到 `default` 或全局最大值。
+通用 HTTP DTO 使用 `deny_unknown_fields`；请求中出现 `policy_key` 等未知字段
+时直接返回 400。
 
 实现应提供一个 typed internal upload reservation API，供其他服务端上传入口
 以常量或受控配置绑定策略 key。通用 HTTP request 不包含 policy key；业务
