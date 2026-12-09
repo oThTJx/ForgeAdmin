@@ -185,6 +185,7 @@ pub struct IntegrationsAssembleSlots {
     pub payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot,
     pub payment_job_queue: forge_module_integrations::PaymentJobQueueSlot,
     pub ai_vault: forge_module_integrations::AiVaultSlot,
+    pub secrets: forge_module_integrations::SecretStoreSlot,
 }
 
 /// Optional member store when forge.module.member is compiled + enabled.

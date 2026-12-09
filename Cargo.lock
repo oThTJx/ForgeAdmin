@@ -1864,6 +1864,7 @@ dependencies = [
  "forge-module-worker",
  "forge-obs",
  "forge-run",
+ "forge-secret",
  "forge-seed",
  "forge-storage",
  "forge-storage-s3",
@@ -2294,6 +2295,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-module-ai-api"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "forge-module-case-analysis"
 version = "0.1.0"
 dependencies = [
@@ -2382,6 +2393,7 @@ dependencies = [
  "forge-data-postgres",
  "forge-jobs",
  "forge-kernel",
+ "forge-secret",
  "forge-web-axum",
  "http 1.6.0",
  "rsa",
@@ -2631,6 +2643,18 @@ dependencies = [
  "thiserror",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "forge-secret"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "forge-config",
+ "forge-kernel",
+ "serde",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

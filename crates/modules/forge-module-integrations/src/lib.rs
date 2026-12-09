@@ -9,7 +9,11 @@ mod schema;
 mod vault;
 mod webhooks;
 
-pub use ai_vault::{empty_ai_vault, AiVaultSlot, AiVaultSnapshot, AiVaultState, SharedAiVault};
+pub use ai_vault::{
+    empty_ai_vault, empty_platform_secrets, platform_secrets_slot, AiVaultSlot, AiVaultSnapshot,
+    AiVaultState, SharedAiVault,
+};
+pub use forge_secret::{SecretRef, SecretStore, SecretStoreSlot};
 pub use catalog::{catalog, catalog_json, find as find_provider, ProviderDef};
 #[cfg(feature = "postgres")]
 pub use payment_events::PgPaymentEventStore;
@@ -260,6 +264,7 @@ impl IntegrationsModule {
             .expect("CARGO_PKG_VERSION must be valid semver")
             .provides("integrations.vault")
             .provides("integrations.payments")
+            .provides("platform.secrets")
     }
 }
 
@@ -270,6 +275,7 @@ pub fn build(
     payment_member_auth: PaymentMemberAuthSlot,
     payment_job_queue: PaymentJobQueueSlot,
     ai_vault: AiVaultSlot,
+    secrets: SecretStoreSlot,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
     // Slots required so host fail-closed; request path uses host-mounted State.
     let _ = (
@@ -279,6 +285,7 @@ pub fn build(
         payment_member_auth,
         payment_job_queue,
         ai_vault,
+        secrets,
     );
     Ok(Arc::new(IntegrationsModule))
 }

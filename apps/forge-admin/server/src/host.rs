@@ -124,6 +124,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let objects0 = crate::config::build_object_store(&config).await?;
 
     let ai_vault = forge_module_integrations::empty_ai_vault();
+    let platform_secrets = forge_module_integrations::empty_platform_secrets();
     let (email_driver, sms_driver, objects_driver, integrations_slots, vault_for_wechat) =
         if integrations_enabled {
             let pepper =
@@ -132,13 +133,15 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 forge_module_integrations::PgConnectionStore::with_pepper(db.clone(), &pepper)
                     .map_err(|e| format!("integrations vault: {e}"))?,
             );
-            let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_ai_vault(
-                store.clone(),
-                email0,
-                sms0,
-                objects0,
-                ai_vault.clone(),
-            );
+            let runtime =
+                wiring::integrations_runtime::IntegrationsRuntime::with_ai_vault_and_secrets(
+                    store.clone(),
+                    email0,
+                    sms0,
+                    objects0,
+                    ai_vault.clone(),
+                    platform_secrets.clone(),
+                );
             if let Err(e) = runtime.boot_apply_all().await {
                 // Do not abort boot — operators fix vault via Admin; failures are logged
                 // and each connection is marked `apply_error` for health/status surfaces.
@@ -278,6 +281,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 shared_job_queue.clone(),
             )),
             ai_vault: forge_module_integrations::AiVaultSlot(ai_vault),
+            secrets: forge_module_integrations::platform_secrets_slot(platform_secrets.clone()),
         }
     });
 

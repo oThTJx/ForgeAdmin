@@ -1,6 +1,13 @@
 //! Admin-vault AI credentials (HotSwap; no process env mutation).
+//!
+//! Platform [`forge_secret::SecretStore`] is the durable/ref-based secret seam
+//! (`ai/credential/<id>`). [`AiVaultState`] remains the live HotSwap map used by
+//! the current OpenAI-compat gateway until the unified AI Module cutover.
 
 use forge_kernel::HotSwap;
+use forge_secret::{
+    CompositeSecretStore, EnvSecretStore, MemorySecretStore, SecretStore, SecretStoreSlot,
+};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -40,4 +47,16 @@ pub struct AiVaultSlot(pub SharedAiVault);
 
 pub fn empty_ai_vault() -> SharedAiVault {
     HotSwap::shared(Arc::new(AiVaultState::default()))
+}
+
+/// Empty platform secret store (env + in-memory vault).
+pub fn empty_platform_secrets() -> Arc<dyn SecretStore> {
+    Arc::new(CompositeSecretStore::new(
+        EnvSecretStore::new(),
+        MemorySecretStore::default(),
+    ))
+}
+
+pub fn platform_secrets_slot(store: Arc<dyn SecretStore>) -> SecretStoreSlot {
+    SecretStoreSlot::new(store)
 }

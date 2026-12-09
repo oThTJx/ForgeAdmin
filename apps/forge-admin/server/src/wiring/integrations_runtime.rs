@@ -9,9 +9,12 @@ use forge_contracts::storage::{
 };
 use forge_kernel::HotSwap;
 use forge_messaging_smtp::SmtpEmailTransport;
-use forge_module_integrations::{empty_ai_vault, ConnectionStore, IntegrationApply, SharedAiVault};
+use forge_module_integrations::{
+    empty_ai_vault, empty_platform_secrets, ConnectionStore, IntegrationApply, SharedAiVault,
+};
 use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
 use forge_module_messaging_api::{EmailTransport, MsgFuture, SmsMessage, SmsTransport};
+use forge_secret::SecretStore;
 use std::sync::Arc;
 
 /// Process-wide swappable drivers bound once into messaging/storage DI.
@@ -21,6 +24,7 @@ pub struct IntegrationsRuntime {
     pub sms: Arc<HotSwap<dyn SmsTransport>>,
     pub objects: Arc<HotSwap<dyn ObjectStore>>,
     pub ai_vault: SharedAiVault,
+    pub secrets: Arc<dyn SecretStore>,
 }
 
 impl IntegrationsRuntime {
@@ -40,12 +44,31 @@ impl IntegrationsRuntime {
         objects: Arc<dyn ObjectStore>,
         ai_vault: SharedAiVault,
     ) -> Arc<Self> {
+        Self::with_ai_vault_and_secrets(
+            store,
+            email,
+            sms,
+            objects,
+            ai_vault,
+            empty_platform_secrets(),
+        )
+    }
+
+    pub fn with_ai_vault_and_secrets(
+        store: Arc<dyn ConnectionStore>,
+        email: Arc<dyn EmailTransport>,
+        sms: Arc<dyn SmsTransport>,
+        objects: Arc<dyn ObjectStore>,
+        ai_vault: SharedAiVault,
+        secrets: Arc<dyn SecretStore>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             store,
             email: HotSwap::shared(email),
             sms: HotSwap::shared(sms),
             objects: HotSwap::shared(objects),
             ai_vault,
+            secrets,
         })
     }
 
