@@ -27,6 +27,7 @@ vi.mock("@/forge-client", () => ({
     members: {
       list: (query: { start?: number; limit?: number; q?: string }) => listMembers(query),
       get: async () => ({ data: null }),
+      setTestOnly: async () => ({ data: null }),
     },
   },
 }));

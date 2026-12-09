@@ -417,6 +417,43 @@ export function createAdminApi(client: AdminApiHttpClient) {
           `/admin/integrations/${encodeURIComponent(providerKey)}/test`,
           body,
         ),
+      verificationPolicies: () =>
+        client.get<{
+          data: Array<{
+            channel: "email" | "sms";
+            test_mode: boolean;
+            test_recipients: string[];
+          }>;
+        }>("/admin/integrations/verification-policies"),
+      putVerificationPolicy: (
+        channel: "email" | "sms",
+        body: { test_mode: boolean; test_recipients: string[] },
+      ) =>
+        client.put<{
+          data: {
+            channel: "email" | "sms";
+            test_mode: boolean;
+            test_recipients: string[];
+          };
+        }>(`/admin/integrations/verification-policies/${channel}`, body),
+      verificationTestMessages: () =>
+        client.get<{
+          data: Array<{
+            id: string;
+            challenge_key: string;
+            channel: "email" | "sms";
+            destination_masked: string;
+            expires_at: number;
+            created_at: number;
+            revealed_at?: number | null;
+            revealed_by?: string | null;
+          }>;
+        }>("/admin/integrations/test-messages"),
+      revealVerificationTestMessage: (id: string) =>
+        client.post<{ code: string }>(
+          `/admin/integrations/test-messages/${encodeURIComponent(id)}/reveal`,
+          {},
+        ),
     },
 
     payment: {
@@ -635,6 +672,11 @@ export function createAdminApi(client: AdminApiHttpClient) {
       revokeSessions: (id: string) =>
         client.post<{ ok: boolean; sessions_revoked?: number }>(
           `/admin/members/${encodeURIComponent(id)}/revoke-sessions`,
+        ),
+      setTestOnly: (id: string, testOnly: boolean) =>
+        client.post<{ data: Record<string, unknown> }>(
+          `/admin/members/${encodeURIComponent(id)}/test-only`,
+          { test_only: testOnly },
         ),
     },
 

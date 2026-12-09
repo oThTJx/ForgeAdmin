@@ -14,11 +14,13 @@ import { tableLoading } from "../shell/table-loading";
 
 type MemberRow = {
   id: string;
+  email?: string | null;
   mobile?: string | null;
   nickname?: string;
   avatar?: string;
   status?: string;
   last_login_at?: string | null;
+  test_only?: boolean;
 };
 
 type MemberListInput = {
@@ -45,6 +47,7 @@ export function MembersPage() {
     () => [
       { key: "id", label: "ID" },
       { key: "mobile", label: t("members.mobile") },
+      { key: "email", label: t("members.email") },
       { key: "nickname", label: t("members.nickname") },
       { key: "last_login_at", label: t("members.lastLogin") },
       { key: "status", label: t("members.status") },
@@ -110,7 +113,7 @@ export function MembersPage() {
     }
   };
 
-  const runAction = async (action: "enable" | "disable" | "revoke") => {
+  const runAction = async (action: "enable" | "disable" | "revoke" | "test-only") => {
     if (!detail) return;
     setActing(true);
     try {
@@ -122,6 +125,10 @@ export function MembersPage() {
         const res = await adminApi.members.disable(detail.id);
         setDetail((res.data ?? null) as MemberRow | null);
         message.success(t("members.disabledOk"));
+      } else if (action === "test-only") {
+        const res = await adminApi.members.setTestOnly(detail.id, !detail.test_only);
+        setDetail((res.data ?? null) as MemberRow | null);
+        message.success(t("members.testOnlyUpdated"));
       } else {
         await adminApi.members.revokeSessions(detail.id);
         message.success(t("members.revokeOk"));
@@ -150,6 +157,12 @@ export function MembersPage() {
         dataIndex: "mobile",
         hideInSearch: true,
         hideInTable: !visible.has("mobile"),
+      },
+      {
+        title: t("members.email"),
+        dataIndex: "email",
+        hideInSearch: true,
+        hideInTable: !visible.has("email"),
       },
       {
         title: t("members.nickname"),
@@ -303,6 +316,10 @@ export function MembersPage() {
               <div>{detail.mobile || "—"}</div>
             </div>
             <div>
+              <Typography.Text type="secondary">{t("members.email")}</Typography.Text>
+              <div>{detail.email || "—"}</div>
+            </div>
+            <div>
               <Typography.Text type="secondary">{t("members.nickname")}</Typography.Text>
               <div>{detail.nickname || "—"}</div>
             </div>
@@ -319,6 +336,12 @@ export function MembersPage() {
               </div>
             </div>
             <Space wrap>
+              <Button
+                loading={acting}
+                onClick={() => void runAction("test-only")}
+              >
+                {detail.test_only ? t("members.clearTestOnly") : t("members.markTestOnly")}
+              </Button>
               {detail.status === "active" ? (
                 <Popconfirm
                   title={`${t("members.disable")}?`}

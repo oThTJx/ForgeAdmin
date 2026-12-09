@@ -34,6 +34,10 @@ export const adminQueryKeys = {
   },
   integrations: {
     providers: (kind: string) => [admin, "integrations", "providers", kind] as const,
+    verificationPolicies: [admin, "integrations", "verification-policies"] as const,
+    verificationPolicy: (channel: string) =>
+      [admin, "integrations", "verification-policies", channel] as const,
+    verificationTestMessages: [admin, "integrations", "verification-test-messages"] as const,
   },
   storage: {
     all: () => [admin, "storage"] as const,
