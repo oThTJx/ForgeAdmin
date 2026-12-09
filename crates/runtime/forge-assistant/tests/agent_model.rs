@@ -47,7 +47,7 @@ impl AiGateway for RecordingGateway {
             }
             let items = self.response_items.lock().expect("poison").clone();
             let text = self.response_text.lock().expect("poison").clone();
-            Ok(InvocationOutcome::Completed(AiModelResponse {
+            Ok(InvocationOutcome::Completed(Box::new(AiModelResponse {
                 invocation_id: "inv_1".into(),
                 route: invocation.route,
                 operation: OperationKind::Chat,
@@ -79,7 +79,7 @@ impl AiGateway for RecordingGateway {
                     rate_delayed_ms: 0,
                 }],
                 finish_reason: Some("tool_calls".into()),
-            }))
+            })))
         })
     }
 
@@ -97,7 +97,9 @@ impl AiGateway for RecordingGateway {
 
     fn poll_media<'a>(&'a self, _ctx: CallContext, _handle: MediaJobHandle) -> MediaJobFuture<'a> {
         Box::pin(async {
-            Err(AiError::unsupported_operation(OperationKind::VideoGeneration))
+            Err(AiError::unsupported_operation(
+                OperationKind::VideoGeneration,
+            ))
         })
     }
 }

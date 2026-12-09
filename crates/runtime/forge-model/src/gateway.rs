@@ -23,11 +23,10 @@ use crate::admission::{
     AdmissionContext, AdmissionController, AdmissionDecision, AdmissionLease, RateLimitScope,
 };
 use crate::billing::{estimate_cost, settle_cost};
-use crate::budget::{BudgetLedger, BudgetLease, BudgetRequest};
+use crate::budget::{BudgetLease, BudgetLedger, BudgetRequest};
 use crate::credential::{CredentialContext, CredentialPool};
 use crate::persistence::{
-    AttemptRecord, InvocationFinish, InvocationSink, InvocationStart, MediaJobSink,
-    PromptSnapshot,
+    AttemptRecord, InvocationFinish, InvocationSink, InvocationStart, MediaJobSink, PromptSnapshot,
 };
 use crate::prompt::{compile_prompt, PromptStore};
 use crate::route::{RouteContext, RouteResolveError, RouteResolver};
@@ -105,15 +104,17 @@ impl ModelGatewayBuilder {
             control_plane: self.control_plane.ok_or_else(|| {
                 AiError::invalid_request("ModelGatewayBuilder missing control_plane")
             })?,
-            adapters: Arc::new(self.adapters.ok_or_else(|| {
-                AiError::invalid_request("ModelGatewayBuilder missing adapters")
-            })?),
+            adapters: Arc::new(
+                self.adapters.ok_or_else(|| {
+                    AiError::invalid_request("ModelGatewayBuilder missing adapters")
+                })?,
+            ),
             credentials: self.credentials.ok_or_else(|| {
                 AiError::invalid_request("ModelGatewayBuilder missing credentials")
             })?,
-            admission: self.admission.ok_or_else(|| {
-                AiError::invalid_request("ModelGatewayBuilder missing admission")
-            })?,
+            admission: self
+                .admission
+                .ok_or_else(|| AiError::invalid_request("ModelGatewayBuilder missing admission"))?,
             budget: self.budget,
             prompts: self.prompts.unwrap_or_else(|| Arc::new(PromptStore::new())),
             invocations: self.invocations.ok_or_else(|| {
@@ -209,10 +210,7 @@ impl UnifiedModelGateway {
         .map_err(map_route_err)?;
 
         let prompt_snapshot = self.compile_prompt_snapshot(&resolved, &invocation.request)?;
-        let invocation_id = format!(
-            "inv_{}",
-            INVOCATION_SEQ.fetch_add(1, Ordering::Relaxed)
-        );
+        let invocation_id = format!("inv_{}", INVOCATION_SEQ.fetch_add(1, Ordering::Relaxed));
 
         self.invocations.start(InvocationStart {
             invocation_id: invocation_id.clone(),
@@ -225,14 +223,11 @@ impl UnifiedModelGateway {
             tenant_id: ctx.tenant_id.clone(),
         })?;
 
-        let mut finish_guard = FinishGuard::new(Arc::clone(&self.invocations), invocation_id.clone());
+        let mut finish_guard =
+            FinishGuard::new(Arc::clone(&self.invocations), invocation_id.clone());
 
         let estimated_tokens = estimate_tokens(&invocation.request);
-        let mut tenant_budget = self.reserve_tenant_budget(
-            &ctx,
-            &resolved,
-            estimated_tokens,
-        )?;
+        let mut tenant_budget = self.reserve_tenant_budget(&ctx, &resolved, estimated_tokens)?;
 
         let first_connection = resolved
             .ordered_targets
@@ -241,17 +236,15 @@ impl UnifiedModelGateway {
             .unwrap_or_default();
 
         let policy_id = resolved.admission.clone();
-        let (mut connection_lease, mut connection_delayed) = self.acquire(
-            &AdmissionContext {
-                scope: RateLimitScope::Connection(first_connection),
-                now_unix_ms: now_unix_ms(),
-                estimated_tokens,
-                tenant_id: ctx.tenant_id.clone(),
-                budget_micros: None,
-                reserve_micros: None,
-                policy_id: policy_id.clone(),
-            },
-        )?;
+        let (mut connection_lease, mut connection_delayed) = self.acquire(&AdmissionContext {
+            scope: RateLimitScope::Connection(first_connection),
+            now_unix_ms: now_unix_ms(),
+            estimated_tokens,
+            tenant_id: ctx.tenant_id.clone(),
+            budget_micros: None,
+            reserve_micros: None,
+            policy_id: policy_id.clone(),
+        })?;
 
         let mut attempts = Vec::new();
         let mut last_error: Option<AiError> = None;
@@ -321,8 +314,7 @@ impl UnifiedModelGateway {
                 }) {
                     Ok(v) => v,
                     Err(err) => {
-                        self.credentials
-                            .record_failure(&cred_id, err.code());
+                        self.credentials.record_failure(&cred_id, err.code());
                         last_error = Some(err);
                         break;
                     }
@@ -339,8 +331,7 @@ impl UnifiedModelGateway {
                 }) {
                     Ok(v) => v,
                     Err(err) => {
-                        self.credentials
-                            .record_failure(&cred_id, err.code());
+                        self.credentials.record_failure(&cred_id, err.code());
                         last_error = Some(err);
                         break;
                     }
@@ -398,8 +389,8 @@ impl UnifiedModelGateway {
                             &RateLimitScope::Credential(cred_id.clone()),
                             &outcome.feedback,
                         );
-                        let cost = settle_cost(&target.deployment.billing, &outcome.usage)
-                            .unwrap_or(0);
+                        let cost =
+                            settle_cost(&target.deployment.billing, &outcome.usage).unwrap_or(0);
                         dep_lease.commit_budget(cost);
                         cred_lease.commit_budget(cost);
                         connection_lease.commit_budget(cost);
@@ -443,7 +434,7 @@ impl UnifiedModelGateway {
                             finish_reason: outcome.finish_reason.clone(),
                         })?;
 
-                        return Ok(InvocationOutcome::Completed(ModelResponse {
+                        return Ok(InvocationOutcome::Completed(Box::new(ModelResponse {
                             invocation_id,
                             route: invocation.route,
                             operation,
@@ -463,7 +454,7 @@ impl UnifiedModelGateway {
                             usage: outcome.usage,
                             attempts,
                             finish_reason: outcome.finish_reason,
-                        }));
+                        })));
                     }
                     Ok(DispatchResult::Accepted(state)) => {
                         self.media_jobs.create(state.clone())?;
@@ -595,7 +586,9 @@ impl UnifiedModelGateway {
             output_tokens: estimated_tokens / 2,
             ..Usage::default()
         };
-        let reserve = estimate_cost(&first.deployment.billing, &usage).unwrap_or(1).max(1);
+        let reserve = estimate_cost(&first.deployment.billing, &usage)
+            .unwrap_or(1)
+            .max(1);
         // Ceiling comes from attached ledger policy at call sites; use a wide default here.
         let budget_micros = reserve.saturating_mul(1_000).max(reserve);
         Ok(Some(ledger.reserve(&BudgetRequest {
@@ -605,18 +598,13 @@ impl UnifiedModelGateway {
         })?))
     }
 
-    fn acquire(
-        &self,
-        ctx: &AdmissionContext,
-    ) -> Result<(AdmissionLease, u64), AiError> {
+    fn acquire(&self, ctx: &AdmissionContext) -> Result<(AdmissionLease, u64), AiError> {
         match self.admission.acquire(ctx) {
             AdmissionDecision::Allowed {
                 lease,
                 rate_delayed_ms,
-            } => Ok((lease, rate_delayed_ms)),
-            AdmissionDecision::Denied {
-                code, message, ..
-            } => Err(AiError::new(code, message)),
+            } => Ok((*lease, rate_delayed_ms)),
+            AdmissionDecision::Denied { code, message, .. } => Err(AiError::new(code, message)),
         }
     }
 
@@ -670,10 +658,7 @@ impl UnifiedModelGateway {
         .map_err(map_route_err)?;
 
         let prompt_snapshot = self.compile_prompt_snapshot(&resolved, &invocation.request)?;
-        let invocation_id = format!(
-            "inv_{}",
-            INVOCATION_SEQ.fetch_add(1, Ordering::Relaxed)
-        );
+        let invocation_id = format!("inv_{}", INVOCATION_SEQ.fetch_add(1, Ordering::Relaxed));
 
         self.invocations.start(InvocationStart {
             invocation_id: invocation_id.clone(),
@@ -911,7 +896,10 @@ impl UnifiedModelGateway {
         let err = last_error.unwrap_or_else(|| {
             AiError::new(
                 error_codes::AI_NO_ELIGIBLE_DEPLOYMENT,
-                format!("no stream-capable deployment for route `{}`", invocation.route),
+                format!(
+                    "no stream-capable deployment for route `{}`",
+                    invocation.route
+                ),
             )
         });
         finish_guard.complete(InvocationFinish {
@@ -1148,7 +1136,8 @@ impl StreamSession {
         // Incomplete stream with prior output: retain budget reservation for reconcile.
         if self.emitted {
             let _ = self.tenant_budget.take();
-        } else if let (Some(ledger), Some(lease)) = (self.budget.as_ref(), self.tenant_budget.take())
+        } else if let (Some(ledger), Some(lease)) =
+            (self.budget.as_ref(), self.tenant_budget.take())
         {
             ledger.release(lease);
         }
@@ -1245,15 +1234,14 @@ fn governed_adapter_stream(
                     ..
                 })) => {
                     let response = match session.take() {
-                        Some(mut s) => match s.finalize_completed(
-                            output,
-                            usage,
-                            feedback,
-                            finish_reason,
-                        ) {
-                            Ok(r) => Ok(StreamEvent::Completed { response: r }),
-                            Err(err) => Err(err),
-                        },
+                        Some(mut s) => {
+                            match s.finalize_completed(*output, usage, feedback, finish_reason) {
+                                Ok(r) => Ok(StreamEvent::Completed {
+                                    response: Box::new(r),
+                                }),
+                                Err(err) => Err(err),
+                            }
+                        }
                         None => Err(AiError::invalid_request("stream session missing")),
                     };
                     Some((response, (stream, None, true)))

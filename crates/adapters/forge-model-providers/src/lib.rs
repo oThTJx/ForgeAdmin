@@ -4,8 +4,8 @@
 
 #![forbid(unsafe_code)]
 
-mod common;
 pub mod anthropic_messages;
+mod common;
 pub mod http;
 pub mod media;
 pub mod openai_chat;

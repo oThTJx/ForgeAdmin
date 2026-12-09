@@ -160,12 +160,16 @@ impl AdminPlane {
 
     pub fn candidate(&self) -> Result<ControlPlaneCandidate, AiError> {
         let state = self.state.lock().expect("admin plane");
-        let mut candidate = ControlPlaneCandidate::default();
-        candidate.connections = state.connections.clone();
-        candidate.deployments = state.deployments.clone();
+        let mut candidate = ControlPlaneCandidate {
+            connections: state.connections.clone(),
+            deployments: state.deployments.clone(),
+            ..ControlPlaneCandidate::default()
+        };
         for route in &state.routes {
             if let Some(tenant) = &route.tenant_id {
-                candidate.routes.insert_tenant(tenant.clone(), route.clone());
+                candidate
+                    .routes
+                    .insert_tenant(tenant.clone(), route.clone());
             } else {
                 candidate.routes.insert_global(route.clone());
             }
@@ -199,10 +203,7 @@ impl AdminPlane {
             state.rate_limits = candidate.admission_policies.by_id.clone();
             state.budgets = candidate.budget_policies.by_id.clone();
             state.prompts = prompts;
-            state.credentials = credentials
-                .into_iter()
-                .map(|c| (c.id.clone(), c))
-                .collect();
+            state.credentials = credentials.into_iter().map(|c| (c.id.clone(), c)).collect();
         }
         if let Some(pool) = &self.credential_pool {
             for cred in self.credentials_for_pool() {
@@ -297,7 +298,10 @@ impl AdminPlane {
         Ok(())
     }
 
-    pub async fn list_credentials(&self, connection_id: &str) -> Result<Vec<CredentialView>, AiError> {
+    pub async fn list_credentials(
+        &self,
+        connection_id: &str,
+    ) -> Result<Vec<CredentialView>, AiError> {
         let creds: Vec<ProviderCredential> = self
             .state
             .lock()
@@ -332,9 +336,7 @@ impl AdminPlane {
         {
             let state = self.state.lock().expect("admin plane");
             if state.credentials.values().any(|c| {
-                c.connection_id == cred.connection_id
-                    && c.label == cred.label
-                    && c.id != cred.id
+                c.connection_id == cred.connection_id && c.label == cred.label && c.id != cred.id
             }) {
                 return Err(AiError::invalid_request(format!(
                     "duplicate credential label `{}`",
@@ -458,11 +460,11 @@ impl AdminPlane {
     pub async fn delete_deployment(&self, id: &str) -> Result<(), AiError> {
         {
             let state = self.state.lock().expect("admin plane");
-            if state.routes.iter().any(|r| {
-                r.targets
-                    .iter()
-                    .any(|t| t.deployment_id == id)
-            }) {
+            if state
+                .routes
+                .iter()
+                .any(|r| r.targets.iter().any(|t| t.deployment_id == id))
+            {
                 return Err(AiError::invalid_request(
                     "deployment still referenced by routes",
                 ));
@@ -781,7 +783,15 @@ impl AdminPlane {
             return Ok(Vec::new());
         };
         store
-            .list_invocations(route, tenant_id, status, from_unix_ms, to_unix_ms, limit, offset)
+            .list_invocations(
+                route,
+                tenant_id,
+                status,
+                from_unix_ms,
+                to_unix_ms,
+                limit,
+                offset,
+            )
             .await
     }
 

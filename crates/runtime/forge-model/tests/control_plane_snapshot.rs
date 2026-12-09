@@ -74,11 +74,16 @@ fn chat_route(key: &str, deployment_id: &str) -> RouteDefinition {
 fn snapshot_build_validates_references_before_publish() {
     let store = SnapshotStore::empty();
     let mut candidate = ControlPlaneCandidate::default();
-    candidate.connections.insert("openai".into(), connection("openai"));
     candidate
-        .deployments
-        .insert("chat".into(), deployment("chat", "openai", OperationKind::Chat));
-    candidate.routes.insert_global(chat_route("assistant.operator.chat", "chat"));
+        .connections
+        .insert("openai".into(), connection("openai"));
+    candidate.deployments.insert(
+        "chat".into(),
+        deployment("chat", "openai", OperationKind::Chat),
+    );
+    candidate
+        .routes
+        .insert_global(chat_route("assistant.operator.chat", "chat"));
 
     let built = store.build(candidate).expect("valid candidate");
     assert_eq!(built.version, 1);
@@ -98,8 +103,10 @@ fn in_flight_keeps_old_snapshot_while_newer_publishes() {
     let store = SnapshotStore::empty();
     let mut v1 = ControlPlaneCandidate::default();
     v1.connections.insert("openai".into(), connection("openai"));
-    v1.deployments
-        .insert("chat".into(), deployment("chat", "openai", OperationKind::Chat));
+    v1.deployments.insert(
+        "chat".into(),
+        deployment("chat", "openai", OperationKind::Chat),
+    );
     v1.routes
         .insert_global(chat_route("assistant.operator.chat", "chat"));
     let first = store.build_and_publish(v1).unwrap();
@@ -108,8 +115,10 @@ fn in_flight_keeps_old_snapshot_while_newer_publishes() {
 
     let mut v2 = ControlPlaneCandidate::default();
     v2.connections.insert("openai".into(), connection("openai"));
-    v2.deployments
-        .insert("chat".into(), deployment("chat", "openai", OperationKind::Chat));
+    v2.deployments.insert(
+        "chat".into(),
+        deployment("chat", "openai", OperationKind::Chat),
+    );
     v2.deployments.insert(
         "chat2".into(),
         deployment("chat2", "openai", OperationKind::Chat),
@@ -128,10 +137,13 @@ fn in_flight_keeps_old_snapshot_while_newer_publishes() {
 fn prompt_binding_must_exist_in_same_candidate() {
     let store = SnapshotStore::empty();
     let mut candidate = ControlPlaneCandidate::default();
-    candidate.connections.insert("openai".into(), connection("openai"));
     candidate
-        .deployments
-        .insert("chat".into(), deployment("chat", "openai", OperationKind::Chat));
+        .connections
+        .insert("openai".into(), connection("openai"));
+    candidate.deployments.insert(
+        "chat".into(),
+        deployment("chat", "openai", OperationKind::Chat),
+    );
     let mut route = chat_route("assistant.operator.chat", "chat");
     route.prompt_binding = Some(forge_model::PromptBinding {
         prompt_key: "missing.prompt".into(),
@@ -143,8 +155,10 @@ fn prompt_binding_must_exist_in_same_candidate() {
 
     let mut ok = ControlPlaneCandidate::default();
     ok.connections.insert("openai".into(), connection("openai"));
-    ok.deployments
-        .insert("chat".into(), deployment("chat", "openai", OperationKind::Chat));
+    ok.deployments.insert(
+        "chat".into(),
+        deployment("chat", "openai", OperationKind::Chat),
+    );
     ok.prompts = PromptCatalog {
         by_key: [(
             "assistant.system".into(),

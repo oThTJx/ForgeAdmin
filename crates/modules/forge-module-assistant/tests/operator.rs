@@ -1,7 +1,7 @@
 //! Operator assistant HTTP auth/availability (Task 10 routes).
 
 use axum::Router;
-use forge_assistant::{load_profiles_from_toml, AssistantTurnService};
+use forge_assistant::load_profiles_from_toml;
 use forge_auth::{
     auth_session_required, shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory,
     UserAccount, UserStatus, SESSION_COOKIE_NAME,
@@ -16,6 +16,8 @@ use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
+
+mod support;
 
 async fn free_addr() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -49,7 +51,7 @@ handoff_queue = "ops"
     .unwrap();
     let slot = AssistantRuntimeSlot::from_ready(AssistantRuntimeState {
         operator: OperatorRuntimeState {
-            turns: Arc::new(AssistantTurnService::memory_stub()),
+            turns: support::turns(),
             profile,
         },
         customer: None,
@@ -184,7 +186,9 @@ async fn uninitialized_slot_returns_503() {
 
     let client = reqwest::Client::new();
     let resp = client
-        .post(format!("http://{addr}/admin/assistant/conversations/c1/turns"))
+        .post(format!(
+            "http://{addr}/admin/assistant/conversations/c1/turns"
+        ))
         .header(header::COOKIE, format!("{SESSION_COOKIE_NAME}={sid}"))
         .json(&json!({"message": "hi"}))
         .send()

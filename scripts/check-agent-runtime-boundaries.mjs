@@ -40,6 +40,13 @@ const forbiddenProduction = [
   { re: /\bfn chat\s*\(/, note: "legacy chat()" },
   { re: /\bConfirmationStore\b/, note: "ConfirmationStore" },
   { re: /\bMemoryConversationStore\b/, note: "MemoryConversationStore" },
+  { re: /\bStubStreamingModel\b/, note: "StubStreamingModel" },
+  { re: /\bmemory_stub\b/, note: "memory_stub" },
+  { re: /\btest_authority(?:_with_tools)?\b/, note: "test_authority fixture" },
+  { re: /\bassistant_tool_fixture\b/, note: "assistant_tool_fixture" },
+  { re: /\bNoopHandler\b/, note: "NoopHandler" },
+  { re: /\bAgentStoreFuture\b/, note: "AgentStoreFuture compatibility alias" },
+  { re: /\bModuleDependencyKind\b/, note: "ModuleDependencyKind compatibility alias" },
 ];
 
 const forbiddenDeps = [
@@ -51,6 +58,8 @@ const forbiddenDeps = [
 
 const scanRoots = [
   "crates/runtime/forge-agent/src",
+  "crates/contracts/forge-contracts/src/agent",
+  "crates/kernel/forge-kernel/src/module",
   "crates/runtime/forge-assistant/src",
   "crates/modules/forge-module-assistant/src",
   "apps/forge-admin/server/src",

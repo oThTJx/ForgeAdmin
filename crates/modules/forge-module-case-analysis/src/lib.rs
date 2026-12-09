@@ -55,8 +55,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         menu_type: "menu".into(),
         sort: 38,
         owner_id: MODULE_ID.into(),
-    icon: Some("ri:file-search-line".into()),
-    ..MenuSeed::default()
+        icon: Some("ri:file-search-line".into()),
+        ..MenuSeed::default()
     }]
 }
 

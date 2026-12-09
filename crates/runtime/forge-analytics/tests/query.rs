@@ -148,7 +148,14 @@ async fn snapshot_counts_orders_today_in_shanghai_and_shifts_with_utc() {
         .find(|b| b.descriptor().id == "analytics.snapshot")
         .expect("snapshot binding");
 
-    let invoke_ctx = CapabilityInvokeContext { identity: allowed.identity.clone(), tenant: forge_contracts::capability::TenantScope::SingleTenant, trace_id: Some("snap".into()), idempotency_key: None, run_id: None, tool_call_key: None };
+    let invoke_ctx = CapabilityInvokeContext {
+        identity: allowed.identity.clone(),
+        tenant: forge_contracts::capability::TenantScope::SingleTenant,
+        trace_id: Some("snap".into()),
+        idempotency_key: None,
+        run_id: None,
+        tool_call_key: None,
+    };
     let sh_out = snapshot
         .invoker()
         .invoke(

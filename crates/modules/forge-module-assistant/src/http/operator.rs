@@ -11,8 +11,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_assistant::{
-    read_tenant_scope_from_identity, AssistantAuthority, AssistantPageContext, AssistantRunEventKind,
-    AssistantStoreError, AssistantTurnError, Audience, TurnAccept,
+    read_tenant_scope_from_identity, AssistantAuthority, AssistantPageContext,
+    AssistantRunEventKind, AssistantStoreError, AssistantTurnError, Audience, TurnAccept,
 };
 use forge_auth::CurrentUser;
 use forge_contracts::agent::{ApprovalDecision, ToolCallKey};
@@ -67,6 +67,19 @@ fn require_chat(user: &CurrentUser) -> Result<(), WebError> {
     }
 }
 
+fn require_review(user: &CurrentUser) -> Result<(), WebError> {
+    if permissions_grant(
+        user.user.permissions.iter().map(String::as_str),
+        PERMISSION_APPROVAL_REVIEW,
+    ) {
+        Ok(())
+    } else {
+        Err(WebError::Forbidden(format!(
+            "{PERMISSION_APPROVAL_REVIEW} required"
+        )))
+    }
+}
+
 fn map_turn_err(err: AssistantTurnError) -> WebError {
     match err {
         AssistantTurnError::Forbidden => WebError::Forbidden("forbidden".into()),
@@ -117,7 +130,9 @@ fn parse_tool_call_key(raw: &str) -> Result<ToolCallKey, WebError> {
     // Canonical `turn:{N}:call:{id}` only; a bare provider id is ambiguous across turns.
     let mut parts = raw.splitn(4, ':');
     let valid = matches!(parts.next(), Some("turn"))
-        && parts.next().is_some_and(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))
+        && parts
+            .next()
+            .is_some_and(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))
         && matches!(parts.next(), Some("call"))
         && parts.next().is_some_and(|id| !id.is_empty());
     if !valid {
@@ -181,12 +196,7 @@ pub async fn get_conversation(
         .operator
         .turns
         .store
-        .load_thread(
-            &auth.actor_user_id,
-            &scope,
-            auth.audience,
-            &conversation_id,
-        )
+        .load_thread(&auth.actor_user_id, &scope, auth.audience, &conversation_id)
         .await
         .map_err(map_store_err)?
         .ok_or(WebError::NotFound)?;
@@ -222,7 +232,10 @@ fn wants_sse(headers: &http::HeaderMap) -> bool {
     headers
         .get(http::header::ACCEPT)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|part| part.trim().starts_with("text/event-stream")))
+        .is_some_and(|v| {
+            v.split(',')
+                .any(|part| part.trim().starts_with("text/event-stream"))
+        })
 }
 
 fn is_terminal_kind(kind: &AssistantRunEventKind) -> bool {
@@ -427,7 +440,7 @@ pub async fn reconcile_run(
     Path(run_id): Path<String>,
     Json(body): Json<ReconcileBody>,
 ) -> Result<Json<Value>, WebError> {
-    require_chat(&user)?;
+    require_review(&user)?;
     let state = slot
         .get()
         .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
@@ -452,7 +465,7 @@ pub async fn abandon_run(
     State(slot): State<AssistantRuntimeSlot>,
     Path(run_id): Path<String>,
 ) -> Result<Json<Value>, WebError> {
-    require_chat(&user)?;
+    require_review(&user)?;
     let state = slot
         .get()
         .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;

@@ -103,7 +103,10 @@ fn admin_resources_match_spec_and_exclude_credentials() {
 
     let model = by_id("ai_model");
     for name in ["test", "discover", "conformance"] {
-        assert!(model.actions.iter().any(|a| a.name == name), "missing {name}");
+        assert!(
+            model.actions.iter().any(|a| a.name == name),
+            "missing {name}"
+        );
     }
 
     let route = by_id("ai_route");
@@ -114,7 +117,10 @@ fn admin_resources_match_spec_and_exclude_credentials() {
 
     let prompt = by_id("ai_prompt");
     for name in ["publish", "archive", "preview"] {
-        assert!(prompt.actions.iter().any(|a| a.name == name), "missing {name}");
+        assert!(
+            prompt.actions.iter().any(|a| a.name == name),
+            "missing {name}"
+        );
     }
 
     let invocation = by_id("ai_invocation");

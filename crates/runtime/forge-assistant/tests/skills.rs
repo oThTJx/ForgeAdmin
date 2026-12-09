@@ -1,8 +1,8 @@
 //! Skills + external MCP ToolSource (Plan 3B Task 10).
 
 use forge_assistant::{
-    apply_skills, load_profiles_from_toml, load_skills, AssistantAuthority, Audience, McpToolSource,
-    TenantScope, ToolCall, ToolExecutionContext, ToolSource,
+    apply_skills, load_profiles_from_toml, load_skills, AssistantAuthority, Audience,
+    McpToolSource, TenantScope, ToolCall, ToolExecutionContext, ToolSource,
 };
 use forge_compose::ProfileManifest;
 use forge_contracts::agent::ToolCallKey;

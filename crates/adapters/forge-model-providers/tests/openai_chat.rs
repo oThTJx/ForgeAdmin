@@ -153,7 +153,7 @@ async fn maps_tool_calls_and_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap();
@@ -193,9 +193,7 @@ async fn rejects_reserved_provider_option_overrides() {
     let request = ModelRequest::Chat(ChatRequest {
         items: vec![ChatItem::Message {
             role: MessageRole::User,
-            content: vec![ContentPart::Text {
-                text: "hi".into(),
-            }],
+            content: vec![ContentPart::Text { text: "hi".into() }],
         }],
         prompt: None,
         tools: vec![],
@@ -210,7 +208,7 @@ async fn rejects_reserved_provider_option_overrides() {
             credential: &credential,
             request: &request,
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap_err();
@@ -221,9 +219,7 @@ async fn rejects_reserved_provider_option_overrides() {
         let request = ModelRequest::Chat(ChatRequest {
             items: vec![ChatItem::Message {
                 role: MessageRole::User,
-                content: vec![ContentPart::Text {
-                    text: "hi".into(),
-                }],
+                content: vec![ContentPart::Text { text: "hi".into() }],
             }],
             prompt: None,
             tools: vec![],
@@ -238,7 +234,7 @@ async fn rejects_reserved_provider_option_overrides() {
                 credential: &credential,
                 request: &request,
                 deadline: None,
-            meta: Default::default(),
+                meta: Default::default(),
             })
             .await
             .unwrap_err();
@@ -273,9 +269,7 @@ async fn stream_finishes_with_usage() {
     let request = ModelRequest::Chat(ChatRequest {
         items: vec![ChatItem::Message {
             role: MessageRole::User,
-            content: vec![ContentPart::Text {
-                text: "hi".into(),
-            }],
+            content: vec![ContentPart::Text { text: "hi".into() }],
         }],
         prompt: None,
         tools: vec![],
@@ -290,7 +284,7 @@ async fn stream_finishes_with_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap();
@@ -320,7 +314,7 @@ async fn stream_finishes_with_usage() {
     assert_eq!(usage.input_tokens, 3);
     assert_eq!(usage.output_tokens, 2);
     assert_eq!(feedback.remaining_tokens, Some(42));
-    match output {
+    match *output {
         ModelOutput::Chat { text, .. } => assert_eq!(text.as_deref(), Some("Hello")),
         other => panic!("unexpected output: {other:?}"),
     }
@@ -330,9 +324,7 @@ async fn stream_finishes_with_usage() {
 fn register_builtins_exposes_openai_chat() {
     let mut registry = AdapterRegistry::new();
     register_builtins(&mut registry).unwrap();
-    let adapter = registry
-        .get(&AdapterId::new("openai_chat"))
-        .unwrap();
+    let adapter = registry.get(&AdapterId::new("openai_chat")).unwrap();
     assert!(adapter.supports(OperationKind::Chat));
     assert!(!adapter.supports(OperationKind::Embedding));
     let _ = Arc::new(adapter);

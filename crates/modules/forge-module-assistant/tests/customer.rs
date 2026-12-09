@@ -1,7 +1,7 @@
 //! Customer assistant surface owned by `forge.module.assistant`.
 
 use axum::Router;
-use forge_assistant::{load_profiles_from_toml, AssistantTurnService, HandoffLog};
+use forge_assistant::{load_profiles_from_toml, HandoffLog};
 use forge_module_assistant::{
     customer_routes, AssistantRuntimeSlot, AssistantRuntimeState, CustomerRuntimeState,
     CustomerSessionSigner, OperatorRuntimeState, CUSTOMER_SESSION_SECRET_ENV,
@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
+
+mod support;
 
 const CUSTOMER_SECRET: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -56,7 +58,7 @@ tools = []
     .into_iter()
     .next()
     .unwrap();
-    let turns = Arc::new(AssistantTurnService::memory_stub());
+    let turns = support::turns();
     let slot = AssistantRuntimeSlot::from_ready(AssistantRuntimeState {
         operator: OperatorRuntimeState {
             turns: Arc::clone(&turns),

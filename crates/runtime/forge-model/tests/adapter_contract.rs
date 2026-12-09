@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use forge_model::{
-    AdapterCall, AdapterOutcome, AdapterRegistry, CredentialLease, ModelDeployment,
-    OperationCapabilities, ParameterOverrides, ProviderAdapter, ProviderConnection,
-    ConformanceState, EndpointBinding, HttpMethod,
+    AdapterCall, AdapterOutcome, AdapterRegistry, ConformanceState, CredentialLease,
+    EndpointBinding, HttpMethod, ModelDeployment, OperationCapabilities, ParameterOverrides,
+    ProviderAdapter, ProviderConnection,
 };
 use forge_module_ai_api::{
     AdapterId, BillingScheme, ChatItem, ChatRequest, ContentPart, MessageRole, ModelOutput,
@@ -25,15 +25,10 @@ impl ProviderAdapter for StubAdapter {
         self.supports_chat && operation == OperationKind::Chat
     }
 
-    fn invoke<'a>(
-        &'a self,
-        _call: AdapterCall<'a>,
-    ) -> forge_model::AdapterFuture<'a> {
+    fn invoke<'a>(&'a self, _call: AdapterCall<'a>) -> forge_model::AdapterFuture<'a> {
         Box::pin(async {
             Ok(AdapterOutcome {
-                output: ModelOutput::Text {
-                    text: "ok".into(),
-                },
+                output: ModelOutput::Text { text: "ok".into() },
                 usage: Usage::default(),
                 feedback: ProviderFeedback::default(),
                 provider_request_id: Some("req_1".into()),
@@ -111,9 +106,7 @@ async fn unsupported_lifecycle_methods_return_stable_code() {
     let request = ModelRequest::Chat(ChatRequest {
         items: vec![ChatItem::Message {
             role: MessageRole::User,
-            content: vec![ContentPart::Text {
-                text: "hi".into(),
-            }],
+            content: vec![ContentPart::Text { text: "hi".into() }],
         }],
         prompt: None,
         tools: vec![],
@@ -127,7 +120,7 @@ async fn unsupported_lifecycle_methods_return_stable_code() {
         credential: &credential,
         request: &request,
         deadline: None,
-    meta: Default::default(),
+        meta: Default::default(),
     };
     let _ = adapter.invoke(call).await.unwrap();
 
@@ -139,7 +132,7 @@ async fn unsupported_lifecycle_methods_return_stable_code() {
             credential: &credential,
             request: &request,
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
     {

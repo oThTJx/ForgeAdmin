@@ -19,12 +19,10 @@ pub use agent_model::{
     call_context_from, to_chat_request, GatewayAgentModel, ROUTE_ASSISTANT_OPERATOR_CHAT,
 };
 pub use agent_store::{
-    AssistantAgentStore, AssistantMessage, AssistantRunEvent, AssistantRunEventKind,
-    AssistantStoreError, AssistantThread, MemoryAssistantAgentStore, RunLease,
-    ASSISTANT_AGENT_SCHEMA_SQL,
+    AssistantAgentStore, AssistantMessage, AssistantResolvedRun, AssistantRunEvent,
+    AssistantRunEventKind, AssistantStoreError, AssistantThread, MemoryAssistantAgentStore,
+    RunLease, ASSISTANT_AGENT_SCHEMA_SQL, ASSISTANT_RETENTION_SCHEMA_SQL,
 };
-#[cfg(feature = "postgres")]
-pub use pg_agent_store::PgAssistantAgentStore;
 pub use audit::{
     AssistantAuditDecision, AssistantAuditRow, AssistantAuditSink, AssistantPageContext,
     MemoryAuditSink,
@@ -34,16 +32,14 @@ pub use authority::{
     assert_resume_authority, assert_tool_still_authorized, strip_forged_tenant_args,
     AssistantRunMetadata, ResumeAuthorityError, ASSISTANT_RUN_METADATA_KEY,
 };
-pub use turn::{
-    pending_approval_entry, test_authority, test_authority_with_tools, AssistantTurnError,
-    AssistantTurnService, StubStreamingModel, TurnAccept, PERMISSION_APPROVAL_REVIEW,
-};
 pub use customer::{customer_tool_allowlist, require_customer, HandoffLog, HandoffRecord};
-pub use events::{
-    effect_for_approval, project_event, tool_summary, StoreEventSink,
-};
+pub use events::{effect_for_approval, project_event, tool_summary, StoreEventSink};
 pub use forge_agent::{IdempotencySupport, ToolDefinition};
+pub use forge_contracts::agent::ModelAttemptStore;
 pub use forge_contracts::capability::EffectClass;
+pub use forge_contracts::capability::{read_tenant_scope_from_identity, TenantScope};
+#[cfg(feature = "postgres")]
+pub use pg_agent_store::PgAssistantAgentStore;
 pub use profile::{
     load_profiles, load_profiles_from_toml, load_profiles_from_value, AssistantProfile, Audience,
     EscalationPolicy,
@@ -59,10 +55,8 @@ pub use sources::{
 };
 #[cfg(feature = "postgres")]
 pub use sources::{PgDocsToolSource, PG_KB_SCHEMA_SQL};
-pub use forge_contracts::capability::{
-    read_tenant_scope_from_identity, TenantScope,
-};
 pub use tool_source::{
-    assistant_tool_fixture, builtin_tool_schema, AssistantAuthority, AssistantTool,
-    AssistantToolCatalog, ToolCall, ToolExecutionContext, ToolResult, ToolSource, ToolSourceError,
+    builtin_tool_schema, AssistantAuthority, AssistantTool, AssistantToolCatalog, ToolCall,
+    ToolExecutionContext, ToolResult, ToolSource, ToolSourceError,
 };
+pub use turn::{AssistantTurnError, AssistantTurnService, TurnAccept, PERMISSION_APPROVAL_REVIEW};

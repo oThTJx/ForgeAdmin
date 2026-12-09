@@ -208,7 +208,8 @@ fn customer_authority(
     principal: &CustomerPrincipal,
     profile: &forge_assistant::AssistantProfile,
 ) -> Result<AssistantAuthority, WebError> {
-    let tenant = read_tenant_scope_from_identity(&principal.identity).map_err(WebError::BadRequest)?;
+    let tenant =
+        read_tenant_scope_from_identity(&principal.identity).map_err(WebError::BadRequest)?;
     Ok(AssistantAuthority {
         actor_user_id: principal.user_id.clone(),
         tenant,
@@ -292,12 +293,7 @@ pub async fn get_conversation(
     let thread = customer
         .turns
         .store
-        .load_thread(
-            &auth.actor_user_id,
-            &scope,
-            auth.audience,
-            &conversation_id,
-        )
+        .load_thread(&auth.actor_user_id, &scope, auth.audience, &conversation_id)
         .await
         .map_err(map_store_err)?
         .ok_or(WebError::NotFound)?;
@@ -377,9 +373,9 @@ pub async fn customer_assistant_escalate(
     State(slot): State<AssistantRuntimeSlot>,
     Json(body): Json<EscalateBody>,
 ) -> Result<Json<serde_json::Value>, WebError> {
-    let state = slot.get().ok_or_else(|| {
-        WebError::Unavailable("assistant runtime not initialized".into())
-    })?;
+    let state = slot
+        .get()
+        .ok_or_else(|| WebError::Unavailable("assistant runtime not initialized".into()))?;
     let customer = state
         .customer
         .as_ref()

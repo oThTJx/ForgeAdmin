@@ -65,8 +65,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         menu_type: "menu".into(),
         sort: 2,
         owner_id: MODULE_ID.into(),
-    icon: Some("ri:folder-3-line".into()),
-    ..MenuSeed::default()
+        icon: Some("ri:folder-3-line".into()),
+        ..MenuSeed::default()
     }]
 }
 

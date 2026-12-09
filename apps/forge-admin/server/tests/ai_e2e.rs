@@ -17,9 +17,9 @@ use forge_model::{
     RouteRequirements, RouteTarget, SnapshotStore,
 };
 use forge_module_ai_api::{
-    error_codes, AiError, AiGateway, BillingScheme, CallContext, ChatItem, ChatRequest, ContentPart,
-    InvocationOutcome, MessageRole, ModelInvocation, ModelOutput, ModelRequest, OperationKind,
-    ProviderFeedback, RouteKey, ToolSpec, Usage,
+    error_codes, AiError, AiGateway, BillingScheme, CallContext, ChatItem, ChatRequest,
+    ContentPart, InvocationOutcome, MessageRole, ModelInvocation, ModelOutput, ModelRequest,
+    OperationKind, ProviderFeedback, RouteKey, ToolSpec, Usage,
 };
 use forge_secret::{MemorySecretStore, SecretRef, SecretStore, SecretString};
 
@@ -337,9 +337,7 @@ fn chat_invocation(route: &str) -> ModelInvocation {
         ModelRequest::Chat(ChatRequest {
             items: vec![ChatItem::Message {
                 role: MessageRole::User,
-                content: vec![ContentPart::Text {
-                    text: "hi".into(),
-                }],
+                content: vec![ContentPart::Text { text: "hi".into() }],
             }],
             prompt: None,
             tools: Vec::new(),
@@ -415,7 +413,7 @@ async fn openai_primary_falls_back_to_second_deployment() {
         .await
         .unwrap();
     let response = match outcome {
-        InvocationOutcome::Completed(r) => r,
+        InvocationOutcome::Completed(r) => *r,
         other => panic!("unexpected {other:?}"),
     };
     assert_eq!(response.resolved.deployment_id, "anthropic_fallback");
@@ -444,12 +442,7 @@ async fn cooling_key_skips_to_second_credential() {
         );
     let h = build_harness(
         vec![chat_deployment("d1", "openai", false)],
-        vec![route(
-            "support.reply",
-            &["d1"],
-            false,
-            OperationKind::Chat,
-        )],
+        vec![route("support.reply", &["d1"], false, OperationKind::Chat)],
         vec![("hot", "openai", 10), ("warm", "openai", 1)],
         adapter.clone(),
         None,
@@ -461,7 +454,7 @@ async fn cooling_key_skips_to_second_credential() {
         .await
         .unwrap();
     let response = match outcome {
-        InvocationOutcome::Completed(r) => r,
+        InvocationOutcome::Completed(r) => *r,
         other => panic!("unexpected {other:?}"),
     };
     assert_eq!(response.resolved.credential_id.as_deref(), Some("warm"));
@@ -479,12 +472,7 @@ async fn connection_cap_before_credential_selection() {
     );
     let h = build_harness(
         vec![chat_deployment("d1", "openai", false)],
-        vec![route(
-            "support.reply",
-            &["d1"],
-            false,
-            OperationKind::Chat,
-        )],
+        vec![route("support.reply", &["d1"], false, OperationKind::Chat)],
         vec![("key_a", "openai", 10)],
         adapter,
         Some(1),
@@ -528,7 +516,7 @@ async fn two_instances_share_hard_budget() {
         policy_id: None,
     };
     let lease = match a.acquire(&ctx_a) {
-        AdmissionDecision::Allowed { lease, .. } => lease,
+        AdmissionDecision::Allowed { lease, .. } => *lease,
         other => panic!("expected allow, got {other:?}"),
     };
     ctx_a.scope = RateLimitScope::Connection("c2".into());
@@ -551,12 +539,7 @@ async fn control_plane_version_stable_during_invoke() {
     );
     let h = build_harness(
         vec![chat_deployment("d1", "openai", false)],
-        vec![route(
-            "support.reply",
-            &["d1"],
-            false,
-            OperationKind::Chat,
-        )],
+        vec![route("support.reply", &["d1"], false, OperationKind::Chat)],
         vec![("key_a", "openai", 10)],
         adapter,
         None,
@@ -569,7 +552,7 @@ async fn control_plane_version_stable_during_invoke() {
         .await
         .unwrap();
     let response = match outcome {
-        InvocationOutcome::Completed(r) => r,
+        InvocationOutcome::Completed(r) => *r,
         other => panic!("unexpected {other:?}"),
     };
     assert_eq!(response.resolved.control_plane_version, before);
@@ -618,12 +601,7 @@ async fn invocation_ledger_records_billing_units() {
     );
     let h = build_harness(
         vec![chat_deployment("d1", "openai", false)],
-        vec![route(
-            "support.reply",
-            &["d1"],
-            false,
-            OperationKind::Chat,
-        )],
+        vec![route("support.reply", &["d1"], false, OperationKind::Chat)],
         vec![("key_a", "openai", 10)],
         adapter,
         None,
@@ -635,7 +613,7 @@ async fn invocation_ledger_records_billing_units() {
         .await
         .unwrap();
     let response = match outcome {
-        InvocationOutcome::Completed(r) => r,
+        InvocationOutcome::Completed(r) => *r,
         other => panic!("unexpected {other:?}"),
     };
     let expected = settle_cost(
@@ -739,7 +717,10 @@ mod prompt_plane {
             .await
             .unwrap();
         let prompts = plane.list_prompts();
-        let prompt = prompts.iter().find(|p| p.key == "assistant.system").unwrap();
+        let prompt = prompts
+            .iter()
+            .find(|p| p.key == "assistant.system")
+            .unwrap();
         assert_eq!(prompt.active_version.as_deref(), Some("v1"));
         assert_eq!(prompt.versions[0].status, "published");
         let err = plane

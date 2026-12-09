@@ -78,9 +78,7 @@ async fn redirects_are_disabled() {
         allow_private: false,
     })
     .unwrap();
-    let err = client
-        .validate_base_url("http://127.0.0.1:9")
-        .unwrap_err();
+    let err = client.validate_base_url("http://127.0.0.1:9").unwrap_err();
     assert_eq!(err.code(), "AI_INVALID_REQUEST");
     assert!(err.message().contains("private") || err.message().contains("loopback"));
 }

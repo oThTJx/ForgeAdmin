@@ -10,6 +10,11 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-09-unified-ai-model-gateway-design.md`
 
+**Status (2026-12-09):** Implementation has landed and is verified through the
+current focused gateway/provider suites. The checkbox list below is retained as
+the original execution transcript; it is not the authoritative completion
+status. Current verification lives in `docs/TESTING.md` and CI.
+
 ## Global Constraints
 
 - Business code uses `RouteKey`; it never names a vendor or upstream model.

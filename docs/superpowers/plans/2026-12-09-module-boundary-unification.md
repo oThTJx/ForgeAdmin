@@ -542,8 +542,6 @@ git commit -m "refactor(assistant): own knowledge base routes and migrations"
 
 - Produces Host feature:
   - `module-assistant = ["dep:forge-module-assistant", "forge-module-assistant/kb", "forge-module-assistant/postgres", "module-ai"]`
-  - `assistant = ["module-assistant"]`
-  - `assistant-kb = ["module-assistant"]`
 - Produces: `HostServices.assistant: Option<AssistantAssembleSlots>` under `module-assistant`.
 - Produces: `AssistantAssembleSlots { runtime: AssistantRuntimeSlot }`
 - Host constructs `AssistantRuntimeSlot::new(resolved.assistant.clone())?`.
@@ -554,8 +552,8 @@ git commit -m "refactor(assistant): own knowledge base routes and migrations"
 - `admin_embedded()` includes the full `assistant` bundle so a file Profile can use embedded bundles.
 - `apps/forge-admin/profile.assistant.toml` opts into `bundles = ["base", "admin", "assistant"]`;
   the default `profile.toml` remains unchanged and valid without `module-assistant`.
-- OpenAPI assistant/KB operations use the `module-assistant` feature, not the legacy `assistant`
-  feature, and remain subject to assembled-route catalog retention.
+- OpenAPI assistant/KB operations use the `module-assistant` feature and remain
+  subject to assembled-route catalog retention.
 - Host no longer manually appends assistant/KB menus or manually mounts assistant routes.
 
 - [x] **Step 1: Write failing Host behavior tests**
@@ -599,8 +597,8 @@ Add `BUNDLE_ASSISTANT` with `include_str!` and include it in `admin_embedded().b
 
 - [x] **Step 4: Replace Host feature aliases and dependency flags**
 
-Remove direct `forge-assistant` dependency ownership from the Host. Keep `assistant` as a
-compatibility alias for `module-assistant`.
+Remove direct `forge-assistant` dependency ownership and all legacy assistant
+feature aliases from the Host.
 
 - [x] **Step 5: Add typed Host services and deferred initialization**
 

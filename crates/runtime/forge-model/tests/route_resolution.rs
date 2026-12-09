@@ -400,5 +400,8 @@ fn duplicate_targets_rejected_at_snapshot_build() {
         tenant_id: None,
     });
     let err = store.build(candidate).unwrap_err();
-    assert!(matches!(err, forge_model::SnapshotError::DuplicateTarget(_)));
+    assert!(matches!(
+        err,
+        forge_model::SnapshotError::DuplicateTarget(_)
+    ));
 }

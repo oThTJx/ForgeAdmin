@@ -1,15 +1,15 @@
 # Forge Platform Design And Plans
 
-## Current Program (2026-12-07) — Scorecard gap closure
+## Current Program (2026-12-09) — AI runtime convergence
 
-Three parallel tracks close architecture / security / docs gaps from the project
-scorecard. **Specs + plans are written; code lands in order C → B → A.**
+Three converged tracks replaced the old AI policy and assistant loop while
+keeping one Capability, routing and Agent execution authority.
 
 | Order | Track | Spec | Plan | Status |
 |---|---|---|---|---|
-| C | Docs / DX hardening | [design](specs/2026-12-07-docs-dx-hardening-design.md) | [plan](plans/2026-12-07-docs-dx-hardening.md) | **Ready to implement** (no WebAuthn status flip) |
-| B | WebAuthn login MFA + tenant sample | [design](specs/2026-12-07-enterprise-auth-tenancy-design.md) | [plan](plans/2026-12-07-enterprise-auth-tenancy.md) | **Ready (post-review)** — `peek` + `challenge_id`; supersedes Q4 |
-| A | Host / system thinning + `*-api` | [design](specs/2026-12-07-host-system-thinning-design.md) | [plan](plans/2026-12-07-host-system-thinning.md) | **Ready (post-review)** — recipients→messaging; audience stays host; enterprise_auth waits on B |
+| A | Unified model gateway | [design](specs/2026-12-09-unified-ai-model-gateway-design.md) | [plan](plans/2026-12-09-unified-ai-model-gateway.md) | **Implemented** — focused provider-free suites pass; the historical checklist is not a status record |
+| B | Module boundary unification | [design](specs/2026-12-09-module-boundary-unification-design.md) | [plan](plans/2026-12-09-module-boundary-unification.md) | **Implemented** — live legacy-database rehearsal remains an upgrade check |
+| C | Assistant runtime completion | [design](specs/2026-12-09-ai-assistant-runtime-completion-design.md) | [plan](plans/2026-12-09-ai-assistant-runtime-completion.md) | **Full gates pass; completion conditional** — durable attempts, fail-closed context, atomic run creation and retention tombstones landed; full 46-case executable matrix and backup-restore rehearsal remain open |
 
 Live norms remain [`STANDARDS.md`](../STANDARDS.md). Module-author path:
 GETTING-STARTED → STANDARDS §0 → AUTHORING → MODULE-AUTHORING → TESTING.
@@ -41,6 +41,9 @@ Program order and the single-contract rule live in the
 
 ## Current Design
 
+- [Unified Model Gateway](specs/2026-12-09-unified-ai-model-gateway-design.md)
+- [Module Boundary Unification](specs/2026-12-09-module-boundary-unification-design.md)
+- [AI Assistant Runtime Completion](specs/2026-12-09-ai-assistant-runtime-completion-design.md)
 - [Docs / DX Hardening](specs/2026-12-07-docs-dx-hardening-design.md)
 - [Enterprise Auth + Tenancy](specs/2026-12-07-enterprise-auth-tenancy-design.md) (supersedes completeness Q4)
 - [Host / System Thinning](specs/2026-12-07-host-system-thinning-design.md)

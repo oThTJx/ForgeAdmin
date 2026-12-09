@@ -8,8 +8,8 @@ use forge_agent::{
     StreamingModelGateway, TokenUsage, ToolCallKey, ToolContext, ToolDefinition, ToolFuture,
     ToolHandler, ToolOrigin, ToolRegistry, ToolSchema, AGENT_RUN_FORMAT,
 };
-use futures_util::stream;
 use forge_kernel::core::Cancellation;
+use futures_util::stream;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 

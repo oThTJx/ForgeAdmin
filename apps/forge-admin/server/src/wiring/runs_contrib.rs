@@ -27,7 +27,7 @@ pub fn append(menus: &mut Vec<MenuSeed>, permission_codes: &mut Vec<String>) {
         menu_type: "menu".into(),
         sort: 37,
         owner_id: OWNER.into(),
-    icon: Some("ri:play-circle-line".into()),
-    ..MenuSeed::default()
+        icon: Some("ri:play-circle-line".into()),
+        ..MenuSeed::default()
     });
 }

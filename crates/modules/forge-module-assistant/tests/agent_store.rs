@@ -1,14 +1,15 @@
 //! Task 8: scoped assistant agent store behavior.
 
 use forge_assistant::Audience;
-use forge_contracts::agent::{
-    AgentEffect, AgentMessage, AgentRole, AgentRunState, EffectStatus, PendingEffect,
-};
-use forge_contracts::capability::TenantScope;
 use forge_assistant::{
     AssistantAgentStore, AssistantMessage, AssistantRunEvent, AssistantRunEventKind,
-    AssistantStoreError, AssistantThread, MemoryAssistantAgentStore,
+    AssistantStoreError, AssistantThread, MemoryAssistantAgentStore, PgAssistantAgentStore,
 };
+use forge_contracts::agent::{
+    AgentEffect, AgentMessage, AgentRole, AgentRunState, EffectStatus, ModelAttemptStore,
+    PendingEffect,
+};
+use forge_contracts::capability::TenantScope;
 use forge_module_assistant::recover_stale_work;
 use serde_json::json;
 
@@ -25,14 +26,17 @@ fn thread(actor: &str, conversation: &str) -> AssistantThread {
     }
 }
 
+#[test]
+fn postgres_store_is_a_model_attempt_store() {
+    fn assert_attempt_store<T: ModelAttemptStore>() {}
+    assert_attempt_store::<PgAssistantAgentStore>();
+}
+
 #[tokio::test]
 async fn messages_survive_reload_and_finish_clears_active_run() {
     let store = MemoryAssistantAgentStore::new();
     let mut t = store.upsert_thread(thread("u1", "c1")).await.unwrap();
-    store
-        .claim_active_run(&mut t, "run-1", 1)
-        .await
-        .unwrap();
+    store.claim_active_run(&mut t, "run-1", 1).await.unwrap();
     assert_eq!(t.active_run_id.as_deref(), Some("run-1"));
 
     let mut state = AgentRunState::new("run-1", "c1", "hi", vec![]);
@@ -49,7 +53,12 @@ async fn messages_survive_reload_and_finish_clears_active_run() {
     assert!(t.active_run_id.is_none());
 
     let reloaded = store
-        .load_thread("u1", &TenantScope::SingleTenant.scope_key(), Audience::Operator, "c1")
+        .load_thread(
+            "u1",
+            &TenantScope::SingleTenant.scope_key(),
+            Audience::Operator,
+            "c1",
+        )
         .await
         .unwrap()
         .expect("thread");
@@ -96,10 +105,7 @@ async fn event_sequence_contiguous_and_idempotent_conflict() {
     assert!(matches!(err, AssistantStoreError::VersionConflict { .. }));
     let err = store.save_event(ev(4), 4).await.unwrap_err();
     assert!(matches!(err, AssistantStoreError::VersionConflict { .. }));
-    let later = store
-        .events_after("u1", &scope, "r1", 1, 10)
-        .await
-        .unwrap();
+    let later = store.events_after("u1", &scope, "r1", 1, 10).await.unwrap();
     assert_eq!(later.len(), 1);
     assert_eq!(later[0].seq, 2);
 }
@@ -111,7 +117,12 @@ async fn concurrent_version_claim_has_one_winner() {
     store.claim_active_run(&mut t, "run-1", 1).await.unwrap();
     let version = t.version;
     let mut t2 = store
-        .load_thread("u1", &TenantScope::SingleTenant.scope_key(), Audience::Operator, "c1")
+        .load_thread(
+            "u1",
+            &TenantScope::SingleTenant.scope_key(),
+            Audience::Operator,
+            "c1",
+        )
         .await
         .unwrap()
         .unwrap();
@@ -151,7 +162,11 @@ async fn forced_event_failure_does_not_advance_run_when_rolled_back_by_caller() 
         .unwrap_err();
     assert!(matches!(err, AssistantStoreError::Storage(_)));
     // Caller rolls back: version unchanged.
-    let loaded = store.load_run_state("u1", &scope, "r1").await.unwrap().unwrap();
+    let loaded = store
+        .load_run_state("u1", &scope, "r1")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(loaded.0, ver);
 }
 
@@ -166,7 +181,11 @@ async fn forced_run_update_failure_writes_no_event() {
         .await
         .unwrap_err();
     assert!(matches!(err, AssistantStoreError::Storage(_)));
-    assert!(store.load_run_state("u1", &scope, "r1").await.unwrap().is_none());
+    assert!(store
+        .load_run_state("u1", &scope, "r1")
+        .await
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]
@@ -193,8 +212,15 @@ async fn atomic_commit_keeps_state_events_and_effects_together() {
         .await
         .unwrap_err();
     assert!(matches!(err, AssistantStoreError::Storage(_)));
-    let loaded = store.load_run_state("u1", &scope, "r-atomic").await.unwrap().unwrap();
-    assert_eq!(loaded.0, version, "failed event insert must not advance state");
+    let loaded = store
+        .load_run_state("u1", &scope, "r-atomic")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        loaded.0, version,
+        "failed event insert must not advance state"
+    );
     let events = store
         .events_after("u1", &scope, "r-atomic", 0, 10)
         .await
@@ -263,14 +289,20 @@ async fn pending_effect_survives_and_duplicate_effect_id_rejected() {
 async fn lease_acquisition_is_exclusive_and_fencing_monotonic() {
     let store = MemoryAssistantAgentStore::new();
     let scope = TenantScope::SingleTenant.scope_key();
-    let a = store.acquire_lease(&scope, "r1", "owner-a", 60).await.unwrap();
+    let a = store
+        .acquire_lease(&scope, "r1", "owner-a", 60)
+        .await
+        .unwrap();
     let err = store
         .acquire_lease(&scope, "r1", "owner-b", 60)
         .await
         .unwrap_err();
     assert!(matches!(err, AssistantStoreError::VersionConflict { .. }));
     store.expire_lease_now("r1");
-    let b = store.acquire_lease(&scope, "r1", "owner-b", 60).await.unwrap();
+    let b = store
+        .acquire_lease(&scope, "r1", "owner-b", 60)
+        .await
+        .unwrap();
     assert!(b.fencing_token > a.fencing_token);
     let err = store.validate_fencing(&a).await.unwrap_err();
     assert!(matches!(err, AssistantStoreError::Forbidden));
@@ -281,9 +313,15 @@ async fn lease_acquisition_is_exclusive_and_fencing_monotonic() {
 async fn stale_owner_cannot_execute_tool_effect() {
     let store = MemoryAssistantAgentStore::new();
     let scope = TenantScope::SingleTenant.scope_key();
-    let a = store.acquire_lease(&scope, "r1", "owner-a", 60).await.unwrap();
+    let a = store
+        .acquire_lease(&scope, "r1", "owner-a", 60)
+        .await
+        .unwrap();
     store.expire_lease_now("r1");
-    let _b = store.acquire_lease(&scope, "r1", "owner-b", 60).await.unwrap();
+    let _b = store
+        .acquire_lease(&scope, "r1", "owner-b", 60)
+        .await
+        .unwrap();
     store
         .enqueue_effects(vec![PendingEffect {
             effect_id: "e1".into(),
@@ -371,7 +409,11 @@ async fn retention_clears_content_keeps_audit_refs() {
         .await
         .unwrap()
         .is_empty());
-    let loaded = store.load_run_state("u1", &scope, "r1").await.unwrap().unwrap();
+    let loaded = store
+        .load_run_state("u1", &scope, "r1")
+        .await
+        .unwrap()
+        .unwrap();
     assert!(loaded.1.messages.is_empty());
 }
 
@@ -399,11 +441,17 @@ async fn append_message_requires_contiguous_seq() {
 async fn recovery_releases_expired_leases() {
     let store = MemoryAssistantAgentStore::new();
     let scope = TenantScope::SingleTenant.scope_key();
-    let mut lease = store.acquire_lease(&scope, "r1", "owner-a", 60).await.unwrap();
+    let mut lease = store
+        .acquire_lease(&scope, "r1", "owner-a", 60)
+        .await
+        .unwrap();
     store.expire_lease_now("r1");
     lease.expires_at_unix = 0;
     let report = recover_stale_work(&store, &[lease], 1).await.unwrap();
     assert_eq!(report.expired_leases, 1);
-    let fresh = store.acquire_lease(&scope, "r1", "owner-b", 60).await.unwrap();
+    let fresh = store
+        .acquire_lease(&scope, "r1", "owner-b", 60)
+        .await
+        .unwrap();
     assert_eq!(fresh.owner_id, "owner-b");
 }

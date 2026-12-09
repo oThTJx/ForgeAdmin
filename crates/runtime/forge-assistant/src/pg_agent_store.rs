@@ -4,7 +4,10 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use forge_contracts::agent::{AgentRole, AgentRunState, EffectStatus, PendingEffect};
+use forge_contracts::agent::{
+    AgentContractError, AgentRole, AgentRunState, EffectStatus, ModelAttempt, ModelAttemptStatus,
+    ModelAttemptStore, PendingEffect, VersionedStoreFuture,
+};
 use forge_contracts::capability::TenantScope;
 use forge_data::{Executor, Statement, Transaction, Value as DataValue};
 use forge_data_postgres::PgDatabase;
@@ -12,8 +15,8 @@ use forge_kernel::core::TenantId;
 use serde_json::Value;
 
 use crate::agent_store::{
-    AssistantAgentStore, AssistantMessage, AssistantRunEvent, AssistantStoreError, AssistantThread,
-    AssistantStoreFuture, RunLease,
+    AssistantAgentStore, AssistantMessage, AssistantRunEvent, AssistantStoreError,
+    AssistantStoreFuture, AssistantThread, RunLease,
 };
 use crate::profile::Audience;
 
@@ -42,23 +45,44 @@ fn tenant_id_str(tenant: &TenantScope) -> Option<String> {
     tenant.as_tenant_id().map(|id| id.as_str().to_string())
 }
 
-fn parse_tenant(raw: Option<&DataValue>, scope_key: &str) -> Result<TenantScope, AssistantStoreError> {
+fn parse_tenant(
+    raw: Option<&DataValue>,
+    scope_key: &str,
+) -> Result<TenantScope, AssistantStoreError> {
     match raw {
-        None | Some(DataValue::Null) => {
-            if scope_key == "single-tenant" || scope_key.is_empty() {
-                Ok(TenantScope::SingleTenant)
-            } else if let Some(rest) = scope_key.strip_prefix("tenant:") {
+        None | Some(DataValue::Null) if scope_key == "single-tenant" => {
+            Ok(TenantScope::SingleTenant)
+        }
+        None | Some(DataValue::Null) => scope_key
+            .strip_prefix("tenant:")
+            .ok_or_else(|| {
+                AssistantStoreError::Storage(format!(
+                    "tenant_id missing for non-single scope `{scope_key}`"
+                ))
+            })
+            .and_then(|rest| {
                 TenantId::new(rest)
                     .map(TenantScope::Tenant)
                     .map_err(|e| AssistantStoreError::Storage(e.to_string()))
-            } else {
-                Ok(TenantScope::SingleTenant)
+            }),
+        Some(DataValue::String(s)) => {
+            let tenant_id = s.trim();
+            if tenant_id.is_empty() {
+                return Err(AssistantStoreError::Storage(
+                    "empty tenant_id for tenant-scoped row".into(),
+                ));
             }
+            let scope = TenantScope::Tenant(
+                TenantId::new(tenant_id)
+                    .map_err(|e| AssistantStoreError::Storage(e.to_string()))?,
+            );
+            if scope.scope_key() != scope_key {
+                return Err(AssistantStoreError::Storage(format!(
+                    "tenant_id `{tenant_id}` does not match scope `{scope_key}`"
+                )));
+            }
+            Ok(scope)
         }
-        Some(DataValue::String(s)) if s.trim().is_empty() => Ok(TenantScope::SingleTenant),
-        Some(DataValue::String(s)) => TenantId::new(s)
-            .map(TenantScope::Tenant)
-            .map_err(|e| AssistantStoreError::Storage(e.to_string())),
         _ => Err(AssistantStoreError::Storage("invalid tenant_id".into())),
     }
 }
@@ -123,13 +147,30 @@ fn parse_audience(raw: &str) -> Result<Audience, AssistantStoreError> {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tenant_scope_must_be_consistent_with_tenant_id() {
+        assert!(matches!(
+            parse_tenant(None, "tenant:acme"),
+            Ok(TenantScope::Tenant(id)) if id.as_str() == "acme"
+        ));
+        assert!(parse_tenant(None, "unexpected-scope").is_err());
+        assert!(parse_tenant(Some(&DataValue::String(String::new())), "single-tenant").is_err());
+    }
+}
+
 fn parse_role(raw: &str) -> Result<AgentRole, AssistantStoreError> {
     match raw {
         "system" => Ok(AgentRole::System),
         "user" => Ok(AgentRole::User),
         "assistant" => Ok(AgentRole::Assistant),
         "tool" => Ok(AgentRole::Tool),
-        other => Err(AssistantStoreError::Storage(format!("unknown role {other}"))),
+        other => Err(AssistantStoreError::Storage(format!(
+            "unknown role {other}"
+        ))),
     }
 }
 
@@ -152,6 +193,15 @@ fn effect_status_str(status: EffectStatus) -> &'static str {
     }
 }
 
+fn attempt_status_str(status: ModelAttemptStatus) -> &'static str {
+    match status {
+        ModelAttemptStatus::InFlight => "in_flight",
+        ModelAttemptStatus::Completed => "completed",
+        ModelAttemptStatus::Interrupted => "interrupted",
+        ModelAttemptStatus::Failed => "failed",
+    }
+}
+
 /// PostgreSQL-backed assistant thread/run/event store.
 #[derive(Clone)]
 pub struct PgAssistantAgentStore {
@@ -162,7 +212,6 @@ impl PgAssistantAgentStore {
     pub fn new(db: &PgDatabase) -> Self {
         Self { db: db.clone() }
     }
-
 
     async fn load_thread_row(
         &self,
@@ -437,6 +486,179 @@ impl AssistantAgentStore for PgAssistantAgentStore {
         })
     }
 
+    fn create_run<'a>(
+        &'a self,
+        thread: &'a mut AssistantThread,
+        expected_thread_version: u64,
+        state: &'a AgentRunState,
+        event: AssistantRunEvent,
+    ) -> AssistantStoreFuture<'a, u64> {
+        Box::pin(async move {
+            if event.seq != 1
+                || event.run_id != state.run_id
+                || event.conversation_id != thread.conversation_id
+                || event.scope_key != thread.scope_key
+                || event.actor_user_id != thread.actor_user_id
+                || event.tenant != thread.tenant
+            {
+                return Err(AssistantStoreError::Storage(
+                    "initial event does not match run/thread scope".into(),
+                ));
+            }
+            let mut tx = self.db.begin().await.map_err(map_err)?;
+            tx.execute(Statement::new(
+                r#"
+                INSERT INTO assistant_thread
+                  (conversation_id, actor_user_id, tenant_id, scope_key, audience,
+                   summary, active_run_id, version, updated_at)
+                VALUES ($1,$2,$3,$4,$5,$6,NULL,1,NOW())
+                ON CONFLICT (scope_key, actor_user_id, audience, conversation_id) DO NOTHING
+                "#,
+                vec![
+                    DataValue::String(thread.conversation_id.clone()),
+                    DataValue::String(thread.actor_user_id.clone()),
+                    match tenant_id_str(&thread.tenant) {
+                        Some(id) => DataValue::String(id),
+                        None => DataValue::Null,
+                    },
+                    DataValue::String(thread.scope_key.clone()),
+                    DataValue::String(thread.audience.as_str().into()),
+                    DataValue::String(thread.summary.clone()),
+                ],
+            ))
+            .await
+            .map_err(map_err)?;
+            let rows = tx
+                .fetch_all(Statement::new(
+                    r#"
+                    UPDATE assistant_thread
+                       SET active_run_id = $1,
+                           version = version + 1,
+                           updated_at = NOW()
+                     WHERE scope_key = $2 AND actor_user_id = $3
+                       AND audience = $4 AND conversation_id = $5
+                       AND version = $6
+                       AND active_run_id IS NULL
+                 RETURNING version, active_run_id
+                    "#,
+                    vec![
+                        DataValue::String(state.run_id.clone()),
+                        DataValue::String(thread.scope_key.clone()),
+                        DataValue::String(thread.actor_user_id.clone()),
+                        DataValue::String(thread.audience.as_str().into()),
+                        DataValue::String(thread.conversation_id.clone()),
+                        DataValue::I64(expected_thread_version as i64),
+                    ],
+                ))
+                .await
+                .map_err(map_err)?;
+            let Some(row) = rows.first() else {
+                let current = tx
+                    .fetch_all(Statement::new(
+                        r#"
+                        SELECT version FROM assistant_thread
+                         WHERE scope_key = $1 AND actor_user_id = $2
+                           AND audience = $3 AND conversation_id = $4
+                        "#,
+                        vec![
+                            DataValue::String(thread.scope_key.clone()),
+                            DataValue::String(thread.actor_user_id.clone()),
+                            DataValue::String(thread.audience.as_str().into()),
+                            DataValue::String(thread.conversation_id.clone()),
+                        ],
+                    ))
+                    .await
+                    .map_err(map_err)?;
+                let actual = current
+                    .first()
+                    .map(|row| row_i64(row, "version"))
+                    .transpose()?
+                    .unwrap_or(0) as u64;
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: expected_thread_version,
+                    actual,
+                });
+            };
+
+            let mut stored = state.clone();
+            stored.store_version = 1;
+            let envelope = serde_json::to_value(&stored).map_err(map_err)?;
+            let status = format!("{:?}", stored.status).to_ascii_lowercase();
+            tx.execute(Statement::new(
+                r#"
+                INSERT INTO forge_agent_runs
+                  (run_id, conversation_id, version, status, envelope,
+                   tenant_id, scope_key, actor_user_id, updated_at)
+                VALUES ($1,$2,1,$3,$4,$5,$6,$7,NOW())
+                "#,
+                vec![
+                    DataValue::String(stored.run_id.clone()),
+                    DataValue::String(stored.conversation_id.clone()),
+                    DataValue::String(status),
+                    DataValue::Json(envelope),
+                    match tenant_id_str(&thread.tenant) {
+                        Some(id) => DataValue::String(id),
+                        None => DataValue::Null,
+                    },
+                    DataValue::String(thread.scope_key.clone()),
+                    DataValue::String(thread.actor_user_id.clone()),
+                ],
+            ))
+            .await
+            .map_err(map_err)?;
+            tx.execute(Statement::new(
+                r#"
+                INSERT INTO assistant_run_control
+                  (run_id, tenant_id, scope_key, actor_user_id, cancel_requested)
+                VALUES ($1,$2,$3,$4,FALSE)
+                "#,
+                vec![
+                    DataValue::String(stored.run_id.clone()),
+                    match tenant_id_str(&thread.tenant) {
+                        Some(id) => DataValue::String(id),
+                        None => DataValue::Null,
+                    },
+                    DataValue::String(thread.scope_key.clone()),
+                    DataValue::String(thread.actor_user_id.clone()),
+                ],
+            ))
+            .await
+            .map_err(map_err)?;
+            let payload = serde_json::to_value(&event.kind).map_err(map_err)?;
+            let kind_tag = payload
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("event")
+                .to_string();
+            tx.execute(Statement::new(
+                r#"
+                INSERT INTO assistant_run_event
+                  (run_id, tenant_id, scope_key, actor_user_id, conversation_id,
+                   seq, kind, payload)
+                VALUES ($1,$2,$3,$4,$5,1,$6,$7)
+                "#,
+                vec![
+                    DataValue::String(event.run_id.clone()),
+                    match tenant_id_str(&thread.tenant) {
+                        Some(id) => DataValue::String(id),
+                        None => DataValue::Null,
+                    },
+                    DataValue::String(event.scope_key.clone()),
+                    DataValue::String(event.actor_user_id.clone()),
+                    DataValue::String(event.conversation_id.clone()),
+                    DataValue::String(kind_tag),
+                    DataValue::Json(payload),
+                ],
+            ))
+            .await
+            .map_err(map_err)?;
+            tx.commit().await.map_err(map_err)?;
+            thread.active_run_id = row_opt_str(row, "active_run_id");
+            thread.version = row_i64(row, "version")? as u64;
+            Ok(1)
+        })
+    }
+
     fn save_event<'a>(
         &'a self,
         event: AssistantRunEvent,
@@ -698,10 +920,7 @@ impl AssistantAgentStore for PgAssistantAgentStore {
         })
     }
 
-    fn is_cancel_requested<'a>(
-        &'a self,
-        run_id: &'a str,
-    ) -> AssistantStoreFuture<'a, bool> {
+    fn is_cancel_requested<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, bool> {
         Box::pin(async move {
             let rows = self
                 .db
@@ -930,10 +1149,7 @@ impl AssistantAgentStore for PgAssistantAgentStore {
         })
     }
 
-    fn enqueue_effects<'a>(
-        &'a self,
-        effects: Vec<PendingEffect>,
-    ) -> AssistantStoreFuture<'a, ()> {
+    fn enqueue_effects<'a>(&'a self, effects: Vec<PendingEffect>) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
             for effect in effects {
                 let payload = serde_json::to_value(&effect).map_err(map_err)?;
@@ -1224,98 +1440,115 @@ impl AssistantAgentStore for PgAssistantAgentStore {
         expected_version: Option<u64>,
     ) -> AssistantStoreFuture<'a, u64> {
         Box::pin(async move {
-            let existing = self
-                .db
-                .fetch_all(Statement::new(
+            let mut stored = state.clone();
+            stored.store_version = expected_version
+                .map(|version| version.saturating_add(1))
+                .unwrap_or(1);
+            let envelope = serde_json::to_value(&stored).map_err(map_err)?;
+            let status = format!("{:?}", state.status).to_ascii_lowercase();
+            let tenant_id = match tenant_id_str(tenant) {
+                Some(id) => DataValue::String(id),
+                None => DataValue::Null,
+            };
+            let mut tx = self.db.begin().await.map_err(map_err)?;
+            let rows = if let Some(expected) = expected_version {
+                tx.fetch_all(Statement::new(
                     r#"
-                    SELECT version, scope_key, actor_user_id
-                      FROM forge_agent_runs WHERE run_id = $1
+                    UPDATE forge_agent_runs
+                       SET conversation_id = $4,
+                           version = version + 1,
+                           status = $5,
+                           envelope = $6,
+                           tenant_id = $7,
+                           updated_at = NOW()
+                     WHERE run_id = $1 AND version = $2
+                       AND scope_key = $3 AND actor_user_id = $8
+                 RETURNING version
                     "#,
-                    vec![DataValue::String(state.run_id.clone())],
+                    vec![
+                        DataValue::String(state.run_id.clone()),
+                        DataValue::I64(expected as i64),
+                        DataValue::String(scope_key.into()),
+                        DataValue::String(state.conversation_id.clone()),
+                        DataValue::String(status),
+                        DataValue::Json(envelope),
+                        tenant_id,
+                        DataValue::String(actor_user_id.into()),
+                    ],
                 ))
                 .await
-                .map_err(map_err)?;
-            let next = match existing.first() {
-                None => {
-                    if expected_version.is_some_and(|v| v != 0) {
-                        return Err(AssistantStoreError::VersionConflict {
-                            expected: expected_version.unwrap_or(0),
-                            actual: 0,
-                        });
-                    }
-                    1u64
-                }
-                Some(row) => {
-                    if row_str(row, "scope_key")? != scope_key
-                        || row_str(row, "actor_user_id")? != actor_user_id
-                    {
-                        return Err(AssistantStoreError::Forbidden);
-                    }
-                    let ver = row_i64(row, "version")? as u64;
-                    if expected_version.is_some_and(|e| e != ver) {
-                        return Err(AssistantStoreError::VersionConflict {
-                            expected: expected_version.unwrap_or(0),
-                            actual: ver,
-                        });
-                    }
-                    ver.saturating_add(1)
-                }
-            };
-            let envelope = serde_json::to_value(state).map_err(map_err)?;
-            let status = format!("{:?}", state.status).to_ascii_lowercase();
-            self.db
-                .execute(Statement::new(
+                .map_err(map_err)?
+            } else {
+                tx.fetch_all(Statement::new(
                     r#"
                     INSERT INTO forge_agent_runs
                       (run_id, conversation_id, version, status, envelope,
                        tenant_id, scope_key, actor_user_id, updated_at)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
-                    ON CONFLICT (run_id) DO UPDATE
-                      SET conversation_id = EXCLUDED.conversation_id,
-                          version = EXCLUDED.version,
-                          status = EXCLUDED.status,
-                          envelope = EXCLUDED.envelope,
-                          tenant_id = EXCLUDED.tenant_id,
-                          scope_key = EXCLUDED.scope_key,
-                          actor_user_id = EXCLUDED.actor_user_id,
-                          updated_at = NOW()
+                    VALUES ($1,$2,1,$3,$4,$5,$6,$7,NOW())
+                    ON CONFLICT (run_id) DO NOTHING
+                 RETURNING version
                     "#,
                     vec![
                         DataValue::String(state.run_id.clone()),
                         DataValue::String(state.conversation_id.clone()),
-                        DataValue::I64(next as i64),
                         DataValue::String(status),
                         DataValue::Json(envelope),
-                        match tenant_id_str(tenant) {
-                            Some(s) => DataValue::String(s),
-                            None => DataValue::Null,
-                        },
+                        tenant_id,
                         DataValue::String(scope_key.into()),
                         DataValue::String(actor_user_id.into()),
                     ],
                 ))
                 .await
-                .map_err(map_err)?;
-            self.db
-                .execute(Statement::new(
-                    r#"
-                    INSERT INTO assistant_run_control
-                      (run_id, tenant_id, scope_key, actor_user_id, cancel_requested)
-                    VALUES ($1,$2,$3,$4,FALSE)
-                    ON CONFLICT (run_id) DO NOTHING
-                    "#,
-                    vec![
-                        DataValue::String(state.run_id.clone()),
-                        match tenant_id_str(tenant) {
-                            Some(s) => DataValue::String(s),
-                            None => DataValue::Null,
-                        },
-                        DataValue::String(scope_key.into()),
-                        DataValue::String(actor_user_id.into()),
-                    ],
-                ))
-                .await
-                .map_err(map_err)?;
+                .map_err(map_err)?
+            };
+            let Some(row) = rows.first() else {
+                let current = tx
+                    .fetch_all(Statement::new(
+                        r#"
+                        SELECT version, scope_key, actor_user_id
+                          FROM forge_agent_runs WHERE run_id = $1
+                        "#,
+                        vec![DataValue::String(state.run_id.clone())],
+                    ))
+                    .await
+                    .map_err(map_err)?;
+                let Some(current) = current.first() else {
+                    return Err(AssistantStoreError::VersionConflict {
+                        expected: expected_version.unwrap_or(0),
+                        actual: 0,
+                    });
+                };
+                if row_str(current, "scope_key")? != scope_key
+                    || row_str(current, "actor_user_id")? != actor_user_id
+                {
+                    return Err(AssistantStoreError::Forbidden);
+                }
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: expected_version.unwrap_or(0),
+                    actual: row_i64(current, "version")? as u64,
+                });
+            };
+            let next = row_i64(row, "version")? as u64;
+            tx.execute(Statement::new(
+                r#"
+                INSERT INTO assistant_run_control
+                  (run_id, tenant_id, scope_key, actor_user_id, cancel_requested)
+                VALUES ($1,$2,$3,$4,FALSE)
+                ON CONFLICT (run_id) DO NOTHING
+                "#,
+                vec![
+                    DataValue::String(state.run_id.clone()),
+                    match tenant_id_str(tenant) {
+                        Some(id) => DataValue::String(id),
+                        None => DataValue::Null,
+                    },
+                    DataValue::String(scope_key.into()),
+                    DataValue::String(actor_user_id.into()),
+                ],
+            ))
+            .await
+            .map_err(map_err)?;
+            tx.commit().await.map_err(map_err)?;
             Ok(next)
         })
     }
@@ -1360,33 +1593,132 @@ impl AssistantAgentStore for PgAssistantAgentStore {
         keep_audit_refs: bool,
     ) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
-            let loaded = self
-                .load_run_state(actor_user_id, scope_key, run_id)
-                .await?;
-            let Some((ver, mut state)) = loaded else {
+            let mut tx = self.db.begin().await.map_err(map_err)?;
+            let rows = tx
+                .fetch_all(Statement::new(
+                    r#"
+                    SELECT version, envelope, tenant_id, scope_key, actor_user_id
+                      FROM forge_agent_runs
+                     WHERE run_id = $1
+                     FOR UPDATE
+                    "#,
+                    vec![DataValue::String(run_id.into())],
+                ))
+                .await
+                .map_err(map_err)?;
+            let Some(row) = rows.first() else {
                 return Err(AssistantStoreError::NotFound);
             };
-            let _ = keep_audit_refs;
-            self.db
-                .execute(Statement::new(
-                    "DELETE FROM assistant_run_event WHERE run_id = $1",
+            if row_str(row, "scope_key")? != scope_key
+                || row_str(row, "actor_user_id")? != actor_user_id
+            {
+                return Err(AssistantStoreError::Forbidden);
+            }
+            let version = row_i64(row, "version")? as u64;
+            let tenant = parse_tenant(row.get("tenant_id"), scope_key)?;
+            let mut state: AgentRunState =
+                serde_json::from_value(row_json(row, "envelope")?).map_err(map_err)?;
+            if !matches!(
+                state.status,
+                forge_agent::AgentRunStatus::Done
+                    | forge_agent::AgentRunStatus::Cancelled
+                    | forge_agent::AgentRunStatus::Failed
+                    | forge_agent::AgentRunStatus::OutcomeUnknown
+            ) {
+                return Err(AssistantStoreError::Storage(
+                    "retention requires a terminal run".into(),
+                ));
+            }
+
+            let audit_refs = if keep_audit_refs {
+                serde_json::json!({
+                    "run_id": run_id,
+                    "terminal_status": format!("{:?}", state.status).to_ascii_lowercase(),
+                    "tool_call_keys": state.tool_execution_ledger.records.keys().cloned().collect::<Vec<_>>(),
+                })
+            } else {
+                serde_json::json!({})
+            };
+            tx.execute(Statement::new(
+                r#"
+                INSERT INTO assistant_run_tombstone
+                  (run_id, tenant_id, scope_key, actor_user_id, conversation_id,
+                   terminal_status, audit_refs, deleted_at)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+                ON CONFLICT (run_id) DO UPDATE
+                  SET tenant_id = EXCLUDED.tenant_id,
+                      scope_key = EXCLUDED.scope_key,
+                      actor_user_id = EXCLUDED.actor_user_id,
+                      conversation_id = EXCLUDED.conversation_id,
+                      terminal_status = EXCLUDED.terminal_status,
+                      audit_refs = EXCLUDED.audit_refs,
+                      deleted_at = NOW()
+                "#,
+                vec![
+                    DataValue::String(run_id.into()),
+                    match tenant_id_str(&tenant) {
+                        Some(id) => DataValue::String(id),
+                        None => DataValue::Null,
+                    },
+                    DataValue::String(scope_key.into()),
+                    DataValue::String(actor_user_id.into()),
+                    DataValue::String(state.conversation_id.clone()),
+                    DataValue::String(format!("{:?}", state.status).to_ascii_lowercase()),
+                    DataValue::Json(audit_refs),
+                ],
+            ))
+            .await
+            .map_err(map_err)?;
+
+            for table in [
+                "assistant_run_event",
+                "assistant_message",
+                "assistant_effect_outbox",
+                "assistant_model_attempt",
+                "assistant_run_lease",
+                "assistant_run_control",
+            ] {
+                tx.execute(Statement::new(
+                    format!("DELETE FROM {table} WHERE run_id = $1"),
                     vec![DataValue::String(run_id.into())],
                 ))
                 .await
                 .map_err(map_err)?;
-            self.db
-                .execute(Statement::new(
-                    "DELETE FROM assistant_message WHERE run_id = $1",
-                    vec![DataValue::String(run_id.into())],
-                ))
-                .await
-                .map_err(map_err)?;
+            }
+
             state.messages.clear();
             state.tool_execution_ledger.records.clear();
-            let tenant = TenantScope::SingleTenant;
-            let _ = self
-                .save_run_state(scope_key, actor_user_id, &tenant, &state, Some(ver))
-                .await?;
+            state.store_version = version.saturating_add(1);
+            let envelope = serde_json::to_value(&state).map_err(map_err)?;
+            let status = format!("{:?}", state.status).to_ascii_lowercase();
+            tx.execute(Statement::new(
+                r#"
+                UPDATE forge_agent_runs
+                   SET version = $2,
+                       status = $3,
+                       envelope = $4,
+                       tenant_id = $5,
+                       scope_key = $6,
+                       actor_user_id = $7,
+                       updated_at = NOW()
+                 WHERE run_id = $1
+                "#,
+                vec![
+                    DataValue::String(run_id.into()),
+                    DataValue::I64(state.store_version as i64),
+                    DataValue::String(status),
+                    DataValue::Json(envelope),
+                    match tenant_id_str(&tenant) {
+                        Some(id) => DataValue::String(id),
+                        None => DataValue::Null,
+                    },
+                    DataValue::String(scope_key.into()),
+                    DataValue::String(actor_user_id.into()),
+                ],
+            ))
+            .await
+            .map_err(map_err)?;
+            tx.commit().await.map_err(map_err)?;
             Ok(())
         })
     }
@@ -1394,7 +1726,7 @@ impl AssistantAgentStore for PgAssistantAgentStore {
     fn resolve_run<'a>(
         &'a self,
         run_id: &'a str,
-    ) -> AssistantStoreFuture<'a, Option<(u64, AgentRunState, String, String, TenantScope)>> {
+    ) -> AssistantStoreFuture<'a, Option<crate::agent_store::AssistantResolvedRun>> {
         Box::pin(async move {
             let rows = self
                 .db
@@ -1512,5 +1844,88 @@ impl AssistantAgentStore for PgAssistantAgentStore {
 
     fn notify_run_wake<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move { pg_notify_run_wake(&self.db, run_id).await })
+    }
+}
+
+impl ModelAttemptStore for PgAssistantAgentStore {
+    fn begin_attempt<'a>(&'a self, attempt: ModelAttempt) -> VersionedStoreFuture<'a, ()> {
+        Box::pin(async move {
+            self.db
+                .execute(Statement::new(
+                    r#"
+                    INSERT INTO assistant_model_attempt
+                      (run_id, turn, attempt_id, status, started_at, finished_at)
+                    VALUES ($1,$2,$3,$4,to_timestamp($5),NULL)
+                    "#,
+                    vec![
+                        DataValue::String(attempt.run_id),
+                        DataValue::I64(i64::from(attempt.turn)),
+                        DataValue::String(attempt.attempt_id),
+                        DataValue::String(attempt_status_str(attempt.status).into()),
+                        DataValue::I64(attempt.started_at_unix as i64),
+                    ],
+                ))
+                .await
+                .map_err(|error| AgentContractError::Message(error.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn finish_attempt<'a>(
+        &'a self,
+        run_id: &'a str,
+        attempt_id: &'a str,
+        status: ModelAttemptStatus,
+        finished_at_unix: u64,
+    ) -> VersionedStoreFuture<'a, ()> {
+        Box::pin(async move {
+            let result = self
+                .db
+                .execute(Statement::new(
+                    r#"
+                    UPDATE assistant_model_attempt
+                       SET status = $1, finished_at = to_timestamp($2)
+                     WHERE run_id = $3 AND attempt_id = $4
+                    "#,
+                    vec![
+                        DataValue::String(attempt_status_str(status).into()),
+                        DataValue::I64(finished_at_unix as i64),
+                        DataValue::String(run_id.into()),
+                        DataValue::String(attempt_id.into()),
+                    ],
+                ))
+                .await
+                .map_err(|error| AgentContractError::Message(error.to_string()))?;
+            if result.rows_affected == 0 {
+                return Err(AgentContractError::Message(format!(
+                    "model attempt `{attempt_id}` not found"
+                )));
+            }
+            Ok(())
+        })
+    }
+
+    fn mark_interrupted<'a>(&'a self, run_id: &'a str) -> VersionedStoreFuture<'a, Vec<String>> {
+        Box::pin(async move {
+            let rows = self
+                .db
+                .fetch_all(Statement::new(
+                    r#"
+                    UPDATE assistant_model_attempt
+                       SET status = 'interrupted', finished_at = NOW()
+                     WHERE run_id = $1 AND status = 'in_flight'
+                 RETURNING attempt_id
+                    "#,
+                    vec![DataValue::String(run_id.into())],
+                ))
+                .await
+                .map_err(|error| AgentContractError::Message(error.to_string()))?;
+            rows.iter()
+                .map(|row| {
+                    row_str(row, "attempt_id")
+                        .map_err(|error| AgentContractError::Message(error.to_string()))
+                })
+                .collect()
+        })
     }
 }

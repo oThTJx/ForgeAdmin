@@ -7,12 +7,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use forge_agent::{
     reduce, AgentDriver, AgentPrincipal, AgentRunState, AgentRunStatus, AgentRunStore,
-    AgentTransition, DriverLimits, DriverOutcome, FencingToken, MemoryModelAttemptStore,
-    PendingEffect, RunControl, StreamingModelGateway, ToolCallKey, ToolRegistry,
+    AgentTransition, DriverLimits, DriverOutcome, FencingToken, PendingEffect, RunControl,
+    StreamingModelGateway, ToolCallKey, ToolRegistry,
 };
 use forge_contracts::agent::{
     AgentContractError, AgentContractResult, AgentMessage, AgentRole, AgentRunClaim,
-    AgentStreamEvent, ApprovalDecision, ApprovalEntry, ModelAttemptStore, VersionedStoreFuture,
+    AgentStreamEvent, ApprovalDecision, ModelAttemptStore, VersionedStoreFuture,
 };
 use forge_kernel::core::Cancellation;
 use uuid::Uuid;
@@ -26,7 +26,6 @@ use crate::authority::{
     assert_resume_authority, assert_tool_still_authorized, AssistantRunMetadata,
 };
 use crate::events::StoreEventSink;
-use crate::profile::Audience;
 use crate::sources::{AUDIENCE_ATTR, PERMISSIONS_ATTR};
 use crate::tool_source::AssistantAuthority;
 
@@ -78,7 +77,7 @@ pub struct AssistantTurnService {
     pub store: Arc<dyn AssistantAgentStore>,
     pub audit: Arc<dyn AssistantAuditSink>,
     pub limits: DriverLimits,
-    pub attempts: Arc<MemoryModelAttemptStore>,
+    pub attempts: Arc<dyn ModelAttemptStore>,
 }
 
 impl AssistantTurnService {
@@ -87,6 +86,7 @@ impl AssistantTurnService {
         tools: ToolRegistry,
         store: Arc<dyn AssistantAgentStore>,
         audit: Arc<dyn AssistantAuditSink>,
+        attempts: Arc<dyn ModelAttemptStore>,
     ) -> Self {
         Self {
             model,
@@ -94,7 +94,7 @@ impl AssistantTurnService {
             store,
             audit,
             limits: DriverLimits::default(),
-            attempts: Arc::new(MemoryModelAttemptStore::new()),
+            attempts,
         }
     }
 
@@ -132,7 +132,6 @@ impl AssistantTurnService {
             });
         if thread.version == 0 {
             thread.version = 1;
-            thread = self.store.upsert_thread(thread).await?;
         }
         if let Some(active) = thread.active_run_id.as_deref() {
             let status = self
@@ -186,19 +185,10 @@ impl AssistantTurnService {
 
         let expected = thread.version;
         self.store
-            .claim_active_run(&mut thread, &run_id, expected)
-            .await?;
-        self.store
-            .save_run_state(
-                &scope_key,
-                &authority.actor_user_id,
-                &authority.tenant,
+            .create_run(
+                &mut thread,
+                expected,
                 &state,
-                None,
-            )
-            .await?;
-        self.store
-            .save_event(
                 AssistantRunEvent {
                     run_id: run_id.clone(),
                     tenant: authority.tenant.clone(),
@@ -209,7 +199,6 @@ impl AssistantTurnService {
                     kind: AssistantRunEventKind::RunStarted,
                     at_unix: now_unix(),
                 },
-                1,
             )
             .await?;
 
@@ -309,9 +298,7 @@ impl AssistantTurnService {
                 }
                 let meta =
                     AssistantRunMetadata::load_from(&state).map_err(AssistantTurnError::Invalid)?;
-                if meta.profile_id != authority.profile_id
-                    || meta.audience != authority.audience
-                {
+                if meta.profile_id != authority.profile_id || meta.audience != authority.audience {
                     return Err(AssistantTurnError::Forbidden);
                 }
                 (run_actor, version, state)
@@ -391,11 +378,8 @@ impl AssistantTurnService {
             .into_iter()
             .map(crate::events::project_event)
             .collect();
-        let effects = forge_agent::pending_effects_for(
-            run_id,
-            version.saturating_add(1),
-            result.effects,
-        );
+        let effects =
+            forge_agent::pending_effects_for(run_id, version.saturating_add(1), result.effects);
         self.store
             .commit_transition_state(
                 &scope_key,
@@ -419,8 +403,7 @@ impl AssistantTurnService {
     ) -> Result<DriverOutcome, AssistantTurnError> {
         // Load without actor first is forbidden by store; scan via control is host-owned.
         // Tests pass authority through start_turn path which already scoped the run.
-        let (scope_key, actor_user_id, tenant, _version, state) =
-            self.load_any_run(run_id).await?;
+        let (scope_key, actor_user_id, tenant, _version, state) = self.load_any_run(run_id).await?;
         let lease = self
             .store
             .acquire_lease(&scope_key, run_id, owner_id, 60)
@@ -440,6 +423,10 @@ impl AssistantTurnService {
             .identity
             .attrs
             .insert("assistant.run_id".to_string(), run_id.to_string());
+        principal
+            .identity
+            .attrs
+            .insert("assistant.trace_id".to_string(), run_id.to_string());
         principal
             .identity
             .attrs
@@ -468,7 +455,7 @@ impl AssistantTurnService {
         let mut driver = AgentDriver::new(
             Arc::clone(&self.model),
             audited_tools,
-            Arc::clone(&self.attempts) as Arc<dyn ModelAttemptStore>,
+            Arc::clone(&self.attempts),
             principal,
         );
         driver.limits = self.limits.clone();
@@ -522,82 +509,83 @@ impl AssistantTurnService {
             )
             .await;
         heartbeat.abort();
-        let outcome =
-            outcome_result.map_err(|e| AssistantTurnError::Driver(e.to_string()))?;
-
-        let terminal = match &outcome {
-            DriverOutcome::Finished => Some(AssistantRunEventKind::RunFinished),
-            DriverOutcome::Cancelled => Some(AssistantRunEventKind::RunCancelled),
-            DriverOutcome::Failed { code, message } => Some(AssistantRunEventKind::RunFailed {
-                code: code.clone(),
-                message: message.clone(),
-            }),
-            DriverOutcome::OutcomeUnknown { code } => Some(AssistantRunEventKind::RunFailed {
-                code: "outcome_unknown".into(),
-                message: code.clone(),
-            }),
-            _ => None,
+        let outcome = match outcome_result {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                let lease = lease_cell.lock().expect("poison").clone();
+                let _ = self.store.release_lease(&lease).await;
+                return Err(AssistantTurnError::Driver(error.to_string()));
+            }
         };
 
-        if let Some(kind) = terminal {
-            if let Some((_ver, final_state)) = self
-                .store
-                .load_run_state(&actor_user_id, &scope_key, run_id)
-                .await?
-            {
-                let meta = AssistantRunMetadata::load_from(&final_state).unwrap_or_else(|_| {
-                    AssistantRunMetadata {
-                        actor_user_id: actor_user_id.clone(),
-                        tenant: tenant.clone(),
-                        scope_key: scope_key.clone(),
-                        permission_version: 0,
-                        permissions: Vec::new(),
-                        allowed_tools: Vec::new(),
-                        profile_id: String::new(),
-                        audience: Audience::Operator,
-                        conversation_id: final_state.conversation_id.clone(),
-                    }
-                });
-                if !matches!(outcome, DriverOutcome::OutcomeUnknown { .. }) {
-                    if let Some(mut thread) = self
-                        .store
-                        .load_thread(
-                            &actor_user_id,
-                            &scope_key,
-                            meta.audience,
-                            &final_state.conversation_id,
-                        )
-                        .await?
-                    {
-                        self.store.finish_turn(&mut thread, &final_state).await?;
-                    }
-                }
-                let seq = self
+        let finalize_result: Result<(), AssistantTurnError> = async {
+            let terminal = match &outcome {
+                DriverOutcome::Finished => Some(AssistantRunEventKind::RunFinished),
+                DriverOutcome::Cancelled => Some(AssistantRunEventKind::RunCancelled),
+                DriverOutcome::Failed { code, message } => Some(AssistantRunEventKind::RunFailed {
+                    code: code.clone(),
+                    message: message.clone(),
+                }),
+                DriverOutcome::OutcomeUnknown { code } => Some(AssistantRunEventKind::RunFailed {
+                    code: "outcome_unknown".into(),
+                    message: code.clone(),
+                }),
+                _ => None,
+            };
+
+            if let Some(kind) = terminal {
+                if let Some((_ver, final_state)) = self
                     .store
-                    .events_after(&actor_user_id, &scope_key, run_id, 0, 10_000)
+                    .load_run_state(&actor_user_id, &scope_key, run_id)
                     .await?
-                    .last()
-                    .map(|e| e.seq + 1)
-                    .unwrap_or(1);
-                self.store
-                    .save_event(
-                        AssistantRunEvent {
-                            run_id: run_id.to_string(),
-                            tenant: tenant.clone(),
-                            scope_key: scope_key.clone(),
-                            actor_user_id: actor_user_id.clone(),
-                            conversation_id: final_state.conversation_id,
+                {
+                    let meta = AssistantRunMetadata::load_from(&final_state)
+                        .map_err(AssistantTurnError::Invalid)?;
+                    if !matches!(outcome, DriverOutcome::OutcomeUnknown { .. }) {
+                        if let Some(mut thread) = self
+                            .store
+                            .load_thread(
+                                &actor_user_id,
+                                &scope_key,
+                                meta.audience,
+                                &final_state.conversation_id,
+                            )
+                            .await?
+                        {
+                            self.store.finish_turn(&mut thread, &final_state).await?;
+                        }
+                    }
+                    let seq = self
+                        .store
+                        .events_after(&actor_user_id, &scope_key, run_id, 0, 10_000)
+                        .await?
+                        .last()
+                        .map(|event| event.seq + 1)
+                        .unwrap_or(1);
+                    self.store
+                        .save_event(
+                            AssistantRunEvent {
+                                run_id: run_id.to_string(),
+                                tenant: tenant.clone(),
+                                scope_key: scope_key.clone(),
+                                actor_user_id: actor_user_id.clone(),
+                                conversation_id: final_state.conversation_id,
+                                seq,
+                                kind,
+                                at_unix: now_unix(),
+                            },
                             seq,
-                            kind,
-                            at_unix: now_unix(),
-                        },
-                        seq,
-                    )
-                    .await?;
+                        )
+                        .await?;
+                }
             }
+            Ok(())
         }
+        .await;
         let lease = lease_cell.lock().expect("poison").clone();
-        self.store.release_lease(&lease).await?;
+        let release_result = self.store.release_lease(&lease).await;
+        finalize_result?;
+        release_result?;
         Ok(outcome)
     }
 
@@ -622,12 +610,23 @@ impl AssistantTurnService {
         tool_call_key: ToolCallKey,
         result: serde_json::Value,
     ) -> Result<(), AssistantTurnError> {
+        if !forge_kernel::core::permissions_grant(
+            authority.permissions.iter().map(String::as_str),
+            PERMISSION_APPROVAL_REVIEW,
+        ) {
+            return Err(AssistantTurnError::Forbidden);
+        }
         let scope_key = authority.tenant.scope_key();
         let (version, mut state) = self
             .store
             .load_run_state(&authority.actor_user_id, &scope_key, run_id)
             .await?
             .ok_or(AssistantTurnError::NotFound)?;
+        if state.status != AgentRunStatus::OutcomeUnknown {
+            return Err(AssistantTurnError::Conflict(
+                "run is not outcome_unknown".into(),
+            ));
+        }
         if let Some(rec) = state
             .tool_execution_ledger
             .records
@@ -655,12 +654,23 @@ impl AssistantTurnService {
         authority: AssistantAuthority,
         run_id: &str,
     ) -> Result<(), AssistantTurnError> {
+        if !forge_kernel::core::permissions_grant(
+            authority.permissions.iter().map(String::as_str),
+            PERMISSION_APPROVAL_REVIEW,
+        ) {
+            return Err(AssistantTurnError::Forbidden);
+        }
         let scope_key = authority.tenant.scope_key();
         let (version, mut state) = self
             .store
             .load_run_state(&authority.actor_user_id, &scope_key, run_id)
             .await?
             .ok_or(AssistantTurnError::NotFound)?;
+        if state.status != AgentRunStatus::OutcomeUnknown {
+            return Err(AssistantTurnError::Conflict(
+                "run is not outcome_unknown".into(),
+            ));
+        }
         state.status = AgentRunStatus::Failed;
         self.store
             .save_run_state(
@@ -694,7 +704,6 @@ impl AssistantTurnService {
             None => Err(AssistantTurnError::NotFound),
         }
     }
-
 }
 
 fn now_unix() -> u64 {
@@ -849,11 +858,7 @@ impl forge_agent::EffectOutbox for ScopedRunStore {
         &'a self,
         _run_id: &'a str,
         fencing: FencingToken,
-    ) -> Pin<
-        Box<
-            dyn Future<Output = AgentContractResult<Option<PendingEffect>>> + Send + 'a,
-        >,
-    > {
+    ) -> Pin<Box<dyn Future<Output = AgentContractResult<Option<PendingEffect>>> + Send + 'a>> {
         Box::pin(async move {
             let lease = self
                 .lease
@@ -922,86 +927,5 @@ impl RunControl for StoreCancelControl {
                 .await
                 .map_err(|e| AgentContractError::Message(e.to_string()))
         })
-    }
-}
-
-/// Helper for tests: build an authority fixture.
-/// Empty streaming model that always replies "ok" (fixtures / KB-only boots).
-pub struct StubStreamingModel;
-
-impl forge_agent::ModelGateway for StubStreamingModel {
-    fn complete<'a>(
-        &'a self,
-        _request: &'a forge_agent::ModelRequest,
-    ) -> forge_agent::ModelFuture<'a> {
-        Box::pin(async move {
-            Ok(forge_agent::ModelResponse {
-                message: forge_agent::AgentMessage::assistant("ok"),
-                tool_calls: vec![],
-                usage: forge_agent::TokenUsage {
-                    input_tokens: 1,
-                    output_tokens: 1,
-                },
-                raw: None,
-            })
-        })
-    }
-}
-
-impl StreamingModelGateway for StubStreamingModel {
-    fn stream_complete<'a>(
-        &'a self,
-        request: &'a forge_agent::ModelRequest,
-    ) -> forge_agent::ModelTurnStream<'a> {
-        Box::pin(futures_util::stream::once(async move {
-            let response = forge_agent::ModelGateway::complete(self, request).await?;
-            Ok(forge_agent::ModelTurnEvent::Completed(response))
-        }))
-    }
-}
-
-impl AssistantTurnService {
-    /// Memory-backed stub for Module fixture boots that do not exercise turns.
-    pub fn memory_stub() -> Self {
-        Self::new(
-            Arc::new(StubStreamingModel),
-            ToolRegistry::new(),
-            Arc::new(crate::agent_store::MemoryAssistantAgentStore::new()),
-            Arc::new(crate::audit::MemoryAuditSink::new()),
-        )
-    }
-}
-
-pub fn test_authority(actor: &str, audience: Audience) -> AssistantAuthority {
-    test_authority_with_tools(actor, audience, &[])
-}
-
-pub fn test_authority_with_tools(
-    actor: &str,
-    audience: Audience,
-    tools: &[&str],
-) -> AssistantAuthority {
-    AssistantAuthority {
-        actor_user_id: actor.into(),
-        tenant: forge_contracts::capability::TenantScope::SingleTenant,
-        permission_version: 1,
-        permissions: vec!["*".into()],
-        allowed_tools: tools.iter().map(|t| (*t).to_string()).collect(),
-        profile_id: match audience {
-            Audience::Operator => "operator".into(),
-            Audience::Customer => "customer".into(),
-        },
-        audience,
-    }
-}
-
-pub fn pending_approval_entry(tool_call_key: &ToolCallKey) -> ApprovalEntry {
-    ApprovalEntry {
-        tool_call_key: tool_call_key.clone(),
-        decision: ApprovalDecision::Pending,
-        reason: None,
-        requested_at_unix: now_unix(),
-        expires_at_unix: now_unix().saturating_add(900),
-        decided_by_user_id: None,
     }
 }

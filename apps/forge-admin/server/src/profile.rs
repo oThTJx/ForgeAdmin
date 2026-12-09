@@ -56,8 +56,7 @@ pub fn load_boot_profile(
     bundles_cli: Option<PathBuf>,
 ) -> Result<ResolvedProfile, String> {
     let source = select_profile_source(profile_cli, bundles_cli);
-    let resolved =
-        load_resolved_with_catalog(source, admin_embedded(), crate::catalog::describe)?;
+    let resolved = load_resolved_with_catalog(source, admin_embedded(), crate::catalog::describe)?;
     validate_ai_section(resolved.ai.as_ref())?;
     Ok(resolved)
 }

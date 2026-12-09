@@ -121,14 +121,8 @@ pub fn assert_tool_still_authorized(
     }
     match (frozen_origin, live_origin) {
         (
-            ToolOrigin::Capability {
-                id: a,
-                version: va,
-            },
-            ToolOrigin::Capability {
-                id: b,
-                version: vb,
-            },
+            ToolOrigin::Capability { id: a, version: va },
+            ToolOrigin::Capability { id: b, version: vb },
         ) if a == b => {
             if va != vb {
                 return Err(ResumeAuthorityError::CapabilityVersionDrift(a.clone()));

@@ -46,6 +46,19 @@ When `[agent.runs]` is enabled and the host is built with `agent-run`:
 
 Retention job: `ops::run_retention_once` (in-process) or a scheduled worker calling the same policy against Postgres `agent_run` / `agent_run_step`.
 
+## AI assistant conversations (feature `module-assistant`)
+
+Assistant retention is owned by `forge.module.assistant`, not the business run
+retention job:
+
+- `AssistantAgentStore::retain_terminal` requires a terminal run;
+- message, event, tool-result, effect, model-attempt, lease and control content
+  is deleted for that run;
+- `assistant_run_tombstone` retains only run/tenant/actor/conversation identity,
+  terminal status, optional content-free audit references and deletion time;
+- restoring a database backup must replay these tombstones before assistant
+  history is exposed again.
+
 ## Database
 
 Follow the platform Postgres backup cadence in your environment runbook. Prefer

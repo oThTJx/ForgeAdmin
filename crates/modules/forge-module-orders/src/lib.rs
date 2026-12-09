@@ -189,8 +189,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         menu_type: "menu".into(),
         sort: 10,
         owner_id: MODULE_ID.into(),
-    icon: Some("ri:shopping-cart-line".into()),
-    ..MenuSeed::default()
+        icon: Some("ri:shopping-cart-line".into()),
+        ..MenuSeed::default()
     }]
 }
 
@@ -334,7 +334,7 @@ mod tests {
                 "permission codes must use orders.* shape: {code}"
             );
         }
-        let menu = &menu_seeds()[0];
+        let menu = &contributed_menu_seeds()[0];
         assert_eq!(menu.component_key.as_deref(), Some("biz.orders"));
         assert_eq!(menu.owner_id, MODULE_ID);
         assert!(!menu.title_i18n.is_empty());

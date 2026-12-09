@@ -9,12 +9,12 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
 
+use forge_agent::{AgentApprovalPolicy, IdempotencySupport, ToolOrigin};
+use forge_contracts::capability::EffectClass;
 #[cfg(feature = "postgres")]
 use forge_data::{Executor, Statement, Value as DataValue};
 #[cfg(feature = "postgres")]
 use forge_data_postgres::PgDatabase;
-use forge_agent::{AgentApprovalPolicy, IdempotencySupport, ToolOrigin};
-use forge_contracts::capability::EffectClass;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};

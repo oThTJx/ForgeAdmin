@@ -33,13 +33,11 @@ impl AiGateway for NoopAiGateway {
         Box::pin(async { Err(AiError::unsupported_operation(OperationKind::Realtime)) })
     }
 
-    fn poll_media<'a>(
-        &'a self,
-        _ctx: CallContext,
-        _handle: MediaJobHandle,
-    ) -> MediaJobFuture<'a> {
+    fn poll_media<'a>(&'a self, _ctx: CallContext, _handle: MediaJobHandle) -> MediaJobFuture<'a> {
         Box::pin(async {
-            Err(AiError::unsupported_operation(OperationKind::VideoGeneration))
+            Err(AiError::unsupported_operation(
+                OperationKind::VideoGeneration,
+            ))
         })
     }
 }

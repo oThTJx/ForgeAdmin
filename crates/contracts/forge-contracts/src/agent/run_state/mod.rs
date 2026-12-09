@@ -6,9 +6,8 @@ mod tool_ledger;
 
 pub use approval::{ApprovalDecision, ApprovalEntry, ApprovalState};
 pub use store::{
-    AgentEffect, AgentRunClaim, AgentRunStore, AgentStoreFuture, AgentStreamEvent, EffectStatus,
-    FencingToken, ModelAttempt, ModelAttemptStatus, ModelAttemptStore, PendingEffect,
-    VersionedStoreFuture,
+    AgentEffect, AgentRunClaim, AgentRunStore, AgentStreamEvent, EffectStatus, FencingToken,
+    ModelAttempt, ModelAttemptStatus, ModelAttemptStore, PendingEffect, VersionedStoreFuture,
 };
 pub use tool_ledger::{ToolExecutionLedger, ToolExecutionRecord, ToolExecutionStatus};
 
@@ -162,7 +161,9 @@ impl AgentRunState {
 
     fn validate_v2(&self) -> AgentContractResult<()> {
         if self.format_version != AGENT_RUN_FORMAT {
-            return Err(AgentContractError::UnknownFormatVersion(self.format_version));
+            return Err(AgentContractError::UnknownFormatVersion(
+                self.format_version,
+            ));
         }
         for msg in &self.messages {
             if msg.role == super::model::AgentRole::Assistant && !msg.tool_calls.is_empty() {
@@ -288,9 +289,13 @@ impl AgentRunState {
             if call.tool_call_key.as_str().is_empty() {
                 call.tool_call_key = ToolCallKey::new(self.turn, &call.provider_call_id);
             }
-            let tool = self.tools.iter().find(|t| t.name == call.name).ok_or_else(|| {
-                AgentContractError::InvalidTransition(format!("unknown tool {}", call.name))
-            })?;
+            let tool = self
+                .tools
+                .iter()
+                .find(|t| t.name == call.name)
+                .ok_or_else(|| {
+                    AgentContractError::InvalidTransition(format!("unknown tool {}", call.name))
+                })?;
             if call.schema_hash != tool.fingerprint.schema_hash {
                 return Err(AgentContractError::InvalidTransition(format!(
                     "schema_hash drift for {}",
@@ -386,7 +391,8 @@ impl AgentRunState {
             if call.requires_approval() {
                 match self.approval_state.decision(key) {
                     Some(ApprovalDecision::Approved) => {
-                        self.prepare_ledger_for_keys(&[call.tool_call_key.clone()])?;
+                        let tool_call_key = call.tool_call_key.clone();
+                        self.prepare_ledger_for_keys(std::slice::from_ref(&tool_call_key))?;
                         self.status = AgentRunStatus::AwaitingTools;
                         return Ok(());
                     }
@@ -465,10 +471,7 @@ impl AgentRunState {
 
         if matches!(call.approval, AgentApprovalPolicy::IndependentReview) {
             if let Some(ref actor) = decided_by_user_id {
-                if self
-                    .metadata
-                    .get("actor_user_id")
-                    .and_then(|v| v.as_str())
+                if self.metadata.get("actor_user_id").and_then(|v| v.as_str())
                     == Some(actor.as_str())
                 {
                     return Err(AgentContractError::InvalidTransition(
@@ -479,18 +482,18 @@ impl AgentRunState {
         }
 
         let now = Self::now_unix();
-        let mut entry = self
-            .approval_state
-            .entry(tool_call_key)
-            .cloned()
-            .unwrap_or(ApprovalEntry {
-                tool_call_key: call.tool_call_key.clone(),
-                decision: ApprovalDecision::Pending,
-                reason: None,
-                requested_at_unix: now,
-                expires_at_unix: now.saturating_add(DEFAULT_APPROVAL_TTL_SECS),
-                decided_by_user_id: None,
-            });
+        let mut entry =
+            self.approval_state
+                .entry(tool_call_key)
+                .cloned()
+                .unwrap_or(ApprovalEntry {
+                    tool_call_key: call.tool_call_key.clone(),
+                    decision: ApprovalDecision::Pending,
+                    reason: None,
+                    requested_at_unix: now,
+                    expires_at_unix: now.saturating_add(DEFAULT_APPROVAL_TTL_SECS),
+                    decided_by_user_id: None,
+                });
         if entry.expires_at_unix < now {
             return Err(AgentContractError::InvalidTransition(
                 "approval expired".into(),
@@ -538,7 +541,8 @@ impl AgentRunState {
             ));
         }
 
-        let done_keys: BTreeMap<String, ()> = results.iter().map(|(k, _)| (k.clone(), ())).collect();
+        let done_keys: BTreeMap<String, ()> =
+            results.iter().map(|(k, _)| (k.clone(), ())).collect();
         self.pending_tool_calls
             .retain(|c| !done_keys.contains_key(c.tool_call_key.as_str()));
 
@@ -578,12 +582,15 @@ impl AgentRunState {
         catalog: &[ToolSchema],
     ) -> AgentContractResult<()> {
         for pending in &self.pending_tool_calls {
-            let current = catalog.iter().find(|t| t.name == pending.name).ok_or_else(|| {
-                AgentContractError::InvalidTransition(format!(
-                    "tool {} missing from catalog on resume",
-                    pending.name
-                ))
-            })?;
+            let current = catalog
+                .iter()
+                .find(|t| t.name == pending.name)
+                .ok_or_else(|| {
+                    AgentContractError::InvalidTransition(format!(
+                        "tool {} missing from catalog on resume",
+                        pending.name
+                    ))
+                })?;
             if current.fingerprint.origin != pending.origin {
                 return Err(AgentContractError::InvalidTransition(format!(
                     "origin/version drift for {}",

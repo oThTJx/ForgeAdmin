@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use forge_compose::CapabilityCatalog;
 use forge_contracts::agent::{AgentApprovalPolicy, ToolOrigin, ToolSchema};
+use forge_contracts::canonical::canonical_json_sha256;
 use forge_contracts::capability::{
     CapabilityInvokeContext, CapabilityKind, EffectClass, IdempotencyClass, SchemaRef,
 };
-use forge_contracts::canonical::canonical_json_sha256;
 use jsonschema::Validator;
 use serde_json::Value;
 
@@ -155,8 +155,7 @@ impl CapabilityToolSet {
                 tools: BTreeMap::new(),
             });
         }
-        let allow: std::collections::HashSet<&str> =
-            allowed.iter().map(String::as_str).collect();
+        let allow: std::collections::HashSet<&str> = allowed.iter().map(String::as_str).collect();
         let mut tools = BTreeMap::new();
         for entry in catalog.iter() {
             let desc = entry.binding.descriptor();

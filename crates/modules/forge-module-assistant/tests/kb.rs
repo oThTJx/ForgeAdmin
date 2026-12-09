@@ -18,6 +18,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
+mod support;
+
 async fn free_addr() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -94,7 +96,7 @@ tools = []
     .remove(0);
     let slot = AssistantRuntimeSlot::from_ready(AssistantRuntimeState {
         operator: OperatorRuntimeState {
-            turns: Arc::new(forge_assistant::AssistantTurnService::memory_stub()),
+            turns: support::turns(),
             profile: operator,
         },
         customer: None,

@@ -20,18 +20,10 @@ const MAX_ERROR_MESSAGE_CHARS: usize = 200;
 
 pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, AiError>> + Send>>;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct EgressPolicy {
     /// When false, private/loopback hosts are rejected.
     pub allow_private: bool,
-}
-
-impl Default for EgressPolicy {
-    fn default() -> Self {
-        Self {
-            allow_private: false,
-        }
-    }
 }
 
 /// Authorization header that redacts in Debug.
@@ -74,7 +66,10 @@ impl GuardedHttpClient {
 
     pub fn validate_base_url(&self, base_url: &str) -> Result<Url, AiError> {
         let url = Url::parse(base_url).map_err(|e| {
-            AiError::new(error_codes::AI_INVALID_REQUEST, format!("invalid base url: {e}"))
+            AiError::new(
+                error_codes::AI_INVALID_REQUEST,
+                format!("invalid base url: {e}"),
+            )
         })?;
         match url.scheme() {
             "http" | "https" => {}
@@ -126,9 +121,11 @@ impl GuardedHttpClient {
             .await?;
         let status = response.status();
         let resp_headers = response.headers().clone();
-        let stream: ByteStream = Box::pin(response.bytes_stream().map(|item| {
-            item.map_err(map_reqwest_error)
-        }));
+        let stream: ByteStream = Box::pin(
+            response
+                .bytes_stream()
+                .map(|item| item.map_err(map_reqwest_error)),
+        );
         Ok((status, resp_headers, Box::pin(bounded_byte_stream(stream))))
     }
 
@@ -210,9 +207,7 @@ pub fn map_provider_http_error(status: StatusCode, body: &Value) -> AiError {
         400 | 422 => AiError::new(error_codes::AI_INVALID_REQUEST, message),
         404 | 405 | 501 => AiError::new(error_codes::AI_UNSUPPORTED_OPERATION, message),
         402 => AiError::new(error_codes::AI_QUOTA_EXHAUSTED, message),
-        s if (500..600).contains(&s) => {
-            AiError::new(error_codes::AI_PROVIDER_UNAVAILABLE, message)
-        }
+        s if (500..600).contains(&s) => AiError::new(error_codes::AI_PROVIDER_UNAVAILABLE, message),
         _ => AiError::new(error_codes::AI_INVALID_PROVIDER_RESPONSE, message),
     }
 }
@@ -294,9 +289,10 @@ fn header_u64(headers: &HeaderMap, names: &[&str]) -> Option<u64> {
 
 fn map_reqwest_error(err: reqwest::Error) -> AiError {
     if err.is_timeout() {
-        AiError::new(error_codes::AI_DEADLINE_EXCEEDED, "provider request timed out")
-    } else if err.is_connect() {
-        AiError::new(error_codes::AI_PROVIDER_UNAVAILABLE, err.to_string())
+        AiError::new(
+            error_codes::AI_DEADLINE_EXCEEDED,
+            "provider request timed out",
+        )
     } else {
         AiError::new(error_codes::AI_PROVIDER_UNAVAILABLE, err.to_string())
     }
@@ -318,7 +314,9 @@ fn is_private_or_loopback(host: &str) -> bool {
 }
 
 /// Helper for adapters that need raw response + feedback.
-pub async fn read_json_response(response: Response) -> Result<(StatusCode, HeaderMap, Value), AiError> {
+pub async fn read_json_response(
+    response: Response,
+) -> Result<(StatusCode, HeaderMap, Value), AiError> {
     let status = response.status();
     let headers = response.headers().clone();
     let bytes = response.bytes().await.map_err(map_reqwest_error)?;

@@ -20,10 +20,17 @@ pub enum ApprovalAction {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DrainOutcome {
-    Executed { tool_call_key: ToolCallKey },
-    PausedForApproval { tool_call_keys: Vec<ToolCallKey> },
+    Executed {
+        tool_call_key: ToolCallKey,
+    },
+    PausedForApproval {
+        tool_call_keys: Vec<ToolCallKey>,
+    },
     BatchComplete,
-    StoppedUnknown { tool_call_key: ToolCallKey, code: String },
+    StoppedUnknown {
+        tool_call_key: ToolCallKey,
+        code: String,
+    },
 }
 
 /// Classifies pending calls against durable approvals. It never performs I/O;
@@ -66,12 +73,16 @@ impl ApprovalExecutor {
         let mut paused = Vec::new();
         for call in &state.pending_tool_calls {
             let key = call.tool_call_key.clone();
-            if state.tool_execution_ledger.get(key.as_str()).is_some_and(|r| {
-                matches!(
-                    r.status,
-                    ToolExecutionStatus::Succeeded | ToolExecutionStatus::Reconciled
-                )
-            }) {
+            if state
+                .tool_execution_ledger
+                .get(key.as_str())
+                .is_some_and(|r| {
+                    matches!(
+                        r.status,
+                        ToolExecutionStatus::Succeeded | ToolExecutionStatus::Reconciled
+                    )
+                })
+            {
                 continue;
             }
             if state
@@ -87,14 +98,10 @@ impl ApprovalExecutor {
             let entry = state.approval_state.entry(key.as_str());
             match Self::classify(call, entry) {
                 ApprovalAction::Execute | ApprovalAction::AlreadyDecided { approved: true } => {
-                    return Ok(DrainOutcome::Executed {
-                        tool_call_key: key,
-                    });
+                    return Ok(DrainOutcome::Executed { tool_call_key: key });
                 }
                 ApprovalAction::AlreadyDecided { approved: false } => {
-                    return Ok(DrainOutcome::Executed {
-                        tool_call_key: key,
-                    });
+                    return Ok(DrainOutcome::Executed { tool_call_key: key });
                 }
                 ApprovalAction::NeedApproval => {
                     paused.push(key);
@@ -114,7 +121,6 @@ impl ApprovalExecutor {
             })
         }
     }
-
 }
 
 /// Helper: mark crash recovery on a resumed state.

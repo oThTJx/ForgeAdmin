@@ -2,9 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use forge_module_ai_api::{
-    error_codes, AiError, ChatItem, ContentPart, MessageRole, PromptRef,
-};
+use forge_module_ai_api::{error_codes, AiError, ChatItem, ContentPart, MessageRole, PromptRef};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -120,10 +118,7 @@ impl PromptStore {
         self.definitions.insert(k, definition);
     }
 
-    pub fn put_draft(
-        &mut self,
-        mut version: PromptVersion,
-    ) -> Result<(), AiError> {
+    pub fn put_draft(&mut self, mut version: PromptVersion) -> Result<(), AiError> {
         version.status = PromptStatus::Draft;
         version.content_hash = compute_content_hash(&version);
         version.published_at_unix_ms = None;
@@ -225,7 +220,10 @@ pub fn compile_prompt(
         .ok_or_else(|| {
             AiError::new(
                 error_codes::AI_PROMPT_NOT_FOUND,
-                format!("prompt version `{}@{version_id}` not found", binding.prompt_key),
+                format!(
+                    "prompt version `{}@{version_id}` not found",
+                    binding.prompt_key
+                ),
             )
         })?;
     if version.status == PromptStatus::Draft && binding.version.is_none() {
@@ -283,7 +281,11 @@ fn bind_variables(
     definition: &PromptDefinition,
     variables: &BTreeMap<String, Value>,
 ) -> Result<BTreeMap<String, String>, AiError> {
-    let declared: BTreeSet<&str> = definition.variables.iter().map(|v| v.name.as_str()).collect();
+    let declared: BTreeSet<&str> = definition
+        .variables
+        .iter()
+        .map(|v| v.name.as_str())
+        .collect();
     if !definition.allow_extra {
         for key in variables.keys() {
             if !declared.contains(key.as_str()) {

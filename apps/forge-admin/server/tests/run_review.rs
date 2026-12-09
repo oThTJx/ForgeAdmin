@@ -398,7 +398,11 @@ async fn start_run_carries_authenticated_tenant() {
         .await
         .unwrap();
     let auth = shared_auth(svc);
-    let sid = auth.login("tenanted", "secret123").await.unwrap().session_id;
+    let sid = auth
+        .login("tenanted", "secret123")
+        .await
+        .unwrap()
+        .session_id;
     let store = Arc::new(MemoryRunStore::new());
     let executor = Arc::new(TrackingExecutor {
         store: store.clone(),

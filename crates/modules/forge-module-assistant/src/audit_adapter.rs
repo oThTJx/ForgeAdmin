@@ -44,10 +44,7 @@ impl AssistantAuditSink for AdminAssistantAuditAdapter {
                     "duration_ms": row.duration_ms,
                 })),
             );
-            self.sink
-                .append(entry)
-                .await
-                .map_err(|e| e.to_string())?;
+            self.sink.append(entry).await.map_err(|e| e.to_string())?;
             Ok(())
         })
     }

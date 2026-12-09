@@ -159,10 +159,12 @@ covers lost notifications).
 successful cancel. Tenant comes from trusted session scope (`TenantScope`),
 never from model arguments or raw SQL filters.
 
-Retention tombstones cover thread, run, event, and tool-result rows; backup
-restore must reapply deletion. Operator dashboards should track runs, turns,
-approvals, denials, unknown outcomes, TTFT/duration, and token/cost (some
-counters may ride existing metrics seams).
+Retention deletes thread messages, run events, tool-result payloads, executable
+effects, attempts and control rows, then writes a content-free
+`assistant_run_tombstone` while preserving the trusted tenant scope. Backup
+restore must reapply the deletion set before history becomes queryable. Operator
+dashboards should track runs, turns, approvals, denials, unknown outcomes,
+TTFT/duration, and token/cost (some counters may ride existing metrics seams).
 
 The operator profile controls instructions, allowed tools/sources, escalation,
 and optional skills. Tools are projected from the Capability catalog with

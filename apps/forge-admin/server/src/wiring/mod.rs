@@ -1,10 +1,10 @@
 //! Host wiring slices — `host::build` only orchestrates.
 
 pub mod admin;
-#[cfg(feature = "module-ai")]
-pub mod ai_runtime;
 #[cfg(feature = "agent-run")]
 pub mod ai_runs;
+#[cfg(feature = "module-ai")]
+pub mod ai_runtime;
 pub mod audience;
 pub mod auth;
 pub mod capability_preflight;

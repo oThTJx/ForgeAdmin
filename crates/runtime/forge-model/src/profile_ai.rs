@@ -45,13 +45,21 @@ pub fn load_ai_profile_value(
     let Some(raw) = raw else {
         return Ok(None);
     };
-    let section: AiProfileSection = raw.clone().try_into().map_err(|e| {
-        AiProfileError::Invalid(format!("{e}"))
-    })?;
+    let section: AiProfileSection = raw
+        .clone()
+        .try_into()
+        .map_err(|e| AiProfileError::Invalid(format!("{e}")))?;
     validate_bootstrap_seed(&section.bootstrap_seed)?;
     // Reject leftover single-policy keys if present as sibling tables under [ai].
     if let Some(table) = raw.as_table() {
-        for banned in ["purposes", "providers", "models", "limits", "default", "gateway_url"] {
+        for banned in [
+            "purposes",
+            "providers",
+            "models",
+            "limits",
+            "default",
+            "gateway_url",
+        ] {
             if table.contains_key(banned) {
                 return Err(AiProfileError::Invalid(format!(
                     "legacy key `[ai].{banned}` is no longer supported; use enabled/bootstrap_seed only"

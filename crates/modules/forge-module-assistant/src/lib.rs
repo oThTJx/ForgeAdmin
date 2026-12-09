@@ -11,19 +11,19 @@ mod migrations;
 mod recovery;
 mod runtime;
 
+pub use audit_adapter::AdminAssistantAuditAdapter;
+pub use catalog::catalog_descriptor;
 pub use forge_assistant::{
     AssistantAgentStore, AssistantMessage, AssistantRunEvent, AssistantRunEventKind,
     AssistantStoreError, AssistantThread, MemoryAssistantAgentStore, RunLease,
     ASSISTANT_AGENT_SCHEMA_SQL,
 };
-pub use catalog::catalog_descriptor;
-pub use recovery::{recover_assistant_tick, recover_stale_work, RecoveryReport};
-pub use audit_adapter::AdminAssistantAuditAdapter;
 pub use http::{
     customer_routes, kb_routes, operator_routes, CustomerSessionSigner, KbGateway,
     CUSTOMER_SESSION_SECRET_ENV, PERMISSION_APPROVAL_REVIEW, PERMISSION_CHAT, PERMISSION_KB,
 };
 pub use migrations::migration_fragments;
+pub use recovery::{recover_assistant_tick, recover_stale_work, RecoveryReport};
 pub use runtime::{
     AssistantRuntimeSlot, AssistantRuntimeState, AssistantStartupError, CustomerRuntimeState,
     OperatorRuntimeState,

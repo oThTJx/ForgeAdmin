@@ -152,9 +152,7 @@ fn uses_chat_bridge(call: &AdapterCall<'_>, request: &TranslationRequest) -> boo
         return true;
     }
     let path = call.endpoint.endpoint_path.to_ascii_lowercase();
-    path.contains("chat/completions")
-        || path.contains("/responses")
-        || path.contains("/messages")
+    path.contains("chat/completions") || path.contains("/responses") || path.contains("/messages")
 }
 
 fn expect_translation(

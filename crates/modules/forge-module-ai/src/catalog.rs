@@ -1,8 +1,6 @@
 //! Menus, permissions, and Admin resource contributions for `forge.module.ai`.
 
-use forge_admin_runtime::{
-    i18n_map, AdminActionSpec, AdminResourceSpec, MenuSeed,
-};
+use forge_admin_runtime::{i18n_map, AdminActionSpec, AdminResourceSpec, MenuSeed};
 
 use crate::MODULE_ID;
 
@@ -165,9 +163,8 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
             .action(AdminActionSpec::record("test").permission("ai.model.test"))
             .action(AdminActionSpec::record("discover").permission("ai.model.write"))
             .action(AdminActionSpec::record("conformance").permission("ai.model.test")),
-        crud_resource("ai_route", "ai.route.read", "ai.route.write").action(
-            AdminActionSpec::record("resolve").permission("ai.route.read"),
-        ),
+        crud_resource("ai_route", "ai.route.read", "ai.route.write")
+            .action(AdminActionSpec::record("resolve").permission("ai.route.read")),
         crud_resource(
             "ai_rate_limit_policy",
             "ai.rate_limit.read",
@@ -202,11 +199,9 @@ pub fn resource_definitions() -> Vec<AdminResourceSpec> {
 
 /// Credential is intentionally absent from AdminResource CRUD.
 pub fn credential_is_admin_resource(resources: &[AdminResourceSpec]) -> bool {
-    resources.iter().any(|r| {
-        r.id == "ai_credential"
-            || r.id.contains("credential")
-            || r.id == "ai.credential"
-    })
+    resources
+        .iter()
+        .any(|r| r.id == "ai_credential" || r.id.contains("credential") || r.id == "ai.credential")
 }
 
 pub const MENU_COMPONENT_KEYS: &[&str] = &[

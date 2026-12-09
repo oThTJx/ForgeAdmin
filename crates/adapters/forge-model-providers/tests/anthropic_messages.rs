@@ -82,7 +82,9 @@ async fn maps_system_images_tools_and_usage() {
                 Some("sk-ant-test")
             );
             assert_eq!(
-                headers.get("anthropic-version").and_then(|v| v.to_str().ok()),
+                headers
+                    .get("anthropic-version")
+                    .and_then(|v| v.to_str().ok()),
                 Some("2023-06-01")
             );
             assert_eq!(body["model"], "claude-sonnet-4-5");
@@ -133,16 +135,12 @@ async fn maps_system_images_tools_and_usage() {
         items: vec![
             ChatItem::Message {
                 role: MessageRole::System,
-                content: vec![ContentPart::Text {
-                    text: "sys".into(),
-                }],
+                content: vec![ContentPart::Text { text: "sys".into() }],
             },
             ChatItem::Message {
                 role: MessageRole::User,
                 content: vec![
-                    ContentPart::Text {
-                        text: "see".into(),
-                    },
+                    ContentPart::Text { text: "see".into() },
                     ContentPart::Image {
                         source: MediaRef {
                             uri: "https://example.com/a.png".into(),
@@ -184,7 +182,7 @@ async fn maps_system_images_tools_and_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap();
@@ -233,9 +231,7 @@ async fn stream_emits_text_and_final_usage() {
     let request = ModelRequest::Chat(ChatRequest {
         items: vec![ChatItem::Message {
             role: MessageRole::User,
-            content: vec![ContentPart::Text {
-                text: "hi".into(),
-            }],
+            content: vec![ContentPart::Text { text: "hi".into() }],
         }],
         prompt: None,
         tools: vec![],
@@ -250,7 +246,7 @@ async fn stream_emits_text_and_final_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap();
@@ -284,9 +280,7 @@ async fn rejects_reserved_overrides() {
     let request = ModelRequest::Chat(ChatRequest {
         items: vec![ChatItem::Message {
             role: MessageRole::User,
-            content: vec![ContentPart::Text {
-                text: "x".into(),
-            }],
+            content: vec![ContentPart::Text { text: "x".into() }],
         }],
         prompt: None,
         tools: vec![],
@@ -301,7 +295,7 @@ async fn rejects_reserved_overrides() {
             credential: &credential,
             request: &request,
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap_err();

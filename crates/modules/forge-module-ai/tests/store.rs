@@ -22,9 +22,7 @@ mod postgres {
         ProviderConnection, ProviderCredential, RateLimitPolicy, RouteDefinition,
         RouteRequirements, RouteTarget, SnapshotStore,
     };
-    use forge_module_ai::{
-        ControlPlaneStore, PgBudgetLedger, PgInvocationSink, PgMediaJobSink,
-    };
+    use forge_module_ai::{ControlPlaneStore, PgBudgetLedger, PgInvocationSink, PgMediaJobSink};
     use forge_module_ai_api::{
         AdapterId, BillingComponent, BillingScheme, MediaJobHandle, MediaJobState, MediaJobStatus,
         OperationKind, RouteKey,
@@ -340,10 +338,7 @@ mod postgres {
         let ledger = PgBudgetLedger::new(db);
         let suffix = unique_suffix();
         let tenant = format!("tenant-{suffix}");
-        ledger
-            .ensure_tenant_window(&tenant, 1_000)
-            .await
-            .unwrap();
+        ledger.ensure_tenant_window(&tenant, 1_000).await.unwrap();
         let a = ledger
             .reserve(&BudgetRequest {
                 tenant_id: tenant.clone(),

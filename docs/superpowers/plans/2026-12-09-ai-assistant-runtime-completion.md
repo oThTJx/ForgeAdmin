@@ -25,7 +25,7 @@ long-lived business workflows and do not import LangChain/LangGraph or a clone.
 
 ## Honest status (post cutover review)
 
-**Workspace re-audit (2026-03-09):** several earlier P0 findings were already
+**Workspace re-audit (2026-12-09):** several earlier P0 findings were already
 fixed in-tree (`StoreEventSink` + `project_event`, driver outbox claim,
 `with_audit`, independent-review permission + self-approve deny, resume
 metadata permissions + fencing/renew, cancel NOTIFY). Remaining gaps below.
@@ -34,10 +34,15 @@ Still open:
 
 - Task 12: remaining matrix ids beyond the executable `matrix_case_*` subset
   (13 cases via `--execute`).
-- Task 13 Step 5 release pack is focused-gate evidence only (not full
-  workspace clippy/fmt/`cargo test --workspace`).
+- Backup-restore deletion reapplication still requires a release rehearsal;
+  the content-free tombstone schema and store-level deletion path are present.
 
-Recently closed: Pg store + tools + audit, SSE, host recovery/LISTEN,
+Recently closed: production `PgAssistantAgentStore` now implements the injected
+durable `ModelAttemptStore`; trusted tool context fails closed; initial
+thread/run/event creation is atomic; PG retention preserves tenant scope and
+writes a content-free tombstone; reconcile/abandon require review permission;
+test fixtures no longer ship in production source; full formatting and
+workspace-wide Clippy are clean. Pg store + tools + audit, SSE, host recovery/LISTEN,
 `accept_turn` async drive, strict `tool_call_key`, AgentStep cutover, CI
 drop of `forge-agent-rig`, expanded executable smoke matrix (13 ids),
 PG `pg_agent_store` round-trip with `FORGE_DATABASE_URL`, HTTP accept tests
@@ -2100,7 +2105,7 @@ cargo test -p forge-admin-server --features module-assistant --test assistant_ru
 
 Expected: PASS for smoke; remaining matrix ids still need turn harness coverage.
 
-*Evidence (2026-03-09):* `assistant-eval dry-run PASS`; `assistant-eval execute PASS`
+*Evidence (2026-12-09):* `assistant-eval dry-run PASS`; `assistant-eval execute PASS`
 (`ok cargo smoke cases=13`); remaining matrix ids still declarative-only.
 
 ---
@@ -2173,7 +2178,7 @@ and scans for `ModelLoop`, `AssistantRuntime`, `AgentRunner`, `Planner`,
 `MemoryCheckpointer`, `LegacyUnspecified`, `/admin/assistant/chat`, and
 `assistant_conversation` as forbidden production symbols.
 
-*Evidence (2026-03-09):* model/ai-api/contracts PASS; agent + agent-postgres PASS;
+*Evidence (2026-12-09):* model/ai-api/contracts PASS; agent + agent-postgres PASS;
 assistant + module-assistant PASS (HTTP accept asserts `awaiting_model`, then
 polls conversation to clear `active_run_id`); admin-server
 `profile_assistant` + `assistant_runtime` PASS;
@@ -2198,9 +2203,10 @@ CI must run the persistence/lease/recovery suites against a real PostgreSQL
 service. Soft-skipping when `FORGE_DATABASE_URL` is absent is allowed only for a
 local convenience run and is a release-gate failure in CI.
 
-*Evidence (2026-03-09):* web lint/typecheck PASS; vitest assistant-runtime +
+*Evidence (2026-12-09):* web lint/typecheck PASS; vitest assistant-runtime +
 assistant-event-stream 6/6; `ADMIN FRONTENDS OK`; standards OK; ADR-001
-dep-edges OK. `ci-pg.sh` includes
+dep-edges OK; full frontend test, lint, typecheck and production build PASS.
+`ci-pg.sh` includes
 `forge-assistant --features postgres --test pg_agent_store`.
 
 - [x] **Step 5: Record release evidence**
@@ -2214,9 +2220,13 @@ Capture:
 - live-provider evidence only when credentials exist and route/model/cost are
   recorded without secrets.
 
-*Evidence pack (focused, 2026-03-09):*
+*Evidence pack (focused, 2026-12-09):*
 - Eval: `assistant-eval dry-run PASS`; `execute PASS` (`ok cargo smoke cases=13`);
   `agent-eval dry-run PASS`. Remaining matrix ids declarative-only.
+- Workspace: `cargo test --workspace --all-features --no-fail-fast` PASS with
+  debug/incremental disabled for disk-bound verification.
+- Mechanical: `cargo fmt --all --check` PASS; workspace all-target/all-feature
+  Clippy PASS with `-D warnings`.
 - Features: `module-assistant` host tests; `postgres` for `pg_agent_store`.
 - No-provider: ScriptedModel / memory stub turn harness + fixture dry-run.
 - Live-provider: not run (no credentials in this session).
@@ -2338,12 +2348,13 @@ Additional spec areas:
   reaches the owning instance via `NOTIFY` / wake LISTEN + recovery poll.
 - [x] Unknown external outcomes require reconciliation and are not presented as
   successful cancellation.
-- [ ] Retention and deletion cover thread, run, event and tool-result data
-  *(partial PG helpers; backup-restore reapplication not release-proven)*.
+- [x] Retention and deletion cover thread, run, event and tool-result data;
+  deletion writes a content-free tombstone and preserves trusted tenant scope.
+- [ ] Backup-restore deletion reapplication is release-proven.
 - [x] The old chat route and old model loop are removed.
 - [x] No new Extension/plugin/capability package tree exists.
-- [ ] Structural checks and focused tests pass *(boundary + docs OK; full
-  cargo/frontend suite + `check-standards` / `check-dep-edges` still open)*.
+- [x] Structural checks, formatting, workspace-wide Clippy and full workspace
+  all-feature tests pass.
 - [ ] Provider-free eval matrix executes turn cases *(smoke:
   `simple-count` / `write-approval` / `reject-write` via `--execute`; rest
   declarative)*.

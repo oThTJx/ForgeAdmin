@@ -40,10 +40,7 @@ pub fn authorized_menu_tree(
     wildcard: bool,
     menus: Vec<MenuRecord>,
 ) -> Vec<MenuTreeNode> {
-    let by_id: HashMap<String, MenuRecord> = menus
-        .into_iter()
-        .map(|m| (m.id.clone(), m))
-        .collect();
+    let by_id: HashMap<String, MenuRecord> = menus.into_iter().map(|m| (m.id.clone(), m)).collect();
     let enabled: HashMap<&str, &MenuRecord> = by_id
         .iter()
         .filter(|(_, m)| m.enabled)

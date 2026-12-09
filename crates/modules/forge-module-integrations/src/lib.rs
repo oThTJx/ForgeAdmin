@@ -9,9 +9,8 @@ mod schema;
 mod vault;
 mod webhooks;
 
-pub use platform_secrets::{empty_platform_secrets, platform_secrets_slot};
-pub use forge_secret::{SecretRef, SecretStore, SecretStoreSlot};
 pub use catalog::{catalog, catalog_json, find as find_provider, ProviderDef};
+pub use forge_secret::{SecretRef, SecretStore, SecretStoreSlot};
 #[cfg(feature = "postgres")]
 pub use payment_events::PgPaymentEventStore;
 pub use payment_events::{
@@ -22,6 +21,7 @@ pub use payment_verify::{
     assert_amount_match, decrypt_wechat_resource, parse_alipay_settlement, parse_wechat_settlement,
     SettlementNotice,
 };
+pub use platform_secrets::{empty_platform_secrets, platform_secrets_slot};
 pub use routes::SharedConnections;
 pub use routes::{
     kind_access_perm, probe_kind_requires_target,
@@ -103,8 +103,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 10,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:links-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.mail".into(),
@@ -117,8 +117,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 1,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:links-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.sms".into(),
@@ -131,8 +131,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 2,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:links-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.storage".into(),
@@ -145,8 +145,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 3,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:folder-3-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:folder-3-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.channels".into(),
@@ -159,8 +159,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 4,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:links-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.infra.payment".into(),
@@ -173,8 +173,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 5,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:links-line".into()),
+            ..MenuSeed::default()
         },
     ]
 }

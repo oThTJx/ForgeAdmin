@@ -6,9 +6,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use forge_contracts::agent::{
-    AgentRole, AgentRunState, EffectStatus, PendingEffect, ToolOrigin,
-};
+use forge_contracts::agent::{AgentRole, AgentRunState, EffectStatus, PendingEffect, ToolOrigin};
 use forge_contracts::capability::{EffectClass, TenantScope};
 
 use crate::profile::Audience;
@@ -107,6 +105,21 @@ CREATE TABLE IF NOT EXISTS assistant_model_attempt (
 );
 "#;
 
+/// Content-free retention markers used to prevent backup restores from
+/// resurrecting deleted assistant history.
+pub const ASSISTANT_RETENTION_SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS assistant_run_tombstone (
+  run_id TEXT PRIMARY KEY,
+  tenant_id TEXT,
+  scope_key TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  terminal_status TEXT NOT NULL,
+  audit_refs JSONB NOT NULL DEFAULT '{}'::jsonb,
+  deleted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+"#;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AssistantThread {
     pub conversation_id: String,
@@ -147,11 +160,22 @@ pub struct AssistantRunEvent {
 #[serde(tag = "kind", content = "payload", rename_all = "snake_case")]
 pub enum AssistantRunEventKind {
     RunStarted,
-    MessageStarted { attempt_id: String },
-    TextDelta { attempt_id: String, text: String },
-    MessageInterrupted { attempt_id: String },
-    MessageRestarted { attempt_id: String },
-    MessageCompleted { attempt_id: String },
+    MessageStarted {
+        attempt_id: String,
+    },
+    TextDelta {
+        attempt_id: String,
+        text: String,
+    },
+    MessageInterrupted {
+        attempt_id: String,
+    },
+    MessageRestarted {
+        attempt_id: String,
+    },
+    MessageCompleted {
+        attempt_id: String,
+    },
     ToolCallStarted {
         tool_call_key: String,
         tool: ToolOrigin,
@@ -175,7 +199,10 @@ pub enum AssistantRunEventKind {
     },
     RunFinished,
     RunCancelled,
-    RunFailed { code: String, message: String },
+    RunFailed {
+        code: String,
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,6 +229,7 @@ pub enum AssistantStoreError {
 
 pub type AssistantStoreFuture<'a, T> =
     Pin<Box<dyn Future<Output = Result<T, AssistantStoreError>> + Send + 'a>>;
+pub type AssistantResolvedRun = (u64, AgentRunState, String, String, TenantScope);
 
 pub trait AssistantAgentStore: Send + Sync {
     fn upsert_thread<'a>(
@@ -239,6 +267,15 @@ pub trait AssistantAgentStore: Send + Sync {
         expected_version: u64,
     ) -> AssistantStoreFuture<'a, ()>;
 
+    /// Atomically claim the conversation and persist the initial run/event.
+    fn create_run<'a>(
+        &'a self,
+        thread: &'a mut AssistantThread,
+        expected_thread_version: u64,
+        state: &'a AgentRunState,
+        event: AssistantRunEvent,
+    ) -> AssistantStoreFuture<'a, u64>;
+
     fn save_event<'a>(
         &'a self,
         event: AssistantRunEvent,
@@ -269,10 +306,7 @@ pub trait AssistantAgentStore: Send + Sync {
 
     fn wait_cancel_requested<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, ()>;
 
-    fn is_cancel_requested<'a>(
-        &'a self,
-        run_id: &'a str,
-    ) -> AssistantStoreFuture<'a, bool>;
+    fn is_cancel_requested<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, bool>;
 
     fn acquire_lease<'a>(
         &'a self,
@@ -292,10 +326,7 @@ pub trait AssistantAgentStore: Send + Sync {
 
     fn validate_fencing<'a>(&'a self, lease: &'a RunLease) -> AssistantStoreFuture<'a, ()>;
 
-    fn enqueue_effects<'a>(
-        &'a self,
-        effects: Vec<PendingEffect>,
-    ) -> AssistantStoreFuture<'a, ()>;
+    fn enqueue_effects<'a>(&'a self, effects: Vec<PendingEffect>) -> AssistantStoreFuture<'a, ()>;
 
     fn claim_next_effect<'a>(
         &'a self,
@@ -349,7 +380,7 @@ pub trait AssistantAgentStore: Send + Sync {
     fn resolve_run<'a>(
         &'a self,
         run_id: &'a str,
-    ) -> AssistantStoreFuture<'a, Option<(u64, AgentRunState, String, String, TenantScope)>> {
+    ) -> AssistantStoreFuture<'a, Option<AssistantResolvedRun>> {
         Box::pin(async move {
             let _ = run_id;
             Ok(None)
@@ -408,7 +439,10 @@ fn now_unix() -> u64 {
 }
 
 fn thread_key(scope_key: &str, actor: &str, audience: Audience, conversation_id: &str) -> String {
-    format!("{scope_key}|{actor}|{}|{conversation_id}", audience.as_str())
+    format!(
+        "{scope_key}|{actor}|{}|{conversation_id}",
+        audience.as_str()
+    )
 }
 
 #[derive(Default)]
@@ -451,7 +485,6 @@ impl MemoryAssistantAgentStore {
             lease.expires_at_unix = 0;
         }
     }
-
 }
 
 impl AssistantAgentStore for MemoryAssistantAgentStore {
@@ -466,9 +499,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 thread.audience,
                 &thread.conversation_id,
             );
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             g.threads.insert(key, thread.clone());
             Ok(thread)
         })
@@ -482,9 +516,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         conversation_id: &'a str,
     ) -> AssistantStoreFuture<'a, Option<AssistantThread>> {
         Box::pin(async move {
-            let g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let key = thread_key(scope_key, actor_user_id, audience, conversation_id);
             Ok(g.threads.get(&key).cloned())
         })
@@ -499,9 +534,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         limit: usize,
     ) -> AssistantStoreFuture<'a, Vec<AssistantMessage>> {
         Box::pin(async move {
-            let g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let mut out = Vec::new();
             for ((sk, actor, cid, seq), msg) in g.messages.iter() {
                 if sk == scope_key
@@ -531,9 +567,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                     actual: message.message_seq,
                 });
             }
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let key = (
                 message.scope_key.clone(),
                 message.actor_user_id.clone(),
@@ -576,16 +613,20 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         expected_version: u64,
     ) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let key = thread_key(
                 &thread.scope_key,
                 &thread.actor_user_id,
                 thread.audience,
                 &thread.conversation_id,
             );
-            let stored = g.threads.get_mut(&key).ok_or(AssistantStoreError::NotFound)?;
+            let stored = g
+                .threads
+                .get_mut(&key)
+                .ok_or(AssistantStoreError::NotFound)?;
             if stored.version != expected_version {
                 return Err(AssistantStoreError::VersionConflict {
                     expected: expected_version,
@@ -608,6 +649,96 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         })
     }
 
+    fn create_run<'a>(
+        &'a self,
+        thread: &'a mut AssistantThread,
+        expected_thread_version: u64,
+        state: &'a AgentRunState,
+        event: AssistantRunEvent,
+    ) -> AssistantStoreFuture<'a, u64> {
+        Box::pin(async move {
+            if *self.fail_event_insert.lock().expect("poison")
+                || *self.fail_run_update.lock().expect("poison")
+            {
+                return Err(AssistantStoreError::Storage(
+                    "forced initial run commit failure".into(),
+                ));
+            }
+            if event.seq != 1
+                || event.run_id != state.run_id
+                || event.conversation_id != thread.conversation_id
+                || event.scope_key != thread.scope_key
+                || event.actor_user_id != thread.actor_user_id
+                || event.tenant != thread.tenant
+            {
+                return Err(AssistantStoreError::Storage(
+                    "initial event does not match run/thread scope".into(),
+                ));
+            }
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
+            let key = thread_key(
+                &thread.scope_key,
+                &thread.actor_user_id,
+                thread.audience,
+                &thread.conversation_id,
+            );
+            if g.runs.contains_key(&state.run_id)
+                || g.events.contains_key(&(event.run_id.clone(), event.seq))
+            {
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: 0,
+                    actual: 1,
+                });
+            }
+            if !g.threads.contains_key(&key) {
+                if expected_thread_version != 1 {
+                    return Err(AssistantStoreError::NotFound);
+                }
+                g.threads.insert(key.clone(), thread.clone());
+            }
+            let stored = g
+                .threads
+                .get_mut(&key)
+                .ok_or(AssistantStoreError::NotFound)?;
+            if stored.version != expected_thread_version {
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: expected_thread_version,
+                    actual: stored.version,
+                });
+            }
+            if stored.active_run_id.is_some() {
+                return Err(AssistantStoreError::VersionConflict {
+                    expected: expected_thread_version,
+                    actual: stored.version,
+                });
+            }
+            stored.active_run_id = Some(state.run_id.clone());
+            stored.version = stored.version.saturating_add(1);
+            thread.active_run_id = stored.active_run_id.clone();
+            thread.version = stored.version;
+            g.runs.insert(
+                state.run_id.clone(),
+                (
+                    1,
+                    state.clone(),
+                    thread.scope_key.clone(),
+                    thread.actor_user_id.clone(),
+                    thread.tenant.clone(),
+                ),
+            );
+            g.controls.entry(state.run_id.clone()).or_insert((
+                thread.scope_key.clone(),
+                thread.actor_user_id.clone(),
+                false,
+            ));
+            g.events.insert((event.run_id.clone(), event.seq), event);
+            Ok(1)
+        })
+    }
+
     fn save_event<'a>(
         &'a self,
         event: AssistantRunEvent,
@@ -615,7 +746,9 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
     ) -> AssistantStoreFuture<'a, AssistantRunEvent> {
         Box::pin(async move {
             if *self.fail_event_insert.lock().expect("poison") {
-                return Err(AssistantStoreError::Storage("forced event insert failure".into()));
+                return Err(AssistantStoreError::Storage(
+                    "forced event insert failure".into(),
+                ));
             }
             if event.seq != expected_seq {
                 return Err(AssistantStoreError::VersionConflict {
@@ -623,9 +756,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                     actual: event.seq,
                 });
             }
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let next = g
                 .events
                 .keys()
@@ -661,9 +795,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         limit: usize,
     ) -> AssistantStoreFuture<'a, Vec<AssistantRunEvent>> {
         Box::pin(async move {
-            let g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let mut out = Vec::new();
             for ((rid, seq), ev) in g.events.iter() {
                 if rid == run_id
@@ -687,9 +822,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         state: &'a AgentRunState,
     ) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let key = thread_key(
                 &thread.scope_key,
                 &thread.actor_user_id,
@@ -710,9 +846,7 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                 .map(|(_, _, _, seq)| *seq)
                 .max()
                 .unwrap_or(0);
-            let mut seq = next_seq;
-            for msg in &state.messages {
-                seq += 1;
+            for (seq, msg) in (next_seq.saturating_add(1)..).zip(&state.messages) {
                 let am = AssistantMessage {
                     conversation_id: thread.conversation_id.clone(),
                     scope_key: thread.scope_key.clone(),
@@ -734,7 +868,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
                     am,
                 );
             }
-            let stored = g.threads.get_mut(&key).ok_or(AssistantStoreError::NotFound)?;
+            let stored = g
+                .threads
+                .get_mut(&key)
+                .ok_or(AssistantStoreError::NotFound)?;
             stored.active_run_id = None;
             stored.version = stored.version.saturating_add(1);
             stored.summary = format!("run {} finished", state.run_id);
@@ -752,9 +889,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         run_id: &'a str,
     ) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             if let Some((sk, actor, _)) = g.controls.get(run_id) {
                 if sk != scope_key || actor != actor_user_id {
                     return Err(AssistantStoreError::Forbidden);
@@ -768,14 +906,12 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         })
     }
 
-    fn is_cancel_requested<'a>(
-        &'a self,
-        run_id: &'a str,
-    ) -> AssistantStoreFuture<'a, bool> {
+    fn is_cancel_requested<'a>(&'a self, run_id: &'a str) -> AssistantStoreFuture<'a, bool> {
         Box::pin(async move {
-            let g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             Ok(g.controls.get(run_id).is_some_and(|(_, _, c)| *c))
         })
     }
@@ -784,9 +920,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         Box::pin(async move {
             for _ in 0..50 {
                 {
-                    let g = self.inner.lock().map_err(|_| {
-                        AssistantStoreError::Storage("poison".into())
-                    })?;
+                    let g = self
+                        .inner
+                        .lock()
+                        .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
                     if g.controls.get(run_id).is_some_and(|(_, _, c)| *c) {
                         return Ok(());
                     }
@@ -806,9 +943,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
     ) -> AssistantStoreFuture<'a, RunLease> {
         Box::pin(async move {
             let now = now_unix();
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             if let Some(existing) = g.leases.get(run_id) {
                 if existing.expires_at_unix > now && existing.owner_id != owner_id {
                     return Err(AssistantStoreError::VersionConflict {
@@ -850,15 +988,15 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
     ) -> AssistantStoreFuture<'a, RunLease> {
         Box::pin(async move {
             let now = now_unix();
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let current = g
                 .leases
                 .get_mut(&lease.run_id)
                 .ok_or(AssistantStoreError::NotFound)?;
-            if current.fencing_token != lease.fencing_token || current.owner_id != lease.owner_id
-            {
+            if current.fencing_token != lease.fencing_token || current.owner_id != lease.owner_id {
                 return Err(AssistantStoreError::Forbidden);
             }
             current.heartbeat_at_unix = now;
@@ -869,9 +1007,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
 
     fn release_lease<'a>(&'a self, lease: &'a RunLease) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             match g.leases.get(&lease.run_id) {
                 Some(current)
                     if current.fencing_token == lease.fencing_token
@@ -888,9 +1027,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
 
     fn validate_fencing<'a>(&'a self, lease: &'a RunLease) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
-            let g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             match g.leases.get(&lease.run_id) {
                 Some(current)
                     if current.fencing_token == lease.fencing_token
@@ -904,14 +1044,12 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         })
     }
 
-    fn enqueue_effects<'a>(
-        &'a self,
-        effects: Vec<PendingEffect>,
-    ) -> AssistantStoreFuture<'a, ()> {
+    fn enqueue_effects<'a>(&'a self, effects: Vec<PendingEffect>) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             for effect in effects {
                 if g.effects.contains_key(&effect.effect_id) {
                     return Err(AssistantStoreError::VersionConflict {
@@ -932,9 +1070,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
     ) -> AssistantStoreFuture<'a, Option<PendingEffect>> {
         Box::pin(async move {
             self.validate_fencing(lease).await?;
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             for id in g.effect_order.clone() {
                 if let Some(effect) = g.effects.get_mut(&id) {
                     if effect.run_id == lease.run_id && effect.status == EffectStatus::Pending {
@@ -956,9 +1095,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
     ) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
             self.validate_fencing(lease).await?;
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let effect = g
                 .effects
                 .get_mut(effect_id)
@@ -983,16 +1123,19 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
     ) -> AssistantStoreFuture<'a, u64> {
         Box::pin(async move {
             if *self.fail_run_update.lock().expect("poison") {
-                return Err(AssistantStoreError::Storage("forced run update failure".into()));
+                return Err(AssistantStoreError::Storage(
+                    "forced run update failure".into(),
+                ));
             }
             if *self.fail_event_insert.lock().expect("poison") {
                 return Err(AssistantStoreError::Storage(
                     "forced event insert failure".into(),
                 ));
             }
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let next = match g.runs.get(&state.run_id) {
                 Some((ver, _, sk, actor, _)) if sk == scope_key && actor == actor_user_id => {
                     if *ver != expected_version {
@@ -1065,11 +1208,14 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
     ) -> AssistantStoreFuture<'a, u64> {
         Box::pin(async move {
             if *self.fail_run_update.lock().expect("poison") {
-                return Err(AssistantStoreError::Storage("forced run update failure".into()));
+                return Err(AssistantStoreError::Storage(
+                    "forced run update failure".into(),
+                ));
             }
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let next = match g.runs.get(&state.run_id) {
                 None => {
                     if expected_version.is_some_and(|v| v != 0) {
@@ -1119,9 +1265,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         run_id: &'a str,
     ) -> AssistantStoreFuture<'a, Option<(u64, AgentRunState)>> {
         Box::pin(async move {
-            let g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             match g.runs.get(run_id) {
                 Some((ver, state, sk, actor, _)) if sk == scope_key && actor == actor_user_id => {
                     Ok(Some((*ver, state.clone())))
@@ -1140,9 +1287,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         keep_audit_refs: bool,
     ) -> AssistantStoreFuture<'a, ()> {
         Box::pin(async move {
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let (status_label, sk, actor) = match g.runs.get(run_id) {
                 Some((_, state, sk, actor, _)) => {
                     (format!("{:?}", state.status), sk.clone(), actor.clone())
@@ -1177,9 +1325,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         run_id: &'a str,
     ) -> AssistantStoreFuture<'a, Option<(u64, AgentRunState, String, String, TenantScope)>> {
         Box::pin(async move {
-            let g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             Ok(g.runs.get(run_id).cloned())
         })
     }
@@ -1190,9 +1339,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         limit: usize,
     ) -> AssistantStoreFuture<'a, Vec<RunLease>> {
         Box::pin(async move {
-            let g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let mut out: Vec<_> = g
                 .leases
                 .values()
@@ -1209,9 +1359,10 @@ impl AssistantAgentStore for MemoryAssistantAgentStore {
         _older_than_unix: u64,
     ) -> AssistantStoreFuture<'a, u64> {
         Box::pin(async move {
-            let mut g = self.inner.lock().map_err(|_| {
-                AssistantStoreError::Storage("poison".into())
-            })?;
+            let mut g = self
+                .inner
+                .lock()
+                .map_err(|_| AssistantStoreError::Storage("poison".into()))?;
             let mut n = 0u64;
             for effect in g.effects.values_mut() {
                 if effect.status == EffectStatus::InFlight {

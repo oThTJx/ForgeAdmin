@@ -76,7 +76,7 @@ impl ToolSource for CapabilityToolSource {
         call: ToolCall,
     ) -> Pin<Box<dyn Future<Output = Result<ToolResult, ToolSourceError>> + Send + 'a>> {
         Box::pin(async move {
-            let set = self.set_for(&[call.name.clone()])?;
+            let set = self.set_for(std::slice::from_ref(&call.name))?;
             let tool = set
                 .get(&call.name)
                 .ok_or_else(|| ToolSourceError::Invalid(format!("unknown tool: {}", call.name)))?
@@ -104,15 +104,10 @@ impl ToolSource for CapabilityToolSource {
                 tool_call_key: Some(ctx.tool_call_key.as_str().to_string()),
             };
             let arguments = crate::authority::strip_forged_tenant_args(call.arguments);
-            let value = invoke_capability_tool(
-                &self.catalog,
-                &tool,
-                invoke_ctx,
-                arguments,
-                &principal,
-            )
-            .await
-            .map_err(map_projection_error)?;
+            let value =
+                invoke_capability_tool(&self.catalog, &tool, invoke_ctx, arguments, &principal)
+                    .await
+                    .map_err(map_projection_error)?;
             Ok(ToolResult { value })
         })
     }

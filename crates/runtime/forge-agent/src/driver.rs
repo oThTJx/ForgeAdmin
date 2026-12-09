@@ -8,7 +8,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use forge_contracts::agent::{
     AgentContractError, AgentContractResult, AgentEffect, AgentRunClaim, AgentRunState,
     AgentRunStatus, AgentRunStore, AgentStreamEvent, EffectStatus, FencingToken, ModelAttempt,
-    ModelAttemptStatus, ModelAttemptStore, ModelRequest, ModelTurnEvent, PendingEffect, ToolCallKey,
+    ModelAttemptStatus, ModelAttemptStore, ModelRequest, ModelTurnEvent, PendingEffect,
+    ToolCallKey,
 };
 use forge_kernel::core::Cancellation;
 use futures_util::StreamExt;
@@ -166,9 +167,10 @@ impl ModelAttemptStore for MemoryModelAttemptStore {
                 .map_err(|_| AgentContractError::Message("poison".into()))?;
             let mut ids = Vec::new();
             let now = now_unix();
-            for a in guard.iter_mut().filter(|a| {
-                a.run_id == run_id && a.status == ModelAttemptStatus::InFlight
-            }) {
+            for a in guard
+                .iter_mut()
+                .filter(|a| a.run_id == run_id && a.status == ModelAttemptStatus::InFlight)
+            {
                 a.status = ModelAttemptStatus::Interrupted;
                 a.finished_at_unix = Some(now);
                 ids.push(a.attempt_id.clone());
@@ -223,7 +225,7 @@ impl AgentDriver {
                     .apply_and_save(
                         store,
                         run_id,
-                        fencing.clone(),
+                        fencing,
                         AgentTransition::Cancel {
                             reason: "cancelled".into(),
                         },
@@ -232,12 +234,12 @@ impl AgentDriver {
                     .await
                     .map(|_| DriverOutcome::Cancelled);
             }
-            if control.cancelled_now(run_id).await.unwrap_or(false) {
+            if control.cancelled_now(run_id).await? {
                 return self
                     .apply_and_save(
                         store,
                         run_id,
-                        fencing.clone(),
+                        fencing,
                         AgentTransition::Cancel {
                             reason: "run_control_cancelled".into(),
                         },
@@ -254,7 +256,7 @@ impl AgentDriver {
 
             // Consume this run's outbox first: the lease owner that committed a
             // transition also claims and executes its pending effects.
-            if let Some(effect) = store.claim_next_effect(run_id, fencing.clone()).await? {
+            if let Some(effect) = store.claim_next_effect(run_id, fencing).await? {
                 let dispatched = match &effect.effect {
                     AgentEffect::CallModel(request) => {
                         if state.status == AgentRunStatus::AwaitingModel
@@ -264,20 +266,14 @@ impl AgentDriver {
                             model_turns = model_turns.saturating_add(1);
                             let outcome = self
                                 .run_model_turn(
-                                    store,
-                                    &claim,
-                                    &state,
-                                    fencing.clone(),
-                                    request,
-                                    cancel,
-                                    control,
+                                    store, &claim, &state, fencing, request, cancel, control,
                                     events,
                                 )
                                 .await?;
                             store
                                 .finish_effect(
                                     run_id,
-                                    fencing.clone(),
+                                    fencing,
                                     &effect.effect_id,
                                     EffectStatus::Succeeded,
                                 )
@@ -307,7 +303,7 @@ impl AgentDriver {
                                     store,
                                     &claim,
                                     &mut state,
-                                    fencing.clone(),
+                                    fencing,
                                     tool_call_key.clone(),
                                     cancel,
                                     control,
@@ -317,7 +313,7 @@ impl AgentDriver {
                             store
                                 .finish_effect(
                                     run_id,
-                                    fencing.clone(),
+                                    fencing,
                                     &effect.effect_id,
                                     EffectStatus::Succeeded,
                                 )
@@ -336,12 +332,7 @@ impl AgentDriver {
                     // limit reached); mark dispatched so recovery does not
                     // replay it.
                     store
-                        .finish_effect(
-                            run_id,
-                            fencing.clone(),
-                            &effect.effect_id,
-                            EffectStatus::Succeeded,
-                        )
+                        .finish_effect(run_id, fencing, &effect.effect_id, EffectStatus::Succeeded)
                         .await?;
                 }
                 continue;
@@ -373,17 +364,16 @@ impl AgentDriver {
                 }
                 AgentRunStatus::AwaitingModel => {
                     if model_turns >= self.limits.max_model_turns {
-                        let _ = self
-                            .apply_and_save(
-                                store,
-                                run_id,
-                                fencing.clone(),
-                                AgentTransition::Cancel {
-                                    reason: "max_model_turns".into(),
-                                },
-                                events,
-                            )
-                            .await;
+                        self.apply_and_save(
+                            store,
+                            run_id,
+                            fencing,
+                            AgentTransition::Cancel {
+                                reason: "max_model_turns".into(),
+                            },
+                            events,
+                        )
+                        .await?;
                         return Ok(DriverOutcome::Failed {
                             code: "MAX_MODEL_TURNS".into(),
                             message: "max model turns exceeded".into(),
@@ -394,7 +384,9 @@ impl AgentDriver {
                         AgentContractError::InvalidTransition("missing pending model call".into())
                     })?;
                     let outcome = self
-                        .run_model_turn(store, &claim, &state, fencing.clone(), &request, cancel, control, events)
+                        .run_model_turn(
+                            store, &claim, &state, fencing, &request, cancel, control, events,
+                        )
                         .await?;
                     if let Some(out) = outcome {
                         return Ok(out);
@@ -415,19 +407,21 @@ impl AgentDriver {
                             // Should have queued model; reload.
                             continue;
                         }
-                        DrainOutcome::StoppedUnknown { tool_call_key, code } => {
-                            let _ = self
-                                .apply_and_save(
-                                    store,
-                                    run_id,
-                                    fencing.clone(),
-                                    AgentTransition::ToolUnknown {
-                                        tool_call_key,
-                                        code: code.clone(),
-                                    },
-                                    events,
-                                )
-                                .await;
+                        DrainOutcome::StoppedUnknown {
+                            tool_call_key,
+                            code,
+                        } => {
+                            self.apply_and_save(
+                                store,
+                                run_id,
+                                fencing,
+                                AgentTransition::ToolUnknown {
+                                    tool_call_key,
+                                    code: code.clone(),
+                                },
+                                events,
+                            )
+                            .await?;
                             return Ok(DriverOutcome::OutcomeUnknown { code });
                         }
                         DrainOutcome::Executed { tool_call_key } => {
@@ -437,7 +431,7 @@ impl AgentDriver {
                                     store,
                                     &claim,
                                     &mut state,
-                                    fencing.clone(),
+                                    fencing,
                                     tool_call_key,
                                     cancel,
                                     control,
@@ -495,7 +489,7 @@ impl AgentDriver {
                         ModelAttemptStatus::Interrupted,
                         now_unix(),
                     ).await;
-                    let _ = self.apply_and_save(
+                    self.apply_and_save(
                         store,
                         &state.run_id,
                         fencing,
@@ -504,7 +498,7 @@ impl AgentDriver {
                             reason: "cancelled".into(),
                         },
                         events,
-                    ).await;
+                    ).await?;
                     return Ok(Some(DriverOutcome::Cancelled));
                 }
                 _ = &mut cancel_fut => {
@@ -514,7 +508,7 @@ impl AgentDriver {
                         ModelAttemptStatus::Interrupted,
                         now_unix(),
                     ).await;
-                    let _ = self.apply_and_save(
+                    self.apply_and_save(
                         store,
                         &state.run_id,
                         fencing,
@@ -523,7 +517,7 @@ impl AgentDriver {
                             reason: "run_control_cancelled".into(),
                         },
                         events,
-                    ).await;
+                    ).await?;
                     return Ok(Some(DriverOutcome::Cancelled));
                 }
                 next = model_stream.next() => {
@@ -643,7 +637,7 @@ impl AgentDriver {
         store
             // ToolCallStarted is emitted by the reducer when the run enters
             // AwaitingTools; do not emit a second event here.
-            .save_fenced(state, claim.version, fencing.clone(), Vec::new(), Vec::new())
+            .save_fenced(state, claim.version, fencing, Vec::new(), Vec::new())
             .await?;
         let (claim, state) = store
             .load_versioned(&state.run_id)
@@ -776,17 +770,25 @@ impl AgentDriver {
             mut next_state,
             effects,
             events: transition_events,
-        } = reduce(state, transition).map_err(|e| AgentContractError::InvalidTransition(e.to_string()))?;
+        } = reduce(state, transition)
+            .map_err(|e| AgentContractError::InvalidTransition(e.to_string()))?;
 
         // Only dispatch effects returned by the reducer.
-        let pending = pending_effects_for(&next_state.run_id, claim.version.saturating_add(1), effects);
+        let pending =
+            pending_effects_for(&next_state.run_id, claim.version.saturating_add(1), effects);
         next_state.store_version = claim.version.saturating_add(1);
 
         // State, transition events and pending effects commit atomically in
         // the store; the sink handles only non-state-changing deltas.
         let _ = events;
         let new_claim = store
-            .save_fenced(&next_state, claim.version, fencing, transition_events, pending)
+            .save_fenced(
+                &next_state,
+                claim.version,
+                fencing,
+                transition_events,
+                pending,
+            )
             .await?;
         // Lease owner: next drive loop iteration claims the committed effects.
         Ok(new_claim)

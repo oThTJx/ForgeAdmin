@@ -27,7 +27,7 @@ fn concurrency_releases_on_drop() {
     });
     let scope = RateLimitScope::Deployment("d1".into());
     let first = match controller.acquire(&ctx(scope.clone(), 1_000, 0)) {
-        AdmissionDecision::Allowed { lease, .. } => lease,
+        AdmissionDecision::Allowed { lease, .. } => *lease,
         other => panic!("expected allow, got {other:?}"),
     };
     match controller.acquire(&ctx(scope.clone(), 1_001, 0)) {
@@ -59,7 +59,7 @@ fn shared_budget_ledger_cannot_overspend() {
     ctx_a.reserve_micros = Some(700);
 
     let mut lease = match a.acquire(&ctx_a) {
-        AdmissionDecision::Allowed { lease, .. } => lease,
+        AdmissionDecision::Allowed { lease, .. } => *lease,
         other => panic!("expected allow, got {other:?}"),
     };
 
@@ -133,7 +133,7 @@ fn provider_remaining_headers_update_window() {
         },
     );
     let _lease = match controller.acquire(&ctx(scope.clone(), 10, 3)) {
-        AdmissionDecision::Allowed { lease, .. } => lease,
+        AdmissionDecision::Allowed { lease, .. } => *lease,
         other => panic!("expected allow, got {other:?}"),
     };
     match controller.acquire(&ctx(scope, 11, 3)) {
@@ -157,7 +157,7 @@ fn composite_preserves_order_and_denies_stably() {
     let composite = CompositeAdmissionController::new(vec![rpm, conc]);
     let scope = RateLimitScope::Deployment("d1".into());
     let _first = match composite.acquire(&ctx(scope.clone(), 1_000, 0)) {
-        AdmissionDecision::Allowed { lease, .. } => lease,
+        AdmissionDecision::Allowed { lease, .. } => *lease,
         other => panic!("expected allow, got {other:?}"),
     };
     match composite.acquire(&ctx(scope, 1_001, 0)) {
@@ -182,8 +182,8 @@ fn unknown_bound_policy_id_denies() {
         },
     );
     snap.build_and_publish(candidate).expect("publish");
-    let controller =
-        InMemoryAdmissionController::new(RateLimitPolicy::default()).with_control_plane(snap.shared());
+    let controller = InMemoryAdmissionController::new(RateLimitPolicy::default())
+        .with_control_plane(snap.shared());
     let mut c = ctx(RateLimitScope::Connection("c1".into()), 1, 0);
     c.policy_id = Some("missing".into());
     match controller.acquire(&c) {

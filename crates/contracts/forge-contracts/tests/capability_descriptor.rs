@@ -1,8 +1,8 @@
+use forge_contracts::canonical::canonical_json_sha256;
 use forge_contracts::capability::{
     AuditClass, CapabilityDescriptor, CapabilityErrorCode, CapabilityKind, CapabilityPolicy,
     EffectClass, IdempotencyClass, SchemaRef, CAPABILITY_DESCRIPTOR_FORMAT,
 };
-use forge_contracts::canonical::canonical_json_sha256;
 use serde_json::json;
 
 fn base_policy() -> CapabilityPolicy {
@@ -134,7 +134,8 @@ fn schema_inline_stores_exact_document() {
 #[test]
 fn non_object_schema_is_still_parseable_at_contract_layer() {
     let document = json!({ "type": "string" });
-    let schema = SchemaRef::inline("orders.create.input", "1.0.0", document.clone()).expect("inline");
+    let schema =
+        SchemaRef::inline("orders.create.input", "1.0.0", document.clone()).expect("inline");
     assert_eq!(schema.document, document);
     let desc = valid_builder()
         .input(schema)

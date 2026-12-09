@@ -13,9 +13,6 @@ use super::AgentRunState;
 pub type VersionedStoreFuture<'a, T> =
     Pin<Box<dyn Future<Output = AgentContractResult<T>> + Send + 'a>>;
 
-/// Backward-compatible alias used by existing adapters during cutover.
-pub type AgentStoreFuture<'a, T> = VersionedStoreFuture<'a, T>;
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentRunClaim {
     pub run_id: String,
@@ -49,9 +46,7 @@ pub enum EffectStatus {
 #[serde(rename_all = "snake_case")]
 pub enum AgentEffect {
     CallModel(ModelRequest),
-    ExecuteTool {
-        tool_call_key: ToolCallKey,
-    },
+    ExecuteTool { tool_call_key: ToolCallKey },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -173,8 +168,5 @@ pub trait ModelAttemptStore: Send + Sync {
         finished_at_unix: u64,
     ) -> VersionedStoreFuture<'a, ()>;
 
-    fn mark_interrupted<'a>(
-        &'a self,
-        run_id: &'a str,
-    ) -> VersionedStoreFuture<'a, Vec<String>>;
+    fn mark_interrupted<'a>(&'a self, run_id: &'a str) -> VersionedStoreFuture<'a, Vec<String>>;
 }

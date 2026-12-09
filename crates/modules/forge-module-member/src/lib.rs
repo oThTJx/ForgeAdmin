@@ -70,8 +70,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 20,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:group-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:group-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "member.users".into(),
@@ -84,8 +84,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 1,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:group-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:group-line".into()),
+            ..MenuSeed::default()
         },
     ]
 }

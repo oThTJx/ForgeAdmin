@@ -116,17 +116,13 @@ fn assistant_with_disabled_ai_returns_disabled_dependency() {
 
 #[test]
 fn assistant_with_missing_ai_descriptor_returns_missing_dependency() {
-    let err = resolve_with_catalog(
-        &manifest(assistant_profile_toml()),
-        &bundles(),
-        |id| {
-            if id == AI_ID {
-                None
-            } else {
-                catalog::describe(id)
-            }
-        },
-    )
+    let err = resolve_with_catalog(&manifest(assistant_profile_toml()), &bundles(), |id| {
+        if id == AI_ID {
+            None
+        } else {
+            catalog::describe(id)
+        }
+    })
     .expect_err("missing AI descriptor must fail");
     match err {
         ComposeError::MissingDependency { module, dependency } => {

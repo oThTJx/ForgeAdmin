@@ -7,9 +7,7 @@ use forge_contracts::storage::{
 };
 use forge_kernel::HotSwap;
 use forge_messaging_smtp::SmtpEmailTransport;
-use forge_module_integrations::{
-    empty_platform_secrets, ConnectionStore, IntegrationApply,
-};
+use forge_module_integrations::{empty_platform_secrets, ConnectionStore, IntegrationApply};
 use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
 use forge_module_messaging_api::{EmailTransport, MsgFuture, SmsMessage, SmsTransport};
 use forge_secret::SecretStore;

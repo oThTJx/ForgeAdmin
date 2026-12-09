@@ -85,10 +85,7 @@ fn resolve_from_parts_retains_ai_and_assistant() {
         assistant: Some(toml::from_str("[operator]\ninstructions = \"ops\"").unwrap()),
     };
     let resolved = resolve_from_parts(profile, &[]).expect("resolve");
-    assert_eq!(
-        resolved.ai,
-        Some(toml::from_str("enabled = true").unwrap())
-    );
+    assert_eq!(resolved.ai, Some(toml::from_str("enabled = true").unwrap()));
     assert_eq!(
         resolved.assistant,
         Some(toml::from_str("[operator]\ninstructions = \"ops\"").unwrap())
@@ -139,10 +136,7 @@ enable = true
     let resolved =
         load_resolved_with_catalog(ProfileSource::Embedded, embedded, describe).expect("expand");
     let ids: Vec<_> = resolved.modules.iter().map(|m| m.module.as_str()).collect();
-    assert_eq!(
-        ids,
-        vec!["forge.module.distribution", "forge.module.mall"]
-    );
+    assert_eq!(ids, vec!["forge.module.distribution", "forge.module.mall"]);
 
     let mismatch = EmbeddedProfile {
         profile_toml: r#"

@@ -24,9 +24,5 @@ fn load_skills_from_value_rejects_unknown_tool() {
         audiences = ["operator"]
         tools = ["missing.tool"]
     });
-    assert!(load_skills_from_value(
-        Some(&unknown_tool_value),
-        &["docs.search".into()]
-    )
-    .is_err());
+    assert!(load_skills_from_value(Some(&unknown_tool_value), &["docs.search".into()]).is_err());
 }

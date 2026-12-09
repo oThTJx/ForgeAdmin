@@ -3,7 +3,7 @@
 #[cfg(feature = "module-ai")]
 mod with_ai {
     use forge_module_ai::{
-        legacy_admin_paths, owned_admin_paths, schema_mentions_legacy_policy, SCHEMA_SQL, MODULE_ID,
+        legacy_admin_paths, owned_admin_paths, schema_mentions_legacy_policy, MODULE_ID, SCHEMA_SQL,
     };
 
     #[test]

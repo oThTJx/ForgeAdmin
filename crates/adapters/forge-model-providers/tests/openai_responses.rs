@@ -170,7 +170,7 @@ async fn maps_instructions_input_tools_and_structured_output() {
             credential: &credential,
             request: &request,
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap();
@@ -216,9 +216,7 @@ async fn stream_finishes_with_usage() {
     let request = ModelRequest::Chat(ChatRequest {
         items: vec![ChatItem::Message {
             role: MessageRole::User,
-            content: vec![ContentPart::Text {
-                text: "hi".into(),
-            }],
+            content: vec![ContentPart::Text { text: "hi".into() }],
         }],
         prompt: None,
         tools: vec![],
@@ -233,7 +231,7 @@ async fn stream_finishes_with_usage() {
             credential: &credential,
             request: &request,
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap();
@@ -267,9 +265,7 @@ async fn rejects_reserved_overrides() {
     let request = ModelRequest::Chat(ChatRequest {
         items: vec![ChatItem::Message {
             role: MessageRole::User,
-            content: vec![ContentPart::Text {
-                text: "x".into(),
-            }],
+            content: vec![ContentPart::Text { text: "x".into() }],
         }],
         prompt: None,
         tools: vec![],
@@ -284,7 +280,7 @@ async fn rejects_reserved_overrides() {
             credential: &credential,
             request: &request,
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap_err();

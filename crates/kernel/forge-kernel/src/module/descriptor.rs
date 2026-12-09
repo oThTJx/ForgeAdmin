@@ -7,9 +7,6 @@ pub enum DependencyKind {
     Optional,
 }
 
-/// Plan 2 alias for [`DependencyKind`].
-pub type ModuleDependencyKind = DependencyKind;
-
 #[derive(Debug, Clone)]
 pub struct ModuleDependency {
     pub id: ModuleId,

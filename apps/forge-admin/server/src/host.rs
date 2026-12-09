@@ -323,16 +323,18 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let shared_ai_gateway: Option<forge_module_ai::SharedAiGateway> =
         ai_runtime.as_ref().map(|rt| Arc::clone(&rt.gateway));
     #[cfg(feature = "module-ai")]
-    let ai_slots = ai_runtime.as_ref().map(|rt| wiring::modules::AiAssembleSlots {
-        secret_store: platform_secrets.clone(),
-        gateway: Arc::clone(&rt.gateway),
-        audit: audit.clone(),
-        snapshot: rt.snapshot.clone(),
-        bootstrap: rt.bootstrap.clone(),
-        plane: Arc::clone(&rt.plane),
-        store: Some(rt.store.clone()),
-        credential_pool: Arc::clone(&rt.credential_pool),
-    });
+    let ai_slots = ai_runtime
+        .as_ref()
+        .map(|rt| wiring::modules::AiAssembleSlots {
+            secret_store: platform_secrets.clone(),
+            gateway: Arc::clone(&rt.gateway),
+            audit: audit.clone(),
+            snapshot: rt.snapshot.clone(),
+            bootstrap: rt.bootstrap.clone(),
+            plane: Arc::clone(&rt.plane),
+            store: Some(rt.store.clone()),
+            credential_pool: Arc::clone(&rt.credential_pool),
+        });
 
     #[cfg(feature = "module-assistant")]
     let assistant_enabled = resolved
@@ -355,11 +357,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         None
     };
     #[cfg(feature = "module-assistant")]
-    let assistant_slots = assistant_slot
-        .as_ref()
-        .map(|runtime| wiring::modules::AssistantAssembleSlots {
-            runtime: runtime.clone(),
-        });
+    let assistant_slots =
+        assistant_slot
+            .as_ref()
+            .map(|runtime| wiring::modules::AssistantAssembleSlots {
+                runtime: runtime.clone(),
+            });
 
     // assemble = register Contributions → capability catalog preflight.
     let mut modules = wiring::modules::assemble(
@@ -495,8 +498,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(feature = "agent-run")]
     crate::wiring::runs_contrib::append(&mut modules.menus, &mut modules.permission_codes);
     let menus = modules.menus.clone();
-    let active_owner_ids =
-        wiring::menu_owners::active_menu_owner_ids(&modules.module_ids, &menus);
+    let active_owner_ids = wiring::menu_owners::active_menu_owner_ids(&modules.module_ids, &menus);
     let seed_inbox = messaging_enabled.then(|| inbox_store.clone());
 
     let login_mfa = Arc::new(LoginMfaDeps {

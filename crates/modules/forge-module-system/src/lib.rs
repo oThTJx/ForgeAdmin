@@ -57,8 +57,8 @@ pub use catalog::{
     LoginLogRecord, MemoryCatalog, MenuRecord, MenuSeedSyncReport, MenuWrite, ParamRecord,
     RoleRecord, UserProfileExtra,
 };
-pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
 pub use menu_schema::MENU_PRESENTATION_SQL;
+pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
 pub use menu_validate::{
     canonicalize_menu_path, validate_menu, validate_menu_delete, MenuValidationError,
 };
@@ -141,8 +141,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 0,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:dashboard-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:dashboard-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "system".into(),
@@ -155,8 +155,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 20,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:settings-3-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:settings-3-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "business".into(),
@@ -169,8 +169,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 10,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:briefcase-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:briefcase-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.users".into(),
@@ -183,8 +183,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 11,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:user-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:user-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.roles".into(),
@@ -197,8 +197,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 12,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:shield-user-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:shield-user-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.menus".into(),
@@ -211,8 +211,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 13,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:menu-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:menu-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.depts".into(),
@@ -225,8 +225,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 14,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:organization-chart".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:organization-chart".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.dicts".into(),
@@ -239,8 +239,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 15,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:book-2-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:book-2-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "system.params".into(),
@@ -253,8 +253,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 16,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:equalizer-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:equalizer-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "monitor".into(),
@@ -267,8 +267,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 40,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:computer-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:computer-line".into()),
+            ..MenuSeed::default()
         },
         // Parent for task / storage / messaging leaves (MineAdmin-style 运维分组).
         MenuSeed {
@@ -282,8 +282,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 30,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:tools-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:tools-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "monitor.sessions".into(),
@@ -296,8 +296,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 21,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:user-shared-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:user-shared-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "monitor.login_logs".into(),
@@ -310,8 +310,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 22,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:login-box-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:login-box-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "monitor.audit".into(),
@@ -324,8 +324,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 23,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:file-list-3-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:file-list-3-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "monitor.server".into(),
@@ -338,8 +338,8 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 24,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:server-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:server-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "profile".into(),

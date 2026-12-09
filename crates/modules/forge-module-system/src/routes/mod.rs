@@ -62,9 +62,10 @@ pub(super) fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebErro
 }
 
 pub(super) fn require_any_perm(user: &CurrentUser, codes: &[&str]) -> Result<(), WebError> {
-    let allowed = codes.iter().any(|code| {
-        permissions_grant(user.user.permissions.iter().map(String::as_str), code)
-    }) || permissions_grant(user.user.permissions.iter().map(String::as_str), "*");
+    let allowed = codes
+        .iter()
+        .any(|code| permissions_grant(user.user.permissions.iter().map(String::as_str), code))
+        || permissions_grant(user.user.permissions.iter().map(String::as_str), "*");
     if allowed {
         Ok(())
     } else {

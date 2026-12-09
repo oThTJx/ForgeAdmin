@@ -14,11 +14,13 @@ fn migration_fragments_contain_remap_fts_agent_and_drop() {
             "assistant-postgres-fts",
             "assistant-agent-store",
             "assistant-drop-legacy-conversation",
+            "assistant-retention-tombstone",
         ]
     );
     assert!(contrib.fragments.iter().all(|f| f.module_id == MODULE_ID));
     assert_eq!(contrib.fragments[0].local_version, 1);
     assert_eq!(contrib.fragments[4].local_version, 5);
+    assert_eq!(contrib.fragments[5].local_version, 6);
 }
 
 #[test]
@@ -55,6 +57,17 @@ fn kb_sql_is_idempotent() {
         fts.contains("IF NOT EXISTS"),
         "kb FTS SQL should be idempotent"
     );
+}
+
+#[test]
+fn retention_tombstone_is_additive_and_content_free() {
+    let sql = &migration_fragments()[5].up_sql;
+    assert!(sql.contains("CREATE TABLE IF NOT EXISTS assistant_run_tombstone"));
+    assert!(sql.contains("run_id"));
+    assert!(sql.contains("scope_key"));
+    assert!(sql.contains("actor_user_id"));
+    assert!(!sql.contains("payload"));
+    assert!(!sql.contains("message"));
 }
 
 #[test]

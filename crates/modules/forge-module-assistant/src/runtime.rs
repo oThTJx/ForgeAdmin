@@ -8,7 +8,8 @@ use forge_admin_runtime::AuditSink;
 use forge_assistant::{
     apply_skills, load_profiles_from_value, load_skills_from_value, AssistantAuthority,
     AssistantProfile, AssistantToolCatalog, AssistantTurnService, Audience, CapabilityToolSource,
-    GatewayAgentModel, HandoffLog, PgAssistantAgentStore, TenantScope, ToolSource,
+    GatewayAgentModel, HandoffLog, ModelAttemptStore, PgAssistantAgentStore, TenantScope,
+    ToolSource,
 };
 use forge_compose::CapabilityCatalog;
 use forge_data_postgres::PgDatabase;
@@ -202,13 +203,9 @@ impl AssistantRuntimeSlot {
                     .tool
                     .filter(|t| !t.trim().is_empty())
                     .unwrap_or_else(|| "docs.search".into());
-                let index_rel = cfg
-                    .index
-                    .filter(|p| !p.trim().is_empty())
-                    .ok_or_else(|| {
-                        "[assistant.knowledge].index is required when knowledge is enabled"
-                            .to_string()
-                    })?;
+                let index_rel = cfg.index.filter(|p| !p.trim().is_empty()).ok_or_else(|| {
+                    "[assistant.knowledge].index is required when knowledge is enabled".to_string()
+                })?;
                 let index = resolve_kb_index_path(&index_rel);
                 let src = forge_assistant::PgDocsToolSource::new(db);
                 if enabled && index.exists() {
@@ -266,20 +263,25 @@ impl AssistantRuntimeSlot {
                 )
                 .map_err(|e| e.to_string())?,
             ));
+            let store = Arc::new(PgAssistantAgentStore::new(db));
+            let attempts: Arc<dyn ModelAttemptStore> = store.clone();
             let turns = Arc::new(AssistantTurnService::new(
                 agent_model,
                 tools,
-                Arc::new(PgAssistantAgentStore::new(db)),
+                store,
                 Arc::new(AdminAssistantAuditAdapter::new(audit)),
+                attempts,
             ));
 
-            let customer = profiles.into_iter().find(|p| p.id == "customer").map(|p| {
-                CustomerRuntimeState {
-                    turns: Arc::clone(&turns),
-                    profile: p,
-                    handoffs: Arc::new(HandoffLog::new()),
-                }
-            });
+            let customer =
+                profiles
+                    .into_iter()
+                    .find(|p| p.id == "customer")
+                    .map(|p| CustomerRuntimeState {
+                        turns: Arc::clone(&turns),
+                        profile: p,
+                        handoffs: Arc::new(HandoffLog::new()),
+                    });
 
             let state = AssistantRuntimeState {
                 operator: OperatorRuntimeState {
@@ -290,12 +292,9 @@ impl AssistantRuntimeSlot {
                 kb,
             };
 
-            self.inner
-                .state
-                .set(state)
-                .map_err(|_| AssistantStartupError::Message(
-                    "assistant runtime already initialized".into(),
-                ))?;
+            self.inner.state.set(state).map_err(|_| {
+                AssistantStartupError::Message("assistant runtime already initialized".into())
+            })?;
             Ok(())
         })
     }

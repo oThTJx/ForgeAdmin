@@ -64,9 +64,7 @@ fn is_http_url(raw: &str) -> bool {
     if host.is_empty() {
         return false;
     }
-    host.contains('.')
-        || host == "localhost"
-        || host.parse::<std::net::Ipv4Addr>().is_ok()
+    host.contains('.') || host == "localhost" || host.parse::<std::net::Ipv4Addr>().is_ok()
 }
 
 fn query_key_ok(key: &str) -> bool {
@@ -188,7 +186,7 @@ pub fn validate_menu(menu: &MenuRecord, all: &[MenuRecord]) -> Result<(), MenuVa
                 || !menu.query_params.is_empty()
                 || menu.fixed_tab
                 || menu.hide_tab
-                || menu.keep_alive != true
+                || !menu.keep_alive
             {
                 return Err(MenuValidationError::new("menu.dir.invalid_field"));
             }
@@ -203,7 +201,7 @@ pub fn validate_menu(menu: &MenuRecord, all: &[MenuRecord]) -> Result<(), MenuVa
             if menu.link_url.is_some() || menu.iframe {
                 return Err(MenuValidationError::new("menu.menu.invalid_field"));
             }
-            if menu.always_show != true {
+            if !menu.always_show {
                 // always_show only applies to dir; reject explicit false on menu
                 return Err(MenuValidationError::new("menu.menu.invalid_field"));
             }
@@ -226,14 +224,14 @@ pub fn validate_menu(menu: &MenuRecord, all: &[MenuRecord]) -> Result<(), MenuVa
                 return Err(MenuValidationError::new("menu.link.invalid_field"));
             }
             if !menu.iframe
-                && (menu.keep_alive != true
+                && (!menu.keep_alive
                     || menu.fixed_tab
                     || menu.hide_tab
                     || menu.active_path.is_some())
             {
                 return Err(MenuValidationError::new("menu.link.invalid_field"));
             }
-            if menu.always_show != true {
+            if !menu.always_show {
                 return Err(MenuValidationError::new("menu.link.invalid_field"));
             }
         }
@@ -330,13 +328,7 @@ mod tests {
     #[test]
     fn rejects_non_canonical_paths() {
         for path in [
-            "system",
-            "/system/",
-            "//system",
-            "/sys tem",
-            "/sys?x=1",
-            "/sys:id",
-            "/",
+            "system", "/system/", "//system", "/sys tem", "/sys?x=1", "/sys:id", "/",
         ] {
             assert_eq!(
                 canonicalize_menu_path(path).unwrap_err().code(),
@@ -514,7 +506,7 @@ mod tests {
             ..menu("o", "menu")
         };
         assert_eq!(
-            validate_menu_delete(&owned, &[owned.clone()])
+            validate_menu_delete(&owned, std::slice::from_ref(&owned))
                 .unwrap_err()
                 .code(),
             "menu.delete.owned"

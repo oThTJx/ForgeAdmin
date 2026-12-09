@@ -215,11 +215,9 @@ fn chat_sse_stream(
                                     delta.get("tool_calls").and_then(|v| v.as_array())
                                 {
                                     for tc in tool_calls {
-                                        let index = tc
-                                            .get("index")
-                                            .and_then(|v| v.as_u64())
-                                            .unwrap_or(0)
-                                            as u32;
+                                        let index =
+                                            tc.get("index").and_then(|v| v.as_u64()).unwrap_or(0)
+                                                as u32;
                                         let call_id = tc.get("id").and_then(|v| v.as_str());
                                         let function = tc.get("function");
                                         let name = function
@@ -273,7 +271,12 @@ fn build_chat_body(
     apply_default_extra(obj, call, RESERVED_BODY_KEYS)?;
     apply_tools(&mut body, &chat.tools);
     apply_response_schema(&mut body, chat)?;
-    merge_namespaced_options(&mut body, &chat.provider_options, "openai", RESERVED_BODY_KEYS)?;
+    merge_namespaced_options(
+        &mut body,
+        &chat.provider_options,
+        "openai",
+        RESERVED_BODY_KEYS,
+    )?;
 
     if stream {
         body["stream"] = Value::Bool(true);
@@ -430,9 +433,7 @@ struct ParsedCompletion {
     provider_request_id: Option<String>,
 }
 
-fn parse_chat_completion(
-    json: &Value,
-) -> Result<ParsedCompletion, forge_module_ai_api::AiError> {
+fn parse_chat_completion(json: &Value) -> Result<ParsedCompletion, forge_module_ai_api::AiError> {
     let choice = json
         .get("choices")
         .and_then(|v| v.as_array())

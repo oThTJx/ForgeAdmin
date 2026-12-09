@@ -14,9 +14,9 @@ use forge_model::{
     RouteDefinition, RouteRequirements, RouteTarget, SnapshotStore, UnifiedModelGateway,
 };
 use forge_module_ai_api::{
-    error_codes, AiError, AiGateway, BillingScheme, CallContext, ChatItem, ChatRequest, ContentPart,
-    MessageRole, ModelInvocation, ModelOutput, ModelRequest, OperationKind, ProviderFeedback,
-    RouteKey, StreamEvent, Usage,
+    error_codes, AiError, AiGateway, BillingScheme, CallContext, ChatItem, ChatRequest,
+    ContentPart, MessageRole, ModelInvocation, ModelOutput, ModelRequest, OperationKind,
+    ProviderFeedback, RouteKey, StreamEvent, Usage,
 };
 use forge_secret::{MemorySecretStore, SecretRef, SecretStore, SecretString};
 use futures_util::StreamExt;
@@ -29,10 +29,7 @@ struct ScriptedStreamAdapter {
 }
 
 enum ScriptedStream {
-    OpenFail {
-        code: &'static str,
-        message: String,
-    },
+    OpenFail { code: &'static str, message: String },
     Events(Vec<Result<AdapterStreamEvent, AiError>>),
 }
 
@@ -217,7 +214,7 @@ async fn build_harness(
     adapter: Arc<ScriptedStreamAdapter>,
 ) -> Harness {
     let secrets = Arc::new(MemorySecretStore::default());
-    let mut pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
+    let pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
     for (id, connection_id, priority) in &credentials {
         let secret_ref = seed_secret(&secrets, id, &format!("sk-{id}")).await;
         pool.upsert(ProviderCredential {
@@ -300,9 +297,7 @@ fn chat_invocation(route: &str, text: &str) -> ModelInvocation {
         ModelRequest::Chat(ChatRequest {
             items: vec![ChatItem::Message {
                 role: MessageRole::User,
-                content: vec![ContentPart::Text {
-                    text: text.into(),
-                }],
+                content: vec![ContentPart::Text { text: text.into() }],
             }],
             prompt: None,
             tools: Vec::new(),
@@ -328,15 +323,13 @@ fn usage(input: u64, output: u64) -> Usage {
 
 fn completed(text: &str, usage: Usage) -> AdapterStreamEvent {
     AdapterStreamEvent::Completed {
-        output: ModelOutput::Chat {
+        output: Box::new(ModelOutput::Chat {
             items: vec![ChatItem::Message {
                 role: MessageRole::Assistant,
-                content: vec![ContentPart::Text {
-                    text: text.into(),
-                }],
+                content: vec![ContentPart::Text { text: text.into() }],
             }],
             text: Some(text.into()),
-        },
+        }),
         usage,
         feedback: ProviderFeedback::default(),
         finish_reason: Some("stop".into()),
@@ -349,12 +342,8 @@ async fn stream_persists_start_attempt_finish_and_versions() {
     let adapter = ScriptedStreamAdapter::new("scripted_stream").script(
         "key_a",
         ScriptedStream::Events(vec![
-            Ok(AdapterStreamEvent::TextDelta {
-                text: "Hel".into(),
-            }),
-            Ok(AdapterStreamEvent::TextDelta {
-                text: "lo".into(),
-            }),
+            Ok(AdapterStreamEvent::TextDelta { text: "Hel".into() }),
+            Ok(AdapterStreamEvent::TextDelta { text: "lo".into() }),
             Ok(completed("Hello", usage(10, 4))),
         ]),
     );
@@ -500,9 +489,7 @@ async fn stream_error_after_emit_is_terminal_without_fallback() {
 async fn dropping_incomplete_stream_finalizes_once() {
     let adapter = ScriptedStreamAdapter::new("scripted_stream").script(
         "key_a",
-        ScriptedStream::Events(vec![Ok(AdapterStreamEvent::TextDelta {
-            text: "x".into(),
-        })]),
+        ScriptedStream::Events(vec![Ok(AdapterStreamEvent::TextDelta { text: "x".into() })]),
     );
     let h = build_harness(
         vec![stream_deployment("d1", "openai", false)],
@@ -544,14 +531,14 @@ async fn completed_tool_call_without_provider_id_fails_closed() {
                 arguments_delta: "{}".into(),
             }),
             Ok(AdapterStreamEvent::Completed {
-                output: ModelOutput::Chat {
+                output: Box::new(ModelOutput::Chat {
                     items: vec![ChatItem::ToolCall {
                         call_id: String::new(),
                         name: "lookup".into(),
                         arguments: serde_json::json!({}),
                     }],
                     text: None,
-                },
+                }),
                 usage: usage(1, 1),
                 feedback: ProviderFeedback::default(),
                 finish_reason: Some("tool_calls".into()),

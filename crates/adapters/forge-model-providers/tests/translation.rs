@@ -129,7 +129,7 @@ async fn dedicated_maps_segments_glossary_and_detected_language() {
             credential: &credential,
             request: &request,
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap();
@@ -169,7 +169,7 @@ async fn conflicting_glossary_fails_before_io() {
             credential: &credential,
             request: &ModelRequest::Translation(request),
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap_err();
@@ -202,7 +202,7 @@ async fn rejects_reordered_or_missing_segment_ids() {
             credential: &credential,
             request: &ModelRequest::Translation(sample_request(false)),
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap_err();
@@ -235,7 +235,7 @@ async fn preserve_formatting_must_survive() {
             credential: &credential,
             request: &ModelRequest::Translation(sample_request(true)),
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap_err();
@@ -257,7 +257,7 @@ async fn chat_bridge_requires_prompt_and_returns_canonical_output() {
             credential: &credential,
             request: &ModelRequest::Translation(missing_prompt),
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap_err();
@@ -307,7 +307,7 @@ async fn chat_bridge_requires_prompt_and_returns_canonical_output() {
             credential: &credential,
             request: &ModelRequest::Translation(request),
             deadline: None,
-        meta: Default::default(),
+            meta: Default::default(),
         })
         .await
         .unwrap();

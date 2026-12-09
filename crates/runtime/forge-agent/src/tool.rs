@@ -56,10 +56,7 @@ pub enum IdempotencySupport {
 
 impl IdempotencySupport {
     pub fn is_retryable(self) -> bool {
-        matches!(
-            self,
-            Self::LocalKey | Self::RemoteKey | Self::NaturalKey
-        )
+        matches!(self, Self::LocalKey | Self::RemoteKey | Self::NaturalKey)
     }
 
     pub fn as_str(self) -> &'static str {
@@ -102,7 +99,6 @@ impl ToolDefinition {
             idempotency,
         }
     }
-
 }
 
 pub struct ToolContext<'a> {
@@ -145,10 +141,7 @@ impl ToolRegistry {
     }
 
     pub fn schemas(&self) -> Vec<ToolSchema> {
-        self.tools
-            .values()
-            .map(|t| t.def.schema.clone())
-            .collect()
+        self.tools.values().map(|t| t.def.schema.clone()).collect()
     }
 
     pub fn can_invoke(&self, principal: &AgentPrincipal, tool_name: &str) -> AuthorizationDecision {

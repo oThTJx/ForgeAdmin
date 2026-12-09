@@ -5,7 +5,8 @@ use axum::routing::post;
 use axum::{Json, Router};
 use forge_model::{
     AdapterCall, AdapterCallMeta, ConformanceState, CredentialLease, EndpointBinding, HttpMethod,
-    ModelDeployment, OperationCapabilities, ParameterOverrides, ProviderAdapter, ProviderConnection,
+    ModelDeployment, OperationCapabilities, ParameterOverrides, ProviderAdapter,
+    ProviderConnection,
 };
 use forge_model_providers::{GuardedHttpClient, OpenAiMediaAdapter};
 use forge_module_ai_api::{
@@ -289,10 +290,7 @@ async fn video_accepted_poll_completed_and_cancel() {
 
 #[tokio::test]
 async fn poll_rejects_foreign_tenant_or_route() {
-    let app = Router::new().route(
-        "/videos",
-        post(|| async { Json(json!({"id": "vid_x"})) }),
-    );
+    let app = Router::new().route("/videos", post(|| async { Json(json!({"id": "vid_x"})) }));
     let addr = spawn(app).await;
     let adapter = OpenAiMediaAdapter::new(GuardedHttpClient::with_test_policy().unwrap());
     let (connection, deployment, credential) = media_fixture(

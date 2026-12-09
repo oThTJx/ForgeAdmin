@@ -87,7 +87,9 @@ impl RouteCatalog {
     }
 
     pub fn all(&self) -> impl Iterator<Item = &RouteDefinition> {
-        self.global.values().chain(self.by_tenant.values().flat_map(|m| m.values()))
+        self.global
+            .values()
+            .chain(self.by_tenant.values().flat_map(|m| m.values()))
     }
 }
 
@@ -134,9 +136,8 @@ impl RouteResolver {
         snapshot: &ControlPlaneSnapshot,
         ctx: &RouteContext,
     ) -> Result<ResolvedRoute, RouteResolveError> {
-        let definition = lookup_route(snapshot, &ctx.route, ctx.tenant_id.as_deref()).ok_or_else(
-            || RouteResolveError::Ai(AiError::route_not_found(&ctx.route)),
-        )?;
+        let definition = lookup_route(snapshot, &ctx.route, ctx.tenant_id.as_deref())
+            .ok_or_else(|| RouteResolveError::Ai(AiError::route_not_found(&ctx.route)))?;
 
         if definition.operation != ctx.request_operation {
             return Err(RouteResolveError::Ai(AiError::route_kind_mismatch(

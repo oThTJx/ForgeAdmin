@@ -2,10 +2,10 @@
 
 use axum::Router;
 use forge_agent::{
-    AgentApprovalPolicy, AgentMessage, IdempotencySupport, ModelFuture, ModelGateway, ModelRequest,
-    ModelResponse, ModelTurnEvent, ModelTurnStream, PendingToolCall, StreamingModelGateway,
-    TokenUsage, ToolCallKey, ToolContext, ToolDefinition, ToolFuture, ToolHandler, ToolOrigin,
-    ToolRegistry, ToolSchema,
+    AgentApprovalPolicy, AgentMessage, IdempotencySupport, MemoryModelAttemptStore, ModelFuture,
+    ModelGateway, ModelRequest, ModelResponse, ModelTurnEvent, ModelTurnStream, PendingToolCall,
+    StreamingModelGateway, TokenUsage, ToolCallKey, ToolContext, ToolDefinition, ToolFuture,
+    ToolHandler, ToolOrigin, ToolRegistry, ToolSchema,
 };
 use forge_assistant::{
     load_profiles_from_toml, AssistantTurnService, MemoryAssistantAgentStore, MemoryAuditSink,
@@ -81,7 +81,23 @@ async fn free_addr() -> SocketAddr {
     addr
 }
 
-async fn boot() -> (SocketAddr, String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+async fn boot() -> (
+    SocketAddr,
+    String,
+    Arc<AtomicUsize>,
+    tokio::task::JoinHandle<()>,
+) {
+    boot_with_permissions(vec!["assistant.chat".into(), "docs.search".into()]).await
+}
+
+async fn boot_with_permissions(
+    permissions: Vec<String>,
+) -> (
+    SocketAddr,
+    String,
+    Arc<AtomicUsize>,
+    tokio::task::JoinHandle<()>,
+) {
     let hits = Arc::new(AtomicUsize::new(0));
     let schema = ToolSchema::from_parts(
         "docs.search",
@@ -96,7 +112,8 @@ async fn boot() -> (SocketAddr, String, Arc<AtomicUsize>, tokio::task::JoinHandl
         "ReadOnly",
         "LocalKey",
     );
-    let def = ToolDefinition::from_schema(schema.clone(), "docs.search", IdempotencySupport::LocalKey);
+    let def =
+        ToolDefinition::from_schema(schema.clone(), "docs.search", IdempotencySupport::LocalKey);
     let mut tools = ToolRegistry::new();
     tools.register(
         def,
@@ -140,6 +157,7 @@ async fn boot() -> (SocketAddr, String, Arc<AtomicUsize>, tokio::task::JoinHandl
         tools,
         Arc::new(MemoryAssistantAgentStore::new()),
         Arc::new(MemoryAuditSink::new()),
+        Arc::new(MemoryModelAttemptStore::new()),
     ));
     let profile = load_profiles_from_toml(
         r#"
@@ -175,7 +193,7 @@ handoff_queue = "ops"
             username: "alice".into(),
             password,
             status: UserStatus::Active,
-            permissions: vec!["assistant.chat".into(), "docs.search".into()],
+            permissions,
             perm_version: 1,
             deleted: false,
             attrs: AttrMap::new(),
@@ -260,13 +278,38 @@ async fn start_turn_returns_run_and_old_chat_absent() {
             .unwrap();
         assert_eq!(hist.status(), StatusCode::OK);
         hist_body = hist.json().await.unwrap();
-        let done = hist_body["active_run_id"].is_null()
-            || hist_body["active_run_status"] == "done";
+        let done = hist_body["active_run_id"].is_null() || hist_body["active_run_status"] == "done";
         if done && hits.load(Ordering::SeqCst) >= 1 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    assert!(hits.load(Ordering::SeqCst) >= 1, "async drive should invoke tools");
-    assert!(hist_body["messages"].as_array().unwrap().len() >= 1);
+    assert!(
+        hits.load(Ordering::SeqCst) >= 1,
+        "async drive should invoke tools"
+    );
+    assert!(!hist_body["messages"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn reconcile_and_abandon_require_review_permission() {
+    let (addr, sid, _hits, _h) = boot_with_permissions(vec!["assistant.chat".into()]).await;
+    let client = reqwest::Client::new();
+    let cookie = format!("{SESSION_COOKIE_NAME}={sid}");
+    for (path, body) in [
+        (
+            "reconcile",
+            json!({"tool_call_key": "turn:1:call:c1", "result": {"ok": true}}),
+        ),
+        ("abandon", json!({})),
+    ] {
+        let res = client
+            .post(format!("http://{addr}/admin/assistant/runs/r1/{path}"))
+            .header(header::COOKIE, &cookie)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{path}");
+    }
 }

@@ -82,17 +82,19 @@ pub fn parse_tool_arguments(raw: &str) -> Value {
 }
 
 pub fn parse_usage(value: &Value) -> Usage {
-    let mut usage = Usage::default();
-    usage.input_tokens = value
-        .get("prompt_tokens")
-        .or_else(|| value.get("input_tokens"))
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    usage.output_tokens = value
-        .get("completion_tokens")
-        .or_else(|| value.get("output_tokens"))
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
+    let mut usage = Usage {
+        input_tokens: value
+            .get("prompt_tokens")
+            .or_else(|| value.get("input_tokens"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        output_tokens: value
+            .get("completion_tokens")
+            .or_else(|| value.get("output_tokens"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        ..Usage::default()
+    };
     if let Some(details) = value.get("prompt_tokens_details") {
         usage.cached_input_tokens = details
             .get("cached_tokens")
@@ -105,7 +107,10 @@ pub fn parse_usage(value: &Value) -> Usage {
             .and_then(|v| v.as_u64())
             .unwrap_or(0);
     }
-    if let Some(cached) = value.get("cache_read_input_tokens").and_then(|v| v.as_u64()) {
+    if let Some(cached) = value
+        .get("cache_read_input_tokens")
+        .and_then(|v| v.as_u64())
+    {
         usage.cached_input_tokens = cached;
     }
     usage
@@ -296,7 +301,8 @@ pub async fn read_error_json(mut bytes: ByteStream) -> Value {
     serde_json::from_slice(&buf).unwrap_or(Value::Null)
 }
 
-pub type SseJsonStream = Pin<Box<dyn futures_util::Stream<Item = Result<SsePayload, AiError>> + Send>>;
+pub type SseJsonStream =
+    Pin<Box<dyn futures_util::Stream<Item = Result<SsePayload, AiError>> + Send>>;
 
 /// Generic SSE parser that yields raw JSON payloads (and `[DONE]`).
 pub fn sse_json_stream(bytes: ByteStream) -> SseJsonStream {
@@ -422,7 +428,7 @@ impl StreamAccumulator {
 
     pub fn completed(&self) -> AdapterStreamEvent {
         AdapterStreamEvent::Completed {
-            output: build_chat_output(&self.text, &self.tool_calls),
+            output: Box::new(build_chat_output(&self.text, &self.tool_calls)),
             usage: self.usage.clone(),
             feedback: self.feedback.clone(),
             finish_reason: self.finish_reason.clone(),

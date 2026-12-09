@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use forge_agent::{
     AgentContractError, AgentContractResult, AgentMessage, AgentRole, ModelFuture, ModelGateway,
-    ModelRequest, ModelResponse, ModelTurnEvent, ModelTurnStream, PendingToolCall, StreamingModelGateway,
-    TokenUsage, ToolCallKey, ToolSchema,
+    ModelRequest, ModelResponse, ModelTurnEvent, ModelTurnStream, PendingToolCall,
+    StreamingModelGateway, TokenUsage, ToolCallKey, ToolSchema,
 };
 use forge_module_ai_api::{
     AiGateway, CallContext, ChatItem, ChatRequest, CommonParams, ContentPart, InvocationOutcome,
@@ -41,8 +41,7 @@ impl ModelGateway for GatewayAgentModel {
         Box::pin(async move {
             let chat = to_chat_request(request)?;
             let ctx = call_context_from(request);
-            let invocation =
-                ModelInvocation::new(self.route.clone(), AiModelRequest::Chat(chat));
+            let invocation = ModelInvocation::new(self.route.clone(), AiModelRequest::Chat(chat));
             let outcome = self
                 .gateway
                 .invoke(ctx, invocation)
@@ -114,8 +113,7 @@ impl StreamingModelGateway for GatewayAgentModel {
                             Err(err) => return Some((Err(err), Phase::Done)),
                         };
                         let ctx = call_context_from(request);
-                        let invocation =
-                            ModelInvocation::new(route, AiModelRequest::Chat(chat));
+                        let invocation = ModelInvocation::new(route, AiModelRequest::Chat(chat));
                         match gateway.stream(ctx, invocation).await {
                             Ok(s) => next_event(request, s).await,
                             Err(err) => Some((
@@ -285,7 +283,10 @@ fn map_chat_items(
 
     for item in items {
         match item {
-            ChatItem::Message { role, content: parts } => {
+            ChatItem::Message {
+                role,
+                content: parts,
+            } => {
                 if *role != MessageRole::Assistant {
                     continue;
                 }
@@ -310,9 +311,13 @@ fn map_chat_items(
                         "duplicate tool call id `{call_id}`"
                     )));
                 }
-                let schema = request.tools.iter().find(|t| t.name == *name).ok_or_else(|| {
-                    AgentContractError::Message(format!("unknown tool name `{name}`"))
-                })?;
+                let schema = request
+                    .tools
+                    .iter()
+                    .find(|t| t.name == *name)
+                    .ok_or_else(|| {
+                        AgentContractError::Message(format!("unknown tool name `{name}`"))
+                    })?;
                 if !arguments.is_object() && !arguments.is_null() {
                     return Err(AgentContractError::Message(format!(
                         "malformed tool arguments for `{name}`"

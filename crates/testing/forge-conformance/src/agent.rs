@@ -9,8 +9,8 @@ use forge_agent::{
     StreamingModelGateway, TokenUsage, ToolCallKey, ToolContext, ToolDefinition, ToolFuture,
     ToolHandler, ToolOrigin, ToolRegistry, ToolSchema,
 };
-use futures_util::stream;
 use forge_kernel::core::Cancellation;
+use futures_util::stream;
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -139,10 +139,7 @@ pub async fn run_agent_conformance(adapter_name: &str) -> ConformanceReport {
             &events,
         )
         .await;
-    let pause_ok = matches!(
-        outcome,
-        Ok(DriverOutcome::WaitingForApproval { .. })
-    );
+    let pause_ok = matches!(outcome, Ok(DriverOutcome::WaitingForApproval { .. }));
     report.check("approval_pause", pause_ok, format!("{outcome:?}"));
     report.check(
         "tool_not_executed_before_approval",

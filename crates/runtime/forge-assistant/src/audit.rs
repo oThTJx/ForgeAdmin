@@ -97,11 +97,7 @@ impl AssistantPageContext {
         if self.route.len() > 512 {
             return Err("route exceeds 512 bytes".into());
         }
-        if self
-            .resource_id
-            .as_ref()
-            .is_some_and(|v| v.len() > 128)
-        {
+        if self.resource_id.as_ref().is_some_and(|v| v.len() > 128) {
             return Err("resource_id exceeds 128 bytes".into());
         }
         if self.record_id.as_ref().is_some_and(|v| v.len() > 256) {

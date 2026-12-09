@@ -15,7 +15,13 @@ fn built_in_presets_pin_auth_and_chat_protocols() {
 #[test]
 fn bailian_ark_and_custom_use_openai_chat_defaults() {
     let registry = PresetRegistry::builtins();
-    for id in ["alibaba_bailian", "volcengine_ark", "custom_openai_compatible", "deepseek", "moonshot_kimi"] {
+    for id in [
+        "alibaba_bailian",
+        "volcengine_ark",
+        "custom_openai_compatible",
+        "deepseek",
+        "moonshot_kimi",
+    ] {
         let preset = registry.get(id).unwrap_or_else(|| panic!("missing {id}"));
         let chat = &preset.operation_defaults[&OperationKind::Chat];
         assert_eq!(chat.adapter_id, AdapterId::new("openai_chat"));
@@ -36,8 +42,14 @@ fn anthropic_and_openai_rate_limit_header_maps_differ() {
         .remaining_requests
         .iter()
         .any(|h| h == "anthropic-ratelimit-requests-remaining"));
-    assert_eq!(registry.get("anthropic").unwrap().auth, AuthScheme::AnthropicApiKey);
-    assert_eq!(registry.get("azure_openai").unwrap().auth, AuthScheme::AzureApiKey);
+    assert_eq!(
+        registry.get("anthropic").unwrap().auth,
+        AuthScheme::AnthropicApiKey
+    );
+    assert_eq!(
+        registry.get("azure_openai").unwrap().auth,
+        AuthScheme::AzureApiKey
+    );
 }
 
 #[test]
@@ -70,11 +82,21 @@ fn preset_versions_are_unique_per_id_and_parameter_aliases_exist() {
                 || id == "custom_openai_compatible"
                 || !preset.operation_defaults.is_empty()
         );
-        assert!(preset.parameter_schema.aliases.contains_key("max_output_tokens")
-            || id == "openai"
-            || true);
+        assert!(
+            preset
+                .parameter_schema
+                .aliases
+                .contains_key("max_output_tokens")
+                || id == "openai"
+                || true
+        );
     }
-    assert!(registry.get("openai").unwrap().parameter_schema.aliases.contains_key("max_output_tokens"));
+    assert!(registry
+        .get("openai")
+        .unwrap()
+        .parameter_schema
+        .aliases
+        .contains_key("max_output_tokens"));
     assert_eq!(
         registry
             .get("openai")
@@ -96,5 +118,9 @@ fn responses_capable_openai_also_lists_chat_completions() {
         AdapterId::new("openai_chat")
     );
     // Responses adapter is available as a deployment choice; Chat Completions remains default.
-    assert!(openai.default_base_url.as_deref().unwrap().contains("openai.com"));
+    assert!(openai
+        .default_base_url
+        .as_deref()
+        .unwrap()
+        .contains("openai.com"));
 }

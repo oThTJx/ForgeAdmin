@@ -127,12 +127,7 @@ impl OpenAiMediaAdapter {
         if let Some(source) = &request.source_image {
             body["image"] = json!(source.uri);
         }
-        merge_namespaced_options(
-            &mut body,
-            &request.provider_options,
-            "openai",
-            RESERVED,
-        )?;
+        merge_namespaced_options(&mut body, &request.provider_options, "openai", RESERVED)?;
 
         let headers = [bearer_auth(&call.credential.secret)];
         let (status, resp_headers, json) = self
@@ -177,12 +172,7 @@ impl OpenAiMediaAdapter {
         if let Some(mime) = &request.audio.mime_type {
             body["file"]["mime_type"] = json!(mime);
         }
-        merge_namespaced_options(
-            &mut body,
-            &request.provider_options,
-            "openai",
-            RESERVED,
-        )?;
+        merge_namespaced_options(&mut body, &request.provider_options, "openai", RESERVED)?;
 
         let headers = [bearer_auth(&call.credential.secret)];
         let (status, resp_headers, json) = self
@@ -241,12 +231,7 @@ impl OpenAiMediaAdapter {
         if let Some(format) = &request.format {
             body["response_format"] = json!(format_name(format));
         }
-        merge_namespaced_options(
-            &mut body,
-            &request.provider_options,
-            "openai",
-            RESERVED,
-        )?;
+        merge_namespaced_options(&mut body, &request.provider_options, "openai", RESERVED)?;
 
         let headers = [bearer_auth(&call.credential.secret)];
         let (status, resp_headers, json) = self
@@ -343,12 +328,7 @@ impl OpenAiMediaAdapter {
         if let Some(size) = &request.size {
             body["size"] = json!(size);
         }
-        merge_namespaced_options(
-            &mut body,
-            &request.provider_options,
-            "openai",
-            RESERVED,
-        )?;
+        merge_namespaced_options(&mut body, &request.provider_options, "openai", RESERVED)?;
 
         let headers = [bearer_auth(&call.credential.secret)];
         let (status, resp_headers, json) = self
@@ -490,10 +470,9 @@ fn require_media_meta<'a>(
     let invocation_id = meta.invocation_id.ok_or_else(|| {
         forge_module_ai_api::AiError::invalid_request("media start requires invocation_id")
     })?;
-    let route = meta
-        .route
-        .cloned()
-        .ok_or_else(|| forge_module_ai_api::AiError::invalid_request("media start requires route"))?;
+    let route = meta.route.cloned().ok_or_else(|| {
+        forge_module_ai_api::AiError::invalid_request("media start requires route")
+    })?;
     Ok(MediaMeta {
         invocation_id,
         tenant_id: meta.tenant_id,
@@ -503,15 +482,12 @@ fn require_media_meta<'a>(
 }
 
 fn parse_image_assets(json: &Value) -> Result<Vec<MediaRef>, forge_module_ai_api::AiError> {
-    let data = json
-        .get("data")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| {
-            forge_module_ai_api::AiError::new(
-                error_codes::AI_INVALID_PROVIDER_RESPONSE,
-                "image response missing data",
-            )
-        })?;
+    let data = json.get("data").and_then(|v| v.as_array()).ok_or_else(|| {
+        forge_module_ai_api::AiError::new(
+            error_codes::AI_INVALID_PROVIDER_RESPONSE,
+            "image response missing data",
+        )
+    })?;
     let mut assets = Vec::with_capacity(data.len());
     for item in data {
         let uri = item
@@ -533,9 +509,7 @@ fn parse_image_assets(json: &Value) -> Result<Vec<MediaRef>, forge_module_ai_api
             uri,
             mime_type: Some("image/png".into()),
             sha256: None,
-            expires_at_unix_ms: item
-                .get("expires_at")
-                .and_then(|v| v.as_u64()),
+            expires_at_unix_ms: item.get("expires_at").and_then(|v| v.as_u64()),
         });
     }
     Ok(assets)

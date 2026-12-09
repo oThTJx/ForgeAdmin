@@ -193,7 +193,11 @@ pub fn document_host_ops(builder: OpenApiBuilder, expose_docs: bool) -> OpenApiB
             .operation(
                 Method::POST,
                 "/assistant/runs/{run_id}/cancel",
-                public_op("assistantCustomerCancel", "Cancel a customer assistant run", "ai"),
+                public_op(
+                    "assistantCustomerCancel",
+                    "Cancel a customer assistant run",
+                    "ai",
+                ),
             )
             .operation(
                 Method::POST,

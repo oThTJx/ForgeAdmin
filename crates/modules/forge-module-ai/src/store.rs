@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 
 use forge_data_postgres::PgDatabase;
 use forge_model::{
-    AdmissionPolicyRecord, AttemptRecord, BudgetLedger, BudgetLease, BudgetPolicyRecord,
-    BudgetRequest, ControlPlaneCandidate, InvocationFinish, InvocationSink,
-    InvocationStart, MediaJobSink, ModelDeployment, PromptRecord, ProviderConnection,
-    ProviderCredential, RateLimitPolicy, RouteDefinition, RouteTarget, SnapshotStore,
+    AdmissionPolicyRecord, AttemptRecord, BudgetLease, BudgetLedger, BudgetPolicyRecord,
+    BudgetRequest, ControlPlaneCandidate, InvocationFinish, InvocationSink, InvocationStart,
+    MediaJobSink, ModelDeployment, PromptRecord, ProviderConnection, ProviderCredential,
+    RateLimitPolicy, RouteDefinition, RouteTarget, SnapshotStore,
 };
 use forge_module_ai_api::{
     error_codes, AiError, BillingScheme, MediaJobHandle, MediaJobState, MediaJobStatus, RouteKey,
@@ -220,12 +220,9 @@ impl ControlPlaneStore {
             .map_err(|e| AiError::invalid_request(e.to_string()))?;
         let params = serde_json::to_value(&dep.default_params)
             .map_err(|e| AiError::invalid_request(e.to_string()))?;
-        let conformance = serde_json::to_value(&dep.conformance)
+        let conformance = serde_json::to_value(dep.conformance)
             .map_err(|e| AiError::invalid_request(e.to_string()))?;
-        let conformance_str = conformance
-            .as_str()
-            .unwrap_or("unknown")
-            .to_string();
+        let conformance_str = conformance.as_str().unwrap_or("unknown").to_string();
         match expected_version {
             None => {
                 let row = sqlx::query(
@@ -305,9 +302,9 @@ impl ControlPlaneStore {
         let params = serde_json::to_value(&route.params)
             .map_err(|e| AiError::invalid_request(e.to_string()))?;
         let prompt_binding = match &route.prompt_binding {
-            Some(b) => Some(
-                serde_json::to_value(b).map_err(|e| AiError::invalid_request(e.to_string()))?,
-            ),
+            Some(b) => {
+                Some(serde_json::to_value(b).map_err(|e| AiError::invalid_request(e.to_string()))?)
+            }
             None => None,
         };
         let version = match expected_version {
@@ -366,14 +363,12 @@ impl ControlPlaneStore {
             }
         };
 
-        sqlx::query(
-            "DELETE FROM forge_ai_route_target WHERE route_key=$1 AND tenant_id=$2",
-        )
-        .bind(route.key.as_str())
-        .bind(&tenant)
-        .execute(self.db.pool())
-        .await
-        .map_err(map_db)?;
+        sqlx::query("DELETE FROM forge_ai_route_target WHERE route_key=$1 AND tenant_id=$2")
+            .bind(route.key.as_str())
+            .bind(&tenant)
+            .execute(self.db.pool())
+            .await
+            .map_err(map_db)?;
 
         for (idx, target) in route.targets.iter().enumerate() {
             let overrides = serde_json::to_value(&target.param_overrides)
@@ -550,16 +545,16 @@ impl ControlPlaneStore {
         .await
         .map_err(map_db)?;
         if res.rows_affected() == 0 {
-            return Err(AiError::invalid_request("prompt version not draft or missing"));
+            return Err(AiError::invalid_request(
+                "prompt version not draft or missing",
+            ));
         }
-        sqlx::query(
-            "UPDATE forge_ai_prompt SET active_version=$2 WHERE prompt_key=$1",
-        )
-        .bind(prompt_key)
-        .bind(version_id)
-        .execute(self.db.pool())
-        .await
-        .map_err(map_db)?;
+        sqlx::query("UPDATE forge_ai_prompt SET active_version=$2 WHERE prompt_key=$1")
+            .bind(prompt_key)
+            .bind(version_id)
+            .execute(self.db.pool())
+            .await
+            .map_err(map_db)?;
         Ok(())
     }
 
@@ -724,11 +719,10 @@ impl ControlPlaneStore {
             }
         }
 
-        let prompt_rows =
-            sqlx::query("SELECT prompt_key, active_version FROM forge_ai_prompt")
-                .fetch_all(self.db.pool())
-                .await
-                .map_err(map_db)?;
+        let prompt_rows = sqlx::query("SELECT prompt_key, active_version FROM forge_ai_prompt")
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_db)?;
         for row in prompt_rows {
             let key: String = row.get("prompt_key");
             candidate.prompts.by_key.insert(
@@ -740,11 +734,10 @@ impl ControlPlaneStore {
             );
         }
 
-        let rate_rows =
-            sqlx::query("SELECT id, version, policy FROM forge_ai_rate_limit_policy")
-                .fetch_all(self.db.pool())
-                .await
-                .map_err(map_db)?;
+        let rate_rows = sqlx::query("SELECT id, version, policy FROM forge_ai_rate_limit_policy")
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map_db)?;
         for row in rate_rows {
             let id: String = row.get("id");
             let policy: Value = row.get("policy");
@@ -834,12 +827,11 @@ impl ControlPlaneStore {
     }
 
     pub async fn load_prompt_admin(&self) -> StoreResult<BTreeMap<String, PromptAdminRecord>> {
-        let prompt_rows = sqlx::query(
-            "SELECT prompt_key, owner, active_version FROM forge_ai_prompt",
-        )
-        .fetch_all(self.db.pool())
-        .await
-        .map_err(map_db)?;
+        let prompt_rows =
+            sqlx::query("SELECT prompt_key, owner, active_version FROM forge_ai_prompt")
+                .fetch_all(self.db.pool())
+                .await
+                .map_err(map_db)?;
         let mut out = BTreeMap::new();
         for row in prompt_rows {
             let key: String = row.get("prompt_key");
@@ -940,14 +932,12 @@ impl ControlPlaneStore {
 
     pub async fn delete_route(&self, route_key: &str, tenant_id: Option<&str>) -> StoreResult<()> {
         let tenant = tenant_id.unwrap_or("");
-        sqlx::query(
-            "DELETE FROM forge_ai_route_target WHERE route_key=$1 AND tenant_id=$2",
-        )
-        .bind(route_key)
-        .bind(tenant)
-        .execute(self.db.pool())
-        .await
-        .map_err(map_db)?;
+        sqlx::query("DELETE FROM forge_ai_route_target WHERE route_key=$1 AND tenant_id=$2")
+            .bind(route_key)
+            .bind(tenant)
+            .execute(self.db.pool())
+            .await
+            .map_err(map_db)?;
         let res = sqlx::query("DELETE FROM forge_ai_route WHERE route_key=$1 AND tenant_id=$2")
             .bind(route_key)
             .bind(tenant)
@@ -1089,11 +1079,10 @@ impl ControlPlaneStore {
     ) -> StoreResult<Vec<Value>> {
         let tenant_key = tenant_id.map(|t| tenant_key(Some(t)));
         // Prefer daily rollup when populated; otherwise aggregate from invocations.
-        let daily_count: (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM forge_ai_usage_daily")
-                .fetch_one(self.db.pool())
-                .await
-                .map_err(map_db)?;
+        let daily_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM forge_ai_usage_daily")
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(map_db)?;
         if daily_count.0 > 0 {
             let rows = sqlx::query(
                 r#"SELECT day::text AS day, tenant_key, route, deployment_id,
@@ -1411,7 +1400,7 @@ impl MediaJobSink for PgMediaJobSink {
                 .map(serde_json::to_value)
                 .transpose()
                 .map_err(|e| AiError::invalid_request(e.to_string()))?;
-            let status = serde_json::to_value(&state.status)
+            let status = serde_json::to_value(state.status)
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_string))
                 .unwrap_or_else(|| "accepted".into());
@@ -1446,7 +1435,7 @@ impl MediaJobSink for PgMediaJobSink {
                 .map(serde_json::to_value)
                 .transpose()
                 .map_err(|e| AiError::invalid_request(e.to_string()))?;
-            let status = serde_json::to_value(&state.status)
+            let status = serde_json::to_value(state.status)
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_string))
                 .unwrap_or_else(|| "running".into());
@@ -1529,7 +1518,11 @@ impl PgBudgetLedger {
         Self { db }
     }
 
-    pub async fn ensure_tenant_window(&self, tenant_id: &str, budget_micros: u64) -> StoreResult<()> {
+    pub async fn ensure_tenant_window(
+        &self,
+        tenant_id: &str,
+        budget_micros: u64,
+    ) -> StoreResult<()> {
         sqlx::query(
             r#"INSERT INTO forge_ai_budget_window (tenant_id, budget_micros, updated_at_unix_ms)
                VALUES ($1,$2,$3)
@@ -1605,7 +1598,7 @@ impl BudgetLedger for PgBudgetLedger {
         })
     }
 
-    fn commit(&self, lease: BudgetLease, actual_micros: u64) -> () {
+    fn commit(&self, lease: BudgetLease, actual_micros: u64) {
         let pool = self.db.pool().clone();
         let _ = futures_executor_block_on(async move {
             let mut tx = pool.begin().await.map_err(map_db)?;
@@ -1673,13 +1666,15 @@ impl BudgetLedger for PgBudgetLedger {
         let pool = self.db.pool().clone();
         let tenant_id = tenant_id.to_string();
         futures_executor_block_on(async move {
-            let row = sqlx::query("SELECT spent_micros FROM forge_ai_budget_window WHERE tenant_id=$1")
-                .bind(tenant_id)
-                .fetch_optional(&pool)
-                .await
-                .ok()
-                .flatten();
-            row.map(|r| r.get::<i64, _>("spent_micros") as u64).unwrap_or(0)
+            let row =
+                sqlx::query("SELECT spent_micros FROM forge_ai_budget_window WHERE tenant_id=$1")
+                    .bind(tenant_id)
+                    .fetch_optional(&pool)
+                    .await
+                    .ok()
+                    .flatten();
+            row.map(|r| r.get::<i64, _>("spent_micros") as u64)
+                .unwrap_or(0)
         })
     }
 }

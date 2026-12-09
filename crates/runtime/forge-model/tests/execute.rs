@@ -13,23 +13,17 @@ use forge_model::{
     RouteDefinition, RouteRequirements, RouteTarget, SnapshotStore, UnifiedModelGateway,
 };
 use forge_module_ai_api::{
-    error_codes, AiError, AiGateway, BillingScheme, CallContext, ChatItem, ChatRequest, ContentPart,
-    InvocationOutcome, MediaJobHandle, MediaJobState, MediaJobStatus, MessageRole, ModelInvocation,
-    ModelOutput, ModelRequest, OperationKind, ProviderFeedback, RealtimeInvocation,
-    RealtimeRequest, RealtimeSession, RouteKey, ToolSpec, Usage,
+    error_codes, AiError, AiGateway, BillingScheme, CallContext, ChatItem, ChatRequest,
+    ContentPart, InvocationOutcome, MediaJobHandle, MediaJobState, MediaJobStatus, MessageRole,
+    ModelInvocation, ModelOutput, ModelRequest, OperationKind, ProviderFeedback,
+    RealtimeInvocation, RealtimeRequest, RealtimeSession, RouteKey, ToolSpec, Usage,
 };
 use forge_secret::{MemorySecretStore, SecretRef, SecretStore, SecretString};
 
 #[derive(Clone)]
 enum ScriptedResult {
-    Ok {
-        text: String,
-        usage: Usage,
-    },
-    Err {
-        code: &'static str,
-        message: String,
-    },
+    Ok { text: String, usage: Usage },
+    Err { code: &'static str, message: String },
 }
 
 struct ScriptedAdapter {
@@ -140,8 +134,7 @@ impl RealtimeSession for NopRealtime {
     fn send<'a>(
         &'a mut self,
         _event: forge_module_ai_api::RealtimeClientEvent,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AiError>> + Send + 'a>>
-    {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AiError>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
     }
 
@@ -160,8 +153,7 @@ impl RealtimeSession for NopRealtime {
 
     fn close<'a>(
         &'a mut self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AiError>> + Send + 'a>>
-    {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AiError>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
     }
 }
@@ -279,7 +271,7 @@ async fn build_harness(
     delay_ms: u64,
 ) -> Harness {
     let secrets = Arc::new(MemorySecretStore::default());
-    let mut pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
+    let pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
     for (id, connection_id, priority) in &credentials {
         let secret_ref = seed_secret(&secrets, id, &format!("sk-{id}")).await;
         pool.upsert(ProviderCredential {
@@ -333,7 +325,9 @@ async fn build_harness(
     }) as Arc<dyn AdmissionController>;
 
     let mut adapters = AdapterRegistry::new();
-    adapters.register(adapter.clone() as Arc<dyn ProviderAdapter>).unwrap();
+    adapters
+        .register(adapter.clone() as Arc<dyn ProviderAdapter>)
+        .unwrap();
 
     let gateway = ModelGatewayBuilder::new()
         .control_plane(store.shared())
@@ -363,9 +357,7 @@ fn chat_invocation(route: &str, text: &str) -> ModelInvocation {
         ModelRequest::Chat(ChatRequest {
             items: vec![ChatItem::Message {
                 role: MessageRole::User,
-                content: vec![ContentPart::Text {
-                    text: text.into(),
-                }],
+                content: vec![ContentPart::Text { text: text.into() }],
             }],
             prompt: None,
             tools: Vec::new(),
@@ -425,7 +417,7 @@ async fn one_invocation_persists_ordered_attempts_and_control_plane_version() {
         .await
         .unwrap();
     let response = match outcome {
-        InvocationOutcome::Completed(r) => r,
+        InvocationOutcome::Completed(r) => *r,
         other => panic!("unexpected {other:?}"),
     };
 
@@ -514,7 +506,7 @@ async fn primary_429_cools_credential_and_retries_another_key() {
         .await
         .unwrap();
     let response = match outcome {
-        InvocationOutcome::Completed(r) => r,
+        InvocationOutcome::Completed(r) => *r,
         other => panic!("unexpected {other:?}"),
     };
     assert_eq!(response.resolved.credential_id.as_deref(), Some("key_b"));
@@ -564,7 +556,7 @@ async fn all_keys_cooling_moves_to_next_deployment() {
         .await
         .unwrap();
     let response = match outcome {
-        InvocationOutcome::Completed(r) => r,
+        InvocationOutcome::Completed(r) => *r,
         other => panic!("unexpected {other:?}"),
     };
     assert_eq!(response.resolved.deployment_id, "d2");
@@ -631,7 +623,7 @@ async fn timeout_is_retried_on_another_credential() {
         .await
         .unwrap();
     let response = match outcome {
-        InvocationOutcome::Completed(r) => r,
+        InvocationOutcome::Completed(r) => *r,
         other => panic!("unexpected {other:?}"),
     };
     assert_eq!(response.resolved.credential_id.as_deref(), Some("key_b"));
@@ -711,7 +703,7 @@ async fn cancellation_releases_admission_and_records_cancelled() {
         started: Arc::new(tokio::sync::Notify::new()),
     });
     let secrets = Arc::new(MemorySecretStore::default());
-    let mut pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
+    let pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
     let secret_ref = seed_secret(&secrets, "key_a", "sk-a").await;
     pool.upsert(ProviderCredential {
         id: "key_a".into(),
@@ -786,7 +778,10 @@ async fn cancellation_releases_admission_and_records_cancelled() {
     let starts = invocations.starts();
     assert_eq!(starts.len(), 1);
     let finish = invocations.finish_of(&starts[0].invocation_id).unwrap();
-    assert_eq!(finish.error_code.as_deref(), Some(error_codes::AI_CANCELLED));
+    assert_eq!(
+        finish.error_code.as_deref(),
+        Some(error_codes::AI_CANCELLED)
+    );
 
     // Admission slot released — a new acquire on deployment should succeed.
     match admission.acquire(&AdmissionContext {
@@ -852,7 +847,7 @@ async fn cost_settlement_uses_actual_usage() {
         .await
         .unwrap();
     let response = match outcome {
-        InvocationOutcome::Completed(r) => r,
+        InvocationOutcome::Completed(r) => *r,
         other => panic!("unexpected {other:?}"),
     };
     let expected = settle_cost(
@@ -893,7 +888,7 @@ async fn rate_delayed_calls_record_delay_scope_and_decision() {
         .await
         .unwrap();
     let response = match outcome {
-        InvocationOutcome::Completed(r) => r,
+        InvocationOutcome::Completed(r) => *r,
         other => panic!("unexpected {other:?}"),
     };
     let attempts = h.invocations.attempts(&response.invocation_id);
@@ -939,7 +934,7 @@ async fn poll_media_rejects_foreign_tenant_handle() {
 async fn open_realtime_uses_resolved_route_and_sticky_credential() {
     let adapter = ScriptedAdapter::realtime("scripted_chat");
     let secrets = Arc::new(MemorySecretStore::default());
-    let mut pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
+    let pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
     for (id, priority) in [("key_a", 10), ("key_b", 1)] {
         let secret_ref = seed_secret(&secrets, id, &format!("sk-{id}")).await;
         pool.upsert(ProviderCredential {

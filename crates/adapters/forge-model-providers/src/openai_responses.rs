@@ -18,7 +18,7 @@ use crate::common::{
     apply_default_extra, apply_reasoning, apply_temperature_top_p_seed, arguments_to_string,
     bearer_auth, build_chat_output, endpoint_path, expect_chat, header_request_id,
     merge_namespaced_options, parse_usage, read_error_json, resolved_max_output_tokens,
-    text_parts_joined, sse_json_stream, AccumToolCall, SsePayload, StreamAccumulator,
+    sse_json_stream, text_parts_joined, AccumToolCall, SsePayload, StreamAccumulator,
 };
 use crate::http::{map_provider_http_error, normalize_rate_limit_headers, GuardedHttpClient};
 
@@ -130,7 +130,11 @@ impl OpenAiResponsesAdapter {
         }
         let feedback = normalize_rate_limit_headers(&resp_headers);
         let header_req_id = header_request_id(&resp_headers);
-        Ok(Box::pin(responses_sse_stream(bytes, feedback, header_req_id)))
+        Ok(Box::pin(responses_sse_stream(
+            bytes,
+            feedback,
+            header_req_id,
+        )))
     }
 }
 
@@ -184,10 +188,7 @@ fn responses_sse_stream(
                             ));
                         }
 
-                        let event_type = payload
-                            .get("type")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("");
+                        let event_type = payload.get("type").and_then(|v| v.as_str()).unwrap_or("");
 
                         if let Some(response) = payload.get("response") {
                             if let Some(id) = response.get("id").and_then(|v| v.as_str()) {
@@ -219,13 +220,12 @@ fn responses_sse_stream(
                                 let index = payload
                                     .get("output_index")
                                     .and_then(|v| v.as_u64())
-                                    .unwrap_or(0) as u32;
+                                    .unwrap_or(0)
+                                    as u32;
                                 let call_id = payload.get("call_id").and_then(|v| v.as_str());
                                 let name = payload.get("name").and_then(|v| v.as_str());
-                                let args = payload
-                                    .get("delta")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("");
+                                let args =
+                                    payload.get("delta").and_then(|v| v.as_str()).unwrap_or("");
                                 if let Some(event) = acc.push_tool_args(index, call_id, name, args)
                                 {
                                     return Some((Ok(event), (sse, acc, done)));
@@ -288,7 +288,12 @@ fn build_responses_body(
     apply_default_extra(obj, call, RESERVED_BODY_KEYS)?;
     apply_tools(obj, &chat.tools);
     apply_text_format(obj, chat)?;
-    merge_namespaced_options(&mut body, &chat.provider_options, "openai", RESERVED_BODY_KEYS)?;
+    merge_namespaced_options(
+        &mut body,
+        &chat.provider_options,
+        "openai",
+        RESERVED_BODY_KEYS,
+    )?;
     if stream {
         body["stream"] = Value::Bool(true);
     }

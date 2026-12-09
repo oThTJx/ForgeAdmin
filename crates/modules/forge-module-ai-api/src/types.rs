@@ -657,7 +657,7 @@ pub struct ModelResponse {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum InvocationOutcome {
-    Completed(ModelResponse),
+    Completed(Box<ModelResponse>),
     Accepted(MediaJobHandle),
 }
 
@@ -679,11 +679,20 @@ pub struct ProviderFeedback {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum StreamEvent {
-    TextDelta { text: String },
-    ToolCallDelta { call_id: String, name: String, arguments_delta: String },
-    Error { code: String, message: String },
+    TextDelta {
+        text: String,
+    },
+    ToolCallDelta {
+        call_id: String,
+        name: String,
+        arguments_delta: String,
+    },
+    Error {
+        code: String,
+        message: String,
+    },
     Completed {
-        response: ModelResponse,
+        response: Box<ModelResponse>,
     },
 }
 
@@ -734,7 +743,10 @@ impl AiError {
     }
 
     pub fn route_not_found(route: &RouteKey) -> Self {
-        Self::new("AI_ROUTE_NOT_FOUND", format!("route `{route}` was not found"))
+        Self::new(
+            "AI_ROUTE_NOT_FOUND",
+            format!("route `{route}` was not found"),
+        )
     }
 
     pub fn unsupported_operation(op: OperationKind) -> Self {

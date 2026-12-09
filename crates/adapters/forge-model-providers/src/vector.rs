@@ -2,9 +2,7 @@
 
 use std::sync::Arc;
 
-use forge_model::{
-    AdapterCall, AdapterFuture, AdapterOutcome, ProviderAdapter,
-};
+use forge_model::{AdapterCall, AdapterFuture, AdapterOutcome, ProviderAdapter};
 use forge_module_ai_api::{
     error_codes, AdapterId, EmbeddingRequest, ModelOutput, ModelRequest, OperationKind, RerankHit,
     RerankRequest, Usage,
@@ -202,7 +200,9 @@ impl OpenAiStyleRerankAdapter {
     }
 }
 
-fn expect_embedding(request: &ModelRequest) -> Result<&EmbeddingRequest, forge_module_ai_api::AiError> {
+fn expect_embedding(
+    request: &ModelRequest,
+) -> Result<&EmbeddingRequest, forge_module_ai_api::AiError> {
     match request {
         ModelRequest::Embedding(req) => Ok(req),
         other => Err(forge_module_ai_api::AiError::unsupported_operation(
@@ -273,15 +273,12 @@ fn parse_embeddings(
     expected_count: usize,
     requested_dims: Option<u32>,
 ) -> Result<ParsedEmbedding, forge_module_ai_api::AiError> {
-    let data = json
-        .get("data")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| {
-            forge_module_ai_api::AiError::new(
-                error_codes::AI_INVALID_PROVIDER_RESPONSE,
-                "embedding response missing data",
-            )
-        })?;
+    let data = json.get("data").and_then(|v| v.as_array()).ok_or_else(|| {
+        forge_module_ai_api::AiError::new(
+            error_codes::AI_INVALID_PROVIDER_RESPONSE,
+            "embedding response missing data",
+        )
+    })?;
 
     let mut indexed: Vec<(usize, Vec<f32>)> = Vec::with_capacity(data.len());
     let mut dimensions = requested_dims.unwrap_or(0);
@@ -303,14 +300,12 @@ fn parse_embeddings(
         let vector: Result<Vec<f32>, _> = embedding
             .iter()
             .map(|v| {
-                v.as_f64()
-                    .map(|f| f as f32)
-                    .ok_or_else(|| {
-                        forge_module_ai_api::AiError::new(
-                            error_codes::AI_INVALID_PROVIDER_RESPONSE,
-                            "embedding vector contains non-numeric values",
-                        )
-                    })
+                v.as_f64().map(|f| f as f32).ok_or_else(|| {
+                    forge_module_ai_api::AiError::new(
+                        error_codes::AI_INVALID_PROVIDER_RESPONSE,
+                        "embedding vector contains non-numeric values",
+                    )
+                })
             })
             .collect();
         let vector = vector?;
@@ -383,15 +378,12 @@ fn parse_rerank(
 
     let mut rankings = Vec::with_capacity(results.len());
     for item in results {
-        let index = item
-            .get("index")
-            .and_then(|v| v.as_u64())
-            .ok_or_else(|| {
-                forge_module_ai_api::AiError::new(
-                    error_codes::AI_INVALID_PROVIDER_RESPONSE,
-                    "rerank result missing index",
-                )
-            })? as u32;
+        let index = item.get("index").and_then(|v| v.as_u64()).ok_or_else(|| {
+            forge_module_ai_api::AiError::new(
+                error_codes::AI_INVALID_PROVIDER_RESPONSE,
+                "rerank result missing index",
+            )
+        })? as u32;
         if index as usize >= request.documents.len() {
             return Err(forge_module_ai_api::AiError::new(
                 error_codes::AI_INVALID_PROVIDER_RESPONSE,

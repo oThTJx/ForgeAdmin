@@ -225,7 +225,10 @@ impl SnapshotStore {
         self.live.clone()
     }
 
-    pub fn build(&self, candidate: ControlPlaneCandidate) -> Result<ControlPlaneSnapshot, SnapshotError> {
+    pub fn build(
+        &self,
+        candidate: ControlPlaneCandidate,
+    ) -> Result<ControlPlaneSnapshot, SnapshotError> {
         validate_candidate(&candidate)?;
         let current = self.live();
         Ok(ControlPlaneSnapshot {
@@ -255,7 +258,10 @@ impl SnapshotStore {
 
 fn validate_candidate(candidate: &ControlPlaneCandidate) -> Result<(), SnapshotError> {
     for deployment in candidate.deployments.values() {
-        if !candidate.connections.contains_key(&deployment.connection_id) {
+        if !candidate
+            .connections
+            .contains_key(&deployment.connection_id)
+        {
             return Err(SnapshotError::UnknownConnection(
                 deployment.connection_id.clone(),
             ));
@@ -272,7 +278,9 @@ fn validate_candidate(candidate: &ControlPlaneCandidate) -> Result<(), SnapshotE
                 return Err(SnapshotError::DuplicateTarget(target.deployment_id.clone()));
             }
             let Some(deployment) = candidate.deployments.get(&target.deployment_id) else {
-                return Err(SnapshotError::UnknownDeployment(target.deployment_id.clone()));
+                return Err(SnapshotError::UnknownDeployment(
+                    target.deployment_id.clone(),
+                ));
             };
             if deployment.operation != route.operation {
                 return Err(SnapshotError::DeploymentOperationMismatch(

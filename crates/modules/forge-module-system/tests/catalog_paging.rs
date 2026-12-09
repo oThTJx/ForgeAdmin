@@ -191,10 +191,7 @@ async fn reorder_menus_rewrites_sibling_sort() {
     let menus = store.list_menus().await.unwrap();
     assert_eq!(menus.iter().find(|m| m.id == "b").unwrap().sort, 0);
     assert_eq!(menus.iter().find(|m| m.id == "a").unwrap().sort, 1);
-    assert!(store
-        .reorder_menus(None, vec!["a".into()])
-        .await
-        .is_err());
+    assert!(store.reorder_menus(None, vec!["a".into()]).await.is_err());
 }
 
 #[tokio::test]
@@ -309,7 +306,14 @@ async fn seed_sync_deletes_admin_edited_stale_owner_row() {
     let mut edited = store.get_menu("stale".into()).await.unwrap().unwrap();
     edited.title = "admin-kept-title".into();
     store.save_menu(edited).await.unwrap();
-    assert!(store.get_menu("stale".into()).await.unwrap().unwrap().admin_edited);
+    assert!(
+        store
+            .get_menu("stale".into())
+            .await
+            .unwrap()
+            .unwrap()
+            .admin_edited
+    );
 
     store
         .save_role(RoleRecord {

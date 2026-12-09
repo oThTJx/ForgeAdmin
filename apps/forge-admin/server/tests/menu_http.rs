@@ -19,8 +19,5 @@ fn menu_routes_are_registered_without_all_alias() {
         catalog.routes().get("PUT /admin/menus/reorder"),
         Some(&Method::PUT)
     );
-    assert_eq!(
-        catalog.routes().get("GET /admin/menus"),
-        Some(&Method::GET)
-    );
+    assert_eq!(catalog.routes().get("GET /admin/menus"), Some(&Method::GET));
 }

@@ -125,12 +125,7 @@ fn granted_child_pulls_ancestor_directory_without_menu_ids() {
     };
     let mut granted = BTreeSet::new();
     granted.insert("c".into());
-    let tree = authorized_menu_tree(
-        &["c.access".into()],
-        &granted,
-        false,
-        vec![dir, child],
-    );
+    let tree = authorized_menu_tree(&["c.access".into()], &granted, false, vec![dir, child]);
     assert_eq!(tree.len(), 1);
     assert_eq!(tree[0].menu.id, "d");
     assert_eq!(tree[0].children.len(), 1);

@@ -40,13 +40,12 @@ impl ToolHandler for AuditedHandler {
     fn invoke<'a>(&'a self, ctx: ToolContext<'a>) -> ToolFuture<'a> {
         Box::pin(async move {
             let row = self.base_row(&ctx)?;
-            let decision = if self.def.schema.approval
-                == forge_contracts::agent::AgentApprovalPolicy::None
-            {
-                AssistantAuditDecision::Allowed
-            } else {
-                AssistantAuditDecision::Approved
-            };
+            let decision =
+                if self.def.schema.approval == forge_contracts::agent::AgentApprovalPolicy::None {
+                    AssistantAuditDecision::Allowed
+                } else {
+                    AssistantAuditDecision::Approved
+                };
             let pre = AssistantAuditRow {
                 decision,
                 result_hash: None,
@@ -96,17 +95,14 @@ impl AuditedHandler {
         Ok(AssistantAuditRow {
             run_id: attr("assistant.run_id"),
             conversation_id: attr("assistant.conversation_id"),
-            actor_user_id: ctx
-                .principal
-                .identity
-                .user_id
-                .clone()
-                .unwrap_or_default(),
+            actor_user_id: ctx.principal.identity.user_id.clone().unwrap_or_default(),
             tenant,
             profile_id: attr("assistant.profile_id"),
             tool: self.def.schema.fingerprint.origin.clone(),
             tool_call_key: ToolCallKey(
-                ctx.tool_call_key.unwrap_or("turn:0:call:missing").to_string(),
+                ctx.tool_call_key
+                    .unwrap_or("turn:0:call:missing")
+                    .to_string(),
             ),
             decision: AssistantAuditDecision::Allowed,
             arguments_hash: canonical_json_sha256(&ctx.input),

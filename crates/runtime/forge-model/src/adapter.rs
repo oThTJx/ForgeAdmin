@@ -6,11 +6,11 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::Stream;
 use forge_module_ai_api::{
     AdapterId, AiError, MediaJobHandle, MediaJobState, ModelOutput, ModelRequest, OperationKind,
     ProviderFeedback, RealtimeRequest, RouteKey, Usage,
 };
+use futures_util::Stream;
 
 use crate::credential::CredentialLease;
 use crate::snapshot::{EndpointBinding, ModelDeployment, ProviderConnection};
@@ -59,7 +59,7 @@ pub enum AdapterStreamEvent {
         message: String,
     },
     Completed {
-        output: ModelOutput,
+        output: Box<ModelOutput>,
         usage: Usage,
         feedback: ProviderFeedback,
         finish_reason: Option<String>,
@@ -97,30 +97,27 @@ pub trait ProviderAdapter: Send + Sync {
         Box::pin(async { Err(AiError::unsupported_operation(OperationKind::Chat)) })
     }
 
-    fn start_media<'a>(
-        &'a self,
-        _call: AdapterCall<'a>,
-    ) -> MediaFuture<'a> {
+    fn start_media<'a>(&'a self, _call: AdapterCall<'a>) -> MediaFuture<'a> {
         Box::pin(async {
-            Err(AiError::unsupported_operation(OperationKind::VideoGeneration))
+            Err(AiError::unsupported_operation(
+                OperationKind::VideoGeneration,
+            ))
         })
     }
 
-    fn poll_media<'a>(
-        &'a self,
-        _handle: &'a MediaJobHandle,
-    ) -> MediaFuture<'a> {
+    fn poll_media<'a>(&'a self, _handle: &'a MediaJobHandle) -> MediaFuture<'a> {
         Box::pin(async {
-            Err(AiError::unsupported_operation(OperationKind::VideoGeneration))
+            Err(AiError::unsupported_operation(
+                OperationKind::VideoGeneration,
+            ))
         })
     }
 
-    fn cancel_media<'a>(
-        &'a self,
-        _handle: &'a MediaJobHandle,
-    ) -> MediaFuture<'a> {
+    fn cancel_media<'a>(&'a self, _handle: &'a MediaJobHandle) -> MediaFuture<'a> {
         Box::pin(async {
-            Err(AiError::unsupported_operation(OperationKind::VideoGeneration))
+            Err(AiError::unsupported_operation(
+                OperationKind::VideoGeneration,
+            ))
         })
     }
 

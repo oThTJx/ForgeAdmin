@@ -182,15 +182,6 @@ impl AssistantToolCatalog {
             .find(|s| s.source_key() == tool.source_key)
     }
 
-    /// Schema-only registry (tests that inject their own handlers).
-    pub fn into_registry(self) -> ToolRegistry {
-        let mut registry = ToolRegistry::new();
-        for tool in self.tools.into_values() {
-            registry.register(tool.to_definition(), Arc::new(NoopHandler));
-        }
-        registry
-    }
-
     /// Product registry: each tool invokes its `ToolSource` with trusted context attrs.
     pub fn into_driving_registry(self) -> ToolRegistry {
         let defs: Vec<(String, ToolDefinition)> = self
@@ -213,83 +204,61 @@ impl AssistantToolCatalog {
     }
 }
 
-struct NoopHandler;
-
-impl forge_agent::ToolHandler for NoopHandler {
-    fn invoke<'a>(
-        &'a self,
-        _ctx: forge_agent::ToolContext<'a>,
-    ) -> forge_agent::ToolFuture<'a> {
-        Box::pin(async {
-            Err(forge_agent::AgentError::Message(
-                "assistant tools execute via ToolSource, not ToolRegistry handlers".into(),
-            ))
-        })
-    }
-}
-
 struct SourceBackedHandler {
     catalog: Arc<AssistantToolCatalog>,
     tool_name: String,
 }
 
 impl forge_agent::ToolHandler for SourceBackedHandler {
-    fn invoke<'a>(
-        &'a self,
-        ctx: forge_agent::ToolContext<'a>,
-    ) -> forge_agent::ToolFuture<'a> {
+    fn invoke<'a>(&'a self, ctx: forge_agent::ToolContext<'a>) -> forge_agent::ToolFuture<'a> {
         Box::pin(async move {
             let source = self
                 .catalog
                 .source_for(&self.tool_name)
-                .ok_or_else(|| {
-                    forge_agent::AgentError::UnknownTool(self.tool_name.clone())
-                })?;
-            let run_id = ctx
-                .principal
-                .identity
-                .attrs
-                .get("assistant.run_id")
-                .unwrap_or("")
-                .to_string();
-            let profile_id = ctx
-                .principal
-                .identity
-                .attrs
-                .get("assistant.profile_id")
-                .unwrap_or("")
-                .to_string();
-            let audience = ctx
-                .principal
-                .identity
-                .attrs
-                .get(crate::sources::AUDIENCE_ATTR)
-                .and_then(Audience::parse)
-                .unwrap_or(Audience::Operator);
+                .ok_or_else(|| forge_agent::AgentError::UnknownTool(self.tool_name.clone()))?;
+            let run_id = required_attr(ctx.principal, "assistant.run_id", "assistant run id")?;
+            let profile_id = required_attr(
+                ctx.principal,
+                "assistant.profile_id",
+                "assistant profile id",
+            )?;
+            let audience_raw = required_attr(
+                ctx.principal,
+                crate::sources::AUDIENCE_ATTR,
+                "assistant audience",
+            )?;
+            let audience = Audience::parse(audience_raw).ok_or_else(|| {
+                forge_agent::AgentError::Message(format!(
+                    "invalid assistant audience `{audience_raw}`"
+                ))
+            })?;
             let tenant = crate::read_tenant_scope_from_identity(&ctx.principal.identity)
                 .map_err(forge_agent::AgentError::Message)?;
-            let tool_call_key = ToolCallKey(
-                ctx.tool_call_key
-                    .unwrap_or("turn:0:call:missing")
-                    .to_string(),
-            );
+            let tool_call_key = ctx.tool_call_key.ok_or_else(|| {
+                forge_agent::AgentError::Message(format!(
+                    "tool call key missing for `{}`",
+                    self.tool_name
+                ))
+            })?;
+            let idempotency_key = ctx.idempotency_key.ok_or_else(|| {
+                forge_agent::AgentError::Message(format!(
+                    "idempotency key missing for `{}`",
+                    self.tool_name
+                ))
+            })?;
+            let trace_id =
+                required_attr(ctx.principal, "assistant.trace_id", "assistant trace id")?;
             let exec = ToolExecutionContext {
                 identity: ctx.principal.identity.clone(),
                 tenant,
                 actor: ActorKind::Agent,
-                run_id,
-                tool_call_key,
-                idempotency_key: ctx.idempotency_key.unwrap_or("").to_string(),
-                trace_id: ctx
-                    .principal
-                    .identity
-                    .attrs
-                    .get("assistant.trace_id")
-                    .unwrap_or("")
-                    .to_string(),
+                run_id: run_id.to_string(),
+                tool_call_key: ToolCallKey(tool_call_key.to_string()),
+                idempotency_key: idempotency_key.to_string(),
+                trace_id: trace_id.to_string(),
                 deadline_unix_ms: None,
                 cancellation: ctx.cancel.clone(),
-                profile_id,
+                profile_id: profile_id.to_string(),
                 audience,
             };
             let result = source
@@ -307,41 +276,17 @@ impl forge_agent::ToolHandler for SourceBackedHandler {
     }
 }
 
-/// Test/fixture AssistantTool with a strict empty-object schema.
-pub fn assistant_tool_fixture(
-    name: &str,
-    source_key: &str,
-    effect: EffectClass,
-) -> AssistantTool {
-    let approval = match effect {
-        EffectClass::ReadOnly => AgentApprovalPolicy::None,
-        EffectClass::Mutating | EffectClass::External => AgentApprovalPolicy::ConfirmByActor,
-        EffectClass::Destructive => AgentApprovalPolicy::IndependentReview,
-    };
-    let idempotency = match effect {
-        EffectClass::ReadOnly => IdempotencySupport::Unsupported,
-        EffectClass::Destructive => IdempotencySupport::NaturalKey,
-        _ => IdempotencySupport::LocalKey,
-    };
-    let schema = builtin_tool_schema(
-        name,
-        &format!("fixture tool {name}"),
-        serde_json::json!({"type": "object", "properties": {}, "additionalProperties": false}),
-        name,
-        effect,
-        approval,
-        idempotency,
-        ToolOrigin::BuiltIn {
-            name: name.to_string(),
-        },
-    );
-    AssistantTool {
-        schema,
-        source_key: source_key.to_string(),
-        permission: name.to_string(),
-        effect,
-        idempotency,
-    }
+fn required_attr<'a>(
+    principal: &'a forge_agent::AgentPrincipal,
+    key: &str,
+    label: &str,
+) -> Result<&'a str, forge_agent::AgentError> {
+    principal
+        .identity
+        .attrs
+        .get(key)
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| forge_agent::AgentError::Message(format!("{label} missing")))
 }
 
 /// Helper for docs/MCP built-in schemas.

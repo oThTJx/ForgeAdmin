@@ -28,16 +28,12 @@ impl Seeder for MenusSeeder {
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {
         Box::pin(async move {
-            let sync = apply_menu_seeds(
-                self.catalog.as_ref(),
-                &self.active_owner_ids,
-                &self.menus,
-            )
-            .await
-            .map_err(|e| forge_seed::SeedError::RunFailed {
-                id: self.id().into(),
-                message: e,
-            })?;
+            let sync = apply_menu_seeds(self.catalog.as_ref(), &self.active_owner_ids, &self.menus)
+                .await
+                .map_err(|e| forge_seed::SeedError::RunFailed {
+                    id: self.id().into(),
+                    message: e,
+                })?;
             let granted = self
                 .catalog
                 .grant_all_enabled_menus_to_empty_non_wildcard_roles()

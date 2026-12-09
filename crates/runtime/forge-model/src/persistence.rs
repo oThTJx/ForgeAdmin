@@ -138,12 +138,12 @@ impl InvocationSink for MemoryInvocationSink {
 
     fn record_attempt(&self, attempt: AttemptRecord) -> Result<(), AiError> {
         let mut state = self.state.lock().expect("invocation sink");
-        let attempts = state.attempts.get_mut(&attempt.invocation_id).ok_or_else(|| {
-            AiError::invalid_request(format!(
-                "unknown invocation `{}`",
-                attempt.invocation_id
-            ))
-        })?;
+        let attempts = state
+            .attempts
+            .get_mut(&attempt.invocation_id)
+            .ok_or_else(|| {
+                AiError::invalid_request(format!("unknown invocation `{}`", attempt.invocation_id))
+            })?;
         attempts.push(attempt);
         Ok(())
     }
@@ -213,14 +213,12 @@ impl MediaJobSink for MemoryMediaJobSink {
 
     fn get(&self, handle: &MediaJobHandle) -> Result<MediaJobState, AiError> {
         let jobs = self.jobs.lock().expect("media sink");
-        jobs.get(&Self::key(handle))
-            .cloned()
-            .ok_or_else(|| {
-                AiError::new(
-                    error_codes::AI_INVALID_REQUEST,
-                    "media job handle not found for tenant/route",
-                )
-            })
+        jobs.get(&Self::key(handle)).cloned().ok_or_else(|| {
+            AiError::new(
+                error_codes::AI_INVALID_REQUEST,
+                "media job handle not found for tenant/route",
+            )
+        })
     }
 }
 
@@ -246,4 +244,3 @@ impl RecordingAdmissionLog {
         self.events.lock().expect("admission log").clone()
     }
 }
-

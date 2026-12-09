@@ -14,8 +14,7 @@ use crate::types::{
 pub type AiFuture<'a> =
     Pin<Box<dyn Future<Output = Result<InvocationOutcome, AiError>> + Send + 'a>>;
 
-pub type ModelStream =
-    Pin<Box<dyn Stream<Item = Result<StreamEvent, AiError>> + Send>>;
+pub type ModelStream = Pin<Box<dyn Stream<Item = Result<StreamEvent, AiError>> + Send>>;
 
 pub type AiStreamFuture<'a> =
     Pin<Box<dyn Future<Output = Result<ModelStream, AiError>> + Send + 'a>>;
@@ -30,15 +29,24 @@ pub enum RealtimeClientEvent {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum RealtimeServerEvent {
-    SessionReady { session_id: String },
-    TextDelta { text: String },
-    AudioDelta { pcm16: Vec<u8> },
+    SessionReady {
+        session_id: String,
+    },
+    TextDelta {
+        text: String,
+    },
+    AudioDelta {
+        pcm16: Vec<u8>,
+    },
     ToolCall {
         call_id: String,
         name: String,
         arguments: Value,
     },
-    Error { code: String, message: String },
+    Error {
+        code: String,
+        message: String,
+    },
     Closed,
 }
 

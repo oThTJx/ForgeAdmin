@@ -84,7 +84,14 @@ fn from_invoke_carries_identity_and_trace() {
         user_id: Some("u42".into()),
         ..Identity::default()
     };
-    let ctx = CapabilityInvokeContext { identity: identity.clone(), tenant: forge_contracts::capability::TenantScope::SingleTenant, trace_id: Some("trace-xyz".into()), idempotency_key: Some("key-1".into()), run_id: None, tool_call_key: None };
+    let ctx = CapabilityInvokeContext {
+        identity: identity.clone(),
+        tenant: forge_contracts::capability::TenantScope::SingleTenant,
+        trace_id: Some("trace-xyz".into()),
+        idempotency_key: Some("key-1".into()),
+        run_id: None,
+        tool_call_key: None,
+    };
     let mctx = ModuleContext::from_invoke(ctx, ActorKind::User);
     assert_eq!(mctx.identity.user_id.as_deref(), Some("u42"));
     assert_eq!(mctx.trace_id, "trace-xyz");

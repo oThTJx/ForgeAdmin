@@ -297,9 +297,7 @@ fn builtin_presets() -> Vec<ProviderPreset> {
             display_name: "Alibaba Bailian / Qwen".into(),
             auth: AuthScheme::Bearer,
             default_headers: BTreeMap::new(),
-            default_base_url: Some(
-                "https://dashscope.aliyuncs.com/compatible-mode/v1".into(),
-            ),
+            default_base_url: Some("https://dashscope.aliyuncs.com/compatible-mode/v1".into()),
             operation_defaults: BTreeMap::from([
                 (
                     OperationKind::Chat,

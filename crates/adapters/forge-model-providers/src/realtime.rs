@@ -49,10 +49,7 @@ impl ProviderAdapter for OpenAiRealtimeAdapter {
         operation == OperationKind::Realtime
     }
 
-    fn invoke<'a>(
-        &'a self,
-        _call: forge_model::AdapterCall<'a>,
-    ) -> forge_model::AdapterFuture<'a> {
+    fn invoke<'a>(&'a self, _call: forge_model::AdapterCall<'a>) -> forge_model::AdapterFuture<'a> {
         Box::pin(async {
             Err(AiError::invalid_request(
                 "realtime must use open_realtime, not invoke",
@@ -97,8 +94,7 @@ impl RealtimeSession for OpenAiRealtimeSession {
     fn send<'a>(
         &'a mut self,
         event: RealtimeClientEvent,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AiError>> + Send + 'a>>
-    {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AiError>> + Send + 'a>> {
         Box::pin(async move {
             if self.closed {
                 return Err(AiError::new(
@@ -152,8 +148,7 @@ impl RealtimeSession for OpenAiRealtimeSession {
 
     fn close<'a>(
         &'a mut self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AiError>> + Send + 'a>>
-    {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AiError>> + Send + 'a>> {
         Box::pin(async move {
             self.closed = true;
             self.inbound.clear();

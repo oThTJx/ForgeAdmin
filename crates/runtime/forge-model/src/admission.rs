@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use forge_module_ai_api::{error_codes, ProviderFeedback};
 use serde::{Deserialize, Serialize};
 
-use crate::budget::{BudgetLedger, BudgetLease, BudgetRequest};
+use crate::budget::{BudgetLease, BudgetLedger, BudgetRequest};
 use crate::preset::RateLimitPolicy;
 use crate::snapshot::SharedControlPlane;
 
@@ -94,7 +94,7 @@ impl Drop for AdmissionLease {
 #[derive(Debug)]
 pub enum AdmissionDecision {
     Allowed {
-        lease: AdmissionLease,
+        lease: Box<AdmissionLease>,
         rate_delayed_ms: u64,
     },
     Denied {
@@ -376,7 +376,7 @@ impl AdmissionController for InMemoryAdmissionController {
         drop(state);
 
         AdmissionDecision::Allowed {
-            lease: AdmissionLease {
+            lease: Box::new(AdmissionLease {
                 scope: ctx.scope.clone(),
                 tokens: ctx.estimated_tokens,
                 inner: Some(LeaseInner {
@@ -385,7 +385,7 @@ impl AdmissionController for InMemoryAdmissionController {
                     budget: budget_lease,
                     children: Vec::new(),
                 }),
-            },
+            }),
             rate_delayed_ms: 0,
         }
     }
@@ -436,7 +436,7 @@ impl AdmissionController for CompositeAdmissionController {
                     rate_delayed_ms,
                 } => {
                     delayed = delayed.max(rate_delayed_ms);
-                    children.push(lease);
+                    children.push(*lease);
                 }
                 denied @ AdmissionDecision::Denied { .. } => {
                     drop(children);
@@ -446,7 +446,7 @@ impl AdmissionController for CompositeAdmissionController {
         }
         let tokens = children.first().map(|l| l.tokens).unwrap_or(0);
         AdmissionDecision::Allowed {
-            lease: AdmissionLease {
+            lease: Box::new(AdmissionLease {
                 scope: ctx.scope.clone(),
                 tokens,
                 inner: Some(LeaseInner {
@@ -460,7 +460,7 @@ impl AdmissionController for CompositeAdmissionController {
                     budget: None,
                     children,
                 }),
-            },
+            }),
             rate_delayed_ms: delayed,
         }
     }

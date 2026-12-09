@@ -130,9 +130,11 @@ fn reject_yields_tool_result_without_execution() {
     )
     .unwrap();
     assert_eq!(hits.load(Ordering::SeqCst), 0);
-    assert!(rejected.next_state.messages.iter().any(|m| {
-        m.role == forge_agent::AgentRole::Tool && m.content.contains("denied")
-    }));
+    assert!(rejected
+        .next_state
+        .messages
+        .iter()
+        .any(|m| { m.role == forge_agent::AgentRole::Tool && m.content.contains("denied") }));
 }
 
 #[test]

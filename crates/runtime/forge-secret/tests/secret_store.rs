@@ -11,15 +11,14 @@ fn secret_string_never_leaks_in_debug_or_display() {
     let display = format!("{secret}");
     assert!(!debug.contains("super-secret-value"));
     assert!(!display.contains("super-secret-value"));
-    assert!(debug.contains("redacted") || debug.contains("REDACTED") || debug.contains("[redacted]"));
+    assert!(
+        debug.contains("redacted") || debug.contains("REDACTED") || debug.contains("[redacted]")
+    );
 }
 
 #[tokio::test]
 async fn missing_env_and_vault_refs_return_stable_errors() {
-    let store = CompositeSecretStore::new(
-        EnvSecretStore::new(),
-        MemorySecretStore::default(),
-    );
+    let store = CompositeSecretStore::new(EnvSecretStore::new(), MemorySecretStore::default());
     let env_err = store
         .resolve(&SecretRef::Env("FORGE_MISSING_AI_KEY_XYZ".into()))
         .await

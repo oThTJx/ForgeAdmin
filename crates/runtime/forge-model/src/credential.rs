@@ -128,10 +128,11 @@ impl CredentialPool {
             )));
         }
         let mut credentials = self.credentials.lock().expect("credential catalog");
-        if credentials
-            .values()
-            .any(|c| c.connection_id == credential.connection_id && c.label == credential.label && c.id != credential.id)
-        {
+        if credentials.values().any(|c| {
+            c.connection_id == credential.connection_id
+                && c.label == credential.label
+                && c.id != credential.id
+        }) {
             return Err(AiError::invalid_request(format!(
                 "duplicate credential label `{}` on connection `{}`",
                 credential.label, credential.connection_id
@@ -248,11 +249,7 @@ impl CredentialPool {
             ));
         }
 
-        candidates.sort_by(|a, b| {
-            b.priority
-                .cmp(&a.priority)
-                .then_with(|| a.id.cmp(&b.id))
-        });
+        candidates.sort_by(|a, b| b.priority.cmp(&a.priority).then_with(|| a.id.cmp(&b.id)));
         let top_priority = candidates[0].priority;
         let same_priority: Vec<&ProviderCredential> = candidates
             .into_iter()
@@ -349,16 +346,12 @@ impl CredentialPool {
         cred: &ProviderCredential,
         reason: SelectReason,
     ) -> Result<SelectedCredential, AiError> {
-        let secret = self
-            .secrets
-            .resolve(&cred.secret_ref)
-            .await
-            .map_err(|e| {
-                AiError::new(
-                    error_codes::AI_CREDENTIAL_MISSING,
-                    format!("credential `{}` secret unavailable: {e}", cred.id),
-                )
-            })?;
+        let secret = self.secrets.resolve(&cred.secret_ref).await.map_err(|e| {
+            AiError::new(
+                error_codes::AI_CREDENTIAL_MISSING,
+                format!("credential `{}` secret unavailable: {e}", cred.id),
+            )
+        })?;
         {
             let mut state = self.state.lock().expect("credential state");
             let entry = state.entry(cred.id.clone()).or_default();

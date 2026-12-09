@@ -317,8 +317,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "dir".into(),
             sort: 30,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:contacts-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:contacts-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "biz.crm.customers".into(),
@@ -331,8 +331,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 1,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:user-star-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:user-star-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "biz.crm.contacts".into(),
@@ -345,8 +345,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 2,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:contacts-book-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:contacts-book-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "biz.crm.opportunities".into(),
@@ -359,8 +359,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 3,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:funds-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:funds-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "biz.crm.activities".into(),
@@ -373,8 +373,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 4,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:calendar-check-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:calendar-check-line".into()),
+            ..MenuSeed::default()
         },
         MenuSeed {
             id: "biz.crm.products".into(),
@@ -387,8 +387,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             menu_type: "menu".into(),
             sort: 5,
             owner_id: MODULE_ID.into(),
-        icon: Some("ri:box-3-line".into()),
-        ..MenuSeed::default()
+            icon: Some("ri:box-3-line".into()),
+            ..MenuSeed::default()
         },
     ]
 }

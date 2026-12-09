@@ -138,7 +138,11 @@ impl AnthropicMessagesAdapter {
         }
         let feedback = normalize_rate_limit_headers(&resp_headers);
         let header_req_id = header_request_id(&resp_headers);
-        Ok(Box::pin(messages_sse_stream(bytes, feedback, header_req_id)))
+        Ok(Box::pin(messages_sse_stream(
+            bytes,
+            feedback,
+            header_req_id,
+        )))
     }
 }
 
@@ -193,10 +197,7 @@ fn messages_sse_stream(
                             ));
                         }
 
-                        let event_type = payload
-                            .get("type")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("");
+                        let event_type = payload.get("type").and_then(|v| v.as_str()).unwrap_or("");
 
                         match event_type {
                             "message_start" => {
@@ -211,7 +212,8 @@ fn messages_sse_stream(
                             }
                             "content_block_start" => {
                                 if let Some(block) = payload.get("content_block") {
-                                    if block.get("type").and_then(|v| v.as_str()) == Some("tool_use")
+                                    if block.get("type").and_then(|v| v.as_str())
+                                        == Some("tool_use")
                                     {
                                         let index = payload
                                             .get("index")
@@ -323,12 +325,10 @@ fn build_messages_body(
     // Anthropic uses top_p but not seed/stop the same way; keep what we mapped.
     obj.remove("seed");
     obj.remove("stop");
-    if let Some(reasoning) = &chat.params.reasoning {
+    if let Some(Value::Object(map)) = &chat.params.reasoning {
         // Anthropic extended thinking budget via namespaced options or raw object.
-        if let Value::Object(map) = reasoning {
-            for (k, v) in map {
-                obj.insert(k.clone(), v.clone());
-            }
+        for (k, v) in map {
+            obj.insert(k.clone(), v.clone());
         }
     }
     apply_default_extra(obj, call, RESERVED_BODY_KEYS)?;
@@ -505,11 +505,7 @@ fn parse_data_url(uri: &str) -> (String, String) {
     // data:image/png;base64,AAAA
     let rest = uri.strip_prefix("data:").unwrap_or(uri);
     if let Some((meta, data)) = rest.split_once(',') {
-        let media_type = meta
-            .split(';')
-            .next()
-            .unwrap_or("image/png")
-            .to_string();
+        let media_type = meta.split(';').next().unwrap_or("image/png").to_string();
         (media_type, data.to_string())
     } else {
         ("image/png".into(), rest.to_string())

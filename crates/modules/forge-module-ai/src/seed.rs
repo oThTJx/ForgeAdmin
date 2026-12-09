@@ -1,12 +1,12 @@
 //! Code-owned AI control-plane bootstrap seeds (no secrets).
 
-use forge_model::{
-    BudgetPolicyRecord, ConformanceState, ControlPlaneCandidate, EndpointBinding, HttpMethod,
-    ModelDeployment, OperationCapabilities, ParameterOverrides, ProviderConnection, RateLimitPolicy,
-    RouteDefinition, RouteRequirements, RouteTarget,
-};
 #[cfg(feature = "postgres")]
 use forge_model::SnapshotStore;
+use forge_model::{
+    BudgetPolicyRecord, ConformanceState, ControlPlaneCandidate, EndpointBinding, HttpMethod,
+    ModelDeployment, OperationCapabilities, ParameterOverrides, ProviderConnection,
+    RateLimitPolicy, RouteDefinition, RouteRequirements, RouteTarget,
+};
 use forge_module_ai_api::{AdapterId, AiError, BillingScheme, OperationKind, RouteKey};
 use serde::{Deserialize, Serialize};
 
@@ -156,16 +156,16 @@ impl AiBootstrapSeed {
     pub fn to_candidate(&self) -> Result<ControlPlaneCandidate, AiError> {
         let mut candidate = ControlPlaneCandidate::default();
         for conn in &self.connections {
-            candidate
-                .connections
-                .insert(conn.id.clone(), conn.clone());
+            candidate.connections.insert(conn.id.clone(), conn.clone());
         }
         for dep in &self.deployments {
             candidate.deployments.insert(dep.id.clone(), dep.clone());
         }
         for route in &self.routes {
             if let Some(tenant) = &route.tenant_id {
-                candidate.routes.insert_tenant(tenant.clone(), route.clone());
+                candidate
+                    .routes
+                    .insert_tenant(tenant.clone(), route.clone());
             } else {
                 candidate.routes.insert_global(route.clone());
             }

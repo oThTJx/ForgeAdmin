@@ -63,7 +63,9 @@ fn renders_variables_fragments_and_retains_schema() {
     let mut store = PromptStore::new();
     store.upsert_definition(base_definition(None, true));
     store.put_draft(draft_version("1")).unwrap();
-    store.publish("assistant.system", "1", 1_700_000_000_000).unwrap();
+    store
+        .publish("assistant.system", "1", 1_700_000_000_000)
+        .unwrap();
 
     let mut vars = BTreeMap::new();
     vars.insert("product".into(), json!("Forge"));
@@ -100,9 +102,7 @@ fn renders_variables_fragments_and_retains_schema() {
         other => panic!("unexpected {other:?}"),
     }
     match &compiled.items[1] {
-        ChatItem::Message {
-            content: parts, ..
-        } => match &parts[0] {
+        ChatItem::Message { content: parts, .. } => match &parts[0] {
             ContentPart::Text { text } => assert_eq!(text, "Task: summarize"),
             other => panic!("unexpected {other:?}"),
         },

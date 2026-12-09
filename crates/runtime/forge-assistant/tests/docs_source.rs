@@ -252,6 +252,9 @@ fn docs_search_schema_is_strict_and_audience_free() {
     let search = tools.iter().find(|t| t.name() == "docs.search").unwrap();
     assert_eq!(search.effect, EffectClass::ReadOnly);
     let schema = &search.schema.parameters;
-    assert!(schema.get("properties").and_then(|p| p.get("audience")).is_none());
+    assert!(schema
+        .get("properties")
+        .and_then(|p| p.get("audience"))
+        .is_none());
     assert_eq!(schema["additionalProperties"], false);
 }

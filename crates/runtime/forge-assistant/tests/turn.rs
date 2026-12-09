@@ -4,18 +4,53 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use forge_agent::{
-    AgentApprovalPolicy, AgentMessage, IdempotencySupport, ModelFuture, ModelGateway, ModelRequest,
-    ModelResponse, ModelTurnEvent, ModelTurnStream, PendingToolCall, StreamingModelGateway,
-    TokenUsage, ToolCallKey, ToolContext, ToolDefinition, ToolFuture, ToolHandler, ToolOrigin,
-    ToolRegistry, ToolSchema,
+    AgentApprovalPolicy, AgentMessage, IdempotencySupport, MemoryModelAttemptStore, ModelFuture,
+    ModelGateway, ModelRequest, ModelResponse, ModelTurnEvent, ModelTurnStream, PendingToolCall,
+    StreamingModelGateway, TokenUsage, ToolCallKey, ToolContext, ToolDefinition, ToolFuture,
+    ToolHandler, ToolOrigin, ToolRegistry, ToolSchema,
 };
 use forge_assistant::{
-    test_authority_with_tools, AssistantAgentStore, AssistantPageContext, AssistantRunEventKind,
-    AssistantTurnService, Audience, MemoryAssistantAgentStore, MemoryAuditSink, TurnAccept,
+    AssistantAgentStore, AssistantAuthority, AssistantPageContext, AssistantRunEventKind,
+    AssistantTurnService, Audience, MemoryAssistantAgentStore, MemoryAuditSink, TenantScope,
+    TurnAccept,
 };
 use forge_contracts::agent::{AgentRole, AgentRunStatus, ApprovalDecision};
 use futures_util::stream;
 use serde_json::json;
+
+fn turn_service(
+    model: Arc<dyn StreamingModelGateway>,
+    tools: ToolRegistry,
+    store: Arc<MemoryAssistantAgentStore>,
+    audit: Arc<MemoryAuditSink>,
+) -> AssistantTurnService {
+    AssistantTurnService::new(
+        model,
+        tools,
+        store,
+        audit,
+        Arc::new(MemoryModelAttemptStore::new()),
+    )
+}
+
+fn test_authority_with_tools(
+    actor: &str,
+    audience: Audience,
+    tools: &[&str],
+) -> AssistantAuthority {
+    AssistantAuthority {
+        actor_user_id: actor.into(),
+        tenant: TenantScope::SingleTenant,
+        permission_version: 1,
+        permissions: vec!["*".into()],
+        allowed_tools: tools.iter().map(|tool| (*tool).to_string()).collect(),
+        profile_id: match audience {
+            Audience::Operator => "operator".into(),
+            Audience::Customer => "customer".into(),
+        },
+        audience,
+    }
+}
 
 struct ScriptedModel {
     rounds: std::sync::Mutex<Vec<ModelResponse>>,
@@ -89,10 +124,13 @@ fn read_tool(name: &str, hits: Arc<AtomicUsize>) -> (ToolDefinition, Arc<dyn Too
         "LocalKey",
     );
     let def = ToolDefinition::from_schema(schema, name, IdempotencySupport::LocalKey);
-    (def, Arc::new(CountingHandler {
-        name: name.into(),
-        hits,
-    }))
+    (
+        def,
+        Arc::new(CountingHandler {
+            name: name.into(),
+            hits,
+        }),
+    )
 }
 
 fn pending(schema: &ToolSchema, turn: u32, id: &str) -> PendingToolCall {
@@ -141,7 +179,7 @@ async fn read_only_multi_call_completes_and_finishes_thread() {
 
     let store = Arc::new(MemoryAssistantAgentStore::new());
     let audit = Arc::new(MemoryAuditSink::new());
-    let svc = AssistantTurnService::new(model, tools, store.clone(), audit);
+    let svc = turn_service(model, tools, store.clone(), audit);
 
     let authority = test_authority_with_tools("u1", Audience::Operator, &["docs.search"]);
     let accept = svc
@@ -198,6 +236,34 @@ async fn page_context_validation_rejects_oversized_route() {
     assert!(ctx.validate().is_err());
 }
 
+#[tokio::test]
+async fn accepted_turn_is_atomic_when_initial_event_fails() {
+    let store = Arc::new(MemoryAssistantAgentStore::new());
+    store.set_fail_event_insert(true);
+    let svc = turn_service(
+        Arc::new(ScriptedModel::new(vec![])),
+        ToolRegistry::new(),
+        Arc::clone(&store),
+        Arc::new(MemoryAuditSink::new()),
+    );
+    let authority = test_authority_with_tools("u1", Audience::Operator, &[]);
+
+    svc.accept_turn(authority, "atomic-conv".into(), "hello".into(), None)
+        .await
+        .expect_err("initial event failure must roll back the turn");
+
+    let thread = store
+        .load_thread(
+            "u1",
+            &TenantScope::SingleTenant.scope_key(),
+            Audience::Operator,
+            "atomic-conv",
+        )
+        .await
+        .unwrap();
+    assert!(thread.is_none_or(|thread| thread.active_run_id.is_none()));
+}
+
 /// Matrix id `simple-count`: text-only turn finishes with no side effects.
 #[tokio::test]
 async fn matrix_case_simple_count() {
@@ -212,7 +278,7 @@ async fn matrix_case_simple_count() {
     }]));
     let store = Arc::new(MemoryAssistantAgentStore::new());
     let audit = Arc::new(MemoryAuditSink::new());
-    let svc = AssistantTurnService::new(model, ToolRegistry::new(), store, audit);
+    let svc = turn_service(model, ToolRegistry::new(), store, audit);
     let authority = test_authority_with_tools("u1", Audience::Operator, &[]);
     let accept = svc
         .start_turn(authority, "conv-count".into(), "count".into(), None)
@@ -263,7 +329,7 @@ async fn matrix_case_write_approval() {
     }]));
     let store = Arc::new(MemoryAssistantAgentStore::new());
     let audit = Arc::new(MemoryAuditSink::new());
-    let svc = AssistantTurnService::new(model, tools, store, audit);
+    let svc = turn_service(model, tools, store, audit);
     let authority = test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
     let accept = svc
         .start_turn(authority, "conv-wa".into(), "refund".into(), None)
@@ -311,7 +377,7 @@ async fn matrix_case_parallel_three_calls() {
             raw: None,
         },
     ]));
-    let svc = AssistantTurnService::new(
+    let svc = turn_service(
         model,
         tools,
         Arc::new(MemoryAssistantAgentStore::new()),
@@ -367,10 +433,7 @@ async fn matrix_case_sequential_followup() {
     tools.register(def, handler);
     let model = Arc::new(ScriptedModel::new(vec![
         ModelResponse {
-            message: AgentMessage::assistant_with_calls(
-                "round1",
-                vec![pending(&schema, 1, "s1")],
-            ),
+            message: AgentMessage::assistant_with_calls("round1", vec![pending(&schema, 1, "s1")]),
             tool_calls: vec![pending(&schema, 1, "s1")],
             usage: TokenUsage {
                 input_tokens: 1,
@@ -379,10 +442,7 @@ async fn matrix_case_sequential_followup() {
             raw: None,
         },
         ModelResponse {
-            message: AgentMessage::assistant_with_calls(
-                "round2",
-                vec![pending(&schema, 2, "s2")],
-            ),
+            message: AgentMessage::assistant_with_calls("round2", vec![pending(&schema, 2, "s2")]),
             tool_calls: vec![pending(&schema, 2, "s2")],
             usage: TokenUsage {
                 input_tokens: 1,
@@ -400,7 +460,7 @@ async fn matrix_case_sequential_followup() {
             raw: None,
         },
     ]));
-    let svc = AssistantTurnService::new(
+    let svc = turn_service(
         model,
         tools,
         Arc::new(MemoryAssistantAgentStore::new()),
@@ -436,7 +496,7 @@ async fn matrix_case_cancel_mid_run() {
         raw: None,
     }]));
     let store = Arc::new(MemoryAssistantAgentStore::new());
-    let svc = AssistantTurnService::new(
+    let svc = turn_service(
         model,
         tools,
         store.clone(),
@@ -444,21 +504,21 @@ async fn matrix_case_cancel_mid_run() {
     );
     let authority = test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
     let accept = svc
-        .start_turn(authority.clone(), "conv-cancel".into(), "refund".into(), None)
+        .start_turn(
+            authority.clone(),
+            "conv-cancel".into(),
+            "refund".into(),
+            None,
+        )
         .await
         .expect("start");
     assert_eq!(accept.status, AgentRunStatus::AwaitingApproval);
-    svc.cancel(authority, &accept.run_id)
-        .await
-        .expect("cancel");
+    svc.cancel(authority, &accept.run_id).await.expect("cancel");
     let outcome = svc
         .resume_run(&accept.run_id, "cancel-owner")
         .await
         .expect("resume after cancel");
-    assert!(matches!(
-        outcome,
-        forge_agent::DriverOutcome::Cancelled
-    ));
+    assert!(matches!(outcome, forge_agent::DriverOutcome::Cancelled));
     assert_eq!(hits.load(Ordering::SeqCst), 0);
     let scope = forge_contracts::capability::TenantScope::SingleTenant.scope_key();
     let (_, state) = store
@@ -497,7 +557,7 @@ async fn matrix_case_mixed_batch_approval() {
         },
         raw: None,
     }]));
-    let svc = AssistantTurnService::new(
+    let svc = turn_service(
         model,
         tools,
         Arc::new(MemoryAssistantAgentStore::new()),
@@ -545,14 +605,13 @@ async fn matrix_case_customer_tool_isolation() {
             raw: None,
         },
     ]));
-    let svc = AssistantTurnService::new(
+    let svc = turn_service(
         model,
         tools,
         Arc::new(MemoryAssistantAgentStore::new()),
         Arc::new(MemoryAuditSink::new()),
     );
-    let mut authority =
-        test_authority_with_tools("cust-1", Audience::Customer, &["orders.read"]);
+    let mut authority = test_authority_with_tools("cust-1", Audience::Customer, &["orders.read"]);
     authority.permissions = vec!["orders.read".into()];
     let result = svc
         .start_turn(authority, "conv-cust".into(), "refund?".into(), None)
@@ -619,11 +678,15 @@ async fn run_reject_write_case() {
 
     let store = Arc::new(MemoryAssistantAgentStore::new());
     let audit = Arc::new(MemoryAuditSink::new());
-    let svc = AssistantTurnService::new(model, tools, store.clone(), audit);
-    let authority =
-        test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
+    let svc = turn_service(model, tools, store.clone(), audit);
+    let authority = test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
     let TurnAccept { run_id, status, .. } = svc
-        .start_turn(authority.clone(), "conv-2".into(), "refund please".into(), None)
+        .start_turn(
+            authority.clone(),
+            "conv-2".into(),
+            "refund please".into(),
+            None,
+        )
         .await
         .expect("start");
     assert_eq!(status, AgentRunStatus::AwaitingApproval);
@@ -638,7 +701,11 @@ async fn run_reject_write_case() {
     )
     .await
     .expect("deny");
-    assert_eq!(hits.load(Ordering::SeqCst), 0, "approval submit must not execute");
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "approval submit must not execute"
+    );
 }
 
 fn tool_with_approval(
@@ -707,7 +774,7 @@ async fn run_durable_events_case() {
         },
     ]));
     let store = Arc::new(MemoryAssistantAgentStore::new());
-    let svc = AssistantTurnService::new(
+    let svc = turn_service(
         model,
         tools,
         store.clone(),
@@ -715,7 +782,12 @@ async fn run_durable_events_case() {
     );
     let authority = test_authority_with_tools("u1", Audience::Operator, &["orders.refund"]);
     let accept = svc
-        .start_turn(authority.clone(), "conv-events".into(), "refund".into(), None)
+        .start_turn(
+            authority.clone(),
+            "conv-events".into(),
+            "refund".into(),
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(accept.status, AgentRunStatus::AwaitingApproval);
@@ -728,7 +800,9 @@ async fn run_durable_events_case() {
     )
     .await
     .unwrap();
-    svc.resume_run(&accept.run_id, "owner-events").await.unwrap();
+    svc.resume_run(&accept.run_id, "owner-events")
+        .await
+        .unwrap();
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 
     let scope = forge_contracts::capability::TenantScope::SingleTenant.scope_key();
@@ -738,14 +812,26 @@ async fn run_durable_events_case() {
         .unwrap();
     let has = |f: fn(&AssistantRunEventKind) -> bool| events.iter().any(|e| f(&e.kind));
     assert!(has(|k| matches!(k, AssistantRunEventKind::RunStarted)));
-    assert!(has(|k| matches!(k, AssistantRunEventKind::MessageStarted { .. })));
-    assert!(has(|k| matches!(k, AssistantRunEventKind::ApprovalRequired { .. })));
+    assert!(has(|k| matches!(
+        k,
+        AssistantRunEventKind::MessageStarted { .. }
+    )));
+    assert!(has(|k| matches!(
+        k,
+        AssistantRunEventKind::ApprovalRequired { .. }
+    )));
     assert!(has(|k| matches!(
         k,
         AssistantRunEventKind::ApprovalDecided { approved: true, .. }
     )));
-    assert!(has(|k| matches!(k, AssistantRunEventKind::ToolCallStarted { .. })));
-    assert!(has(|k| matches!(k, AssistantRunEventKind::ToolResult { .. })));
+    assert!(has(|k| matches!(
+        k,
+        AssistantRunEventKind::ToolCallStarted { .. }
+    )));
+    assert!(has(|k| matches!(
+        k,
+        AssistantRunEventKind::ToolResult { .. }
+    )));
     assert!(has(|k| matches!(k, AssistantRunEventKind::RunFinished)));
     // Sequence is contiguous and unique.
     let seqs: Vec<u64> = events.iter().map(|e| e.seq).collect();
@@ -783,7 +869,7 @@ async fn audit_writes_pre_and_post_without_raw_arguments() {
     ]));
     let store = Arc::new(MemoryAssistantAgentStore::new());
     let audit = Arc::new(MemoryAuditSink::new());
-    let svc = AssistantTurnService::new(model, tools, store, audit.clone());
+    let svc = turn_service(model, tools, store, audit.clone());
     let authority = test_authority_with_tools("u1", Audience::Operator, &["docs.read"]);
     svc.start_turn(authority, "conv-audit".into(), "read".into(), None)
         .await
@@ -833,7 +919,7 @@ async fn run_pre_call_audit_failure_case() {
     ]));
     let audit = Arc::new(MemoryAuditSink::new());
     audit.set_fail_pre_call(true);
-    let svc = AssistantTurnService::new(
+    let svc = turn_service(
         model,
         tools,
         Arc::new(MemoryAssistantAgentStore::new()),
@@ -884,7 +970,7 @@ async fn run_destructive_independent_review_case() {
             raw: None,
         },
     ]));
-    let svc = AssistantTurnService::new(
+    let svc = turn_service(
         model,
         tools,
         Arc::new(MemoryAssistantAgentStore::new()),
@@ -907,7 +993,10 @@ async fn run_destructive_independent_review_case() {
         )
         .await;
     assert!(
-        matches!(owner_decision, Err(forge_assistant::AssistantTurnError::Forbidden)),
+        matches!(
+            owner_decision,
+            Err(forge_assistant::AssistantTurnError::Forbidden)
+        ),
         "run owner must not self-approve a destructive call"
     );
 
@@ -924,8 +1013,14 @@ async fn run_destructive_independent_review_case() {
     )
     .await
     .expect("independent reviewer may approve");
-    assert_eq!(hits.load(Ordering::SeqCst), 0, "approval alone executes nothing");
-    svc.resume_run(&accept.run_id, "reviewer-owner").await.unwrap();
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "approval alone executes nothing"
+    );
+    svc.resume_run(&accept.run_id, "reviewer-owner")
+        .await
+        .unwrap();
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 }
 
@@ -945,7 +1040,7 @@ async fn run_page_context_user_role_case() {
         raw: None,
     }]));
     let store = Arc::new(MemoryAssistantAgentStore::new());
-    let svc = AssistantTurnService::new(
+    let svc = turn_service(
         model,
         ToolRegistry::new(),
         store.clone(),
@@ -973,5 +1068,9 @@ async fn run_page_context_user_role_case() {
         .iter()
         .find(|m| m.content.contains("Page context"))
         .expect("page context message");
-    assert_eq!(ctx.role, AgentRole::User, "page context must not be a system message");
+    assert_eq!(
+        ctx.role,
+        AgentRole::User,
+        "page context must not be a system message"
+    );
 }

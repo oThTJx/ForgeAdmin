@@ -250,6 +250,30 @@ const zh = {
       webhook_url: "Webhook 地址",
     },
   },
+  ai_connection: {
+    title: "供应商连接",
+  },
+  ai_model: {
+    title: "模型部署",
+  },
+  ai_route: {
+    title: "路由",
+  },
+  ai_prompt: {
+    title: "提示词",
+  },
+  ai_invocation: {
+    title: "调用记录",
+  },
+  ai_usage: {
+    title: "用量",
+  },
+  ai_rate_limit_policy: {
+    title: "限流策略",
+  },
+  ai_budget_policy: {
+    title: "预算策略",
+  },
   ai: {
     overviewTitle: "大模型概览",
     overviewHint: "连接、部署、路由与策略的控制面健康状态。",

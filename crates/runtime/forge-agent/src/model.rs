@@ -49,7 +49,9 @@ impl AgentRunStore for MemoryAgentRunStore {
                 .inner
                 .lock()
                 .map_err(|_| AgentContractError::Message("poison".into()))?;
-            Ok(map.get(run_id).map(|(v, s)| (Self::claim(run_id, *v), s.clone())))
+            Ok(map
+                .get(run_id)
+                .map(|(v, s)| (Self::claim(run_id, *v), s.clone())))
         })
     }
 
@@ -89,9 +91,7 @@ impl AgentRunStore for MemoryAgentRunStore {
                 .events
                 .lock()
                 .map_err(|_| AgentContractError::Message("poison".into()))?;
-            ev.entry(state.run_id.clone())
-                .or_default()
-                .extend(events);
+            ev.entry(state.run_id.clone()).or_default().extend(events);
             Ok(claim)
         })
     }
@@ -112,9 +112,7 @@ impl AgentRunStore for MemoryAgentRunStore {
                     .map_err(|_| AgentContractError::Message("poison".into()))?;
                 let current = tokens.get(&state.run_id).copied().unwrap_or(0);
                 if fencing.get() < current {
-                    return Err(AgentContractError::Message(
-                        "stale fencing token".into(),
-                    ));
+                    return Err(AgentContractError::Message("stale fencing token".into()));
                 }
             }
             let claim = AgentRunStore::save_versioned_with_events(
@@ -154,7 +152,11 @@ impl crate::driver::EffectOutbox for MemoryAgentRunStore {
         run_id: &'a str,
         fencing: FencingToken,
     ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = AgentContractResult<Option<PendingEffect>>> + Send + 'a>,
+        Box<
+            dyn std::future::Future<Output = AgentContractResult<Option<PendingEffect>>>
+                + Send
+                + 'a,
+        >,
     > {
         Box::pin(async move {
             let tokens = self
@@ -270,18 +272,13 @@ impl FileAgentRunStore {
         if !path.exists() {
             return Ok(Vec::new());
         }
-        let bytes = std::fs::read(&path)
-            .map_err(|e| AgentContractError::Message(e.to_string()))?;
+        let bytes = std::fs::read(&path).map_err(|e| AgentContractError::Message(e.to_string()))?;
         serde_json::from_slice(&bytes).map_err(|e| AgentContractError::Message(e.to_string()))
     }
 
-    fn store_effects(
-        &self,
-        run_id: &str,
-        effects: &[PendingEffect],
-    ) -> AgentContractResult<()> {
-        let bytes = serde_json::to_vec(effects)
-            .map_err(|e| AgentContractError::Message(e.to_string()))?;
+    fn store_effects(&self, run_id: &str, effects: &[PendingEffect]) -> AgentContractResult<()> {
+        let bytes =
+            serde_json::to_vec(effects).map_err(|e| AgentContractError::Message(e.to_string()))?;
         std::fs::write(self.effects_path_for(run_id), bytes)
             .map_err(|e| AgentContractError::Message(e.to_string()))
     }
@@ -297,8 +294,8 @@ impl AgentRunStore for FileAgentRunStore {
             if !path.exists() {
                 return Ok(None);
             }
-            let bytes = std::fs::read(&path)
-                .map_err(|e| AgentContractError::Message(e.to_string()))?;
+            let bytes =
+                std::fs::read(&path).map_err(|e| AgentContractError::Message(e.to_string()))?;
             let state = AgentRunState::from_json(&bytes)?;
             let version = std::fs::read_to_string(self.meta_path_for(run_id))
                 .ok()
@@ -406,7 +403,11 @@ impl crate::driver::EffectOutbox for FileAgentRunStore {
         run_id: &'a str,
         _fencing: FencingToken,
     ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = AgentContractResult<Option<PendingEffect>>> + Send + 'a>,
+        Box<
+            dyn std::future::Future<Output = AgentContractResult<Option<PendingEffect>>>
+                + Send
+                + 'a,
+        >,
     > {
         Box::pin(async move {
             let mut queue = self.load_effects(run_id)?;

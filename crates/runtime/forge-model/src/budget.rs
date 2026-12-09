@@ -77,10 +77,7 @@ impl BudgetLedger for MemoryBudgetLedger {
             return Err(AiError::invalid_request("budget reservation must be > 0"));
         }
         let mut state = self.state.lock().expect("budget lock");
-        let tenant = state
-            .tenants
-            .entry(request.tenant_id.clone())
-            .or_default();
+        let tenant = state.tenants.entry(request.tenant_id.clone()).or_default();
         let projected = tenant
             .spent_micros
             .saturating_add(tenant.reserved_micros)

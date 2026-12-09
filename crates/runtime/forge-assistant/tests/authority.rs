@@ -91,10 +91,7 @@ fn identity_tenant_attr_becomes_trusted_scope() {
     let mut identity = Identity::default();
     identity.attrs.insert("forge.tenant_id", "acme");
     let scope = read_tenant_scope_from_identity(&identity).unwrap();
-    assert_eq!(
-        scope,
-        TenantScope::Tenant(TenantId::new("acme").unwrap())
-    );
+    assert_eq!(scope, TenantScope::Tenant(TenantId::new("acme").unwrap()));
     assert_eq!(scope.scope_key(), "tenant:acme");
 }
 

@@ -44,7 +44,7 @@ async fn prefers_higher_priority_and_filters_disabled() {
     let b = seed_secret(&secrets, "b", "sk-b").await;
     let c = seed_secret(&secrets, "c", "sk-c").await;
 
-    let mut pool = CredentialPool::new(secrets);
+    let pool = CredentialPool::new(secrets);
     pool.upsert(cred("a", "openai", "primary", a, 10, 1, true))
         .unwrap();
     pool.upsert(cred("b", "openai", "backup", b, 1, 1, true))
@@ -67,9 +67,11 @@ async fn stable_weighted_round_robin_within_priority() {
     let a = seed_secret(&secrets, "a", "sk-a").await;
     let b = seed_secret(&secrets, "b", "sk-b").await;
 
-    let mut pool = CredentialPool::new(secrets);
-    pool.upsert(cred("a", "openai", "a", a, 5, 2, true)).unwrap();
-    pool.upsert(cred("b", "openai", "b", b, 5, 1, true)).unwrap();
+    let pool = CredentialPool::new(secrets);
+    pool.upsert(cred("a", "openai", "a", a, 5, 2, true))
+        .unwrap();
+    pool.upsert(cred("b", "openai", "b", b, 5, 1, true))
+        .unwrap();
 
     let mut counts = BTreeMap::<String, u32>::new();
     for _ in 0..30 {
@@ -93,7 +95,7 @@ async fn cooldown_filters_and_expires() {
     let a = seed_secret(&secrets, "a", "sk-a").await;
     let b = seed_secret(&secrets, "b", "sk-b").await;
 
-    let mut pool = CredentialPool::new(secrets);
+    let pool = CredentialPool::new(secrets);
     pool.upsert(cred("a", "openai", "a", a, 10, 1, true))
         .unwrap();
     pool.upsert(cred("b", "openai", "b", b, 1, 1, true))
@@ -102,7 +104,9 @@ async fn cooldown_filters_and_expires() {
     pool.cool_down("a", 2_000, Some("AI_RATE_LIMITED"));
     assert!(matches!(
         pool.health("a", 1_500),
-        Some(CredentialHealth::Cooling { until_unix_ms: 2_000 })
+        Some(CredentialHealth::Cooling {
+            until_unix_ms: 2_000
+        })
     ));
 
     let selected = pool
@@ -124,7 +128,7 @@ async fn same_deployment_retry_excludes_failed_key() {
     let a = seed_secret(&secrets, "a", "sk-a").await;
     let b = seed_secret(&secrets, "b", "sk-b").await;
 
-    let mut pool = CredentialPool::new(secrets);
+    let pool = CredentialPool::new(secrets);
     pool.upsert(cred("a", "openai", "a", a, 10, 1, true))
         .unwrap();
     pool.upsert(cred("b", "openai", "b", b, 5, 1, true))
@@ -138,9 +142,7 @@ async fn same_deployment_retry_excludes_failed_key() {
     pool.record_failure("a", "AI_PROVIDER_AUTH");
 
     let second = pool
-        .select(
-            &CredentialContext::new("openai", 1_000).excluding(["a"]),
-        )
+        .select(&CredentialContext::new("openai", 1_000).excluding(["a"]))
         .await
         .unwrap();
     assert_eq!(second.lease.credential_id, "b");
@@ -152,14 +154,14 @@ async fn sticky_selection_for_realtime_session() {
     let a = seed_secret(&secrets, "a", "sk-a").await;
     let b = seed_secret(&secrets, "b", "sk-b").await;
 
-    let mut pool = CredentialPool::new(secrets);
-    pool.upsert(cred("a", "openai", "a", a, 5, 1, true)).unwrap();
-    pool.upsert(cred("b", "openai", "b", b, 5, 1, true)).unwrap();
+    let pool = CredentialPool::new(secrets);
+    pool.upsert(cred("a", "openai", "a", a, 5, 1, true))
+        .unwrap();
+    pool.upsert(cred("b", "openai", "b", b, 5, 1, true))
+        .unwrap();
 
     let first = pool
-        .select(
-            &CredentialContext::new("openai", 1_000).with_sticky("rt-session-1"),
-        )
+        .select(&CredentialContext::new("openai", 1_000).with_sticky("rt-session-1"))
         .await
         .unwrap();
     let first_id = first.lease.credential_id.clone();
@@ -167,9 +169,7 @@ async fn sticky_selection_for_realtime_session() {
 
     for _ in 0..5 {
         let again = pool
-            .select(
-                &CredentialContext::new("openai", 1_000).with_sticky("rt-session-1"),
-            )
+            .select(&CredentialContext::new("openai", 1_000).with_sticky("rt-session-1"))
             .await
             .unwrap();
         assert_eq!(again.reason, SelectReason::Sticky);
@@ -183,8 +183,9 @@ async fn all_cooling_returns_stable_code() {
     let secrets = Arc::new(MemorySecretStore::default());
     let a = seed_secret(&secrets, "a", "sk-a").await;
 
-    let mut pool = CredentialPool::new(secrets);
-    pool.upsert(cred("a", "openai", "a", a, 1, 1, true)).unwrap();
+    let pool = CredentialPool::new(secrets);
+    pool.upsert(cred("a", "openai", "a", a, 1, 1, true))
+        .unwrap();
     pool.cool_down("a", 9_999, Some("AI_RATE_LIMITED"));
 
     let err = pool
@@ -199,7 +200,7 @@ async fn duplicate_label_rejected() {
     let secrets = Arc::new(MemorySecretStore::default());
     let a = seed_secret(&secrets, "a", "sk-a").await;
     let b = seed_secret(&secrets, "b", "sk-b").await;
-    let mut pool = CredentialPool::new(secrets);
+    let pool = CredentialPool::new(secrets);
     pool.upsert(cred("a", "openai", "main", a, 1, 1, true))
         .unwrap();
     let err = pool

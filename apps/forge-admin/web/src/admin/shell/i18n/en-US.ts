@@ -255,6 +255,30 @@ const en: Dict = {
       webhook_url: "Webhook URL",
     },
   },
+  ai_connection: {
+    title: "Connections",
+  },
+  ai_model: {
+    title: "Models",
+  },
+  ai_route: {
+    title: "Routes",
+  },
+  ai_prompt: {
+    title: "Prompts",
+  },
+  ai_invocation: {
+    title: "Invocations",
+  },
+  ai_usage: {
+    title: "Usage",
+  },
+  ai_rate_limit_policy: {
+    title: "Rate limit policies",
+  },
+  ai_budget_policy: {
+    title: "Budget policies",
+  },
   ai: {
     overviewTitle: "AI overview",
     overviewHint: "Control-plane health for connections, deployments, routes, and policies.",

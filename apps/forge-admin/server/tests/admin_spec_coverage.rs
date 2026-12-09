@@ -53,7 +53,34 @@ fn expected_resource_ids() -> BTreeSet<&'static str> {
     {
         ids.insert("affiliate.settlement");
     }
+    #[cfg(feature = "module-ai")]
+    {
+        ids.extend([
+            "ai_connection",
+            "ai_model",
+            "ai_route",
+            "ai_prompt",
+            "ai_invocation",
+            "ai_usage",
+            "ai_rate_limit_policy",
+            "ai_budget_policy",
+        ]);
+    }
     ids
+}
+
+fn custom_page_resource(id: &str) -> bool {
+    matches!(
+        id,
+        "ai_connection"
+            | "ai_model"
+            | "ai_route"
+            | "ai_prompt"
+            | "ai_invocation"
+            | "ai_usage"
+            | "ai_rate_limit_policy"
+            | "ai_budget_policy"
+    )
 }
 
 #[test]
@@ -81,7 +108,22 @@ fn every_host_resource_has_complete_admin_spec() {
             "{} missing access permission",
             spec.id
         );
-        assert!(!spec.fields.is_empty(), "{} must declare fields", spec.id);
+        if custom_page_resource(&spec.id) {
+            assert!(
+                spec.fields.is_empty(),
+                "{} uses the dedicated AI Module UI; generic fields would duplicate that contract",
+                spec.id
+            );
+            assert!(
+                spec.actions.iter().any(|action| {
+                    action.permission.as_deref() == Some(spec.permissions.access.as_str())
+                }),
+                "{} must declare at least one page/read action",
+                spec.id
+            );
+        } else {
+            assert!(!spec.fields.is_empty(), "{} must declare fields", spec.id);
+        }
         assert!(
             spec.views.list.enabled,
             "{} list view must be enabled",
@@ -117,14 +159,16 @@ fn every_host_resource_has_complete_admin_spec() {
 
         let schema = record_schema_from_spec(spec);
         assert_eq!(schema["type"], "object");
-        assert!(
-            schema["properties"]
-                .as_object()
-                .map(|m| !m.is_empty())
-                .unwrap_or(false),
-            "{} OpenAPI schema empty",
-            spec.id
-        );
+        if !custom_page_resource(&spec.id) {
+            assert!(
+                schema["properties"]
+                    .as_object()
+                    .map(|m| !m.is_empty())
+                    .unwrap_or(false),
+                "{} OpenAPI schema empty",
+                spec.id
+            );
+        }
     }
 }
 

@@ -14,10 +14,8 @@ mod store;
 pub use admin_plane::{
     AdminPlane, AdminPlaneOptions, CredentialView, PromptAdminRecord, PromptVersionView,
 };
+pub use catalog::{credential_is_admin_resource, resource_definitions, MENU_COMPONENT_KEYS};
 pub use noop_gateway::NoopAiGateway;
-pub use catalog::{
-    credential_is_admin_resource, resource_definitions, MENU_COMPONENT_KEYS,
-};
 pub use routes::{
     build_http_state, legacy_admin_paths, owned_admin_paths, protected_routes, AiHttpState,
     AiModuleBuildInput, SharedAdminPlane, SharedAiGateway,

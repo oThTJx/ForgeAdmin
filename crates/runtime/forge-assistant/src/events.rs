@@ -127,7 +127,13 @@ impl AgentEventSink for StoreEventSink {
             // by the store between delta emits cannot collide.
             let current = self
                 .store
-                .events_after(&self.actor_user_id, &self.scope_key, &self.run_id, 0, 10_000)
+                .events_after(
+                    &self.actor_user_id,
+                    &self.scope_key,
+                    &self.run_id,
+                    0,
+                    10_000,
+                )
                 .await
                 .map_err(|e| AgentContractError::Message(e.to_string()))?
                 .last()

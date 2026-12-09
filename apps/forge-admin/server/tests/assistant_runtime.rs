@@ -38,10 +38,7 @@ fn runtime_matrix_fixture_lists_required_cases() {
     assert_eq!(doc["suite"], "assistant-runtime");
     assert_eq!(doc["provider_free"], true);
     let cases = doc["cases"].as_array().expect("cases");
-    let ids: Vec<&str> = cases
-        .iter()
-        .filter_map(|c| c["id"].as_str())
-        .collect();
+    let ids: Vec<&str> = cases.iter().filter_map(|c| c["id"].as_str()).collect();
     for required in [
         "write-approval",
         "cross-tenant-resume",
@@ -50,12 +47,13 @@ fn runtime_matrix_fixture_lists_required_cases() {
         "page-context-does-not-grant-access",
         "customer-tool-isolation",
     ] {
-        assert!(
-            ids.contains(&required),
-            "runtime matrix missing {required}"
-        );
+        assert!(ids.contains(&required), "runtime matrix missing {required}");
     }
-    assert!(cases.len() >= 40, "expected full matrix, got {}", cases.len());
+    assert!(
+        cases.len() >= 40,
+        "expected full matrix, got {}",
+        cases.len()
+    );
 }
 
 #[test]
@@ -84,6 +82,9 @@ fn runtime_matrix_smoke_cases_are_listed() {
         "mixed-batch-approval",
         "customer-tool-isolation",
     ] {
-        assert!(ids.contains(&smoke), "smoke case missing from matrix: {smoke}");
+        assert!(
+            ids.contains(&smoke),
+            "smoke case missing from matrix: {smoke}"
+        );
     }
 }

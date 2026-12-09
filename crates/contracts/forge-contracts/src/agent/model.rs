@@ -189,10 +189,7 @@ impl AgentMessage {
         }
     }
 
-    pub fn assistant_with_calls(
-        content: impl Into<String>,
-        calls: Vec<PendingToolCall>,
-    ) -> Self {
+    pub fn assistant_with_calls(content: impl Into<String>, calls: Vec<PendingToolCall>) -> Self {
         Self {
             role: AgentRole::Assistant,
             content: content.into(),

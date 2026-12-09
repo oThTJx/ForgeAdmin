@@ -641,7 +641,7 @@ async fn list_invocations(
             )
             .await
             .map_err(map_ai)?;
-        return Ok(Json(json!({ "items": items })));
+        Ok(Json(json!({ "items": items })))
     }
     #[cfg(not(feature = "postgres"))]
     {
@@ -686,7 +686,7 @@ async fn list_usage(
             )
             .await
             .map_err(map_ai)?;
-        return Ok(Json(json!({ "items": items })));
+        Ok(Json(json!({ "items": items })))
     }
     #[cfg(not(feature = "postgres"))]
     {
@@ -745,10 +745,7 @@ pub fn protected_routes(state: AiHttpState) -> RouterContribution {
                 .put(upsert_connection),
         )
         .route("/admin/ai/connections/{id}", delete(delete_connection))
-        .route(
-            "/admin/ai/connections/{id}/test",
-            post(test_connection),
-        )
+        .route("/admin/ai/connections/{id}/test", post(test_connection))
         .route(
             "/admin/ai/connections/{id}/credentials",
             get(list_credentials).post(upsert_credential),
@@ -762,10 +759,7 @@ pub fn protected_routes(state: AiHttpState) -> RouterContribution {
             get(list_models).post(upsert_model).put(upsert_model),
         )
         .route("/admin/ai/models/{id}", delete(delete_model))
-        .route(
-            "/admin/ai/routes",
-            get(list_routes).post(upsert_route),
-        )
+        .route("/admin/ai/routes", get(list_routes).post(upsert_route))
         .route(
             "/admin/ai/routes/{key}",
             put(upsert_route).delete(delete_route),
@@ -787,10 +781,7 @@ pub fn protected_routes(state: AiHttpState) -> RouterContribution {
             "/admin/ai/budget-policies/{id}",
             put(upsert_budget).delete(delete_budget),
         )
-        .route(
-            "/admin/ai/prompts",
-            get(list_prompts).post(upsert_prompt),
-        )
+        .route("/admin/ai/prompts", get(list_prompts).post(upsert_prompt))
         .route(
             "/admin/ai/prompts/{key}/versions/{version}/publish",
             post(publish_prompt),

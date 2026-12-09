@@ -24,9 +24,7 @@ fn tool_def(name: &str, permission: &str) -> ToolDefinition {
         format!("fixture tool {name}"),
         json!({"type": "object", "properties": {}, "additionalProperties": false}),
         None,
-        ToolOrigin::BuiltIn {
-            name: name.into(),
-        },
+        ToolOrigin::BuiltIn { name: name.into() },
         AgentApprovalPolicy::None,
         permission,
         "ReadOnly",
@@ -155,7 +153,14 @@ fn unknown_capability_tool_is_rejected() {
         .block_on(invoke_capability_tool(
             &catalog,
             &tool,
-            CapabilityInvokeContext { identity: Identity::default(), tenant: forge_contracts::capability::TenantScope::SingleTenant, trace_id: None, idempotency_key: None, run_id: None, tool_call_key: None },
+            CapabilityInvokeContext {
+                identity: Identity::default(),
+                tenant: forge_contracts::capability::TenantScope::SingleTenant,
+                trace_id: None,
+                idempotency_key: None,
+                run_id: None,
+                tool_call_key: None,
+            },
             json!({"n": 1}),
             &AgentPrincipal::new("u1", ["missing.op.access"]),
         ))
@@ -266,10 +271,13 @@ fn schema_checksum_drift_rejected() {
     // Instead: unit-test the projection path by re-binding with tampered checksum using
     // CapabilityBinding::new after manual descriptor mutation.
     use forge_contracts::capability::CapabilityBinding;
-    binding = CapabilityBinding::new(desc, Arc::new(CountingInvoker {
-        hits: Arc::clone(&hits),
-        output: None,
-    }));
+    binding = CapabilityBinding::new(
+        desc,
+        Arc::new(CountingInvoker {
+            hits: Arc::clone(&hits),
+            output: None,
+        }),
+    );
     let catalog = catalog_with(vec![binding]);
     let err = capability_tools(&catalog).expect_err("drift");
     assert_eq!(err.code(), ProjectionErrorCode::SchemaDrift);
@@ -324,8 +332,14 @@ fn approval_requirement_maps_exactly_once() {
         ),
     ]);
     let tools = capability_tools(&catalog).expect("tools");
-    let read = tools.iter().find(|t| t.capability_id == "demo.read").unwrap();
-    let write = tools.iter().find(|t| t.capability_id == "demo.write").unwrap();
+    let read = tools
+        .iter()
+        .find(|t| t.capability_id == "demo.read")
+        .unwrap();
+    let write = tools
+        .iter()
+        .find(|t| t.capability_id == "demo.write")
+        .unwrap();
     let destroy = tools
         .iter()
         .find(|t| t.capability_id == "demo.destroy")
@@ -371,7 +385,14 @@ fn mutating_without_approval_rejected_before_handler() {
         .block_on(invoke_capability_tool(
             &catalog,
             &tool,
-            CapabilityInvokeContext { identity: Identity::default(), tenant: forge_contracts::capability::TenantScope::SingleTenant, trace_id: None, idempotency_key: None, run_id: None, tool_call_key: None },
+            CapabilityInvokeContext {
+                identity: Identity::default(),
+                tenant: forge_contracts::capability::TenantScope::SingleTenant,
+                trace_id: None,
+                idempotency_key: None,
+                run_id: None,
+                tool_call_key: None,
+            },
             json!({"n": 1}),
             &AgentPrincipal::new("u1", ["demo.mutate.access"]),
         ))
@@ -404,7 +425,14 @@ fn destructive_without_required_idempotency_rejected() {
         .block_on(invoke_capability_tool(
             &catalog,
             &tool,
-            CapabilityInvokeContext { identity: Identity::default(), tenant: forge_contracts::capability::TenantScope::SingleTenant, trace_id: None, idempotency_key: Some("k1".into()), run_id: None, tool_call_key: None },
+            CapabilityInvokeContext {
+                identity: Identity::default(),
+                tenant: forge_contracts::capability::TenantScope::SingleTenant,
+                trace_id: None,
+                idempotency_key: Some("k1".into()),
+                run_id: None,
+                tool_call_key: None,
+            },
             json!({"n": 1}),
             &AgentPrincipal::new("u1", ["demo.destroy.access"]),
         ))
@@ -436,7 +464,14 @@ fn denied_permission_never_invokes_handler() {
         .block_on(invoke_capability_tool(
             &catalog,
             &tool,
-            CapabilityInvokeContext { identity: Identity::default(), tenant: forge_contracts::capability::TenantScope::SingleTenant, trace_id: None, idempotency_key: None, run_id: None, tool_call_key: None },
+            CapabilityInvokeContext {
+                identity: Identity::default(),
+                tenant: forge_contracts::capability::TenantScope::SingleTenant,
+                trace_id: None,
+                idempotency_key: None,
+                run_id: None,
+                tool_call_key: None,
+            },
             json!({"n": 1}),
             &AgentPrincipal::new("u1", ["other.access"]),
         ))
@@ -462,10 +497,10 @@ fn invalid_inputs_never_hit_invoker() {
     let tool = set.get("demo.query").expect("tool").clone();
 
     for bad in [
-        json!({}),                       // missing required
-        json!({"n": "x"}),               // wrong type
-        json!({"n": 1, "mode": "z"}),    // invalid enum
-        json!({"n": 1, "extra": true}),  // extra property
+        json!({}),                      // missing required
+        json!({"n": "x"}),              // wrong type
+        json!({"n": 1, "mode": "z"}),   // invalid enum
+        json!({"n": 1, "extra": true}), // extra property
     ] {
         let err = validate_capability_input(&tool, &bad).expect_err("bad input");
         assert_eq!(err.code(), ProjectionErrorCode::SchemaInvalid);
@@ -493,7 +528,14 @@ async fn invalid_output_hits_once_and_rejects() {
     let err = invoke_capability_tool(
         &catalog,
         &tool,
-        CapabilityInvokeContext { identity: Identity::default(), tenant: forge_contracts::capability::TenantScope::SingleTenant, trace_id: None, idempotency_key: None, run_id: None, tool_call_key: None },
+        CapabilityInvokeContext {
+            identity: Identity::default(),
+            tenant: forge_contracts::capability::TenantScope::SingleTenant,
+            trace_id: None,
+            idempotency_key: None,
+            run_id: None,
+            tool_call_key: None,
+        },
         json!({"n": 1}),
         &AgentPrincipal::new("u1", ["demo.query.access"]),
     )
@@ -582,7 +624,14 @@ async fn allowed_tool_invokes_catalog_binding_once() {
     let out = invoke_capability_tool(
         &catalog,
         &tool,
-        CapabilityInvokeContext { identity: Identity::default(), tenant: forge_contracts::capability::TenantScope::SingleTenant, trace_id: Some("t1".into()), idempotency_key: None, run_id: None, tool_call_key: None },
+        CapabilityInvokeContext {
+            identity: Identity::default(),
+            tenant: forge_contracts::capability::TenantScope::SingleTenant,
+            trace_id: Some("t1".into()),
+            idempotency_key: None,
+            run_id: None,
+            tool_call_key: None,
+        },
         json!({"n": 1}),
         &AgentPrincipal::new("u1", ["demo.query.access"]),
     )

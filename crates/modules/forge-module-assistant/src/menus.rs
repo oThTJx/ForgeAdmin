@@ -42,10 +42,7 @@ pub(crate) fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
 }
 
 pub(crate) fn permission_codes(include_kb: bool) -> Vec<String> {
-    let mut codes = vec![
-        PERMISSION_CHAT.into(),
-        PERMISSION_APPROVAL_REVIEW.into(),
-    ];
+    let mut codes = vec![PERMISSION_CHAT.into(), PERMISSION_APPROVAL_REVIEW.into()];
     if include_kb {
         codes.push(PERMISSION_KB.into());
     }

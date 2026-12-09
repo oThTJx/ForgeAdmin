@@ -1,7 +1,7 @@
 use forge_agent_postgres::{AgentRunClaim, MemoryClaimStore, ToolExecutionClaim};
 use forge_contracts::agent::{
-    AgentApprovalPolicy, AgentMessage, AgentRunState, AgentRunStore, ModelResponse, PendingToolCall,
-    TokenUsage, ToolCallKey, ToolExecutionStatus, ToolOrigin, ToolSchema,
+    AgentApprovalPolicy, AgentMessage, AgentRunState, AgentRunStore, ModelResponse,
+    PendingToolCall, TokenUsage, ToolCallKey, ToolExecutionStatus, ToolOrigin, ToolSchema,
 };
 use serde_json::json;
 
