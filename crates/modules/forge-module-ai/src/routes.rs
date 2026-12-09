@@ -707,10 +707,6 @@ pub fn protected_routes(state: AiHttpState) -> RouterContribution {
         .route(Method::GET, "/admin/ai/connections/{id}/credentials")
         .route(Method::POST, "/admin/ai/connections/{id}/credentials")
         .route(
-            Method::PUT,
-            "/admin/ai/connections/{id}/credentials/{credential_id}",
-        )
-        .route(
             Method::DELETE,
             "/admin/ai/connections/{id}/credentials/{credential_id}",
         )

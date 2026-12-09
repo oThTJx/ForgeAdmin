@@ -54,7 +54,8 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.api
       args:
-        CARGO_FEATURES: ${FORGE_CARGO_FEATURES:-}
+        # Admin Bundle enables forge.module.ai; compile it in by default.
+        CARGO_FEATURES: ${FORGE_CARGO_FEATURES:-module-ai}
     environment:
       FORGE_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/forge
       FORGE_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
