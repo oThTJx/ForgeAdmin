@@ -86,7 +86,7 @@ export function VerificationPolicyPanel({
     return response.data.filter((row) => row.channel === channel);
   }, [channel]);
   const inbox = useAsyncResource(
-    adminQueryKeys.integrations.verificationTestMessages,
+    adminQueryKeys.integrations.verificationTestMessages(channel),
     loadMessages,
     [] as TestMessage[],
   );

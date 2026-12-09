@@ -85,11 +85,14 @@ async fn test_mode_uses_inbox_without_provider_call() {
     let policies = Arc::new(MemoryVerificationPolicyStore::new());
     let inbox = Arc::new(MemoryVerificationTestInbox::with_pepper(b"pepper"));
     policies
-        .put(forge_module_integrations::VerificationPolicy::new(
-            VerificationChannel::Email,
-            true,
-            vec![],
-        ))
+        .put(
+            forge_module_integrations::VerificationPolicy::try_new(
+                VerificationChannel::Email,
+                true,
+                vec![],
+            )
+            .unwrap(),
+        )
         .await
         .unwrap();
 
@@ -108,11 +111,14 @@ async fn allowlist_uses_inbox_with_test_mode_off() {
     let policies = Arc::new(MemoryVerificationPolicyStore::new());
     let inbox = Arc::new(MemoryVerificationTestInbox::with_pepper(b"pepper"));
     policies
-        .put(forge_module_integrations::VerificationPolicy::new(
-            VerificationChannel::Email,
-            false,
-            vec!["member@example.com".into()],
-        ))
+        .put(
+            forge_module_integrations::VerificationPolicy::try_new(
+                VerificationChannel::Email,
+                false,
+                vec!["member@example.com".into()],
+            )
+            .unwrap(),
+        )
         .await
         .unwrap();
 
@@ -130,11 +136,14 @@ async fn non_allowlisted_uses_live_provider() {
     let policies = Arc::new(MemoryVerificationPolicyStore::new());
     let inbox = Arc::new(MemoryVerificationTestInbox::with_pepper(b"pepper"));
     policies
-        .put(forge_module_integrations::VerificationPolicy::new(
-            VerificationChannel::Email,
-            false,
-            vec!["tester@example.com".into()],
-        ))
+        .put(
+            forge_module_integrations::VerificationPolicy::try_new(
+                VerificationChannel::Email,
+                false,
+                vec!["tester@example.com".into()],
+            )
+            .unwrap(),
+        )
         .await
         .unwrap();
 

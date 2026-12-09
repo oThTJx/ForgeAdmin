@@ -503,7 +503,7 @@ async fn test_one(
     Ok(Json(json!({
         "ok": ok,
         "provider_key": provider_key,
-        "mode": "connectivity",
+        "mode": def.probe_mode,
         "target": target,
         "error": err,
     })))
@@ -566,14 +566,9 @@ async fn put_verification_policy(
     let channel = parse_verification_channel(&channel)?;
     require_kind_write(&user, channel.as_str())?;
     let before = policies.get(channel).await.map_err(WebError::Internal)?;
-    let updated = policies
-        .put(VerificationPolicy::new(
-            channel,
-            body.test_mode,
-            body.test_recipients,
-        ))
-        .await
+    let policy = VerificationPolicy::try_new(channel, body.test_mode, body.test_recipients)
         .map_err(WebError::BadRequest)?;
+    let updated = policies.put(policy).await.map_err(WebError::BadRequest)?;
     append_audit(
         &*audit,
         Some(&user.user.id),

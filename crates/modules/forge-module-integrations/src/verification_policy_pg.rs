@@ -32,18 +32,14 @@ impl VerificationPolicyStore for PgVerificationPolicyStore {
         .await
         .map_err(|error| error.to_string())?;
         let Some(row) = row else {
-            return Ok(VerificationPolicy::new(channel, false, Vec::new()));
+            return VerificationPolicy::try_new(channel, false, Vec::new());
         };
-        Ok(VerificationPolicy::new(
-            channel,
-            row.get("test_mode"),
-            row.get("test_recipients"),
-        ))
+        VerificationPolicy::try_new(channel, row.get("test_mode"), row.get("test_recipients"))
     }
 
     async fn put(&self, policy: VerificationPolicy) -> Result<VerificationPolicy, String> {
         let normalized =
-            VerificationPolicy::new(policy.channel, policy.test_mode, policy.test_recipients);
+            VerificationPolicy::try_new(policy.channel, policy.test_mode, policy.test_recipients)?;
         sqlx::query(
             r#"INSERT INTO forge_verification_policies
                  (channel, test_mode, test_recipients, updated_at)

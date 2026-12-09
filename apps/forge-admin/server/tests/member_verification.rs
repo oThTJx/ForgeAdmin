@@ -98,15 +98,18 @@ async fn test_state(
     }
     let policies = Arc::new(MemoryVerificationPolicyStore::new());
     policies
-        .put(VerificationPolicy::new(
-            VerificationChannel::Sms,
-            test_mode,
-            if test_mode {
-                vec![destination.into()]
-            } else {
-                vec![]
-            },
-        ))
+        .put(
+            VerificationPolicy::try_new(
+                VerificationChannel::Sms,
+                test_mode,
+                if test_mode {
+                    vec![destination.into()]
+                } else {
+                    vec![]
+                },
+            )
+            .unwrap(),
+        )
         .await
         .unwrap();
     let inbox = Arc::new(MemoryVerificationTestInbox::with_pepper(b"test-inbox"));
@@ -230,11 +233,7 @@ async fn test_delivery_rejects_normal_member() {
         .unwrap();
     let policies = Arc::new(MemoryVerificationPolicyStore::new());
     policies
-        .put(VerificationPolicy::new(
-            VerificationChannel::Sms,
-            true,
-            vec![],
-        ))
+        .put(VerificationPolicy::try_new(VerificationChannel::Sms, true, vec![]).unwrap())
         .await
         .unwrap();
     let inbox = Arc::new(MemoryVerificationTestInbox::with_pepper(b"test-inbox"));

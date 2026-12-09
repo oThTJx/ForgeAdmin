@@ -8,15 +8,18 @@ use forge_module_messaging_api::VerificationChannel;
 async fn policy_is_channel_scoped_and_normalizes_recipients() {
     let store = MemoryVerificationPolicyStore::new();
     store
-        .put(VerificationPolicy::new(
-            VerificationChannel::Email,
-            true,
-            vec![
-                " Member@Example.COM ".into(),
-                "tester@example.com".into(),
-                "member@example.com".into(),
-            ],
-        ))
+        .put(
+            VerificationPolicy::try_new(
+                VerificationChannel::Email,
+                true,
+                vec![
+                    " Member@Example.COM ".into(),
+                    "tester@example.com".into(),
+                    "member@example.com".into(),
+                ],
+            )
+            .unwrap(),
+        )
         .await
         .unwrap();
     let email = store.get(VerificationChannel::Email).await.unwrap();
@@ -28,6 +31,16 @@ async fn policy_is_channel_scoped_and_normalizes_recipients() {
     );
     assert!(!sms.test_mode);
     assert!(sms.test_recipients.is_empty());
+}
+
+#[test]
+fn invalid_allowlist_entries_are_rejected() {
+    assert!(VerificationPolicy::try_new(
+        VerificationChannel::Email,
+        false,
+        vec!["not-an-email".into()],
+    )
+    .is_err());
 }
 
 #[tokio::test]

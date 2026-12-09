@@ -19,20 +19,20 @@ pub struct VerificationPolicy {
 }
 
 impl VerificationPolicy {
-    pub fn new(
+    pub fn try_new(
         channel: VerificationChannel,
         test_mode: bool,
         test_recipients: Vec<String>,
-    ) -> Self {
-        let recipients: BTreeSet<_> = test_recipients
-            .into_iter()
-            .filter_map(|raw| normalize_verification_destination(channel, &raw).ok())
-            .collect();
-        Self {
+    ) -> Result<Self, String> {
+        let mut recipients = BTreeSet::new();
+        for raw in test_recipients {
+            recipients.insert(normalize_verification_destination(channel, &raw)?);
+        }
+        Ok(Self {
             channel,
             test_mode,
             test_recipients: recipients.into_iter().collect(),
-        }
+        })
     }
 }
 
@@ -62,12 +62,15 @@ impl VerificationPolicyStore for MemoryVerificationPolicyStore {
             .await
             .get(channel.as_str())
             .cloned()
-            .unwrap_or_else(|| VerificationPolicy::new(channel, false, Vec::new())))
+            .unwrap_or_else(|| {
+                VerificationPolicy::try_new(channel, false, Vec::new())
+                    .expect("empty policy is valid")
+            }))
     }
 
     async fn put(&self, policy: VerificationPolicy) -> Result<VerificationPolicy, String> {
         let normalized =
-            VerificationPolicy::new(policy.channel, policy.test_mode, policy.test_recipients);
+            VerificationPolicy::try_new(policy.channel, policy.test_mode, policy.test_recipients)?;
         self.policies
             .lock()
             .await

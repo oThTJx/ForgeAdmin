@@ -116,6 +116,7 @@ pub struct SmtpEmailTransport {
     mailer: AsyncSmtpTransport<Tokio1Executor>,
     from: Mailbox,
     reply_to: Option<Mailbox>,
+    timeout: Duration,
 }
 
 impl SmtpEmailTransport {
@@ -145,11 +146,12 @@ impl SmtpEmailTransport {
         if let (Some(user), Some(pass)) = (cfg.username.as_ref(), cfg.password.as_ref()) {
             builder = builder.credentials(Credentials::new(user.clone(), pass.clone()));
         }
-        builder = builder.timeout(Some(cfg.timeout));
+        builder = builder.timeout(Some(cfg.connection_timeout));
         Ok(Self {
             mailer: builder.build(),
             from,
             reply_to: cfg.reply_to.clone(),
+            timeout: cfg.timeout,
         })
     }
 
@@ -197,9 +199,9 @@ impl EmailTransport for SmtpEmailTransport {
                 .header(ContentType::TEXT_PLAIN)
                 .body(body.to_string())
                 .map_err(|e| ApiError::Internal(format!("build email: {e}")))?;
-            self.mailer
-                .send(email)
+            tokio::time::timeout(self.timeout, self.mailer.send(email))
                 .await
+                .map_err(|_| ApiError::Internal("smtp send timed out".into()))?
                 .map_err(|e| ApiError::Internal(format!("smtp send: {e}")))?;
             tracing::info!(channel = "email", %to, %subject, driver = "smtp", "messaging deliver");
             Ok(())
@@ -224,11 +226,18 @@ impl VerificationDelivery for SmtpEmailTransport {
                     VerificationDeliveryError::InvalidConfiguration(error)
                 }
             })?;
-            self.mailer.send(email).await.map_err(|error| {
-                VerificationDeliveryError::OutcomeUnknown(format!(
-                    "smtp verification send: {error}"
-                ))
-            })?;
+            tokio::time::timeout(self.timeout, self.mailer.send(email))
+                .await
+                .map_err(|_| {
+                    VerificationDeliveryError::OutcomeUnknown(
+                        "smtp verification send timed out".into(),
+                    )
+                })?
+                .map_err(|error| {
+                    VerificationDeliveryError::OutcomeUnknown(format!(
+                        "smtp verification send: {error}"
+                    ))
+                })?;
             Ok(VerificationDeliveryReceipt {
                 mode: forge_module_messaging_api::VerificationDeliveryMode::Live,
                 provider_request_id: None,

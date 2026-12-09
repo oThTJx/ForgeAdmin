@@ -105,6 +105,10 @@ impl VerificationSecret {
         ))
     }
 
+    pub fn scope_key(&self, scope: &str) -> String {
+        self.mac(format!("forge.verification-scope\0{scope}"))
+    }
+
     fn mac(&self, message: String) -> String {
         let mut mac = HmacSha256::new_from_slice(&self.key).expect("32-byte HMAC key");
         mac.update(message.as_bytes());

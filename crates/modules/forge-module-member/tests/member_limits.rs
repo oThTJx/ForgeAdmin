@@ -6,7 +6,7 @@ use std::time::Duration;
 #[tokio::test]
 async fn logout_invalidates_session() {
     let store = MemoryMemberStore::new();
-    let member = store.create(None, "p").await.unwrap();
+    let member = store.create_with_identity(None, "p").await.unwrap();
     let token = store
         .issue_session(&member.id, Duration::from_secs(600))
         .await
@@ -19,7 +19,7 @@ async fn logout_invalidates_session() {
 #[tokio::test]
 async fn profile_update() {
     let store = MemoryMemberStore::new();
-    let member = store.create(None, "old").await.unwrap();
+    let member = store.create_with_identity(None, "old").await.unwrap();
     let updated = store
         .update_profile(
             &member.id,

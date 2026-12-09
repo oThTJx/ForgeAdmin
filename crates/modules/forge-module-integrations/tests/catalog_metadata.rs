@@ -104,3 +104,15 @@ fn s3_catalog_exposes_addressing_and_credential_modes() {
             && field.required_when == Some(("credential_mode", "assume_role"))
     }));
 }
+
+#[test]
+fn sms_verification_providers_are_explicit_delivery_probes() {
+    for key in ["aliyun_sms", "tencent_sms"] {
+        let provider = find_provider(key).expect("SMS provider");
+        assert_eq!(provider.probe_mode, "delivery");
+        assert!(provider
+            .fields
+            .iter()
+            .any(|field| field.key == "template_code" || field.key == "template_id"));
+    }
+}

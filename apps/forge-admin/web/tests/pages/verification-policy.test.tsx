@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
 import { VerificationPolicyPanel } from "../../src/admin/modules/integrations/VerificationPolicyPanel";
+import { adminQueryKeys } from "../../src/admin/query/keys";
 
 const api = vi.hoisted(() => ({
   verificationPolicies: vi.fn(),
@@ -91,6 +92,12 @@ describe("VerificationPolicyPanel", () => {
   });
 
   afterEach(() => cleanup());
+
+  it("keys email and SMS test inboxes separately", () => {
+    expect(adminQueryKeys.integrations.verificationTestMessages("email")).not.toEqual(
+      adminQueryKeys.integrations.verificationTestMessages("sms"),
+    );
+  });
 
   it("saves a normalized allowlist and keeps channels isolated", async () => {
     wrap();

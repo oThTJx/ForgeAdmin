@@ -263,7 +263,7 @@ impl VerificationService {
 
     async fn hit_limit(&self, scope: String, max: usize) -> Result<(), VerificationServiceError> {
         self.rate_limits
-            .hit(&scope, max, 600, (self.clock)())
+            .hit(&self.secret.scope_key(&scope), max, 600, (self.clock)())
             .await
             .map_err(|error| match error {
                 VerificationError::RateLimited(message) => {

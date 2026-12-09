@@ -32,6 +32,11 @@ vi.mock("@/forge-client", () => ({
   },
 }));
 
+vi.mock("@/admin", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/admin")>()),
+  useIdentity: () => ({ data: { permissions: ["member.update"] } }),
+}));
+
 describe("MembersPage", () => {
   beforeAll(async () => {
     Object.defineProperty(window, "matchMedia", {

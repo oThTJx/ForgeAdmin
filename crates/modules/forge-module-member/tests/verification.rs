@@ -40,6 +40,11 @@ fn code_and_destination_digests_depend_on_pepper() {
         left.code_hash(&destination, "123456"),
         right.code_hash(&destination, "123456")
     );
+    assert_eq!(left.scope_key("send:sms:+8613900000000").len(), 64);
+    assert_ne!(
+        left.scope_key("send:sms:+8613900000000"),
+        "send:sms:+8613900000000"
+    );
 }
 
 #[tokio::test]

@@ -384,9 +384,10 @@ pub fn catalog() -> &'static [ProviderDef] {
             kind: "sms",
             title_zh: "阿里云短信",
             title_en: "Aliyun SMS",
-            description_zh: "通过已审核的签名和模板发送业务短信。",
-            description_en: "Sends business SMS through approved signatures and templates.",
-            probe_mode: "validation",
+            description_zh: "通过已审核的签名和模板发送验证码短信。",
+            description_en:
+                "Sends verification-code SMS through approved signatures and templates.",
+            probe_mode: "delivery",
             fields: ALIYUN_SMS_FIELDS,
         },
         ProviderDef {
@@ -394,9 +395,10 @@ pub fn catalog() -> &'static [ProviderDef] {
             kind: "sms",
             title_zh: "腾讯云短信",
             title_en: "Tencent SMS",
-            description_zh: "通过腾讯云短信应用发送业务短信。",
-            description_en: "Sends business SMS through a Tencent Cloud SMS application.",
-            probe_mode: "validation",
+            description_zh: "通过腾讯云短信应用发送验证码短信。",
+            description_en:
+                "Sends verification-code SMS through a Tencent Cloud SMS application.",
+            probe_mode: "delivery",
             fields: TENCENT_SMS_FIELDS,
         },
         ProviderDef {

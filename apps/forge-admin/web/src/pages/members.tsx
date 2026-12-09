@@ -1,4 +1,9 @@
-import { defaultProTableOptions, DIALOG_WIDTHS } from "@/admin";
+import {
+  defaultProTableOptions,
+  DIALOG_WIDTHS,
+  hasPermission,
+  useIdentity,
+} from "@/admin";
 import { ProTable, type ActionType, type ProColumns, type ProFormInstance } from "@ant-design/pro-components";
 import { adminQueryKeys } from "@/admin/query/keys";
 import { useProTableCache } from "@/admin/query/pro-table";
@@ -33,6 +38,8 @@ type MemberListInput = {
 export function MembersPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
+  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const canUpdate = hasPermission(identity?.permissions ?? [], "member", "update");
   const actionRef = useRef<ActionType>(null);
   const searchFormRef = useRef<ProFormInstance | undefined>(undefined);
   const [pageSize, setPageSize] = useState(20);
@@ -336,12 +343,16 @@ export function MembersPage() {
               </div>
             </div>
             <Space wrap>
-              <Button
-                loading={acting}
-                onClick={() => void runAction("test-only")}
-              >
-                {detail.test_only ? t("members.clearTestOnly") : t("members.markTestOnly")}
-              </Button>
+              {canUpdate ? (
+                <Button
+                  loading={acting}
+                  onClick={() => void runAction("test-only")}
+                >
+                  {detail.test_only
+                    ? t("members.clearTestOnly")
+                    : t("members.markTestOnly")}
+                </Button>
+              ) : null}
               {detail.status === "active" ? (
                 <Popconfirm
                   title={`${t("members.disable")}?`}

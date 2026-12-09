@@ -301,7 +301,7 @@ async fn wechat_mnp_login(
                 Some(m) => m,
                 None => {
                     let m = store
-                        .create(None, "微信用户")
+                        .create_with_identity(None, "微信用户")
                         .await
                         .map_err(WebError::Internal)?;
                     store
@@ -321,7 +321,7 @@ async fn wechat_mnp_login(
             Some(m) => m,
             None => {
                 let m = store
-                    .create(None, "微信用户")
+                    .create_with_identity(None, "微信用户")
                     .await
                     .map_err(WebError::Internal)?;
                 store
@@ -377,7 +377,7 @@ async fn wechat_oa_login(
                     m
                 } else {
                     let m = store
-                        .create(None, "公众号用户")
+                        .create_with_identity(None, "公众号用户")
                         .await
                         .map_err(WebError::Internal)?;
                     store
@@ -388,7 +388,7 @@ async fn wechat_oa_login(
                 }
             } else {
                 let m = store
-                    .create(None, "公众号用户")
+                    .create_with_identity(None, "公众号用户")
                     .await
                     .map_err(WebError::Internal)?;
                 store
@@ -470,7 +470,7 @@ async fn oauth_callback(
         Some(m) => m,
         None => {
             let m = store
-                .create(None, &format!("{provider}用户"))
+                .create_with_identity(None, &format!("{provider}用户"))
                 .await
                 .map_err(WebError::Internal)?;
             store

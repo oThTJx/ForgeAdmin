@@ -191,14 +191,6 @@ impl MemberStore for PgMemberStore {
         })
     }
 
-    async fn create(&self, mobile: Option<String>, nickname: &str) -> Result<Member, String> {
-        let identity = match mobile {
-            Some(mobile) => Some(MemberIdentity::mobile(&mobile)?),
-            None => None,
-        };
-        self.create_with_identity(identity, nickname).await
-    }
-
     async fn bind_social(
         &self,
         member_id: &str,

@@ -69,7 +69,6 @@ pub trait MemberStore: Send + Sync {
         identity: Option<MemberIdentity>,
         nickname: &str,
     ) -> Result<Member, String>;
-    async fn create(&self, mobile: Option<String>, nickname: &str) -> Result<Member, String>;
     async fn bind_social(
         &self,
         member_id: &str,
@@ -274,14 +273,6 @@ impl MemberStore for MemoryMemberStore {
             self.by_mobile.lock().await.insert(m, id);
         }
         Ok(member)
-    }
-
-    async fn create(&self, mobile: Option<String>, nickname: &str) -> Result<Member, String> {
-        let identity = match mobile {
-            Some(mobile) => Some(MemberIdentity::mobile(&mobile)?),
-            None => None,
-        };
-        self.create_with_identity(identity, nickname).await
     }
 
     async fn bind_social(
