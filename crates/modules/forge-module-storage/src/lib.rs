@@ -1,12 +1,19 @@
 //! File storage Module: metadata-backed direct uploads, provider/fingerprint
 //! routing, streaming download, and local or S3/OSS-compatible bytes.
 
+mod format;
+mod policy;
 mod routes;
 mod store;
 
 #[cfg(feature = "postgres")]
 mod pg_store;
 
+pub use format::{format_catalog, FileFormat, FormatDescriptor, FormatKind};
+pub use policy::{
+    resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, EffectiveUploadPolicy,
+    PolicyValidationError, UploadBoundary, UploadPolicy, UploadPolicyOverrides, DEFAULT_POLICY_KEY,
+};
 pub use routes::{
     protected_routes as storage_protected_routes, public_routes as storage_public_routes,
     SharedStorage, StorageHttpState,
