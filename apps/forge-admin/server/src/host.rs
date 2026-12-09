@@ -263,10 +263,11 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let integrations_route_parts = integrations_slots
         .as_ref()
         .map(|(store, apply, config)| (store.clone(), apply.clone(), config.clone()));
-    let integrations_slots = integrations_slots.map(|(store, apply, _config)| {
+    let mut integrations_slots = integrations_slots.map(|(store, apply, _config)| {
         wiring::modules::IntegrationsAssembleSlots {
             connections: forge_module_integrations::ConnectionStoreSlot(store),
             apply: forge_module_integrations::OptionalApplySlot(Some(apply)),
+            config_change: forge_module_integrations::IntegrationConfigChangeSlot(None),
             secrets: forge_module_integrations::platform_secrets_slot(platform_secrets.clone()),
         }
     });
@@ -287,29 +288,49 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 forge_module_payment_api::PaymentAdapterRegistry::new(Vec::new())
                     .map_err(|error| error.to_string())?,
             );
+            let verifiers = Arc::new(
+                forge_module_payment_api::PaymentNotificationVerifierRegistry::new(Vec::new())
+                    .map_err(|error| error.to_string())?,
+            );
             let resolvers = Arc::new(
                 forge_module_payment_api::PayableResolverRegistry::new(Vec::new())
                     .map_err(|error| error.to_string())?,
             );
+            let runtime = Arc::new(forge_module_payment::PaymentRuntime::empty());
+            let loader = Arc::new(forge_module_payment::PaymentRuntimeLoader::new(
+                store.clone(),
+                catalog.clone(),
+                adapters,
+                verifiers,
+            ));
+            for tenant_id in store
+                .list_tenant_ids()
+                .await
+                .map_err(|error| format!("payment tenant discovery: {error}"))?
+            {
+                loader.reload(&runtime, &tenant_id).await.map_err(|error| {
+                    format!("payment runtime snapshot for tenant `{tenant_id}`: {error}")
+                })?;
+            }
             let service: Arc<dyn forge_module_payment_api::PaymentService> =
                 Arc::new(forge_module_payment::DefaultPaymentService::new(
                     store.clone(),
-                    adapters.clone(),
+                    runtime.clone(),
                     resolvers,
-                    catalog.clone(),
                     Arc::new(forge_module_payment::SystemPaymentClock),
                     Arc::new(forge_module_payment::UuidPaymentIdGenerator),
                 ));
             let webhooks = Arc::new(forge_module_payment::PaymentWebhookService::new(
                 store.clone(),
-                adapters,
-                catalog,
+                runtime.clone(),
                 Arc::new(forge_module_payment::SystemPaymentClock),
                 Arc::new(forge_module_payment::UuidPaymentIdGenerator),
             ));
             Some(forge_module_payment::PaymentAssembleSlots {
-                runtime: forge_module_payment::PaymentRuntime {
+                runtime: forge_module_payment::PaymentModuleRuntime {
                     store,
+                    runtime,
+                    loader,
                     service,
                     webhooks,
                 },
@@ -318,6 +339,21 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             None
         }
     };
+
+    #[cfg(feature = "module-payment")]
+    let integration_config_change = forge_module_integrations::IntegrationConfigChangeSlot(
+        payment_slots.as_ref().map(|slots| {
+            Arc::new(HostPaymentConfigChange {
+                runtime: slots.runtime.runtime.clone(),
+                loader: slots.runtime.loader.clone(),
+            }) as Arc<dyn forge_module_integrations::IntegrationConfigChange>
+        }),
+    );
+    #[cfg(not(feature = "module-payment"))]
+    let integration_config_change = forge_module_integrations::IntegrationConfigChangeSlot(None);
+    if let Some(slots) = integrations_slots.as_mut() {
+        slots.config_change = integration_config_change.clone();
+    }
 
     let extra = wiring::modules::ExtraAssembleSlots {
         integration_catalog,
@@ -570,6 +606,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 |(connections, apply, config)| forge_module_integrations::IntegrationsHttpState {
                     connections: connections.clone(),
                     apply: apply.clone(),
+                    config_change: integration_config_change.clone(),
                     audit: audit.clone(),
                     config: config.clone(),
                 },
@@ -717,6 +754,36 @@ fn resolve_integrations_pepper(
         return Ok(b"forge-dev-FORGE_INTEGRATIONS_PEPPER-pepper".to_vec());
     }
     Err("FORGE_INTEGRATIONS_PEPPER is required for non-loopback binds".into())
+}
+
+#[cfg(feature = "module-payment")]
+struct HostPaymentConfigChange {
+    runtime: Arc<forge_module_payment::PaymentRuntime>,
+    loader: Arc<forge_module_payment::PaymentRuntimeLoader>,
+}
+
+#[cfg(feature = "module-payment")]
+#[async_trait::async_trait]
+impl forge_module_integrations::IntegrationConfigChange for HostPaymentConfigChange {
+    async fn apply(&self, tenant_id: Option<&str>) -> Result<(), String> {
+        match tenant_id {
+            Some(tenant_id) => self
+                .loader
+                .reload(&self.runtime, tenant_id)
+                .await
+                .map(|_| ())
+                .map_err(|error| error.to_string()),
+            None => {
+                for tenant_id in self.runtime.tenants().await {
+                    self.loader
+                        .reload(&self.runtime, &tenant_id)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                }
+                Ok(())
+            }
+        }
+    }
 }
 
 #[cfg(feature = "member")]

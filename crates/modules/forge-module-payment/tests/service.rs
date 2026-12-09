@@ -1,17 +1,18 @@
 use forge_module_integrations_api::{
-    ApplicationId, IntegrationApplication, IntegrationApplicationType, IntegrationCatalog,
-    IntegrationFuture, IntegrationSnapshot, MerchantCredential, MerchantCredentialId, ProviderKey,
+    ApplicationId, IntegrationApplication, IntegrationApplicationType, IntegrationSnapshot,
+    MerchantCredential, MerchantCredentialId, ProviderKey,
 };
 use forge_module_payment::{
-    DefaultPaymentService, MemoryPaymentStore, PaymentBindingRecord, PaymentClock,
-    PaymentIdGenerator, PaymentMethodRecord, PaymentStore,
+    DefaultPaymentService, MemoryPaymentStore, PaymentBindingRecord, PaymentBindingRuntime,
+    PaymentClock, PaymentIdGenerator, PaymentMethodRecord, PaymentMethodRuntime, PaymentRuntime,
+    PaymentRuntimeSnapshot, PaymentStore,
 };
 use forge_module_payment_api::{
     CreatePaymentInput, PayableRef, PayableResolver, PayableResolverRegistry, PayableSnapshot,
-    PaymentAction, PaymentAdapter, PaymentAdapterRegistry, PaymentAttemptStatus, PaymentBindingId,
-    PaymentContext, PaymentError, PaymentFuture, PaymentMethodId, PaymentOrderRequest,
+    PaymentAction, PaymentAdapter, PaymentAttemptStatus, PaymentBindingId, PaymentContext,
+    PaymentError, PaymentFuture, PaymentMethodId, PaymentNotificationVerifier, PaymentOrderRequest,
     PaymentOrderResult, PaymentPrincipal, PaymentQuery, PaymentQueryResult, PaymentScene,
-    PaymentService,
+    PaymentService, RawNotification, VerifiedNotification,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -30,26 +31,6 @@ impl PaymentIdGenerator for SequentialIds {
     fn next_id(&self, prefix: &str) -> String {
         let value = self.0.fetch_add(1, Ordering::SeqCst);
         format!("{prefix}_{value}")
-    }
-}
-
-struct Catalog {
-    snapshot: IntegrationSnapshot,
-}
-
-impl IntegrationCatalog for Catalog {
-    fn load_snapshot<'a>(
-        &'a self,
-        _tenant_id: &'a str,
-    ) -> IntegrationFuture<'a, IntegrationSnapshot> {
-        Box::pin(async { Ok(self.snapshot.clone()) })
-    }
-
-    fn load_application<'a>(
-        &'a self,
-        id: &'a ApplicationId,
-    ) -> IntegrationFuture<'a, Option<IntegrationApplication>> {
-        Box::pin(async move { Ok(self.snapshot.application(id).cloned()) })
     }
 }
 
@@ -76,6 +57,7 @@ impl PayableResolver for OrdersResolver {
     }
 }
 
+#[derive(Clone, Copy)]
 enum AdapterMode {
     Success,
     Timeout,
@@ -83,11 +65,12 @@ enum AdapterMode {
 
 struct FakeAdapter {
     mode: AdapterMode,
+    scene: PaymentScene,
 }
 
 impl PaymentAdapter for FakeAdapter {
     fn scene(&self) -> PaymentScene {
-        PaymentScene::WechatNative
+        self.scene
     }
 
     fn capabilities(&self) -> forge_module_payment_api::AdapterCapabilities {
@@ -140,76 +123,128 @@ impl PaymentAdapter for FakeAdapter {
     }
 }
 
-fn fixture_catalog() -> Arc<dyn IntegrationCatalog> {
-    Arc::new(Catalog {
-        snapshot: IntegrationSnapshot {
-            generation: 1,
-            applications: vec![IntegrationApplication {
-                id: ApplicationId::new("app-1"),
-                tenant_id: "acme".into(),
-                connection_id: "conn-app".into(),
-                provider: ProviderKey::wechat(),
-                app_type: IntegrationApplicationType::WechatMiniProgram,
-                app_id: "wx_mnp".into(),
-                display_name: "Mini Program".into(),
-                enabled: true,
-                config_version: 1,
-            }],
-            merchants: vec![MerchantCredential {
-                id: MerchantCredentialId::new("merchant-1"),
-                tenant_id: "acme".into(),
-                connection_id: "conn-merchant".into(),
-                provider: ProviderKey::wechat(),
-                merchant_id: "mch-1".into(),
-                display_name: "Merchant".into(),
-                enabled: true,
-                config_version: 1,
-            }],
-            trust_keys: Vec::new(),
-        },
-    })
+struct NoopVerifier;
+
+impl PaymentNotificationVerifier for NoopVerifier {
+    fn provider(&self) -> ProviderKey {
+        ProviderKey::wechat()
+    }
+
+    fn verify_notification<'a>(
+        &'a self,
+        _context: &'a forge_module_payment_api::NotificationContext,
+        _raw: RawNotification,
+    ) -> PaymentFuture<'a, VerifiedNotification> {
+        Box::pin(async { Err(PaymentError::SignatureInvalid("noop".into())) })
+    }
+}
+
+fn integration_fixture() -> IntegrationSnapshot {
+    IntegrationSnapshot {
+        generation: 1,
+        applications: vec![IntegrationApplication {
+            id: ApplicationId::new("app-1"),
+            tenant_id: "acme".into(),
+            connection_id: "conn-app".into(),
+            provider: ProviderKey::wechat(),
+            app_type: IntegrationApplicationType::WechatMiniProgram,
+            app_id: "wx_mnp".into(),
+            display_name: "Mini Program".into(),
+            enabled: true,
+            config_version: 1,
+        }],
+        merchants: vec![MerchantCredential {
+            id: MerchantCredentialId::new("merchant-1"),
+            tenant_id: "acme".into(),
+            connection_id: "conn-merchant".into(),
+            provider: ProviderKey::wechat(),
+            merchant_id: "mch-1".into(),
+            display_name: "Merchant".into(),
+            enabled: true,
+            config_version: 1,
+        }],
+        trust_keys: Vec::new(),
+    }
 }
 
 async fn fixture_service(mode: AdapterMode, amount_minor: i64) -> DefaultPaymentService {
     let store = Arc::new(MemoryPaymentStore::new());
-    store
-        .upsert_binding(PaymentBindingRecord {
-            id: PaymentBindingId::new("binding-1"),
-            public_id: "binding-public-1".into(),
+    let integration_snapshot = integration_fixture();
+    let binding = PaymentBindingRecord {
+        id: PaymentBindingId::new("binding-1"),
+        public_id: "binding-public-1".into(),
+        tenant_id: "acme".into(),
+        application_id: "app-1".into(),
+        merchant_credential_id: "merchant-1".into(),
+        enabled: true,
+    };
+    store.upsert_binding(binding.clone()).await.unwrap();
+    let mut methods = Vec::new();
+    for method_id in ["pm_wechat_native", "pm_other"] {
+        let scene = if method_id == "pm_other" {
+            PaymentScene::WechatH5
+        } else {
+            PaymentScene::WechatNative
+        };
+        let method = PaymentMethodRecord {
+            id: PaymentMethodId::new(method_id),
             tenant_id: "acme".into(),
-            application_id: "app-1".into(),
-            merchant_credential_id: "merchant-1".into(),
+            binding_id: PaymentBindingId::new("binding-1"),
+            provider: ProviderKey::wechat(),
+            scene,
+            display_name: method_id.into(),
+            allowed_return_urls: Vec::new(),
             enabled: true,
-        })
+            config_version: 1,
+        };
+        store.upsert_method(method.clone()).await.unwrap();
+        methods.push(PaymentMethodRuntime {
+            method,
+            binding: binding.clone(),
+            context: PaymentContext {
+                tenant_id: "acme".into(),
+                binding_id: "binding-1".into(),
+                binding_public_id: "binding-public-1".into(),
+                provider: ProviderKey::wechat(),
+                scene,
+                application: integration_snapshot.applications[0].clone(),
+                merchant: integration_snapshot.merchants[0].clone(),
+                merchant_key_version_id: "merchant-1:1".into(),
+                config_version: 1,
+                trust_keys: Vec::new(),
+            },
+            adapter: Arc::new(FakeAdapter { mode, scene }),
+        });
+    }
+    let runtime = Arc::new(PaymentRuntime::empty());
+    runtime
+        .replace(PaymentRuntimeSnapshot::candidate(
+            1,
+            "acme",
+            methods,
+            vec![PaymentBindingRuntime {
+                binding,
+                context: forge_module_payment_api::NotificationContext {
+                    tenant_id: "acme".into(),
+                    binding_id: "binding-1".into(),
+                    binding_public_id: "binding-public-1".into(),
+                    provider: ProviderKey::wechat(),
+                    application: integration_snapshot.applications[0].clone(),
+                    merchant: integration_snapshot.merchants[0].clone(),
+                    config_version: 1,
+                    trust_keys: Vec::new(),
+                },
+                verifier: Arc::new(NoopVerifier),
+            }],
+        ))
         .await
         .unwrap();
-    for method_id in ["pm_wechat_native", "pm_other"] {
-        store
-            .upsert_method(PaymentMethodRecord {
-                id: PaymentMethodId::new(method_id),
-                tenant_id: "acme".into(),
-                binding_id: PaymentBindingId::new("binding-1"),
-                provider: ProviderKey::wechat(),
-                scene: if method_id == "pm_other" {
-                    PaymentScene::WechatH5
-                } else {
-                    PaymentScene::WechatNative
-                },
-                display_name: method_id.into(),
-                allowed_return_urls: Vec::new(),
-                enabled: true,
-                config_version: 1,
-            })
-            .await
-            .unwrap();
-    }
     DefaultPaymentService::new(
         store,
-        Arc::new(PaymentAdapterRegistry::new(vec![Arc::new(FakeAdapter { mode })]).unwrap()),
+        runtime,
         Arc::new(
             PayableResolverRegistry::new(vec![Arc::new(OrdersResolver { amount_minor })]).unwrap(),
         ),
-        fixture_catalog(),
         Arc::new(FixedClock),
         Arc::new(SequentialIds(AtomicU64::new(1))),
     )

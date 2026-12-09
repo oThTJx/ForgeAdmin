@@ -23,6 +23,33 @@ pub struct PaymentContext {
     pub trust_keys: Vec<ProviderTrustKey>,
 }
 
+impl PaymentContext {
+    pub fn notification_context(&self) -> NotificationContext {
+        NotificationContext {
+            tenant_id: self.tenant_id.clone(),
+            binding_id: self.binding_id.clone(),
+            binding_public_id: self.binding_public_id.clone(),
+            provider: self.provider.clone(),
+            application: self.application.clone(),
+            merchant: self.merchant.clone(),
+            config_version: self.config_version,
+            trust_keys: self.trust_keys.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct NotificationContext {
+    pub tenant_id: String,
+    pub binding_id: String,
+    pub binding_public_id: String,
+    pub provider: ProviderKey,
+    pub application: IntegrationApplication,
+    pub merchant: MerchantCredential,
+    pub config_version: u64,
+    pub trust_keys: Vec<ProviderTrustKey>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdapterCapabilities {
     pub create_order: bool,
@@ -181,6 +208,16 @@ pub trait PaymentAdapter: Send + Sync {
     }
 }
 
+pub trait PaymentNotificationVerifier: Send + Sync {
+    fn provider(&self) -> ProviderKey;
+
+    fn verify_notification<'a>(
+        &'a self,
+        context: &'a NotificationContext,
+        raw: RawNotification,
+    ) -> PaymentFuture<'a, VerifiedNotification>;
+}
+
 fn unsupported<T: 'static>(capability: &'static str) -> PaymentFuture<'static, T> {
     Box::pin(async move { Err(PaymentError::UnsupportedCapability(capability.into())) })
 }
@@ -225,5 +262,49 @@ impl PaymentAdapterRegistry {
             .filter(|(scene, _)| &scene.provider() == provider)
             .map(|(_, adapter)| adapter.clone())
             .collect()
+    }
+}
+
+#[derive(Clone)]
+pub struct PaymentNotificationVerifierRegistry {
+    verifiers: BTreeMap<ProviderKey, Arc<dyn PaymentNotificationVerifier>>,
+}
+
+impl std::fmt::Debug for PaymentNotificationVerifierRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_set().entries(self.verifiers.keys()).finish()
+    }
+}
+
+impl PaymentNotificationVerifierRegistry {
+    pub fn new(verifiers: Vec<Arc<dyn PaymentNotificationVerifier>>) -> Result<Self, PaymentError> {
+        let mut by_provider = BTreeMap::new();
+        for verifier in verifiers {
+            let provider = verifier.provider();
+            if by_provider.insert(provider.clone(), verifier).is_some() {
+                return Err(PaymentError::DuplicateNotificationVerifier(
+                    provider.as_str().into(),
+                ));
+            }
+        }
+        Ok(Self {
+            verifiers: by_provider,
+        })
+    }
+
+    pub fn get(&self, provider: &ProviderKey) -> Option<Arc<dyn PaymentNotificationVerifier>> {
+        self.verifiers.get(provider).cloned()
+    }
+
+    pub fn require(
+        &self,
+        provider: &ProviderKey,
+    ) -> Result<Arc<dyn PaymentNotificationVerifier>, PaymentError> {
+        self.get(provider).ok_or_else(|| {
+            PaymentError::UnsupportedScene(format!(
+                "notification verifier for {}",
+                provider.as_str()
+            ))
+        })
     }
 }

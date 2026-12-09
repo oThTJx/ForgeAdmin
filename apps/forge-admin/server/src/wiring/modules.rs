@@ -181,6 +181,7 @@ pub struct MessagingAssembleSlots {
 pub struct IntegrationsAssembleSlots {
     pub connections: forge_module_integrations::ConnectionStoreSlot,
     pub apply: forge_module_integrations::OptionalApplySlot,
+    pub config_change: forge_module_integrations::IntegrationConfigChangeSlot,
     pub secrets: forge_module_integrations::SecretStoreSlot,
 }
 

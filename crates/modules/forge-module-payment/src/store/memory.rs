@@ -53,6 +53,17 @@ impl PaymentStore for MemoryPaymentStore {
             .collect())
     }
 
+    async fn list_tenant_ids(&self) -> Result<Vec<String>, String> {
+        let tenants: std::collections::BTreeSet<_> = self
+            .bindings
+            .lock()
+            .await
+            .values()
+            .map(|binding| binding.tenant_id.clone())
+            .collect();
+        Ok(tenants.into_iter().collect())
+    }
+
     async fn upsert_method(&self, method: PaymentMethodRecord) -> Result<(), String> {
         let guard = self.methods.lock().await;
         if guard.values().any(|existing| {

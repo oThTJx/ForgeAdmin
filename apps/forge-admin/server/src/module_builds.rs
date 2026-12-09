@@ -37,6 +37,7 @@ pub fn forge_module_integrations(host: &HostServices) -> ModuleResult<Arc<dyn Co
     forge_module_integrations::build(
         slots.connections.clone(),
         slots.apply.clone(),
+        slots.config_change.clone(),
         slots.secrets.clone(),
     )
 }

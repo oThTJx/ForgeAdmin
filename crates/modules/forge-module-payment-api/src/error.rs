@@ -14,6 +14,8 @@ pub enum PaymentError {
     UnsupportedCapability(String),
     #[error("payment duplicate adapter: {0}")]
     DuplicateAdapter(String),
+    #[error("payment duplicate notification verifier: {0}")]
+    DuplicateNotificationVerifier(String),
     #[error("payment unauthorized: {0}")]
     Unauthorized(String),
     #[error("payment forbidden: {0}")]
@@ -22,6 +24,10 @@ pub enum PaymentError {
     NotFound,
     #[error("payment conflict: {0}")]
     Conflict(String),
+    #[error("payment configuration invalid: {0}")]
+    PaymentConfigInvalid(String),
+    #[error("payment configuration unavailable: {0}")]
+    PaymentConfigUnavailable(String),
     #[error("payment signature invalid: {0}")]
     SignatureInvalid(String),
     #[error("payment amount mismatch: {0}")]
@@ -45,10 +51,13 @@ impl PaymentError {
             Self::UnsupportedScene(_) => "PAYMENT_UNSUPPORTED_SCENE",
             Self::UnsupportedCapability(_) => "PAYMENT_UNSUPPORTED_CAPABILITY",
             Self::DuplicateAdapter(_) => "PAYMENT_DUPLICATE_ADAPTER",
+            Self::DuplicateNotificationVerifier(_) => "PAYMENT_DUPLICATE_NOTIFICATION_VERIFIER",
             Self::Unauthorized(_) => "PAYMENT_UNAUTHORIZED",
             Self::Forbidden(_) => "PAYMENT_FORBIDDEN",
             Self::NotFound => "PAYMENT_NOT_FOUND",
             Self::Conflict(_) => "PAYMENT_CONFLICT",
+            Self::PaymentConfigInvalid(_) => "PAYMENT_CONFIG_INVALID",
+            Self::PaymentConfigUnavailable(_) => "PAYMENT_CONFIG_UNAVAILABLE",
             Self::SignatureInvalid(_) => "PAYMENT_SIGNATURE_INVALID",
             Self::AmountMismatch(_) => "PAYMENT_AMOUNT_MISMATCH",
             Self::MerchantMismatch(_) => "PAYMENT_MERCHANT_MISMATCH",

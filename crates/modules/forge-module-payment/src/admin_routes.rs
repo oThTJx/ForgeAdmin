@@ -1,5 +1,6 @@
 use crate::model::{PaymentBindingRecord, PaymentMethodRecord};
 use crate::store::PaymentStore;
+use crate::{PaymentRuntime, PaymentRuntimeLoader, PaymentRuntimeSnapshot};
 use axum::extract::{Path, State};
 use axum::http::Method;
 use axum::routing::{get, put};
@@ -18,6 +19,8 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct PaymentAdminState {
     pub store: Arc<dyn PaymentStore>,
+    pub runtime: Arc<PaymentRuntime>,
+    pub loader: Arc<PaymentRuntimeLoader>,
 }
 
 fn require(user: &CurrentUser, permission: &str) -> Result<(), WebError> {
@@ -81,7 +84,14 @@ async fn put_binding(
         .upsert_binding(binding.clone())
         .await
         .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": binding })))
+    let apply = state
+        .loader
+        .reload(&state.runtime, &binding.tenant_id)
+        .await;
+    Ok(Json(json!({
+        "data": binding,
+        "apply_status": apply_status(apply),
+    })))
 }
 
 async fn list_methods(
@@ -148,7 +158,27 @@ async fn put_method(
         .upsert_method(method.clone())
         .await
         .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": method })))
+    let apply = state.loader.reload(&state.runtime, &method.tenant_id).await;
+    Ok(Json(json!({
+        "data": method,
+        "apply_status": apply_status(apply),
+    })))
+}
+
+fn apply_status(
+    result: Result<PaymentRuntimeSnapshot, forge_module_payment_api::PaymentError>,
+) -> Value {
+    match result {
+        Ok(snapshot) => json!({
+            "status": "applied",
+            "generation": snapshot.generation,
+        }),
+        Err(error) => json!({
+            "status": "apply_error",
+            "code": error.code(),
+            "message": error.to_string(),
+        }),
+    }
 }
 
 pub fn protected_routes(state: PaymentAdminState) -> RouterContribution {

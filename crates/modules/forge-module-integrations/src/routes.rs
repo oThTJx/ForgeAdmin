@@ -3,7 +3,7 @@
 use crate::admin_config::IntegrationAdminStore;
 use crate::catalog::{self, catalog_json};
 use crate::vault::{ConnectionRow, ConnectionStore};
-use crate::SharedApply;
+use crate::{IntegrationConfigChangeSlot, SharedApply};
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -411,6 +411,7 @@ async fn put_integration_application(
     user: CurrentUser,
     Path(id): Path<String>,
     State(store): State<SharedIntegrationAdmin>,
+    State(config_change): State<IntegrationConfigChangeSlot>,
     Json(body): Json<ApplicationIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
@@ -434,7 +435,11 @@ async fn put_integration_application(
         )
         .await
         .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": application })))
+    let apply_status = apply_config_change(&config_change, Some(&application.tenant_id)).await;
+    Ok(Json(json!({
+        "data": application,
+        "apply_status": apply_status,
+    })))
 }
 
 #[derive(Deserialize)]
@@ -462,6 +467,7 @@ async fn put_merchant_credential(
     user: CurrentUser,
     Path(id): Path<String>,
     State(store): State<SharedIntegrationAdmin>,
+    State(config_change): State<IntegrationConfigChangeSlot>,
     Json(body): Json<MerchantIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
@@ -484,7 +490,11 @@ async fn put_merchant_credential(
         )
         .await
         .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": merchant })))
+    let apply_status = apply_config_change(&config_change, Some(&merchant.tenant_id)).await;
+    Ok(Json(json!({
+        "data": merchant,
+        "apply_status": apply_status,
+    })))
 }
 
 #[derive(Deserialize)]
@@ -503,6 +513,7 @@ async fn put_trust_key(
     user: CurrentUser,
     Path(id): Path<String>,
     State(store): State<SharedIntegrationAdmin>,
+    State(config_change): State<IntegrationConfigChangeSlot>,
     Json(body): Json<TrustKeyIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
@@ -533,13 +544,31 @@ async fn put_trust_key(
         })
         .await
         .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": key })))
+    let apply_status = apply_config_change(&config_change, None).await;
+    Ok(Json(json!({
+        "data": key,
+        "apply_status": apply_status,
+    })))
+}
+
+async fn apply_config_change(slot: &IntegrationConfigChangeSlot, tenant_id: Option<&str>) -> Value {
+    let Some(apply) = slot.0.as_ref() else {
+        return json!({ "status": "not_configured" });
+    };
+    match apply.apply(tenant_id).await {
+        Ok(()) => json!({ "status": "applied" }),
+        Err(error) => json!({
+            "status": "apply_error",
+            "message": error,
+        }),
+    }
 }
 
 #[derive(Clone)]
 pub struct IntegrationsHttpState {
     pub connections: SharedConnections,
     pub apply: SharedApply,
+    pub config_change: IntegrationConfigChangeSlot,
     pub audit: SharedAudit,
     pub config: SharedIntegrationAdmin,
 }
@@ -555,6 +584,7 @@ macro_rules! integ_from_ref {
 }
 integ_from_ref!(connections, SharedConnections);
 integ_from_ref!(apply, SharedApply);
+integ_from_ref!(config_change, IntegrationConfigChangeSlot);
 integ_from_ref!(audit, SharedAudit);
 integ_from_ref!(config, SharedIntegrationAdmin);
 

@@ -1,6 +1,7 @@
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment::{
-    CreateAttemptResult, MemoryPaymentStore, PaymentAttemptRecord, PaymentStore,
+    CreateAttemptResult, MemoryPaymentStore, PaymentAttemptRecord, PaymentBindingRecord,
+    PaymentStore,
 };
 use forge_module_payment_api::{
     PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId, PaymentScene,
@@ -73,4 +74,30 @@ async fn stale_state_update_conflicts() {
         .await
         .unwrap_err();
     assert!(err.contains("PAYMENT_STATE_CONFLICT"));
+}
+
+#[tokio::test]
+async fn tenant_ids_are_derived_from_configured_bindings() {
+    let store = MemoryPaymentStore::new();
+    for (binding_id, public_id, tenant_id) in [
+        ("binding-1", "public-1", "acme"),
+        ("binding-2", "public-2", "globex"),
+        ("binding-3", "public-3", "acme"),
+    ] {
+        store
+            .upsert_binding(PaymentBindingRecord {
+                id: PaymentBindingId::new(binding_id),
+                public_id: public_id.into(),
+                tenant_id: tenant_id.into(),
+                application_id: "app-1".into(),
+                merchant_credential_id: "merchant-1".into(),
+                enabled: true,
+            })
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        store.list_tenant_ids().await.unwrap(),
+        vec!["acme".to_string(), "globex".to_string()]
+    );
 }

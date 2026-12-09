@@ -1,14 +1,12 @@
 use crate::model::{PaymentAttemptRecord, PaymentNotificationRecord};
 use crate::service::{PaymentClock, PaymentIdGenerator};
 use crate::store::{AttemptTransition, CreateNotificationResult, PaymentStore};
+use crate::PaymentRuntime;
 use forge_events::EventEnvelope;
-use forge_module_integrations_api::{
-    ApplicationId, IntegrationCatalog, MerchantCredentialId, ProviderKey,
-};
+use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
-    PaymentAdapterRegistry, PaymentAttemptStatus, PaymentContext, PaymentError,
-    PaymentNotificationId, PaymentNotificationStatus, PaymentScene, RawNotification,
-    VerifiedNotification,
+    PaymentAttemptStatus, PaymentError, PaymentNotificationId, PaymentNotificationStatus,
+    RawNotification, VerifiedNotification,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -17,8 +15,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct PaymentWebhookService {
     store: Arc<dyn PaymentStore>,
-    adapters: Arc<PaymentAdapterRegistry>,
-    catalog: Arc<dyn IntegrationCatalog>,
+    runtime: Arc<PaymentRuntime>,
     clock: Arc<dyn PaymentClock>,
     ids: Arc<dyn PaymentIdGenerator>,
 }
@@ -26,72 +23,16 @@ pub struct PaymentWebhookService {
 impl PaymentWebhookService {
     pub fn new(
         store: Arc<dyn PaymentStore>,
-        adapters: Arc<PaymentAdapterRegistry>,
-        catalog: Arc<dyn IntegrationCatalog>,
+        runtime: Arc<PaymentRuntime>,
         clock: Arc<dyn PaymentClock>,
         ids: Arc<dyn PaymentIdGenerator>,
     ) -> Self {
         Self {
             store,
-            adapters,
-            catalog,
+            runtime,
             clock,
             ids,
         }
-    }
-
-    async fn context(
-        &self,
-        provider: &ProviderKey,
-        scene: PaymentScene,
-        binding_public_id: &str,
-    ) -> Result<(crate::model::PaymentBindingRecord, PaymentContext), PaymentError> {
-        let binding = self
-            .store
-            .get_binding_by_public_id(binding_public_id)
-            .await
-            .map_err(PaymentError::Internal)?
-            .ok_or(PaymentError::NotFound)?;
-        if !binding.enabled {
-            return Err(PaymentError::InvalidRequest(
-                "payment binding disabled".into(),
-            ));
-        }
-        let snapshot = self
-            .catalog
-            .load_snapshot(&binding.tenant_id)
-            .await
-            .map_err(|error| PaymentError::Internal(error.to_string()))?;
-        let application = snapshot
-            .application(&ApplicationId::new(&binding.application_id))
-            .cloned()
-            .ok_or_else(|| PaymentError::InvalidRequest("application unavailable".into()))?;
-        let merchant = snapshot
-            .merchant(&MerchantCredentialId::new(&binding.merchant_credential_id))
-            .cloned()
-            .ok_or_else(|| PaymentError::InvalidRequest("merchant unavailable".into()))?;
-        if &application.provider != provider || &merchant.provider != provider {
-            return Err(PaymentError::ProviderRejected(
-                "provider does not match binding".into(),
-            ));
-        }
-        let context = PaymentContext {
-            tenant_id: binding.tenant_id.clone(),
-            binding_id: binding.id.as_str().to_string(),
-            binding_public_id: binding.public_id.clone(),
-            provider: provider.clone(),
-            scene,
-            merchant_key_version_id: format!(
-                "{}:{}",
-                merchant.id.as_str(),
-                merchant.config_version
-            ),
-            application,
-            merchant,
-            config_version: 1,
-            trust_keys: snapshot.trust_keys,
-        };
-        Ok((binding, context))
     }
 
     pub async fn handle(
@@ -102,16 +43,27 @@ impl PaymentWebhookService {
     ) -> Result<(), PaymentError> {
         let provider = ProviderKey::parse(provider)
             .map_err(|error| PaymentError::InvalidRequest(error.to_string()))?;
-        let adapter = self
-            .adapters
-            .adapters_for_provider(&provider)
-            .into_iter()
-            .next()
-            .ok_or_else(|| PaymentError::UnsupportedScene(provider.as_str().into()))?;
-        let (binding, context) = self
-            .context(&provider, adapter.scene(), binding_public_id)
+        let (_, binding_runtime) = self
+            .runtime
+            .binding_by_public_id(binding_public_id)
+            .await
+            .ok_or(PaymentError::NotFound)?;
+        if !binding_runtime.binding.enabled {
+            return Err(PaymentError::InvalidRequest(
+                "payment binding disabled".into(),
+            ));
+        }
+        if binding_runtime.context.provider != provider {
+            return Err(PaymentError::ProviderRejected(
+                "provider does not match binding".into(),
+            ));
+        }
+        let binding = binding_runtime.binding;
+        let context = binding_runtime.context;
+        let verified = binding_runtime
+            .verifier
+            .verify_notification(&context, raw)
             .await?;
-        let verified = adapter.verify_notification(&context, raw).await?;
         let attempt = self
             .store
             .get_attempt_by_out_trade_no(&binding.tenant_id, &verified.out_trade_no)
@@ -130,6 +82,22 @@ impl PaymentWebhookService {
             .await?;
             return Err(PaymentError::NotFound);
         };
+        if attempt.binding_id != binding.id
+            || attempt.tenant_id != binding.tenant_id
+            || attempt.provider != context.provider
+        {
+            self.record_notification(
+                &binding,
+                None,
+                &verified,
+                PaymentNotificationStatus::Orphaned,
+                Some("PAYMENT_NOT_FOUND"),
+                Some("notification does not belong to this payment binding"),
+                None,
+            )
+            .await?;
+            return Err(PaymentError::NotFound);
+        }
         if verified.merchant_id != context.merchant.merchant_id {
             self.record_notification(
                 &binding,

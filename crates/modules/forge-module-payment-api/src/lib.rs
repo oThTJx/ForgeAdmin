@@ -8,7 +8,8 @@ mod adapter;
 mod service;
 
 pub use adapter::{
-    AdapterCapabilities, PaymentAdapter, PaymentAdapterRegistry, PaymentClose, PaymentContext,
+    AdapterCapabilities, NotificationContext, PaymentAdapter, PaymentAdapterRegistry, PaymentClose,
+    PaymentContext, PaymentNotificationVerifier, PaymentNotificationVerifierRegistry,
     PaymentOrderRequest, PaymentOrderResult, PaymentQuery, PaymentQueryResult, RawNotification,
     RefundQuery, RefundRequest, RefundResult, VerifiedNotification, VerifiedSettlement,
 };

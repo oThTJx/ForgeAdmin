@@ -1,12 +1,11 @@
 use crate::model::{PaymentAttemptRecord, PaymentMethodRecord};
 use crate::store::{CreateAttemptResult, PaymentStore};
-use forge_module_integrations_api::{ApplicationId, IntegrationCatalog, MerchantCredentialId};
+use crate::PaymentRuntime;
 use forge_module_payment_api::{
     ClientContext, CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolverRegistry,
-    PaymentAdapterRegistry, PaymentAttemptId, PaymentAttemptStatus, PaymentAttemptView,
-    PaymentBindingId, PaymentError, PaymentFuture, PaymentMethodId, PaymentMethodView,
-    PaymentOrderRequest, PaymentPrincipal, PaymentRefundId, PaymentRefundView, PaymentResult,
-    PaymentService,
+    PaymentAttemptId, PaymentAttemptStatus, PaymentAttemptView, PaymentError, PaymentFuture,
+    PaymentMethodId, PaymentMethodView, PaymentOrderRequest, PaymentPrincipal, PaymentRefundId,
+    PaymentRefundView, PaymentResult, PaymentService,
 };
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -44,9 +43,8 @@ impl PaymentIdGenerator for UuidPaymentIdGenerator {
 #[derive(Clone)]
 pub struct DefaultPaymentService {
     store: Arc<dyn PaymentStore>,
-    adapters: Arc<PaymentAdapterRegistry>,
+    runtime: Arc<PaymentRuntime>,
     resolvers: Arc<PayableResolverRegistry>,
-    catalog: Arc<dyn IntegrationCatalog>,
     clock: Arc<dyn PaymentClock>,
     ids: Arc<dyn PaymentIdGenerator>,
 }
@@ -54,17 +52,15 @@ pub struct DefaultPaymentService {
 impl DefaultPaymentService {
     pub fn new(
         store: Arc<dyn PaymentStore>,
-        adapters: Arc<PaymentAdapterRegistry>,
+        runtime: Arc<PaymentRuntime>,
         resolvers: Arc<PayableResolverRegistry>,
-        catalog: Arc<dyn IntegrationCatalog>,
         clock: Arc<dyn PaymentClock>,
         ids: Arc<dyn PaymentIdGenerator>,
     ) -> Self {
         Self {
             store,
-            adapters,
+            runtime,
             resolvers,
-            catalog,
             clock,
             ids,
         }
@@ -124,76 +120,26 @@ impl DefaultPaymentService {
         Ok(hex::encode(Sha256::digest(bytes)))
     }
 
-    async fn method(
+    async fn method_runtime(
         &self,
         tenant_id: &str,
         method_id: &PaymentMethodId,
-    ) -> Result<PaymentMethodRecord, PaymentError> {
-        let method = self
-            .store
-            .get_method(tenant_id, method_id)
-            .await
-            .map_err(PaymentError::Internal)?
+    ) -> Result<crate::PaymentMethodRuntime, PaymentError> {
+        let snapshot = self.runtime.current(tenant_id).await.ok_or_else(|| {
+            PaymentError::PaymentConfigUnavailable(
+                "payment configuration has not been applied".into(),
+            )
+        })?;
+        let runtime = snapshot
+            .method(method_id.as_str())
+            .cloned()
             .ok_or(PaymentError::NotFound)?;
-        if !method.enabled {
+        if !runtime.method.enabled || !runtime.binding.enabled {
             return Err(PaymentError::InvalidRequest(
                 "payment method disabled".into(),
             ));
         }
-        Ok(method)
-    }
-
-    async fn attempt_context(
-        &self,
-        method: &PaymentMethodRecord,
-        binding_id: &PaymentBindingId,
-        binding_public_id: &str,
-    ) -> Result<forge_module_payment_api::PaymentContext, PaymentError> {
-        let snapshot = self
-            .catalog
-            .load_snapshot(&method.tenant_id)
-            .await
-            .map_err(|error| PaymentError::Internal(error.to_string()))?;
-        let binding = self
-            .store
-            .get_binding(&method.tenant_id, binding_id)
-            .await
-            .map_err(PaymentError::Internal)?
-            .ok_or(PaymentError::NotFound)?;
-        if !binding.enabled {
-            return Err(PaymentError::InvalidRequest(
-                "payment binding disabled".into(),
-            ));
-        }
-        let application = snapshot
-            .application(&ApplicationId::new(&binding.application_id))
-            .cloned()
-            .ok_or_else(|| PaymentError::InvalidRequest("application unavailable".into()))?;
-        let merchant = snapshot
-            .merchant(&MerchantCredentialId::new(&binding.merchant_credential_id))
-            .cloned()
-            .ok_or_else(|| PaymentError::InvalidRequest("merchant unavailable".into()))?;
-        if application.tenant_id != method.tenant_id || merchant.tenant_id != method.tenant_id {
-            return Err(PaymentError::Forbidden(
-                "cross-tenant payment binding".into(),
-            ));
-        }
-        Ok(forge_module_payment_api::PaymentContext {
-            tenant_id: method.tenant_id.clone(),
-            binding_id: binding.id.as_str().to_string(),
-            binding_public_id: binding_public_id.to_string(),
-            provider: method.provider.clone(),
-            scene: method.scene,
-            merchant_key_version_id: format!(
-                "{}:{}",
-                merchant.id.as_str(),
-                merchant.config_version
-            ),
-            application,
-            merchant,
-            config_version: method.config_version,
-            trust_keys: snapshot.trust_keys,
-        })
+        Ok(runtime)
     }
 }
 
@@ -204,12 +150,21 @@ impl PaymentService for DefaultPaymentService {
         _client: &'a ClientContext,
     ) -> PaymentFuture<'a, Vec<PaymentMethodView>> {
         Box::pin(async move {
-            let methods = self
-                .store
-                .list_methods(&principal.tenant_id)
+            let snapshot = self
+                .runtime
+                .current(&principal.tenant_id)
                 .await
-                .map_err(PaymentError::Internal)?;
-            Ok(methods.iter().map(Self::method_view).collect())
+                .ok_or_else(|| {
+                    PaymentError::PaymentConfigUnavailable(
+                        "payment configuration has not been applied".into(),
+                    )
+                })?;
+            Ok(snapshot
+                .methods
+                .iter()
+                .filter(|runtime| runtime.method.enabled && runtime.binding.enabled)
+                .map(|runtime| Self::method_view(&runtime.method))
+                .collect())
         })
     }
 
@@ -230,16 +185,12 @@ impl PaymentService for DefaultPaymentService {
                     "payable is not currently payable".into(),
                 ));
             }
-            let method = self.method(&principal.tenant_id, &input.method_id).await?;
-            let binding = self
-                .store
-                .get_binding(&method.tenant_id, &method.binding_id)
-                .await
-                .map_err(PaymentError::Internal)?
-                .ok_or(PaymentError::NotFound)?;
-            let context = self
-                .attempt_context(&method, &binding.id, &binding.public_id)
+            let method_runtime = self
+                .method_runtime(&principal.tenant_id, &input.method_id)
                 .await?;
+            let method = &method_runtime.method;
+            let binding = &method_runtime.binding;
+            let context = &method_runtime.context;
             let now = self.clock.now_unix();
             let attempt = PaymentAttemptRecord {
                 id: PaymentAttemptId::new(self.ids.next_id("pay")),
@@ -284,7 +235,7 @@ impl PaymentService for DefaultPaymentService {
                 return Ok(Self::attempt_result(existing));
             }
 
-            let adapter = self.adapters.require(method.scene)?;
+            let adapter = method_runtime.adapter.clone();
             let request = PaymentOrderRequest {
                 out_trade_no: attempt.out_trade_no.clone(),
                 amount_minor: attempt.amount_minor,
@@ -294,7 +245,7 @@ impl PaymentService for DefaultPaymentService {
                 client_context: input.client_context.clone(),
                 return_url: input.client_context.return_url.clone(),
             };
-            match adapter.create_order(&context, &request).await {
+            match adapter.create_order(context, &request).await {
                 Ok(result) => {
                     if result.amount_minor != request.amount_minor
                         || result.currency != request.currency

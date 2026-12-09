@@ -230,6 +230,20 @@ impl PaymentStore for PgPaymentStore {
             .collect()
     }
 
+    async fn list_tenant_ids(&self) -> Result<Vec<String>, String> {
+        let rows = sqlx::query(
+            r#"SELECT DISTINCT tenant_id
+                 FROM payment_bindings
+                ORDER BY tenant_id"#,
+        )
+        .fetch_all(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        rows.into_iter()
+            .map(|row| row.try_get::<String, _>("tenant_id").map_err(map_error))
+            .collect()
+    }
+
     async fn upsert_method(&self, method: PaymentMethodRecord) -> Result<(), String> {
         sqlx::query(
             r#"INSERT INTO payment_methods

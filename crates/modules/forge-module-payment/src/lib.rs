@@ -1,6 +1,7 @@
 //! Payment Module persistence and orchestration.
 
 mod admin_routes;
+mod config;
 mod model;
 mod schema;
 mod service;
@@ -8,6 +9,10 @@ mod store;
 mod webhooks;
 
 pub use admin_routes::{protected_routes as payment_admin_routes, PaymentAdminState};
+pub use config::{
+    PaymentBindingRuntime, PaymentMethodRuntime, PaymentRuntime, PaymentRuntimeLoader,
+    PaymentRuntimeSnapshot,
+};
 pub use model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
     PaymentRefundRecord,
@@ -40,23 +45,25 @@ use std::sync::Arc;
 pub const MODULE_ID: &str = "forge.module.payment";
 
 #[derive(Clone)]
-pub struct PaymentRuntime {
+pub struct PaymentModuleRuntime {
     pub store: Arc<dyn PaymentStore>,
+    pub runtime: Arc<PaymentRuntime>,
+    pub loader: Arc<PaymentRuntimeLoader>,
     pub service: Arc<dyn PaymentService>,
     pub webhooks: Arc<PaymentWebhookService>,
 }
 
 #[derive(Clone)]
 pub struct PaymentAssembleSlots {
-    pub runtime: PaymentRuntime,
+    pub runtime: PaymentModuleRuntime,
 }
 
 pub struct PaymentModule {
-    runtime: PaymentRuntime,
+    runtime: PaymentModuleRuntime,
 }
 
 impl PaymentModule {
-    pub fn new(runtime: PaymentRuntime) -> Self {
+    pub fn new(runtime: PaymentModuleRuntime) -> Self {
         Self { runtime }
     }
 
@@ -137,6 +144,8 @@ impl ContributedModule for PaymentModule {
             permissions: PermissionContribution::from_codes(Self::permissions()),
             protected_routes: payment_admin_routes(PaymentAdminState {
                 store: self.runtime.store.clone(),
+                runtime: self.runtime.runtime.clone(),
+                loader: self.runtime.loader.clone(),
             }),
             ..ModuleContributions::default()
         })

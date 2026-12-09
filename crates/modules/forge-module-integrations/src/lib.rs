@@ -39,6 +39,17 @@ pub trait IntegrationApply: Send + Sync {
 #[derive(Clone)]
 pub struct IntegrationApplySlot(pub Arc<dyn IntegrationApply>);
 
+/// Host-owned hook for consumers that keep immutable snapshots of integration
+/// applications, merchants, or trust keys.
+#[async_trait::async_trait]
+pub trait IntegrationConfigChange: Send + Sync {
+    /// `None` applies a provider-global change to every active tenant snapshot.
+    async fn apply(&self, tenant_id: Option<&str>) -> Result<(), String>;
+}
+
+#[derive(Clone)]
+pub struct IntegrationConfigChangeSlot(pub Option<Arc<dyn IntegrationConfigChange>>);
+
 #[cfg(feature = "postgres")]
 pub use vault::PgConnectionStore;
 
@@ -194,10 +205,11 @@ impl IntegrationsModule {
 pub fn build(
     connections: ConnectionStoreSlot,
     apply: OptionalApplySlot,
+    config_change: IntegrationConfigChangeSlot,
     secrets: SecretStoreSlot,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
     // Slots required so host fail-closed; request path uses host-mounted State.
-    let _ = (connections, apply, secrets);
+    let _ = (connections, apply, config_change, secrets);
     Ok(Arc::new(IntegrationsModule))
 }
 
