@@ -4,7 +4,7 @@
 
 **Goal:** Replace the global payment provider cards and skeleton prepay endpoint with a multi-application, multi-merchant payment domain backed by typed contracts, binding-specific callbacks, transactional settlement, and provider adapters.
 
-**Architecture:** Add stable integrations and payment contract crates, a first-class `forge.module.payment` Module, typed host slots for payable resolvers, settlement sinks, adapter registries, and immutable runtime snapshots, plus private WeChat/Alipay adapter crates. Orders remain independent of provider SDKs and participate through `payment-api`.
+**Architecture:** Add stable integrations and payment contract crates, a first-class `forge.module.payment` Module, typed host slots for payable resolvers, settlement sinks, adapter registries, and immutable runtime snapshots, plus private WeChat/Alipay adapter crates. Orders remain independent of provider SDKs and participate through `payment-api`. Remove every obsolete payment authority as soon as the new persistence contract lands; no parallel or compatibility path may remain while later scenes are built.
 
 **Tech Stack:** Rust 1.88+, Tokio, Axum, serde, SQLx/Forge Executor, PostgreSQL, Forge Jobs and Outbox, `forge-secret`, `wxpay-rs`, `alipay_sdk_rust`, React 19, Ant Design Pro, TanStack Query, Vitest.
 
@@ -36,18 +36,92 @@
 
 ## Review Focus
 
+- The same provider application record must drive channel/login and payment;
+  editing it once must change both consumers and duplicate identities fail.
+- C-end payment must require a trusted payer principal, and one payer must not
+  read or create payment attempts for another payer's payable object.
 - A caller must not be able to change the amount or merchant order number through payment API input.
 - A correctly signed callback from the wrong merchant, application, seller, tenant, amount, or currency must not settle the payment.
 - A provider timeout after dispatch must remain `unknown` until query reconciliation resolves it.
 - Duplicate creates, callbacks, Outbox deliveries, and settlement jobs must not create duplicate financial effects.
 - Missing configuration, key material, adapter feature, or host slot must fail closed while preserving the previous valid runtime snapshot.
 
+## Review Corrections (binding before Task 22)
+
+The Task 21 review found correctness gaps that must close before operations
+are built on top of the domain. These are not compatibility work and do not
+retain any obsolete payment path.
+
+1. **Audit every payment write.** Binding, method, reconciliation, redrive,
+   and refund management mutations append an audit entry with actor, record,
+   action, and sanitized before/after data. Secrets and raw callbacks never
+   enter audit payloads.
+2. **Validate configuration before persistence.** A binding and method must be
+   checked against the current integration catalog before their rows are
+   committed. A method provider must equal both the scene provider and the
+   bound application/merchant provider.
+3. **Make the Admin view complete without activating disabled records.** Admin
+   lists all bindings/methods. Client-facing runtime methods are enabled-only;
+   a valid disabled method may remain in the immutable snapshot for in-flight
+   close/query/callback work, while incomplete disabled records never fail
+   publication.
+4. **Enforce return-URL and client-IP trust boundaries.** Client return URLs
+   match the selected method's exact HTTPS allowlist. WeChat H5 uses the
+   observed peer address, not an unconfigured trust-all `x-real-ip` header.
+5. **Make reconciliation settle business state.** Reconciliation validates the
+   exact provider amount/currency, uses CAS with the real clock, and commits a
+   paid transition plus the same `payment.settled` Outbox event used by
+   callbacks. `payment.reconcile` and `payment.refund` jobs call the same
+   operations.
+6. **Make refund reservation atomic.** The database transaction locks the
+   attempt, checks remaining refundable amount, inserts the idempotent refund,
+   and moves the attempt to `refunding`. Provider completion atomically derives
+   `partially_refunded` or `refunded` from successful refund totals.
+7. **Make close/reconcile identity-safe.** Operations may use current key
+   material after rotation, but must fail closed if the method's binding,
+   application, merchant, provider, or scene no longer matches the immutable
+   attempt identity.
+8. **Expose operations end to end.** Add notification redrive, C-end refund
+   request/query, binding edit, and the corresponding frontend actions. A
+   redrive is permitted only for an applied notification whose settlement
+   delivery is explicitly requested again; the settlement sink remains the
+   final idempotency boundary.
+9. **Emit bounded domain telemetry.** Record payment create, provider error,
+   callback rejection, unknown outcome, settlement retry, and refund outcomes
+   with bounded names on the host metrics surface.
+
+## Post-Review Remediation
+
+The first complete-branch review found four release blockers. They are now
+part of the required payment delivery:
+
+1. Register `payment.settled` with the host Outbox dispatcher and enqueue the
+   settlement Job. The subscriber must be feature-gated with the payment Module
+   so payment-off hosts still compile.
+2. Add scheduled `payment.recover`. Records left in `submitting` beyond the
+   configured threshold move to `unknown`, and idempotent reconcile/refund jobs
+   are queued. Existing stale `unknown` records are re-queued as a crash-safe
+   fallback.
+3. Preserve immutable provider identity for in-flight attempts. Provider
+   application ID/type, merchant ID, binding identity, and method
+   binding/provider/scene cannot be changed in place; create a new record.
+   Admin UI locks these fields and the APIs fail closed on attempted identity
+   changes.
+4. Check payment idempotency before requiring the payable to still be open, so
+   a successful request can be replayed after the order is paid.
+
+Additional review hardening: incomplete disabled payment configuration is
+ignored instead of poisoning runtime publication, live provider tests are
+explicitly ignored unless selected, Alipay sandbox/gateway settings are wired
+through merchant configuration, and refund provider-unavailable diagnostics
+remain distinct from timeout-unknown.
+
 ## Delivery Milestones
 
 - **M1 Contracts and persistence (Tasks 1-11):** API crates, migrations, stores, services, orders bridge, callback transaction core, Module composition.
-- **M2 WeChat Native end-to-end (Tasks 12-16):** Admin configuration, runtime snapshot, WeChat Native adapter, callback verification, C-end flow.
+- **M2 Clean authority and WeChat Native end-to-end (Tasks 12-16):** Admin configuration, immediate removal of the old payment authority, immutable runtime snapshot, WeChat Native adapter, callback verification, C-end flow.
 - **M3 Scene expansion and refunds (Tasks 17-21):** remaining WeChat scenes, Alipay scenes, refunds.
-- **M4 Operations and cutover (Tasks 22-25):** reconciliation, Admin frontend, legacy migration/removal, release evidence.
+- **M4 Operations and cutover (Tasks 22-25):** reconciliation, Admin frontend, obsolete surface removal, release evidence.
 
 ---
 
@@ -132,12 +206,14 @@
 
 - `apps/forge-admin/web/src/admin/modules/payment/api.ts`
 - `apps/forge-admin/web/src/admin/modules/payment/types.ts`
-- `apps/forge-admin/web/src/admin/modules/payment/ApplicationsPage.tsx`
-- `apps/forge-admin/web/src/admin/modules/payment/MerchantsPage.tsx`
-- `apps/forge-admin/web/src/admin/modules/payment/MethodsPage.tsx`
-- `apps/forge-admin/web/src/admin/modules/payment/AttemptsPage.tsx`
-- `apps/forge-admin/web/src/admin/modules/payment/NotificationsPage.tsx`
-- `apps/forge-admin/web/src/admin/modules/payment/RefundsPage.tsx`
+- `apps/forge-admin/web/src/admin/modules/payment/PaymentConfigPage.tsx` — one configuration workbench.
+- `apps/forge-admin/web/src/admin/modules/payment/ApplicationsPanel.tsx`
+- `apps/forge-admin/web/src/admin/modules/payment/MerchantsPanel.tsx`
+- `apps/forge-admin/web/src/admin/modules/payment/MethodsPanel.tsx`
+- `apps/forge-admin/web/src/admin/modules/payment/PaymentOperationsPage.tsx`
+- `apps/forge-admin/web/src/admin/modules/payment/AttemptsPanel.tsx`
+- `apps/forge-admin/web/src/admin/modules/payment/NotificationsPanel.tsx`
+- `apps/forge-admin/web/src/admin/modules/payment/RefundsPanel.tsx`
 - `apps/forge-admin/web/src/admin/modules/payment/index.ts`
 - `apps/forge-admin/web/src/admin/query/keys.ts`
 - `apps/forge-admin/web/src/admin/shell/admin-api.ts`
@@ -175,9 +251,9 @@
 
 **Interfaces:**
 - Produces: `ApplicationId`, `MerchantCredentialId`, `TrustedKeyVersionId`, and `ProviderKey`.
-- Produces: `IntegrationApplicationType`, `IntegrationApplication`, `MerchantCredential`, `TrustedKeyVersion`, and `IntegrationSnapshot`.
+- Produces: `IntegrationApplicationType`, `IntegrationApplication`, `MerchantCredential`, `ProviderTrustKey`, and `IntegrationSnapshot`.
 - Produces: `IntegrationCatalog` with `load_snapshot(&self, tenant_id: &str) -> IntegrationFuture<'_, Result<IntegrationSnapshot, IntegrationError>>`.
-- Produces: `IntegrationSnapshot::application`, `merchant`, and `trusted_key`.
+- Produces: `IntegrationApplication::connection_id`, `MerchantCredential::connection_id`, and `IntegrationSnapshot::application`, `merchant`, and `trusted_key`.
 - Produces: `IntegrationError` with stable `code()` values.
 
 - [ ] **Step 1: Write the failing integration contract test**
@@ -242,6 +318,7 @@ git commit -m "feat: define integration contracts for payments"
 - Produces: `PaymentAttemptStatus`, `PaymentNotificationStatus`, and `PaymentRefundStatus`.
 - Produces: `PaymentAction` variants `Jsapi`, `App`, `RedirectUrl`, `QrCodeUrl`, `FormHtml`, and `MiniProgramTradeNo`.
 - Produces: `PayableRef`, `PayableSnapshot`, `ClientContext`, `CreatePaymentInput`, `PaymentResult`, `PaymentAttemptView`, and `PaymentMethodView`.
+- Produces: `PaymentMethodView::allowed_return_urls` and `PaymentPayerAuth`.
 - Produces: `PaymentError` and stable error codes.
 
 - [ ] **Step 1: Write the failing payment contract test**
@@ -266,6 +343,14 @@ fn create_input_has_no_client_amount_or_merchant_order_field() {
     let value = serde_json::to_value(fixture_create_input()).unwrap();
     assert!(value.get("amount_cents").is_none());
     assert!(value.get("out_trade_no").is_none());
+}
+
+#[test]
+fn return_url_must_match_an_exact_https_allowlist_entry() {
+    let method = fixture_payment_method_with_return_urls(vec!["https://shop.example/cb"]);
+    assert!(method.allow_return_url("https://shop.example/cb").is_ok());
+    assert!(method.allow_return_url("https://shop.example.evil/cb").is_err());
+    assert!(method.allow_return_url("http://shop.example/cb").is_err());
 }
 ```
 
@@ -355,7 +440,7 @@ git add crates/modules/forge-module-payment-api
 git commit -m "feat: define payment adapter and service contracts"
 ```
 
-### Task 4: Add Multi-Instance Integration Migrations
+### Task 4: Add Clean-Cutover Integration Migrations
 
 **Files:**
 - Create: `crates/modules/forge-module-integrations/src/schema_v5.rs`
@@ -363,20 +448,22 @@ git commit -m "feat: define payment adapter and service contracts"
 - Test: `crates/modules/forge-module-integrations/tests/payment_config_migration.rs`
 
 **Interfaces:**
-- Produces: Migration fragments version 5 `integration-applications`, version 6 `integration-merchant-credentials`, version 7 `integration-key-versions`, and version 8 `integration-payment-backfill`.
-- Produces tables `integration_applications`, `integration_merchant_credentials`, and `integration_key_versions`.
-- Preserves existing `provider_key` behavior for non-payment providers until the legacy cutover task.
+- Produces: Migration fragments version 5 `integration-applications`, version 6 `integration-merchant-credentials`, version 7 `integration-provider-trust-keys`, and version 8 `remove-obsolete-payment-authority`.
+- Produces tables `integration_applications`, `integration_merchant_credentials`, and `integration_provider_trust_keys`.
+- Produces `connection_id` references on application and merchant records so secrets stay in the existing encrypted integration vault.
+- Deletes obsolete payment provider rows and the old webhook event table. No payment data is copied or archived.
 
 - [ ] **Step 1: Write the failing migration test**
 
 ```rust
 #[test]
-fn payment_migrations_include_multi_instance_tables_and_backfill() {
+fn payment_migrations_create_new_authority_and_remove_old_one() {
     let fragments = payment_migration_fragments();
     assert!(fragments.iter().any(|f| f.name == "integration-applications"));
     assert!(fragments.iter().any(|f| f.name == "integration-merchant-credentials"));
-    assert!(fragments.iter().any(|f| f.name == "integration-key-versions"));
-    assert!(fragments.iter().any(|f| f.name == "integration-payment-backfill"));
+    assert!(fragments.iter().any(|f| f.name == "integration-provider-trust-keys"));
+    assert!(fragments.iter().any(|f| f.name == "remove-obsolete-payment-authority"));
+    assert!(!fragments.iter().any(|f| f.name.contains("backfill")));
 }
 ```
 
@@ -385,11 +472,13 @@ fn payment_migrations_include_multi_instance_tables_and_backfill() {
 Run: `cargo test -p forge-module-integrations --test payment_config_migration -v`
 Expected: FAIL because the new fragments do not exist.
 
-- [ ] **Step 3: Add the append-only migrations and backfill**
+- [ ] **Step 3: Add the append-only clean-cutover migrations**
 
-Backfill current `wechat_oa`, `wechat_mnp`, and `wechat_open` credentials
-into application rows. Backfill `wechat_pay` and `alipay` into merchant
-credential rows. Do not mutate fragments 1-4.
+Create the new tables with globally unique provider application/merchant
+identities and explicit connection references. Delete the old
+`wechat_pay`, `alipay`, `wechat_oa`, `wechat_mnp`, and `wechat_open`
+provider rows and their secrets. Drop `forge_payment_webhook_events`.
+Do not mutate fragments 1-4.
 
 - [ ] **Step 4: Verify SQL and composition**
 
@@ -403,10 +492,10 @@ Expected: PASS.
 
 ```powershell
 git add crates/modules/forge-module-integrations/src/schema_v5.rs crates/modules/forge-module-integrations/src/lib.rs crates/modules/forge-module-integrations/tests/payment_config_migration.rs
-git commit -m "feat: add multi-instance payment integration schema"
+git commit -m "refactor: replace obsolete payment integration schema"
 ```
 
-### Task 5: Implement Multi-Instance Integration Catalog
+### Task 5: Implement Integration Catalog and Channel/Login Cutover
 
 **Files:**
 - Create: `crates/modules/forge-module-integrations/src/application_store.rs`
@@ -414,24 +503,45 @@ git commit -m "feat: add multi-instance payment integration schema"
 - Create: `crates/modules/forge-module-integrations/src/integration_catalog.rs`
 - Modify: `crates/modules/forge-module-integrations/Cargo.toml`
 - Modify: `crates/modules/forge-module-integrations/src/lib.rs`
+- Modify: `apps/forge-admin/server/src/host.rs`
+- Modify: `apps/forge-admin/server/src/host_services.rs`
+- Modify: `crates/modules/forge-module-member/Cargo.toml`
+- Modify: `crates/modules/forge-module-member/src/auth.rs`
 - Test: `crates/modules/forge-module-integrations/tests/integration_catalog.rs`
+- Test: `crates/modules/forge-module-member/tests/wechat_application_login.rs`
 
 **Interfaces:**
 - Consumes: Task 1 `IntegrationCatalog`, IDs, and snapshot types.
 - Produces: `PgIntegrationCatalog` implementing `IntegrationCatalog`.
 - Produces: `IntegrationSnapshot` generation from current active rows.
-- Produces: tenant-scoped application and merchant lookup without global `provider_key` uniqueness.
+- Produces: global provider application and merchant identity uniqueness with tenant ownership.
+- Produces: member WeChat login lookup through `IntegrationCatalog` rather than old `wechat_mnp` / `wechat_oa` vault rows.
+- Produces: a host slot for `Arc<dyn IntegrationCatalog>`.
 
 - [ ] **Step 1: Write failing catalog tests**
 
 ```rust
 #[tokio::test]
-async fn catalog_isolates_tenants_and_keeps_multiple_app_ids() {
+async fn catalog_keeps_multiple_app_ids_and_rejects_cross_tenant_duplicate_identity() {
     let catalog = fixture_catalog().await;
     let acme = catalog.load_snapshot("acme").await.unwrap();
     let other = catalog.load_snapshot("other").await.unwrap();
     assert_eq!(acme.applications_for("acme", &ProviderKey::wechat()).len(), 2);
     assert!(other.application(&ApplicationId::new("app_mnp")).is_none());
+    assert!(catalog
+        .create_duplicate_provider_identity("other")
+        .await
+        .is_err());
+}
+```
+
+```rust
+#[tokio::test]
+async fn member_login_uses_the_same_application_as_payment() {
+    let harness = fixture_member_login_with_application("app_mnp");
+    harness.login_wechat_mnp("code").await.unwrap();
+    assert_eq!(harness.exchange_app_id(), "wx_mnp_same");
+    assert_eq!(harness.payment_application_id(), "app_mnp");
 }
 ```
 
@@ -444,18 +554,24 @@ Expected: FAIL because the catalog implementation does not exist.
 
 Read only enabled rows. Return a generation identifier from the maximum
 updated timestamp or an explicit configuration generation. Missing
-tenant scope is an error, never an implicit `default` fallback.
+tenant scope is an error, never an implicit `default` fallback. Update the
+member login adapter and host binding to resolve `wechat_mnp` and
+`wechat_oa` application records through `IntegrationCatalog`; delete the
+old direct `store.get("wechat_mnp")` and `store.get("wechat_oa")` paths.
 
 - [ ] **Step 4: Verify**
 
 Run: `cargo test -p forge-module-integrations --test integration_catalog -v`
 Expected: PASS.
 
+Run: `cargo test -p forge-module-member --test wechat_application_login -v`
+Expected: PASS.
+
 - [ ] **Step 5: Commit**
 
 ```powershell
-git add crates/modules/forge-module-integrations
-git commit -m "feat: implement tenant-scoped integration catalog"
+git add crates/modules/forge-module-integrations apps/forge-admin/server/src/host.rs apps/forge-admin/server/src/host_services.rs crates/modules/forge-module-member
+git commit -m "refactor: use integration applications for channels and payments"
 ```
 
 ### Task 6: Add Payment Module Schema
@@ -816,9 +932,9 @@ git commit -m "feat: add transactional payment callback processing"
 - Test: `apps/forge-admin/server/tests/payment_module_registry.rs`
 
 **Interfaces:**
-- Produces: `PaymentAssembleSlots`.
+- Produces: `PaymentAssembleSlots` including integration catalog, adapter registry, payable resolver registry, settlement sink registry, payer auth, job queue, audit, and public base URL.
 - Produces: `HostServices::require_payment`.
-- Produces: Module descriptor with `provides("payments")`, `provides("jobs.payments")`, and required integrations/jobs/secret Seams.
+- Produces: Module descriptor with `provides("payments")`, `provides("jobs.payments")`, and required `integrations.vault`, `jobs.queue`, `platform.secrets`, and `payer.auth` Seams.
 - Produces: menu, permissions, migrations, capability bindings, resources, job registrations.
 - Produces: feature `module-payment`; Profile enable without the crate fails closed.
 
@@ -833,6 +949,7 @@ fn payment_descriptor_declares_required_seams() {
         .requires
         .iter()
         .any(|s| s == "integrations.vault"));
+    assert!(descriptor.requires.iter().any(|s| s == "payer.auth"));
 }
 
 #[test]
@@ -947,6 +1064,8 @@ git commit -m "feat: add payment application and merchant admin APIs"
 - Produces `PaymentRuntime::replace(snapshot)` and `get()`.
 - Produces configuration application status `applied` or `apply_error`.
 - Produces `PaymentConfigVerificationState` with `invalid`, `keys_loaded`, `provider_reachable`, and `transaction_verified`.
+- Produces `allowed_return_urls` on payment methods and rejects malformed or
+  non-exact allowlists.
 
 - [ ] **Step 1: Write failing snapshot-swap tests**
 
@@ -970,6 +1089,14 @@ async fn key_presence_is_not_reported_as_provider_reachable() {
     let state = probe_configured_method_without_provider_io().await;
     assert_eq!(state, PaymentConfigVerificationState::KeysLoaded);
 }
+
+#[tokio::test]
+async fn method_rejects_non_https_return_url() {
+    let err = create_method(fixture_method_with_return_url("http://shop.example/cb"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_INVALID_REQUEST");
+}
 ```
 
 - [ ] **Step 2: Run RED**
@@ -981,7 +1108,11 @@ Expected: FAIL because runtime snapshots and routes do not exist.
 
 Build only after config, relation, key, and adapter validation. Preserve the
 previous snapshot on failure. Never read configuration tables in the
-request path.
+request path. A request may read an immutable snapshot, but it must not query
+payment configuration tables or the integration catalog to build a payment
+context. Admin writes commit the normalized rows first, then rebuild and
+publish a new snapshot; if publication fails, the previous snapshot remains
+active and the Admin response reports `apply_error`.
 
 - [ ] **Step 4: Verify**
 
@@ -993,6 +1124,102 @@ Expected: PASS.
 ```powershell
 git add crates/modules/forge-module-payment/src/config.rs crates/modules/forge-module-payment/src/routes_admin.rs crates/modules/forge-module-payment/src/lib.rs apps/forge-admin/server/src/wiring/payment.rs crates/modules/forge-module-payment/tests/config.rs
 git commit -m "feat: add payment configuration and runtime snapshots"
+```
+
+### Task 13A: Remove the Obsolete Payment Authority Immediately
+
+**Why this moved forward:** Migration v8 has already removed the old webhook
+table, while the old fixed callbacks, payment provider cards, payment event
+store, client amount/order endpoint, and frontend still exist. Leaving that
+half-cutover state until Task 24 makes the running product inconsistent and
+creates a second payment authority.
+
+**Files:**
+- Modify: `crates/modules/forge-module-integrations/src/lib.rs`
+- Modify: `crates/modules/forge-module-integrations/src/catalog.rs`
+- Modify: `crates/modules/forge-module-integrations/src/routes.rs`
+- Delete: `crates/modules/forge-module-integrations/src/payment_events.rs`
+- Delete: `crates/modules/forge-module-integrations/src/payment_verify.rs`
+- Delete: `crates/modules/forge-module-integrations/src/webhooks.rs`
+- Modify: `crates/modules/forge-module-integrations/tests/payment_config_migration.rs`
+- Delete: `crates/modules/forge-module-integrations/tests/payment_settlement.rs`
+- Modify: `apps/forge-admin/server/src/host.rs`
+- Modify: `apps/forge-admin/server/src/wiring/modules.rs`
+- Modify: `apps/forge-admin/server/src/wiring/route_mount.rs`
+- Modify: `apps/forge-admin/server/src/openapi/ops/integrations.rs`
+- Modify: `apps/forge-admin/web/src/admin/modules/integrations/IntegrationsPage.tsx`
+- Modify: `apps/forge-admin/web/src/pages/integrations.tsx`
+- Modify: `apps/forge-admin/web/src/registry.tsx` — generated only.
+- Test: `apps/forge-admin/server/tests/obsolete_payment_removed.rs`
+
+**Interfaces:**
+- Deletes the `payment` provider kind and the `wechat_pay` / `alipay`
+  integration cards.
+- Deletes `PaymentEventStore`, old settlement parsing/verification, fixed
+  provider callbacks, the webhook-info route, and `/member/payments/intent`.
+- Deletes the old payment workbench projection from the integrations frontend.
+- Does not backfill, archive, dual-read, forward, or retain an old authority.
+- The new application, merchant, binding, method, attempt, notification, and
+  refund authorities remain the only payment implementation.
+
+- [ ] **Step 1: Write failing removal tests**
+
+```rust
+#[test]
+fn flat_payment_provider_cards_are_absent() {
+    let kinds: Vec<_> = forge_module_integrations::catalog()
+        .iter()
+        .map(|provider| provider.kind)
+        .collect();
+    assert!(!kinds.contains(&"payment"));
+    assert!(forge_module_integrations::find_provider("wechat_pay").is_none());
+    assert!(forge_module_integrations::find_provider("alipay").is_none());
+}
+```
+
+```rust
+#[tokio::test]
+async fn obsolete_payment_routes_are_not_mounted() {
+    let app = fixture_app().await;
+    assert_eq!(app.post("/member/payments/intent", "{}").await.status, 404);
+    assert_eq!(
+        app.post("/webhooks/payment/wechat_pay", "{}").await.status,
+        404
+    );
+    assert_eq!(app.post("/webhooks/payment/alipay", "{}").await.status, 404);
+    assert_eq!(app.get("/admin/payment-events").await.status, 404);
+}
+```
+
+- [ ] **Step 2: Run RED**
+
+Run: `cargo test -p forge-admin-server --test obsolete_payment_removed -v`
+Expected: FAIL because the old catalog entries and routes still exist.
+
+- [ ] **Step 3: Delete the old authority from code and host wiring**
+
+Remove the old modules, exports, route catalogs, state fields, OpenAPI entries,
+and frontend payment projection. Keep the encrypted connection vault and the
+new integration application/merchant admin APIs. Compilation must prove there
+is no remaining reference to the deleted payment event store or fixed callback
+implementation.
+
+- [ ] **Step 4: Verify removal**
+
+Run: `cargo test -p forge-admin-server --test obsolete_payment_removed -v`
+Expected: PASS.
+
+Run: `cargo test -p forge-module-integrations -v`
+Expected: PASS.
+
+Run: `node scripts/check-admin-frontends.mjs`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```powershell
+git add crates/modules/forge-module-integrations apps/forge-admin/server apps/forge-admin/web
+git commit -m "refactor: remove obsolete payment authority immediately"
 ```
 
 ### Task 14: Implement WeChat Native Create and Query
@@ -1147,6 +1374,8 @@ git commit -m "feat: verify wechat payment notifications"
   - `POST /webhooks/payment/wechat/{binding_public_id}`
 - Consumes: Task 8 service, Task 10 webhook core, Task 14/15 adapter.
 - Produces: end-to-end Native result with QR action.
+- Consumes: `PaymentPayerAuth` slot and the `payer.auth` Seam; routes fail
+  closed when the slot is absent.
 
 - [ ] **Step 1: Write failing end-to-end tests**
 
@@ -1164,6 +1393,14 @@ async fn native_payment_uses_order_amount_and_settles_once() {
     assert_eq!(again.status, 200);
     assert_eq!(app.order_status("o1").await, "paid");
     assert_eq!(app.payment_settled_event_count("o1").await, 1);
+}
+
+#[tokio::test]
+async fn anonymous_and_cross_user_payment_access_is_rejected() {
+    let app = fixture_admin_app_with_order_owner("member-a").await;
+    assert_eq!(app.create_payment_without_auth("o1").await.status, 401);
+    assert_eq!(app.create_payment_as("member-b", "o1").await.status, 404);
+    assert_eq!(app.get_payment_as("member-b", "pay_1").await.status, 404);
 }
 ```
 
@@ -1538,12 +1775,14 @@ git commit -m "feat: add payment reconciliation and operations"
 **Files:**
 - Create: `apps/forge-admin/web/src/admin/modules/payment/api.ts`
 - Create: `apps/forge-admin/web/src/admin/modules/payment/types.ts`
-- Create: `apps/forge-admin/web/src/admin/modules/payment/ApplicationsPage.tsx`
-- Create: `apps/forge-admin/web/src/admin/modules/payment/MerchantsPage.tsx`
-- Create: `apps/forge-admin/web/src/admin/modules/payment/MethodsPage.tsx`
-- Create: `apps/forge-admin/web/src/admin/modules/payment/AttemptsPage.tsx`
-- Create: `apps/forge-admin/web/src/admin/modules/payment/NotificationsPage.tsx`
-- Create: `apps/forge-admin/web/src/admin/modules/payment/RefundsPage.tsx`
+- Create: `apps/forge-admin/web/src/admin/modules/payment/PaymentConfigPage.tsx`
+- Create: `apps/forge-admin/web/src/admin/modules/payment/ApplicationsPanel.tsx`
+- Create: `apps/forge-admin/web/src/admin/modules/payment/MerchantsPanel.tsx`
+- Create: `apps/forge-admin/web/src/admin/modules/payment/MethodsPanel.tsx`
+- Create: `apps/forge-admin/web/src/admin/modules/payment/PaymentOperationsPage.tsx`
+- Create: `apps/forge-admin/web/src/admin/modules/payment/AttemptsPanel.tsx`
+- Create: `apps/forge-admin/web/src/admin/modules/payment/NotificationsPanel.tsx`
+- Create: `apps/forge-admin/web/src/admin/modules/payment/RefundsPanel.tsx`
 - Create: `apps/forge-admin/web/src/admin/modules/payment/index.ts`
 - Modify: `apps/forge-admin/web/src/admin/query/keys.ts`
 - Modify: `apps/forge-admin/web/src/admin/shell/admin-api.ts`
@@ -1555,22 +1794,32 @@ git commit -m "feat: add payment reconciliation and operations"
 
 **Interfaces:**
 - Consumes: Tasks 12/13/22 Admin APIs.
-- Produces: application/merchant/binding/method configuration UI.
-- Produces: attempt, notification, refund, reconcile, and redrive operations UI.
+- Produces one payment configuration workbench with application, merchant,
+  binding, and method panels.
+- Produces one separate payment operations page for attempts, notifications,
+  refunds, reconcile, and redrive.
 
 - [ ] **Step 1: Write failing frontend tests**
 
 ```tsx
 it("selects an existing application instead of asking for AppID again", async () => {
-  render(<MethodsPage />);
+  render(<PaymentConfigPage />);
+  await user.click(screen.getByRole("tab", { name: "Methods" }));
   expect(await screen.findByLabelText("Application")).toBeInTheDocument();
   expect(screen.queryByLabelText("AppID")).not.toBeInTheDocument();
 });
 
 it("does not display merchant secrets after save", async () => {
-  render(<MerchantsPage />);
+  render(<PaymentConfigPage />);
+  await user.click(screen.getByRole("tab", { name: "Merchants" }));
   expect(await screen.findByText("Configured")).toBeInTheDocument();
   expect(screen.queryByText("merchant-private-key")).not.toBeInTheDocument();
+});
+
+it("keeps attempts and callbacks on a separate operations surface", async () => {
+  render(<PaymentOperationsPage />);
+  expect(screen.getByText("Payment attempts")).toBeInTheDocument();
+  expect(screen.getByText("Notifications")).toBeInTheDocument();
 });
 ```
 
@@ -1599,10 +1848,10 @@ Expected: PASS.
 
 ```powershell
 git add apps/forge-admin/web
-git commit -m "feat: add payment admin and operations pages"
+git commit -m "feat: add payment configuration workbench and operations"
 ```
 
-### Task 24: Migrate Legacy Configuration and Remove Old Authority
+### Task 24: Audit and Guard Against Obsolete Payment Surfaces
 
 **Files:**
 - Modify: `crates/modules/forge-module-integrations/src/schema_v5.rs`
@@ -1611,50 +1860,53 @@ git commit -m "feat: add payment admin and operations pages"
 - Modify: `crates/modules/forge-module-payment/src/routes_member.rs`
 - Modify: `apps/forge-admin/web/src/registry.tsx` — generated only.
 - Modify: `apps/forge-admin/web/src/pages/integrations.tsx`
-- Test: `crates/modules/forge-module-integrations/tests/legacy_payment_migration.rs`
-- Test: `apps/forge-admin/server/tests/legacy_payment_removed.rs`
+- Delete: obsolete payment provider catalog entries, webhook handlers, and client amount/order fields.
+- Test: `crates/modules/forge-module-integrations/tests/obsolete_payment_removed.rs`
+- Test: `apps/forge-admin/server/tests/obsolete_payment_removed.rs`
 
 **Interfaces:**
-- Produces: usable old payment rows migrated to default application,
-  merchant, binding, and method records where possible.
-- Produces: legacy notification rows archived or migrated without a second
-  settlement authority.
-- Removes fixed provider payment endpoints and client amount/order fields.
+- Re-verifies the removal completed in Task 13A after later scene work.
+- Adds a permanent drift guard against reintroducing flat payment provider
+  cards, fixed provider callbacks, `forge_payment_webhook_events`, or client
+  amount/order fields.
+- Does not restore, backfill, archive, dual-read, forward, or preserve payment
+  data.
 
 - [ ] **Step 1: Write failing migration and removal tests**
 
 ```rust
 #[test]
-fn legacy_payment_provider_rows_become_typed_records() {
-    let migrated = migrate_legacy_fixture();
-    assert_eq!(migrated.applications.len(), 3);
-    assert_eq!(migrated.merchants.len(), 2);
-    assert!(migrated.methods.iter().any(|m| m.scene == PaymentScene::WechatNative));
+fn obsolete_payment_tables_and_catalog_entries_are_absent() {
+    assert!(!catalog().iter().any(|p| p.provider_key == "wechat_pay"));
+    assert!(!catalog().iter().any(|p| p.provider_key == "alipay"));
+    assert!(!migration_sql().contains("forge_payment_webhook_events"));
 }
 
 #[tokio::test]
 async fn generic_prepay_endpoint_is_not_mounted() {
     let app = fixture_app().await;
-    assert_eq!(app.post("/member/payments/intent", "{}").await.status, 404);
+  assert_eq!(app.post("/member/payments/intent", "{}").await.status, 404);
+  assert_eq!(app.post("/webhooks/payment/wechat_pay", "{}").await.status, 404);
 }
 ```
 
-- [ ] **Step 2: Run RED
+- [ ] **Step 2: Run RED**
 
-Run: `cargo test -p forge-module-integrations --test legacy_payment_migration -v`
-Expected: FAIL because legacy backfill is incomplete.
+Run: `cargo test -p forge-module-integrations --test obsolete_payment_removed -v`
+Expected: FAIL because obsolete payment surfaces still exist.
 
-- [ ] **Step 3: Migrate usable rows and remove legacy surfaces**
+- [ ] **Step 3: Delete obsolete payment surfaces**
 
-Do not leave a dual-read or forwarding fallback. Unusable legacy rows are
-reported to operators for manual completion.
+Delete old catalog entries, routes, handlers, tables, frontend imports, and
+client fields. Do not leave a dual-read, compatibility parse, or forwarding
+fallback.
 
 - [ ] **Step 4: Verify removal**
 
-Run: `cargo test -p forge-module-integrations --test legacy_payment_migration -v`
+Run: `cargo test -p forge-module-integrations --test obsolete_payment_removed -v`
 Expected: PASS.
 
-Run: `cargo test -p forge-admin-server --test legacy_payment_removed -v`
+Run: `cargo test -p forge-admin-server --test obsolete_payment_removed -v`
 Expected: PASS.
 
 Run: `node scripts/check-docs-links.mjs`
@@ -1663,8 +1915,8 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```powershell
-git add crates/modules/forge-module-integrations crates/modules/forge-module-payment apps/forge-admin/web/src/registry.tsx
-git commit -m "refactor: remove legacy payment provider authority"
+git add crates/modules/forge-module-integrations crates/modules/forge-module-payment apps/forge-admin/web/src/registry.tsx apps/forge-admin/web/src/pages/integrations.tsx crates/modules/forge-module-integrations/tests/obsolete_payment_removed.rs apps/forge-admin/server/tests/obsolete_payment_removed.rs
+git commit -m "refactor: remove obsolete payment authority"
 ```
 
 ### Task 25: Update Documentation and Close Release Gates
@@ -1715,7 +1967,7 @@ Expected: FAIL because normative docs do not yet reflect the architecture.
 
 Document the new Module, features, configuration fields, migration behavior,
 Admin/C-end routes, SDK selection gates, live-test caveats, and removal of
-legacy payment surfaces.
+obsolete payment surfaces.
 
 Add env-gated live-provider tests. They must skip by default and require
 explicit credentials and an explicit opt-in environment variable. The WeChat
@@ -1801,5 +2053,5 @@ After all tasks:
 - [ ] Run the complete Task 25 verification set.
 - [ ] Review `git diff` for accidental edits to existing migration fragments.
 - [ ] Review `git diff` for plaintext secrets, raw callback bodies, or client amount/order fields.
-- [ ] Confirm no legacy payment route or flat payment provider UI remains.
+- [ ] Confirm no obsolete payment route or flat payment provider UI remains.
 - [ ] Record live WeChat/Alipay testing separately from ordinary CI evidence.

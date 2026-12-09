@@ -24,6 +24,13 @@ pub fn record_domain_failure(kind: &str) {
     }
 }
 
+/// Record a bounded domain event outcome when the host has installed Metrics.
+pub fn record_domain_event(kind: &str, outcome: &str) {
+    if let Some(metrics) = INSTALLED.get() {
+        metrics.domain_event(kind, outcome);
+    }
+}
+
 /// Fixed histogram buckets in seconds.
 pub const BUCKETS: [f64; 11] = [
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
@@ -73,6 +80,7 @@ pub struct Metrics {
     series: Mutex<BTreeMap<Key, Series>>,
     capability_calls: Mutex<BTreeMap<CapabilityKey, u64>>,
     domain_failures: Mutex<BTreeMap<String, u64>>,
+    domain_events: Mutex<BTreeMap<(String, String), u64>>,
 }
 
 impl Default for Metrics {
@@ -94,6 +102,7 @@ impl Metrics {
                 (DOMAIN_JOB.into(), 0),
                 (DOMAIN_WEBHOOK.into(), 0),
             ])),
+            domain_events: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -104,6 +113,13 @@ impl Metrics {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *guard.entry(kind.to_string()).or_insert(0) += 1;
+    }
+
+    /// Increment a bounded `(kind, outcome)` domain event counter.
+    pub fn domain_event(&self, kind: &str, outcome: &str) {
+        let key = (kind.to_string(), outcome.to_string());
+        let mut guard = self.domain_events.lock().unwrap_or_else(|e| e.into_inner());
+        *guard.entry(key).or_insert(0) += 1;
     }
 
     /// Record one capability invocation decision (`allow` / `deny`). Registered once.
@@ -208,6 +224,20 @@ impl Metrics {
                 count
             );
         }
+        out.push_str(
+            "# HELP forge_domain_events_total Bounded domain events by kind and outcome\n",
+        );
+        out.push_str("# TYPE forge_domain_events_total counter\n");
+        let events = self.domain_events.lock().unwrap_or_else(|e| e.into_inner());
+        for ((kind, outcome), count) in events.iter() {
+            let _ = writeln!(
+                out,
+                "forge_domain_events_total{{kind=\"{}\",outcome=\"{}\"}} {}",
+                escape(kind),
+                escape(outcome),
+                count
+            );
+        }
 
         out.push_str(
             "# HELP forge_http_request_duration_seconds HTTP request latency\n\
@@ -296,5 +326,17 @@ mod tests {
         assert!(text.contains("forge_domain_failures_total{kind=\"webhook\"} 2"));
         assert!(text.contains("forge_domain_failures_total{kind=\"delivery\"} 0"));
         assert!(text.contains("forge_domain_failures_total{kind=\"job\"} 0"));
+    }
+
+    #[test]
+    fn domain_event_counters_render_bounded_kind_and_outcome() {
+        let metrics = Metrics::new();
+        metrics.domain_event("payment", "created");
+        metrics.domain_event("payment", "created");
+        metrics.domain_event("payment", "provider_error");
+        let text = metrics.render();
+        assert!(text.contains("forge_domain_events_total{kind=\"payment\",outcome=\"created\"} 2"));
+        assert!(text
+            .contains("forge_domain_events_total{kind=\"payment\",outcome=\"provider_error\"} 1"));
     }
 }

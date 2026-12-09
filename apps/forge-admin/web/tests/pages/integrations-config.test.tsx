@@ -5,10 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
-import {
-  MailConfigPage,
-  PaymentConfigPage,
-} from "../../src/admin/modules/integrations/IntegrationsPage";
+import { MailConfigPage } from "../../src/admin/modules/integrations/IntegrationsPage";
 import { ProviderConsole } from "../../src/admin/modules/integrations/ProviderConsole";
 import type { ProviderCard } from "../../src/admin/modules/integrations/model";
 
@@ -17,8 +14,6 @@ const api = vi.hoisted(() => ({
   put: vi.fn(),
   test: vi.fn(),
   disable: vi.fn(),
-  paymentEvents: vi.fn(),
-  redrivePaymentEvent: vi.fn(),
 }));
 
 vi.mock("@/forge-client", () => ({
@@ -166,8 +161,6 @@ describe("integration config workbench", () => {
     api.put.mockResolvedValue({});
     api.test.mockResolvedValue({ ok: true });
     api.disable.mockResolvedValue({ ok: true });
-    api.paymentEvents.mockResolvedValue({ data: [], total: 0 });
-    api.redrivePaymentEvent.mockResolvedValue({ ok: true, status: "enqueued" });
   });
 
   afterEach(() => cleanup());
@@ -198,69 +191,6 @@ describe("integration config workbench", () => {
         }),
       );
       expect(screen.queryByText("smtp-secret")).toBeNull();
-    },
-    15_000,
-  );
-
-  it(
-    "separates payment provider setup from callback processing",
-    async () => {
-      api.list.mockResolvedValue({
-        providers: [
-          {
-            provider_key: "wechat_pay",
-            kind: "payment",
-            title: { "zh-CN": "微信支付", "en-US": "WeChat Pay" },
-            description: {
-              "zh-CN": "支付回调与结算事件。",
-              "en-US": "Payment callbacks and settlement events.",
-            },
-            probe_mode: "validation",
-            secret_fields: ["private_key"],
-            config_fields: ["mch_id"],
-            fields: [
-              {
-                key: "mch_id",
-                label: { "zh-CN": "商户号", "en-US": "Merchant ID" },
-                control: "text",
-                required: true,
-                secret: false,
-                options: [],
-                placeholder: { "zh-CN": "", "en-US": "" },
-                help: { "zh-CN": "", "en-US": "" },
-                default_value: null,
-              },
-              {
-                key: "private_key",
-                label: { "zh-CN": "商户私钥", "en-US": "Merchant private key" },
-                control: "textarea",
-                required: true,
-                secret: true,
-                options: [],
-                placeholder: { "zh-CN": "", "en-US": "" },
-                help: { "zh-CN": "", "en-US": "" },
-                default_value: null,
-              },
-            ],
-            connection: null,
-          },
-        ],
-        catalog: [],
-      });
-      wrap(<PaymentConfigPage />);
-
-      await screen.findByRole("heading", { name: "WeChat Pay" });
-      fireEvent.click(screen.getByRole("tab", { name: /Callback processing/i }));
-
-      await waitFor(() =>
-        expect(api.paymentEvents).toHaveBeenCalledWith(
-          expect.objectContaining({ start: 0, limit: 20 }),
-        ),
-      );
-      expect(screen.queryByRole("heading", { name: "WeChat Pay" })).toBeNull();
-      expect(
-        screen.getByRole("heading", { name: "Payment callback events" }),
-      ).toBeTruthy();
     },
     15_000,
   );

@@ -138,11 +138,11 @@ job history for the final result.
 ## Integrations and AI configuration
 
 The integrations area stores connection metadata and write-only secrets used by
-optional drivers, such as email, SMS, object storage, channels, and payments.
+optional drivers, such as email, SMS, object storage, and channels.
 
 Email, SMS, and storage keep multiple saved providers but only one active
-default. Payment and channel providers are complementary and may stay enabled
-together (for example WeChat Pay + Alipay, or Official Account + Mini Program).
+default. Channel providers are complementary and may stay enabled together
+(for example Official Account + Mini Program).
 The workbench keeps these states explicit:
 
 - **Not configured**: no saved connection.
@@ -157,11 +157,25 @@ Save changes before testing. Saving new credentials rotates the stored secret
 without returning plaintext to the browser. Clearing a required credential can
 move an active provider to standby if the live driver cannot be rebuilt.
 
-For payment providers, use the in-page **Provider setup** and **Callback
-processing** views instead of scrolling through one long page. Callback
-processing supports provider/status filters, detail inspection, and redrive for
-`claimed` or `enqueue_failed` events. Re-drive only after confirming the
-original settlement was not handled by another path.
+Payment configuration lives under **Infrastructure → Payment configuration**
+and uses the same application record as channel/login. Enter each provider
+AppID once, then bind an existing application to an existing merchant
+credential and add the required payment scenes.
+
+AppID, provider application type, merchant ID, callback public ID, binding
+relation, provider, and payment scene are immutable after creation. If one of
+those values must change, create a new application, merchant, binding, or
+payment method instead. This preserves reconciliation context for payments
+already in flight.
+
+Payment attempts, callbacks, reconciliation, and refunds are on the separate
+**Payment operations** page. Provider callbacks use binding-specific public
+URLs; old global payment provider cards and fixed callbacks no longer exist.
+Pending or unknown attempts can be reconciled from the operations page.
+Applied notifications can be redriven when settlement delivery must be
+retried; the business settlement handler is idempotent.
+Stale in-flight submissions are recovered automatically by the scheduled
+payment recovery job.
 
 For AI operations (Module `forge.module.ai`):
 

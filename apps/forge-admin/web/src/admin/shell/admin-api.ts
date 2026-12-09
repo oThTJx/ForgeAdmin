@@ -417,36 +417,72 @@ export function createAdminApi(client: AdminApiHttpClient) {
           `/admin/integrations/${encodeURIComponent(providerKey)}/test`,
           body,
         ),
-      paymentEvents: (query: {
-        start?: number;
-        limit?: number;
-        status?: string;
-        provider?: string;
-      } = {}) => {
-        const qs = new URLSearchParams();
-        qs.set("_start", String(query.start ?? 0));
-        qs.set("_limit", String(query.limit ?? 50));
-        if (query.status) qs.set("status", query.status);
-        if (query.provider) qs.set("provider", query.provider);
-        return client.get<
-          ListEnvelope<{
-            provider: string;
-            event_id: string;
-            summary: string;
-            status: string;
-            out_trade_no?: string | null;
-            amount_cents?: number | null;
-            trade_state?: string | null;
-            enqueue_error?: string | null;
-            created_at_unix: number;
-          }>
-        >(`/admin/payment-events?${qs}`);
-      },
-      redrivePaymentEvent: (provider: string, eventId: string) =>
-        client.post<{ ok: boolean; status: string }>(
-          `/admin/payment-events/${encodeURIComponent(provider)}/${encodeURIComponent(eventId)}/redrive`,
+    },
+
+    payment: {
+      applications: () =>
+        client.get<ListEnvelope<Record<string, unknown>>>("/admin/integration-applications"),
+      putApplication: (id: string, body: Record<string, unknown>) =>
+        client.put<{ data: Record<string, unknown>; apply_status?: Record<string, unknown> }>(
+          `/admin/integration-applications/${encodeURIComponent(id)}`,
+          body,
+        ),
+      merchants: () =>
+        client.get<ListEnvelope<Record<string, unknown>>>(
+          "/admin/integration-merchant-credentials",
+        ),
+      putMerchant: (id: string, body: Record<string, unknown>) =>
+        client.put<{ data: Record<string, unknown>; apply_status?: Record<string, unknown> }>(
+          `/admin/integration-merchant-credentials/${encodeURIComponent(id)}`,
+          body,
+        ),
+      putTrustKey: (id: string, body: Record<string, unknown>) =>
+        client.put<{ data: Record<string, unknown>; apply_status?: Record<string, unknown> }>(
+          `/admin/integration-trust-keys/${encodeURIComponent(id)}`,
+          body,
+        ),
+      trustKeys: () =>
+        client.get<ListEnvelope<Record<string, unknown>>>("/admin/integration-trust-keys"),
+      bindings: () =>
+        client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-bindings"),
+      putBinding: (id: string, body: Record<string, unknown>) =>
+        client.put<{ data: Record<string, unknown>; apply_status?: Record<string, unknown> }>(
+          `/admin/payment-bindings/${encodeURIComponent(id)}`,
+          body,
+        ),
+      methods: () =>
+        client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-methods"),
+      putMethod: (id: string, body: Record<string, unknown>) =>
+        client.put<{ data: Record<string, unknown>; apply_status?: Record<string, unknown> }>(
+          `/admin/payment-methods/${encodeURIComponent(id)}`,
+          body,
+        ),
+      attempts: () =>
+        client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-attempts?_start=0&_limit=100"),
+      attempt: (id: string) =>
+        client.get<{ data: Record<string, unknown> }>(
+          `/admin/payment-attempts/${encodeURIComponent(id)}`,
+        ),
+      reconcile: (id: string) =>
+        client.post<Record<string, unknown>>(
+          `/admin/payment-attempts/${encodeURIComponent(id)}/reconcile`,
           {},
         ),
+      notifications: () =>
+        client.get<ListEnvelope<Record<string, unknown>>>(
+          "/admin/payment-notifications?_start=0&_limit=100",
+        ),
+      notification: (id: string) =>
+        client.get<{ data: Record<string, unknown> }>(
+          `/admin/payment-notifications/${encodeURIComponent(id)}`,
+        ),
+      redriveNotification: (id: string) =>
+        client.post<{ data: { status: string } }>(
+          `/admin/payment-notifications/${encodeURIComponent(id)}/redrive`,
+          {},
+        ),
+      refunds: () =>
+        client.get<ListEnvelope<Record<string, unknown>>>("/admin/payment-refunds?_start=0&_limit=100"),
     },
 
     ai: {

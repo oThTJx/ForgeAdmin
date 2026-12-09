@@ -79,7 +79,7 @@ Every task, including the compact Phase 1–5 cards, runs the same loop:
 | Q4 | **WebAuthn downgraded to Beta**: keep enroll/revoke/status; remove MFA promise; login remains TOTP/recovery. Rationale: assertion ceremony + browser e2e cost exceeds value now; presenting it as MFA is misleading. | Phase 1 Task 10 |
 | Q5 | **Demo data behind `FORGE_SEED_SAMPLES=1`**; admin/menu seeds remain default. | Phase 0 Task 8 |
 | Q6 | **MSRV raised to 1.88** (matches `home 0.5.12` floor + `Cargo.toml` + CI). `storage-s3`/all-features still needs stable/`aws-sdk-s3` (document feature floor ~1.94.1 when enabled). | Phase 0 Task 6 |
-| Q7 | **Implement payment settlement (verify path)**: WeChat v3 `resource` decryption + `out_trade_no`/amount; Alipay `trade_status` + amount; **`FORGE_PAYMENT_DRY_RUN` default off** (loopback+explicit only); when dry-run is off and platform keys are missing → **503** (do not accept unsigned/unverified); claim+enqueue atomic; admin-visible events. Rationale: “accept but lose” is worse than refusing. | Phase 2 Task 19 (crypto/settle); Task 4 owns default-verify + idempotency only |
+| Q7 | **Superseded by ADR-027**: WeChat v3 `resource` decryption + `out_trade_no`/amount; Alipay `trade_status` + amount; verified callbacks fail closed without keys; claim+enqueue atomic; admin-visible events. Payment has no dry-run settlement path. | ADR-027 / payment architecture implementation |
 
 ### Plan defects (review 2026-12-06) — amend before further execution
 
@@ -102,7 +102,7 @@ Every task, including the compact Phase 1–5 cards, runs the same loop:
 
 **Files:** review the current `git diff` and untracked files, especially `crates/kernel/forge-kernel/src/dev_mode.rs`, `crates/modules/forge-module-system/src/authz_guard.rs`, `crates/modules/forge-module-orders/src/payment_job.rs`, `crates/runtime/forge-web/src/middleware.rs`, `scripts/ci.sh`, `rustfmt.toml`, and the modified module routes.
 
-**Interfaces:** keep the names already introduced (`sms_dry_run`, `oauth_dry_run`, `payment_dry_run`, `assert_safe_for_bind`, `validate_role_permissions`, `validate_user_mutation`, `MarkOrderPaidJob`) unless a test proves them wrong.
+**Interfaces:** retain current member/security interfaces (`sms_dry_run`, `oauth_dry_run`, `assert_safe_for_bind`, `validate_role_permissions`, `validate_user_mutation`) unless a test proves them wrong. Payment interfaces are superseded by ADR-027.
 
 - [ ] **Step 1: Snapshot** `git status --short` and `git diff --stat` into the task notes; list every hunk as `keep`, `complete`, or `revert`.
 - [ ] **Step 2: Run** `cargo test -p forge-kernel dev_mode`, `cargo test -p forge-module-system authz_guard`, `cargo test -p forge-jobs`, `cargo test -p forge-module-orders`.
@@ -195,7 +195,7 @@ Every task, including the compact Phase 1–5 cards, runs the same loop:
 - Test: `tests/payment_settlement.rs` (canonical suite; do not require a separate `webhook_verify.rs` filename)
 
 **Interfaces:**
-- `forge_kernel::payment_dry_run` defaults `false` (shared `dev_mode`; loopback + explicit env only).
+- Payment settlement has no dry-run switch; ADR-027 requires verified callbacks and query reconciliation.
 - Webhook call sites use `verify_wechat_pay_v3(...)` / `verify_alipay_rsa2(...)` when not dry-run; `PAYMENT_TIMESTAMP_SKEW_SECS` is the single time-window source.
 - Duplicate event id → success without side effects.
 

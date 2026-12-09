@@ -3,7 +3,7 @@
 use forge_web_axum::OpenApiBuilder;
 use http::Method;
 
-use crate::openapi::common::{protected, public_op};
+use crate::openapi::common::protected;
 
 /// Integrations vault Admin routes.
 pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
@@ -65,66 +65,177 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
-            "/admin/payment-events",
+            "/admin/integration-applications",
             protected(
-                "listPaymentEvents",
-                "List payment webhook settlement events",
+                "listIntegrationApplications",
+                "List provider applications",
                 "payments",
                 "integrations.payment.access",
             )
             .json_response("200", "OkEnvelope"),
         )
         .operation(
-            Method::GET,
-            "/admin/payment-events/{provider}/{event_id}",
+            Method::PUT,
+            "/admin/integration-applications/{id}",
             protected(
-                "getPaymentEvent",
-                "Get one payment webhook event",
-                "payments",
-                "integrations.payment.access",
-            )
-            .json_response("200", "OkEnvelope"),
-        )
-        .operation(
-            Method::POST,
-            "/admin/payment-events/{provider}/{event_id}/redrive",
-            protected(
-                "redrivePaymentEvent",
-                "Re-enqueue settlement for a failed payment event",
+                "putIntegrationApplication",
+                "Upsert provider application",
                 "payments",
                 "integrations.update",
             )
             .json_response("200", "OkEnvelope"),
         )
         .operation(
-            Method::POST,
-            "/webhooks/payment/wechat_pay",
-            public_op(
-                "paymentWebhookWechat",
-                "WeChat Pay notify webhook",
+            Method::GET,
+            "/admin/integration-merchant-credentials",
+            protected(
+                "listIntegrationMerchants",
+                "List merchant credentials",
                 "payments",
+                "integrations.payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/integration-merchant-credentials/{id}",
+            protected(
+                "putIntegrationMerchant",
+                "Upsert merchant credentials",
+                "payments",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/integration-trust-keys",
+            protected(
+                "listIntegrationTrustKeys",
+                "List provider trust keys",
+                "payments",
+                "integrations.payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-bindings",
+            protected(
+                "listPaymentBindings",
+                "List payment bindings",
+                "payments",
+                "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/payment-bindings/{id}",
+            protected(
+                "putPaymentBinding",
+                "Upsert payment binding",
+                "payments",
+                "payment.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-methods",
+            protected(
+                "listPaymentMethods",
+                "List payment methods",
+                "payments",
+                "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/payment-methods/{id}",
+            protected(
+                "putPaymentMethod",
+                "Upsert payment method",
+                "payments",
+                "payment.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-attempts",
+            protected(
+                "listPaymentAttempts",
+                "List payment attempts",
+                "payments",
+                "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-attempts/{id}",
+            protected(
+                "getPaymentAttempt",
+                "Get one payment attempt",
+                "payments",
+                "payment.query",
             )
             .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::POST,
-            "/webhooks/payment/alipay",
-            public_op("paymentWebhookAlipay", "Alipay notify webhook", "payments")
-                .json_response("200", "OkEnvelope"),
+            "/admin/payment-attempts/{id}/reconcile",
+            protected(
+                "reconcilePaymentAttempt",
+                "Reconcile a payment attempt with the provider",
+                "payments",
+                "payment.reconcile",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::GET,
-            "/webhooks/payment/{provider}",
-            public_op("paymentWebhookInfo", "Payment webhook info", "payments")
-                .json_response("200", "OkEnvelope"),
+            "/admin/payment-notifications",
+            protected(
+                "listPaymentNotifications",
+                "List verified payment notifications",
+                "payments",
+                "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-notifications/{id}",
+            protected(
+                "getPaymentNotification",
+                "Get one verified payment notification",
+                "payments",
+                "payment.query",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::POST,
-            "/member/payments/intent",
-            public_op(
-                "memberPaymentIntent",
-                "Create C-end payment intent (dry-run by default)",
+            "/admin/payment-notifications/{id}/redrive",
+            protected(
+                "redrivePaymentNotification",
+                "Enqueue settlement delivery again for an applied notification",
                 "payments",
+                "payment.notification.redrive",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/payment-refunds",
+            protected(
+                "listPaymentRefunds",
+                "List payment refunds",
+                "payments",
+                "payment.access",
             )
             .json_response("200", "OkEnvelope"),
         )

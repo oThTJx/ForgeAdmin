@@ -216,40 +216,6 @@ impl IntegrationApply for IntegrationsRuntime {
                     Err(e) => Err(e.to_string()),
                 }
             }
-            "wechat_pay" => {
-                let row = self
-                    .store
-                    .get(provider_key)
-                    .await?
-                    .ok_or_else(|| format!("{provider_key} not saved"))?;
-                if !row.enabled {
-                    return Err(format!("{provider_key} disabled"));
-                }
-                let _ = self
-                    .store
-                    .secret("wechat_pay", "platform_public_key")
-                    .await?
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| "wechat_pay.platform_public_key unset".to_string())?;
-                Ok(())
-            }
-            "alipay" => {
-                let row = self
-                    .store
-                    .get(provider_key)
-                    .await?
-                    .ok_or_else(|| format!("{provider_key} not saved"))?;
-                if !row.enabled {
-                    return Err(format!("{provider_key} disabled"));
-                }
-                let _ = self
-                    .store
-                    .secret("alipay", "alipay_public_key")
-                    .await?
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| "alipay.alipay_public_key unset".to_string())?;
-                Ok(())
-            }
             "oidc" | "wechat_oa" | "wechat_mnp" | "wechat_open" => {
                 let row = self
                     .store

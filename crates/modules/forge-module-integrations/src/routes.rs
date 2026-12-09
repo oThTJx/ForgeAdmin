@@ -1,16 +1,14 @@
 //! Admin HTTP surface for integration connections.
 
+use crate::admin_config::IntegrationAdminStore;
 use crate::catalog::{self, catalog_json};
-use crate::payment_events::{PaymentEventFilter, PaymentEventStatus, SharedPaymentEvents};
 use crate::vault::{ConnectionRow, ConnectionStore};
-use crate::webhooks::{SharedPaymentJobQueue, SharedPaymentMemberAuth};
-use crate::SharedApply;
+use crate::{IntegrationConfigChangeSlot, SharedApply};
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
-use forge_jobs::JobEnvelope;
 use forge_kernel::core::permissions_grant;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use http::Method;
@@ -18,6 +16,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+
+pub type SharedIntegrationAdmin = Arc<dyn IntegrationAdminStore>;
 
 pub type SharedConnections = Arc<dyn ConnectionStore>;
 
@@ -504,114 +504,341 @@ async fn test_one(
     })))
 }
 
-async fn list_payment_events(
-    user: CurrentUser,
-    State(events): State<SharedPaymentEvents>,
-    Query(params): Query<BTreeMap<String, String>>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "integrations.payment.access")?;
-    let start = params
-        .get("_start")
-        .or_else(|| params.get("start"))
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0u64);
-    let limit = params
-        .get("_limit")
-        .or_else(|| params.get("limit"))
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(20u64)
-        .clamp(1, 100);
-    let status = match params.get("status").map(String::as_str) {
-        None | Some("") => None,
-        Some("claimed") => Some(PaymentEventStatus::Claimed),
-        Some("enqueued") => Some(PaymentEventStatus::Enqueued),
-        Some("enqueue_failed") => Some(PaymentEventStatus::EnqueueFailed),
-        Some("ignored") => Some(PaymentEventStatus::Ignored),
-        Some(other) => {
-            return Err(WebError::BadRequest(format!(
-                "unknown payment event status `{other}`"
-            )));
-        }
-    };
-    let filter = PaymentEventFilter {
-        provider: params.get("provider").cloned().filter(|s| !s.is_empty()),
-        status,
-    };
-    let (rows, total) = events
-        .list_filtered(start, limit, &filter)
-        .await
-        .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": rows, "total": total })))
+fn config_tenant(user: &CurrentUser) -> String {
+    user.user
+        .attrs
+        .get("tenant")
+        .map(str::to_string)
+        .unwrap_or_else(|| "default".into())
+}
+
+fn validate_application_identity(
+    existing: &forge_module_integrations_api::IntegrationApplication,
+    next: &forge_module_integrations_api::IntegrationApplication,
+) -> Result<(), String> {
+    if existing.provider != next.provider
+        || existing.app_type != next.app_type
+        || existing.app_id != next.app_id
+    {
+        return Err(
+            "provider application identity is immutable; create a new application instead".into(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_merchant_identity(
+    existing: &forge_module_integrations_api::MerchantCredential,
+    next: &forge_module_integrations_api::MerchantCredential,
+) -> Result<(), String> {
+    if existing.provider != next.provider || existing.merchant_id != next.merchant_id {
+        return Err(
+            "provider merchant identity is immutable; create a new merchant credential instead"
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
-struct PaymentEventPath {
+struct ApplicationIn {
     provider: String,
-    event_id: String,
+    app_type: String,
+    app_id: String,
+    display_name: String,
+    enabled: Option<bool>,
+    secrets: Option<BTreeMap<String, Option<String>>>,
 }
 
-async fn get_payment_event(
+fn application_type(
+    raw: &str,
+) -> Result<forge_module_integrations_api::IntegrationApplicationType, WebError> {
+    match raw {
+        "wechat_oa" => {
+            Ok(forge_module_integrations_api::IntegrationApplicationType::WechatOfficialAccount)
+        }
+        "wechat_mnp" => {
+            Ok(forge_module_integrations_api::IntegrationApplicationType::WechatMiniProgram)
+        }
+        "wechat_app" => {
+            Ok(forge_module_integrations_api::IntegrationApplicationType::WechatMobileApp)
+        }
+        "alipay_app" => {
+            Ok(forge_module_integrations_api::IntegrationApplicationType::AlipayApplication)
+        }
+        other => Err(WebError::BadRequest(format!("unknown app_type `{other}`"))),
+    }
+}
+
+async fn list_integration_applications(
     user: CurrentUser,
-    Path(path): Path<PaymentEventPath>,
-    State(events): State<SharedPaymentEvents>,
+    State(store): State<SharedIntegrationAdmin>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.payment.access")?;
-    let row = events
-        .get(&path.provider, &path.event_id)
+    let rows = store
+        .list_applications(&config_tenant(&user))
         .await
-        .map_err(WebError::Internal)?
-        .ok_or(WebError::NotFound)?;
-    Ok(Json(json!({ "data": row })))
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": rows })))
 }
 
-async fn redrive_payment_event(
+async fn put_integration_application(
     user: CurrentUser,
-    Path(path): Path<PaymentEventPath>,
-    State(events): State<SharedPaymentEvents>,
-    State(queue): State<SharedPaymentJobQueue>,
+    Path(id): Path<String>,
+    State(store): State<SharedIntegrationAdmin>,
+    State(config_change): State<IntegrationConfigChangeSlot>,
+    State(audit): State<SharedAudit>,
+    Json(body): Json<ApplicationIn>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "integrations.update")?;
     require_kind_write(&user, "payment")?;
-    let row = events
-        .get(&path.provider, &path.event_id)
+    let tenant_id = config_tenant(&user);
+    let existing = store
+        .list_applications(&tenant_id)
         .await
         .map_err(WebError::Internal)?
-        .ok_or(WebError::NotFound)?;
-    let Some(queue) = queue.as_ref() else {
-        return Err(WebError::Unavailable("payment job queue not bound".into()));
+        .into_iter()
+        .find(|existing| existing.id.as_str() == id);
+    let config_version = existing
+        .as_ref()
+        .map(|existing| existing.config_version.saturating_add(1))
+        .unwrap_or(1);
+    let provider = forge_module_integrations_api::ProviderKey::parse(body.provider)
+        .map_err(|error| WebError::BadRequest(error.to_string()))?;
+    let app_type = application_type(&body.app_type)?;
+    let expected_provider = match app_type {
+        forge_module_integrations_api::IntegrationApplicationType::WechatOfficialAccount
+        | forge_module_integrations_api::IntegrationApplicationType::WechatMiniProgram
+        | forge_module_integrations_api::IntegrationApplicationType::WechatMobileApp => {
+            forge_module_integrations_api::ProviderKey::wechat()
+        }
+        forge_module_integrations_api::IntegrationApplicationType::AlipayApplication => {
+            forge_module_integrations_api::ProviderKey::alipay()
+        }
     };
-    let out_trade_no = row
-        .out_trade_no
-        .clone()
-        .unwrap_or_else(|| row.event_id.clone());
-    let payload = json!({
-        "provider": row.provider,
-        "event_id": row.event_id,
-        "out_trade_no": out_trade_no,
-        "amount_cents": row.amount_cents,
-        "trade_state": row.trade_state,
-        "redrive": true,
-    });
-    match queue
-        .enqueue(JobEnvelope::new("payment.settled", payload))
+    if provider != expected_provider {
+        return Err(WebError::BadRequest(
+            "application type does not match provider".into(),
+        ));
+    }
+    let application = forge_module_integrations_api::IntegrationApplication {
+        id: forge_module_integrations_api::ApplicationId::parse(id)
+            .map_err(|error| WebError::BadRequest(error.to_string()))?,
+        tenant_id,
+        connection_id: String::new(),
+        provider,
+        app_type,
+        app_id: body.app_id,
+        display_name: body.display_name,
+        enabled: body.enabled.unwrap_or(false),
+        config_version,
+    };
+    if let Some(existing) = &existing {
+        validate_application_identity(existing, &application).map_err(WebError::Conflict)?;
+    }
+    let application = store
+        .upsert_application(application, body.secrets.unwrap_or_default())
         .await
-    {
-        Ok(_) => {
-            events
-                .mark_enqueued(&path.provider, &path.event_id)
-                .await
-                .map_err(WebError::Internal)?;
-            Ok(Json(json!({ "ok": true, "status": "enqueued" })))
+        .map_err(WebError::Internal)?;
+    let apply_status = apply_config_change(&config_change, Some(&application.tenant_id)).await;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "integrations.payment.application",
+        Some(application.id.as_str()),
+        "upsert",
+        existing
+            .map(|record| {
+                serde_json::to_value(record).map_err(|error| WebError::Internal(error.to_string()))
+            })
+            .transpose()?,
+        Some(json!({
+            "record": application,
+            "apply_status": apply_status,
+        })),
+    )
+    .await?;
+    Ok(Json(json!({
+        "data": application,
+        "apply_status": apply_status,
+    })))
+}
+
+#[derive(Deserialize)]
+struct MerchantIn {
+    provider: String,
+    merchant_id: String,
+    display_name: String,
+    enabled: Option<bool>,
+    secrets: Option<BTreeMap<String, Option<String>>>,
+}
+
+async fn list_merchant_credentials(
+    user: CurrentUser,
+    State(store): State<SharedIntegrationAdmin>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.payment.access")?;
+    let rows = store
+        .list_merchants(&config_tenant(&user))
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": rows })))
+}
+
+async fn put_merchant_credential(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(store): State<SharedIntegrationAdmin>,
+    State(config_change): State<IntegrationConfigChangeSlot>,
+    State(audit): State<SharedAudit>,
+    Json(body): Json<MerchantIn>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.update")?;
+    require_kind_write(&user, "payment")?;
+    let tenant_id = config_tenant(&user);
+    let existing = store
+        .list_merchants(&tenant_id)
+        .await
+        .map_err(WebError::Internal)?
+        .into_iter()
+        .find(|existing| existing.id.as_str() == id);
+    let config_version = existing
+        .as_ref()
+        .map(|existing| existing.config_version.saturating_add(1))
+        .unwrap_or(1);
+    let merchant = forge_module_integrations_api::MerchantCredential {
+        id: forge_module_integrations_api::MerchantCredentialId::parse(id)
+            .map_err(|error| WebError::BadRequest(error.to_string()))?,
+        tenant_id,
+        connection_id: String::new(),
+        provider: forge_module_integrations_api::ProviderKey::parse(body.provider)
+            .map_err(|error| WebError::BadRequest(error.to_string()))?,
+        merchant_id: body.merchant_id,
+        display_name: body.display_name,
+        enabled: body.enabled.unwrap_or(false),
+        config_version,
+    };
+    if let Some(existing) = &existing {
+        validate_merchant_identity(existing, &merchant).map_err(WebError::Conflict)?;
+    }
+    let merchant = store
+        .upsert_merchant(merchant, body.secrets.unwrap_or_default())
+        .await
+        .map_err(WebError::Internal)?;
+    let apply_status = apply_config_change(&config_change, Some(&merchant.tenant_id)).await;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "integrations.payment.merchant",
+        Some(merchant.id.as_str()),
+        "upsert",
+        existing
+            .map(|record| {
+                serde_json::to_value(record).map_err(|error| WebError::Internal(error.to_string()))
+            })
+            .transpose()?,
+        Some(json!({
+            "record": merchant,
+            "apply_status": apply_status,
+        })),
+    )
+    .await?;
+    Ok(Json(json!({
+        "data": merchant,
+        "apply_status": apply_status,
+    })))
+}
+
+#[derive(Deserialize)]
+struct TrustKeyIn {
+    provider: String,
+    scope: String,
+    scope_id: Option<String>,
+    key_id: String,
+    secret_ref: String,
+    valid_from_unix: u64,
+    valid_until_unix: Option<u64>,
+    enabled: Option<bool>,
+}
+
+async fn put_trust_key(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(store): State<SharedIntegrationAdmin>,
+    State(config_change): State<IntegrationConfigChangeSlot>,
+    State(audit): State<SharedAudit>,
+    Json(body): Json<TrustKeyIn>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.update")?;
+    require_kind_write(&user, "payment")?;
+    let scope = match body.scope.as_str() {
+        "provider" => forge_module_integrations_api::TrustKeyScope::Provider,
+        "application" => forge_module_integrations_api::TrustKeyScope::Application,
+        "merchant" => forge_module_integrations_api::TrustKeyScope::Merchant,
+        other => {
+            return Err(WebError::BadRequest(format!(
+                "unknown trust key scope `{other}`"
+            )));
         }
-        Err(e) => {
-            events
-                .mark_enqueue_failed(&path.provider, &path.event_id, &e.to_string())
-                .await
-                .map_err(WebError::Internal)?;
-            Err(WebError::Unavailable(format!(
-                "payment.settled enqueue failed: {e}"
-            )))
-        }
+    };
+    let key = store
+        .upsert_trust_key(forge_module_integrations_api::ProviderTrustKey {
+            id: forge_module_integrations_api::TrustedKeyVersionId::parse(id)
+                .map_err(|error| WebError::BadRequest(error.to_string()))?,
+            provider: forge_module_integrations_api::ProviderKey::parse(body.provider)
+                .map_err(|error| WebError::BadRequest(error.to_string()))?,
+            scope,
+            scope_id: body.scope_id,
+            key_id: body.key_id,
+            secret_ref: body.secret_ref,
+            valid_from_unix: body.valid_from_unix,
+            valid_until_unix: body.valid_until_unix,
+            enabled: body.enabled.unwrap_or(false),
+        })
+        .await
+        .map_err(WebError::Internal)?;
+    let apply_status = apply_config_change(&config_change, None).await;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "integrations.payment.trust_key",
+        Some(key.id.as_str()),
+        "upsert",
+        None,
+        Some(json!({
+            "record": key,
+            "apply_status": apply_status,
+        })),
+    )
+    .await?;
+    Ok(Json(json!({
+        "data": key,
+        "apply_status": apply_status,
+    })))
+}
+
+async fn list_trust_keys(
+    user: CurrentUser,
+    State(store): State<SharedIntegrationAdmin>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "integrations.payment.access")?;
+    let rows = store
+        .list_trust_keys(&config_tenant(&user))
+        .await
+        .map_err(WebError::Internal)?;
+    Ok(Json(json!({ "data": rows })))
+}
+
+async fn apply_config_change(slot: &IntegrationConfigChangeSlot, tenant_id: Option<&str>) -> Value {
+    let Some(apply) = slot.0.as_ref() else {
+        return json!({ "status": "not_configured" });
+    };
+    match apply.apply(tenant_id).await {
+        Ok(()) => json!({ "status": "applied" }),
+        Err(error) => json!({
+            "status": "apply_error",
+            "message": error,
+        }),
     }
 }
 
@@ -619,10 +846,9 @@ async fn redrive_payment_event(
 pub struct IntegrationsHttpState {
     pub connections: SharedConnections,
     pub apply: SharedApply,
+    pub config_change: IntegrationConfigChangeSlot,
     pub audit: SharedAudit,
-    pub events: SharedPaymentEvents,
-    pub queue: SharedPaymentJobQueue,
-    pub member_auth: SharedPaymentMemberAuth,
+    pub config: SharedIntegrationAdmin,
 }
 
 macro_rules! integ_from_ref {
@@ -636,10 +862,9 @@ macro_rules! integ_from_ref {
 }
 integ_from_ref!(connections, SharedConnections);
 integ_from_ref!(apply, SharedApply);
+integ_from_ref!(config_change, IntegrationConfigChangeSlot);
 integ_from_ref!(audit, SharedAudit);
-integ_from_ref!(events, SharedPaymentEvents);
-integ_from_ref!(queue, SharedPaymentJobQueue);
-integ_from_ref!(member_auth, SharedPaymentMemberAuth);
+integ_from_ref!(config, SharedIntegrationAdmin);
 
 /// Protected integrations routes (state already applied).
 pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
@@ -649,12 +874,12 @@ pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
         .route(Method::PUT, "/admin/integrations/{provider_key}")
         .route(Method::POST, "/admin/integrations/{provider_key}/disable")
         .route(Method::POST, "/admin/integrations/{provider_key}/test")
-        .route(Method::GET, "/admin/payment-events")
-        .route(Method::GET, "/admin/payment-events/{provider}/{event_id}")
-        .route(
-            Method::POST,
-            "/admin/payment-events/{provider}/{event_id}/redrive",
-        );
+        .route(Method::GET, "/admin/integration-applications")
+        .route(Method::PUT, "/admin/integration-applications/{id}")
+        .route(Method::GET, "/admin/integration-merchant-credentials")
+        .route(Method::PUT, "/admin/integration-merchant-credentials/{id}")
+        .route(Method::GET, "/admin/integration-trust-keys")
+        .route(Method::PUT, "/admin/integration-trust-keys/{id}");
     let router = Router::new()
         .route("/admin/integrations", get(list_catalog))
         .route(
@@ -666,15 +891,73 @@ pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
             post(disable_one),
         )
         .route("/admin/integrations/{provider_key}/test", post(test_one))
-        .route("/admin/payment-events", get(list_payment_events))
         .route(
-            "/admin/payment-events/{provider}/{event_id}",
-            get(get_payment_event),
+            "/admin/integration-applications",
+            get(list_integration_applications),
         )
         .route(
-            "/admin/payment-events/{provider}/{event_id}/redrive",
-            post(redrive_payment_event),
+            "/admin/integration-applications/{id}",
+            axum::routing::put(put_integration_application),
+        )
+        .route(
+            "/admin/integration-merchant-credentials",
+            get(list_merchant_credentials),
+        )
+        .route(
+            "/admin/integration-merchant-credentials/{id}",
+            axum::routing::put(put_merchant_credential),
+        )
+        .route("/admin/integration-trust-keys", get(list_trust_keys))
+        .route(
+            "/admin/integration-trust-keys/{id}",
+            axum::routing::put(put_trust_key),
         )
         .with_state(state);
     RouterContribution::new(router, catalog)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_module_integrations_api::{
+        ApplicationId, IntegrationApplication, IntegrationApplicationType, MerchantCredential,
+        MerchantCredentialId, ProviderKey,
+    };
+
+    fn application(app_id: &str) -> IntegrationApplication {
+        IntegrationApplication {
+            id: ApplicationId::new("app_1"),
+            tenant_id: "acme".into(),
+            connection_id: "connection_1".into(),
+            provider: ProviderKey::wechat(),
+            app_type: IntegrationApplicationType::WechatMiniProgram,
+            app_id: app_id.into(),
+            display_name: "Application".into(),
+            enabled: true,
+            config_version: 1,
+        }
+    }
+
+    fn merchant(merchant_id: &str) -> MerchantCredential {
+        MerchantCredential {
+            id: MerchantCredentialId::new("merchant_1"),
+            tenant_id: "acme".into(),
+            connection_id: "connection_1".into(),
+            provider: ProviderKey::wechat(),
+            merchant_id: merchant_id.into(),
+            display_name: "Merchant".into(),
+            enabled: true,
+            config_version: 1,
+        }
+    }
+
+    #[test]
+    fn application_provider_identity_is_immutable_after_creation() {
+        assert!(validate_application_identity(&application("wx_1"), &application("wx_2")).is_err());
+    }
+
+    #[test]
+    fn merchant_provider_identity_is_immutable_after_creation() {
+        assert!(validate_merchant_identity(&merchant("mch_1"), &merchant("mch_2")).is_err());
+    }
 }

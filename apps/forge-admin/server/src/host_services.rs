@@ -52,6 +52,23 @@ impl HostServices {
             .ok_or(ModuleError::MissingService("IntegrationsAssembleSlots"))
     }
 
+    pub fn require_integration_catalog(
+        &self,
+    ) -> ModuleResult<std::sync::Arc<dyn forge_module_integrations_api::IntegrationCatalog>> {
+        self.extra
+            .integration_catalog
+            .clone()
+            .ok_or(ModuleError::MissingService("IntegrationCatalog"))
+    }
+
+    #[cfg(feature = "module-payment")]
+    pub fn require_payment(&self) -> ModuleResult<&forge_module_payment::PaymentAssembleSlots> {
+        self.extra
+            .payment
+            .as_ref()
+            .ok_or(ModuleError::MissingService("PaymentAssembleSlots"))
+    }
+
     #[cfg(feature = "member")]
     pub fn require_member(&self) -> ModuleResult<&crate::wiring::modules::MemberAssembleSlots> {
         self.extra

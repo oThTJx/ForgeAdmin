@@ -52,6 +52,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     forge_kernel::install_bind_context(loopback);
     forge_kernel::assert_safe_for_bind(loopback)?;
     let role_plan = RuntimeRolePlan::for_role(config.process_role);
+    let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
+    let audit: Arc<dyn AuditSink> = pg_audit;
 
     let users = Arc::new(PgUserDirectory::new(db.clone()));
     let catalog: SharedCatalog = Arc::new(PgCatalog::new(db.clone()));
@@ -137,37 +139,47 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let mut integrations_runtime = None;
 
     let platform_secrets = forge_module_integrations::empty_platform_secrets();
-    let (email_driver, sms_driver, _objects_driver, integrations_slots, vault_for_wechat) =
-        if integrations_enabled {
-            let pepper =
-                resolve_integrations_pepper(config.integrations_pepper.as_deref(), loopback)?;
-            let store: Arc<dyn forge_module_integrations::ConnectionStore> = Arc::new(
-                forge_module_integrations::PgConnectionStore::with_pepper(db.clone(), &pepper)
-                    .map_err(|e| format!("integrations vault: {e}"))?,
-            );
-            let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_secrets(
-                store.clone(),
-                email0,
-                sms0,
-                storage_defaults,
-                object_registry.clone(),
-                platform_secrets.clone(),
-            );
-            integrations_runtime = Some(runtime.clone());
-            let apply: Arc<dyn forge_module_integrations::IntegrationApply> = runtime.clone();
-            let payment_events: Arc<dyn forge_module_integrations::PaymentEventStore> = Arc::new(
-                forge_module_integrations::PgPaymentEventStore::new(db.clone()),
-            );
-            (
-                runtime.email_facade(),
-                runtime.sms_facade(),
-                runtime.objects_facade(),
-                Some((store.clone(), apply, payment_events)),
-                Some(store),
-            )
-        } else {
-            (email0, sms0, objects0, None, None)
-        };
+    let (
+        email_driver,
+        sms_driver,
+        _objects_driver,
+        integrations_slots,
+        vault_for_wechat,
+        integration_catalog,
+    ) = if integrations_enabled {
+        let pepper = resolve_integrations_pepper(config.integrations_pepper.as_deref(), loopback)?;
+        let store: Arc<dyn forge_module_integrations::ConnectionStore> = Arc::new(
+            forge_module_integrations::PgConnectionStore::with_pepper(db.clone(), &pepper)
+                .map_err(|e| format!("integrations vault: {e}"))?,
+        );
+        let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_secrets(
+            store.clone(),
+            email0,
+            sms0,
+            storage_defaults,
+            object_registry.clone(),
+            platform_secrets.clone(),
+        );
+        integrations_runtime = Some(runtime.clone());
+        let apply: Arc<dyn forge_module_integrations::IntegrationApply> = runtime.clone();
+        let config: Arc<dyn forge_module_integrations::IntegrationAdminStore> = Arc::new(
+            forge_module_integrations::PgIntegrationAdminStore::new(db.clone(), store.clone()),
+        );
+        (
+            runtime.email_facade(),
+            runtime.sms_facade(),
+            runtime.objects_facade(),
+            Some((store.clone(), apply, config)),
+            Some(store),
+            Some(
+                Arc::new(forge_module_integrations::PgIntegrationCatalog::new(
+                    db.clone(),
+                )) as Arc<dyn forge_module_integrations_api::IntegrationCatalog>,
+            ),
+        )
+    } else {
+        (email0, sms0, objects0, None, None, None)
+    };
 
     let sms_for_member = sms_driver.clone();
     // Build the PG job queue before Module assemble so messaging can satisfy
@@ -221,16 +233,17 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     };
 
     #[cfg(feature = "member")]
-    let (member_slots, payment_member_auth, member_route_parts) = if member_enabled {
+    let (member_slots, payment_payer_auth, member_route_parts) = if member_enabled {
         let store: Arc<dyn forge_module_member::MemberStore> =
             Arc::new(forge_module_member::PgMemberStore::new(db.clone()));
-        let wechat: Arc<dyn forge_module_member::WeChatLogin> = Arc::new(HostWeChatLogin {
-            vault: vault_for_wechat.clone(),
-        });
-        let auth: Arc<dyn forge_module_integrations::PaymentMemberAuth> =
-            Arc::new(HostPaymentMemberAuth {
+        let payer_auth: Arc<dyn forge_module_payment_api::PaymentPayerAuth> =
+            Arc::new(HostPaymentPayerAuth {
                 store: store.clone(),
             });
+        let wechat: Arc<dyn forge_module_member::WeChatLogin> = Arc::new(HostWeChatLogin {
+            vault: vault_for_wechat.clone(),
+            catalog: integration_catalog.clone(),
+        });
         let sms_codes: forge_module_member::SharedSmsCodes =
             Arc::new(forge_module_member::PgSmsCodeStore::new(db.clone()));
         let limiter = Arc::new(forge_module_member::SmsSendLimiter::new(
@@ -250,7 +263,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 sms: forge_module_member::MemberSmsSlot(sms_for_member),
                 sms_codes: forge_module_member::SmsCodesSlot(sms_codes),
             }),
-            Some(auth),
+            Some(payer_auth),
             Some(route_parts),
         )
     } else {
@@ -259,43 +272,195 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(feature = "member")]
     let member_slots = member_slots;
     #[cfg(not(feature = "member"))]
-    let payment_member_auth: Option<Arc<dyn forge_module_integrations::PaymentMemberAuth>> = None;
-    #[cfg(not(feature = "member"))]
     let _ = (vault_for_wechat, sms_for_member);
+    #[cfg(all(feature = "member", feature = "module-payment"))]
+    let payment_payer_auth = payment_payer_auth;
+    #[cfg(all(feature = "member", not(feature = "module-payment")))]
+    let _ = payment_payer_auth;
+    #[cfg(not(feature = "member"))]
+    let payment_payer_auth: Option<Arc<dyn forge_module_payment_api::PaymentPayerAuth>> = None;
 
-    let integrations_route_parts = integrations_slots.as_ref().map(|(store, apply, events)| {
-        (
-            store.clone(),
-            apply.clone(),
-            events.clone(),
-            Some(shared_job_queue.clone()),
-        )
-    });
-    let integrations_slots = integrations_slots.map(|(store, apply, payment_events)| {
+    let integrations_route_parts = integrations_slots
+        .as_ref()
+        .map(|(store, apply, config)| (store.clone(), apply.clone(), config.clone()));
+    let mut integrations_slots = integrations_slots.map(|(store, apply, _config)| {
         wiring::modules::IntegrationsAssembleSlots {
             connections: forge_module_integrations::ConnectionStoreSlot(store),
             apply: forge_module_integrations::OptionalApplySlot(Some(apply)),
-            payment_events: forge_module_integrations::PaymentEventStoreSlot(payment_events),
-            payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot(
-                payment_member_auth.clone(),
-            ),
-            payment_job_queue: forge_module_integrations::PaymentJobQueueSlot(Some(
-                shared_job_queue.clone(),
-            )),
+            config_change: forge_module_integrations::IntegrationConfigChangeSlot(None),
             secrets: forge_module_integrations::platform_secrets_slot(platform_secrets.clone()),
         }
     });
 
+    #[cfg(feature = "module-payment")]
+    let payment_slots = {
+        let payment_enabled = resolved
+            .modules
+            .iter()
+            .any(|row| row.enable && row.module == forge_module_payment::MODULE_ID);
+        if payment_enabled {
+            let payer_auth = payment_payer_auth
+                .clone()
+                .ok_or("payment requires payer.auth (enable forge.module.member)")?;
+            let catalog = integration_catalog
+                .clone()
+                .ok_or("payment requires integrations application catalog")?;
+            let store: Arc<dyn forge_module_payment::PaymentStore> =
+                Arc::new(forge_module_payment::PgPaymentStore::new(db.clone()));
+            #[allow(unused_mut)]
+            let mut provider_factories: Vec<
+                Arc<dyn forge_module_payment_api::PaymentProviderFactory>,
+            > = Vec::new();
+            #[cfg(feature = "payment-wechat")]
+            {
+                let vault = vault_for_wechat
+                    .clone()
+                    .ok_or("payment-wechat requires the integrations secret vault")?;
+                provider_factories.push(Arc::new(HostWechatPaymentFactory {
+                    vault,
+                    public_url: config.public_url.clone(),
+                }));
+            }
+            #[cfg(feature = "payment-alipay")]
+            {
+                let vault = vault_for_wechat
+                    .clone()
+                    .ok_or("payment-alipay requires the integrations secret vault")?;
+                provider_factories.push(Arc::new(HostAlipayPaymentFactory {
+                    vault,
+                    public_url: config.public_url.clone(),
+                }));
+            }
+            let factories = Arc::new(
+                forge_module_payment_api::PaymentProviderFactoryRegistry::new(provider_factories)
+                    .map_err(|error| error.to_string())?,
+            );
+            #[allow(unused_mut)]
+            let mut resolver_impls: Vec<
+                Arc<dyn forge_module_payment_api::PayableResolver>,
+            > = Vec::new();
+            #[cfg(feature = "orders")]
+            if resolved
+                .modules
+                .iter()
+                .any(|row| row.enable && row.module == forge_module_orders::MODULE_ID)
+            {
+                resolver_impls.push(Arc::new(
+                    forge_module_orders::payment_bridge::OrdersPayableResolver::new(Arc::new(
+                        db.clone(),
+                    )),
+                ));
+            }
+            let resolvers = Arc::new(
+                forge_module_payment_api::PayableResolverRegistry::new(resolver_impls)
+                    .map_err(|error| error.to_string())?,
+            );
+            #[allow(unused_mut)]
+            let mut sink_impls: Vec<
+                Arc<dyn forge_module_payment_api::PaymentSettlementSink>,
+            > = Vec::new();
+            #[cfg(feature = "orders")]
+            if resolved
+                .modules
+                .iter()
+                .any(|row| row.enable && row.module == forge_module_orders::MODULE_ID)
+            {
+                sink_impls.push(Arc::new(
+                    forge_module_orders::payment_bridge::OrdersSettlementSink::new(Arc::new(
+                        db.clone(),
+                    )),
+                ));
+            }
+            let sinks = Arc::new(
+                forge_module_payment_api::SettlementSinkRegistry::new(sink_impls)
+                    .map_err(|error| error.to_string())?,
+            );
+            let runtime = Arc::new(forge_module_payment::PaymentRuntime::empty());
+            let loader = Arc::new(forge_module_payment::PaymentRuntimeLoader::new(
+                store.clone(),
+                catalog.clone(),
+                factories,
+            ));
+            for tenant_id in store
+                .list_tenant_ids()
+                .await
+                .map_err(|error| format!("payment tenant discovery: {error}"))?
+            {
+                loader.reload(&runtime, &tenant_id).await.map_err(|error| {
+                    format!("payment runtime snapshot for tenant `{tenant_id}`: {error}")
+                })?;
+            }
+            let service: Arc<dyn forge_module_payment_api::PaymentService> = Arc::new(
+                forge_module_payment::DefaultPaymentService::new(
+                    store.clone(),
+                    runtime.clone(),
+                    payer_auth.clone(),
+                    resolvers,
+                    Arc::new(forge_module_payment::SystemPaymentClock),
+                    Arc::new(forge_module_payment::UuidPaymentIdGenerator),
+                )
+                .with_job_queue(shared_job_queue.clone()),
+            );
+            let reconciler = Arc::new(forge_module_payment::PaymentReconciler::new(
+                store.clone(),
+                runtime.clone(),
+            ));
+            let recovery = Arc::new(forge_module_payment::PaymentRecovery::new(
+                store.clone(),
+                shared_job_queue.clone(),
+            ));
+            let webhooks = Arc::new(forge_module_payment::PaymentWebhookService::new(
+                store.clone(),
+                runtime.clone(),
+                Arc::new(forge_module_payment::SystemPaymentClock),
+                Arc::new(forge_module_payment::UuidPaymentIdGenerator),
+            ));
+            Some(forge_module_payment::PaymentAssembleSlots {
+                runtime: forge_module_payment::PaymentModuleRuntime {
+                    store,
+                    runtime,
+                    loader,
+                    reconciler,
+                    recovery,
+                    jobs: shared_job_queue.clone(),
+                    service,
+                    webhooks,
+                    payer_auth,
+                    sinks,
+                    audit: audit.clone(),
+                },
+            })
+        } else {
+            None
+        }
+    };
+
+    #[cfg(feature = "module-payment")]
+    let integration_config_change = forge_module_integrations::IntegrationConfigChangeSlot(
+        payment_slots.as_ref().map(|slots| {
+            Arc::new(HostPaymentConfigChange {
+                store: slots.runtime.store.clone(),
+                runtime: slots.runtime.runtime.clone(),
+                loader: slots.runtime.loader.clone(),
+            }) as Arc<dyn forge_module_integrations::IntegrationConfigChange>
+        }),
+    );
+    #[cfg(not(feature = "module-payment"))]
+    let integration_config_change = forge_module_integrations::IntegrationConfigChangeSlot(None);
+    if let Some(slots) = integrations_slots.as_mut() {
+        slots.config_change = integration_config_change.clone();
+    }
+
     let extra = wiring::modules::ExtraAssembleSlots {
+        integration_catalog,
         integrations: integrations_slots,
+        #[cfg(feature = "module-payment")]
+        payment: payment_slots,
         #[cfg(feature = "member")]
         member: member_slots,
     };
 
     // Audit sink is created before Module assemble so AI Admin HTTP can audit writes.
-    let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
-    let audit: Arc<dyn AuditSink> = pg_audit;
-
     // Shared across AI Module Admin HTTP and assistant/run consumers.
     #[cfg(feature = "module-ai")]
     let ai_runtime = {
@@ -446,6 +611,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         &role_plan,
         config.event_relay_batch,
         &mut jobs.role_runtime,
+        shared_job_queue.clone(),
     );
     #[cfg(feature = "module-assistant")]
     if let Some(slot) = &assistant_slot {
@@ -542,16 +708,15 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let integrations_http =
         integrations_route_parts
             .as_ref()
-            .map(|(connections, apply, events, queue)| {
-                forge_module_integrations::IntegrationsHttpState {
+            .map(
+                |(connections, apply, config)| forge_module_integrations::IntegrationsHttpState {
                     connections: connections.clone(),
                     apply: apply.clone(),
+                    config_change: integration_config_change.clone(),
                     audit: audit.clone(),
-                    events: events.clone(),
-                    queue: queue.clone(),
-                    member_auth: payment_member_auth.clone(),
-                }
-            });
+                    config: config.clone(),
+                },
+            );
     #[cfg(feature = "member")]
     let (member_public, member_protected) = match member_route_parts {
         Some((members, wechat, sms, codes, limiter)) => (
@@ -698,76 +863,540 @@ fn resolve_integrations_pepper(
     Err("FORGE_INTEGRATIONS_PEPPER is required for non-loopback binds".into())
 }
 
+#[cfg(feature = "module-payment")]
+struct HostPaymentConfigChange {
+    store: Arc<dyn forge_module_payment::PaymentStore>,
+    runtime: Arc<forge_module_payment::PaymentRuntime>,
+    loader: Arc<forge_module_payment::PaymentRuntimeLoader>,
+}
+
+#[cfg(feature = "module-payment")]
+#[async_trait::async_trait]
+impl forge_module_integrations::IntegrationConfigChange for HostPaymentConfigChange {
+    async fn apply(&self, tenant_id: Option<&str>) -> Result<(), String> {
+        match tenant_id {
+            Some(tenant_id) => self
+                .loader
+                .reload(&self.runtime, tenant_id)
+                .await
+                .map(|_| ())
+                .map_err(|error| error.to_string()),
+            None => {
+                let mut tenants: std::collections::BTreeSet<_> =
+                    self.runtime.tenants().await.into_iter().collect();
+                tenants.extend(
+                    self.store
+                        .list_tenant_ids()
+                        .await
+                        .map_err(|error| format!("payment tenant discovery: {error}"))?,
+                );
+                for tenant_id in tenants {
+                    self.loader
+                        .reload(&self.runtime, &tenant_id)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+#[cfg(feature = "payment-wechat")]
+struct HostWechatPaymentFactory {
+    vault: Arc<dyn forge_module_integrations::ConnectionStore>,
+    public_url: Option<String>,
+}
+
+#[cfg(feature = "payment-wechat")]
+#[async_trait::async_trait]
+impl forge_module_payment_api::PaymentProviderFactory for HostWechatPaymentFactory {
+    fn provider(&self) -> forge_module_integrations_api::ProviderKey {
+        forge_module_integrations_api::ProviderKey::wechat()
+    }
+
+    fn build<'a>(
+        &'a self,
+        context: &'a forge_module_payment_api::NotificationContext,
+        scenes: &'a [forge_module_payment_api::PaymentScene],
+    ) -> forge_module_payment_api::PaymentFuture<'a, forge_module_payment_api::PaymentProviderRuntime>
+    {
+        Box::pin(async move {
+            for scene in scenes {
+                if !matches!(
+                    scene,
+                    forge_module_payment_api::PaymentScene::WechatNative
+                        | forge_module_payment_api::PaymentScene::WechatJsapi
+                        | forge_module_payment_api::PaymentScene::WechatMiniProgram
+                        | forge_module_payment_api::PaymentScene::WechatApp
+                        | forge_module_payment_api::PaymentScene::WechatH5
+                ) {
+                    return Err(forge_module_payment_api::PaymentError::UnsupportedScene(
+                        scene.as_str().into(),
+                    ));
+                }
+            }
+            let public_url = self.public_url.as_deref().ok_or_else(|| {
+                forge_module_payment_api::PaymentError::PaymentConfigInvalid(
+                    "FORGE_PUBLIC_URL is required for WeChat callbacks".into(),
+                )
+            })?;
+            let private_key =
+                payment_secret(&self.vault, &context.merchant.connection_id, "private_key")
+                    .await?
+                    .into_bytes();
+            let cert_serial =
+                payment_secret(&self.vault, &context.merchant.connection_id, "cert_serial").await?;
+            let api_v3_key =
+                payment_secret(&self.vault, &context.merchant.connection_id, "api_v3_key").await?;
+            let mut platform_certificates = Vec::new();
+            let mut platform_public_keys = Vec::new();
+            for key in &context.trust_keys {
+                if !key.enabled
+                    || key.provider != context.provider
+                    || !wechat_key_matches(key, context)
+                {
+                    continue;
+                }
+                let (connection_id, field) = payment_secret_ref(&key.secret_ref)?;
+                let raw = payment_secret(&self.vault, connection_id, field).await?;
+                let material = decode_trust_material(raw);
+                if field.contains("certificate") || field.contains("cert") {
+                    platform_certificates.push(material);
+                } else {
+                    platform_public_keys.push((key.key_id.clone(), material));
+                }
+            }
+            if platform_certificates.is_empty() && platform_public_keys.is_empty() {
+                return Err(
+                    forge_module_payment_api::PaymentError::PaymentConfigInvalid(
+                        "WeChat payment requires a provider trust certificate or public key".into(),
+                    ),
+                );
+            }
+            let notify_url = format!(
+                "{}/webhooks/payment/wechat/{}",
+                public_url.trim_end_matches('/'),
+                context.binding_public_id
+            );
+            let credentials = forge_payment_wechat::WechatCredentials {
+                app_id: context.application.app_id.clone(),
+                merchant_id: context.merchant.merchant_id.clone(),
+                api_v3_key,
+                private_key_pem: private_key,
+                cert_serial,
+                notify_url,
+                platform_certificates,
+                platform_public_keys,
+            };
+            let client =
+                forge_payment_wechat::WechatNativeAdapter::build_client(&credentials).await?;
+            let requested: std::collections::BTreeSet<_> = if scenes.is_empty() {
+                [forge_module_payment_api::PaymentScene::WechatNative]
+                    .into_iter()
+                    .collect()
+            } else {
+                scenes.iter().copied().collect()
+            };
+            let mut adapters = Vec::new();
+            let mut verifier = None;
+            for scene in requested {
+                let adapter = Arc::new(
+                    forge_payment_wechat::WechatNativeAdapter::from_client_for_scene(
+                        client.clone(),
+                        credentials.notify_url.clone(),
+                        scene,
+                    ),
+                );
+                if verifier.is_none() {
+                    verifier = Some(adapter.clone()
+                        as Arc<dyn forge_module_payment_api::PaymentNotificationVerifier>);
+                }
+                adapters.push(adapter as Arc<dyn forge_module_payment_api::PaymentAdapter>);
+            }
+            let verifier: Arc<dyn forge_module_payment_api::PaymentNotificationVerifier> =
+                verifier.expect("at least one WeChat adapter");
+            Ok(forge_module_payment_api::PaymentProviderRuntime { adapters, verifier })
+        })
+    }
+}
+
+#[cfg(any(feature = "payment-wechat", feature = "payment-alipay"))]
+async fn payment_secret(
+    vault: &Arc<dyn forge_module_integrations::ConnectionStore>,
+    connection_id: &str,
+    field: &str,
+) -> Result<String, forge_module_payment_api::PaymentError> {
+    vault
+        .secret_by_connection(connection_id, field)
+        .await
+        .map_err(|_| {
+            forge_module_payment_api::PaymentError::PaymentConfigInvalid(format!(
+                "unable to read payment secret field `{field}`"
+            ))
+        })?
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            forge_module_payment_api::PaymentError::PaymentConfigInvalid(format!(
+                "payment secret field `{field}` is not configured"
+            ))
+        })
+}
+
+#[cfg(any(feature = "payment-wechat", feature = "payment-alipay"))]
+fn payment_secret_ref(
+    secret_ref: &str,
+) -> Result<(&str, &str), forge_module_payment_api::PaymentError> {
+    let (connection_id, field) = secret_ref.split_once(':').ok_or_else(|| {
+        forge_module_payment_api::PaymentError::PaymentConfigInvalid(
+            "trust key secret_ref must use connection_id:field".into(),
+        )
+    })?;
+    if connection_id.is_empty() || field.is_empty() {
+        return Err(
+            forge_module_payment_api::PaymentError::PaymentConfigInvalid(
+                "trust key secret_ref must use connection_id:field".into(),
+            ),
+        );
+    }
+    Ok((connection_id, field))
+}
+
+#[cfg(feature = "payment-wechat")]
+fn decode_trust_material(raw: String) -> Vec<u8> {
+    use base64::Engine;
+    if raw.contains("-----BEGIN ") {
+        return raw.into_bytes();
+    }
+    base64::engine::general_purpose::STANDARD
+        .decode(raw.as_bytes())
+        .unwrap_or_else(|_| raw.into_bytes())
+}
+
+#[cfg(feature = "payment-wechat")]
+fn wechat_key_matches(
+    key: &forge_module_integrations_api::ProviderTrustKey,
+    context: &forge_module_payment_api::NotificationContext,
+) -> bool {
+    match key.scope {
+        forge_module_integrations_api::TrustKeyScope::Provider => true,
+        forge_module_integrations_api::TrustKeyScope::Application => {
+            key.scope_id.as_deref() == Some(context.application.id.as_str())
+        }
+        forge_module_integrations_api::TrustKeyScope::Merchant => {
+            key.scope_id.as_deref() == Some(context.merchant.id.as_str())
+        }
+    }
+}
+
+#[cfg(feature = "payment-alipay")]
+struct HostAlipayPaymentFactory {
+    vault: Arc<dyn forge_module_integrations::ConnectionStore>,
+    public_url: Option<String>,
+}
+
+#[cfg(feature = "payment-alipay")]
+#[async_trait::async_trait]
+impl forge_module_payment_api::PaymentProviderFactory for HostAlipayPaymentFactory {
+    fn provider(&self) -> forge_module_integrations_api::ProviderKey {
+        forge_module_integrations_api::ProviderKey::alipay()
+    }
+
+    fn build<'a>(
+        &'a self,
+        context: &'a forge_module_payment_api::NotificationContext,
+        scenes: &'a [forge_module_payment_api::PaymentScene],
+    ) -> forge_module_payment_api::PaymentFuture<'a, forge_module_payment_api::PaymentProviderRuntime>
+    {
+        Box::pin(async move {
+            for scene in scenes {
+                if !matches!(
+                    scene,
+                    forge_module_payment_api::PaymentScene::AlipayPage
+                        | forge_module_payment_api::PaymentScene::AlipayWap
+                        | forge_module_payment_api::PaymentScene::AlipayApp
+                        | forge_module_payment_api::PaymentScene::AlipayMiniProgram
+                ) {
+                    return Err(forge_module_payment_api::PaymentError::UnsupportedScene(
+                        scene.as_str().into(),
+                    ));
+                }
+            }
+            let public_url = self.public_url.as_deref().ok_or_else(|| {
+                forge_module_payment_api::PaymentError::PaymentConfigInvalid(
+                    "FORGE_PUBLIC_URL is required for Alipay callbacks".into(),
+                )
+            })?;
+            let private_key =
+                payment_secret(&self.vault, &context.merchant.connection_id, "private_key").await?;
+            let app_cert_sn = optional_payment_secret(
+                &self.vault,
+                &context.merchant.connection_id,
+                "app_cert_sn",
+            )
+            .await?;
+            let root_cert_sn = optional_payment_secret(
+                &self.vault,
+                &context.merchant.connection_id,
+                "root_cert_sn",
+            )
+            .await?;
+            let sandbox = optional_payment_secret(
+                &self.vault,
+                &context.merchant.connection_id,
+                "alipay_sandbox",
+            )
+            .await?
+            .as_deref()
+            .is_some_and(|value| {
+                matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes"
+                )
+            });
+            let gateway_url = optional_payment_secret(
+                &self.vault,
+                &context.merchant.connection_id,
+                "alipay_gateway_url",
+            )
+            .await?
+            .unwrap_or_default();
+            let mut alipay_public_keys = Vec::new();
+            for key in &context.trust_keys {
+                if !key.enabled
+                    || key.provider != context.provider
+                    || !alipay_key_matches(key, context)
+                {
+                    continue;
+                }
+                let (connection_id, field) = payment_secret_ref(&key.secret_ref)?;
+                alipay_public_keys.push(payment_secret(&self.vault, connection_id, field).await?);
+            }
+            if alipay_public_keys.is_empty() {
+                return Err(
+                    forge_module_payment_api::PaymentError::PaymentConfigInvalid(
+                        "Alipay requires a trusted Alipay public key".into(),
+                    ),
+                );
+            }
+            let credentials = forge_payment_alipay::AlipayCredentials {
+                app_id: context.application.app_id.clone(),
+                merchant_id: context.merchant.merchant_id.clone(),
+                private_key,
+                alipay_public_keys,
+                app_cert_sn,
+                root_cert_sn,
+                gateway_url,
+                notify_url: format!(
+                    "{}/webhooks/payment/alipay/{}",
+                    public_url.trim_end_matches('/'),
+                    context.binding_public_id
+                ),
+                sandbox,
+            };
+            let transport: Arc<dyn forge_payment_alipay::AlipayTransport> = Arc::new(
+                forge_payment_alipay::ReqwestAlipayTransport::new()
+                    .map_err(|error| forge_module_payment_api::PaymentError::Internal(error))?,
+            );
+            let requested: std::collections::BTreeSet<_> = if scenes.is_empty() {
+                [forge_module_payment_api::PaymentScene::AlipayPage]
+                    .into_iter()
+                    .collect()
+            } else {
+                scenes.iter().copied().collect()
+            };
+            let mut adapters = Vec::new();
+            let mut verifier = None;
+            for scene in requested {
+                let adapter = Arc::new(forge_payment_alipay::AlipayAdapter::from_credentials(
+                    credentials.clone(),
+                    transport.clone(),
+                    scene,
+                )?);
+                if verifier.is_none() {
+                    verifier = Some(adapter.clone()
+                        as Arc<dyn forge_module_payment_api::PaymentNotificationVerifier>);
+                }
+                adapters.push(adapter as Arc<dyn forge_module_payment_api::PaymentAdapter>);
+            }
+            Ok(forge_module_payment_api::PaymentProviderRuntime {
+                adapters,
+                verifier: verifier.expect("at least one Alipay adapter"),
+            })
+        })
+    }
+}
+
+#[cfg(feature = "payment-alipay")]
+fn alipay_key_matches(
+    key: &forge_module_integrations_api::ProviderTrustKey,
+    context: &forge_module_payment_api::NotificationContext,
+) -> bool {
+    match key.scope {
+        forge_module_integrations_api::TrustKeyScope::Provider => true,
+        forge_module_integrations_api::TrustKeyScope::Application => {
+            key.scope_id.as_deref() == Some(context.application.id.as_str())
+        }
+        forge_module_integrations_api::TrustKeyScope::Merchant => {
+            key.scope_id.as_deref() == Some(context.merchant.id.as_str())
+        }
+    }
+}
+
+#[cfg(any(feature = "payment-wechat", feature = "payment-alipay"))]
+async fn optional_payment_secret(
+    vault: &Arc<dyn forge_module_integrations::ConnectionStore>,
+    connection_id: &str,
+    field: &str,
+) -> Result<Option<String>, forge_module_payment_api::PaymentError> {
+    vault
+        .secret_by_connection(connection_id, field)
+        .await
+        .map_err(|_| {
+            forge_module_payment_api::PaymentError::PaymentConfigInvalid(format!(
+                "unable to read payment secret field `{field}`"
+            ))
+        })
+}
+
 #[cfg(feature = "member")]
-struct HostPaymentMemberAuth {
+struct HostPaymentPayerAuth {
     store: Arc<dyn forge_module_member::MemberStore>,
 }
 
 #[cfg(feature = "member")]
-#[async_trait::async_trait]
-impl forge_module_integrations::PaymentMemberAuth for HostPaymentMemberAuth {
-    async fn require_member_id(&self, bearer_token: &str) -> Result<String, String> {
-        let member = self
-            .store
-            .resolve_session(bearer_token)
-            .await?
-            .ok_or_else(|| "invalid member session".to_string())?;
-        if member.status != "active" {
-            return Err("member disabled".into());
-        }
-        Ok(member.id)
+impl forge_module_payment_api::PaymentPayerAuth for HostPaymentPayerAuth {
+    fn require_payer<'a>(
+        &'a self,
+        credential: forge_module_payment_api::PayerCredential<'a>,
+    ) -> forge_module_payment_api::PaymentFuture<'a, forge_module_payment_api::PaymentPrincipal>
+    {
+        Box::pin(async move {
+            let member = self
+                .store
+                .resolve_session(credential.bearer_token)
+                .await
+                .map_err(forge_module_payment_api::PaymentError::Internal)?
+                .ok_or_else(|| {
+                    forge_module_payment_api::PaymentError::Unauthorized(
+                        "invalid member session".into(),
+                    )
+                })?;
+            if member.status != "active" {
+                return Err(forge_module_payment_api::PaymentError::Forbidden(
+                    "member disabled".into(),
+                ));
+            }
+            Ok(forge_module_payment_api::PaymentPrincipal {
+                tenant_id: "default".into(),
+                payer_id: member.id,
+            })
+        })
+    }
+
+    fn provider_subject<'a>(
+        &'a self,
+        principal: &'a forge_module_payment_api::PaymentPrincipal,
+        provider: &'a forge_module_integrations_api::ProviderKey,
+        scene: forge_module_payment_api::PaymentScene,
+    ) -> forge_module_payment_api::PaymentFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let provider_key = if provider != &forge_module_integrations_api::ProviderKey::wechat()
+            {
+                return Ok(None);
+            } else {
+                match scene {
+                    forge_module_payment_api::PaymentScene::WechatJsapi => "wechat_oa",
+                    forge_module_payment_api::PaymentScene::WechatMiniProgram => "wechat_mnp",
+                    _ => return Ok(None),
+                }
+            };
+            self.store
+                .find_social_by_member(&principal.payer_id, provider_key)
+                .await
+                .map_err(forge_module_payment_api::PaymentError::Internal)
+        })
     }
 }
 
 #[cfg(feature = "member")]
 struct HostWeChatLogin {
     vault: Option<Arc<dyn forge_module_integrations::ConnectionStore>>,
+    catalog: Option<Arc<dyn forge_module_integrations_api::IntegrationCatalog>>,
 }
 
 #[cfg(feature = "member")]
 #[async_trait::async_trait]
 impl forge_module_member::WeChatLogin for HostWeChatLogin {
-    async fn mnp_login(&self, code: &str) -> Result<(String, Option<String>), String> {
-        let Some(store) = &self.vault else {
-            return Ok((format!("dev_mnp_{code}"), None));
-        };
-        let Some(row) = store.get("wechat_mnp").await? else {
-            return Ok((format!("dev_mnp_{code}"), None));
-        };
-        if !row.enabled {
-            return Ok((format!("dev_mnp_{code}"), None));
+    async fn mnp_login(
+        &self,
+        application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String> {
+        let resolved = self
+            .resolve_application(application_id, "app_secret")
+            .await?;
+        if resolved.application.app_type
+            != forge_module_integrations_api::IntegrationApplicationType::WechatMiniProgram
+        {
+            return Err(format!(
+                "application `{application_id}` is not a WeChat Mini Program"
+            ));
         }
-        let app_id = row
-            .config_json
-            .get("app_id")
-            .and_then(|v| v.as_str())
-            .ok_or("wechat_mnp.app_id required")?;
-        let secret = store
-            .secret("wechat_mnp", "app_secret")
-            .await?
-            .ok_or("wechat_mnp.app_secret required")?;
-        wiring::providers::wechat_mnp_code2session(app_id, &secret, code).await
+        wiring::providers::wechat_mnp_code2session(
+            &resolved.application.app_id,
+            &resolved.secret,
+            code,
+        )
+        .await
     }
 
-    async fn oa_login(&self, code: &str) -> Result<(String, Option<String>), String> {
-        let Some(store) = &self.vault else {
-            return Ok((format!("dev_oa_{code}"), None));
-        };
-        let Some(row) = store.get("wechat_oa").await? else {
-            return Ok((format!("dev_oa_{code}"), None));
-        };
-        if !row.enabled {
-            return Ok((format!("dev_oa_{code}"), None));
+    async fn oa_login(
+        &self,
+        application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String> {
+        let resolved = self
+            .resolve_application(application_id, "app_secret")
+            .await?;
+        if resolved.application.app_type
+            != forge_module_integrations_api::IntegrationApplicationType::WechatOfficialAccount
+        {
+            return Err(format!(
+                "application `{application_id}` is not a WeChat Official Account"
+            ));
         }
-        let app_id = row
-            .config_json
-            .get("app_id")
-            .and_then(|v| v.as_str())
-            .ok_or("wechat_oa.app_id required")?;
-        let secret = store
-            .secret("wechat_oa", "app_secret")
-            .await?
-            .ok_or("wechat_oa.app_secret required")?;
-        wiring::providers::wechat_oa_oauth(app_id, &secret, code).await
+        wiring::providers::wechat_oa_oauth(&resolved.application.app_id, &resolved.secret, code)
+            .await
+    }
+}
+
+#[cfg(feature = "member")]
+impl HostWeChatLogin {
+    async fn resolve_application(
+        &self,
+        application_id: &str,
+        field: &str,
+    ) -> Result<forge_module_integrations::ApplicationSecret, String> {
+        let catalog = self
+            .catalog
+            .as_deref()
+            .ok_or("integration application catalog unavailable")?;
+        let store = self
+            .vault
+            .as_deref()
+            .ok_or("integration secret vault unavailable")?;
+        let id = forge_module_integrations_api::ApplicationId::parse(application_id)
+            .map_err(|error| error.to_string())?;
+        let resolved =
+            forge_module_integrations::resolve_application_secret(catalog, store, &id, field)
+                .await
+                .map_err(|error| error.to_string())?;
+        if resolved.application.provider != forge_module_integrations_api::ProviderKey::wechat() {
+            return Err(format!(
+                "application `{application_id}` is not a WeChat application"
+            ));
+        }
+        Ok(resolved)
     }
 }

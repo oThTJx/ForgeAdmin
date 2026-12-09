@@ -1,0 +1,44 @@
+[package]
+name = "forge-module-payment"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Payment configuration, attempts, callbacks, refunds, and settlement"
+publish = false
+
+[features]
+default = []
+postgres = ["dep:forge-data-postgres", "dep:sqlx"]
+
+[dependencies]
+forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
+forge-kernel = { workspace = true }
+forge-contracts = { workspace = true }
+forge-assembly = { workspace = true }
+forge-jobs = { workspace = true }
+forge-module-payment-api = { workspace = true }
+forge-module-integrations-api = { workspace = true }
+forge-events = { workspace = true }
+forge-auth = { workspace = true, features = ["web"] }
+forge-web-axum = { workspace = true }
+axum = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = "0.1"
+tokio = { workspace = true, features = ["sync"] }
+uuid = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+tracing = { workspace = true }
+forge-data-postgres = { workspace = true, optional = true }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "json",
+], optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tower = { workspace = true }

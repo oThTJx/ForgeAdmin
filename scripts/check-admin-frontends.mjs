@@ -80,6 +80,7 @@ const MENU_SEED_GLOBS = [
   "crates/modules/forge-module-orders/src/lib.rs",
   "crates/modules/forge-module-crm/src/lib.rs",
   "crates/modules/forge-module-integrations/src/lib.rs",
+  "crates/modules/forge-module-payment/src/lib.rs",
   "crates/modules/forge-module-distribution/src/lib.rs",
   "crates/modules/forge-module-mall/src/lib.rs",
   "crates/modules/forge-module-affiliate/src/lib.rs",
@@ -167,7 +168,16 @@ const PAGE_OPENAPI_PREFIXES = {
   "system.infra.mail": ["/admin/integrations"],
   "system.infra.sms": ["/admin/integrations"],
   "system.infra.storage": ["/admin/integrations"],
-  "system.infra.payment": ["/admin/integrations", "/admin/payment-events"],
+  "system.infra.payment": [
+    "/admin/integration-applications",
+    "/admin/payment-bindings",
+    "/admin/payment-methods",
+  ],
+  "system.infra.payment.operations": [
+    "/admin/payment-attempts",
+    "/admin/payment-notifications",
+    "/admin/payment-refunds",
+  ],
 };
 
 const OPENAPI_DIR = "apps/forge-admin/server/src/openapi";

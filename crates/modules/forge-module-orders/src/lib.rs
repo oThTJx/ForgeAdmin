@@ -3,12 +3,11 @@
 //! Host feature: `orders` (default on).
 
 mod lifecycle;
-mod payment_job;
+pub mod payment_bridge;
 
 pub use lifecycle::{
     register_lifecycle_actions, transition as order_status_transition, CancelAction, MarkPaidAction,
 };
-pub use payment_job::{MarkOrderPaidJob, JOB_PAYMENT_SETTLED};
 
 use forge_admin_runtime::{
     i18n_map, mount_resource_crud, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
@@ -19,7 +18,6 @@ use forge_admin_runtime::{
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::admin::{FieldKind, FieldValidation, ResourceViews, ViewKind, ViewSpec};
 use forge_data::{Executor, Statement};
-use forge_jobs::{JobDefinition, JobHandlerContribution};
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
 };
@@ -39,6 +37,8 @@ pub const ORDERS_COLUMNS: &[&str] = &[
     "site",
     "dept_id",
     "tenant_id",
+    "amount_minor",
+    "currency",
     "status",
     "deleted",
     "version",
@@ -51,6 +51,15 @@ const STATUS_SQL: &str = "ALTER TABLE orders ADD COLUMN IF NOT EXISTS status TEX
 UPDATE orders SET status = 'draft' WHERE status IS NULL OR status = '';
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
 ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('draft', 'paid', 'cancelled'));";
+
+const PAYMENT_AMOUNT_SQL: &str = "ALTER TABLE orders ADD COLUMN IF NOT EXISTS amount_minor BIGINT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'CNY';
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_amount_positive;
+ALTER TABLE orders ADD CONSTRAINT orders_amount_positive
+    CHECK (amount_minor IS NULL OR amount_minor > 0);
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_currency_check;
+ALTER TABLE orders ADD CONSTRAINT orders_currency_check
+    CHECK (currency ~ '^[A-Z]{3}$');";
 
 fn status_field() -> AdminFieldSpec {
     let mut field = AdminFieldSpec::new("status", FieldKind::Enum)
@@ -95,6 +104,15 @@ pub fn resource_definition() -> AdminResourceSpec {
         .field(AdminFieldSpec::text("dept_id"))
         // Nullable when tenant mode is off; stamped from principal when required.
         .field(AdminFieldSpec::text("tenant_id").read_only())
+        .field(
+            AdminFieldSpec::int("amount_minor")
+                .required()
+                .with_validation(FieldValidation {
+                    min: Some(1.0),
+                    ..Default::default()
+                }),
+        )
+        .field(AdminFieldSpec::text("currency").required())
         .field(status_field())
         .field(AdminFieldSpec::bool("deleted").read_only())
         .scope("dept", "orders.scope.dept")
@@ -113,6 +131,8 @@ pub fn resource_definition() -> AdminResourceSpec {
                 "owner_id".into(),
                 "dept_id".into(),
                 "tenant_id".into(),
+                "amount_minor".into(),
+                "currency".into(),
                 "version".into(),
             ],
             labels: None,
@@ -127,6 +147,8 @@ pub fn resource_definition() -> AdminResourceSpec {
                 "site".into(),
                 "owner_id".into(),
                 "dept_id".into(),
+                "amount_minor".into(),
+                "currency".into(),
             ],
             labels: None,
         },
@@ -140,6 +162,8 @@ pub fn resource_definition() -> AdminResourceSpec {
                 "site".into(),
                 "owner_id".into(),
                 "dept_id".into(),
+                "amount_minor".into(),
+                "currency".into(),
                 "status".into(),
                 "version".into(),
             ],
@@ -161,6 +185,7 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
         MigrationFragment::new(1, "orders-tenant-id", TENANT_ID_SQL),
         MigrationFragment::new(2, "orders-status", STATUS_SQL),
         MigrationFragment::new(3, "orders-status-history", lifecycle::STATUS_HISTORY_SQL),
+        MigrationFragment::new(4, "orders-payment-amount", PAYMENT_AMOUNT_SQL),
     ]
 }
 
@@ -227,10 +252,11 @@ impl OrdersModule {
 /// `FORGE_TENANT_MODE=required` isolation evidence.
 pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
     db.execute(Statement::new(
-        "INSERT INTO orders (id, title, qty, owner_id, site, dept_id, tenant_id, status)
+        "INSERT INTO orders
+            (id, title, qty, owner_id, site, dept_id, tenant_id, amount_minor, currency, status)
          VALUES
-           ('o1', 'Sample order', 1, 'admin', 'hq', 'root', 'default', 'draft'),
-           ('o-tenant-b', 'Tenant B sample', 1, 'tenant_b_admin', 'hq', 'root', 'tenant-b', 'draft')
+           ('o1', 'Sample order', 1, 'admin', 'hq', 'root', 'default', 10000, 'CNY', 'draft'),
+           ('o-tenant-b', 'Tenant B sample', 1, 'tenant_b_admin', 'hq', 'root', 'tenant-b', 10000, 'CNY', 'draft')
          ON CONFLICT (id) DO NOTHING",
         vec![],
     ))
@@ -293,13 +319,6 @@ impl ContributedModule for OrdersModule {
             menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(vec![resource_definition()]),
-            jobs: JobHandlerContribution::single(
-                JobDefinition::new(JOB_PAYMENT_SETTLED)
-                    .permission("orders.mark_paid")
-                    .max_attempts(5)
-                    .retryable(true),
-                Arc::new(MarkOrderPaidJob::new(self.db.clone())),
-            ),
             ..ModuleContributions::default()
         })
     }

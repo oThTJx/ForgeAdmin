@@ -181,9 +181,7 @@ pub struct MessagingAssembleSlots {
 pub struct IntegrationsAssembleSlots {
     pub connections: forge_module_integrations::ConnectionStoreSlot,
     pub apply: forge_module_integrations::OptionalApplySlot,
-    pub payment_events: forge_module_integrations::PaymentEventStoreSlot,
-    pub payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot,
-    pub payment_job_queue: forge_module_integrations::PaymentJobQueueSlot,
+    pub config_change: forge_module_integrations::IntegrationConfigChangeSlot,
     pub secrets: forge_module_integrations::SecretStoreSlot,
 }
 
@@ -200,7 +198,11 @@ pub struct MemberAssembleSlots {
 /// Extra host slots beyond messaging (integrations / member).
 #[derive(Clone, Default)]
 pub struct ExtraAssembleSlots {
+    pub integration_catalog:
+        Option<std::sync::Arc<dyn forge_module_integrations_api::IntegrationCatalog>>,
     pub integrations: Option<IntegrationsAssembleSlots>,
+    #[cfg(feature = "module-payment")]
+    pub payment: Option<forge_module_payment::PaymentAssembleSlots>,
     #[cfg(feature = "member")]
     pub member: Option<MemberAssembleSlots>,
 }

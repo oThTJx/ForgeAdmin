@@ -67,11 +67,6 @@ impl FieldSpec {
         self
     }
 
-    const fn wide(mut self) -> Self {
-        self.wide = true;
-        self
-    }
-
     const fn options(mut self, options: &'static [&'static str]) -> Self {
         self.options = options;
         self
@@ -280,44 +275,6 @@ const OIDC_FIELDS: &[FieldSpec] = &[
     FieldSpec::text("label", "登录按钮名称", "Login label", false),
 ];
 
-const WECHAT_PAY_FIELDS: &[FieldSpec] = &[
-    FieldSpec::text("mch_id", "商户号", "Merchant ID", true),
-    FieldSpec::text("app_id", "AppID", "AppID", true),
-    FieldSpec::secret("api_v3_key", "API v3 密钥", "API v3 key", true),
-    FieldSpec::secret("cert_serial", "证书序列号", "Certificate serial", true),
-    FieldSpec::text("notify_url", "回调地址", "Notify URL", true)
-        .control("url")
-        .wide()
-        .help(
-            "微信支付服务器可访问的 HTTPS 地址。",
-            "HTTPS URL reachable by WeChat Pay.",
-        ),
-    FieldSpec::text("sandbox", "沙箱环境", "Sandbox", false).control("switch"),
-    FieldSpec::secret("private_key", "商户私钥", "Merchant private key", true).control("textarea"),
-    FieldSpec::secret(
-        "platform_public_key",
-        "平台公钥",
-        "Platform public key",
-        true,
-    )
-    .control("textarea"),
-];
-
-const ALIPAY_FIELDS: &[FieldSpec] = &[
-    FieldSpec::text("app_id", "应用 AppID", "App ID", true),
-    FieldSpec::text("notify_url", "回调地址", "Notify URL", true)
-        .control("url")
-        .help(
-            "支付宝服务器可访问的 HTTPS 地址。",
-            "HTTPS URL reachable by Alipay.",
-        ),
-    FieldSpec::text("sandbox", "沙箱环境", "Sandbox", false).control("switch"),
-    FieldSpec::secret("private_key", "应用私钥", "Application private key", true)
-        .control("textarea"),
-    FieldSpec::secret("alipay_public_key", "支付宝公钥", "Alipay public key", true)
-        .control("textarea"),
-];
-
 pub fn catalog() -> &'static [ProviderDef] {
     &[
         ProviderDef {
@@ -412,26 +369,9 @@ pub fn catalog() -> &'static [ProviderDef] {
             probe_mode: "validation",
             fields: OIDC_FIELDS,
         },
-        ProviderDef {
-            provider_key: "wechat_pay",
-            kind: "payment",
-            title_zh: "微信支付",
-            title_en: "WeChat Pay",
-            description_zh: "微信支付下单、回调和结算事件处理。",
-            description_en: "WeChat Pay intents, callbacks, and settlement events.",
-            probe_mode: "validation",
-            fields: WECHAT_PAY_FIELDS,
-        },
-        ProviderDef {
-            provider_key: "alipay",
-            kind: "payment",
-            title_zh: "支付宝",
-            title_en: "Alipay",
-            description_zh: "支付宝下单、回调和结算事件处理。",
-            description_en: "Alipay intents, callbacks, and settlement events.",
-            probe_mode: "validation",
-            fields: ALIPAY_FIELDS,
-        },
+        // AI model providers live in forge.module.ai — not integrations catalog.
+        // Payment configuration lives in forge.module.payment through application,
+        // merchant, binding, and method records — not flat provider cards.
     ]
 }
 

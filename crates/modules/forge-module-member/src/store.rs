@@ -21,6 +21,11 @@ pub trait MemberStore: Send + Sync {
     async fn get(&self, id: &str) -> Result<Option<Member>, String>;
     async fn find_by_mobile(&self, mobile: &str) -> Result<Option<Member>, String>;
     async fn find_by_social(&self, provider: &str, openid: &str) -> Result<Option<Member>, String>;
+    async fn find_social_by_member(
+        &self,
+        member_id: &str,
+        provider: &str,
+    ) -> Result<Option<String>, String>;
     async fn find_by_unionid(&self, unionid: &str) -> Result<Option<Member>, String>;
     async fn create(&self, mobile: Option<String>, nickname: &str) -> Result<Member, String>;
     async fn bind_social(
@@ -138,6 +143,22 @@ impl MemberStore for MemoryMemberStore {
             Some(id) => self.get(&id).await,
             None => Ok(None),
         }
+    }
+
+    async fn find_social_by_member(
+        &self,
+        member_id: &str,
+        provider: &str,
+    ) -> Result<Option<String>, String> {
+        Ok(self
+            .social
+            .lock()
+            .await
+            .iter()
+            .find(|((candidate_provider, _), candidate_member)| {
+                candidate_provider == provider && candidate_member.as_str() == member_id
+            })
+            .map(|((_, openid), _)| openid.clone()))
     }
 
     async fn find_by_unionid(&self, unionid: &str) -> Result<Option<Member>, String> {
@@ -346,8 +367,16 @@ pub type SharedMembers = Arc<dyn MemberStore>;
 /// Host-provided WeChat code exchange (reads channel vault).
 #[async_trait::async_trait]
 pub trait WeChatLogin: Send + Sync {
-    async fn mnp_login(&self, code: &str) -> Result<(String, Option<String>), String>;
-    async fn oa_login(&self, code: &str) -> Result<(String, Option<String>), String>;
+    async fn mnp_login(
+        &self,
+        application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String>;
+    async fn oa_login(
+        &self,
+        application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String>;
 }
 
 #[derive(Clone)]
@@ -360,11 +389,19 @@ pub struct DevWeChatLogin;
 
 #[async_trait::async_trait]
 impl WeChatLogin for DevWeChatLogin {
-    async fn mnp_login(&self, code: &str) -> Result<(String, Option<String>), String> {
+    async fn mnp_login(
+        &self,
+        _application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String> {
         Ok((format!("dev_mnp_{code}"), None))
     }
 
-    async fn oa_login(&self, code: &str) -> Result<(String, Option<String>), String> {
+    async fn oa_login(
+        &self,
+        _application_id: &str,
+        code: &str,
+    ) -> Result<(String, Option<String>), String> {
         Ok((format!("dev_oa_{code}"), None))
     }
 }

@@ -34,12 +34,6 @@ export const adminQueryKeys = {
   },
   integrations: {
     providers: (kind: string) => [admin, "integrations", "providers", kind] as const,
-    paymentEvents: (filter: {
-      start?: number;
-      limit?: number;
-      status?: string;
-      provider?: string;
-    } = {}) => [admin, "integrations", "payment-events", filter] as const,
   },
   storage: {
     all: () => [admin, "storage"] as const,
@@ -53,6 +47,16 @@ export const adminQueryKeys = {
   },
   members: {
     list: [admin, "members", "list"] as const,
+  },
+  payment: {
+    applications: () => [admin, "payment", "applications"] as const,
+    merchants: () => [admin, "payment", "merchants"] as const,
+    trustKeys: () => [admin, "payment", "trust-keys"] as const,
+    bindings: () => [admin, "payment", "bindings"] as const,
+    methods: () => [admin, "payment", "methods"] as const,
+    attempts: () => [admin, "payment", "attempts"] as const,
+    notifications: () => [admin, "payment", "notifications"] as const,
+    refunds: () => [admin, "payment", "refunds"] as const,
   },
   loginLogs: {
     list: [admin, "login-logs", "list"] as const,

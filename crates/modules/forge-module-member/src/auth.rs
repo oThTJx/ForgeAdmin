@@ -203,6 +203,7 @@ async fn sms_login(
 
 #[derive(Deserialize)]
 struct MnpLoginIn {
+    application_id: String,
     code: String,
 }
 
@@ -214,8 +215,11 @@ async fn wechat_mnp_login(
     if body.code.trim().is_empty() {
         return Err(WebError::BadRequest("code required".into()));
     }
+    if body.application_id.trim().is_empty() {
+        return Err(WebError::BadRequest("application_id required".into()));
+    }
     let (openid, unionid) = wx
-        .mnp_login(body.code.trim())
+        .mnp_login(body.application_id.trim(), body.code.trim())
         .await
         .map_err(WebError::Internal)?;
     let member = if let Some(u) = unionid.as_deref() {
@@ -275,6 +279,7 @@ async fn wechat_mnp_login(
 
 #[derive(Deserialize)]
 struct OaLoginIn {
+    application_id: String,
     code: String,
 }
 
@@ -286,8 +291,11 @@ async fn wechat_oa_login(
     if body.code.trim().is_empty() {
         return Err(WebError::BadRequest("code required".into()));
     }
+    if body.application_id.trim().is_empty() {
+        return Err(WebError::BadRequest("application_id required".into()));
+    }
     let (openid, unionid) = wx
-        .oa_login(body.code.trim())
+        .oa_login(body.application_id.trim(), body.code.trim())
         .await
         .map_err(WebError::Internal)?;
     let member = match store

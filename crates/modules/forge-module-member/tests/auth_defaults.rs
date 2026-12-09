@@ -1,8 +1,8 @@
 //! Phase 0 Task 1 — dry-run defaults are opt-in and loopback-gated.
 
 use forge_kernel::{
-    assert_safe_for_bind, install_bind_context, oauth_dry_run, payment_dry_run, sms_dry_run,
-    ENV_OAUTH_DRY_RUN, ENV_PAYMENT_DRY_RUN, ENV_SMS_DRY_RUN,
+    assert_safe_for_bind, install_bind_context, oauth_dry_run, sms_dry_run, ENV_OAUTH_DRY_RUN,
+    ENV_SMS_DRY_RUN,
 };
 use std::sync::Mutex;
 
@@ -14,10 +14,8 @@ fn dry_run_defaults_off() {
     install_bind_context(true);
     std::env::remove_var(ENV_SMS_DRY_RUN);
     std::env::remove_var(ENV_OAUTH_DRY_RUN);
-    std::env::remove_var(ENV_PAYMENT_DRY_RUN);
     assert!(!sms_dry_run());
     assert!(!oauth_dry_run());
-    assert!(!payment_dry_run());
 }
 
 #[test]

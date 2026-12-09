@@ -1,0 +1,111 @@
+use crate::service::{PaymentClock, SystemPaymentClock};
+use crate::store::PaymentStore;
+use forge_jobs::{JobEnvelope, JobQueue};
+use forge_module_payment_api::{PaymentAttemptStatus, PaymentError, PaymentRefundStatus};
+use std::sync::Arc;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RecoveryReport {
+    pub attempts_recovered: usize,
+    pub refunds_recovered: usize,
+}
+
+#[derive(Clone)]
+pub struct PaymentRecovery {
+    store: Arc<dyn PaymentStore>,
+    jobs: Arc<dyn JobQueue>,
+    clock: Arc<dyn PaymentClock>,
+}
+
+impl PaymentRecovery {
+    pub fn new(store: Arc<dyn PaymentStore>, jobs: Arc<dyn JobQueue>) -> Self {
+        Self::with_clock(store, jobs, Arc::new(SystemPaymentClock))
+    }
+
+    pub fn with_clock(
+        store: Arc<dyn PaymentStore>,
+        jobs: Arc<dyn JobQueue>,
+        clock: Arc<dyn PaymentClock>,
+    ) -> Self {
+        Self { store, jobs, clock }
+    }
+
+    pub async fn recover(
+        &self,
+        older_than_secs: u64,
+        limit: u64,
+    ) -> Result<RecoveryReport, PaymentError> {
+        let now = self.clock.now_unix();
+        let cutoff = now.saturating_sub(older_than_secs);
+        let limit = limit.clamp(1, 1_000);
+        let mut report = RecoveryReport::default();
+
+        for attempt in self
+            .store
+            .list_stale_submitting_attempts(cutoff, limit)
+            .await
+            .map_err(PaymentError::Internal)?
+        {
+            if attempt.status == PaymentAttemptStatus::Submitting {
+                self.store
+                    .transition_attempt(
+                        &attempt.tenant_id,
+                        &attempt.id,
+                        PaymentAttemptStatus::Submitting,
+                        PaymentAttemptStatus::Unknown,
+                        now,
+                    )
+                    .await
+                    .map_err(PaymentError::Internal)?;
+                report.attempts_recovered += 1;
+            }
+            let mut job = JobEnvelope::new(
+                crate::JOB_PAYMENT_RECONCILE,
+                serde_json::json!({
+                    "tenant_id": &attempt.tenant_id,
+                    "attempt_id": attempt.id.as_str(),
+                }),
+            );
+            job.unique_key = Some(format!("payment:reconcile:{}", attempt.id));
+            self.jobs
+                .enqueue(job)
+                .await
+                .map_err(|error| PaymentError::Internal(error.to_string()))?;
+        }
+
+        for refund in self
+            .store
+            .list_stale_submitting_refunds(cutoff, limit)
+            .await
+            .map_err(PaymentError::Internal)?
+        {
+            if refund.status == PaymentRefundStatus::Submitting {
+                let mut recovered = refund.clone();
+                recovered.status = PaymentRefundStatus::Unknown;
+                recovered.failure_code = Some("PAYMENT_RECOVERY_UNKNOWN".into());
+                recovered.failure_message =
+                    Some("process interrupted while refund request was in flight".into());
+                recovered.updated_at_unix = now;
+                self.store
+                    .apply_refund_result(recovered, PaymentRefundStatus::Submitting)
+                    .await
+                    .map_err(PaymentError::Internal)?;
+                report.refunds_recovered += 1;
+            }
+            let mut job = JobEnvelope::new(
+                crate::JOB_PAYMENT_REFUND,
+                serde_json::json!({
+                    "tenant_id": &refund.tenant_id,
+                    "refund_id": refund.id.as_str(),
+                }),
+            );
+            job.unique_key = Some(format!("payment:refund:{}", refund.id));
+            self.jobs
+                .enqueue(job)
+                .await
+                .map_err(|error| PaymentError::Internal(error.to_string()))?;
+        }
+
+        Ok(report)
+    }
+}

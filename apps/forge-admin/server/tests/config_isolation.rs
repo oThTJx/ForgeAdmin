@@ -49,7 +49,7 @@ fn for_test_uses_loopback_safe_defaults_without_real_secrets() {
         "must not use a known weak/real default password"
     );
     assert!(
-        cfg.storage.max_bytes > 0,
+        cfg.storage.absolute_max_upload_bytes > 0,
         "storage must remain usable for harness uploads"
     );
 

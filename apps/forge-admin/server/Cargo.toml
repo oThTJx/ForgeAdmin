@@ -14,12 +14,24 @@ name = "export-admin-schema"
 path = "src/bin/export-admin-schema.rs"
 
 [features]
-default = ["orders", "crm", "member", "profile-health", "profile-worker"]
+default = [
+    "orders",
+    "crm",
+    "member",
+    "module-payment",
+    "payment-wechat",
+    "payment-alipay",
+    "profile-health",
+    "profile-worker",
+]
 # Sample business modules (crates/modules); feature only trims binary size.
 orders = ["dep:forge-module-orders"]
 crm = ["dep:forge-module-crm"]
 # C-end member identity + /member/auth/* APIs.
 member = ["dep:forge-module-member"]
+module-payment = ["dep:forge-module-payment"]
+payment-wechat = ["dep:forge-payment-wechat"]
+payment-alipay = ["dep:forge-payment-alipay"]
 module-distribution = ["dep:forge-module-distribution"]
 module-mall = ["dep:forge-module-mall", "module-distribution"]
 module-affiliate = ["dep:forge-module-affiliate", "module-distribution"]
@@ -69,6 +81,11 @@ forge-module-storage = { workspace = true, features = ["postgres"] }
 forge-module-messaging-api = { workspace = true }
 forge-module-messaging = { workspace = true, features = ["postgres"] }
 forge-module-integrations = { workspace = true, features = ["postgres"] }
+forge-module-integrations-api = { workspace = true }
+forge-module-payment-api = { workspace = true }
+forge-module-payment = { workspace = true, optional = true, features = ["postgres"] }
+forge-payment-wechat = { workspace = true, optional = true }
+forge-payment-alipay = { workspace = true, optional = true }
 forge-module-member = { workspace = true, optional = true, features = ["postgres"] }
 forge-messaging-smtp = { workspace = true }
 forge-storage = { workspace = true }

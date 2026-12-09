@@ -20,3 +20,8 @@ enable = true
 id = "ai"
 module = "forge.module.ai"
 enable = true
+
+[[modules]]
+id = "payment"
+module = "forge.module.payment"
+enable = true

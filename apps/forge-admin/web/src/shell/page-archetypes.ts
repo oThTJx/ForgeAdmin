@@ -23,6 +23,7 @@ export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
   "system.infra.storage": "settings",
   "system.infra.channels": "settings",
   "system.infra.payment": "settings",
+  "system.infra.payment.operations": "settings",
   "system.infra.ai.overview": "dashboard",
   "system.infra.ai.connections": "settings",
   "system.infra.ai.models": "settings",

@@ -6,11 +6,23 @@
 
 ### Added
 
-- Unified email, SMS, storage, channel, and payment configuration workbench:
+- Unified email, SMS, storage, and channel configuration workbench:
   provider field metadata and server-side validation, explicit saved/verified
-  state, per-capability default activation, write-only secret clearing, payment
-  callback filters/detail/redrive, and focused integration frontend/backend
-  tests.
+  state, per-capability default activation, write-only secret clearing, and
+  focused integration frontend/backend tests.
+- Production-shaped payment architecture (`forge.module.payment`):
+  application/merchant/trust-key ownership in integrations, immutable runtime
+  snapshots, server-authoritative payables, binding-specific callbacks,
+  transactional settlement Outbox, WeChat Native/JSAPI/Mini Program/APP/H5,
+  Alipay Page/WAP/APP/Mini Program, refunds, reconciliation, and dedicated
+  configuration/operations Admin surfaces. Old flat payment cards, fixed
+  callbacks, `/member/payments/intent`, and the old webhook event store were
+  removed with no compatibility path.
+- Payment operations now include atomic refund reservation, provider-query
+  reconciliation with transactional settlement, notification redrive,
+  audit on every payment write, per-peer H5 IP handling, exact return-URL
+  allowlists, bounded domain metrics, immutable provider identities, and a
+  scheduled recovery path for interrupted `submitting` payments/refunds.
 - Unified AI model gateway (`forge.module.ai` / `module-ai`): RouteKey-based
   `AiGateway`, control-plane Admin UI, credential pools, budgets, prompts,
   invocation/usage surfaces, conformance fixtures, and ops runbook

@@ -44,7 +44,13 @@ fn qty_out_of_bounds_rejected() {
         &spec,
         &validators,
         &principal,
-        &json!({ "id": "o-bad", "title": "t", "qty": 0 }),
+        &json!({
+            "id": "o-bad",
+            "title": "t",
+            "qty": 0,
+            "amount_minor": 100,
+            "currency": "CNY"
+        }),
     )
     .unwrap_err();
     assert!(
@@ -73,6 +79,8 @@ async fn unscoped_create_leaves_no_invented_tenant() {
                     "id": "o-unscoped",
                     "title": "plain",
                     "qty": 2,
+                    "amount_minor": 100,
+                    "currency": "CNY",
                 }),
             },
         )
@@ -107,7 +115,13 @@ async fn required_tenant_stamps_and_isolates() {
             "orders",
             Record {
                 id: RecordId::new("o-a"),
-                data: json!({ "id": "o-a", "title": "A", "qty": 1 }),
+                data: json!({
+                    "id": "o-a",
+                    "title": "A",
+                    "qty": 1,
+                    "amount_minor": 100,
+                    "currency": "CNY"
+                }),
             },
         )
         .await
@@ -152,7 +166,13 @@ async fn required_tenant_missing_attr_fails_closed() {
             "orders",
             Record {
                 id: RecordId::new("o-x"),
-                data: json!({ "id": "o-x", "title": "x", "qty": 1 }),
+                data: json!({
+                    "id": "o-x",
+                    "title": "x",
+                    "qty": 1,
+                    "amount_minor": 100,
+                    "currency": "CNY"
+                }),
             },
         )
         .await
