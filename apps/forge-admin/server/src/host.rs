@@ -123,7 +123,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let sms0: Arc<dyn SmsTransport> = Arc::new(DisabledSmsTransport::default());
     let objects0 = crate::config::build_object_store(&config).await?;
 
-    let ai_vault = forge_module_integrations::empty_ai_vault();
     let platform_secrets = forge_module_integrations::empty_platform_secrets();
     let (email_driver, sms_driver, objects_driver, integrations_slots, vault_for_wechat) =
         if integrations_enabled {
@@ -133,15 +132,13 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 forge_module_integrations::PgConnectionStore::with_pepper(db.clone(), &pepper)
                     .map_err(|e| format!("integrations vault: {e}"))?,
             );
-            let runtime =
-                wiring::integrations_runtime::IntegrationsRuntime::with_ai_vault_and_secrets(
-                    store.clone(),
-                    email0,
-                    sms0,
-                    objects0,
-                    ai_vault.clone(),
-                    platform_secrets.clone(),
-                );
+            let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_secrets(
+                store.clone(),
+                email0,
+                sms0,
+                objects0,
+                platform_secrets.clone(),
+            );
             if let Err(e) = runtime.boot_apply_all().await {
                 // Do not abort boot — operators fix vault via Admin; failures are logged
                 // and each connection is marked `apply_error` for health/status surfaces.
@@ -158,7 +155,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 runtime.email_facade(),
                 runtime.sms_facade(),
                 runtime.objects_facade(),
-                Some((store.clone(), apply, payment_events, ai_vault.clone())),
+                Some((store.clone(), apply, payment_events)),
                 Some(store),
             )
         } else {
@@ -259,17 +256,15 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(not(feature = "member"))]
     let _ = (vault_for_wechat, sms_for_member);
 
-    let integrations_route_parts = integrations_slots
-        .as_ref()
-        .map(|(store, apply, events, _)| {
-            (
-                store.clone(),
-                apply.clone(),
-                events.clone(),
-                Some(shared_job_queue.clone()),
-            )
-        });
-    let integrations_slots = integrations_slots.map(|(store, apply, payment_events, ai_vault)| {
+    let integrations_route_parts = integrations_slots.as_ref().map(|(store, apply, events)| {
+        (
+            store.clone(),
+            apply.clone(),
+            events.clone(),
+            Some(shared_job_queue.clone()),
+        )
+    });
+    let integrations_slots = integrations_slots.map(|(store, apply, payment_events)| {
         wiring::modules::IntegrationsAssembleSlots {
             connections: forge_module_integrations::ConnectionStoreSlot(store),
             apply: forge_module_integrations::OptionalApplySlot(Some(apply)),
@@ -280,7 +275,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             payment_job_queue: forge_module_integrations::PaymentJobQueueSlot(Some(
                 shared_job_queue.clone(),
             )),
-            ai_vault: forge_module_integrations::AiVaultSlot(ai_vault),
             secrets: forge_module_integrations::platform_secrets_slot(platform_secrets.clone()),
         }
     });
@@ -297,11 +291,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
 
     // Shared across AI Module Admin HTTP and assistant/run consumers.
     #[cfg(feature = "module-ai")]
-    #[cfg_attr(not(feature = "assistant"), allow(unused_variables))]
-    let shared_ai_gateway: forge_module_ai::SharedAiGateway =
-        Arc::new(forge_module_ai::NoopAiGateway);
-    #[cfg(feature = "module-ai")]
-    let ai_slots = {
+    let ai_runtime = {
         let ai_enabled = resolved
             .modules
             .iter()
@@ -327,17 +317,30 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 },
                 _ => None,
             };
-            Some(wiring::modules::AiAssembleSlots {
-                secret_store: platform_secrets.clone(),
-                gateway: Arc::clone(&shared_ai_gateway),
-                audit: audit.clone(),
-                snapshot: forge_model::SnapshotStore::empty(),
+            Some(wiring::ai_runtime::build(
+                &db,
+                platform_secrets.clone(),
                 bootstrap,
-            })
+            )?)
         } else {
             None
         }
     };
+    #[cfg(feature = "module-ai")]
+    #[cfg_attr(not(feature = "assistant"), allow(unused_variables))]
+    let shared_ai_gateway: Option<forge_module_ai::SharedAiGateway> =
+        ai_runtime.as_ref().map(|rt| Arc::clone(&rt.gateway));
+    #[cfg(feature = "module-ai")]
+    let ai_slots = ai_runtime.as_ref().map(|rt| wiring::modules::AiAssembleSlots {
+        secret_store: platform_secrets.clone(),
+        gateway: Arc::clone(&rt.gateway),
+        audit: audit.clone(),
+        snapshot: rt.snapshot.clone(),
+        bootstrap: rt.bootstrap.clone(),
+        plane: Arc::clone(&rt.plane),
+        store: Some(rt.store.clone()),
+        credential_pool: Arc::clone(&rt.credential_pool),
+    });
 
     // assemble = register Contributions → capability catalog preflight.
     let mut modules = wiring::modules::assemble(
@@ -367,6 +370,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     crate::database::migrations::assert_removal_guard(&db, &modules.migration_owners).await?;
     crate::database::migrations::run_with_fragments(&db, modules.migration_fragments.clone())
         .await?;
+    #[cfg(feature = "module-ai")]
+    if let Some(rt) = &ai_runtime {
+        rt.publish_after_migrate().await?;
+    }
     modules
         .registration
         .start()
@@ -502,12 +509,17 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         None => (None, None),
     };
     #[cfg(feature = "assistant")]
-    let assistant_handles = wiring::ai::build_assistant(
-        &db,
-        &modules.capability_catalog,
-        Arc::clone(&shared_ai_gateway) as Arc<dyn forge_module_ai_api::AiGateway>,
-    )
-    .await?;
+    let assistant_handles = {
+        let gateway = shared_ai_gateway.clone().ok_or_else(|| {
+            "feature `assistant` requires module-ai runtime (enable forge.module.ai)".to_string()
+        })?;
+        wiring::ai::build_assistant(
+            &db,
+            &modules.capability_catalog,
+            gateway as Arc<dyn forge_module_ai_api::AiGateway>,
+        )
+        .await?
+    };
     #[cfg(feature = "mcp-http")]
     let mcp_gateway = crate::http::McpHttpGateway::from_admin(admin.clone(), audit.clone());
     let objects = storage.object_store().clone();
@@ -519,8 +531,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         let _ = handles.shared_store;
         handles.gateway
     };
-    // ai_vault remains for integrations provider probes; Admin AI secrets use platform SecretStore.
-    let _ = ai_vault;
     let mounted = wiring::route_mount::mount_product_routes(
         modules.public_routes,
         modules.public_catalog,

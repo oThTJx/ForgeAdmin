@@ -184,7 +184,6 @@ pub struct IntegrationsAssembleSlots {
     pub payment_events: forge_module_integrations::PaymentEventStoreSlot,
     pub payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot,
     pub payment_job_queue: forge_module_integrations::PaymentJobQueueSlot,
-    pub ai_vault: forge_module_integrations::AiVaultSlot,
     pub secrets: forge_module_integrations::SecretStoreSlot,
 }
 
@@ -214,7 +213,11 @@ pub struct AiAssembleSlots {
     pub gateway: forge_module_ai::SharedAiGateway,
     pub audit: forge_admin_runtime::SharedAudit,
     pub snapshot: forge_model::SnapshotStore,
+    /// Retained for host boot bookkeeping; Module build uses host-hydrated [`Self::plane`].
     pub bootstrap: Option<forge_module_ai::AiBootstrapSeed>,
+    pub plane: forge_module_ai::SharedAdminPlane,
+    pub store: Option<forge_module_ai::ControlPlaneStore>,
+    pub credential_pool: std::sync::Arc<forge_model::CredentialPool>,
 }
 
 /// Admin host path: typed [`HostServices`] then [`build_modules`].

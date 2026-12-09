@@ -11,7 +11,9 @@ mod seed;
 #[cfg(feature = "postgres")]
 mod store;
 
-pub use admin_plane::{AdminPlane, CredentialView, PromptAdminRecord, PromptVersionView};
+pub use admin_plane::{
+    AdminPlane, AdminPlaneOptions, CredentialView, PromptAdminRecord, PromptVersionView,
+};
 pub use noop_gateway::NoopAiGateway;
 pub use catalog::{
     credential_is_admin_resource, menu_seeds, permission_codes, resource_definitions,

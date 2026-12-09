@@ -26,7 +26,7 @@ module-affiliate = ["dep:forge-module-affiliate", "module-distribution"]
 # Optional case-analysis durable-run tracer (Plan 5); off by default.
 module-case-analysis = ["dep:forge-module-case-analysis", "agent-run"]
 # Optional unified AI model gateway Module (Tasks 15+).
-module-ai = ["dep:forge-module-ai"]
+module-ai = ["dep:forge-module-ai", "dep:forge-model-providers"]
 # Non-admin profile modules (compiled into the single host binary).
 profile-health = ["dep:forge-module-health"]
 profile-worker = ["dep:forge-module-worker"]
@@ -92,6 +92,7 @@ forge-module-mall = { workspace = true, optional = true }
 forge-module-affiliate = { workspace = true, optional = true }
 forge-module-case-analysis = { workspace = true, optional = true }
 forge-module-ai = { workspace = true, optional = true, features = ["postgres"] }
+forge-model-providers = { workspace = true, optional = true }
 forge-module-health = { workspace = true, optional = true }
 forge-module-worker = { workspace = true, optional = true }
 serde = { workspace = true }

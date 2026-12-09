@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use forge_model::{
-    AdmissionContext, AdmissionController, AdmissionDecision, BudgetLedger,
-    CompositeAdmissionController, InMemoryAdmissionController, MemoryBudgetLedger, RateLimitPolicy,
-    RateLimitScope,
+    AdmissionContext, AdmissionController, AdmissionDecision, AdmissionPolicyRecord, BudgetLedger,
+    CompositeAdmissionController, ControlPlaneCandidate, InMemoryAdmissionController,
+    MemoryBudgetLedger, RateLimitPolicy, RateLimitScope, SnapshotStore,
 };
 use forge_module_ai_api::ProviderFeedback;
 
@@ -15,6 +15,7 @@ fn ctx(scope: RateLimitScope, now: u64, tokens: u64) -> AdmissionContext {
         tenant_id: None,
         budget_micros: None,
         reserve_micros: None,
+        policy_id: None,
     }
 }
 
@@ -162,6 +163,35 @@ fn composite_preserves_order_and_denies_stably() {
     match composite.acquire(&ctx(scope, 1_001, 0)) {
         AdmissionDecision::Denied { code, .. } => assert_eq!(code, "AI_RATE_LIMITED"),
         other => panic!("expected deny, got {other:?}"),
+    }
+}
+
+#[test]
+fn unknown_bound_policy_id_denies() {
+    let snap = SnapshotStore::empty();
+    let mut candidate = ControlPlaneCandidate::default();
+    candidate.admission_policies.by_id.insert(
+        "known".into(),
+        AdmissionPolicyRecord {
+            id: "known".into(),
+            version: 1,
+            policy: RateLimitPolicy {
+                requests_per_minute: Some(10),
+                ..RateLimitPolicy::default()
+            },
+        },
+    );
+    snap.build_and_publish(candidate).expect("publish");
+    let controller =
+        InMemoryAdmissionController::new(RateLimitPolicy::default()).with_control_plane(snap.shared());
+    let mut c = ctx(RateLimitScope::Connection("c1".into()), 1, 0);
+    c.policy_id = Some("missing".into());
+    match controller.acquire(&c) {
+        AdmissionDecision::Denied { code, message, .. } => {
+            assert_eq!(code, "AI_INVALID_REQUEST");
+            assert!(message.contains("unknown admission policy"));
+        }
+        other => panic!("expected unknown policy deny, got {other:?}"),
     }
 }
 

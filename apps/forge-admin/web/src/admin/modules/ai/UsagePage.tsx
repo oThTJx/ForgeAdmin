@@ -12,7 +12,7 @@ import {
   Table,
   Typography,
 } from "antd";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Bar,
@@ -25,8 +25,8 @@ import {
 } from "recharts";
 import { AdminPage } from "@/components/AdminPage";
 import { aiAdminApi } from "./api";
-import { aggregateUsageFromInvocations, containsSecretMaterial } from "./usageAggregate";
-import type { AiInvocationView, AiUsageBucket, AiUsageFilter } from "./types";
+import { containsSecretMaterial } from "./usageAggregate";
+import type { AiUsageBucket, AiUsageFilter } from "./types";
 
 export function UsagePage() {
   const { t } = useTranslation();
@@ -42,37 +42,7 @@ export function UsagePage() {
     ...queryPolicy.page,
   });
 
-  /** Fallback client aggregation when API returns empty — still invocation-level only. */
-  const invocationsQuery = useQuery({
-    queryKey: adminQueryKeys.ai.invocations({
-      route: filter.route,
-      tenant_id: filter.tenant_id,
-      from: filter.from,
-      to: filter.to,
-      limit: 500,
-    }),
-    queryFn: async () => {
-      const res = await aiAdminApi.listInvocations({
-        route: filter.route,
-        tenant_id: filter.tenant_id,
-        from: filter.from,
-        to: filter.to,
-        limit: 500,
-      });
-      return (res.items ?? []) as AiInvocationView[];
-    },
-    ...queryPolicy.page,
-    enabled: (usageQuery.data?.length ?? 0) === 0,
-  });
-
-  const rows = useMemo(() => {
-    if ((usageQuery.data?.length ?? 0) > 0) return usageQuery.data ?? [];
-    return aggregateUsageFromInvocations(
-      invocationsQuery.data ?? [],
-      filter.group_by ?? "day",
-    );
-  }, [usageQuery.data, invocationsQuery.data, filter.group_by]);
-
+  const rows = usageQuery.data ?? [];
   const leaked = containsSecretMaterial(rows);
 
   return (
@@ -158,11 +128,23 @@ export function UsagePage() {
         </ResponsiveContainer>
 
         <Table
-          rowKey="key"
-          loading={usageQuery.isFetching || invocationsQuery.isFetching}
+          rowKey={(row) =>
+            String(
+              row.bucket ??
+                row.day ??
+                row.route ??
+                row.deployment_id ??
+                JSON.stringify(row),
+            )
+          }
+          loading={usageQuery.isFetching}
           dataSource={rows}
           columns={[
-            { title: t("ai.groupBy"), dataIndex: "group" },
+            {
+              title: t("ai.groupBy"),
+              render: (_, row) =>
+                row.bucket ?? row.day ?? row.route ?? row.deployment_id ?? "—",
+            },
             { title: t("ai.invocationsCount"), dataIndex: "invocations" },
             { title: t("ai.inputTokens"), dataIndex: "input_tokens" },
             { title: t("ai.outputTokens"), dataIndex: "output_tokens" },

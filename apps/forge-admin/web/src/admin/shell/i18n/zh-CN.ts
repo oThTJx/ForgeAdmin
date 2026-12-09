@@ -272,8 +272,6 @@ const zh = {
     invocationsHint: "按条件筛选调用；打开详情查看 Attempt 与准入信息。",
     usageTitle: "用量",
     usageHint: "按路由、模型、供应商或日期汇总成本与 token。",
-    shellStubHint: "页面壳",
-    shellStubBody: "详细编辑界面将在后续 AI Admin 任务中落地。",
     provider: "供应商",
     from: "开始",
     to: "结束",

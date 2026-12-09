@@ -1,11 +1,14 @@
-//! Placeholder gateway until host wires a full `UnifiedModelGateway`.
+//! Fail-closed gateway for unit tests that do not need provider I/O.
+//!
+//! Production hosts must wire [`forge_model::UnifiedModelGateway`] (see
+//! `apps/forge-admin/server/src/wiring/ai_runtime.rs`).
 
 use forge_module_ai_api::{
     AiError, AiFuture, AiGateway, AiStreamFuture, CallContext, MediaJobFuture, MediaJobHandle,
     ModelInvocation, OperationKind, RealtimeFuture, RealtimeInvocation,
 };
 
-/// Fail-closed gateway used when adapters/credentials are not yet configured.
+/// Test-only gateway that rejects every operation.
 #[derive(Debug, Default)]
 pub struct NoopAiGateway;
 

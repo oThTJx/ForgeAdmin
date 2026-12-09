@@ -1,16 +1,26 @@
-//! In-process admin control-plane used by HTTP handlers (and tests).
+//! Admin control-plane used by HTTP handlers (and tests).
+//!
+//! Memory is the request-serving cache. With the `postgres` feature and a
+//! [`ControlPlaneStore`], every mutation **persists first**, then updates memory,
+//! then republishes the live [`SnapshotStore`] shared with the gateway. Persist
+//! failure leaves memory untouched; republish failure after a durable write
+//! re-hydrates from the store so Admin and gateway stay aligned.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use forge_model::{
-    AdmissionPolicyRecord, BudgetPolicyRecord, ControlPlaneCandidate, ModelDeployment,
-    ProviderConnection, ProviderCredential, RateLimitPolicy, RouteDefinition, SnapshotStore,
+    AdmissionPolicyRecord, BudgetPolicyRecord, ControlPlaneCandidate, CredentialPool,
+    ModelDeployment, ProviderConnection, ProviderCredential, RateLimitPolicy, RouteDefinition,
+    SnapshotStore,
 };
 use forge_module_ai_api::{error_codes, AiError};
 use forge_secret::{SecretRef, SecretStore, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+#[cfg(feature = "postgres")]
+use crate::store::ControlPlaneStore;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CredentialView {
@@ -24,7 +34,7 @@ pub struct CredentialView {
     pub secret_ref: SecretRef,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct PlaneState {
     connections: BTreeMap<String, ProviderConnection>,
     credentials: BTreeMap<String, ProviderCredential>,
@@ -56,19 +66,47 @@ pub struct AdminPlane {
     state: Arc<Mutex<PlaneState>>,
     live: SnapshotStore,
     secrets: Arc<dyn SecretStore>,
+    #[cfg(feature = "postgres")]
+    store: Option<ControlPlaneStore>,
+    credential_pool: Option<Arc<CredentialPool>>,
+}
+
+pub struct AdminPlaneOptions {
+    pub live: SnapshotStore,
+    pub secrets: Arc<dyn SecretStore>,
+    #[cfg(feature = "postgres")]
+    pub store: Option<ControlPlaneStore>,
+    pub credential_pool: Option<Arc<CredentialPool>>,
 }
 
 impl AdminPlane {
     pub fn new(live: SnapshotStore, secrets: Arc<dyn SecretStore>) -> Self {
-        Self {
-            state: Arc::new(Mutex::new(PlaneState::default())),
+        Self::with_options(AdminPlaneOptions {
             live,
             secrets,
+            #[cfg(feature = "postgres")]
+            store: None,
+            credential_pool: None,
+        })
+    }
+
+    pub fn with_options(opts: AdminPlaneOptions) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(PlaneState::default())),
+            live: opts.live,
+            secrets: opts.secrets,
+            #[cfg(feature = "postgres")]
+            store: opts.store,
+            credential_pool: opts.credential_pool,
         }
     }
 
     pub fn shared(live: SnapshotStore, secrets: Arc<dyn SecretStore>) -> Arc<Self> {
         Arc::new(Self::new(live, secrets))
+    }
+
+    pub fn shared_with_options(opts: AdminPlaneOptions) -> Arc<Self> {
+        Arc::new(Self::with_options(opts))
     }
 
     pub fn live(&self) -> &SnapshotStore {
@@ -79,6 +117,11 @@ impl AdminPlane {
         Arc::clone(&self.secrets)
     }
 
+    #[cfg(feature = "postgres")]
+    pub fn store(&self) -> Option<&ControlPlaneStore> {
+        self.store.as_ref()
+    }
+
     pub fn republish(&self) -> Result<u64, AiError> {
         let candidate = self.candidate()?;
         let snap = self
@@ -86,6 +129,33 @@ impl AdminPlane {
             .build_and_publish(candidate)
             .map_err(|e| AiError::invalid_request(e.to_string()))?;
         Ok(snap.version)
+    }
+
+    fn snapshot_state(&self) -> PlaneState {
+        self.state.lock().expect("admin plane").clone()
+    }
+
+    /// Republish the live snapshot. On failure: hydrate from PG when durable,
+    /// otherwise restore `rollback` so memory never stays ahead of the gateway.
+    async fn commit_live(&self, rollback: Option<PlaneState>) -> Result<u64, AiError> {
+        match self.republish() {
+            Ok(version) => Ok(version),
+            Err(err) => {
+                #[cfg(feature = "postgres")]
+                if self.store.is_some() {
+                    if self.hydrate_from_store().await.is_err() {
+                        if let Some(prior) = rollback {
+                            *self.state.lock().expect("admin plane") = prior;
+                        }
+                    }
+                    return Err(err);
+                }
+                if let Some(prior) = rollback {
+                    *self.state.lock().expect("admin plane") = prior;
+                }
+                Err(err)
+            }
+        }
     }
 
     pub fn candidate(&self) -> Result<ControlPlaneCandidate, AiError> {
@@ -114,6 +184,45 @@ impl AdminPlane {
         Ok(candidate)
     }
 
+    /// Replace in-memory state from a published candidate + credentials.
+    pub fn replace_state(
+        &self,
+        candidate: ControlPlaneCandidate,
+        credentials: Vec<ProviderCredential>,
+        prompts: BTreeMap<String, PromptAdminRecord>,
+    ) -> Result<u64, AiError> {
+        {
+            let mut state = self.state.lock().expect("admin plane");
+            state.connections = candidate.connections.clone();
+            state.deployments = candidate.deployments.clone();
+            state.routes = candidate.routes.all().cloned().collect();
+            state.rate_limits = candidate.admission_policies.by_id.clone();
+            state.budgets = candidate.budget_policies.by_id.clone();
+            state.prompts = prompts;
+            state.credentials = credentials
+                .into_iter()
+                .map(|c| (c.id.clone(), c))
+                .collect();
+        }
+        if let Some(pool) = &self.credential_pool {
+            for cred in self.credentials_for_pool() {
+                pool.upsert(cred)?;
+            }
+        }
+        self.republish()
+    }
+
+    #[cfg(feature = "postgres")]
+    pub async fn hydrate_from_store(&self) -> Result<u64, AiError> {
+        let Some(store) = &self.store else {
+            return self.republish();
+        };
+        let candidate = store.load_candidate().await?;
+        let credentials = store.load_credentials().await?;
+        let prompts = store.load_prompt_admin().await?;
+        self.replace_state(candidate, credentials, prompts)
+    }
+
     pub fn overview(&self) -> Value {
         let state = self.state.lock().expect("admin plane");
         let version = self.live.live().version;
@@ -139,48 +248,80 @@ impl AdminPlane {
             .collect()
     }
 
-    pub fn upsert_connection(&self, conn: ProviderConnection) -> Result<(), AiError> {
+    pub async fn upsert_connection(&self, conn: ProviderConnection) -> Result<(), AiError> {
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store.upsert_connection(&conn, None).await?;
+        }
+        let rollback = Some(self.snapshot_state());
         self.state
             .lock()
             .expect("admin plane")
             .connections
             .insert(conn.id.clone(), conn);
-        self.republish()?;
+        self.commit_live(rollback).await?;
         Ok(())
     }
 
-    pub fn delete_connection(&self, id: &str) -> Result<(), AiError> {
-        let mut state = self.state.lock().expect("admin plane");
-        if state.deployments.values().any(|d| d.connection_id == id) {
-            return Err(AiError::invalid_request(
-                "connection still referenced by deployments",
-            ));
+    pub async fn delete_connection(&self, id: &str) -> Result<(), AiError> {
+        let removed: Vec<String> = {
+            let state = self.state.lock().expect("admin plane");
+            if state.deployments.values().any(|d| d.connection_id == id) {
+                return Err(AiError::invalid_request(
+                    "connection still referenced by deployments",
+                ));
+            }
+            state
+                .credentials
+                .values()
+                .filter(|c| c.connection_id == id)
+                .map(|c| c.id.clone())
+                .collect()
+        };
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store.delete_connection(id).await?;
         }
-        state.credentials.retain(|_, c| c.connection_id != id);
-        state.connections.remove(id);
-        drop(state);
-        self.republish()?;
+        let rollback = Some(self.snapshot_state());
+        {
+            let mut state = self.state.lock().expect("admin plane");
+            state.credentials.retain(|_, c| c.connection_id != id);
+            state.connections.remove(id);
+        }
+        self.commit_live(rollback).await?;
+        if let Some(pool) = &self.credential_pool {
+            for cid in removed {
+                pool.remove(&cid);
+            }
+        }
         Ok(())
     }
 
-    pub fn list_credentials(&self, connection_id: &str) -> Vec<CredentialView> {
-        self.state
+    pub async fn list_credentials(&self, connection_id: &str) -> Result<Vec<CredentialView>, AiError> {
+        let creds: Vec<ProviderCredential> = self
+            .state
             .lock()
             .expect("admin plane")
             .credentials
             .values()
             .filter(|c| c.connection_id == connection_id)
-            .map(|c| CredentialView {
-                id: c.id.clone(),
-                connection_id: c.connection_id.clone(),
-                label: c.label.clone(),
+            .cloned()
+            .collect();
+        let mut out = Vec::with_capacity(creds.len());
+        for c in creds {
+            let secret_present = self.secrets.resolve(&c.secret_ref).await.is_ok();
+            out.push(CredentialView {
+                id: c.id,
+                connection_id: c.connection_id,
+                label: c.label,
                 priority: c.priority,
                 weight: c.weight,
                 enabled: c.enabled,
-                secret_present: true,
-                secret_ref: c.secret_ref.clone(),
-            })
-            .collect()
+                secret_present,
+                secret_ref: c.secret_ref,
+            });
+        }
+        Ok(out)
     }
 
     pub async fn upsert_credential(
@@ -190,15 +331,11 @@ impl AdminPlane {
     ) -> Result<CredentialView, AiError> {
         {
             let state = self.state.lock().expect("admin plane");
-            if state
-                .credentials
-                .values()
-                .any(|c| {
-                    c.connection_id == cred.connection_id
-                        && c.label == cred.label
-                        && c.id != cred.id
-                })
-            {
+            if state.credentials.values().any(|c| {
+                c.connection_id == cred.connection_id
+                    && c.label == cred.label
+                    && c.id != cred.id
+            }) {
                 return Err(AiError::invalid_request(format!(
                     "duplicate credential label `{}`",
                     cred.label
@@ -208,24 +345,39 @@ impl AdminPlane {
                 return Err(AiError::invalid_request("unknown connection"));
             }
         }
-        if let Some(value) = secret_value {
-            self.secrets
-                .put(&cred.secret_ref, SecretString::new(value))
-                .await
-                .map_err(|e| {
-                    AiError::new(
-                        error_codes::AI_CREDENTIAL_MISSING,
-                        format!("secret write failed: {e}"),
-                    )
-                })?;
-        } else {
-            // Presence check only — do not create empty secrets.
-            let _ = self.secrets.resolve(&cred.secret_ref).await.map_err(|e| {
+        // Persist metadata before writing secrets so a failed store upsert cannot
+        // leave an orphan vault entry for a credential that never landed.
+        if secret_value.is_none() {
+            self.secrets.resolve(&cred.secret_ref).await.map_err(|e| {
                 AiError::new(
                     error_codes::AI_CREDENTIAL_MISSING,
                     format!("secret missing for credential `{}`: {e}", cred.id),
                 )
             })?;
+        }
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store.upsert_credential(&cred, None).await?;
+        }
+        if let Some(value) = secret_value {
+            if let Err(e) = self
+                .secrets
+                .put(&cred.secret_ref, SecretString::new(value))
+                .await
+            {
+                #[cfg(feature = "postgres")]
+                if let Some(store) = &self.store {
+                    let _ = store.delete_credential(&cred.id).await;
+                }
+                return Err(AiError::new(
+                    error_codes::AI_CREDENTIAL_MISSING,
+                    format!("secret write failed: {e}"),
+                ));
+            }
+        }
+        let secret_present = self.secrets.resolve(&cred.secret_ref).await.is_ok();
+        if let Some(pool) = &self.credential_pool {
+            pool.upsert(cred.clone())?;
         }
         let view = CredentialView {
             id: cred.id.clone(),
@@ -234,7 +386,7 @@ impl AdminPlane {
             priority: cred.priority,
             weight: cred.weight,
             enabled: cred.enabled,
-            secret_present: true,
+            secret_present,
             secret_ref: cred.secret_ref.clone(),
         };
         self.state
@@ -245,15 +397,31 @@ impl AdminPlane {
         Ok(view)
     }
 
-    pub fn delete_credential(&self, connection_id: &str, credential_id: &str) -> Result<(), AiError> {
-        let mut state = self.state.lock().expect("admin plane");
-        match state.credentials.get(credential_id) {
-            Some(c) if c.connection_id == connection_id => {
-                state.credentials.remove(credential_id);
-                Ok(())
+    pub async fn delete_credential(
+        &self,
+        connection_id: &str,
+        credential_id: &str,
+    ) -> Result<(), AiError> {
+        {
+            let state = self.state.lock().expect("admin plane");
+            match state.credentials.get(credential_id) {
+                Some(c) if c.connection_id == connection_id => {}
+                _ => return Err(AiError::invalid_request("credential not found")),
             }
-            _ => Err(AiError::invalid_request("credential not found")),
         }
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store.delete_credential(credential_id).await?;
+        }
+        self.state
+            .lock()
+            .expect("admin plane")
+            .credentials
+            .remove(credential_id);
+        if let Some(pool) = &self.credential_pool {
+            pool.remove(credential_id);
+        }
+        Ok(())
     }
 
     pub fn list_deployments(&self) -> Vec<ModelDeployment> {
@@ -266,24 +434,51 @@ impl AdminPlane {
             .collect()
     }
 
-    pub fn upsert_deployment(&self, dep: ModelDeployment) -> Result<(), AiError> {
-        let mut state = self.state.lock().expect("admin plane");
-        if !state.connections.contains_key(&dep.connection_id) {
-            return Err(AiError::invalid_request("unknown connection"));
+    pub async fn upsert_deployment(&self, dep: ModelDeployment) -> Result<(), AiError> {
+        {
+            let state = self.state.lock().expect("admin plane");
+            if !state.connections.contains_key(&dep.connection_id) {
+                return Err(AiError::invalid_request("unknown connection"));
+            }
         }
-        state.deployments.insert(dep.id.clone(), dep);
-        drop(state);
-        self.republish()?;
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store.upsert_deployment(&dep, None).await?;
+        }
+        let rollback = Some(self.snapshot_state());
+        self.state
+            .lock()
+            .expect("admin plane")
+            .deployments
+            .insert(dep.id.clone(), dep);
+        self.commit_live(rollback).await?;
         Ok(())
     }
 
-    pub fn delete_deployment(&self, id: &str) -> Result<(), AiError> {
+    pub async fn delete_deployment(&self, id: &str) -> Result<(), AiError> {
+        {
+            let state = self.state.lock().expect("admin plane");
+            if state.routes.iter().any(|r| {
+                r.targets
+                    .iter()
+                    .any(|t| t.deployment_id == id)
+            }) {
+                return Err(AiError::invalid_request(
+                    "deployment still referenced by routes",
+                ));
+            }
+        }
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store.delete_deployment(id).await?;
+        }
+        let rollback = Some(self.snapshot_state());
         self.state
             .lock()
             .expect("admin plane")
             .deployments
             .remove(id);
-        self.republish()?;
+        self.commit_live(rollback).await?;
         Ok(())
     }
 
@@ -291,28 +486,57 @@ impl AdminPlane {
         self.state.lock().expect("admin plane").routes.clone()
     }
 
-    pub fn upsert_route(&self, route: RouteDefinition) -> Result<(), AiError> {
-        let mut state = self.state.lock().expect("admin plane");
-        if let Some(idx) = state.routes.iter().position(|r| {
-            r.key.as_str() == route.key.as_str() && r.tenant_id == route.tenant_id
-        }) {
-            state.routes[idx] = route;
-        } else {
-            state.routes.push(route);
+    pub async fn upsert_route(&self, route: RouteDefinition) -> Result<(), AiError> {
+        {
+            let state = self.state.lock().expect("admin plane");
+            if let Some(policy) = &route.admission {
+                if !state.rate_limits.contains_key(policy) {
+                    return Err(AiError::invalid_request(format!(
+                        "unknown admission policy `{policy}`"
+                    )));
+                }
+            }
+            for target in &route.targets {
+                if !state.deployments.contains_key(&target.deployment_id) {
+                    return Err(AiError::invalid_request(format!(
+                        "unknown deployment `{}`",
+                        target.deployment_id
+                    )));
+                }
+            }
         }
-        drop(state);
-        self.republish()?;
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store.upsert_route(&route, None).await?;
+        }
+        let rollback = Some(self.snapshot_state());
+        {
+            let mut state = self.state.lock().expect("admin plane");
+            if let Some(idx) = state.routes.iter().position(|r| {
+                r.key.as_str() == route.key.as_str() && r.tenant_id == route.tenant_id
+            }) {
+                state.routes[idx] = route;
+            } else {
+                state.routes.push(route);
+            }
+        }
+        self.commit_live(rollback).await?;
         Ok(())
     }
 
-    pub fn delete_route(&self, key: &str, tenant_id: Option<&str>) -> Result<(), AiError> {
+    pub async fn delete_route(&self, key: &str, tenant_id: Option<&str>) -> Result<(), AiError> {
         let tenant = tenant_id.map(str::to_string);
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store.delete_route(key, tenant_id).await?;
+        }
+        let rollback = Some(self.snapshot_state());
         self.state
             .lock()
             .expect("admin plane")
             .routes
             .retain(|r| !(r.key.as_str() == key && r.tenant_id == tenant));
-        self.republish()?;
+        self.commit_live(rollback).await?;
         Ok(())
     }
 
@@ -326,39 +550,71 @@ impl AdminPlane {
             .collect()
     }
 
-    pub fn upsert_rate_limit(
+    pub async fn upsert_rate_limit(
         &self,
         id: String,
         policy: RateLimitPolicy,
         expected_version: Option<u64>,
     ) -> Result<AdmissionPolicyRecord, AiError> {
-        let mut state = self.state.lock().expect("admin plane");
-        let next_version = match (state.rate_limits.get(&id), expected_version) {
-            (None, _) => 1,
-            (Some(existing), Some(v)) if existing.version == v => v + 1,
-            (Some(_), Some(_)) => {
-                return Err(AiError::invalid_request("optimistic version conflict"));
+        let record = {
+            let state = self.state.lock().expect("admin plane");
+            let next_version = match (state.rate_limits.get(&id), expected_version) {
+                (None, _) => 1,
+                (Some(existing), Some(v)) if existing.version == v => v + 1,
+                (Some(_), Some(_)) => {
+                    return Err(AiError::invalid_request("optimistic version conflict"));
+                }
+                (Some(existing), None) => existing.version + 1,
+            };
+            AdmissionPolicyRecord {
+                id: id.clone(),
+                version: next_version,
+                policy: policy.clone(),
             }
-            (Some(existing), None) => existing.version + 1,
         };
-        let record = AdmissionPolicyRecord {
-            id: id.clone(),
-            version: next_version,
-            policy,
-        };
-        state.rate_limits.insert(id, record.clone());
-        drop(state);
-        self.republish()?;
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store
+                .upsert_rate_limit_policy(&id, &policy, expected_version)
+                .await?;
+        }
+        let rollback = Some(self.snapshot_state());
+        self.state
+            .lock()
+            .expect("admin plane")
+            .rate_limits
+            .insert(id, record.clone());
+        self.commit_live(rollback).await?;
         Ok(record)
     }
 
-    pub fn delete_rate_limit(&self, id: &str) -> Result<(), AiError> {
+    pub async fn delete_rate_limit(&self, id: &str) -> Result<(), AiError> {
+        {
+            let state = self.state.lock().expect("admin plane");
+            if state
+                .routes
+                .iter()
+                .any(|r| r.admission.as_deref() == Some(id))
+            {
+                return Err(AiError::invalid_request(
+                    "rate-limit policy still referenced by routes",
+                ));
+            }
+            if !state.rate_limits.contains_key(id) {
+                return Err(AiError::invalid_request("rate-limit policy not found"));
+            }
+        }
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store.delete_rate_limit_policy(id).await?;
+        }
+        let rollback = Some(self.snapshot_state());
         self.state
             .lock()
             .expect("admin plane")
             .rate_limits
             .remove(id);
-        self.republish()?;
+        self.commit_live(rollback).await?;
         Ok(())
     }
 
@@ -372,31 +628,53 @@ impl AdminPlane {
             .collect()
     }
 
-    pub fn upsert_budget(
+    pub async fn upsert_budget(
         &self,
         record: BudgetPolicyRecord,
         expected_version: Option<u64>,
     ) -> Result<BudgetPolicyRecord, AiError> {
-        let mut state = self.state.lock().expect("admin plane");
-        let next_version = match (state.budgets.get(&record.id), expected_version) {
-            (None, _) => 1,
-            (Some(existing), Some(v)) if existing.version == v => v + 1,
-            (Some(_), Some(_)) => {
-                return Err(AiError::invalid_request("optimistic version conflict"));
-            }
-            (Some(existing), None) => existing.version + 1,
+        let next = {
+            let state = self.state.lock().expect("admin plane");
+            let next_version = match (state.budgets.get(&record.id), expected_version) {
+                (None, _) => 1,
+                (Some(existing), Some(v)) if existing.version == v => v + 1,
+                (Some(_), Some(_)) => {
+                    return Err(AiError::invalid_request("optimistic version conflict"));
+                }
+                (Some(existing), None) => existing.version + 1,
+            };
+            let mut next = record;
+            next.version = next_version;
+            next
         };
-        let mut next = record;
-        next.version = next_version;
-        state.budgets.insert(next.id.clone(), next.clone());
-        drop(state);
-        self.republish()?;
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store.upsert_budget_policy(&next, expected_version).await?;
+        }
+        let rollback = Some(self.snapshot_state());
+        self.state
+            .lock()
+            .expect("admin plane")
+            .budgets
+            .insert(next.id.clone(), next.clone());
+        self.commit_live(rollback).await?;
         Ok(next)
     }
 
-    pub fn delete_budget(&self, id: &str) -> Result<(), AiError> {
+    pub async fn delete_budget(&self, id: &str) -> Result<(), AiError> {
+        {
+            let state = self.state.lock().expect("admin plane");
+            if !state.budgets.contains_key(id) {
+                return Err(AiError::invalid_request("budget policy not found"));
+            }
+        }
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store.delete_budget_policy(id).await?;
+        }
+        let rollback = Some(self.snapshot_state());
         self.state.lock().expect("admin plane").budgets.remove(id);
-        self.republish()?;
+        self.commit_live(rollback).await?;
         Ok(())
     }
 
@@ -410,34 +688,71 @@ impl AdminPlane {
             .collect()
     }
 
-    pub fn upsert_prompt(&self, prompt: PromptAdminRecord) -> Result<(), AiError> {
+    pub async fn upsert_prompt(&self, prompt: PromptAdminRecord) -> Result<(), AiError> {
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            for version in &prompt.versions {
+                if version.status == "draft" {
+                    store
+                        .insert_prompt_version(
+                            &prompt.key,
+                            &prompt.owner,
+                            &version.version_id,
+                            &version.status,
+                            version.messages.clone(),
+                            &version.content_hash,
+                            "admin",
+                        )
+                        .await?;
+                }
+            }
+        }
+        let rollback = Some(self.snapshot_state());
         self.state
             .lock()
             .expect("admin plane")
             .prompts
             .insert(prompt.key.clone(), prompt);
-        self.republish()?;
+        self.commit_live(rollback).await?;
         Ok(())
     }
 
-    pub fn publish_prompt_version(&self, key: &str, version_id: &str) -> Result<(), AiError> {
-        let mut state = self.state.lock().expect("admin plane");
-        let prompt = state
-            .prompts
-            .get_mut(key)
-            .ok_or_else(|| AiError::invalid_request("prompt not found"))?;
-        let version = prompt
-            .versions
-            .iter_mut()
-            .find(|v| v.version_id == version_id)
-            .ok_or_else(|| AiError::invalid_request("prompt version not found"))?;
-        if version.status != "draft" {
-            return Err(AiError::invalid_request("only draft versions can publish"));
+    pub async fn publish_prompt_version(&self, key: &str, version_id: &str) -> Result<(), AiError> {
+        {
+            let state = self.state.lock().expect("admin plane");
+            let prompt = state
+                .prompts
+                .get(key)
+                .ok_or_else(|| AiError::invalid_request("prompt not found"))?;
+            let version = prompt
+                .versions
+                .iter()
+                .find(|v| v.version_id == version_id)
+                .ok_or_else(|| AiError::invalid_request("prompt version not found"))?;
+            if version.status != "draft" {
+                return Err(AiError::invalid_request("only draft versions can publish"));
+            }
         }
-        version.status = "published".into();
-        prompt.active_version = Some(version_id.into());
-        drop(state);
-        self.republish()?;
+        #[cfg(feature = "postgres")]
+        if let Some(store) = &self.store {
+            store.publish_prompt_version(key, version_id).await?;
+        }
+        let rollback = Some(self.snapshot_state());
+        {
+            let mut state = self.state.lock().expect("admin plane");
+            let prompt = state
+                .prompts
+                .get_mut(key)
+                .ok_or_else(|| AiError::invalid_request("prompt not found"))?;
+            let version = prompt
+                .versions
+                .iter_mut()
+                .find(|v| v.version_id == version_id)
+                .ok_or_else(|| AiError::invalid_request("prompt version not found"))?;
+            version.status = "published".into();
+            prompt.active_version = Some(version_id.into());
+        }
+        self.commit_live(rollback).await?;
         Ok(())
     }
 
@@ -449,5 +764,41 @@ impl AdminPlane {
             .values()
             .cloned()
             .collect()
+    }
+
+    #[cfg(feature = "postgres")]
+    pub async fn list_invocations(
+        &self,
+        route: Option<&str>,
+        tenant_id: Option<&str>,
+        status: Option<&str>,
+        from_unix_ms: Option<i64>,
+        to_unix_ms: Option<i64>,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<Value>, AiError> {
+        let Some(store) = &self.store else {
+            return Ok(Vec::new());
+        };
+        store
+            .list_invocations(route, tenant_id, status, from_unix_ms, to_unix_ms, limit, offset)
+            .await
+    }
+
+    #[cfg(feature = "postgres")]
+    pub async fn list_usage(
+        &self,
+        route: Option<&str>,
+        tenant_id: Option<&str>,
+        group_by: &str,
+        from_day: Option<&str>,
+        to_day: Option<&str>,
+    ) -> Result<Vec<Value>, AiError> {
+        let Some(store) = &self.store else {
+            return Ok(Vec::new());
+        };
+        store
+            .list_usage(route, tenant_id, group_by, from_day, to_day)
+            .await
     }
 }

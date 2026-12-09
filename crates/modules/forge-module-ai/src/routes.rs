@@ -1,6 +1,5 @@
 //! Admin HTTP routes contributed by `forge.module.ai`.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -10,18 +9,20 @@ use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_kernel::core::permissions_grant;
 use forge_model::{
-    ModelDeployment, ProviderConnection, ProviderCredential, RateLimitPolicy, RouteDefinition,
-    RouteResolver, SnapshotStore,
+    CredentialPool, ModelDeployment, ProviderConnection, ProviderCredential, RateLimitPolicy,
+    RouteDefinition, RouteResolver, SnapshotStore,
 };
-use forge_module_ai_api::{AiError, AiGateway, BillingScheme, OperationKind, RouteKey};
+use forge_module_ai_api::{AiError, AiGateway, OperationKind, RouteKey};
 use forge_secret::{credential_vault_ref, SecretStore};
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use http::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::admin_plane::{AdminPlane, CredentialView, PromptAdminRecord, PromptVersionView};
+use crate::admin_plane::{AdminPlane, AdminPlaneOptions, PromptAdminRecord};
 use crate::seed::AiBootstrapSeed;
+#[cfg(feature = "postgres")]
+use crate::store::ControlPlaneStore;
 
 pub type SharedAiGateway = Arc<dyn AiGateway>;
 pub type SharedAdminPlane = Arc<AdminPlane>;
@@ -40,6 +41,11 @@ pub struct AiModuleBuildInput {
     pub audit: SharedAudit,
     pub snapshot: SnapshotStore,
     pub bootstrap: Option<AiBootstrapSeed>,
+    /// Host-owned plane (already wired to store/pool). When set, replaces fresh construction.
+    pub plane: Option<SharedAdminPlane>,
+    #[cfg(feature = "postgres")]
+    pub store: Option<ControlPlaneStore>,
+    pub credential_pool: Option<Arc<CredentialPool>>,
 }
 
 macro_rules! ai_from_ref {
@@ -133,7 +139,10 @@ async fn upsert_connection(
         base_url: body.base_url,
         enabled: body.enabled,
     };
-    plane.upsert_connection(conn.clone()).map_err(map_ai)?;
+    plane
+        .upsert_connection(conn.clone())
+        .await
+        .map_err(map_ai)?;
     audit(
         &audit_sink,
         &user,
@@ -152,7 +161,7 @@ async fn delete_connection(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "ai.connection.write")?;
-    plane.delete_connection(&id).map_err(map_ai)?;
+    plane.delete_connection(&id).await.map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.connection.delete", &id, json!({})).await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -165,6 +174,8 @@ async fn list_credentials(
     require_perm(&user, "ai.connection.read")?;
     let items: Vec<Value> = plane
         .list_credentials(&connection_id)
+        .await
+        .map_err(map_ai)?
         .into_iter()
         .map(|c| {
             json!({
@@ -255,6 +266,7 @@ async fn delete_credential(
     require_perm(&user, "ai.connection.write")?;
     plane
         .delete_credential(&connection_id, &credential_id)
+        .await
         .map_err(map_ai)?;
     audit(
         &audit_sink,
@@ -278,12 +290,28 @@ async fn test_connection(
     if !exists {
         return Err(WebError::BadRequest("unknown connection".into()));
     }
-    let creds = plane.list_credentials(&id);
+    let creds = plane.list_credentials(&id).await.map_err(map_ai)?;
+    let with_secret = creds.iter().filter(|c| c.secret_present).count();
+    let auth_ok = with_secret > 0;
     audit(&audit_sink, &user, "ai.connection.test", &id, json!({})).await?;
+    // V1: authentication = secret present on at least one enabled credential.
+    // model_list / generation require live provider I/O and stay explicitly incomplete.
     Ok(Json(json!({
-        "authentication": { "ok": !creds.is_empty(), "credential_count": creds.len() },
-        "model_list": { "ok": true, "skipped": true },
-        "generation": { "ok": true, "skipped": true },
+        "authentication": {
+            "ok": auth_ok,
+            "credential_count": creds.len(),
+            "secrets_present": with_secret,
+        },
+        "model_list": {
+            "ok": false,
+            "skipped": true,
+            "reason": "live model discovery not enabled in V1 admin test",
+        },
+        "generation": {
+            "ok": false,
+            "skipped": true,
+            "reason": "live generation probe not enabled in V1 admin test",
+        },
     })))
 }
 
@@ -303,7 +331,10 @@ async fn upsert_model(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "ai.model.write")?;
     let id = body.id.clone();
-    plane.upsert_deployment(body.clone()).map_err(map_ai)?;
+    plane
+        .upsert_deployment(body.clone())
+        .await
+        .map_err(map_ai)?;
     audit(
         &audit_sink,
         &user,
@@ -322,7 +353,7 @@ async fn delete_model(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "ai.model.write")?;
-    plane.delete_deployment(&id).map_err(map_ai)?;
+    plane.delete_deployment(&id).await.map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.model.delete", &id, json!({})).await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -343,7 +374,7 @@ async fn upsert_route(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "ai.route.write")?;
     let key = body.key.as_str().to_string();
-    plane.upsert_route(body.clone()).map_err(map_ai)?;
+    plane.upsert_route(body.clone()).await.map_err(map_ai)?;
     audit(
         &audit_sink,
         &user,
@@ -371,6 +402,7 @@ async fn delete_route(
     require_perm(&user, "ai.route.write")?;
     plane
         .delete_route(&key, q.tenant_id.as_deref())
+        .await
         .map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.route.delete", &key, json!({})).await?;
     Ok(Json(json!({ "ok": true })))
@@ -447,6 +479,7 @@ async fn upsert_rate_limit(
     require_perm(&user, "ai.rate_limit.write")?;
     let record = plane
         .upsert_rate_limit(body.id.clone(), body.policy, body.expected_version)
+        .await
         .map_err(map_ai)?;
     audit(
         &audit_sink,
@@ -466,7 +499,7 @@ async fn delete_rate_limit(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "ai.rate_limit.write")?;
-    plane.delete_rate_limit(&id).map_err(map_ai)?;
+    plane.delete_rate_limit(&id).await.map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.rate_limit.delete", &id, json!({})).await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -497,6 +530,7 @@ async fn upsert_budget(
     let id = body.record.id.clone();
     let record = plane
         .upsert_budget(body.record, body.expected_version)
+        .await
         .map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.budget.write", &id, json!({})).await?;
     Ok(Json(json!({ "item": record })))
@@ -509,7 +543,7 @@ async fn delete_budget(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "ai.budget.write")?;
-    plane.delete_budget(&id).map_err(map_ai)?;
+    plane.delete_budget(&id).await.map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.budget.delete", &id, json!({})).await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -530,7 +564,7 @@ async fn upsert_prompt(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "ai.prompt.write")?;
     let key = body.key.clone();
-    plane.upsert_prompt(body.clone()).map_err(map_ai)?;
+    plane.upsert_prompt(body.clone()).await.map_err(map_ai)?;
     audit(&audit_sink, &user, "ai.prompt.write", &key, json!({})).await?;
     Ok(Json(json!({ "item": body })))
 }
@@ -544,6 +578,7 @@ async fn publish_prompt(
     require_perm(&user, "ai.prompt.publish")?;
     plane
         .publish_prompt_version(&key, &version)
+        .await
         .map_err(map_ai)?;
     audit(
         &audit_sink,
@@ -556,14 +591,108 @@ async fn publish_prompt(
     Ok(Json(json!({ "ok": true })))
 }
 
-async fn list_invocations(user: CurrentUser) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "ai.invocation.read")?;
-    Ok(Json(json!({ "items": [] })))
+#[derive(Debug, Deserialize)]
+struct InvocationQuery {
+    #[serde(default)]
+    route: Option<String>,
+    #[serde(default)]
+    tenant_id: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
+    #[serde(default = "default_limit")]
+    limit: i64,
+    #[serde(default)]
+    offset: i64,
 }
 
-async fn list_usage(user: CurrentUser) -> Result<Json<Value>, WebError> {
+fn default_limit() -> i64 {
+    50
+}
+
+fn parse_unix_ms(raw: Option<&str>) -> Option<i64> {
+    let raw = raw?;
+    if let Ok(n) = raw.parse::<i64>() {
+        return Some(n);
+    }
+    None
+}
+
+async fn list_invocations(
+    user: CurrentUser,
+    State(plane): State<SharedAdminPlane>,
+    Query(q): Query<InvocationQuery>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "ai.invocation.read")?;
+    #[cfg(feature = "postgres")]
+    {
+        let items = plane
+            .list_invocations(
+                q.route.as_deref(),
+                q.tenant_id.as_deref(),
+                q.status.as_deref(),
+                parse_unix_ms(q.from.as_deref()),
+                parse_unix_ms(q.to.as_deref()),
+                q.limit,
+                q.offset,
+            )
+            .await
+            .map_err(map_ai)?;
+        return Ok(Json(json!({ "items": items })));
+    }
+    #[cfg(not(feature = "postgres"))]
+    {
+        let _ = (plane, q);
+        Ok(Json(json!({ "items": [] })))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct UsageQuery {
+    #[serde(default)]
+    route: Option<String>,
+    #[serde(default)]
+    tenant_id: Option<String>,
+    #[serde(default = "default_group_by")]
+    group_by: String,
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
+}
+
+fn default_group_by() -> String {
+    "day".into()
+}
+
+async fn list_usage(
+    user: CurrentUser,
+    State(plane): State<SharedAdminPlane>,
+    Query(q): Query<UsageQuery>,
+) -> Result<Json<Value>, WebError> {
     require_perm(&user, "ai.usage.read")?;
-    Ok(Json(json!({ "items": [] })))
+    #[cfg(feature = "postgres")]
+    {
+        let items = plane
+            .list_usage(
+                q.route.as_deref(),
+                q.tenant_id.as_deref(),
+                &q.group_by,
+                q.from.as_deref(),
+                q.to.as_deref(),
+            )
+            .await
+            .map_err(map_ai)?;
+        return Ok(Json(json!({ "items": items })));
+    }
+    #[cfg(not(feature = "postgres"))]
+    {
+        let _ = (plane, q);
+        Ok(Json(json!({ "items": [] })))
+    }
 }
 
 /// Route catalog + router for the AI Admin surface.
@@ -704,41 +833,31 @@ pub fn legacy_admin_paths() -> &'static [&'static str] {
 }
 
 pub fn build_http_state(input: AiModuleBuildInput) -> Result<AiHttpState, AiError> {
-    let plane = AdminPlane::shared(input.snapshot, input.secret_store);
-    if let Some(seed) = input.bootstrap {
-        if seed.contains_secret_material() {
-            return Err(AiError::invalid_request(
-                "bootstrap seed must not contain secret material",
-            ));
+    let plane = if let Some(plane) = input.plane {
+        plane
+    } else {
+        let plane = AdminPlane::shared_with_options(AdminPlaneOptions {
+            live: input.snapshot,
+            secrets: input.secret_store,
+            #[cfg(feature = "postgres")]
+            store: input.store,
+            credential_pool: input.credential_pool,
+        });
+        if let Some(seed) = input.bootstrap {
+            if seed.contains_secret_material() {
+                return Err(AiError::invalid_request(
+                    "bootstrap seed must not contain secret material",
+                ));
+            }
+            // Memory-only bootstrap for tests / pre-migrate; host applies PG seed after migrate.
+            let candidate = seed.to_candidate()?;
+            let _ = plane.replace_state(candidate, Vec::new(), Default::default())?;
         }
-        let candidate = seed.to_candidate()?;
-        for conn in candidate.connections.values() {
-            plane.upsert_connection(conn.clone())?;
-        }
-        for dep in candidate.deployments.values() {
-            plane.upsert_deployment(dep.clone())?;
-        }
-        for policy in candidate.admission_policies.by_id.values() {
-            plane.upsert_rate_limit(policy.id.clone(), policy.policy.clone(), None)?;
-        }
-        for policy in candidate.budget_policies.by_id.values() {
-            plane.upsert_budget(policy.clone(), None)?;
-        }
-        for route in candidate.routes.all() {
-            plane.upsert_route(route.clone())?;
-        }
-    }
+        plane
+    };
     Ok(AiHttpState {
         gateway: input.gateway,
         plane,
         audit: input.audit,
     })
-}
-
-// Silence unused import warnings for types referenced mainly via JSON.
-#[allow(dead_code)]
-fn _type_anchors() {
-    let _: Option<BillingScheme> = None;
-    let _: Option<BTreeMap<String, PromptVersionView>> = None;
-    let _: Option<CredentialView> = None;
 }

@@ -103,6 +103,32 @@ for (const abs of files) {
   }
 }
 
+// Production host must not bind the test-only NoopAiGateway.
+const HOST_RS = join(REPO_ROOT, "apps/forge-admin/server/src/host.rs");
+if (existsSync(HOST_RS)) {
+  const hostText = readFileSync(HOST_RS, "utf8");
+  if (/\bNoopAiGateway\b/.test(hostText)) {
+    failures.push(
+      "apps/forge-admin/server/src/host.rs: production host must not bind NoopAiGateway",
+    );
+  }
+  if (!/ai_runtime::build/.test(hostText)) {
+    failures.push(
+      "apps/forge-admin/server/src/host.rs: missing ai_runtime::build wiring for UnifiedModelGateway",
+    );
+  }
+}
+
+const AI_RUNTIME = join(
+  REPO_ROOT,
+  "apps/forge-admin/server/src/wiring/ai_runtime.rs",
+);
+if (!existsSync(AI_RUNTIME)) {
+  failures.push(
+    "apps/forge-admin/server/src/wiring/ai_runtime.rs: required production gateway wiring missing",
+  );
+}
+
 if (failures.length) {
   console.error("AI cutover gate FAILED:\n");
   for (const f of failures) console.error(` - ${f}`);

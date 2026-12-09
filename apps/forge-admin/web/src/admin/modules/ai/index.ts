@@ -9,10 +9,7 @@ export { PromptVersionEditor } from "./PromptVersionEditor";
 export { RoutesPage } from "./RoutesPage";
 export { RouteResolvePreview } from "./RouteResolvePreview";
 export { UsagePage } from "./UsagePage";
-export {
-  aggregateUsageFromInvocations,
-  containsSecretMaterial,
-} from "./usageAggregate";
+export { containsSecretMaterial } from "./usageAggregate";
 export {
   AI_PRESETS,
   PRESET_ONLY_OPERATIONS,

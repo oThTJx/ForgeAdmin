@@ -1,7 +1,8 @@
 import type { AiInvocationView, AiUsageBucket } from "./types";
 
 /**
- * Aggregate usage from invocation-level totals only.
+ * Test/helper only: aggregate usage from invocation-level totals.
+ * Production Usage Admin reads server `/admin/ai/usage` (never this client path).
  * Attempt rows must never be summed on top (would double-count).
  */
 export function aggregateUsageFromInvocations(
@@ -33,13 +34,15 @@ export function aggregateUsageFromInvocations(
       cost_micros: 0,
       media_units: 0,
     };
-    prev.invocations += 1;
-    prev.input_tokens += inv.usage?.input_tokens ?? 0;
-    prev.output_tokens += inv.usage?.output_tokens ?? 0;
-    prev.cost_micros += inv.usage?.cost_micros ?? 0;
+    prev.invocations = (prev.invocations ?? 0) + 1;
+    prev.input_tokens = (prev.input_tokens ?? 0) + (inv.usage?.input_tokens ?? 0);
+    prev.output_tokens = (prev.output_tokens ?? 0) + (inv.usage?.output_tokens ?? 0);
+    prev.cost_micros = (prev.cost_micros ?? 0) + (inv.usage?.cost_micros ?? 0);
     map.set(key, prev);
   }
-  return [...map.values()].sort((a, b) => a.key.localeCompare(b.key));
+  return [...map.values()].sort((a, b) =>
+    (a.key ?? "").localeCompare(b.key ?? ""),
+  );
 }
 
 export function containsSecretMaterial(payload: unknown): boolean {

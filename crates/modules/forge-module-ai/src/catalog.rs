@@ -6,7 +6,7 @@ use forge_admin_runtime::{
 
 use crate::MODULE_ID;
 
-pub(crate) fn permission_codes() -> Vec<&'static str> {
+pub fn permission_codes() -> Vec<&'static str> {
     vec![
         "ai.connection.read",
         "ai.connection.write",
@@ -28,7 +28,7 @@ pub(crate) fn permission_codes() -> Vec<&'static str> {
     ]
 }
 
-pub(crate) fn menu_seeds() -> Vec<MenuSeed> {
+pub fn menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "system.infra.ai".into(),

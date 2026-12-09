@@ -16,6 +16,10 @@ fn build_input() -> AiModuleBuildInput {
         audit: Arc::new(MemoryAuditLog::new()) as SharedAudit,
         snapshot: SnapshotStore::empty(),
         bootstrap: None,
+        plane: None,
+        #[cfg(feature = "postgres")]
+        store: None,
+        credential_pool: None,
     }
 }
 

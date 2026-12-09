@@ -78,14 +78,7 @@ pub fn catalog() -> &'static [ProviderDef] {
             secret_fields: &["client_secret"],
             config_fields: &["issuer", "client_id", "redirect_uri", "audience", "label"],
         },
-        ProviderDef {
-            provider_key: "openai_compat",
-            kind: "ai",
-            title_zh: "OpenAI 兼容模型",
-            title_en: "OpenAI-compatible model",
-            secret_fields: &["api_key"],
-            config_fields: &["base_url", "default_model"],
-        },
+        // AI model providers live in forge.module.ai — not integrations catalog.
         ProviderDef {
             provider_key: "wechat_pay",
             kind: "payment",

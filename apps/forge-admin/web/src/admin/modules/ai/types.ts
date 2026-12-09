@@ -145,16 +145,18 @@ export type AiInvocationView = {
 };
 
 export type AiUsageBucket = {
-  key: string;
-  group: string;
+  key?: string;
+  group?: string;
+  bucket?: string | null;
   day?: string;
   route?: string;
   model?: string;
   provider?: string;
-  invocations: number;
-  input_tokens: number;
-  output_tokens: number;
-  cost_micros: number;
+  deployment_id?: string;
+  invocations?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  cost_micros?: number;
   media_units?: number;
 };
 

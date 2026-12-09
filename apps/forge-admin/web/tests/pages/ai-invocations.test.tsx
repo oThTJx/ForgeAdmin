@@ -271,7 +271,19 @@ describe("AI UsagePage", () => {
 
   beforeEach(() => {
     api.listInvocations.mockReset().mockResolvedValue({ items: [sample], total: 1 });
-    api.listUsage.mockReset().mockResolvedValue({ items: [] });
+    api.listUsage.mockReset().mockResolvedValue({
+      items: [
+        {
+          bucket: "2026-12-01",
+          day: "2026-12-01",
+          group_by: "day",
+          invocations: 1,
+          input_tokens: 10,
+          output_tokens: 5,
+          cost_micros: 100,
+        },
+      ],
+    });
   });
 
   afterEach(() => {
@@ -279,18 +291,17 @@ describe("AI UsagePage", () => {
   });
 
   it(
-    "renders aggregated usage without double-counting",
+    "renders server usage buckets without secret material",
     async () => {
       wrap(<UsagePage />);
-      // Default group_by=day → bucket key from created_at date.
       await waitFor(() => {
         expect(screen.getByText("2026-12-01")).toBeTruthy();
       });
       await waitFor(() => {
         expect(screen.getByText("100")).toBeTruthy();
       });
-      expect(screen.queryByText("9999")).toBeNull();
       expect(screen.queryByText(/sk-/i)).toBeNull();
+      expect(api.listUsage).toHaveBeenCalled();
     },
     15_000,
   );

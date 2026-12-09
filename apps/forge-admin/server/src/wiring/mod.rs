@@ -3,6 +3,8 @@
 pub mod admin;
 /// Assistant / durable-run wiring (Admin AI HTTP is owned by `forge.module.ai`).
 pub mod ai;
+#[cfg(feature = "module-ai")]
+pub mod ai_runtime;
 #[cfg(feature = "assistant-kb")]
 pub mod ai_kb;
 #[cfg(feature = "agent-run")]

@@ -1846,6 +1846,7 @@ dependencies = [
  "forge-mcp",
  "forge-messaging-smtp",
  "forge-model",
+ "forge-model-providers",
  "forge-module-affiliate",
  "forge-module-ai",
  "forge-module-ai-api",

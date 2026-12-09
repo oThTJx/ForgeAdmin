@@ -31,12 +31,19 @@ policy JSON and never maps removed Purpose enums.
 
 ## Control plane
 
+- Host boots `UnifiedModelGateway` (`wiring/ai_runtime.rs`) with PostgreSQL
+  sinks/ledger and compiled protocol adapters. Admin HTTP and assistant/runs
+  share one `SnapshotStore` + `CredentialPool`.
 - Connections, credentials, deployments, routes, prompts, rate-limit and budget
-  policies live in `forge_ai_*` tables owned by the Module.
-- Snapshots publish atomically; each Invocation stores the exact
-  `control_plane_version`.
+  policies persist in `forge_ai_*` tables; Admin writes go through
+  `ControlPlaneStore` first, then memory, then republish the live snapshot.
+- Optional `bootstrap_seed` runs once after migrate when the plane is empty.
+- Each Invocation stores the exact `control_plane_version`.
 - One **Deployment** = one **Operation** (chat, embedding, …), one endpoint, one
   capability set, one BillingScheme.
+- Connection **Test** checks credential secret presence only in V1; live
+  model-list / generation probes are explicitly incomplete (`ok: false`,
+  `skipped: true`).
 
 ## RouteKey
 
@@ -56,7 +63,9 @@ admission, and budget policy without a separate budgets page.
    In-process limits are per-process only.
 
 Rotate secrets in **Connections → Credential pool**. Secrets are vault-backed;
-Admin HTTP never returns plaintext.
+Admin HTTP never returns plaintext. Credential rows persist before the vault
+write so a failed store upsert cannot leave an orphan secret; a failed vault
+write compensates by deleting the new credential row.
 
 ## Prompts
 
@@ -86,8 +95,20 @@ Missing pricing or usage units fail closed (`AI_UNPRICED_OPERATION`).
 - Invocation + ordered Attempts (credential id without secret, admission
   decision, `rate_delayed_ms`, redacted errors).
 - `outcome_unknown` blocks unsafe replay.
-- Usage aggregates by route / model / provider / day from **invocation-level**
-  totals (do not double-count Attempts).
+- Usage Admin (`GET /admin/ai/usage`) prefers `forge_ai_usage_daily` when that
+  rollup has rows; otherwise it aggregates from **invocation-level**
+  `forge_ai_invocation` totals (never sum Attempts). **V1 does not ship a
+  daily rollup writer** — the table is reserved for a future idempotent job;
+  production Usage queries therefore use the invocation aggregate path until
+  that job exists.
+- Route-bound rate-limit policy ids resolve against the live control-plane
+  catalog at admission time; unbound routes use the process default policy.
+  A bound policy id that is missing from the catalog is denied
+  (`AI_INVALID_REQUEST`). Hard budgets remain PostgreSQL-backed via
+  `PgBudgetLedger`.
+- Admin mutations persist to `ControlPlaneStore` **before** updating the
+  in-memory plane / republishing. Rate-limit policies still referenced by
+  routes cannot be deleted.
 
 ## Conformance evidence
 

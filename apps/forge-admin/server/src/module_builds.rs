@@ -40,7 +40,6 @@ pub fn forge_module_integrations(host: &HostServices) -> ModuleResult<Arc<dyn Co
         slots.payment_events.clone(),
         slots.payment_member_auth.clone(),
         slots.payment_job_queue.clone(),
-        slots.ai_vault.clone(),
         slots.secrets.clone(),
     )
 }
@@ -106,6 +105,10 @@ pub fn forge_module_ai(host: &HostServices) -> ModuleResult<Arc<dyn ContributedM
         gateway: slots.gateway.clone(),
         audit: slots.audit.clone(),
         snapshot: slots.snapshot.clone(),
-        bootstrap: slots.bootstrap.clone(),
+        // Host applies PG bootstrap after migrate; avoid dual memory seed.
+        bootstrap: None,
+        plane: Some(slots.plane.clone()),
+        store: slots.store.clone(),
+        credential_pool: Some(slots.credential_pool.clone()),
     })
 }

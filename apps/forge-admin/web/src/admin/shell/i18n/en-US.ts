@@ -277,8 +277,6 @@ const en: Dict = {
     invocationsHint: "Filter invocations; open a row for attempts and admission detail.",
     usageTitle: "Usage",
     usageHint: "Cost and token totals grouped by route, model, provider, or day.",
-    shellStubHint: "Page shell",
-    shellStubBody: "Detailed editors land in the next AI Admin UI tasks.",
     provider: "Provider",
     from: "From",
     to: "To",

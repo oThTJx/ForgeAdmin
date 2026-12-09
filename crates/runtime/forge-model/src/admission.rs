@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::budget::{BudgetLedger, BudgetLease, BudgetRequest};
 use crate::preset::RateLimitPolicy;
+use crate::snapshot::SharedControlPlane;
 
 const WINDOW_MS: u64 = 60_000;
 
@@ -27,6 +28,8 @@ pub struct AdmissionContext {
     pub tenant_id: Option<String>,
     pub budget_micros: Option<u64>,
     pub reserve_micros: Option<u64>,
+    /// Route-bound admission policy id from the live control plane (optional).
+    pub policy_id: Option<String>,
 }
 
 pub struct AdmissionLease {
@@ -157,6 +160,7 @@ impl SharedAdmissionState {
 
 pub struct InMemoryAdmissionController {
     shared: Arc<SharedAdmissionState>,
+    control_plane: Option<SharedControlPlane>,
 }
 
 impl InMemoryAdmissionController {
@@ -167,6 +171,7 @@ impl InMemoryAdmissionController {
                 state: Mutex::new(BTreeMap::new()),
                 budget: None,
             }),
+            control_plane: None,
         }
     }
 
@@ -177,6 +182,40 @@ impl InMemoryAdmissionController {
                 state: Mutex::new(BTreeMap::new()),
                 budget: Some(budget),
             }),
+            control_plane: None,
+        }
+    }
+
+    /// Resolve rate limits from the live control-plane catalog when `policy_id` is set.
+    pub fn with_control_plane(mut self, control_plane: SharedControlPlane) -> Self {
+        self.control_plane = Some(control_plane);
+        self
+    }
+
+    /// Unbound routes use the process default. A bound `policy_id` that is missing
+    /// from the live catalog (or an unbound control plane) fails closed.
+    fn resolve_policy(&self, ctx: &AdmissionContext) -> Result<RateLimitPolicy, AdmissionDecision> {
+        match ctx.policy_id.as_deref() {
+            None => Ok(self.shared.policy.clone()),
+            Some(id) => {
+                let Some(cp) = &self.control_plane else {
+                    return Err(AdmissionDecision::Denied {
+                        code: error_codes::AI_INVALID_REQUEST,
+                        message: format!(
+                            "admission policy `{id}` required but control plane is unbound"
+                        ),
+                        retry_after_ms: None,
+                    });
+                };
+                match cp.get().admission_policies.by_id.get(id) {
+                    Some(record) => Ok(record.policy.clone()),
+                    None => Err(AdmissionDecision::Denied {
+                        code: error_codes::AI_INVALID_REQUEST,
+                        message: format!("unknown admission policy `{id}`"),
+                        retry_after_ms: None,
+                    }),
+                }
+            }
         }
     }
 
@@ -203,6 +242,10 @@ impl InMemoryAdmissionController {
 impl AdmissionController for InMemoryAdmissionController {
     fn acquire(&self, ctx: &AdmissionContext) -> AdmissionDecision {
         let shared = &self.shared;
+        let policy = match self.resolve_policy(ctx) {
+            Ok(policy) => policy,
+            Err(denied) => return denied,
+        };
         let budget_lease = if let (Some(ledger), Some(tenant), Some(budget), Some(reserve)) = (
             shared.budget.as_ref(),
             ctx.tenant_id.as_ref(),
@@ -245,7 +288,7 @@ impl AdmissionController for InMemoryAdmissionController {
             }
         }
 
-        if let Some(max) = shared.policy.max_concurrency {
+        if let Some(max) = policy.max_concurrency {
             if window.in_flight >= max {
                 drop(state);
                 return Self::deny(
@@ -258,7 +301,7 @@ impl AdmissionController for InMemoryAdmissionController {
             }
         }
 
-        if let Some(rpm) = shared.policy.requests_per_minute {
+        if let Some(rpm) = policy.requests_per_minute {
             if window.request_times.len() as u32 >= rpm {
                 let retry = window
                     .request_times
@@ -277,7 +320,7 @@ impl AdmissionController for InMemoryAdmissionController {
             }
         }
 
-        if let Some(tpm) = shared.policy.tokens_per_minute {
+        if let Some(tpm) = policy.tokens_per_minute {
             let used = SharedAdmissionState::tokens_in_window(window);
             if used.saturating_add(ctx.estimated_tokens) > tpm as u64 {
                 drop(state);

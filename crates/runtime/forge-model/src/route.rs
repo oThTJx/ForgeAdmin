@@ -115,6 +115,8 @@ pub struct ResolvedRoute {
     pub requirements: RouteRequirements,
     pub params: ParameterOverrides,
     pub control_plane_version: u64,
+    /// Bound rate-limit policy id from the route definition (if any).
+    pub admission: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -187,6 +189,7 @@ impl RouteResolver {
             requirements,
             params: definition.params.clone(),
             control_plane_version: snapshot.version,
+            admission: definition.admission.clone(),
         })
     }
 }

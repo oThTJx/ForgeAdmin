@@ -247,7 +247,7 @@ async fn build_harness(
     connection_cap: Option<u32>,
 ) -> Harness {
     let secrets = Arc::new(MemorySecretStore::default());
-    let mut pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
+    let pool = CredentialPool::new(Arc::clone(&secrets) as Arc<dyn SecretStore>);
     for (id, connection_id, priority) in &credentials {
         let secret_ref = seed_secret(&secrets, id).await;
         pool.upsert(ProviderCredential {
@@ -525,6 +525,7 @@ async fn two_instances_share_hard_budget() {
         tenant_id: Some("t1".into()),
         budget_micros: Some(1_000),
         reserve_micros: Some(700),
+        policy_id: None,
     };
     let lease = match a.acquire(&ctx_a) {
         AdmissionDecision::Allowed { lease, .. } => lease,
@@ -713,8 +714,8 @@ mod prompt_plane {
     use forge_secret::MemorySecretStore;
     use std::sync::Arc;
 
-    #[test]
-    fn publish_makes_version_immutable_active() {
+    #[tokio::test]
+    async fn publish_makes_version_immutable_active() {
         let plane = AdminPlane::new(
             SnapshotStore::empty(),
             Arc::new(MemorySecretStore::default()),
@@ -731,14 +732,19 @@ mod prompt_plane {
                     messages: serde_json::json!([{"role":"system","content":"hi"}]),
                 }],
             })
+            .await
             .unwrap();
-        plane.publish_prompt_version("assistant.system", "v1").unwrap();
+        plane
+            .publish_prompt_version("assistant.system", "v1")
+            .await
+            .unwrap();
         let prompts = plane.list_prompts();
         let prompt = prompts.iter().find(|p| p.key == "assistant.system").unwrap();
         assert_eq!(prompt.active_version.as_deref(), Some("v1"));
         assert_eq!(prompt.versions[0].status, "published");
         let err = plane
             .publish_prompt_version("assistant.system", "v1")
+            .await
             .unwrap_err();
         assert!(err.to_string().contains("draft") || err.to_string().contains("publish"));
     }

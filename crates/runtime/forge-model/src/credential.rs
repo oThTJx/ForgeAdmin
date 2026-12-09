@@ -101,7 +101,7 @@ struct RuntimeState {
 }
 
 pub struct CredentialPool {
-    credentials: BTreeMap<String, ProviderCredential>,
+    credentials: Mutex<BTreeMap<String, ProviderCredential>>,
     state: Mutex<BTreeMap<String, RuntimeState>>,
     rr_counters: Mutex<BTreeMap<(String, i32), u64>>,
     sticky: Mutex<BTreeMap<String, String>>,
@@ -111,7 +111,7 @@ pub struct CredentialPool {
 impl CredentialPool {
     pub fn new(secrets: Arc<dyn SecretStore>) -> Self {
         Self {
-            credentials: BTreeMap::new(),
+            credentials: Mutex::new(BTreeMap::new()),
             state: Mutex::new(BTreeMap::new()),
             rr_counters: Mutex::new(BTreeMap::new()),
             sticky: Mutex::new(BTreeMap::new()),
@@ -119,15 +119,16 @@ impl CredentialPool {
         }
     }
 
-    pub fn upsert(&mut self, credential: ProviderCredential) -> Result<(), AiError> {
+    /// Insert or replace credential metadata. Safe on a shared [`Arc`] pool.
+    pub fn upsert(&self, credential: ProviderCredential) -> Result<(), AiError> {
         if credential.weight == 0 {
             return Err(AiError::invalid_request(format!(
                 "credential `{}` weight must be > 0",
                 credential.id
             )));
         }
-        if self
-            .credentials
+        let mut credentials = self.credentials.lock().expect("credential catalog");
+        if credentials
             .values()
             .any(|c| c.connection_id == credential.connection_id && c.label == credential.label && c.id != credential.id)
         {
@@ -136,16 +137,38 @@ impl CredentialPool {
                 credential.label, credential.connection_id
             )));
         }
-        self.credentials.insert(credential.id.clone(), credential);
+        credentials.insert(credential.id.clone(), credential);
         Ok(())
     }
 
-    pub fn get(&self, id: &str) -> Option<&ProviderCredential> {
-        self.credentials.get(id)
+    pub fn remove(&self, id: &str) -> bool {
+        self.credentials
+            .lock()
+            .expect("credential catalog")
+            .remove(id)
+            .is_some()
+    }
+
+    pub fn get(&self, id: &str) -> Option<ProviderCredential> {
+        self.credentials
+            .lock()
+            .expect("credential catalog")
+            .get(id)
+            .cloned()
+    }
+
+    pub fn list(&self) -> Vec<ProviderCredential> {
+        self.credentials
+            .lock()
+            .expect("credential catalog")
+            .values()
+            .cloned()
+            .collect()
     }
 
     pub fn health(&self, id: &str, now_unix_ms: u64) -> Option<CredentialHealth> {
-        let cred = self.credentials.get(id)?;
+        let credentials = self.credentials.lock().expect("credential catalog");
+        let cred = credentials.get(id)?;
         if !cred.enabled {
             return Some(CredentialHealth::Disabled);
         }
@@ -170,6 +193,8 @@ impl CredentialPool {
     }
 
     pub async fn select(&self, ctx: &CredentialContext) -> Result<SelectedCredential, AiError> {
+        let credentials = self.credentials.lock().expect("credential catalog").clone();
+
         if let Some(sticky_key) = &ctx.sticky_key {
             let sticky_id = self
                 .sticky
@@ -179,7 +204,7 @@ impl CredentialPool {
                 .cloned();
             if let Some(id) = sticky_id {
                 if !ctx.exclude.contains(&id) {
-                    if let Some(cred) = self.credentials.get(&id) {
+                    if let Some(cred) = credentials.get(&id) {
                         if cred.connection_id == ctx.connection_id
                             && self.is_eligible(cred, ctx.now_unix_ms)
                         {
@@ -190,8 +215,7 @@ impl CredentialPool {
             }
         }
 
-        let mut candidates: Vec<&ProviderCredential> = self
-            .credentials
+        let mut candidates: Vec<&ProviderCredential> = credentials
             .values()
             .filter(|c| {
                 c.connection_id == ctx.connection_id
@@ -201,7 +225,7 @@ impl CredentialPool {
             .collect();
 
         if candidates.is_empty() {
-            let cooling_only = self.credentials.values().any(|c| {
+            let cooling_only = credentials.values().any(|c| {
                 c.connection_id == ctx.connection_id
                     && c.enabled
                     && !ctx.exclude.contains(&c.id)

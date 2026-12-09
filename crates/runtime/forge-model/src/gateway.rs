@@ -240,6 +240,7 @@ impl UnifiedModelGateway {
             .map(|t| t.deployment.connection_id.clone())
             .unwrap_or_default();
 
+        let policy_id = resolved.admission.clone();
         let (mut connection_lease, mut connection_delayed) = self.acquire(
             &AdmissionContext {
                 scope: RateLimitScope::Connection(first_connection),
@@ -248,6 +249,7 @@ impl UnifiedModelGateway {
                 tenant_id: ctx.tenant_id.clone(),
                 budget_micros: None,
                 reserve_micros: None,
+                policy_id: policy_id.clone(),
             },
         )?;
 
@@ -269,6 +271,7 @@ impl UnifiedModelGateway {
                         tenant_id: ctx.tenant_id.clone(),
                         budget_micros: None,
                         reserve_micros: None,
+                        policy_id: policy_id.clone(),
                     })?;
                     connection_lease = acquired.0;
                     connection_delayed = acquired.1;
@@ -314,6 +317,7 @@ impl UnifiedModelGateway {
                     tenant_id: ctx.tenant_id.clone(),
                     budget_micros: None,
                     reserve_micros: None,
+                    policy_id: policy_id.clone(),
                 }) {
                     Ok(v) => v,
                     Err(err) => {
@@ -331,6 +335,7 @@ impl UnifiedModelGateway {
                     tenant_id: ctx.tenant_id.clone(),
                     budget_micros: None,
                     reserve_micros: None,
+                    policy_id: policy_id.clone(),
                 }) {
                     Ok(v) => v,
                     Err(err) => {

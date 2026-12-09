@@ -796,6 +796,7 @@ async fn cancellation_releases_admission_and_records_cancelled() {
         tenant_id: None,
         budget_micros: None,
         reserve_micros: None,
+        policy_id: None,
     }) {
         AdmissionDecision::Allowed { .. } => {}
         other => panic!("expected released admission, got {other:?}"),

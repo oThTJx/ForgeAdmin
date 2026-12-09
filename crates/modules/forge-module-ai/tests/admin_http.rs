@@ -61,6 +61,10 @@ fn build_input() -> AiModuleBuildInput {
         audit: Arc::new(MemoryAuditLog::new()) as SharedAudit,
         snapshot: SnapshotStore::empty(),
         bootstrap: Some(AiBootstrapSeed::default_seed()),
+        plane: None,
+        #[cfg(feature = "postgres")]
+        store: None,
+        credential_pool: None,
     }
 }
 
@@ -169,6 +173,7 @@ async fn credential_list_masks_secrets() {
             base_url: "https://api.openai.com/v1".into(),
             enabled: true,
         })
+        .await
         .unwrap();
     plane
         .upsert_credential(
@@ -187,7 +192,7 @@ async fn credential_list_masks_secrets() {
         .await
         .unwrap();
 
-    let views = plane.list_credentials("openai");
+    let views = plane.list_credentials("openai").await.unwrap();
     let encoded = serde_json::to_string(&views).unwrap();
     assert!(!encoded.contains("sk-secret-value"));
     assert!(encoded.contains("secret_present"));
@@ -199,6 +204,10 @@ async fn credential_list_masks_secrets() {
         audit: Arc::new(MemoryAuditLog::new()) as SharedAudit,
         snapshot: SnapshotStore::empty(),
         bootstrap: None,
+        plane: None,
+        #[cfg(feature = "postgres")]
+        store: None,
+        credential_pool: None,
     };
     // Rebuild plane state into module by contributing after seeding via build bootstrap is empty;
     // drive list through handler by injecting the same plane via a fresh module that shares secrets
@@ -272,6 +281,10 @@ async fn write_emits_audit_without_secret_values() {
         audit: Arc::clone(&audit) as SharedAudit,
         snapshot: SnapshotStore::empty(),
         bootstrap: None,
+        plane: None,
+        #[cfg(feature = "postgres")]
+        store: None,
+        credential_pool: None,
     };
     let module = build(input).unwrap();
     let contrib = module.contribute().unwrap();

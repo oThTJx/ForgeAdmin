@@ -1,18 +1,15 @@
 //! Integrations module: encrypted provider vault + Admin config API.
 
-mod ai_vault;
 mod catalog;
 mod payment_events;
 mod payment_verify;
+mod platform_secrets;
 mod routes;
 mod schema;
 mod vault;
 mod webhooks;
 
-pub use ai_vault::{
-    empty_ai_vault, empty_platform_secrets, platform_secrets_slot, AiVaultSlot, AiVaultSnapshot,
-    AiVaultState, SharedAiVault,
-};
+pub use platform_secrets::{empty_platform_secrets, platform_secrets_slot};
 pub use forge_secret::{SecretRef, SecretStore, SecretStoreSlot};
 pub use catalog::{catalog, catalog_json, find as find_provider, ProviderDef};
 #[cfg(feature = "postgres")]
@@ -217,7 +214,6 @@ pub fn build(
     payment_events: PaymentEventStoreSlot,
     payment_member_auth: PaymentMemberAuthSlot,
     payment_job_queue: PaymentJobQueueSlot,
-    ai_vault: AiVaultSlot,
     secrets: SecretStoreSlot,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
     // Slots required so host fail-closed; request path uses host-mounted State.
@@ -227,7 +223,6 @@ pub fn build(
         payment_events,
         payment_member_auth,
         payment_job_queue,
-        ai_vault,
         secrets,
     );
     Ok(Arc::new(IntegrationsModule))

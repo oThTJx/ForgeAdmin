@@ -9,20 +9,32 @@ use forge_admin_server::host_services::HostServices;
 use forge_admin_server::module_builds;
 use forge_admin_server::wiring::modules::AiAssembleSlots;
 use forge_kernel::module::ModuleError;
-use forge_model::SnapshotStore;
+use forge_model::{CredentialPool, SnapshotStore};
 use forge_module_ai::{
-    legacy_admin_paths, owned_admin_paths, AiBootstrapSeed, NoopAiGateway, SharedAiGateway,
-    MODULE_ID,
+    legacy_admin_paths, owned_admin_paths, AdminPlane, AdminPlaneOptions, AiBootstrapSeed,
+    NoopAiGateway, SharedAiGateway, MODULE_ID,
 };
 use forge_secret::MemorySecretStore;
 
 fn ai_slots() -> AiAssembleSlots {
+    let secrets: Arc<dyn forge_secret::SecretStore> = Arc::new(MemorySecretStore::default());
+    let snapshot = SnapshotStore::empty();
+    let credential_pool = Arc::new(CredentialPool::new(Arc::clone(&secrets)));
+    let plane = AdminPlane::shared_with_options(AdminPlaneOptions {
+        live: snapshot.clone(),
+        secrets: Arc::clone(&secrets),
+        store: None,
+        credential_pool: Some(Arc::clone(&credential_pool)),
+    });
     AiAssembleSlots {
-        secret_store: Arc::new(MemorySecretStore::default()),
+        secret_store: secrets,
         gateway: Arc::new(NoopAiGateway) as SharedAiGateway,
         audit: Arc::new(MemoryAuditLog::new()) as SharedAudit,
-        snapshot: SnapshotStore::empty(),
+        snapshot,
         bootstrap: Some(AiBootstrapSeed::default_seed()),
+        plane,
+        store: None,
+        credential_pool,
     }
 }
 

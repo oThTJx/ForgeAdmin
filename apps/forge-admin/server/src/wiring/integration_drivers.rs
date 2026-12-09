@@ -2,69 +2,9 @@
 
 use forge_contracts::storage::ObjectStore;
 use forge_messaging_smtp::{SmtpConfig, SmtpTls};
-use forge_module_integrations::{AiVaultSnapshot, ConnectionStore};
+use forge_module_integrations::ConnectionStore;
 use serde_json::Value;
 use std::sync::Arc;
-
-pub async fn ai_vault_snapshot(
-    store: &Arc<dyn ConnectionStore>,
-    config: &Value,
-) -> Result<AiVaultSnapshot, String> {
-    ai_vault_snapshot_for(store, "openai_compat", config).await
-}
-
-pub async fn ai_vault_snapshot_for(
-    store: &Arc<dyn ConnectionStore>,
-    provider_key: &str,
-    config: &Value,
-) -> Result<AiVaultSnapshot, String> {
-    let api_key = store
-        .secret(provider_key, "api_key")
-        .await?
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("{provider_key}.api_key required"))?;
-    let base_url = config
-        .get("base_url")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("{provider_key}.base_url required"))?
-        .to_string();
-    let default_model = config
-        .get("default_model")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    Ok(AiVaultSnapshot {
-        api_key,
-        base_url,
-        default_model,
-    })
-}
-
-pub async fn probe_ai_vault(
-    store: &Arc<dyn ConnectionStore>,
-    provider_key: &str,
-) -> Result<(), String> {
-    let _ = store
-        .secret(provider_key, "api_key")
-        .await?
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("{provider_key}.api_key unset"))?;
-    let base = store
-        .get(provider_key)
-        .await?
-        .and_then(|r| {
-            r.config_json
-                .get("base_url")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-        })
-        .filter(|s| !s.is_empty());
-    if base.is_none() {
-        return Err(format!("{provider_key}.base_url required"));
-    }
-    Ok(())
-}
 
 pub async fn smtp_from_row(
     config: &Value,
