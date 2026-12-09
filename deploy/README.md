@@ -31,9 +31,11 @@ FORGE_CARGO_FEATURES=assistant
 docker compose up -d --build api web
 ```
 
-The API image builds `scripts/kb/out/index.json` from audienced Markdown under
-`docs/` during the Docker build and copies it into the runtime image. Rebuild
-the API image after changing documentation content or audience front matter.
+The API image runs `node scripts/kb/index-docs.mjs` during the Docker build. It
+indexes audienced Markdown under `docs/` and writes the generated, Git-ignored
+artifact under `scripts/kb/out/`, which is then copied into the runtime image.
+Rebuild the API image after changing documentation content or audience front
+matter.
 
 ## Realtime proxy (SSE / WSS)
 
