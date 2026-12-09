@@ -2,11 +2,12 @@
 
 use forge_admin_runtime::{i18n_map, MenuSeed};
 
+use crate::http::kb::PERMISSION_KB;
 use crate::http::PERMISSION_CHAT;
 use crate::MODULE_ID;
 
-pub fn menu_seeds() -> Vec<MenuSeed> {
-    vec![MenuSeed {
+pub fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
+    let mut menus = vec![MenuSeed {
         id: "ops.assistant".into(),
         parent_id: None,
         title: "AI 助手".into(),
@@ -20,9 +21,30 @@ pub fn menu_seeds() -> Vec<MenuSeed> {
         icon: Some("ri:robot-2-line".into()),
         visible: false,
         ..MenuSeed::default()
-    }]
+    }];
+    if include_kb {
+        menus.push(MenuSeed {
+            id: "ops.kb".into(),
+            parent_id: None,
+            title: "知识库".into(),
+            title_i18n: i18n_map("知识库", "Knowledge base"),
+            path: Some("/ops/kb".into()),
+            component_key: Some("ops.kb".into()),
+            permission: Some(PERMISSION_KB.into()),
+            menu_type: "menu".into(),
+            sort: 37,
+            owner_id: MODULE_ID.into(),
+            icon: Some("ri:book-open-line".into()),
+            ..MenuSeed::default()
+        });
+    }
+    menus
 }
 
-pub fn permission_codes() -> Vec<String> {
-    vec![PERMISSION_CHAT.into()]
+pub fn permission_codes(include_kb: bool) -> Vec<String> {
+    let mut codes = vec![PERMISSION_CHAT.into()];
+    if include_kb {
+        codes.push(PERMISSION_KB.into());
+    }
+    codes
 }

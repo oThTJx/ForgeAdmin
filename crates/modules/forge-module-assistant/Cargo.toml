@@ -8,7 +8,7 @@ description = "First-class AI assistant Module (forge.module.assistant)"
 publish = false
 
 [features]
-default = []
+default = ["kb", "postgres"]
 kb = ["forge-assistant/kb"]
 postgres = ["forge-assistant/postgres"]
 

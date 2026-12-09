@@ -12,7 +12,8 @@ use forge_compose::CapabilityCatalog;
 use forge_data_postgres::PgDatabase;
 use forge_module_ai_api::AiGateway;
 
-use crate::config::knowledge_enabled;
+use crate::config::{knowledge_enabled, knowledge_section, resolve_kb_index_path};
+use crate::http::kb::KbGateway;
 use crate::store::PgConversationStore;
 
 /// Fail-closed startup errors for assistant Module boot.
@@ -48,8 +49,8 @@ pub struct CustomerRuntimeState {
 pub struct AssistantRuntimeState {
     pub operator: OperatorRuntimeState,
     pub customer: Option<CustomerRuntimeState>,
-    /// Populated when `[assistant.knowledge]` is enabled (Task 6).
-    pub kb: Option<()>,
+    /// Populated when `[assistant.knowledge]` is enabled.
+    pub kb: Option<KbGateway>,
 }
 
 struct SlotInner {
@@ -163,10 +164,39 @@ impl AssistantRuntimeSlot {
                 p.tools = tools.into_iter().map(|t| t.name).collect();
             }
 
-            let sources: Vec<Arc<dyn forge_assistant::ToolSource>> = vec![Arc::new(
+            let mut sources: Vec<Arc<dyn forge_assistant::ToolSource>> = vec![Arc::new(
                 CapabilityToolSource::new(catalog)
                     .map_err(|e| format!("assistant capability tools: {e}"))?,
             )];
+
+            let kb = if self.inner.has_knowledge {
+                let cfg = knowledge_section(self.inner.raw.as_ref()).unwrap_or(
+                    crate::config::KnowledgeTable {
+                        enabled: Some(true),
+                        tool: Some("docs.search".into()),
+                        index: Some("scripts/kb/out/index.json".into()),
+                    },
+                );
+                let enabled = cfg.enabled.unwrap_or(true);
+                let tool = cfg.tool.unwrap_or_else(|| "docs.search".into());
+                let index_rel = cfg
+                    .index
+                    .unwrap_or_else(|| "scripts/kb/out/index.json".into());
+                let index = resolve_kb_index_path(&index_rel);
+                let src = forge_assistant::PgDocsToolSource::new(db);
+                src.ensure_schema()
+                    .await
+                    .map_err(|e| format!("kb schema: {e}"))?;
+                if enabled && index.exists() {
+                    src.load_index_file(&index)
+                        .await
+                        .map_err(|e| format!("kb index: {e}"))?;
+                }
+                sources.push(Arc::new(src.clone()));
+                Some(KbGateway::pg(enabled, tool, index, src))
+            } else {
+                None
+            };
 
             let model: Arc<dyn forge_assistant::ModelLoop> =
                 Arc::new(GatewayModelLoop::operator_chat(gateway));
@@ -197,7 +227,7 @@ impl AssistantRuntimeSlot {
                     profile: operator,
                 },
                 customer,
-                kb: None,
+                kb,
             };
 
             self.inner
