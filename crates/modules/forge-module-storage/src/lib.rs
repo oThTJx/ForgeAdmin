@@ -3,8 +3,12 @@
 
 mod format;
 mod policy;
+mod policy_store;
 mod routes;
 mod store;
+
+#[cfg(feature = "postgres")]
+mod pg_policy_store;
 
 #[cfg(feature = "postgres")]
 mod pg_store;
@@ -13,6 +17,10 @@ pub use format::{format_catalog, FileFormat, FormatDescriptor, FormatKind};
 pub use policy::{
     resolve_upload_policy, seeded_upload_boundary, seeded_upload_policies, EffectiveUploadPolicy,
     PolicyValidationError, UploadBoundary, UploadPolicy, UploadPolicyOverrides, DEFAULT_POLICY_KEY,
+};
+pub use policy_store::{
+    BoundaryDraft, CreateUploadPolicy, MemoryUploadPolicyStore, PolicyStoreError,
+    PolicyStoreFuture, UploadPolicyDraft, UploadPolicyStore,
 };
 pub use routes::{
     protected_routes as storage_protected_routes, public_routes as storage_public_routes,
@@ -24,13 +32,19 @@ pub use store::{
 };
 
 #[cfg(feature = "postgres")]
+pub use pg_policy_store::{
+    upload_policy_migration_fragments, PgUploadPolicyStore,
+    UPLOAD_POLICY_SCHEMA_SQL as PG_UPLOAD_POLICY_SCHEMA_SQL,
+};
+
+#[cfg(feature = "postgres")]
 pub use pg_store::{
     PgFileStore, FILE_BACKEND_IDENTITY_SQL as PG_FILE_BACKEND_IDENTITY_SQL,
     INTENT_CLEANUP_SQL as PG_INTENT_CLEANUP_SQL, SCHEMA_SQL as PG_FILES_SCHEMA_SQL,
     UPLOAD_INTENTS_SCHEMA_SQL as PG_UPLOAD_INTENTS_SCHEMA_SQL,
 };
 
-use forge_admin_runtime::{i18n_map, AdminResourceSpec, MenuSeed};
+use forge_admin_runtime::{i18n_map, AdminResourceSpec, MenuSeed, MigrationFragment};
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
@@ -41,6 +55,17 @@ use std::pin::Pin;
 pub const MODULE_ID: &str = "forge.module.storage";
 
 pub struct StorageModule;
+
+pub fn migration_fragments() -> Vec<MigrationFragment> {
+    #[cfg(feature = "postgres")]
+    {
+        upload_policy_migration_fragments()
+    }
+    #[cfg(not(feature = "postgres"))]
+    {
+        Vec::new()
+    }
+}
 
 /// Catalog / preflight descriptor (same body as [`Module::descriptor`]).
 pub fn catalog_descriptor() -> ModuleDescriptor {
@@ -174,7 +199,7 @@ impl ContributedModule for StorageModule {
             PermissionContribution,
         };
         Ok(ModuleContributions {
-            migrations: MigrationContribution::owner(MODULE_ID),
+            migrations: MigrationContribution::from_fragments(MODULE_ID, migration_fragments()),
             menus: MenuContribution::from_seeds(contributed_menu_seeds()),
             permissions: PermissionContribution::from_codes(permission_codes()),
             resources: AdminResourceContribution::from_resources(audit_resources()),

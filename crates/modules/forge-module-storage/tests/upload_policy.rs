@@ -14,6 +14,8 @@ fn boundary() -> UploadBoundary {
         max_image_pixels: 16_000_000,
         quota_bytes_per_owner: 0,
         upload_intent_ttl_secs: 900,
+        updated_at_unix: 0,
+        updated_by: "system".into(),
     }
 }
 
@@ -28,6 +30,8 @@ fn policy(overrides: UploadPolicyOverrides) -> UploadPolicy {
         built_in: true,
         revision: 3,
         overrides,
+        updated_at_unix: 0,
+        updated_by: "system".into(),
     }
 }
 

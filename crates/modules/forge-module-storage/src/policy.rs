@@ -21,9 +21,12 @@ pub struct UploadBoundary {
     pub max_image_pixels: u64,
     pub quota_bytes_per_owner: u64,
     pub upload_intent_ttl_secs: u64,
+    pub updated_at_unix: u64,
+    pub updated_by: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct UploadPolicyOverrides {
     pub max_file_bytes: Option<u64>,
     pub allowed_formats: Option<BTreeSet<FileFormat>>,
@@ -45,6 +48,8 @@ pub struct UploadPolicy {
     pub built_in: bool,
     pub revision: u64,
     pub overrides: UploadPolicyOverrides,
+    pub updated_at_unix: u64,
+    pub updated_by: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,6 +233,8 @@ pub fn seeded_upload_boundary() -> UploadBoundary {
         max_image_pixels: 32_000_000,
         quota_bytes_per_owner: 0,
         upload_intent_ttl_secs: 900,
+        updated_at_unix: 0,
+        updated_by: "system".into(),
     }
 }
 
@@ -243,6 +250,8 @@ pub fn seeded_upload_policies() -> Vec<UploadPolicy> {
             built_in: true,
             revision: 1,
             overrides: UploadPolicyOverrides::default(),
+            updated_at_unix: 0,
+            updated_by: "system".into(),
         },
         UploadPolicy {
             key: "image".into(),
@@ -265,6 +274,8 @@ pub fn seeded_upload_policies() -> Vec<UploadPolicy> {
                 max_image_pixels: Some(32_000_000),
                 ..UploadPolicyOverrides::default()
             },
+            updated_at_unix: 0,
+            updated_by: "system".into(),
         },
         UploadPolicy {
             key: "avatar".into(),
@@ -288,6 +299,8 @@ pub fn seeded_upload_policies() -> Vec<UploadPolicy> {
                 max_image_height: Some(2048),
                 max_image_pixels: Some(4_000_000),
             },
+            updated_at_unix: 0,
+            updated_by: "system".into(),
         },
         UploadPolicy {
             key: "document".into(),
@@ -310,6 +323,8 @@ pub fn seeded_upload_policies() -> Vec<UploadPolicy> {
                 ])),
                 ..UploadPolicyOverrides::default()
             },
+            updated_at_unix: 0,
+            updated_by: "system".into(),
         },
     ]
 }

@@ -189,6 +189,13 @@ fn host_migrations() -> Vec<Migration> {
 pub fn compiled_module_fragments() -> Vec<MigrationFragment> {
     #[allow(unused_mut)] // extended under optional features
     let mut out = Vec::new();
+    out.extend(
+        forge_admin_runtime::MigrationContribution::from_fragments(
+            forge_module_storage::MODULE_ID,
+            forge_module_storage::migration_fragments(),
+        )
+        .fragments,
+    );
     #[cfg(feature = "crm")]
     {
         out.extend(
