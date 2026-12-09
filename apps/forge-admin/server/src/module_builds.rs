@@ -37,9 +37,6 @@ pub fn forge_module_integrations(host: &HostServices) -> ModuleResult<Arc<dyn Co
     forge_module_integrations::build(
         slots.connections.clone(),
         slots.apply.clone(),
-        slots.payment_events.clone(),
-        slots.payment_member_auth.clone(),
-        slots.payment_job_queue.clone(),
         slots.secrets.clone(),
     )
 }

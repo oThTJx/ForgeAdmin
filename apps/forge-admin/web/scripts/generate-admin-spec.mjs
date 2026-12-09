@@ -244,10 +244,6 @@ const IMPORT_CATALOG = {
     importPath: "./pages/integrations",
     exportName: "ChannelsConfigPage",
   },
-  "system.infra.payment": {
-    importPath: "./pages/integrations",
-    exportName: "PaymentConfigPage",
-  },
   "system.infra.ai.overview": {
     importPath: "./pages/ai",
     exportName: "AiOverviewPage",

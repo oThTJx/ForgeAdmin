@@ -4,7 +4,7 @@
 
 **Goal:** Replace the global payment provider cards and skeleton prepay endpoint with a multi-application, multi-merchant payment domain backed by typed contracts, binding-specific callbacks, transactional settlement, and provider adapters.
 
-**Architecture:** Add stable integrations and payment contract crates, a first-class `forge.module.payment` Module, typed host slots for payable resolvers, settlement sinks, adapter registries, and immutable runtime snapshots, plus private WeChat/Alipay adapter crates. Orders remain independent of provider SDKs and participate through `payment-api`.
+**Architecture:** Add stable integrations and payment contract crates, a first-class `forge.module.payment` Module, typed host slots for payable resolvers, settlement sinks, adapter registries, and immutable runtime snapshots, plus private WeChat/Alipay adapter crates. Orders remain independent of provider SDKs and participate through `payment-api`. Remove every obsolete payment authority as soon as the new persistence contract lands; no parallel or compatibility path may remain while later scenes are built.
 
 **Tech Stack:** Rust 1.88+, Tokio, Axum, serde, SQLx/Forge Executor, PostgreSQL, Forge Jobs and Outbox, `forge-secret`, `wxpay-rs`, `alipay_sdk_rust`, React 19, Ant Design Pro, TanStack Query, Vitest.
 
@@ -49,7 +49,7 @@
 ## Delivery Milestones
 
 - **M1 Contracts and persistence (Tasks 1-11):** API crates, migrations, stores, services, orders bridge, callback transaction core, Module composition.
-- **M2 WeChat Native end-to-end (Tasks 12-16):** Admin configuration, runtime snapshot, WeChat Native adapter, callback verification, C-end flow.
+- **M2 Clean authority and WeChat Native end-to-end (Tasks 12-16):** Admin configuration, immediate removal of the old payment authority, immutable runtime snapshot, WeChat Native adapter, callback verification, C-end flow.
 - **M3 Scene expansion and refunds (Tasks 17-21):** remaining WeChat scenes, Alipay scenes, refunds.
 - **M4 Operations and cutover (Tasks 22-25):** reconciliation, Admin frontend, obsolete surface removal, release evidence.
 
@@ -1038,7 +1038,11 @@ Expected: FAIL because runtime snapshots and routes do not exist.
 
 Build only after config, relation, key, and adapter validation. Preserve the
 previous snapshot on failure. Never read configuration tables in the
-request path.
+request path. A request may read an immutable snapshot, but it must not query
+payment configuration tables or the integration catalog to build a payment
+context. Admin writes commit the normalized rows first, then rebuild and
+publish a new snapshot; if publication fails, the previous snapshot remains
+active and the Admin response reports `apply_error`.
 
 - [ ] **Step 4: Verify**
 
@@ -1050,6 +1054,102 @@ Expected: PASS.
 ```powershell
 git add crates/modules/forge-module-payment/src/config.rs crates/modules/forge-module-payment/src/routes_admin.rs crates/modules/forge-module-payment/src/lib.rs apps/forge-admin/server/src/wiring/payment.rs crates/modules/forge-module-payment/tests/config.rs
 git commit -m "feat: add payment configuration and runtime snapshots"
+```
+
+### Task 13A: Remove the Obsolete Payment Authority Immediately
+
+**Why this moved forward:** Migration v8 has already removed the old webhook
+table, while the old fixed callbacks, payment provider cards, payment event
+store, client amount/order endpoint, and frontend still exist. Leaving that
+half-cutover state until Task 24 makes the running product inconsistent and
+creates a second payment authority.
+
+**Files:**
+- Modify: `crates/modules/forge-module-integrations/src/lib.rs`
+- Modify: `crates/modules/forge-module-integrations/src/catalog.rs`
+- Modify: `crates/modules/forge-module-integrations/src/routes.rs`
+- Delete: `crates/modules/forge-module-integrations/src/payment_events.rs`
+- Delete: `crates/modules/forge-module-integrations/src/payment_verify.rs`
+- Delete: `crates/modules/forge-module-integrations/src/webhooks.rs`
+- Modify: `crates/modules/forge-module-integrations/tests/payment_config_migration.rs`
+- Delete: `crates/modules/forge-module-integrations/tests/payment_settlement.rs`
+- Modify: `apps/forge-admin/server/src/host.rs`
+- Modify: `apps/forge-admin/server/src/wiring/modules.rs`
+- Modify: `apps/forge-admin/server/src/wiring/route_mount.rs`
+- Modify: `apps/forge-admin/server/src/openapi/ops/integrations.rs`
+- Modify: `apps/forge-admin/web/src/admin/modules/integrations/IntegrationsPage.tsx`
+- Modify: `apps/forge-admin/web/src/pages/integrations.tsx`
+- Modify: `apps/forge-admin/web/src/registry.tsx` — generated only.
+- Test: `apps/forge-admin/server/tests/obsolete_payment_removed.rs`
+
+**Interfaces:**
+- Deletes the `payment` provider kind and the `wechat_pay` / `alipay`
+  integration cards.
+- Deletes `PaymentEventStore`, old settlement parsing/verification, fixed
+  provider callbacks, the webhook-info route, and `/member/payments/intent`.
+- Deletes the old payment workbench projection from the integrations frontend.
+- Does not backfill, archive, dual-read, forward, or retain an old authority.
+- The new application, merchant, binding, method, attempt, notification, and
+  refund authorities remain the only payment implementation.
+
+- [ ] **Step 1: Write failing removal tests**
+
+```rust
+#[test]
+fn flat_payment_provider_cards_are_absent() {
+    let kinds: Vec<_> = forge_module_integrations::catalog()
+        .iter()
+        .map(|provider| provider.kind)
+        .collect();
+    assert!(!kinds.contains(&"payment"));
+    assert!(forge_module_integrations::find_provider("wechat_pay").is_none());
+    assert!(forge_module_integrations::find_provider("alipay").is_none());
+}
+```
+
+```rust
+#[tokio::test]
+async fn obsolete_payment_routes_are_not_mounted() {
+    let app = fixture_app().await;
+    assert_eq!(app.post("/member/payments/intent", "{}").await.status, 404);
+    assert_eq!(
+        app.post("/webhooks/payment/wechat_pay", "{}").await.status,
+        404
+    );
+    assert_eq!(app.post("/webhooks/payment/alipay", "{}").await.status, 404);
+    assert_eq!(app.get("/admin/payment-events").await.status, 404);
+}
+```
+
+- [ ] **Step 2: Run RED**
+
+Run: `cargo test -p forge-admin-server --test obsolete_payment_removed -v`
+Expected: FAIL because the old catalog entries and routes still exist.
+
+- [ ] **Step 3: Delete the old authority from code and host wiring**
+
+Remove the old modules, exports, route catalogs, state fields, OpenAPI entries,
+and frontend payment projection. Keep the encrypted connection vault and the
+new integration application/merchant admin APIs. Compilation must prove there
+is no remaining reference to the deleted payment event store or fixed callback
+implementation.
+
+- [ ] **Step 4: Verify removal**
+
+Run: `cargo test -p forge-admin-server --test obsolete_payment_removed -v`
+Expected: PASS.
+
+Run: `cargo test -p forge-module-integrations -v`
+Expected: PASS.
+
+Run: `node scripts/check-admin-frontends.mjs`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```powershell
+git add crates/modules/forge-module-integrations apps/forge-admin/server apps/forge-admin/web
+git commit -m "refactor: remove obsolete payment authority immediately"
 ```
 
 ### Task 14: Implement WeChat Native Create and Query
@@ -1681,7 +1781,7 @@ git add apps/forge-admin/web
 git commit -m "feat: add payment configuration workbench and operations"
 ```
 
-### Task 24: Remove Obsolete Payment Authority
+### Task 24: Audit and Guard Against Obsolete Payment Surfaces
 
 **Files:**
 - Modify: `crates/modules/forge-module-integrations/src/schema_v5.rs`
@@ -1695,10 +1795,12 @@ git commit -m "feat: add payment configuration workbench and operations"
 - Test: `apps/forge-admin/server/tests/obsolete_payment_removed.rs`
 
 **Interfaces:**
-- Deletes old payment provider configuration, fixed provider callbacks,
-  `forge_payment_webhook_events`, and the old client amount/order fields.
-- Does not backfill, archive, dual-read, forward, or preserve payment data.
-- Leaves one payment authority only.
+- Re-verifies the removal completed in Task 13A after later scene work.
+- Adds a permanent drift guard against reintroducing flat payment provider
+  cards, fixed provider callbacks, `forge_payment_webhook_events`, or client
+  amount/order fields.
+- Does not restore, backfill, archive, dual-read, forward, or preserve payment
+  data.
 
 - [ ] **Step 1: Write failing migration and removal tests**
 

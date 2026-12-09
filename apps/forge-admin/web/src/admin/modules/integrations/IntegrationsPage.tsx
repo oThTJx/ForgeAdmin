@@ -105,90 +105,9 @@ export function IntegrationsKindPage({ kind }: { kind: KindFilter }) {
               }
             />
           ) : null}
-          {kind === "payment" ? <PaymentEventsPanel /> : null}
         </Space>
       </Spin>
     </AdminPage>
-  );
-}
-
-type PaymentEventRow = {
-  provider: string;
-  event_id: string;
-  status: string;
-  out_trade_no?: string | null;
-  amount_cents?: number | null;
-  trade_state?: string | null;
-  enqueue_error?: string | null;
-  created_at_unix: number;
-};
-
-function PaymentEventsPanel() {
-  const { t } = useTranslation();
-  const { message } = App.useApp();
-  const resource = useAsyncResource(
-    ["integrations", "payment-events"],
-    useCallback(() => adminApi.integrations.paymentEvents({ start: 0, limit: 50 }), []),
-    { data: [] as PaymentEventRow[], total: 0 },
-    { onError: (text) => message.error(text) },
-  );
-  const rows = resource.data.data ?? [];
-
-  const redrive = async (row: PaymentEventRow) => {
-    try {
-      await adminApi.integrations.redrivePaymentEvent(row.provider, row.event_id);
-      message.success(t("integrations.redriveOk"));
-      await resource.reload();
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  return (
-    <Card title={t("integrations.paymentEventsTitle")} extra={
-      <Button onClick={() => void resource.reload()} loading={resource.loading}>{t("common.refresh")}</Button>
-    }>
-      <Table<PaymentEventRow>
-        rowKey={(r) => `${r.provider}:${r.event_id}`}
-        size="small"
-        loading={tableLoading(resource.loading)}
-        dataSource={rows}
-        pagination={false}
-        columns={[
-          { title: t("integrations.provider"), dataIndex: "provider", width: 120 },
-          { title: "event_id", dataIndex: "event_id", ellipsis: true },
-          { title: t("messaging.status"), dataIndex: "status", width: 130 },
-          {
-            title: "out_trade_no",
-            dataIndex: "out_trade_no",
-            render: (v?: string | null) => v || "—",
-          },
-          {
-            title: t("integrations.amountCents"),
-            dataIndex: "amount_cents",
-            width: 110,
-            render: (v?: number | null) => (v == null ? "—" : String(v)),
-          },
-          {
-            title: t("integrations.enqueueError"),
-            dataIndex: "enqueue_error",
-            ellipsis: true,
-            render: (v?: string | null) => v || "—",
-          },
-          {
-            title: t("common.operations"),
-            key: "ops",
-            width: 100,
-            render: (_: unknown, row) =>
-              ["claimed", "enqueue_failed"].includes(row.status) ? (
-                <Button type="link" onClick={() => void redrive(row)}>
-                  {t("integrations.redrive")}
-                </Button>
-              ) : null,
-          },
-        ]}
-      />
-    </Card>
   );
 }
 
@@ -373,9 +292,6 @@ export function StorageConfigPage() {
 }
 export function ChannelsConfigPage() {
   return <IntegrationsKindPage kind="channel" />;
-}
-export function PaymentConfigPage() {
-  return <IntegrationsKindPage kind="payment" />;
 }
 /** Legacy route: redirect to the providers console. */
 export function AiConfigPage() {

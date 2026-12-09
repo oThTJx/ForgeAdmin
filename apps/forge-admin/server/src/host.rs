@@ -153,9 +153,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             );
         }
         let apply: Arc<dyn forge_module_integrations::IntegrationApply> = runtime.clone();
-        let payment_events: Arc<dyn forge_module_integrations::PaymentEventStore> = Arc::new(
-            forge_module_integrations::PgPaymentEventStore::new(db.clone()),
-        );
         let config: Arc<dyn forge_module_integrations::IntegrationAdminStore> = Arc::new(
             forge_module_integrations::PgIntegrationAdminStore::new(db.clone(), store.clone()),
         );
@@ -163,7 +160,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             runtime.email_facade(),
             runtime.sms_facade(),
             runtime.objects_facade(),
-            Some((store.clone(), apply, payment_events, config)),
+            Some((store.clone(), apply, config)),
             Some(store),
             Some(
                 Arc::new(forge_module_integrations::PgIntegrationCatalog::new(
@@ -227,17 +224,13 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     };
 
     #[cfg(feature = "member")]
-    let (member_slots, payment_member_auth, member_route_parts) = if member_enabled {
+    let (member_slots, member_route_parts) = if member_enabled {
         let store: Arc<dyn forge_module_member::MemberStore> =
             Arc::new(forge_module_member::PgMemberStore::new(db.clone()));
         let wechat: Arc<dyn forge_module_member::WeChatLogin> = Arc::new(HostWeChatLogin {
             vault: vault_for_wechat.clone(),
             catalog: integration_catalog.clone(),
         });
-        let auth: Arc<dyn forge_module_integrations::PaymentMemberAuth> =
-            Arc::new(HostPaymentMemberAuth {
-                store: store.clone(),
-            });
         let sms_codes: forge_module_member::SharedSmsCodes =
             Arc::new(forge_module_member::PgSmsCodeStore::new(db.clone()));
         let limiter = Arc::new(forge_module_member::SmsSendLimiter::new(
@@ -257,42 +250,23 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 sms: forge_module_member::MemberSmsSlot(sms_for_member),
                 sms_codes: forge_module_member::SmsCodesSlot(sms_codes),
             }),
-            Some(auth),
             Some(route_parts),
         )
     } else {
-        (None, None, None)
+        (None, None)
     };
     #[cfg(feature = "member")]
     let member_slots = member_slots;
     #[cfg(not(feature = "member"))]
-    let payment_member_auth: Option<Arc<dyn forge_module_integrations::PaymentMemberAuth>> = None;
-    #[cfg(not(feature = "member"))]
     let _ = (vault_for_wechat, sms_for_member);
 
-    let integrations_route_parts =
-        integrations_slots
-            .as_ref()
-            .map(|(store, apply, events, config)| {
-                (
-                    store.clone(),
-                    apply.clone(),
-                    events.clone(),
-                    config.clone(),
-                    Some(shared_job_queue.clone()),
-                )
-            });
-    let integrations_slots = integrations_slots.map(|(store, apply, payment_events, _config)| {
+    let integrations_route_parts = integrations_slots
+        .as_ref()
+        .map(|(store, apply, config)| (store.clone(), apply.clone(), config.clone()));
+    let integrations_slots = integrations_slots.map(|(store, apply, _config)| {
         wiring::modules::IntegrationsAssembleSlots {
             connections: forge_module_integrations::ConnectionStoreSlot(store),
             apply: forge_module_integrations::OptionalApplySlot(Some(apply)),
-            payment_events: forge_module_integrations::PaymentEventStoreSlot(payment_events),
-            payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot(
-                payment_member_auth.clone(),
-            ),
-            payment_job_queue: forge_module_integrations::PaymentJobQueueSlot(Some(
-                shared_job_queue.clone(),
-            )),
             secrets: forge_module_integrations::platform_secrets_slot(platform_secrets.clone()),
         }
     });
@@ -592,17 +566,14 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let integrations_http =
         integrations_route_parts
             .as_ref()
-            .map(|(connections, apply, events, config, queue)| {
-                forge_module_integrations::IntegrationsHttpState {
+            .map(
+                |(connections, apply, config)| forge_module_integrations::IntegrationsHttpState {
                     connections: connections.clone(),
                     apply: apply.clone(),
                     audit: audit.clone(),
-                    events: events.clone(),
-                    queue: queue.clone(),
-                    member_auth: payment_member_auth.clone(),
                     config: config.clone(),
-                }
-            });
+                },
+            );
     #[cfg(feature = "member")]
     let (member_public, member_protected) = match member_route_parts {
         Some((members, wechat, sms, codes, limiter)) => (
@@ -746,27 +717,6 @@ fn resolve_integrations_pepper(
         return Ok(b"forge-dev-FORGE_INTEGRATIONS_PEPPER-pepper".to_vec());
     }
     Err("FORGE_INTEGRATIONS_PEPPER is required for non-loopback binds".into())
-}
-
-#[cfg(feature = "member")]
-struct HostPaymentMemberAuth {
-    store: Arc<dyn forge_module_member::MemberStore>,
-}
-
-#[cfg(feature = "member")]
-#[async_trait::async_trait]
-impl forge_module_integrations::PaymentMemberAuth for HostPaymentMemberAuth {
-    async fn require_member_id(&self, bearer_token: &str) -> Result<String, String> {
-        let member = self
-            .store
-            .resolve_session(bearer_token)
-            .await?
-            .ok_or_else(|| "invalid member session".to_string())?;
-        if member.status != "active" {
-            return Err("member disabled".into());
-        }
-        Ok(member.id)
-    }
 }
 
 #[cfg(feature = "member")]

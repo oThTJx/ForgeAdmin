@@ -205,10 +205,6 @@ pub fn mount_product_routes(
     }
 
     if let Some(integrations) = input.integrations {
-        let public_mounted =
-            forge_module_integrations::integrations_public_routes(integrations.clone());
-        public = public.merge(public_mounted.router);
-        public_catalog.merge(public_mounted.catalog);
         let mounted = forge_module_integrations::integrations_protected_routes(integrations);
         protected = protected.merge(mounted.router);
         protected_catalog.merge(mounted.catalog);

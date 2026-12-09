@@ -105,9 +105,6 @@ const page_system_infra_channels = createLazyPage(() =>
 const page_system_infra_mail = createLazyPage(() =>
     import("./pages/integrations").then((m) => m.MailConfigPage),
   );
-const page_system_infra_payment = createLazyPage(() =>
-    import("./pages/integrations").then((m) => m.PaymentConfigPage),
-  );
 const page_system_infra_sms = createLazyPage(() =>
     import("./pages/integrations").then((m) => m.SmsConfigPage),
   );
@@ -160,7 +157,6 @@ export const componentRegistry: Record<string, ComponentType> = {
   "system.infra.ai.usage": page_system_infra_ai_usage.Component,
   "system.infra.channels": page_system_infra_channels.Component,
   "system.infra.mail": page_system_infra_mail.Component,
-  "system.infra.payment": page_system_infra_payment.Component,
   "system.infra.sms": page_system_infra_sms.Component,
   "system.infra.storage": page_system_infra_storage.Component,
   "system.menus": page_system_menus.Component,
@@ -207,7 +203,6 @@ export const componentPreloaders: Record<string, () => Promise<void>> = {
   "system.infra.ai.usage": page_system_infra_ai_usage.preload,
   "system.infra.channels": page_system_infra_channels.preload,
   "system.infra.mail": page_system_infra_mail.preload,
-  "system.infra.payment": page_system_infra_payment.preload,
   "system.infra.sms": page_system_infra_sms.preload,
   "system.infra.storage": page_system_infra_storage.preload,
   "system.menus": page_system_menus.preload,

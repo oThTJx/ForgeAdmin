@@ -393,28 +393,6 @@ export function createAdminApi(client: AdminApiHttpClient) {
           `/admin/integrations/${encodeURIComponent(providerKey)}/test`,
           body,
         ),
-      paymentEvents: (query: { start?: number; limit?: number } = {}) => {
-        const qs = new URLSearchParams();
-        qs.set("_start", String(query.start ?? 0));
-        qs.set("_limit", String(query.limit ?? 50));
-        return client.get<
-          ListEnvelope<{
-            provider: string;
-            event_id: string;
-            status: string;
-            out_trade_no?: string | null;
-            amount_cents?: number | null;
-            trade_state?: string | null;
-            enqueue_error?: string | null;
-            created_at_unix: number;
-          }>
-        >(`/admin/payment-events?${qs}`);
-      },
-      redrivePaymentEvent: (provider: string, eventId: string) =>
-        client.post<{ ok: boolean; status: string }>(
-          `/admin/payment-events/${encodeURIComponent(provider)}/${encodeURIComponent(eventId)}/redrive`,
-          {},
-        ),
     },
 
     ai: {

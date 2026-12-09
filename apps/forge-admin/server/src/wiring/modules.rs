@@ -181,9 +181,6 @@ pub struct MessagingAssembleSlots {
 pub struct IntegrationsAssembleSlots {
     pub connections: forge_module_integrations::ConnectionStoreSlot,
     pub apply: forge_module_integrations::OptionalApplySlot,
-    pub payment_events: forge_module_integrations::PaymentEventStoreSlot,
-    pub payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot,
-    pub payment_job_queue: forge_module_integrations::PaymentJobQueueSlot,
     pub secrets: forge_module_integrations::SecretStoreSlot,
 }
 

@@ -3,14 +3,11 @@
 mod admin_config;
 mod catalog;
 mod integration_catalog;
-mod payment_events;
-mod payment_verify;
 mod platform_secrets;
 mod routes;
 mod schema;
 mod schema_v5;
 mod vault;
-mod webhooks;
 
 #[cfg(feature = "postgres")]
 pub use admin_config::PgIntegrationAdminStore;
@@ -22,16 +19,6 @@ pub use integration_catalog::PgIntegrationCatalog;
 pub use integration_catalog::{
     resolve_application_secret, ApplicationSecret, MemoryIntegrationCatalog,
 };
-#[cfg(feature = "postgres")]
-pub use payment_events::PgPaymentEventStore;
-pub use payment_events::{
-    MemoryPaymentEventStore, PaymentEvent, PaymentEventStatus, PaymentEventStore,
-    PaymentEventStoreSlot, SettlementClaim, SharedPaymentEvents,
-};
-pub use payment_verify::{
-    assert_amount_match, decrypt_wechat_resource, parse_alipay_settlement, parse_wechat_settlement,
-    SettlementNotice,
-};
 pub use platform_secrets::{empty_platform_secrets, platform_secrets_slot};
 pub use routes::SharedConnections;
 pub use routes::{
@@ -41,10 +28,6 @@ pub use routes::{
 pub use schema::{CONNECTIONS_V4_SQL, PAYMENT_EVENTS_SQL, PAYMENT_EVENTS_V3_SQL, SCHEMA_SQL};
 pub use schema_v5::payment_migration_fragments;
 pub use vault::{ConnectionRow, ConnectionStore, MemoryConnectionStore};
-pub use webhooks::{
-    public_routes as integrations_public_routes, PaymentJobQueueSlot, PaymentMemberAuth,
-    PaymentMemberAuthSlot, SharedPaymentJobQueue, SharedPaymentMemberAuth,
-};
 
 /// Host-implemented hook: apply vault changes to live drivers / run probes.
 #[async_trait::async_trait]
@@ -211,20 +194,10 @@ impl IntegrationsModule {
 pub fn build(
     connections: ConnectionStoreSlot,
     apply: OptionalApplySlot,
-    payment_events: PaymentEventStoreSlot,
-    payment_member_auth: PaymentMemberAuthSlot,
-    payment_job_queue: PaymentJobQueueSlot,
     secrets: SecretStoreSlot,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
     // Slots required so host fail-closed; request path uses host-mounted State.
-    let _ = (
-        connections,
-        apply,
-        payment_events,
-        payment_member_auth,
-        payment_job_queue,
-        secrets,
-    );
+    let _ = (connections, apply, secrets);
     Ok(Arc::new(IntegrationsModule))
 }
 

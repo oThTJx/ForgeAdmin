@@ -79,27 +79,8 @@ pub fn catalog() -> &'static [ProviderDef] {
             config_fields: &["issuer", "client_id", "redirect_uri", "audience", "label"],
         },
         // AI model providers live in forge.module.ai — not integrations catalog.
-        ProviderDef {
-            provider_key: "wechat_pay",
-            kind: "payment",
-            title_zh: "微信支付",
-            title_en: "WeChat Pay",
-            secret_fields: &[
-                "api_v3_key",
-                "private_key",
-                "cert_serial",
-                "platform_public_key",
-            ],
-            config_fields: &["mch_id", "app_id", "notify_url", "sandbox"],
-        },
-        ProviderDef {
-            provider_key: "alipay",
-            kind: "payment",
-            title_zh: "支付宝",
-            title_en: "Alipay",
-            secret_fields: &["private_key", "alipay_public_key"],
-            config_fields: &["app_id", "notify_url", "sandbox"],
-        },
+        // Payment configuration lives in forge.module.payment through application,
+        // merchant, binding, and method records — not flat provider cards.
     ]
 }
 

@@ -2,16 +2,13 @@
 
 use crate::admin_config::IntegrationAdminStore;
 use crate::catalog::{self, catalog_json};
-use crate::payment_events::SharedPaymentEvents;
 use crate::vault::{ConnectionRow, ConnectionStore};
-use crate::webhooks::{SharedPaymentJobQueue, SharedPaymentMemberAuth};
 use crate::SharedApply;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
-use forge_jobs::JobEnvelope;
 use forge_kernel::core::permissions_grant;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use http::Method;
@@ -539,108 +536,11 @@ async fn put_trust_key(
     Ok(Json(json!({ "data": key })))
 }
 
-async fn list_payment_events(
-    user: CurrentUser,
-    State(events): State<SharedPaymentEvents>,
-    Query(params): Query<BTreeMap<String, String>>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "integrations.payment.access")?;
-    let start = params
-        .get("_start")
-        .or_else(|| params.get("start"))
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0u64);
-    let limit = params
-        .get("_limit")
-        .or_else(|| params.get("limit"))
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(20u64)
-        .clamp(1, 100);
-    let (rows, total) = events
-        .list(start, limit)
-        .await
-        .map_err(WebError::Internal)?;
-    Ok(Json(json!({ "data": rows, "total": total })))
-}
-
-#[derive(Deserialize)]
-struct PaymentEventPath {
-    provider: String,
-    event_id: String,
-}
-
-async fn get_payment_event(
-    user: CurrentUser,
-    Path(path): Path<PaymentEventPath>,
-    State(events): State<SharedPaymentEvents>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "integrations.payment.access")?;
-    let row = events
-        .get(&path.provider, &path.event_id)
-        .await
-        .map_err(WebError::Internal)?
-        .ok_or(WebError::NotFound)?;
-    Ok(Json(json!({ "data": row })))
-}
-
-async fn redrive_payment_event(
-    user: CurrentUser,
-    Path(path): Path<PaymentEventPath>,
-    State(events): State<SharedPaymentEvents>,
-    State(queue): State<SharedPaymentJobQueue>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "integrations.payment.access")?;
-    let row = events
-        .get(&path.provider, &path.event_id)
-        .await
-        .map_err(WebError::Internal)?
-        .ok_or(WebError::NotFound)?;
-    let Some(queue) = queue.as_ref() else {
-        return Err(WebError::Unavailable("payment job queue not bound".into()));
-    };
-    let out_trade_no = row
-        .out_trade_no
-        .clone()
-        .unwrap_or_else(|| row.event_id.clone());
-    let payload = json!({
-        "provider": row.provider,
-        "event_id": row.event_id,
-        "out_trade_no": out_trade_no,
-        "amount_cents": row.amount_cents,
-        "trade_state": row.trade_state,
-        "redrive": true,
-    });
-    match queue
-        .enqueue(JobEnvelope::new("payment.settled", payload))
-        .await
-    {
-        Ok(_) => {
-            events
-                .mark_enqueued(&path.provider, &path.event_id)
-                .await
-                .map_err(WebError::Internal)?;
-            Ok(Json(json!({ "ok": true, "status": "enqueued" })))
-        }
-        Err(e) => {
-            events
-                .mark_enqueue_failed(&path.provider, &path.event_id, &e.to_string())
-                .await
-                .map_err(WebError::Internal)?;
-            Err(WebError::Unavailable(format!(
-                "payment.settled enqueue failed: {e}"
-            )))
-        }
-    }
-}
-
 #[derive(Clone)]
 pub struct IntegrationsHttpState {
     pub connections: SharedConnections,
     pub apply: SharedApply,
     pub audit: SharedAudit,
-    pub events: SharedPaymentEvents,
-    pub queue: SharedPaymentJobQueue,
-    pub member_auth: SharedPaymentMemberAuth,
     pub config: SharedIntegrationAdmin,
 }
 
@@ -656,9 +556,6 @@ macro_rules! integ_from_ref {
 integ_from_ref!(connections, SharedConnections);
 integ_from_ref!(apply, SharedApply);
 integ_from_ref!(audit, SharedAudit);
-integ_from_ref!(events, SharedPaymentEvents);
-integ_from_ref!(queue, SharedPaymentJobQueue);
-integ_from_ref!(member_auth, SharedPaymentMemberAuth);
 integ_from_ref!(config, SharedIntegrationAdmin);
 
 /// Protected integrations routes (state already applied).
@@ -673,13 +570,7 @@ pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
         .route(Method::PUT, "/admin/integration-applications/{id}")
         .route(Method::GET, "/admin/integration-merchant-credentials")
         .route(Method::PUT, "/admin/integration-merchant-credentials/{id}")
-        .route(Method::PUT, "/admin/integration-trust-keys/{id}")
-        .route(Method::GET, "/admin/payment-events")
-        .route(Method::GET, "/admin/payment-events/{provider}/{event_id}")
-        .route(
-            Method::POST,
-            "/admin/payment-events/{provider}/{event_id}/redrive",
-        );
+        .route(Method::PUT, "/admin/integration-trust-keys/{id}");
     let router = Router::new()
         .route("/admin/integrations", get(list_catalog))
         .route(
@@ -710,15 +601,6 @@ pub fn protected_routes(state: IntegrationsHttpState) -> RouterContribution {
         .route(
             "/admin/integration-trust-keys/{id}",
             axum::routing::put(put_trust_key),
-        )
-        .route("/admin/payment-events", get(list_payment_events))
-        .route(
-            "/admin/payment-events/{provider}/{event_id}",
-            get(get_payment_event),
-        )
-        .route(
-            "/admin/payment-events/{provider}/{event_id}/redrive",
-            post(redrive_payment_event),
         )
         .with_state(state);
     RouterContribution::new(router, catalog)
