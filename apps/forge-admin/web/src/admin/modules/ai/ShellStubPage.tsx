@@ -2,7 +2,7 @@ import { Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/components/AdminPage";
 
-/** Temporary shell until later AI Admin pages land. */
+/** Temporary shell — unused once Invocations/Usage pages land. Kept for safety. */
 export function ShellStubPage({ titleKey }: { titleKey: string }) {
   const { t } = useTranslation();
   return (
@@ -10,12 +10,4 @@ export function ShellStubPage({ titleKey }: { titleKey: string }) {
       <Typography.Paragraph type="secondary">{t("ai.shellStubBody")}</Typography.Paragraph>
     </AdminPage>
   );
-}
-
-export function InvocationsPage() {
-  return <ShellStubPage titleKey="ai.invocationsTitle" />;
-}
-
-export function UsagePage() {
-  return <ShellStubPage titleKey="ai.usageTitle" />;
 }

@@ -59,8 +59,14 @@ export function createAiAdminApi(client: Client = adminApi) {
     listPrompts: () => client.ai.listPrompts() as Promise<AiListEnvelope<AiPromptRecord>>,
     upsertPrompt: (body: AiPromptRecord) => client.ai.upsertPrompt(body),
     publishPrompt: (key: string, version: string) => client.ai.publishPrompt(key, version),
-    listInvocations: (filter: AiInvocationFilter = {}) => client.ai.listInvocations(filter),
-    listUsage: (filter: AiUsageFilter = {}) => client.ai.listUsage(filter),
+    listInvocations: (filter: AiInvocationFilter = {}) =>
+      client.ai.listInvocations(filter) as Promise<
+        AiListEnvelope<import("./types").AiInvocationView> & { total?: number }
+      >,
+    listUsage: (filter: AiUsageFilter = {}) =>
+      client.ai.listUsage(filter) as Promise<
+        AiListEnvelope<import("./types").AiUsageBucket>
+      >,
   };
 }
 

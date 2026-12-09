@@ -53,14 +53,14 @@ export function invalidateAiPrompts(client: QueryClient, key?: string) {
 
 export function invalidateAiInvocations(
   client: QueryClient,
-  filter: { route?: string; tenant_id?: string; limit?: number } = {},
+  filter: Parameters<typeof adminQueryKeys.ai.invocations>[0] = {},
 ) {
   return client.invalidateQueries({ queryKey: adminQueryKeys.ai.invocations(filter) });
 }
 
 export function invalidateAiUsage(
   client: QueryClient,
-  filter: { route?: string; tenant_id?: string; from?: string; to?: string } = {},
+  filter: Parameters<typeof adminQueryKeys.ai.usage>[0] = {},
 ) {
   return client.invalidateQueries({ queryKey: adminQueryKeys.ai.usage(filter) });
 }

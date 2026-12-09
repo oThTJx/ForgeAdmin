@@ -89,14 +89,73 @@ export type AiPromptVersion = {
 export type AiInvocationFilter = {
   route?: string;
   tenant_id?: string;
+  operation?: string;
+  provider?: string;
+  deployment_id?: string;
+  status?: string;
+  outcome_unknown?: boolean;
+  from?: string;
+  to?: string;
   limit?: number;
+  offset?: number;
+  sort?: string;
 };
 
 export type AiUsageFilter = {
   route?: string;
   tenant_id?: string;
+  group_by?: "route" | "model" | "provider" | "day";
   from?: string;
   to?: string;
+};
+
+export type AiAttemptView = {
+  index: number;
+  deployment_id: string;
+  provider?: string;
+  status: string;
+  error_code?: string | null;
+  latency_ms?: number | null;
+  fallback_reason?: string | null;
+  /** Redacted operator message — never raw provider headers. */
+  error_message?: string | null;
+};
+
+export type AiInvocationView = {
+  id: string;
+  route: string;
+  tenant_id?: string | null;
+  operation: string;
+  provider?: string | null;
+  deployment_id?: string | null;
+  status: string;
+  outcome_unknown?: boolean;
+  control_plane_version?: number;
+  route_version?: number;
+  admission_decision?: string | null;
+  rate_delayed_ms?: number | null;
+  created_at?: string;
+  attempts?: AiAttemptView[];
+  /** Invocation-level usage only — do not sum attempt usage on top. */
+  usage?: {
+    input_tokens?: number;
+    output_tokens?: number;
+    cost_micros?: number;
+  };
+};
+
+export type AiUsageBucket = {
+  key: string;
+  group: string;
+  day?: string;
+  route?: string;
+  model?: string;
+  provider?: string;
+  invocations: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_micros: number;
+  media_units?: number;
 };
 
 export type AiListEnvelope<T> = {

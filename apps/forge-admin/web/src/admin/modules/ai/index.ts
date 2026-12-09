@@ -3,11 +3,16 @@ export { ConnectionsPage } from "./ConnectionsPage";
 export { CredentialPool } from "./CredentialPool";
 export { ModelsPage } from "./ModelsPage";
 export { OverviewPage } from "./OverviewPage";
+export { InvocationsPage } from "./InvocationsPage";
 export { PromptsPage } from "./PromptsPage";
 export { PromptVersionEditor } from "./PromptVersionEditor";
 export { RoutesPage } from "./RoutesPage";
 export { RouteResolvePreview } from "./RouteResolvePreview";
-export { InvocationsPage, UsagePage } from "./ShellStubPage";
+export { UsagePage } from "./UsagePage";
+export {
+  aggregateUsageFromInvocations,
+  containsSecretMaterial,
+} from "./usageAggregate";
 export {
   AI_PRESETS,
   PRESET_ONLY_OPERATIONS,

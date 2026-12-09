@@ -491,12 +491,32 @@ export function createAdminApi(client: AdminApiHttpClient) {
       listInvocations: (filter: {
         route?: string;
         tenant_id?: string;
+        operation?: string;
+        provider?: string;
+        deployment_id?: string;
+        status?: string;
+        outcome_unknown?: boolean;
+        from?: string;
+        to?: string;
         limit?: number;
+        offset?: number;
+        sort?: string;
       } = {}) => {
         const qs = new URLSearchParams();
         if (filter.route) qs.set("route", filter.route);
         if (filter.tenant_id) qs.set("tenant_id", filter.tenant_id);
+        if (filter.operation) qs.set("operation", filter.operation);
+        if (filter.provider) qs.set("provider", filter.provider);
+        if (filter.deployment_id) qs.set("deployment_id", filter.deployment_id);
+        if (filter.status) qs.set("status", filter.status);
+        if (filter.outcome_unknown != null) {
+          qs.set("outcome_unknown", String(filter.outcome_unknown));
+        }
+        if (filter.from) qs.set("from", filter.from);
+        if (filter.to) qs.set("to", filter.to);
         if (filter.limit != null) qs.set("limit", String(filter.limit));
+        if (filter.offset != null) qs.set("offset", String(filter.offset));
+        if (filter.sort) qs.set("sort", filter.sort);
         const text = qs.toString();
         return client.get<Record<string, unknown>>(
           `/admin/ai/invocations${text ? `?${text}` : ""}`,
@@ -505,12 +525,14 @@ export function createAdminApi(client: AdminApiHttpClient) {
       listUsage: (filter: {
         route?: string;
         tenant_id?: string;
+        group_by?: string;
         from?: string;
         to?: string;
       } = {}) => {
         const qs = new URLSearchParams();
         if (filter.route) qs.set("route", filter.route);
         if (filter.tenant_id) qs.set("tenant_id", filter.tenant_id);
+        if (filter.group_by) qs.set("group_by", filter.group_by);
         if (filter.from) qs.set("from", filter.from);
         if (filter.to) qs.set("to", filter.to);
         const text = qs.toString();
