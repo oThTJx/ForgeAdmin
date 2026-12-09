@@ -27,6 +27,8 @@ export type AiCredentialView = {
   weight: number;
   enabled: boolean;
   secret_present: boolean;
+  cooling_until?: string | null;
+  last_rate_limit_reason?: string | null;
 };
 
 export type AiModelDeployment = {

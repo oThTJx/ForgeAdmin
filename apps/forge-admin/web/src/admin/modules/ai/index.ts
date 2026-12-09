@@ -1,13 +1,24 @@
 export { aiAdminApi, createAiAdminApi } from "./api";
+export { ConnectionsPage } from "./ConnectionsPage";
+export { CredentialPool } from "./CredentialPool";
+export { ModelsPage } from "./ModelsPage";
 export { OverviewPage } from "./OverviewPage";
 export {
-  ConnectionsPage,
   InvocationsPage,
-  ModelsPage,
   PromptsPage,
   RoutesPage,
   UsagePage,
 } from "./ShellStubPage";
+export {
+  AI_PRESETS,
+  PRESET_ONLY_OPERATIONS,
+  SUPPORTED_OPERATIONS,
+  billingPayload,
+  connectionDraftFromPreset,
+  deploymentStatusLabel,
+  discoveryDraftsFromPreset,
+  resolveDeploymentSaveId,
+} from "./presets";
 export {
   isConfiguredOverview,
   type AiBudgetPolicy,
