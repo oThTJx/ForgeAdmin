@@ -23,12 +23,20 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util"] }
 bytes = { workspace = true }
 futures-util = { workspace = true }
 http = { workspace = true }
 sha2 = "0.10"
 hex = { workspace = true }
+image = { version = "0.25.10", default-features = false, features = [
+    "gif",
+    "jpeg",
+    "png",
+    "webp",
+] }
+csv = "1.4"
+tempfile = "3"
 forge-data-postgres = { workspace = true, optional = true }
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
