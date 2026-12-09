@@ -1,4 +1,4 @@
-use std::io::Cursor;
+use std::io::{Cursor, Write};
 
 use bytes::Bytes;
 use forge_contracts::storage::ObjectByteStream;
@@ -8,6 +8,8 @@ use forge_module_storage::{
 };
 use futures_util::stream;
 use image::{DynamicImage, ImageFormat};
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
 
 fn default_policy() -> EffectiveUploadPolicy {
     let boundary = seeded_upload_boundary();
@@ -111,4 +113,120 @@ async fn valid_png_returns_canonical_metadata() {
     assert_eq!(inspected.image_height, Some(2));
     assert_eq!(inspected.image_pixels, Some(6));
     assert_eq!(inspected.sha256.len(), 64);
+}
+
+fn plain_zip_bytes() -> Vec<u8> {
+    let mut cursor = Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut cursor);
+        writer
+            .start_file("readme.txt", SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"hello").unwrap();
+        writer.finish().unwrap();
+    }
+    cursor.into_inner()
+}
+
+fn openxml_bytes(primary_part: &str, macro_part: Option<&str>) -> Vec<u8> {
+    let content_type = match primary_part {
+        "word/document.xml" => {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+        }
+        "xl/workbook.xml" => {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
+        }
+        "ppt/presentation.xml" => {
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
+        }
+        other => panic!("unsupported primary part fixture: {other}"),
+    };
+    let mut content_types = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/{primary_part}" ContentType="{content_type}"/>
+"#
+    );
+    if let Some(macro_part) = macro_part {
+        content_types.push_str(&format!(
+            r#"  <Override PartName="/{macro_part}" ContentType="application/vnd.ms-office.vbaProject"/>
+"#
+        ));
+    }
+    content_types.push_str("</Types>");
+
+    let mut cursor = Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut cursor);
+        writer
+            .start_file("[Content_Types].xml", SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(content_types.as_bytes()).unwrap();
+        writer
+            .start_file(primary_part, SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"<root/>").unwrap();
+        if let Some(macro_part) = macro_part {
+            writer
+                .start_file(macro_part, SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(b"vba").unwrap();
+        }
+        writer.finish().unwrap();
+    }
+    cursor.into_inner()
+}
+
+#[tokio::test]
+async fn plain_zip_named_docx_is_rejected() {
+    let err = inspect_bytes(plain_zip_bytes(), FileFormat::Docx, default_policy())
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("Open XML"), "{err}");
+}
+
+#[tokio::test]
+async fn docx_with_macro_payload_is_rejected() {
+    let docx = openxml_bytes("word/document.xml", Some("word/vbaProject.bin"));
+    let err = inspect_bytes(docx, FileFormat::Docx, default_policy())
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("macro"), "{err}");
+}
+
+#[tokio::test]
+async fn pdf_extension_without_pdf_structure_is_rejected() {
+    let err = inspect_bytes(b"<html/>".to_vec(), FileFormat::Pdf, default_policy())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, InspectionError::FormatMismatch { .. }));
+}
+
+#[tokio::test]
+async fn valid_docx_and_zip_are_accepted() {
+    let docx = openxml_bytes("word/document.xml", None);
+    let inspected = inspect_bytes(docx, FileFormat::Docx, default_policy())
+        .await
+        .unwrap();
+    assert_eq!(inspected.format, FileFormat::Docx);
+    assert!(inspected.content_type.contains("wordprocessingml"));
+
+    let zip = plain_zip_bytes();
+    let inspected = inspect_bytes(zip, FileFormat::Zip, default_policy())
+        .await
+        .unwrap();
+    assert_eq!(inspected.format, FileFormat::Zip);
+    assert_eq!(inspected.content_type, "application/zip");
+}
+
+#[tokio::test]
+async fn valid_pdf_is_accepted() {
+    let pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\nstartxref\n0\n%%EOF\n";
+    let inspected = inspect_bytes(pdf.to_vec(), FileFormat::Pdf, default_policy())
+        .await
+        .unwrap();
+    assert_eq!(inspected.format, FileFormat::Pdf);
+    assert_eq!(inspected.content_type, "application/pdf");
 }

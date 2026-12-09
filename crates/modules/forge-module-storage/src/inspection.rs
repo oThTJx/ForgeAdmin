@@ -1,5 +1,6 @@
 //! Bounded file-content inspection.
 
+mod container;
 mod image;
 mod text;
 
@@ -35,6 +36,7 @@ pub enum InspectionError {
     },
     InvalidImage(String),
     InvalidText(String),
+    InvalidContainer(String),
     Unsupported(FileFormat),
     Internal(String),
 }
@@ -48,6 +50,9 @@ impl fmt::Display for InspectionError {
             }
             Self::InvalidImage(message) => write!(formatter, "image rejected: {message}"),
             Self::InvalidText(message) => write!(formatter, "text rejected: {message}"),
+            Self::InvalidContainer(message) => {
+                write!(formatter, "container rejected: {message}")
+            }
             Self::Unsupported(format) => {
                 write!(
                     formatter,
@@ -137,6 +142,11 @@ fn inspect_path(
         FileFormat::Json => text::inspect_json(path),
         FileFormat::Csv => text::inspect_csv(path),
         FileFormat::Txt => text::inspect_text(path),
+        FileFormat::Pdf => container::inspect_pdf(path),
+        FileFormat::Zip => container::inspect_zip(path),
+        FileFormat::Docx | FileFormat::Xlsx | FileFormat::Pptx => {
+            container::inspect_openxml(path, expected)
+        }
         other => Err(InspectionError::Unsupported(other)),
     }
 }

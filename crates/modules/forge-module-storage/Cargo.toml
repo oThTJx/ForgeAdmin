@@ -37,6 +37,11 @@ image = { version = "0.25.10", default-features = false, features = [
 ] }
 csv = "1.4"
 tempfile = "3"
+infer = "0.22"
+zip = { version = "7.4.0", default-features = false, features = [
+    "deflate-flate2-zlib-rs",
+] }
+quick-xml = "0.39.4"
 forge-data-postgres = { workspace = true, optional = true }
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
