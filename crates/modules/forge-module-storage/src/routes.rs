@@ -26,7 +26,10 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub type SharedStorage = Arc<StorageState>;
-const UPLOAD_LEASE_SECS: u64 = 300;
+
+fn upload_lease_until(expires_at_unix: u64, _now_unix: u64) -> u64 {
+    expires_at_unix
+}
 
 pub(crate) fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
     if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
@@ -492,9 +495,7 @@ async fn local_upload_proxy(
         .resolve(&intent_backend(&intent))
         .map_err(map_object_err)?;
     let now = forge_auth::unix_now();
-    let lease_until = intent
-        .expires_at_unix
-        .min(now.saturating_add(UPLOAD_LEASE_SECS));
+    let lease_until = upload_lease_until(intent.expires_at_unix, now);
     let intent = state
         .store()
         .claim_upload_intent(claims.intent_id.clone(), now, lease_until)
@@ -719,6 +720,17 @@ impl axum::extract::FromRef<StorageHttpState> for SharedStorage {
 impl axum::extract::FromRef<StorageHttpState> for SharedAudit {
     fn from_ref(state: &StorageHttpState) -> Self {
         state.audit.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::upload_lease_until;
+
+    #[test]
+    fn upload_lease_covers_the_full_intent_lifetime() {
+        assert_eq!(upload_lease_until(900, 100), 900);
+        assert_eq!(upload_lease_until(900, 950), 900);
     }
 }
 

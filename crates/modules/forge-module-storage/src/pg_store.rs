@@ -49,7 +49,8 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1
           FROM information_schema.columns
-         WHERE table_name = 'forge_file_upload_intents'
+         WHERE table_schema = current_schema()
+           AND table_name = 'forge_file_upload_intents'
            AND column_name = 'policy_snapshot'
     ) THEN
         DELETE FROM forge_file_upload_intents;
@@ -177,9 +178,8 @@ fn row_to_record(r: Row) -> FileRecord {
         storage_provider,
         storage_fingerprint,
         created_at_unix: created_at_unix as u64,
-        format: format.and_then(|value| {
-            serde_json::from_value(serde_json::Value::String(value)).ok()
-        }),
+        format: format
+            .and_then(|value| serde_json::from_value(serde_json::Value::String(value)).ok()),
         policy_key,
         policy_revision: policy_revision.map(|value| value as u64),
         image_width: image_width.map(|value| value as u32),
@@ -196,7 +196,7 @@ fn format_to_db(format: Option<FileFormat>) -> Option<String> {
     })
 }
 
-fn row_to_intent(r: IntentRow) -> FileUploadIntent {
+fn row_to_intent(r: IntentRow) -> FileResult<FileUploadIntent> {
     let (
         id,
         object_key,
@@ -215,7 +215,7 @@ fn row_to_intent(r: IntentRow) -> FileUploadIntent {
         upload_lease_until_unix,
         uploaded_at_unix,
     ) = r;
-    FileUploadIntent {
+    Ok(FileUploadIntent {
         id,
         object_key,
         filename,
@@ -228,12 +228,11 @@ fn row_to_intent(r: IntentRow) -> FileUploadIntent {
         completed_at_unix: completed_at_unix.map(|v| v as u64),
         cleanup_attempted_at_unix: cleanup_attempted_at_unix.map(|v| v as u64),
         cleanup_error,
-        policy: serde_json::from_value::<EffectiveUploadPolicy>(policy_snapshot)
-            .unwrap_or_else(|error| panic!("invalid upload policy snapshot: {error}")),
-        phase: phase_from_db(&phase),
+        policy: parse_policy_snapshot(policy_snapshot)?,
+        phase: phase_from_db(&phase)?,
         upload_lease_until_unix: upload_lease_until_unix.map(|v| v as u64),
         uploaded_at_unix: uploaded_at_unix.map(|v| v as u64),
-    }
+    })
 }
 
 const SELECT_COLS: &str =
@@ -258,15 +257,20 @@ fn phase_to_db(phase: UploadIntentPhase) -> &'static str {
     }
 }
 
-fn phase_from_db(phase: &str) -> UploadIntentPhase {
+fn phase_from_db(phase: &str) -> FileResult<UploadIntentPhase> {
     match phase {
-        "pending" => UploadIntentPhase::Pending,
-        "uploading" => UploadIntentPhase::Uploading,
-        "uploaded" => UploadIntentPhase::Uploaded,
-        "completed" => UploadIntentPhase::Completed,
-        "expired" => UploadIntentPhase::Expired,
-        other => panic!("unknown upload intent phase: {other}"),
+        "pending" => Ok(UploadIntentPhase::Pending),
+        "uploading" => Ok(UploadIntentPhase::Uploading),
+        "uploaded" => Ok(UploadIntentPhase::Uploaded),
+        "completed" => Ok(UploadIntentPhase::Completed),
+        "expired" => Ok(UploadIntentPhase::Expired),
+        other => Err(format!("unknown upload intent phase: {other}")),
     }
+}
+
+fn parse_policy_snapshot(snapshot: serde_json::Value) -> FileResult<EffectiveUploadPolicy> {
+    serde_json::from_value(snapshot)
+        .map_err(|error| format!("invalid upload policy snapshot: {error}"))
 }
 
 #[derive(Clone)]
@@ -428,7 +432,7 @@ impl FileStore for PgFileStore {
                 .fetch_optional(self.db.pool())
                 .await
                 .map_err(|e| e.to_string())?;
-            Ok(row.map(row_to_intent))
+            row.map(row_to_intent).transpose()
         })
     }
 
@@ -470,7 +474,7 @@ impl FileStore for PgFileStore {
                 .await
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| format!("upload intent cannot be claimed: {id}"))?;
-            Ok(row_to_intent(row))
+            row_to_intent(row)
         })
     }
 
@@ -587,7 +591,8 @@ impl FileStore for PgFileStore {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(|e| e.to_string())?;
-                let err = match existing.map(row_to_intent) {
+                let existing = existing.map(row_to_intent).transpose()?;
+                let err = match existing {
                     Some(intent) if intent.completed_at_unix.is_some() => {
                         format!("upload intent already completed: {id}")
                     }
@@ -649,7 +654,7 @@ impl FileStore for PgFileStore {
                 .fetch_all(self.db.pool())
                 .await
                 .map_err(|e| e.to_string())?;
-            Ok(rows.into_iter().map(row_to_intent).collect())
+            rows.into_iter().map(row_to_intent).collect()
         })
     }
 
@@ -667,5 +672,20 @@ impl FileStore for PgFileStore {
             .map_err(|e| e.to_string())?;
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_policy_snapshot, phase_from_db};
+
+    #[test]
+    fn unknown_phase_returns_error() {
+        assert!(phase_from_db("not-a-phase").is_err());
+    }
+
+    #[test]
+    fn invalid_policy_snapshot_returns_error() {
+        assert!(parse_policy_snapshot(serde_json::json!({"unexpected": true})).is_err());
     }
 }

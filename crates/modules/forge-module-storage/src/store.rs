@@ -122,22 +122,30 @@ pub struct StorageConfig {
 }
 
 impl StorageConfig {
-    pub fn from_env() -> Self {
-        let absolute_max_upload_bytes = std::env::var("FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .filter(|n| *n > 0)
-            .unwrap_or(512 * 1024 * 1024);
-        let absolute_max_image_pixels = std::env::var("FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .filter(|n| *n > 0)
-            .unwrap_or(64_000_000);
-        Self {
+    pub fn from_env() -> Result<Self, String> {
+        let absolute_max_upload_bytes =
+            positive_env_u64("FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES", 512 * 1024 * 1024)?;
+        let absolute_max_image_pixels =
+            positive_env_u64("FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS", 64_000_000)?;
+        Ok(Self {
             absolute_max_upload_bytes,
             absolute_max_image_pixels,
-        }
+        })
     }
+}
+
+fn positive_env_u64(name: &str, default: u64) -> Result<u64, String> {
+    let Some(raw) = std::env::var(name).ok() else {
+        return Ok(default);
+    };
+    let value = raw
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| format!("{name} must be a positive integer"))?;
+    if value == 0 {
+        return Err(format!("{name} must be > 0"));
+    }
+    Ok(value)
 }
 
 /// Validate an upload and return the normalized extension.

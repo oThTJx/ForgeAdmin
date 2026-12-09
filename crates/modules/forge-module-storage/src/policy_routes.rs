@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use axum::extract::State;
+use axum::extract::{rejection::JsonRejection, State};
 use axum::Json;
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
@@ -29,6 +29,10 @@ fn map_store_error(error: PolicyStoreError) -> WebError {
 
 fn can_manage(user: &CurrentUser) -> bool {
     require_perm(user, "storage.policies.manage").is_ok()
+}
+
+fn upload_policy_json<T>(payload: Result<Json<T>, JsonRejection>) -> Result<Json<T>, WebError> {
+    payload.map_err(|rejection| WebError::BadRequest(rejection.body_text()))
 }
 
 pub(crate) fn format_catalog_json() -> Vec<Value> {
@@ -64,16 +68,24 @@ async fn policy_views(state: &SharedStorage) -> Result<Vec<Value>, WebError> {
     policies
         .into_iter()
         .map(|policy| {
-            let effective = resolve_upload_policy(&boundary, &policy).map_err(|error| {
-                WebError::Internal(format!(
-                    "persisted upload policy {} is invalid: {error}",
-                    policy.key
-                ))
-            })?;
-            Ok(json!({
-                "policy": policy,
-                "effective": effective,
-            }))
+            Ok(match resolve_upload_policy(&boundary, &policy) {
+                Ok(effective) => json!({
+                    "policy": policy,
+                    "effective": effective,
+                    "validation_error": null,
+                }),
+                Err(error) if !policy.enabled => json!({
+                    "policy": policy,
+                    "effective": null,
+                    "validation_error": error.to_string(),
+                }),
+                Err(error) => {
+                    return Err(WebError::Internal(format!(
+                        "persisted enabled upload policy {} is invalid: {error}",
+                        policy.key
+                    )))
+                }
+            })
         })
         .collect()
 }
@@ -128,9 +140,10 @@ pub(crate) async fn update_upload_boundary(
     user: CurrentUser,
     State(state): State<SharedStorage>,
     State(audit): State<SharedAudit>,
-    Json(input): Json<BoundaryUpdateIn>,
+    payload: Result<Json<BoundaryUpdateIn>, JsonRejection>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.policies.manage")?;
+    let Json(input) = upload_policy_json(payload)?;
     let before = state
         .policy_store()
         .get_boundary()
@@ -214,9 +227,10 @@ pub(crate) async fn create_upload_policy(
     user: CurrentUser,
     State(state): State<SharedStorage>,
     State(audit): State<SharedAudit>,
-    Json(input): Json<CreatePolicyIn>,
+    payload: Result<Json<CreatePolicyIn>, JsonRejection>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.policies.manage")?;
+    let Json(input) = upload_policy_json(payload)?;
     let created = state
         .policy_store()
         .create_policy(
@@ -253,9 +267,10 @@ pub(crate) async fn update_upload_policy(
     axum::extract::Path(key): axum::extract::Path<String>,
     State(state): State<SharedStorage>,
     State(audit): State<SharedAudit>,
-    Json(input): Json<UpdatePolicyIn>,
+    payload: Result<Json<UpdatePolicyIn>, JsonRejection>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.policies.manage")?;
+    let Json(input) = upload_policy_json(payload)?;
     let before = state
         .policy_store()
         .get_policy(key.clone())
@@ -303,9 +318,10 @@ pub(crate) async fn disable_upload_policy(
     axum::extract::Path(key): axum::extract::Path<String>,
     State(state): State<SharedStorage>,
     State(audit): State<SharedAudit>,
-    Json(input): Json<DisablePolicyIn>,
+    payload: Result<Json<DisablePolicyIn>, JsonRejection>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.policies.manage")?;
+    let Json(input) = upload_policy_json(payload)?;
     let before = state
         .policy_store()
         .get_policy(key.clone())

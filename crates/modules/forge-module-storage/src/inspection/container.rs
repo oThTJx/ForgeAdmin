@@ -141,9 +141,7 @@ fn open_zip(path: &Path, expected: FileFormat) -> Result<ZipArchive<File>, Inspe
     })
 }
 
-fn scan_zip_bounds<R: Read + Seek>(
-    archive: &mut ZipArchive<R>,
-) -> Result<(), InspectionError> {
+fn scan_zip_bounds<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<(), InspectionError> {
     if archive.len() > MAX_ZIP_ENTRIES {
         return Err(InspectionError::InvalidContainer(format!(
             "ZIP exceeds {MAX_ZIP_ENTRIES} entries"
@@ -166,9 +164,7 @@ fn read_content_types<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
 ) -> Result<Vec<u8>, InspectionError> {
     let mut entry = archive.by_name("[Content_Types].xml").map_err(|_| {
-        InspectionError::InvalidContainer(
-            "Open XML package is missing [Content_Types].xml".into(),
-        )
+        InspectionError::InvalidContainer("Open XML package is missing [Content_Types].xml".into())
     })?;
     if entry.size() > MAX_CONTENT_TYPES_BYTES {
         return Err(InspectionError::InvalidContainer(

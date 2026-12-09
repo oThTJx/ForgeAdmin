@@ -186,7 +186,7 @@ impl AppConfig {
             }
         };
 
-        let storage = StorageConfig::from_env();
+        let storage = StorageConfig::from_env()?;
         let storage_local_root = std::env::var("FORGE_STORAGE_LOCAL_ROOT")
             .ok()
             .map(|value| value.trim().to_string())
@@ -632,7 +632,7 @@ mod tests {
             std::env::remove_var("FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES");
             std::env::remove_var("FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS");
         }
-        let cfg = StorageConfig::from_env();
+        let cfg = StorageConfig::from_env().unwrap();
         assert!(cfg.absolute_max_upload_bytes > 1);
         assert_eq!(cfg.absolute_max_upload_bytes, 512 * 1024 * 1024);
         assert_eq!(cfg.absolute_max_image_pixels, 64_000_000);
@@ -645,7 +645,28 @@ mod tests {
     }
 
     #[test]
-    fn max_body_adds_base64_overhead() {
+    fn invalid_storage_envelopes_fail_closed() {
+        let _guard = env_lock().lock().expect("env lock");
+        unsafe {
+            std::env::set_var("FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES", "not-a-number");
+            std::env::remove_var("FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS");
+        }
+        let error = StorageConfig::from_env().unwrap_err();
+        assert!(error.contains("FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES"));
+
+        unsafe {
+            std::env::set_var("FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES", "0");
+        }
+        let error = StorageConfig::from_env().unwrap_err();
+        assert!(error.contains("must be > 0"));
+
+        unsafe {
+            std::env::remove_var("FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES");
+        }
+    }
+
+    #[test]
+    fn max_body_uses_deployment_upload_envelope() {
         let cfg = AppConfig {
             database_url: Some("postgres://x".into()),
             listen: HttpListenConfig::new("127.0.0.1", 1),
