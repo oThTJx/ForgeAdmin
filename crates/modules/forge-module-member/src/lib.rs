@@ -16,9 +16,8 @@ pub use auth::{
 };
 pub use schema::{MEMBERS_V2_SQL, MEMBERS_V3_SQL, MEMBERS_V4_SQL, SCHEMA_SQL};
 pub use store::{
-    oauth_dry_run, sms_dry_run, Member, MemberIdentity, MemberStore, MemoryMemberStore,
-    SharedMembers, SharedSmsCodes, SharedSmsLimiter, SharedWeChatLogin, SmsCodeRepository,
-    SmsCodeStore, SmsCodesSlot, SmsSendLimiter, WeChatLogin, WeChatLoginSlot,
+    oauth_dry_run, Member, MemberIdentity, MemberStore, MemoryMemberStore,
+    SharedMembers, SharedWeChatLogin, WeChatLogin, WeChatLoginSlot,
 };
 pub use verification_service::{
     VerificationSendResult, VerificationService, VerificationServiceError,
@@ -27,7 +26,7 @@ pub use verification_service::{
 
 #[cfg(feature = "postgres")]
 pub use pg_store::{
-    PgMemberStore, PgSmsCodeStore, PgVerificationChallengeStore, PgVerificationRateLimitStore,
+    PgMemberStore, PgVerificationChallengeStore, PgVerificationRateLimitStore,
 };
 
 use forge_admin_runtime::{

@@ -152,7 +152,7 @@ SMTP is enabled when `FORGE_SMTP_HOST` is set:
 
 Integration dry-run switches default to safe local behavior:
 
-- `FORGE_SMS_DRY_RUN`
+- `FORGE_VERIFICATION_PEPPER` (required off loopback)
 - `FORGE_WECHAT_DRY_RUN`
 - `FORGE_OAUTH_DRY_RUN`
 

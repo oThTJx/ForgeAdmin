@@ -1599,6 +1599,7 @@ dependencies = [
  "forge-jobs",
  "forge-kernel",
  "forge-mcp",
+ "forge-messaging-sms",
  "forge-messaging-smtp",
  "forge-model",
  "forge-model-providers",

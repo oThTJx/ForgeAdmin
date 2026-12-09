@@ -159,7 +159,7 @@ Set `FORGE_MEMBER_CORS_ORIGINS` for browser H5 clients. Mini-programs typically 
 
 | Env | Default | Meaning |
 |-----|---------|---------|
-| `FORGE_SMS_DRY_RUN` | off | Loopback-only: synthetic SMS path without echoing codes |
+| `FORGE_VERIFICATION_PEPPER` | required off loopback | HMAC key for verification destinations/codes and test-inbox encryption |
 | `FORGE_WECHAT_DRY_RUN` | `1` | Synthetic openid until channel secrets + live HTTP |
 | `FORGE_OAUTH_DRY_RUN` | off | Loopback-only: synthetic OAuth login; otherwise 503 until IdP adapter |
 | `FORGE_PUBLIC_URL` | unset | Absolute public HTTPS base used to build provider callback URLs |

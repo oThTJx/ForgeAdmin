@@ -88,6 +88,7 @@ forge-payment-wechat = { workspace = true, optional = true }
 forge-payment-alipay = { workspace = true, optional = true }
 forge-module-member = { workspace = true, optional = true, features = ["postgres"] }
 forge-messaging-smtp = { workspace = true }
+forge-messaging-sms = { workspace = true }
 forge-storage = { workspace = true }
 forge-storage-s3 = { workspace = true }
 forge-seed = { workspace = true, features = ["postgres"] }

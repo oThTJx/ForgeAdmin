@@ -14,8 +14,13 @@ fn smtp_catalog_exposes_structured_field_metadata() {
     assert!(smtp.fields.iter().any(|field| {
         field.key == "tls"
             && field.control == "select"
-            && field.options == &["starttls", "ssl", "none"]
+            && field.options == &["starttls", "ssl"]
     }));
+    assert!(smtp.fields.iter().any(|field| field.key == "reply_to"));
+    assert!(smtp
+        .fields
+        .iter()
+        .any(|field| field.key == "connection_timeout_seconds"));
     assert!(smtp
         .fields
         .iter()

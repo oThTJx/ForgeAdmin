@@ -170,7 +170,7 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
   checksum fails, reset that owner ledger row or recreate the DB in non-prod.
 - C-end member auth (`forge-module-member`, feature `member`): routes under
   `/member/auth/*` (not a second `/api` prefix on the server). Dry-run gates:
-  `FORGE_SMS_DRY_RUN`, `FORGE_OAUTH_DRY_RUN` (both default **off**; activate
+  `FORGE_OAUTH_DRY_RUN` (default **off**; activate
   only with explicit `1`/`true` **and** loopback bind). The obsolete
   `FORGE_PAYMENT_DRY_RUN` switch has been removed; payment has no dry-run
   settlement path.

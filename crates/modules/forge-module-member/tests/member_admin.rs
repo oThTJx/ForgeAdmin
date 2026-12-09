@@ -1,6 +1,6 @@
 //! Task 21: admin lifecycle — disable blocks login paths; revoke invalidates sessions.
 
-use forge_module_member::{assert_member_active, MemberStore, MemoryMemberStore, SmsCodeStore};
+use forge_module_member::{assert_member_active, MemberStore, MemoryMemberStore};
 use forge_web_axum::WebError;
 use std::time::Duration;
 
@@ -82,17 +82,3 @@ async fn disable_revokes_and_last_login_stamped() {
     assert!(store.resolve_session(&token).await.unwrap().is_none());
 }
 
-#[tokio::test]
-async fn sms_code_single_use() {
-    use forge_module_member::SmsCodeRepository;
-    let codes = SmsCodeStore::new();
-    codes.put("13800000001", "123456", 300).await.unwrap();
-    assert!(codes
-        .verify_and_consume("13800000001", "123456")
-        .await
-        .unwrap());
-    assert!(!codes
-        .verify_and_consume("13800000001", "123456")
-        .await
-        .unwrap());
-}

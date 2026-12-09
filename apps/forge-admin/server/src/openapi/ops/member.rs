@@ -32,15 +32,33 @@ pub fn document_member_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::POST,
-            "/member/auth/sms/send",
-            public_op("memberSmsSend", "Send member SMS login code", "member-auth")
+            "/member/auth/verification/send",
+            public_op(
+                "memberVerificationSend",
+                "Send an email or SMS verification code",
+                "member-auth",
+            )
                 .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::POST,
-            "/member/auth/sms/login",
-            public_op("memberSmsLogin", "Member SMS login", "member-auth")
-                .json_response("200", "OkEnvelope"),
+            "/member/auth/verification/login",
+            public_op(
+                "memberVerificationLogin",
+                "Log in with an email or SMS verification code",
+                "member-auth",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/auth/verification/bind",
+            public_op(
+                "memberVerificationBind",
+                "Bind an email or mobile identity",
+                "member-auth",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::POST,
@@ -64,16 +82,6 @@ pub fn document_member_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::POST,
-            "/member/auth/bind/mobile",
-            public_op(
-                "memberBindMobile",
-                "Bind mobile to current member",
-                "member-auth",
-            )
-            .json_response("200", "OkEnvelope"),
-        )
-        .operation(
-            Method::GET,
             "/member/auth/oauth/{provider}/start",
             public_op(
                 "memberOAuthStart",
@@ -115,6 +123,17 @@ pub fn document_member_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             "/admin/members/{id}/enable",
             protected("enableMember", "Enable member", "member", "member.update")
                 .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/members/{id}/test-only",
+            protected(
+                "setMemberTestOnly",
+                "Set test-only member status",
+                "member",
+                "member.update",
+            )
+            .json_response("200", "RecordEnvelope"),
         )
         .operation(
             Method::POST,

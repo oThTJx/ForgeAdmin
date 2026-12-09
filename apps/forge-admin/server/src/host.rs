@@ -153,20 +153,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             forge_module_messaging_api::VerificationChannel::Sms,
             "SMS verification delivery is not configured",
         ));
-    let email_verification: Arc<dyn forge_module_messaging_api::VerificationDelivery> =
-        Arc::new(wiring::verification_delivery::PolicyVerificationDelivery::new(
-            forge_module_messaging_api::VerificationChannel::Email,
-            email_verification_live,
-            verification_policies.clone(),
-            verification_inbox.clone(),
-        ));
-    let sms_verification: Arc<dyn forge_module_messaging_api::VerificationDelivery> =
-        Arc::new(wiring::verification_delivery::PolicyVerificationDelivery::new(
-            forge_module_messaging_api::VerificationChannel::Sms,
-            sms_verification_live,
-            verification_policies.clone(),
-            verification_inbox.clone(),
-        ));
     let sms0: Arc<dyn SmsTransport> = Arc::new(DisabledSmsTransport::default());
     let storage_defaults = wiring::integrations_runtime::StorageRuntimeDefaults {
         local_root: config.storage_local_root.clone(),
@@ -186,6 +172,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let (
         email_driver,
         sms_driver,
+        email_verification_driver,
+        sms_verification_driver,
         _objects_driver,
         integrations_slots,
         vault_for_wechat,
@@ -196,10 +184,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             forge_module_integrations::PgConnectionStore::with_pepper(db.clone(), &pepper)
                 .map_err(|e| format!("integrations vault: {e}"))?,
         );
-        let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_secrets(
+        let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_verification_secrets(
             store.clone(),
             email0,
             sms0,
+            email_verification_live,
+            sms_verification_live,
             storage_defaults,
             object_registry.clone(),
             platform_secrets.clone(),
@@ -212,6 +202,8 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         (
             runtime.email_facade(),
             runtime.sms_facade(),
+            runtime.email_verification_facade(),
+            runtime.sms_verification_facade(),
             runtime.objects_facade(),
             Some((store.clone(), apply, config)),
             Some(store),
@@ -222,8 +214,31 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             ),
         )
     } else {
-        (email0, sms0, objects0, None, None, None)
+        (
+            email0,
+            sms0,
+            email_verification_live,
+            sms_verification_live,
+            objects0,
+            None,
+            None,
+            None,
+        )
     };
+    let email_verification: Arc<dyn forge_module_messaging_api::VerificationDelivery> =
+        Arc::new(wiring::verification_delivery::PolicyVerificationDelivery::new(
+            forge_module_messaging_api::VerificationChannel::Email,
+            email_verification_driver,
+            verification_policies.clone(),
+            verification_inbox.clone(),
+        ));
+    let sms_verification: Arc<dyn forge_module_messaging_api::VerificationDelivery> =
+        Arc::new(wiring::verification_delivery::PolicyVerificationDelivery::new(
+            forge_module_messaging_api::VerificationChannel::Sms,
+            sms_verification_driver,
+            verification_policies.clone(),
+            verification_inbox.clone(),
+        ));
 
     // Build the PG job queue before Module assemble so messaging can satisfy
     // `requires("jobs.queue")` with the same instance workers later claim from.
