@@ -1,7 +1,8 @@
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
     ClientContext, ClientType, CreatePaymentInput, PayableRef, PayableSnapshot, PaymentAction,
-    PaymentMethodId, PaymentMethodView, PaymentScene, PaymentStatus,
+    PaymentAttemptStatus, PaymentMethodId, PaymentMethodView, PaymentNotificationStatus,
+    PaymentRefundStatus, PaymentScene, PaymentStatus,
 };
 
 fn fixture_create_input() -> CreatePaymentInput {
@@ -75,5 +76,26 @@ fn payment_status_uses_stable_wire_values() {
     assert_eq!(
         serde_json::to_string(&PaymentStatus::Unknown).unwrap(),
         "\"unknown\""
+    );
+}
+
+#[test]
+fn scene_and_status_wire_values_roundtrip() {
+    assert_eq!(
+        PaymentScene::parse("wechat_native").unwrap(),
+        PaymentScene::WechatNative
+    );
+    assert_eq!(
+        PaymentAttemptStatus::parse("unknown").unwrap(),
+        PaymentAttemptStatus::Unknown
+    );
+    assert_eq!(PaymentAttemptStatus::Unknown.as_str(), "unknown");
+    assert_eq!(
+        PaymentNotificationStatus::parse("orphaned").unwrap(),
+        PaymentNotificationStatus::Orphaned
+    );
+    assert_eq!(
+        PaymentRefundStatus::parse("succeeded").unwrap(),
+        PaymentRefundStatus::Succeeded
     );
 }

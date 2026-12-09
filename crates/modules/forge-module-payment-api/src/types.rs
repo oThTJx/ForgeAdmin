@@ -71,6 +71,23 @@ impl PaymentScene {
             Self::AlipayMiniProgram => "alipay_mini_program",
         }
     }
+
+    pub fn parse(raw: &str) -> Result<Self, PaymentError> {
+        match raw {
+            "wechat_native" => Ok(Self::WechatNative),
+            "wechat_jsapi" => Ok(Self::WechatJsapi),
+            "wechat_mini_program" => Ok(Self::WechatMiniProgram),
+            "wechat_app" => Ok(Self::WechatApp),
+            "wechat_h5" => Ok(Self::WechatH5),
+            "alipay_page" => Ok(Self::AlipayPage),
+            "alipay_wap" => Ok(Self::AlipayWap),
+            "alipay_app" => Ok(Self::AlipayApp),
+            "alipay_mini_program" => Ok(Self::AlipayMiniProgram),
+            other => Err(PaymentError::InvalidRequest(format!(
+                "unknown payment scene `{other}`"
+            ))),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +108,43 @@ pub enum PaymentAttemptStatus {
 
 pub type PaymentStatus = PaymentAttemptStatus;
 
+impl PaymentAttemptStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Created => "created",
+            Self::Submitting => "submitting",
+            Self::Pending => "pending",
+            Self::Unknown => "unknown",
+            Self::Paid => "paid",
+            Self::Failed => "failed",
+            Self::Closed => "closed",
+            Self::Expired => "expired",
+            Self::Refunding => "refunding",
+            Self::PartiallyRefunded => "partially_refunded",
+            Self::Refunded => "refunded",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, PaymentError> {
+        match raw {
+            "created" => Ok(Self::Created),
+            "submitting" => Ok(Self::Submitting),
+            "pending" => Ok(Self::Pending),
+            "unknown" => Ok(Self::Unknown),
+            "paid" => Ok(Self::Paid),
+            "failed" => Ok(Self::Failed),
+            "closed" => Ok(Self::Closed),
+            "expired" => Ok(Self::Expired),
+            "refunding" => Ok(Self::Refunding),
+            "partially_refunded" => Ok(Self::PartiallyRefunded),
+            "refunded" => Ok(Self::Refunded),
+            other => Err(PaymentError::InvalidRequest(format!(
+                "unknown payment status `{other}`"
+            ))),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaymentNotificationStatus {
@@ -99,6 +153,31 @@ pub enum PaymentNotificationStatus {
     Applied,
     Duplicate,
     Orphaned,
+}
+
+impl PaymentNotificationStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Verified => "verified",
+            Self::Rejected => "rejected",
+            Self::Applied => "applied",
+            Self::Duplicate => "duplicate",
+            Self::Orphaned => "orphaned",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, PaymentError> {
+        match raw {
+            "verified" => Ok(Self::Verified),
+            "rejected" => Ok(Self::Rejected),
+            "applied" => Ok(Self::Applied),
+            "duplicate" => Ok(Self::Duplicate),
+            "orphaned" => Ok(Self::Orphaned),
+            other => Err(PaymentError::InvalidRequest(format!(
+                "unknown notification status `{other}`"
+            ))),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +190,35 @@ pub enum PaymentRefundStatus {
     Succeeded,
     Failed,
     Closed,
+}
+
+impl PaymentRefundStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Created => "created",
+            Self::Submitting => "submitting",
+            Self::Pending => "pending",
+            Self::Unknown => "unknown",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Closed => "closed",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, PaymentError> {
+        match raw {
+            "created" => Ok(Self::Created),
+            "submitting" => Ok(Self::Submitting),
+            "pending" => Ok(Self::Pending),
+            "unknown" => Ok(Self::Unknown),
+            "succeeded" => Ok(Self::Succeeded),
+            "failed" => Ok(Self::Failed),
+            "closed" => Ok(Self::Closed),
+            other => Err(PaymentError::InvalidRequest(format!(
+                "unknown refund status `{other}`"
+            ))),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

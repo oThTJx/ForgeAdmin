@@ -1,0 +1,558 @@
+use super::{CreateAttemptResult, CreateNotificationResult, PaymentStore};
+use crate::model::{
+    PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
+    PaymentRefundRecord,
+};
+use forge_data_postgres::PgDatabase;
+use forge_module_integrations_api::ProviderKey;
+use forge_module_payment_api::{
+    PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
+    PaymentNotificationId, PaymentNotificationStatus, PaymentRefundId, PaymentRefundStatus,
+    PaymentScene,
+};
+use serde_json::Value;
+use sqlx::postgres::PgRow;
+use sqlx::Row;
+
+pub struct PgPaymentStore {
+    db: PgDatabase,
+}
+
+impl PgPaymentStore {
+    pub fn new(db: PgDatabase) -> Self {
+        Self { db }
+    }
+}
+
+fn map_error(error: sqlx::Error) -> String {
+    error.to_string()
+}
+
+fn attempt_from_row(row: PgRow) -> Result<PaymentAttemptRecord, String> {
+    Ok(PaymentAttemptRecord {
+        id: PaymentAttemptId::new(row.try_get::<String, _>("id").map_err(map_error)?),
+        tenant_id: row.try_get("tenant_id").map_err(map_error)?,
+        method_id: PaymentMethodId::new(row.try_get::<String, _>("method_id").map_err(map_error)?),
+        provider: ProviderKey::parse(row.try_get::<String, _>("provider").map_err(map_error)?)
+            .map_err(|error| error.to_string())?,
+        scene: PaymentScene::parse(&row.try_get::<String, _>("scene").map_err(map_error)?)
+            .map_err(|error| error.to_string())?,
+        binding_id: PaymentBindingId::new(
+            row.try_get::<String, _>("binding_id").map_err(map_error)?,
+        ),
+        application_id: row.try_get("application_id").map_err(map_error)?,
+        merchant_credential_id: row.try_get("merchant_credential_id").map_err(map_error)?,
+        merchant_key_version_id: row.try_get("merchant_key_version_id").map_err(map_error)?,
+        config_version: row.try_get::<i64, _>("config_version").map_err(map_error)? as u64,
+        source: row.try_get("source").map_err(map_error)?,
+        payable_id: row.try_get("payable_id").map_err(map_error)?,
+        out_trade_no: row.try_get("out_trade_no").map_err(map_error)?,
+        amount_minor: row.try_get("amount_minor").map_err(map_error)?,
+        currency: row.try_get("currency").map_err(map_error)?,
+        status: PaymentAttemptStatus::parse(
+            &row.try_get::<String, _>("status").map_err(map_error)?,
+        )
+        .map_err(|error| error.to_string())?,
+        idempotency_key: row.try_get("idempotency_key").map_err(map_error)?,
+        request_sha256: row.try_get("request_sha256").map_err(map_error)?,
+        provider_trade_no: row.try_get("provider_trade_no").map_err(map_error)?,
+        client_action_json: row.try_get("client_action_json").map_err(map_error)?,
+        failure_code: row.try_get("failure_code").map_err(map_error)?,
+        failure_message: row.try_get("failure_message").map_err(map_error)?,
+        expires_at_unix: row
+            .try_get::<Option<i64>, _>("expires_at_unix")
+            .map_err(map_error)?
+            .map(|value| value.max(0) as u64),
+        paid_at_unix: row
+            .try_get::<Option<i64>, _>("paid_at_unix")
+            .map_err(map_error)?
+            .map(|value| value.max(0) as u64),
+        created_at_unix: row
+            .try_get::<i64, _>("created_at_unix")
+            .map_err(map_error)?
+            .max(0) as u64,
+        updated_at_unix: row
+            .try_get::<i64, _>("updated_at_unix")
+            .map_err(map_error)?
+            .max(0) as u64,
+    })
+}
+
+const ATTEMPT_SELECT: &str = r#"
+SELECT id, tenant_id, method_id, provider, scene, binding_id, application_id,
+       merchant_credential_id, merchant_key_version_id, config_version, source,
+       payable_id, out_trade_no, amount_minor, currency, status, idempotency_key,
+       request_sha256, provider_trade_no, client_action_json, failure_code,
+       failure_message,
+       CASE WHEN expires_at IS NULL THEN NULL
+            ELSE EXTRACT(EPOCH FROM expires_at)::bigint END AS expires_at_unix,
+       CASE WHEN paid_at IS NULL THEN NULL
+            ELSE EXTRACT(EPOCH FROM paid_at)::bigint END AS paid_at_unix,
+       EXTRACT(EPOCH FROM created_at)::bigint AS created_at_unix,
+       EXTRACT(EPOCH FROM updated_at)::bigint AS updated_at_unix
+  FROM payment_attempts
+"#;
+
+fn notification_from_row(row: PgRow) -> Result<PaymentNotificationRecord, String> {
+    Ok(PaymentNotificationRecord {
+        id: PaymentNotificationId::new(row.try_get::<String, _>("id").map_err(map_error)?),
+        tenant_id: row.try_get("tenant_id").map_err(map_error)?,
+        binding_id: PaymentBindingId::new(
+            row.try_get::<String, _>("binding_id").map_err(map_error)?,
+        ),
+        attempt_id: row
+            .try_get::<Option<String>, _>("attempt_id")
+            .map_err(map_error)?
+            .map(PaymentAttemptId::new),
+        provider_event_id: row.try_get("provider_event_id").map_err(map_error)?,
+        event_type: row.try_get("event_type").map_err(map_error)?,
+        payload_sha256: row.try_get("payload_sha256").map_err(map_error)?,
+        sanitized_payload_json: row.try_get("sanitized_payload_json").map_err(map_error)?,
+        status: PaymentNotificationStatus::parse(
+            &row.try_get::<String, _>("status").map_err(map_error)?,
+        )
+        .map_err(|error| error.to_string())?,
+        error_code: row.try_get("error_code").map_err(map_error)?,
+        error_message: row.try_get("error_message").map_err(map_error)?,
+        verified_at_unix: row
+            .try_get::<Option<i64>, _>("verified_at_unix")
+            .map_err(map_error)?
+            .map(|value| value.max(0) as u64),
+        processed_at_unix: row
+            .try_get::<Option<i64>, _>("processed_at_unix")
+            .map_err(map_error)?
+            .map(|value| value.max(0) as u64),
+        created_at_unix: row
+            .try_get::<i64, _>("created_at_unix")
+            .map_err(map_error)?
+            .max(0) as u64,
+    })
+}
+
+const NOTIFICATION_SELECT: &str = r#"
+SELECT id, tenant_id, binding_id, attempt_id, provider_event_id, event_type,
+       payload_sha256, sanitized_payload_json, status, error_code, error_message,
+       CASE WHEN verified_at IS NULL THEN NULL
+            ELSE EXTRACT(EPOCH FROM verified_at)::bigint END AS verified_at_unix,
+       CASE WHEN processed_at IS NULL THEN NULL
+            ELSE EXTRACT(EPOCH FROM processed_at)::bigint END AS processed_at_unix,
+       EXTRACT(EPOCH FROM created_at)::bigint AS created_at_unix
+  FROM payment_notifications
+"#;
+
+fn refund_from_row(row: PgRow) -> Result<PaymentRefundRecord, String> {
+    Ok(PaymentRefundRecord {
+        id: PaymentRefundId::new(row.try_get::<String, _>("id").map_err(map_error)?),
+        tenant_id: row.try_get("tenant_id").map_err(map_error)?,
+        attempt_id: PaymentAttemptId::new(
+            row.try_get::<String, _>("attempt_id").map_err(map_error)?,
+        ),
+        out_refund_no: row.try_get("out_refund_no").map_err(map_error)?,
+        amount_minor: row.try_get("amount_minor").map_err(map_error)?,
+        currency: row.try_get("currency").map_err(map_error)?,
+        status: PaymentRefundStatus::parse(&row.try_get::<String, _>("status").map_err(map_error)?)
+            .map_err(|error| error.to_string())?,
+        provider_refund_id: row.try_get("provider_refund_id").map_err(map_error)?,
+        idempotency_key: row.try_get("idempotency_key").map_err(map_error)?,
+        request_sha256: row.try_get("request_sha256").map_err(map_error)?,
+        failure_code: row.try_get("failure_code").map_err(map_error)?,
+        failure_message: row.try_get("failure_message").map_err(map_error)?,
+        created_at_unix: row
+            .try_get::<i64, _>("created_at_unix")
+            .map_err(map_error)?
+            .max(0) as u64,
+        updated_at_unix: row
+            .try_get::<i64, _>("updated_at_unix")
+            .map_err(map_error)?
+            .max(0) as u64,
+    })
+}
+
+const REFUND_SELECT: &str = r#"
+SELECT id, tenant_id, attempt_id, out_refund_no, amount_minor, currency, status,
+       provider_refund_id, idempotency_key, request_sha256, failure_code,
+       failure_message,
+       EXTRACT(EPOCH FROM created_at)::bigint AS created_at_unix,
+       EXTRACT(EPOCH FROM updated_at)::bigint AS updated_at_unix
+  FROM payment_refunds
+"#;
+
+#[async_trait::async_trait]
+impl PaymentStore for PgPaymentStore {
+    async fn upsert_binding(&self, binding: PaymentBindingRecord) -> Result<(), String> {
+        sqlx::query(
+            r#"INSERT INTO payment_bindings
+                 (id, public_id, tenant_id, application_id, merchant_credential_id, enabled)
+               VALUES ($1,$2,$3,$4,$5,$6)
+               ON CONFLICT (id) DO UPDATE SET
+                 public_id = EXCLUDED.public_id,
+                 tenant_id = EXCLUDED.tenant_id,
+                 application_id = EXCLUDED.application_id,
+                 merchant_credential_id = EXCLUDED.merchant_credential_id,
+                 enabled = EXCLUDED.enabled,
+                 updated_at = NOW()"#,
+        )
+        .bind(binding.id.as_str())
+        .bind(&binding.public_id)
+        .bind(&binding.tenant_id)
+        .bind(&binding.application_id)
+        .bind(&binding.merchant_credential_id)
+        .bind(binding.enabled)
+        .execute(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        Ok(())
+    }
+
+    async fn upsert_method(&self, method: PaymentMethodRecord) -> Result<(), String> {
+        sqlx::query(
+            r#"INSERT INTO payment_methods
+                 (id, tenant_id, binding_id, provider, scene, display_name,
+                  allowed_return_urls, enabled, config_version)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+               ON CONFLICT (id) DO UPDATE SET
+                 tenant_id = EXCLUDED.tenant_id,
+                 binding_id = EXCLUDED.binding_id,
+                 provider = EXCLUDED.provider,
+                 scene = EXCLUDED.scene,
+                 display_name = EXCLUDED.display_name,
+                 allowed_return_urls = EXCLUDED.allowed_return_urls,
+                 enabled = EXCLUDED.enabled,
+                 config_version = EXCLUDED.config_version,
+                 updated_at = NOW()"#,
+        )
+        .bind(method.id.as_str())
+        .bind(&method.tenant_id)
+        .bind(method.binding_id.as_str())
+        .bind(method.provider.as_str())
+        .bind(method.scene.as_str())
+        .bind(&method.display_name)
+        .bind(serde_json::json!(method.allowed_return_urls))
+        .bind(method.enabled)
+        .bind(method.config_version as i64)
+        .execute(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        Ok(())
+    }
+
+    async fn get_method(
+        &self,
+        tenant_id: &str,
+        method_id: &PaymentMethodId,
+    ) -> Result<Option<PaymentMethodRecord>, String> {
+        let row = sqlx::query(
+            r#"SELECT id, tenant_id, binding_id, provider, scene, display_name,
+                      allowed_return_urls, enabled, config_version
+                 FROM payment_methods WHERE tenant_id = $1 AND id = $2"#,
+        )
+        .bind(tenant_id)
+        .bind(method_id.as_str())
+        .fetch_optional(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        row.map(|row| {
+            let urls: Value = row.try_get("allowed_return_urls").map_err(map_error)?;
+            Ok(PaymentMethodRecord {
+                id: PaymentMethodId::new(row.try_get::<String, _>("id").map_err(map_error)?),
+                tenant_id: row.try_get("tenant_id").map_err(map_error)?,
+                binding_id: PaymentBindingId::new(
+                    row.try_get::<String, _>("binding_id").map_err(map_error)?,
+                ),
+                provider: ProviderKey::parse(
+                    row.try_get::<String, _>("provider").map_err(map_error)?,
+                )
+                .map_err(|error| error.to_string())?,
+                scene: PaymentScene::parse(&row.try_get::<String, _>("scene").map_err(map_error)?)
+                    .map_err(|error| error.to_string())?,
+                display_name: row.try_get("display_name").map_err(map_error)?,
+                allowed_return_urls: serde_json::from_value(urls)
+                    .map_err(|error| error.to_string())?,
+                enabled: row.try_get("enabled").map_err(map_error)?,
+                config_version: row.try_get::<i64, _>("config_version").map_err(map_error)? as u64,
+            })
+        })
+        .transpose()
+    }
+
+    async fn get_binding_by_public_id(
+        &self,
+        public_id: &str,
+    ) -> Result<Option<PaymentBindingRecord>, String> {
+        let row = sqlx::query(
+            r#"SELECT id, public_id, tenant_id, application_id, merchant_credential_id, enabled
+                 FROM payment_bindings WHERE public_id = $1"#,
+        )
+        .bind(public_id)
+        .fetch_optional(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        row.map(|row| {
+            Ok(PaymentBindingRecord {
+                id: PaymentBindingId::new(row.try_get::<String, _>("id").map_err(map_error)?),
+                public_id: row.try_get("public_id").map_err(map_error)?,
+                tenant_id: row.try_get("tenant_id").map_err(map_error)?,
+                application_id: row.try_get("application_id").map_err(map_error)?,
+                merchant_credential_id: row.try_get("merchant_credential_id").map_err(map_error)?,
+                enabled: row.try_get("enabled").map_err(map_error)?,
+            })
+        })
+        .transpose()
+    }
+
+    async fn create_attempt(
+        &self,
+        attempt: PaymentAttemptRecord,
+    ) -> Result<CreateAttemptResult, String> {
+        let inserted = sqlx::query(
+            r#"INSERT INTO payment_attempts
+                 (id, tenant_id, method_id, provider, scene, binding_id,
+                  application_id, merchant_credential_id, merchant_key_version_id,
+                  config_version, source, payable_id, out_trade_no, amount_minor,
+                  currency, status, idempotency_key, request_sha256,
+                  client_action_json, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,
+                       $17,$18,$19,to_timestamp($20),to_timestamp($20))
+               ON CONFLICT DO NOTHING"#,
+        )
+        .bind(attempt.id.as_str())
+        .bind(&attempt.tenant_id)
+        .bind(attempt.method_id.as_str())
+        .bind(attempt.provider.as_str())
+        .bind(attempt.scene.as_str())
+        .bind(attempt.binding_id.as_str())
+        .bind(&attempt.application_id)
+        .bind(&attempt.merchant_credential_id)
+        .bind(&attempt.merchant_key_version_id)
+        .bind(attempt.config_version as i64)
+        .bind(&attempt.source)
+        .bind(&attempt.payable_id)
+        .bind(&attempt.out_trade_no)
+        .bind(attempt.amount_minor)
+        .bind(&attempt.currency)
+        .bind(attempt.status.as_str())
+        .bind(&attempt.idempotency_key)
+        .bind(&attempt.request_sha256)
+        .bind(&attempt.client_action_json)
+        .bind(attempt.created_at_unix as i64)
+        .execute(self.db.pool())
+        .await
+        .map_err(map_error)?
+        .rows_affected()
+            > 0;
+        if inserted {
+            return Ok(CreateAttemptResult::Created(attempt));
+        }
+        let query = format!(
+            "{ATTEMPT_SELECT} WHERE tenant_id = $1 AND (out_trade_no = $2 OR \
+             (source = $3 AND payable_id = $4 AND idempotency_key = $5)) LIMIT 1"
+        );
+        let row = sqlx::query(&query)
+            .bind(&attempt.tenant_id)
+            .bind(&attempt.out_trade_no)
+            .bind(&attempt.source)
+            .bind(&attempt.payable_id)
+            .bind(&attempt.idempotency_key)
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        let existing = attempt_from_row(row)?;
+        if existing.request_sha256 != attempt.request_sha256 {
+            return Err("PAYMENT_IDEMPOTENCY_CONFLICT: request differs".into());
+        }
+        Ok(CreateAttemptResult::Existing(existing))
+    }
+
+    async fn get_attempt(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+    ) -> Result<Option<PaymentAttemptRecord>, String> {
+        let query = format!("{ATTEMPT_SELECT} WHERE tenant_id = $1 AND id = $2");
+        let row = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(attempt_id.as_str())
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        row.map(attempt_from_row).transpose()
+    }
+
+    async fn transition_attempt(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+        expected: PaymentAttemptStatus,
+        next: PaymentAttemptStatus,
+        updated_at_unix: u64,
+    ) -> Result<PaymentAttemptRecord, String> {
+        let result = sqlx::query(
+            "UPDATE payment_attempts
+                SET status = $3, updated_at = to_timestamp($4)
+              WHERE tenant_id = $1 AND id = $2 AND status = $5",
+        )
+        .bind(tenant_id)
+        .bind(attempt_id.as_str())
+        .bind(next.as_str())
+        .bind(updated_at_unix as i64)
+        .bind(expected.as_str())
+        .execute(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        if result.rows_affected() == 0 {
+            return Err("PAYMENT_STATE_CONFLICT: expected state did not match".into());
+        }
+        self.get_attempt(tenant_id, attempt_id)
+            .await?
+            .ok_or_else(|| "PAYMENT_NOT_FOUND: updated attempt vanished".into())
+    }
+
+    async fn create_notification(
+        &self,
+        notification: PaymentNotificationRecord,
+    ) -> Result<CreateNotificationResult, String> {
+        let inserted = sqlx::query(
+            r#"INSERT INTO payment_notifications
+                 (id, tenant_id, binding_id, attempt_id, provider_event_id,
+                  event_type, payload_sha256, sanitized_payload_json, status,
+                  error_code, error_message, created_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,to_timestamp($12))
+               ON CONFLICT (binding_id, provider_event_id) DO NOTHING"#,
+        )
+        .bind(notification.id.as_str())
+        .bind(&notification.tenant_id)
+        .bind(notification.binding_id.as_str())
+        .bind(
+            notification
+                .attempt_id
+                .as_ref()
+                .map(PaymentAttemptId::as_str),
+        )
+        .bind(&notification.provider_event_id)
+        .bind(&notification.event_type)
+        .bind(&notification.payload_sha256)
+        .bind(&notification.sanitized_payload_json)
+        .bind(notification.status.as_str())
+        .bind(&notification.error_code)
+        .bind(&notification.error_message)
+        .bind(notification.created_at_unix as i64)
+        .execute(self.db.pool())
+        .await
+        .map_err(map_error)?
+        .rows_affected()
+            > 0;
+        if inserted {
+            return Ok(CreateNotificationResult::Created(notification));
+        }
+        let query =
+            format!("{NOTIFICATION_SELECT} WHERE binding_id = $1 AND provider_event_id = $2");
+        let row = sqlx::query(&query)
+            .bind(notification.binding_id.as_str())
+            .bind(&notification.provider_event_id)
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        Ok(CreateNotificationResult::Duplicate(notification_from_row(
+            row,
+        )?))
+    }
+
+    async fn get_notification(
+        &self,
+        binding_id: &PaymentBindingId,
+        provider_event_id: &str,
+    ) -> Result<Option<PaymentNotificationRecord>, String> {
+        let query =
+            format!("{NOTIFICATION_SELECT} WHERE binding_id = $1 AND provider_event_id = $2");
+        let row = sqlx::query(&query)
+            .bind(binding_id.as_str())
+            .bind(provider_event_id)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        row.map(notification_from_row).transpose()
+    }
+
+    async fn get_notification_by_id(
+        &self,
+        tenant_id: &str,
+        notification_id: &PaymentNotificationId,
+    ) -> Result<Option<PaymentNotificationRecord>, String> {
+        let query = format!("{NOTIFICATION_SELECT} WHERE tenant_id = $1 AND id = $2");
+        let row = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(notification_id.as_str())
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        row.map(notification_from_row).transpose()
+    }
+
+    async fn create_refund(
+        &self,
+        refund: PaymentRefundRecord,
+    ) -> Result<PaymentRefundRecord, String> {
+        let inserted = sqlx::query(
+            r#"INSERT INTO payment_refunds
+                 (id, tenant_id, attempt_id, out_refund_no, amount_minor, currency,
+                  status, provider_refund_id, idempotency_key, request_sha256,
+                  failure_code, failure_message, created_at, updated_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,to_timestamp($13),
+                       to_timestamp($13))
+               ON CONFLICT DO NOTHING"#,
+        )
+        .bind(refund.id.as_str())
+        .bind(&refund.tenant_id)
+        .bind(refund.attempt_id.as_str())
+        .bind(&refund.out_refund_no)
+        .bind(refund.amount_minor)
+        .bind(&refund.currency)
+        .bind(refund.status.as_str())
+        .bind(&refund.provider_refund_id)
+        .bind(&refund.idempotency_key)
+        .bind(&refund.request_sha256)
+        .bind(&refund.failure_code)
+        .bind(&refund.failure_message)
+        .bind(refund.created_at_unix as i64)
+        .execute(self.db.pool())
+        .await
+        .map_err(map_error)?
+        .rows_affected()
+            > 0;
+        if inserted {
+            return Ok(refund);
+        }
+        let query = format!(
+            "{REFUND_SELECT} WHERE tenant_id = $1 AND \
+             (out_refund_no = $2 OR (attempt_id = $3 AND idempotency_key = $4)) LIMIT 1"
+        );
+        let row = sqlx::query(&query)
+            .bind(&refund.tenant_id)
+            .bind(&refund.out_refund_no)
+            .bind(refund.attempt_id.as_str())
+            .bind(&refund.idempotency_key)
+            .fetch_one(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        let existing = refund_from_row(row)?;
+        if existing.request_sha256 != refund.request_sha256 {
+            return Err("PAYMENT_IDEMPOTENCY_CONFLICT: refund request differs".into());
+        }
+        Ok(existing)
+    }
+
+    async fn get_refund(
+        &self,
+        tenant_id: &str,
+        refund_id: &PaymentRefundId,
+    ) -> Result<Option<PaymentRefundRecord>, String> {
+        let query = format!("{REFUND_SELECT} WHERE tenant_id = $1 AND id = $2");
+        let row = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(refund_id.as_str())
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        row.map(refund_from_row).transpose()
+    }
+}

@@ -1,0 +1,94 @@
+mod memory;
+#[cfg(feature = "postgres")]
+mod postgres;
+
+pub use memory::MemoryPaymentStore;
+#[cfg(feature = "postgres")]
+pub use postgres::PgPaymentStore;
+
+use crate::model::{
+    PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
+    PaymentRefundRecord,
+};
+use forge_module_payment_api::{
+    PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
+    PaymentNotificationId, PaymentRefundId,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreateAttemptResult {
+    Created(PaymentAttemptRecord),
+    Existing(PaymentAttemptRecord),
+}
+
+impl CreateAttemptResult {
+    pub fn into_attempt(self) -> PaymentAttemptRecord {
+        match self {
+            Self::Created(attempt) | Self::Existing(attempt) => attempt,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreateNotificationResult {
+    Created(PaymentNotificationRecord),
+    Duplicate(PaymentNotificationRecord),
+}
+
+#[async_trait::async_trait]
+pub trait PaymentStore: Send + Sync {
+    async fn upsert_binding(&self, binding: PaymentBindingRecord) -> Result<(), String>;
+    async fn upsert_method(&self, method: PaymentMethodRecord) -> Result<(), String>;
+    async fn get_method(
+        &self,
+        tenant_id: &str,
+        method_id: &PaymentMethodId,
+    ) -> Result<Option<PaymentMethodRecord>, String>;
+    async fn get_binding_by_public_id(
+        &self,
+        public_id: &str,
+    ) -> Result<Option<PaymentBindingRecord>, String>;
+
+    async fn create_attempt(
+        &self,
+        attempt: PaymentAttemptRecord,
+    ) -> Result<CreateAttemptResult, String>;
+    async fn get_attempt(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+    ) -> Result<Option<PaymentAttemptRecord>, String>;
+    async fn transition_attempt(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+        expected: PaymentAttemptStatus,
+        next: PaymentAttemptStatus,
+        updated_at_unix: u64,
+    ) -> Result<PaymentAttemptRecord, String>;
+
+    async fn create_notification(
+        &self,
+        notification: PaymentNotificationRecord,
+    ) -> Result<CreateNotificationResult, String>;
+    async fn get_notification(
+        &self,
+        binding_id: &PaymentBindingId,
+        provider_event_id: &str,
+    ) -> Result<Option<PaymentNotificationRecord>, String>;
+    async fn get_notification_by_id(
+        &self,
+        tenant_id: &str,
+        notification_id: &PaymentNotificationId,
+    ) -> Result<Option<PaymentNotificationRecord>, String>;
+
+    async fn create_refund(
+        &self,
+        refund: PaymentRefundRecord,
+    ) -> Result<PaymentRefundRecord, String>;
+    async fn get_refund(
+        &self,
+        tenant_id: &str,
+        refund_id: &PaymentRefundId,
+    ) -> Result<Option<PaymentRefundRecord>, String>;
+}

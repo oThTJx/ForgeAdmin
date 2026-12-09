@@ -1,0 +1,222 @@
+use super::{CreateAttemptResult, CreateNotificationResult, PaymentStore};
+use crate::model::{
+    PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
+    PaymentRefundRecord,
+};
+use forge_module_payment_api::{
+    PaymentAttemptId, PaymentAttemptStatus, PaymentBindingId, PaymentMethodId,
+    PaymentNotificationId, PaymentRefundId,
+};
+use std::collections::BTreeMap;
+use tokio::sync::Mutex;
+
+#[derive(Default)]
+pub struct MemoryPaymentStore {
+    bindings: Mutex<BTreeMap<String, PaymentBindingRecord>>,
+    methods: Mutex<BTreeMap<(String, String), PaymentMethodRecord>>,
+    attempts: Mutex<BTreeMap<(String, String), PaymentAttemptRecord>>,
+    notifications: Mutex<BTreeMap<(String, String), PaymentNotificationRecord>>,
+    notification_ids: Mutex<BTreeMap<(String, String), PaymentNotificationRecord>>,
+    refunds: Mutex<BTreeMap<(String, String), PaymentRefundRecord>>,
+}
+
+impl MemoryPaymentStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+#[async_trait::async_trait]
+impl PaymentStore for MemoryPaymentStore {
+    async fn upsert_binding(&self, binding: PaymentBindingRecord) -> Result<(), String> {
+        self.bindings
+            .lock()
+            .await
+            .insert(binding.public_id.clone(), binding);
+        Ok(())
+    }
+
+    async fn upsert_method(&self, method: PaymentMethodRecord) -> Result<(), String> {
+        self.methods.lock().await.insert(
+            (method.tenant_id.clone(), method.id.as_str().to_string()),
+            method,
+        );
+        Ok(())
+    }
+
+    async fn get_method(
+        &self,
+        tenant_id: &str,
+        method_id: &PaymentMethodId,
+    ) -> Result<Option<PaymentMethodRecord>, String> {
+        Ok(self
+            .methods
+            .lock()
+            .await
+            .get(&(tenant_id.to_string(), method_id.as_str().to_string()))
+            .cloned())
+    }
+
+    async fn get_binding_by_public_id(
+        &self,
+        public_id: &str,
+    ) -> Result<Option<PaymentBindingRecord>, String> {
+        Ok(self.bindings.lock().await.get(public_id).cloned())
+    }
+
+    async fn create_attempt(
+        &self,
+        attempt: PaymentAttemptRecord,
+    ) -> Result<CreateAttemptResult, String> {
+        let mut guard = self.attempts.lock().await;
+        let out_key = (attempt.tenant_id.clone(), attempt.out_trade_no.clone());
+        if let Some(existing) = guard.get(&out_key) {
+            return if existing.request_sha256 == attempt.request_sha256 {
+                Ok(CreateAttemptResult::Existing(existing.clone()))
+            } else {
+                Err("PAYMENT_IDEMPOTENCY_CONFLICT: merchant order number reused".into())
+            };
+        }
+        let idem = guard.values().find(|existing| {
+            existing.tenant_id == attempt.tenant_id
+                && existing.source == attempt.source
+                && existing.payable_id == attempt.payable_id
+                && existing.idempotency_key == attempt.idempotency_key
+        });
+        if let Some(existing) = idem {
+            return if existing.request_sha256 == attempt.request_sha256 {
+                Ok(CreateAttemptResult::Existing(existing.clone()))
+            } else {
+                Err("PAYMENT_IDEMPOTENCY_CONFLICT: key reused with different request".into())
+            };
+        }
+        guard.insert(
+            (attempt.tenant_id.clone(), attempt.id.as_str().to_string()),
+            attempt.clone(),
+        );
+        Ok(CreateAttemptResult::Created(attempt))
+    }
+
+    async fn get_attempt(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+    ) -> Result<Option<PaymentAttemptRecord>, String> {
+        Ok(self
+            .attempts
+            .lock()
+            .await
+            .get(&(tenant_id.to_string(), attempt_id.as_str().to_string()))
+            .cloned())
+    }
+
+    async fn transition_attempt(
+        &self,
+        tenant_id: &str,
+        attempt_id: &PaymentAttemptId,
+        expected: PaymentAttemptStatus,
+        next: PaymentAttemptStatus,
+        updated_at_unix: u64,
+    ) -> Result<PaymentAttemptRecord, String> {
+        let mut guard = self.attempts.lock().await;
+        let attempt = guard
+            .get_mut(&(tenant_id.to_string(), attempt_id.as_str().to_string()))
+            .ok_or_else(|| "PAYMENT_NOT_FOUND".to_string())?;
+        if attempt.status != expected {
+            return Err(format!(
+                "PAYMENT_STATE_CONFLICT: expected {:?}, found {:?}",
+                expected, attempt.status
+            ));
+        }
+        attempt.status = next;
+        attempt.updated_at_unix = updated_at_unix;
+        Ok(attempt.clone())
+    }
+
+    async fn create_notification(
+        &self,
+        notification: PaymentNotificationRecord,
+    ) -> Result<CreateNotificationResult, String> {
+        let mut by_event = self.notifications.lock().await;
+        let event_key = (
+            notification.binding_id.as_str().to_string(),
+            notification.provider_event_id.clone(),
+        );
+        if let Some(existing) = by_event.get(&event_key) {
+            return Ok(CreateNotificationResult::Duplicate(existing.clone()));
+        }
+        by_event.insert(event_key, notification.clone());
+        self.notification_ids.lock().await.insert(
+            (
+                notification.tenant_id.clone(),
+                notification.id.as_str().to_string(),
+            ),
+            notification.clone(),
+        );
+        Ok(CreateNotificationResult::Created(notification))
+    }
+
+    async fn get_notification(
+        &self,
+        binding_id: &PaymentBindingId,
+        provider_event_id: &str,
+    ) -> Result<Option<PaymentNotificationRecord>, String> {
+        Ok(self
+            .notifications
+            .lock()
+            .await
+            .get(&(
+                binding_id.as_str().to_string(),
+                provider_event_id.to_string(),
+            ))
+            .cloned())
+    }
+
+    async fn get_notification_by_id(
+        &self,
+        tenant_id: &str,
+        notification_id: &PaymentNotificationId,
+    ) -> Result<Option<PaymentNotificationRecord>, String> {
+        Ok(self
+            .notification_ids
+            .lock()
+            .await
+            .get(&(tenant_id.to_string(), notification_id.as_str().to_string()))
+            .cloned())
+    }
+
+    async fn create_refund(
+        &self,
+        refund: PaymentRefundRecord,
+    ) -> Result<PaymentRefundRecord, String> {
+        let mut guard = self.refunds.lock().await;
+        if let Some(existing) = guard.values().find(|existing| {
+            existing.attempt_id == refund.attempt_id
+                && existing.idempotency_key == refund.idempotency_key
+        }) {
+            return if existing.request_sha256 == refund.request_sha256 {
+                Ok(existing.clone())
+            } else {
+                Err("PAYMENT_IDEMPOTENCY_CONFLICT: refund key reused".into())
+            };
+        }
+        guard.insert(
+            (refund.tenant_id.clone(), refund.id.as_str().to_string()),
+            refund.clone(),
+        );
+        Ok(refund)
+    }
+
+    async fn get_refund(
+        &self,
+        tenant_id: &str,
+        refund_id: &PaymentRefundId,
+    ) -> Result<Option<PaymentRefundRecord>, String> {
+        Ok(self
+            .refunds
+            .lock()
+            .await
+            .get(&(tenant_id.to_string(), refund_id.as_str().to_string()))
+            .cloned())
+    }
+}
