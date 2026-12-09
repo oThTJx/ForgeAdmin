@@ -11,25 +11,9 @@ use forge_module_ai_api::{
     AdapterId, AiError, MediaJobHandle, MediaJobState, ModelOutput, ModelRequest, OperationKind,
     ProviderFeedback, RealtimeRequest, RouteKey, Usage,
 };
-use forge_secret::SecretString;
 
+use crate::credential::CredentialLease;
 use crate::snapshot::{EndpointBinding, ModelDeployment, ProviderConnection};
-
-/// Short-lived credential material for one adapter call.
-#[derive(Clone)]
-pub struct CredentialLease {
-    pub credential_id: String,
-    pub secret: SecretString,
-}
-
-impl std::fmt::Debug for CredentialLease {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CredentialLease")
-            .field("credential_id", &self.credential_id)
-            .field("secret", &self.secret)
-            .finish()
-    }
-}
 
 #[derive(Clone, Copy, Default)]
 pub struct AdapterCallMeta<'a> {
