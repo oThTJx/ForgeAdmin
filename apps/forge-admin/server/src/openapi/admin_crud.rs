@@ -355,6 +355,16 @@ pub fn collect_host_admin_resources() -> Vec<AdminResourceSpec> {
                 .expect("affiliate contributions"),
         );
     }
+    #[cfg(feature = "module-ai")]
+    {
+        // Resource specs only — full AiModule::contribute needs HTTP state.
+        merge(ModuleContributions {
+            resources: forge_admin_runtime::AdminResourceContribution::from_resources(
+                forge_module_ai::resource_definitions(),
+            ),
+            ..ModuleContributions::default()
+        });
+    }
     contributions.validate().expect("valid contributions");
     contributions.resources.resources
 }

@@ -1,6 +1,6 @@
 # Forge AI Assistant Runtime Completion Design
 
-**Status:** Revised after architecture review; awaiting implementation approval  
+**Status:** Revised after architecture + plan consistency review; awaiting implementation approval  
 **Date:** 2026-12-09  
 **Owner:** AI Assistant + Capability Runtime  
 **Depends on:** ADR-021, ADR-022, ADR-025, ADR-026  
@@ -107,6 +107,21 @@ compatibility migration:
 
 This removes the cost and ambiguity of maintaining two state models, two
 approval stores and two tool protocols during development.
+
+## 2.3 Consistency Resolutions (post plan review)
+
+These resolutions override any earlier wording in this design or the plan that
+conflicts with them:
+
+| Topic | Resolution |
+|---|---|
+| `ToolSchema` wire shape | Carries `fingerprint: ToolContractFingerprint` (`schema_hash`, `policy_hash`, `origin`) plus `approval`. No duplicate top-level `schema_hash` / `origin` fields. |
+| Missing provider call ids | Fail closed on a completed model response. Streaming fragments may omit ids until the final assembled response; inventing durable call ids is forbidden. |
+| Effect dispatch | One leased `drive()` loop owns the run. It commits `TransitionResult` (state + events + outbox) then claims and executes its own outbox rows. There is no second competing effect worker. |
+| Approval wake | HTTP approval only CAS-writes the decision/event and `NOTIFY`s `assistant_run_wake` for that `run_id`. Resume happens only when a process acquires the lease and claims pending outbox / continues `drive()`. |
+| Product cutover | Tasks that delete the old loop, replace HTTP, and replace the Admin UI land as **one merge unit**. A branch that deletes the old engine without the new routes/UI is a failed cutover. |
+| Shared Capability rules | Interactive assistant and durable `/admin/runs` both call the same `invoke_capability_tool` helper for authz, schema, idempotency, approval gate, and audit ordering. |
+| Destructive preflight | Profile enablement of a Destructive tool without a configured independent-reviewer path fails closed at startup/preflight. |
 
 ## 3. Reference Project Review
 
@@ -439,7 +454,7 @@ assistant(final answer)
 rejected; the new format includes complete tool calls, origins, fingerprints,
 attempts and approval metadata from creation.
 
-`ToolSchema` also carries the stable approval flag for the advertised call:
+`ToolSchema` carries the approval policy and a single contract fingerprint:
 
 ```rust
 pub enum ToolOrigin {
@@ -461,23 +476,28 @@ pub enum AgentApprovalPolicy {
     IndependentReview,
 }
 
+pub struct ToolContractFingerprint {
+    pub schema_hash: String,
+    pub policy_hash: String,
+    pub origin: ToolOrigin,
+}
+
 pub struct ToolSchema {
     pub name: String,
     pub description: String,
     pub parameters: serde_json::Value,
     pub output_schema: Option<serde_json::Value>,
-    pub schema_hash: String,
+    pub fingerprint: ToolContractFingerprint,
     pub approval: AgentApprovalPolicy,
-    pub origin: ToolOrigin,
 }
 ```
 
 This is projection metadata derived from the Capability effect. It is not an
 authorization decision; execution-time checks remain authoritative.
 
-`PendingToolCall` carries the same `schema_hash`, `origin`, and approval policy,
-so approval and
-resume verify both schema and semantic version. A checksum alone cannot detect a
+`PendingToolCall` copies `schema_hash`, `origin`, and approval policy from the
+advertised `ToolSchema.fingerprint` / `approval`, so approval and resume verify
+both schema text and semantic version. A schema checksum alone cannot detect a
 Capability version bump whose schema text stayed unchanged.
 
 `provider_call_id` is what the assistant tool-call message and returned `tool`
@@ -488,10 +508,23 @@ Provider call-id reuse across turns therefore cannot collide.
 
 `schema_hash` is SHA-256 over RFC 8785 JCS bytes containing the tool name,
 description, input schema and optional output schema. Changing a description is a
-contract change because it changes model selection behavior.
+contract change because it changes model selection behavior. `policy_hash` covers
+permission demands, effect class, approval policy, idempotency and origin.
 
-No legacy origin exists. A run without a complete tool origin is an invalid run
-and cannot be loaded.
+No legacy origin exists. A run without a complete tool origin / fingerprint is an
+invalid run and cannot be loaded.
+
+Capability `ApprovalRequirement` maps to `AgentApprovalPolicy` exactly once at
+projection time:
+
+| ApprovalRequirement | AgentApprovalPolicy |
+|---|---|
+| None / Read-only path | `None` |
+| Confirm / Mutating or External | `ConfirmByActor` |
+| IndependentReview / Destructive | `IndependentReview` |
+
+Resume and approval use the durable `PendingToolCall.approval` and fingerprint;
+live catalog `ApprovalRequirement` is re-projected and must still match.
 
 ### 10.4 Tool Projection
 
@@ -502,13 +535,9 @@ pub struct CapabilityTool {
     pub approval: ApprovalRequirement,
     pub idempotency: IdempotencyClass,
 }
-
-pub struct ToolContractFingerprint {
-    pub schema_hash: String,
-    pub policy_hash: String,
-    pub origin: ToolOrigin,
-}
 ```
+
+`ToolContractFingerprint` is defined in §10.3 and stored on `ToolSchema`.
 
 Projection rejects:
 
@@ -608,7 +637,11 @@ The gateway request is built from structured messages:
 The model response may contain several tool calls. Each call becomes a
 `PendingToolCall` with the advertised `schema_hash`, `origin`, and approval flag.
 Unknown names, missing IDs, duplicate IDs, origin/version drift, or schema drift
-fail closed.
+fail closed. Streaming adapters may buffer tool-call fragments that temporarily
+omit a provider call id while the response is incomplete; the assembled
+`ModelCompleted` / `stream_complete` terminal response must still present a
+non-empty `provider_call_id` for every call. Server-invented durable call ids are
+forbidden.
 
 Calls execute in provider order. Forge does not claim that calls are independent
 or safe to parallelize without a dependency contract; concurrent execution is
@@ -790,6 +823,27 @@ Rules:
 10. a future `GraphDriver` reuses this reducer and transition contract rather
    than creating a second runtime.
 
+Effect dispatch ownership:
+
+```text
+reduce → TransitionResult { next_state, events, effects }
+  → save_fenced(state + events + PendingEffect outbox) in one transaction
+  → same leased drive() loop claims the next Pending outbox row
+  → execute CallModel / ExecuteTool
+  → finish_effect
+```
+
+`claim_next_effect` / `finish_effect` are methods on the store used **by the
+lease-owning `drive()` loop**, not a second competing worker process. Crash
+recovery re-acquires the lease and continues the same claim loop. Approval
+submission never claims or executes outbox effects.
+
+Reducer `AgentEvent` values are domain outputs. The assistant module maps each
+accepted `AgentEvent` into a durable `AssistantRunEvent` / SSE kind before
+append. `AgentStreamEvent` (if used inside `forge-agent`) is an ephemeral
+driver-facing alias and is never a second source of truth beside
+`assistant_run_event`.
+
 This deliberately borrows the useful LangGraph separation between state,
 transition, persistence and human interruption, while keeping Forge's
 Capability authorization and PostgreSQL recovery model authoritative.
@@ -922,9 +976,21 @@ the `assistant.approval.review` permission and rejects a decision from the run
 owner. A profile that enables a destructive tool without this reviewer path
 fails preflight.
 
-The approval HTTP handler only records the decision and emits/wakes the run. It
-does not invoke a tool. A worker must acquire the lease and revalidate authority,
-policy, fingerprint, approval expiry and arguments before resuming execution.
+The approval HTTP handler only records the decision and wakes the run. It does
+not invoke a tool and does not acquire an execution lease.
+
+Wake contract:
+
+1. CAS-update `ApprovalEntry` + run version + `approval_decided` event in one
+   transaction;
+2. `NOTIFY assistant_run_wake` with payload `run_id` (best-effort);
+3. any host process that observes the notification **or** the recovery scanner
+   that polls `AwaitingTools` / approved-pending runs acquires the lease;
+4. the lease owner calls `resume_run` / `drive()` which revalidates authority,
+   policy, fingerprint, approval expiry and arguments before executing tools.
+
+`Drop` of the HTTP handler task is irrelevant to wake durability: the durable
+decision plus recovery scan is sufficient if `NOTIFY` is lost.
 
 `ApprovalEntry` stores `requested_at_unix` and `expires_at_unix`. The driver
 applies the TTL when it persists the `AwaitingApproval` transition; expiry is
@@ -1114,9 +1180,12 @@ Replace the single non-streaming chat response with a run-oriented surface:
 | GET | `/admin/assistant/runs/{run_id}/events?after={seq}` | SSE replay plus live events |
 | POST | `/admin/assistant/runs/{run_id}/approval` | Approve or reject one pending call |
 | POST | `/admin/assistant/runs/{run_id}/cancel` | Request cancellation |
+| POST | `/admin/assistant/runs/{run_id}/reconcile` | Operator resolves `OutcomeUnknown` with authoritative result / no-effect |
+| POST | `/admin/assistant/runs/{run_id}/abandon` | Operator abandons an `OutcomeUnknown` run and clears the active claim |
 
-The customer surface exposes the equivalent run/event/approval contract under
-`/assistant/*` with customer session authentication and a narrower profile.
+The customer surface exposes the turn/history/events/approval/cancel contract
+under `/assistant/*` with customer session authentication and a narrower
+profile. Reconcile and abandon remain operator-only.
 
 Turn body:
 
@@ -1133,9 +1202,36 @@ Turn body:
 }
 ```
 
+Turn response:
+
+```json
+{
+  "conversation_id": "c_123",
+  "run_id": "run_456",
+  "status": "awaiting_model"
+}
+```
+
+`status` is the durable `AgentRunStatus` snake_case value at accept time
+(`awaiting_model`, `awaiting_tools`, `awaiting_approval`, `outcome_unknown`,
+`done`, `failed`, `cancelled`, or `running` while the lease is first acquired).
+
+GET conversation response:
+
+```json
+{
+  "conversation_id": "c_123",
+  "summary": "...",
+  "active_run_id": "run_456",
+  "active_run_status": "awaiting_approval",
+  "messages": [/* AssistantMessage payloads in message_seq order */]
+}
+```
+
 Starting a second turn while the thread has a run in `AwaitingApproval` returns
-`409 run_waiting_approval`; the client must approve, reject, or cancel first.
-For non-approval active runs, a second turn also returns `409 run_active`.
+HTTP `409` with body `{ "code": "run_waiting_approval" }`; the client must
+approve, reject, or cancel first. For non-approval active runs, a second turn
+returns `{ "code": "run_active" }`.
 
 Client conversation labels are namespaced by tenant, actor, and audience before
 persistence. A client cannot address another actor's thread by reusing a label;
@@ -1173,6 +1269,19 @@ Each event has `run_id`, `seq`, `kind`, `at`, and a typed payload; message/text
 events also carry `attempt_id`. The stream replays persisted events after
 `Last-Event-ID` or `after`, then follows live events. A reconnect never starts a
 model call or tool call except through the explicit recovery attempt protocol.
+
+`approval_required` payload fields (all required):
+
+```json
+{
+  "tool_call_key": "turn:2:call:call_123",
+  "origin": { "capability": { "id": "orders.dispatch", "version": "1.0.0" } },
+  "effect": "mutating",
+  "summary": "Dispatch order ord_123",
+  "arguments_preview": { "order_id": "ord_123" },
+  "expires_at_unix": 1733731200
+}
+```
 
 Replay protocol:
 
@@ -1418,8 +1527,9 @@ last persisted event sequence.
    unknown-outcome reconciliation.
 4. Bring streaming gateway governance and ModelAttempt recovery to parity with
    the proven non-streaming path.
-5. Cut operator/customer HTTP, SSE and UI over in one change; remove the old
-   chat loop.
+5. Cut operator/customer HTTP, SSE and Admin UI over as **one merge unit** with
+   deletion of the old chat loop/engine; a branch that deletes the engine
+   without shipping the new routes/UI is a failed cutover.
 6. Add forced-PostgreSQL CI, eval matrix and release evidence.
 7. Update operator docs and the AI platform status.
 

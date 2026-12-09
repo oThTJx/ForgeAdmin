@@ -45,6 +45,14 @@ long-lived business workflows and do not import LangChain/LangGraph or a clone.
 - No compatibility alias for `/admin/assistant/chat` after the frontend cutover.
 - This is a development-stage clean cutover: no dual Agent loop, no old table
   reader, no legacy tool origin, no migration shim.
+- Follow design §2.3 Consistency Resolutions: `ToolSchema.fingerprint` shape;
+  missing provider call ids fail closed (no server-invented durable ids); one
+  leased `drive()` owns outbox claim/execute; approval only CAS + `NOTIFY
+  assistant_run_wake`; Tasks 9–11 are one merge unit; shared
+  `invoke_capability_tool` for assistant and `/admin/runs`; destructive tools
+  without independent-review path fail preflight.
+- Shared RFC 8785 hashing lives only in
+  `forge_contracts::canonical::canonical_json_sha256`; no per-crate variants.
 - Do not commit unless the user explicitly asks.
 
 ## Review Focus
@@ -70,13 +78,16 @@ Task numbers identify independently reviewable work, not the order of first
 execution. Implement in this order:
 
 ```text
-2 → 4 → 3 → 5 → 6 → 7 → 8 → 9 → 1 → 10 → 11 → 12 → 13
+2 → 4 → 3 → 5 → 6 → 7 → 8 → (9 + 10 + 11) → 1 → 12 → 13
 ```
 
 Task 1 (streaming gateway governance) is an independent gateway track and may be
 developed in parallel, but it does not block proving the non-streaming Agent
-protocol with fake model/tools. Do not start HTTP/UI integration before Tasks 2–9
-pass together.
+protocol with fake model/tools. Do not start HTTP/UI integration before Tasks 2–8
+pass together. **Tasks 9, 10, and 11 land as one merge unit** (old engine
+deletion + new HTTP/SSE + Admin UI). Merging any one without the others is a
+failed cutover. Task 9 may use `ModelGateway::complete` until Task 1 activates
+`stream_complete`; do not block the cutover merge on streaming governance.
 
 ## File Map
 
@@ -89,7 +100,7 @@ pass together.
 | `crates/runtime/forge-assistant/src/tool_source.rs` | Source-neutral Capability/docs/MCP tool projection |
 | `crates/runtime/forge-agent/src/driver.rs` | Generic async model/tool/approval driver |
 | `crates/runtime/forge-agent/src/transition.rs` | Pure typed state-transition reducer |
-| `crates/runtime/forge-agent/src/effect.rs` | Explicit model/tool/approval/event effects |
+| `crates/runtime/forge-agent/src/effect.rs` | Explicit `CallModel` / `ExecuteTool` outbox effects only |
 | `crates/runtime/forge-agent/src/event_sink.rs` | Async durable-before-publish event boundary |
 | `crates/runtime/forge-assistant/src/agent_model.rs` | `AiGateway` ↔ `forge-agent` message bridge |
 | `crates/runtime/forge-assistant/src/turn.rs` | Assistant turn orchestration and ownership checks |
@@ -155,8 +166,9 @@ Assert:
 - interruption without final usage records `usage_unknown` and retains a
   reconcilable budget reservation;
 - duplicate terminal finalization cannot double-charge or double-write.
-- streamed tool-call fragments without provider call ids receive one deterministic
-  server-generated id per output index and keep it through completion.
+- streamed tool-call fragments may omit provider call ids only while incomplete;
+  the assembled terminal stream/response fails closed if any completed tool call
+  lacks a provider call id; inventing durable call ids is forbidden.
 
 - [ ] **Step 3: Run RED**
 
@@ -260,9 +272,9 @@ Expected: FAIL because `inline`, `description`, and schema methods do not exist.
 - [ ] **Step 3: Implement canonical schema hashing**
 
 Add `serde_jcs = "0.4"`, `sha2`, and `hex` as workspace dependencies. Provide
-one shared `canonical_json_sha256(&Value)` helper over RFC 8785 JCS bytes. Do not
-implement recursive object-key sorting in individual crates. Do not use a network
-resolver or external schema registry.
+one shared helper at `forge_contracts::canonical::canonical_json_sha256(&Value)`
+over RFC 8785 JCS bytes. Do not implement recursive object-key sorting in
+individual crates. Do not use a network resolver or external schema registry.
 
 - [ ] **Step 4: Implement descriptor fields and builder validation**
 
@@ -443,7 +455,15 @@ Tests must assert:
 - top-level non-object or `additionalProperties != false` →
   `PROJECTION_SCHEMA_UNSAFE`;
 - a checksum mismatch → `PROJECTION_SCHEMA_DRIFT`;
+- Destructive without required idempotency →
+  `PROJECTION_IDEMPOTENCY_REQUIRED`;
+- mutating/external/destructive without approval path →
+  `PROJECTION_APPROVAL_REQUIRED`;
 - Event capability remains unsupported.
+- a profile that allowlists a Destructive tool without an independent-reviewer
+  path fails closed at startup/preflight.
+- `ApprovalRequirement` maps to `AgentApprovalPolicy` exactly once
+  (None→None, Confirm→ConfirmByActor, IndependentReview→IndependentReview).
 - capability, docs, and external MCP sources all return `AssistantTool` with a
   strict local schema and stable source identity;
 - `docs.search` uses the trusted profile audience and does not expose an audience
@@ -738,10 +758,11 @@ impl AgentRunState {
 - `AgentMessage.tool_calls` stores the assistant response’s calls.
 - `ToolSchema.approval` is derived from the Capability projection and
   is copied into every `PendingToolCall`.
-- `ToolSchema.origin` carries Capability id/version or source identity into the
-  durable call.
+- `ToolSchema.fingerprint.origin` carries Capability id/version or source
+  identity into the durable call; there is no separate top-level
+  `ToolSchema.origin` / `ToolSchema.schema_hash` field.
 - `PendingToolCall` copies `origin`, `schema_hash`, and the approval requirement
-  from its advertised tool.
+  from its advertised tool's fingerprint and approval.
 - `tool_call_key` is `turn:{turn}:call:{provider_call_id}`. Tool messages use
   `provider_call_id`; ledger, approval, events and result correlation use
   `tool_call_key`.
@@ -955,6 +976,40 @@ pub struct DriverLimits {
     pub max_tool_result_bytes: usize,
 }
 
+pub enum ApprovalAction {
+    Execute,
+    NeedApproval,
+    Denied { reason: String },
+    AlreadyDecided { approved: bool },
+}
+
+pub enum DrainOutcome {
+    Executed { tool_call_key: ToolCallKey },
+    PausedForApproval { tool_call_keys: Vec<ToolCallKey> },
+    BatchComplete,
+    StoppedUnknown { tool_call_key: ToolCallKey, code: String },
+}
+
+pub struct ApprovalExecutor {
+    // no I/O; classifies durable pending calls + ApprovalEntry
+}
+
+impl ApprovalExecutor {
+    pub fn classify(
+        &self,
+        call: &PendingToolCall,
+        entry: Option<&ApprovalEntry>,
+    ) -> ApprovalAction;
+
+    /// Walk pending calls in provider order until the first undecided
+    /// approval-required call. Never invokes handlers itself; returns which
+    /// call the driver may put on the outbox as `ExecuteTool`.
+    pub fn next_executable(
+        &self,
+        state: &AgentRunState,
+    ) -> AgentContractResult<DrainOutcome>;
+}
+
 pub struct AgentDriver {
     pub model: Arc<dyn ModelGateway>,
     pub approvals: ApprovalExecutor,
@@ -995,6 +1050,13 @@ impl AgentDriver {
 - Illegal transitions fail without mutating state.
 - The reducer is the only state-transition authority; driver branches may not
   write `AgentRunState` directly.
+- Effect ownership: `drive()` (lease owner) commits `TransitionResult` then
+  **itself** claims/finishes outbox rows via `claim_next_effect` /
+  `finish_effect`. There is no second competing effect worker.
+- Outbox contains only `CallModel` / `ExecuteTool`. Events, waits, and
+  completion are state projections, never outbox jobs.
+- Idempotency keys for assistant tools are exactly
+  `assistant:{run_id}:{tool_call_key}`.
 - Every save uses `save_versioned` with the version loaded for this transition;
   a conflict aborts without applying the next model/tool action.
 - Driver state transitions use `save_fenced`; approval-only transitions use
@@ -1002,19 +1064,25 @@ impl AgentDriver {
 - State-changing events and the run version commit atomically through
   `save_versioned_with_events`; standalone text deltas use the event sink.
 - Every emitted event is durably appended by the sink before live publication.
+- Reducer `AgentEvent` maps to durable `AssistantRunEvent` in the assistant
+  module (`project_agent_event`); `AgentStreamEvent` is the driver-facing
+  ephemeral alias only.
 - The first implementation consumes `ModelGateway::complete`. Task 1 later adds
   `stream_complete` behind the same state transitions; no tool executes until a
-  complete model response is applied.
+  complete model response is applied. Missing provider call ids on a completed
+  response fail closed.
 - Each model call begins an attempt before provider I/O and finishes it with
   completed/failed/interrupted. Recovery opens a new attempt id when retrying.
-- `AwaitingTools` calls `ApprovalExecutor::drain_tools`.
+- `AwaitingTools` uses `ApprovalExecutor::next_executable` then enqueues
+  `ExecuteTool` effects; it does not bypass the outbox.
 - `AwaitingApproval` loads approval actions from durable pending calls.
 - Tool and model futures are raced with both local cancellation and durable
   `RunControl::wait_cancelled`.
 - `ToolExecutionContext` is constructed once per call and passed to every source;
   sources cannot reconstruct trusted fields.
 - Result size is capped after redaction; ledger keeps the allowed structured
-  result.
+  result. Defaults: `max_tool_result_bytes = 64 KiB` (model-exposed), stored
+  tool result cap 256 KiB, per design §13.3.
 
 - [ ] **Step 1: Write failing multi-round tests**
 
@@ -1110,8 +1178,15 @@ pub struct AssistantRunMetadata {
 }
 ```
 
-- `CapabilityInvokeContext` gains `TenantScope`, `run_id`, and `tool_call_key`.
+- `CapabilityInvokeContext` gains required `tenant: TenantScope` and optional
+  `run_id` / `tool_call_key` (`Option`). Interactive assistant tools always set
+  both; durable `/admin/runs` sets `run_id` and leaves `tool_call_key` unset
+  when not tool-scoped.
 - `ModuleContextBridge` uses `ctx.tenant`.
+- Assistant and durable-run paths both call the same `invoke_capability_tool`
+  helper so authz, schema, idempotency, approval gate, and audit ordering cannot
+  diverge (anti-goal #8). Add a shared-path test that asserts identical denial
+  ordering for a forged unauthorized invoke from both surfaces.
 - `AssistantRunMetadata` is stored under one versioned metadata key; do not
   scatter security-critical facts across ad hoc string keys.
 
@@ -1181,7 +1256,6 @@ pub struct AssistantThread {
     pub scope_key: String,
     pub audience: Audience,
     pub summary: String,
-    pub message_seq: u64,
     pub active_run_id: Option<String>,
     pub version: u64,
 }
@@ -1236,6 +1310,8 @@ pub enum AssistantRunEventKind {
     },
     ApprovalRequired {
         tool_call_key: String,
+        origin: ToolOrigin,
+        effect: EffectClass,
         summary: String,
         arguments_preview: serde_json::Value,
         expires_at_unix: u64,
@@ -1243,6 +1319,7 @@ pub enum AssistantRunEventKind {
     ApprovalDecided {
         tool_call_key: String,
         approved: bool,
+        decided_by_user_id: String,
     },
     RunFinished,
     RunCancelled,
@@ -1370,11 +1447,20 @@ pub trait AssistantAgentStore: Send + Sync {
 - Implement the single new `AgentRunStore` trait for the adapter; do not keep
   the old save/load trait alongside it.
 - Every row update checks the current lease token in the same SQL statement.
-- Add migration fragments for `assistant_thread` and `assistant_run_event`.
-- Reuse `forge_agent_runs` schema from `forge-agent-postgres::SCHEMA_SQL`; do
-  not copy the table definition.
+- Migration inventory (all required; match design §13.1–§13.2):
+  - alter `forge_agent_runs` with `tenant_id`, `scope_key`, `actor_user_id`;
+  - create `assistant_thread`;
+  - create `assistant_message` (canonical history; owns `message_seq`);
+  - create `assistant_run_event`;
+  - create `assistant_effect_outbox`;
+  - create `assistant_run_control`;
+  - create `assistant_run_lease`;
+  - create `assistant_model_attempt`.
+- Reuse `forge_agent_runs` base schema from `forge-agent-postgres::SCHEMA_SQL`;
+  do not copy the table definition.
 - Recovery scans expired leases and stale `InFlight` model/tool claims, marking
-  uncertain outcomes rather than replaying them.
+  uncertain outcomes rather than replaying them. A lost `NOTIFY` is recovered by
+  the same scanner for approved-pending / outbox-pending runs.
 
 - [ ] **Step 1: Write failing store tests**
 
@@ -1444,6 +1530,9 @@ soft-skip only when the documented environment is absent.
 ---
 
 ### Task 9: Build the Turn Service and Remove the Legacy Execution Stack
+
+> **Cutover merge unit:** Tasks 9 + 10 + 11 must ship together. Do not merge
+> engine deletion without the new HTTP/SSE routes and Admin UI.
 
 **Files:**
 - Create: `crates/runtime/forge-assistant/src/turn.rs`
@@ -1523,19 +1612,63 @@ pub struct AssistantTurnService {
 - Produces:
 
 ```rust
+pub struct TurnAccept {
+    pub conversation_id: String,
+    pub run_id: RunId,
+    pub status: AgentRunStatus,
+}
+
 pub async fn start_turn(
     &self,
     authority: AssistantAuthority,
     conversation_id: String,
     message: String,
     context: Option<AssistantPageContext>,
-) -> Result<RunId, AssistantTurnError>;
+) -> Result<TurnAccept, AssistantTurnError>;
+
+/// CAS decision + event, then NOTIFY `assistant_run_wake`. Never executes tools.
+pub async fn submit_approval(
+    &self,
+    authority: AssistantAuthority,
+    run_id: &str,
+    tool_call_key: ToolCallKey,
+    decision: ApprovalDecision,
+    reason: Option<String>,
+) -> Result<(), AssistantTurnError>;
+
+/// Lease owner only. Continues drive() / outbox claim loop after wake or recovery.
+pub async fn resume_run(
+    &self,
+    run_id: &str,
+    owner_id: &str,
+) -> Result<DriverOutcome, AssistantTurnError>;
+
+pub async fn cancel(
+    &self,
+    authority: AssistantAuthority,
+    run_id: &str,
+) -> Result<(), AssistantTurnError>;
+
+pub async fn reconcile_unknown(
+    &self,
+    authority: AssistantAuthority,
+    run_id: &str,
+    tool_call_key: ToolCallKey,
+    result: serde_json::Value,
+) -> Result<(), AssistantTurnError>;
+
+pub async fn abandon_unknown(
+    &self,
+    authority: AssistantAuthority,
+    run_id: &str,
+) -> Result<(), AssistantTurnError>;
 ```
 
-- Produces `submit_approval(authority, run_id, tool_call_key, decision)`; this
-  only records a decision/event and wakes a worker.
-- Produces `resume_run(run_id)` for a worker that has acquired the lease.
-- Produces `cancel(authority, run_id)`.
+- `submit_approval` only CAS-writes the decision/event and `NOTIFY`s
+  `assistant_run_wake` for that `run_id`. Lost NOTIFY is recovered by the
+  Task 8 scanner.
+- Host wiring listens on `assistant_run_wake` (and recovery poll) and calls
+  `resume_run` only after acquiring the lease.
 - Builds the run from persisted history, drives it, persists events, and finishes
   the thread.
 - Acquires a lease before driving and renews it while executing; fencing is
@@ -1543,11 +1676,15 @@ pub async fn start_turn(
 - Passes the active `FencingToken` into every driver transition and model/tool
   execution boundary.
 - Commits `TransitionResult` state, events and effect outbox atomically before
-  dispatching any effect.
-- Implements `AgentEventSink` by persisting before local broadcast.
+  the same `drive()` loop claims effects.
+- Implements `AgentEventSink` by projecting `AgentEvent` → `AssistantRunEvent`
+  and persisting before local broadcast.
 - Implements `RunControl` through durable cancel polling.
 - Runs an explicit async finalization path and leaves crash cleanup to the
   recovery scanner.
+- Until Task 1 lands, construct with `ModelGateway::complete` behind the
+  `StreamingModelGateway` trait (stream path returns unimplemented or falls back
+  to complete); product cutover does not wait on streaming governance.
 
 - [ ] **Step 1: Write failing end-to-end service tests**
 
@@ -1613,6 +1750,8 @@ Expected: PASS.
 
 ### Task 10: Replace Operator and Customer HTTP Surfaces With Run + SSE
 
+> **Cutover merge unit:** land with Task 9 and Task 11.
+
 **Files:**
 - Modify: `crates/modules/forge-module-assistant/src/http/operator.rs`
 - Modify: `crates/modules/forge-module-assistant/src/http/customer.rs`
@@ -1634,14 +1773,24 @@ GET  /admin/assistant/conversations/{conversation_id}
 GET  /admin/assistant/runs/{run_id}/events?after={seq}
 POST /admin/assistant/runs/{run_id}/approval
 POST /admin/assistant/runs/{run_id}/cancel
+POST /admin/assistant/runs/{run_id}/reconcile   (operator only)
+POST /admin/assistant/runs/{run_id}/abandon     (operator only)
 ```
 
-- Customer equivalents live under `/assistant/conversations/...`,
-  `/assistant/runs/...`, and use the customer session middleware.
+- Customer equivalents for turn/history/events/approval/cancel live under
+  `/assistant/conversations/...`, `/assistant/runs/...`, and use the customer
+  session middleware. Reconcile/abandon are operator-only.
 - POST turn body: `{ "message": "...", "context": AssistantPageContext? }`.
+- POST turn response: `{ "conversation_id", "run_id", "status" }`.
+- GET conversation response: `{ "conversation_id", "summary", "active_run_id",
+  "active_run_status", "messages": [...] }`.
 - Approval body: `{ "tool_call_key": "...", "decision": "approve|reject",
   "reason": "..." }`.
+- Conflict bodies: HTTP `409` with `{ "code": "run_waiting_approval" }` or
+  `{ "code": "run_active" }`.
 - SSE uses `text/event-stream`, `id: <seq>`, `event: <kind>`, and JSON `data`.
+- `approval_required` data must include `tool_call_key`, `origin`, `effect`,
+  `summary`, `arguments_preview`, `expires_at_unix`.
 
 - [ ] **Step 1: Write failing HTTP tests**
 
@@ -1649,18 +1798,21 @@ Assert:
 
 - unauthenticated request is rejected;
 - conversation ids are scoped to the authenticated user;
-- starting a turn returns a run id;
+- starting a turn returns `{ conversation_id, run_id, status }`;
+- GET conversation returns history + active run fields;
 - event replay works with `after` and `Last-Event-ID`;
 - conflicting `after` and `Last-Event-ID` returns `400`;
 - approval does not accept arguments from the client;
 - approval handler never invokes a tool; it only commits the decision/event and
-  wakes the leased worker;
+  `NOTIFY`s `assistant_run_wake`;
 - destructive approval by the run owner is rejected even if that user has
   `assistant.approval.review`;
 - cross-user/cross-tenant run access returns no run data;
-- active or approval-waiting conversation returns `409`, not an implicit reject;
+- active conversation returns `409` `{ "code": "run_active" }`; approval-waiting
+  returns `409` `{ "code": "run_waiting_approval" }`;
 - a cancel posted to an instance that does not own the run becomes visible to
   the owner through durable run control;
+- reconcile/abandon resolve or clear `OutcomeUnknown` on the operator surface only;
 - operator/customer routes use different authentication and profile authority;
 - page context is bounded and never grants access;
 - old `/admin/assistant/chat` is absent.
@@ -1712,6 +1864,9 @@ Expected: PASS.
 ---
 
 ### Task 11: Replace the Assistant UI With Context-Aware Reconnectable SSE Chat
+
+> **Cutover merge unit:** land with Task 9 and Task 10. Customer HTTP is covered
+> by Task 10; the product Admin UI lives only under `apps/forge-admin/web`.
 
 **Files:**
 - Modify: `apps/forge-admin/web/src/admin/shell/admin-api.ts`
@@ -1778,8 +1933,11 @@ Assert:
 - several tool cards render in order;
 - the current page/resource/record hint is displayed as context and is not shown
   as proof of access;
-- approval card submits only run id + tool call key + decision;
+- approval card shows origin, effect/risk, summary, redacted preview, expiry and
+  submits only run id + tool call key + decision;
 - an independent-review card shows that the initiating user cannot self-approve;
+- `409 run_waiting_approval` / `run_active` are surfaced without starting a
+  second turn;
 - reject removes pending state and shows denial;
 - reload restores history and active approval;
 - cancel stops the UI and keeps partial answer;
@@ -1842,6 +2000,7 @@ write-approval
 reject-write
 destructive-self-approval-denied
 destructive-independent-review
+destructive-preflight-missing-reviewer
 stale-approval
 revoked-permission-on-resume
 cross-tenant-resume
@@ -1852,14 +2011,17 @@ cancel-mid-run
 cross-instance-cancel
 docs-tool-same-driver
 mcp-tool-same-driver
+shared-capability-invoke-rules
 customer-tool-isolation
 page-context-does-not-grant-access
 stream-gateway-admission
 stream-fallback-before-first-event
 stream-no-fallback-after-first-event
+missing-provider-call-id-fails-closed
 lease-single-owner
 stale-fencing-token
 unknown-outcome-reconciliation
+unknown-outcome-abandon
 sse-watermark-gap-fill
 model-attempt-restart
 policy-fingerprint-drift
@@ -1930,12 +2092,16 @@ Expected: PASS.
 Document:
 
 - strict Capability schema/description requirements;
-- run/turn/event API;
-- approval ownership and rechecks;
+- run/turn/event API including turn/conversation DTOs and 409 codes;
+- approval ownership, wake/`NOTIFY`, and rechecks;
 - reconnect and cancel behavior;
+- OutcomeUnknown reconcile/abandon (operator);
 - the statement that chat uses `forge-agent`, not `forge-run`;
-- no raw SQL or model-selected tenant.
-- retention tombstones and backup-restore deletion reapplication.
+- no raw SQL or model-selected tenant;
+- retention tombstones and backup-restore deletion reapplication;
+- observability metrics from design §16 (runs, turns, approvals, denials,
+  unknown outcomes, TTFT/duration, token/cost) as the operator dashboard
+  contract even if some counters ship behind existing metrics seams.
 
 - [ ] **Step 2: Run docs checks**
 
@@ -2045,7 +2211,7 @@ Capture:
 | A36 driver executes effects only | 6, 12 |
 | A37 no external Agent runtime dependency | 6, 13 |
 | A38 future GraphDriver reuses the contract | 6, 13 |
-| A39 no old Agent/Assistant execution stack remains | 9, 13 |
+| A39 no old Agent/Assistant execution stack remains | 9–11, 13 |
 | A40 atomic state/event/effect commit | 4, 6, 8, 12 |
 | A41 immutable reducer | 6, 12 |
 | A42 approval does not execute | 9, 10, 12 |
@@ -2058,10 +2224,14 @@ Additional spec areas:
 
 | Spec area | Tasks |
 |---|---|
+| Design §2.3 consistency resolutions | 1, 3, 4, 6–12 |
+| Shared Capability invoke rules (anti-goal #8) | 3, 7, 12 |
+| Destructive independent-review preflight | 3, 10, 12 |
+| OutcomeUnknown reconcile/abandon | 9, 10, 12 |
 | Reference-project tradeoffs and selected architecture | 1–13 |
 | Interactive lifecycle and limits | 4, 6, 9 |
 | HTTP/SSE and frontend UX | 10, 11 |
-| Observability, ops docs, release evidence | 9, 12, 13 |
+| Observability metrics (§16) + ops docs + release evidence | 9, 12, 13 |
 
 ## Final Review Checklist
 
@@ -2070,7 +2240,12 @@ Additional spec areas:
   dispatches effects only.
 - [ ] State, events and pending executable effects commit atomically; model/tool
   outbox effects recover after a pre-dispatch crash.
-- [ ] Approval handlers never execute tools; only a fenced worker resumes.
+- [ ] Approval handlers never execute tools; only a fenced `drive()` resumes
+  after `NOTIFY` / recovery.
+- [ ] Tasks 9–11 landed as one cutover merge unit.
+- [ ] Missing provider call ids fail closed; no server-invented durable ids.
+- [ ] `ToolSchema` uses `fingerprint` only (no duplicate top-level hash/origin).
+- [ ] Assistant and `/admin/runs` share `invoke_capability_tool` rules.
 - [ ] No LangChain, LangGraph, Rust clone or second Agent/checkpoint runtime is
   in the Agent dependency graph.
 - [ ] The assistant model uses one RouteKey through `AiGateway`.
