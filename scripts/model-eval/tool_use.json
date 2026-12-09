@@ -1,5 +1,5 @@
 {
-  "purpose": "tool_use",
+  "route": "eval.tool_use",
   "cases": [
     {
       "id": "list-then-call",
