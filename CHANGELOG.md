@@ -30,6 +30,12 @@
 
 ### Changed
 
+- Upload policies are Admin-managed (global boundary + named purpose policies,
+  format catalog, content inspection). Deployment envelopes are
+  `FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES` and
+  `FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS`. Obsolete
+  `FORGE_MAX_UPLOAD_BYTES` / `FORGE_UPLOAD_EXTS` / `FORGE_UPLOAD_INTENT_TTL_SECS`
+  / `FORGE_STORAGE_QUOTA_BYTES` are no longer read.
 - File storage now defaults to an OpenDAL-backed local filesystem provider,
   supports runtime-selected S3/OSS-compatible providers with path/virtual-host
   addressing, streams uploads/downloads and SHA-256 verification, records

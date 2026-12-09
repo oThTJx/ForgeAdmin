@@ -114,10 +114,23 @@ source of truth for authorization.
 |----------|---------|-------|
 | `FORGE_STORAGE_LOCAL_ROOT` | `./data/files` | Deployment-owned local object root |
 | `FORGE_STORAGE_UPLOAD_SIGNING_KEY` | loopback dev key | HMAC key for local upload URLs; required off loopback, at least 32 bytes |
-| `FORGE_MAX_UPLOAD_BYTES` | `10485760` | Maximum object size |
-| `FORGE_UPLOAD_EXTS` | built-in allowlist | Comma-separated extension allowlist |
-| `FORGE_UPLOAD_INTENT_TTL_SECS` | `900` | Direct-upload intent lifetime |
-| `FORGE_STORAGE_QUOTA_BYTES` | `0` | Per-owner quota; zero is unlimited |
+| `FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES` | `536870912` (512 MiB) | Deployment envelope; Admin policies cannot exceed it |
+| `FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS` | `64000000` | Deployment envelope for image decode safety |
+
+Business upload limits are **not** environment variables. Configure them in
+Admin → File storage → Upload policies:
+
+- **Global boundary** — hard maximums for size, formats, image dimensions/pixels,
+  per-owner quota, and upload-intent TTL. Named policies may inherit or tighten
+  these values, never expand them.
+- **Named policies** — purpose-specific limits (for example `default`, `avatar`)
+  with optimistic `revision` checks on write.
+- **Format catalog** — server-owned JPEG/PNG/WebP/GIF/PDF/text/CSV/JSON/Office/ZIP
+  descriptors; uploads bind formats by extension and canonical MIME.
+
+`GET /admin/files/capabilities` exposes the effective `default` policy and
+format catalog for the Files page. Product surfaces bind a purpose on the
+server; clients do not choose policy keys.
 
 Local storage is the first-boot default. S3/OSS-compatible bucket, endpoint,
 region, path/virtual-host addressing, and credential mode are persisted in

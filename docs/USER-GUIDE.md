@@ -113,9 +113,13 @@ deployment and storage driver:
 
 - local storage serves private downloads through the application
 - Local and S3 uploads use expiring, owner-bound, size-bounded API-proxy intents
-- file size and extension allowlists are enforced by the server
+- file size, formats, and image limits come from Admin → File storage → Upload
+  policies (global boundary + named purpose policies)
 
-If an upload is rejected, check the configured maximum and allowed extensions
+If an upload is rejected, open Upload policies and check the boundary / default
+policy size and format catalog. Product surfaces bind purpose on the server;
+the Files library uses the effective `default` policy and shows dynamic size /
+format hints from `capabilities`.
 before retrying.
 
 ## Messaging

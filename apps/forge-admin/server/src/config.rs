@@ -613,6 +613,36 @@ pub fn validate_public_url(base: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Mutex, OnceLock};
+
+    fn env_lock() -> &'static Mutex<()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    #[test]
+    fn obsolete_upload_policy_environment_is_not_read() {
+        let _guard = env_lock().lock().expect("env lock");
+        // Safety: serialized behind env_lock for this test module.
+        unsafe {
+            std::env::set_var("FORGE_MAX_UPLOAD_BYTES", "1");
+            std::env::set_var("FORGE_UPLOAD_EXTS", "exe");
+            std::env::set_var("FORGE_UPLOAD_INTENT_TTL_SECS", "1");
+            std::env::set_var("FORGE_STORAGE_QUOTA_BYTES", "1");
+            std::env::remove_var("FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES");
+            std::env::remove_var("FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS");
+        }
+        let cfg = StorageConfig::from_env();
+        assert!(cfg.absolute_max_upload_bytes > 1);
+        assert_eq!(cfg.absolute_max_upload_bytes, 512 * 1024 * 1024);
+        assert_eq!(cfg.absolute_max_image_pixels, 64_000_000);
+        unsafe {
+            std::env::remove_var("FORGE_MAX_UPLOAD_BYTES");
+            std::env::remove_var("FORGE_UPLOAD_EXTS");
+            std::env::remove_var("FORGE_UPLOAD_INTENT_TTL_SECS");
+            std::env::remove_var("FORGE_STORAGE_QUOTA_BYTES");
+        }
+    }
 
     #[test]
     fn max_body_adds_base64_overhead() {

@@ -144,7 +144,7 @@ impl StorageConfig {
 pub fn validate_upload(
     name: &str,
     size: usize,
-    allowed_exts: &[String],
+    allowed_extensions: &[String],
     max_bytes: usize,
 ) -> Result<String, String> {
     if size == 0 {
@@ -158,7 +158,7 @@ pub fn validate_upload(
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())
         .ok_or_else(|| "file has no extension".to_string())?;
-    if !allowed_exts.iter().any(|a| a == &ext) {
+    if !allowed_extensions.iter().any(|a| a == &ext) {
         return Err(format!("extension .{ext} is not allowed"));
     }
     Ok(ext)

@@ -33,7 +33,7 @@ Invoke-RestMethod http://127.0.0.1:3020/ready
 | `[ai]` validation error | Invalid slim `[ai]` (`enabled` / `bootstrap_seed`) | Fix Profile TOML; configure connections in AI Admin |
 | `feature assistant ...` / missing credentials | Assistant compiled but no usable credential | Add vault credentials on an AI Connection |
 | Storage provider apply failed | Bucket/endpoint/credentials/addressing style invalid | Fix the provider in Admin → File storage and run save/test; the previous active provider remains selected |
-| Local upload URL rejected as expired | `FORGE_UPLOAD_INTENT_TTL_SECS` elapsed | Request a new upload intent |
+| Local upload URL rejected as expired | Upload-intent TTL from the Admin upload boundary elapsed | Request a new upload intent |
 | Redis cache driver error | `FORGE_CACHE_DRIVER=redis` without URL | Set `FORGE_REDIS_URL` or choose `none`/`memory` |
 
 ## Database and migrations
@@ -137,8 +137,8 @@ the conversation — do not start a second turn.
 
 | Symptom | Check |
 |---------|-------|
-| `413` on upload | `FORGE_MAX_UPLOAD_BYTES` and reverse-proxy body limit |
-| Upload extension rejected | `FORGE_UPLOAD_EXTS` |
+| `413` on upload | Admin upload boundary / named policy max size, deployment envelope `FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES`, and reverse-proxy body limit |
+| Upload format rejected | Admin upload boundary / named policy allowed formats (format catalog) |
 | WebSocket upgrade rejected | Origin allowlist, proxy Upgrade/Connection headers, and same-origin host |
 | SSE buffers/stalls | Disable proxy buffering and preserve `text/event-stream` |
 | `/docs` missing | Loopback-only default; set `FORGE_EXPOSE_DOCS=1` only when intended |

@@ -110,7 +110,10 @@ Cache is never authority for identity, permissions, user status, or sessions.
 | `forge-storage-s3` OpenDAL S3 adapter | **Adapter** | Path/virtual-host addressing, ambient/static/assume-role credentials |
 | Admin file routes + upload intents | **Experimental** | Metadata in Postgres; bytes stream through provider identity/fingerprint resolution |
 
-S3/OSS-compatible storage is configured at runtime in Admin → File storage. Intent TTL defaults to `FORGE_UPLOAD_INTENT_TTL_SECS=900`.
+S3/OSS-compatible storage is configured at runtime in Admin → File storage.
+Upload size/format/quota/intent TTL are Admin-managed upload policies; deployment
+envelopes use `FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES` and
+`FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS`.
 
 ## Named seeders (experimental)
 

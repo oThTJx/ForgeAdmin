@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "checksum": "e58c903f5b1847e3",
+  "checksum": "a496ed87f49f8803",
   "resources": [
     {
       "id": "activities",
@@ -423,1088 +423,6 @@
       ],
       "soft_delete_field": "deleted",
       "version_field": "version",
-      "slots": []
-    },
-    {
-      "id": "ai_budget_policy",
-      "version": 1,
-      "owner_id": "forge.module.ai",
-      "labels": null,
-      "identity": {
-        "primary_key": "id",
-        "label_field": null
-      },
-      "permissions": {
-        "access": "ai.budget.read",
-        "create": null,
-        "update": null,
-        "delete": null
-      },
-      "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_budget_policy.scope.all"
-        }
-      ],
-      "views": {
-        "list": {
-          "kind": "list",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "create": {
-          "kind": "create",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "edit": {
-          "kind": "edit",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "detail": {
-          "kind": "detail",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        }
-      },
-      "filters": [],
-      "relations": [],
-      "actions": [
-        {
-          "name": "create",
-          "kind": "record",
-          "permission": "ai.budget.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "delete",
-          "kind": "record",
-          "permission": "ai.budget.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "read",
-          "kind": "record",
-          "permission": "ai.budget.read",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "update",
-          "kind": "record",
-          "permission": "ai.budget.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        }
-      ],
-      "capabilities": {
-        "soft_delete": false,
-        "optimistic_lock": false,
-        "export": true,
-        "import": false,
-        "audit": true,
-        "idempotency": false
-      },
-      "hooks": [],
-      "migrations": [],
-      "saved_views": [],
-      "allowed_entries": [
-        "admin"
-      ],
-      "soft_delete_field": null,
-      "version_field": null,
-      "slots": []
-    },
-    {
-      "id": "ai_connection",
-      "version": 1,
-      "owner_id": "forge.module.ai",
-      "labels": null,
-      "identity": {
-        "primary_key": "id",
-        "label_field": null
-      },
-      "permissions": {
-        "access": "ai.connection.read",
-        "create": null,
-        "update": null,
-        "delete": null
-      },
-      "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_connection.scope.all"
-        }
-      ],
-      "views": {
-        "list": {
-          "kind": "list",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "create": {
-          "kind": "create",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "edit": {
-          "kind": "edit",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "detail": {
-          "kind": "detail",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        }
-      },
-      "filters": [],
-      "relations": [],
-      "actions": [
-        {
-          "name": "create",
-          "kind": "record",
-          "permission": "ai.connection.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "delete",
-          "kind": "record",
-          "permission": "ai.connection.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "read",
-          "kind": "record",
-          "permission": "ai.connection.read",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "test",
-          "kind": "record",
-          "permission": "ai.test",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "update",
-          "kind": "record",
-          "permission": "ai.connection.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        }
-      ],
-      "capabilities": {
-        "soft_delete": false,
-        "optimistic_lock": false,
-        "export": true,
-        "import": false,
-        "audit": true,
-        "idempotency": false
-      },
-      "hooks": [],
-      "migrations": [],
-      "saved_views": [],
-      "allowed_entries": [
-        "admin"
-      ],
-      "soft_delete_field": null,
-      "version_field": null,
-      "slots": []
-    },
-    {
-      "id": "ai_invocation",
-      "version": 1,
-      "owner_id": "forge.module.ai",
-      "labels": null,
-      "identity": {
-        "primary_key": "id",
-        "label_field": null
-      },
-      "permissions": {
-        "access": "ai.invocation.read",
-        "create": null,
-        "update": null,
-        "delete": null
-      },
-      "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_invocation.scope.all"
-        }
-      ],
-      "views": {
-        "list": {
-          "kind": "list",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "create": {
-          "kind": "create",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "edit": {
-          "kind": "edit",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "detail": {
-          "kind": "detail",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        }
-      },
-      "filters": [],
-      "relations": [],
-      "actions": [
-        {
-          "name": "list",
-          "kind": "page",
-          "permission": "ai.invocation.read",
-          "selection": "none",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": false,
-          "require_idempotency": false,
-          "transactional": false,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "read",
-          "kind": "record",
-          "permission": "ai.invocation.read",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        }
-      ],
-      "capabilities": {
-        "soft_delete": false,
-        "optimistic_lock": false,
-        "export": true,
-        "import": false,
-        "audit": false,
-        "idempotency": false
-      },
-      "hooks": [],
-      "migrations": [],
-      "saved_views": [],
-      "allowed_entries": [
-        "admin"
-      ],
-      "soft_delete_field": null,
-      "version_field": null,
-      "slots": []
-    },
-    {
-      "id": "ai_model",
-      "version": 1,
-      "owner_id": "forge.module.ai",
-      "labels": null,
-      "identity": {
-        "primary_key": "id",
-        "label_field": null
-      },
-      "permissions": {
-        "access": "ai.model.read",
-        "create": null,
-        "update": null,
-        "delete": null
-      },
-      "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_model.scope.all"
-        }
-      ],
-      "views": {
-        "list": {
-          "kind": "list",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "create": {
-          "kind": "create",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "edit": {
-          "kind": "edit",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "detail": {
-          "kind": "detail",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        }
-      },
-      "filters": [],
-      "relations": [],
-      "actions": [
-        {
-          "name": "conformance",
-          "kind": "record",
-          "permission": "ai.model.test",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "create",
-          "kind": "record",
-          "permission": "ai.model.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "delete",
-          "kind": "record",
-          "permission": "ai.model.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "discover",
-          "kind": "record",
-          "permission": "ai.model.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "read",
-          "kind": "record",
-          "permission": "ai.model.read",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "test",
-          "kind": "record",
-          "permission": "ai.model.test",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "update",
-          "kind": "record",
-          "permission": "ai.model.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        }
-      ],
-      "capabilities": {
-        "soft_delete": false,
-        "optimistic_lock": false,
-        "export": true,
-        "import": false,
-        "audit": true,
-        "idempotency": false
-      },
-      "hooks": [],
-      "migrations": [],
-      "saved_views": [],
-      "allowed_entries": [
-        "admin"
-      ],
-      "soft_delete_field": null,
-      "version_field": null,
-      "slots": []
-    },
-    {
-      "id": "ai_prompt",
-      "version": 1,
-      "owner_id": "forge.module.ai",
-      "labels": null,
-      "identity": {
-        "primary_key": "id",
-        "label_field": null
-      },
-      "permissions": {
-        "access": "ai.prompt.read",
-        "create": null,
-        "update": null,
-        "delete": null
-      },
-      "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_prompt.scope.all"
-        }
-      ],
-      "views": {
-        "list": {
-          "kind": "list",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "create": {
-          "kind": "create",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "edit": {
-          "kind": "edit",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "detail": {
-          "kind": "detail",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        }
-      },
-      "filters": [],
-      "relations": [],
-      "actions": [
-        {
-          "name": "archive",
-          "kind": "record",
-          "permission": "ai.prompt.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "create",
-          "kind": "record",
-          "permission": "ai.prompt.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "preview",
-          "kind": "page",
-          "permission": "ai.prompt.read",
-          "selection": "none",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": false,
-          "require_idempotency": false,
-          "transactional": false,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "publish",
-          "kind": "record",
-          "permission": "ai.prompt.publish",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "read",
-          "kind": "record",
-          "permission": "ai.prompt.read",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "update",
-          "kind": "record",
-          "permission": "ai.prompt.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        }
-      ],
-      "capabilities": {
-        "soft_delete": false,
-        "optimistic_lock": false,
-        "export": true,
-        "import": false,
-        "audit": true,
-        "idempotency": false
-      },
-      "hooks": [],
-      "migrations": [],
-      "saved_views": [],
-      "allowed_entries": [
-        "admin"
-      ],
-      "soft_delete_field": null,
-      "version_field": null,
-      "slots": []
-    },
-    {
-      "id": "ai_rate_limit_policy",
-      "version": 1,
-      "owner_id": "forge.module.ai",
-      "labels": null,
-      "identity": {
-        "primary_key": "id",
-        "label_field": null
-      },
-      "permissions": {
-        "access": "ai.rate_limit.read",
-        "create": null,
-        "update": null,
-        "delete": null
-      },
-      "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_rate_limit_policy.scope.all"
-        }
-      ],
-      "views": {
-        "list": {
-          "kind": "list",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "create": {
-          "kind": "create",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "edit": {
-          "kind": "edit",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "detail": {
-          "kind": "detail",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        }
-      },
-      "filters": [],
-      "relations": [],
-      "actions": [
-        {
-          "name": "create",
-          "kind": "record",
-          "permission": "ai.rate_limit.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "delete",
-          "kind": "record",
-          "permission": "ai.rate_limit.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "read",
-          "kind": "record",
-          "permission": "ai.rate_limit.read",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "update",
-          "kind": "record",
-          "permission": "ai.rate_limit.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        }
-      ],
-      "capabilities": {
-        "soft_delete": false,
-        "optimistic_lock": false,
-        "export": true,
-        "import": false,
-        "audit": true,
-        "idempotency": false
-      },
-      "hooks": [],
-      "migrations": [],
-      "saved_views": [],
-      "allowed_entries": [
-        "admin"
-      ],
-      "soft_delete_field": null,
-      "version_field": null,
-      "slots": []
-    },
-    {
-      "id": "ai_route",
-      "version": 1,
-      "owner_id": "forge.module.ai",
-      "labels": null,
-      "identity": {
-        "primary_key": "id",
-        "label_field": null
-      },
-      "permissions": {
-        "access": "ai.route.read",
-        "create": null,
-        "update": null,
-        "delete": null
-      },
-      "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_route.scope.all"
-        }
-      ],
-      "views": {
-        "list": {
-          "kind": "list",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "create": {
-          "kind": "create",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "edit": {
-          "kind": "edit",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "detail": {
-          "kind": "detail",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        }
-      },
-      "filters": [],
-      "relations": [],
-      "actions": [
-        {
-          "name": "create",
-          "kind": "record",
-          "permission": "ai.route.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "delete",
-          "kind": "record",
-          "permission": "ai.route.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "read",
-          "kind": "record",
-          "permission": "ai.route.read",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "resolve",
-          "kind": "record",
-          "permission": "ai.route.read",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "update",
-          "kind": "record",
-          "permission": "ai.route.write",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        }
-      ],
-      "capabilities": {
-        "soft_delete": false,
-        "optimistic_lock": false,
-        "export": true,
-        "import": false,
-        "audit": true,
-        "idempotency": false
-      },
-      "hooks": [],
-      "migrations": [],
-      "saved_views": [],
-      "allowed_entries": [
-        "admin"
-      ],
-      "soft_delete_field": null,
-      "version_field": null,
-      "slots": []
-    },
-    {
-      "id": "ai_usage",
-      "version": 1,
-      "owner_id": "forge.module.ai",
-      "labels": null,
-      "identity": {
-        "primary_key": "id",
-        "label_field": null
-      },
-      "permissions": {
-        "access": "ai.usage.read",
-        "create": null,
-        "update": null,
-        "delete": null
-      },
-      "fields": [],
-      "scopes": [
-        {
-          "key": "all",
-          "permission": "ai_usage.scope.all"
-        }
-      ],
-      "views": {
-        "list": {
-          "kind": "list",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "create": {
-          "kind": "create",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "edit": {
-          "kind": "edit",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        },
-        "detail": {
-          "kind": "detail",
-          "enabled": true,
-          "component_key": null,
-          "fields": [],
-          "labels": null
-        }
-      },
-      "filters": [],
-      "relations": [],
-      "actions": [
-        {
-          "name": "list",
-          "kind": "page",
-          "permission": "ai.usage.read",
-          "selection": "none",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": false,
-          "require_idempotency": false,
-          "transactional": false,
-          "visible": true,
-          "labels": null
-        },
-        {
-          "name": "read",
-          "kind": "record",
-          "permission": "ai.usage.read",
-          "selection": "single",
-          "input_schema": null,
-          "output_schema": null,
-          "confirm": false,
-          "require_audit": true,
-          "require_idempotency": false,
-          "transactional": true,
-          "visible": true,
-          "labels": null
-        }
-      ],
-      "capabilities": {
-        "soft_delete": false,
-        "optimistic_lock": false,
-        "export": true,
-        "import": false,
-        "audit": false,
-        "idempotency": false
-      },
-      "hooks": [],
-      "migrations": [],
-      "saved_views": [],
-      "allowed_entries": [
-        "admin"
-      ],
-      "soft_delete_field": null,
-      "version_field": null,
       "slots": []
     },
     {
@@ -4318,9 +3236,117 @@
           "labels": null
         },
         {
+          "key": "format",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
           "key": "id",
           "kind": "text",
           "nullable": false,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "image_height",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "image_pixels",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "image_width",
+          "kind": "int",
+          "nullable": true,
           "default": null,
           "validation": {
             "min_length": null,
@@ -4360,6 +3386,60 @@
           "list": "read_write",
           "form": "read_write",
           "detail": "read_write",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "policy_key",
+          "kind": "text",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
+          "filterable": true,
+          "sortable": true,
+          "searchable": false,
+          "exportable": true,
+          "importable": true,
+          "read_permission": null,
+          "write_permission": null,
+          "filter_operators": [],
+          "editor": null,
+          "labels": null
+        },
+        {
+          "key": "policy_revision",
+          "kind": "int",
+          "nullable": true,
+          "default": null,
+          "validation": {
+            "min_length": null,
+            "max_length": null,
+            "min": null,
+            "max": null,
+            "pattern": null,
+            "enum_values": []
+          },
+          "list": "read_only",
+          "form": "read_only",
+          "detail": "read_only",
           "filterable": true,
           "sortable": true,
           "searchable": false,
@@ -4491,6 +3571,7 @@
             "name",
             "size",
             "content_type",
+            "format",
             "uploaded_by",
             "created_at_unix"
           ],
@@ -4523,6 +3604,12 @@
             "stored_name",
             "size",
             "content_type",
+            "format",
+            "policy_key",
+            "policy_revision",
+            "image_width",
+            "image_height",
+            "image_pixels",
             "sha256",
             "uploaded_by",
             "created_at_unix"

@@ -113,7 +113,11 @@ async fn capabilities_expose_default_policy_and_format_catalog() {
     assert_eq!(response.status(), StatusCode::OK);
     let body = body_json(response).await;
     assert_eq!(body["default_policy"]["policy_key"], "default");
-    assert!(body.get("allowed_exts").is_none());
+    assert!(
+        body.as_object()
+            .map(|object| !object.keys().any(|key| key.ends_with("_exts")))
+            .unwrap_or(false)
+    );
     assert!(body["format_catalog"]
         .as_array()
         .unwrap()

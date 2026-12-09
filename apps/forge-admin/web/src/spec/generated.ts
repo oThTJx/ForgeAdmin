@@ -2,23 +2,15 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: ec29ad1808ea69c40ce6c9e824af9789021393b6aafa5289bad34818614041a8
+ * SHA-256: 52e73a1a85c87130ac563abe67003b7733bb1f3007023d67362821c4ed82ca2f
  */
 
 export const ADMIN_SCHEMA_VERSION = 1 as const;
-export const ADMIN_SCHEMA_CHECKSUM = "e58c903f5b1847e3" as const;
-export const ADMIN_SCHEMA_SHA256 = "ec29ad1808ea69c40ce6c9e824af9789021393b6aafa5289bad34818614041a8" as const;
+export const ADMIN_SCHEMA_CHECKSUM = "a496ed87f49f8803" as const;
+export const ADMIN_SCHEMA_SHA256 = "52e73a1a85c87130ac563abe67003b7733bb1f3007023d67362821c4ed82ca2f" as const;
 
 export const RESOURCE_IDS = [
   "activities",
-  "ai_budget_policy",
-  "ai_connection",
-  "ai_invocation",
-  "ai_model",
-  "ai_prompt",
-  "ai_rate_limit_policy",
-  "ai_route",
-  "ai_usage",
   "contacts",
   "customers",
   "messaging.campaigns",
@@ -43,7 +35,7 @@ export const RESOURCE_IDS = [
   "task.schedules",
 ] as const;
 
-export type ResourceId = "activities" | "ai_budget_policy" | "ai_connection" | "ai_invocation" | "ai_model" | "ai_prompt" | "ai_rate_limit_policy" | "ai_route" | "ai_usage" | "contacts" | "customers" | "messaging.campaigns" | "messaging.deliveries" | "messaging.inbox" | "opportunities" | "orders" | "products" | "storage.files" | "system.audit" | "system.depts" | "system.dict_items" | "system.dict_types" | "system.login_logs" | "system.menus" | "system.monitor" | "system.params" | "system.roles" | "system.sessions" | "system.users" | "task.jobs" | "task.schedules";
+export type ResourceId = "activities" | "contacts" | "customers" | "messaging.campaigns" | "messaging.deliveries" | "messaging.inbox" | "opportunities" | "orders" | "products" | "storage.files" | "system.audit" | "system.depts" | "system.dict_items" | "system.dict_types" | "system.login_logs" | "system.menus" | "system.monitor" | "system.params" | "system.roles" | "system.sessions" | "system.users" | "task.jobs" | "task.schedules";
 
 export type ActivitiesRow = {
     customer_id?: string;
@@ -65,70 +57,6 @@ export type ActivitiesInput = {
     owner_id?: string;
     subject: string;
     version?: number;
-};
-
-export type AiBudgetPolicyRow = {
-    // no fields
-};
-
-export type AiBudgetPolicyInput = {
-    // no writable fields
-};
-
-export type AiConnectionRow = {
-    // no fields
-};
-
-export type AiConnectionInput = {
-    // no writable fields
-};
-
-export type AiInvocationRow = {
-    // no fields
-};
-
-export type AiInvocationInput = {
-    // no writable fields
-};
-
-export type AiModelRow = {
-    // no fields
-};
-
-export type AiModelInput = {
-    // no writable fields
-};
-
-export type AiPromptRow = {
-    // no fields
-};
-
-export type AiPromptInput = {
-    // no writable fields
-};
-
-export type AiRateLimitPolicyRow = {
-    // no fields
-};
-
-export type AiRateLimitPolicyInput = {
-    // no writable fields
-};
-
-export type AiRouteRow = {
-    // no fields
-};
-
-export type AiRouteInput = {
-    // no writable fields
-};
-
-export type AiUsageRow = {
-    // no fields
-};
-
-export type AiUsageInput = {
-    // no writable fields
 };
 
 export type ContactsRow = {
@@ -282,8 +210,14 @@ export type ProductsInput = {
 export type StorageFilesRow = {
     content_type?: string;
     created_at_unix?: number;
+    format?: string;
     id: string;
+    image_height?: number;
+    image_pixels?: number;
+    image_width?: number;
     name: string;
+    policy_key?: string;
+    policy_revision?: number;
     sha256?: string;
     size?: number;
     stored_name?: string;
@@ -541,70 +475,6 @@ export type ResourceTypeMap = {
     actions: "create" | "delete" | "update";
     componentKeys: never;
   };
-  "ai_budget_policy": {
-    id: "ai_budget_policy";
-    row: AiBudgetPolicyRow;
-    input: AiBudgetPolicyInput;
-    fields: never;
-    actions: "create" | "delete" | "read" | "update";
-    componentKeys: never;
-  };
-  "ai_connection": {
-    id: "ai_connection";
-    row: AiConnectionRow;
-    input: AiConnectionInput;
-    fields: never;
-    actions: "create" | "delete" | "read" | "test" | "update";
-    componentKeys: never;
-  };
-  "ai_invocation": {
-    id: "ai_invocation";
-    row: AiInvocationRow;
-    input: AiInvocationInput;
-    fields: never;
-    actions: "list" | "read";
-    componentKeys: never;
-  };
-  "ai_model": {
-    id: "ai_model";
-    row: AiModelRow;
-    input: AiModelInput;
-    fields: never;
-    actions: "conformance" | "create" | "delete" | "discover" | "read" | "test" | "update";
-    componentKeys: never;
-  };
-  "ai_prompt": {
-    id: "ai_prompt";
-    row: AiPromptRow;
-    input: AiPromptInput;
-    fields: never;
-    actions: "archive" | "create" | "preview" | "publish" | "read" | "update";
-    componentKeys: never;
-  };
-  "ai_rate_limit_policy": {
-    id: "ai_rate_limit_policy";
-    row: AiRateLimitPolicyRow;
-    input: AiRateLimitPolicyInput;
-    fields: never;
-    actions: "create" | "delete" | "read" | "update";
-    componentKeys: never;
-  };
-  "ai_route": {
-    id: "ai_route";
-    row: AiRouteRow;
-    input: AiRouteInput;
-    fields: never;
-    actions: "create" | "delete" | "read" | "resolve" | "update";
-    componentKeys: never;
-  };
-  "ai_usage": {
-    id: "ai_usage";
-    row: AiUsageRow;
-    input: AiUsageInput;
-    fields: never;
-    actions: "list" | "read";
-    componentKeys: never;
-  };
   "contacts": {
     id: "contacts";
     row: ContactsRow;
@@ -673,7 +543,7 @@ export type ResourceTypeMap = {
     id: "storage.files";
     row: StorageFilesRow;
     input: StorageFilesInput;
-    fields: "content_type" | "created_at_unix" | "id" | "name" | "sha256" | "size" | "stored_name" | "uploaded_by";
+    fields: "content_type" | "created_at_unix" | "format" | "id" | "image_height" | "image_pixels" | "image_width" | "name" | "policy_key" | "policy_revision" | "sha256" | "size" | "stored_name" | "uploaded_by";
     actions: "create" | "delete";
     componentKeys: never;
   };
@@ -785,14 +655,6 @@ export type ResourceTypeMap = {
 
 export const RESOURCES = {
   "activities": {"id":"activities","accessPermission":"activities.access","ownerId":"forge.module.crm","fields":["customer_id","deleted","due_at","id","kind","opportunity_id","owner_id","subject","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "ai_budget_policy": {"id":"ai_budget_policy","accessPermission":"ai.budget.read","ownerId":"forge.module.ai","fields":[],"actions":["create","delete","read","update"],"componentKeys":[]} as const,
-  "ai_connection": {"id":"ai_connection","accessPermission":"ai.connection.read","ownerId":"forge.module.ai","fields":[],"actions":["create","delete","read","test","update"],"componentKeys":[]} as const,
-  "ai_invocation": {"id":"ai_invocation","accessPermission":"ai.invocation.read","ownerId":"forge.module.ai","fields":[],"actions":["list","read"],"componentKeys":[]} as const,
-  "ai_model": {"id":"ai_model","accessPermission":"ai.model.read","ownerId":"forge.module.ai","fields":[],"actions":["conformance","create","delete","discover","read","test","update"],"componentKeys":[]} as const,
-  "ai_prompt": {"id":"ai_prompt","accessPermission":"ai.prompt.read","ownerId":"forge.module.ai","fields":[],"actions":["archive","create","preview","publish","read","update"],"componentKeys":[]} as const,
-  "ai_rate_limit_policy": {"id":"ai_rate_limit_policy","accessPermission":"ai.rate_limit.read","ownerId":"forge.module.ai","fields":[],"actions":["create","delete","read","update"],"componentKeys":[]} as const,
-  "ai_route": {"id":"ai_route","accessPermission":"ai.route.read","ownerId":"forge.module.ai","fields":[],"actions":["create","delete","read","resolve","update"],"componentKeys":[]} as const,
-  "ai_usage": {"id":"ai_usage","accessPermission":"ai.usage.read","ownerId":"forge.module.ai","fields":[],"actions":["list","read"],"componentKeys":[]} as const,
   "contacts": {"id":"contacts","accessPermission":"contacts.access","ownerId":"forge.module.crm","fields":["customer_id","deleted","dept_id","email","id","name","owner_id","phone","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "customers": {"id":"customers","accessPermission":"customers.access","ownerId":"forge.module.crm","fields":["deleted","dept_id","id","industry","name","owner_id","status","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "messaging.campaigns": {"id":"messaging.campaigns","accessPermission":"messaging.campaign.read","ownerId":"forge.module.messaging","fields":["id","status","title"],"actions":[],"componentKeys":[]} as const,
@@ -801,7 +663,7 @@ export const RESOURCES = {
   "opportunities": {"id":"opportunities","accessPermission":"opportunities.access","ownerId":"forge.module.crm","fields":["amount","customer_id","deleted","dept_id","id","owner_id","stage","title","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "orders": {"id":"orders","accessPermission":"orders.access","ownerId":"forge.module.orders","fields":["deleted","dept_id","id","owner_id","qty","site","status","tenant_id","title","version"],"actions":["cancel","create","delete","mark_paid","update"],"componentKeys":[]} as const,
   "products": {"id":"products","accessPermission":"products.access","ownerId":"forge.module.crm","fields":["deleted","dept_id","id","name","owner_id","price","sku","unit","version"],"actions":["create","delete","update"],"componentKeys":[]} as const,
-  "storage.files": {"id":"storage.files","accessPermission":"storage.access","ownerId":"forge.module.storage","fields":["content_type","created_at_unix","id","name","sha256","size","stored_name","uploaded_by"],"actions":["create","delete"],"componentKeys":[]} as const,
+  "storage.files": {"id":"storage.files","accessPermission":"storage.access","ownerId":"forge.module.storage","fields":["content_type","created_at_unix","format","id","image_height","image_pixels","image_width","name","policy_key","policy_revision","sha256","size","stored_name","uploaded_by"],"actions":["create","delete"],"componentKeys":[]} as const,
   "system.audit": {"id":"system.audit","accessPermission":"audit.read","ownerId":"forge.module.system","fields":["action","actor_user_id","after","at_unix","before","id","record_id","resource_id"],"actions":[],"componentKeys":[]} as const,
   "system.depts": {"id":"system.depts","accessPermission":"system.dept.access","ownerId":"forge.module.system","fields":["id","name","parent_id","sort","status"],"actions":["create","delete","update"],"componentKeys":[]} as const,
   "system.dict_items": {"id":"system.dict_items","accessPermission":"system.dict.access","ownerId":"forge.module.system","fields":["id","label","label_i18n","sort","type_code","value"],"actions":["create","delete","update"],"componentKeys":[]} as const,

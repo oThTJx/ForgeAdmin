@@ -176,12 +176,17 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
   `FORGE_STORAGE_LOCAL_ROOT` (default `./data/files`).
 - S3/OSS-compatible storage is configured at runtime in Admin → File storage.
   No Cargo rebuild or storage-specific environment variables are required.
-- Signed upload intent TTL: `FORGE_UPLOAD_INTENT_TTL_SECS` (default `900`).
+- Upload size, formats, quota, image limits, and intent TTL are Admin-managed
+  (File storage → Upload policies). Obsolete env vars
+  `FORGE_MAX_UPLOAD_BYTES`, `FORGE_UPLOAD_EXTS`, `FORGE_UPLOAD_INTENT_TTL_SECS`,
+  and `FORGE_STORAGE_QUOTA_BYTES` are ignored; use deployment envelopes
+  `FORGE_STORAGE_ABSOLUTE_MAX_UPLOAD_BYTES` /
+  `FORGE_STORAGE_ABSOLUTE_MAX_IMAGE_PIXELS` only for hard ceilings.
 - Upload routes: `POST /admin/files/upload-url`,
   `PUT /files/upload?token=...` for local proxy uploads, and
   `POST /admin/files/{intent_id}/complete`.
-- Completion streams hash verification; oversized/mismatched objects are
-  deleted best-effort.
+- Completion streams content inspection + hash verification; oversized,
+  mismatched, or policy-violating objects are deleted best-effort.
 - Host migration `20-file-storage-backend-identity` records provider and
   fingerprint on files and intents.
 - Host migration `21-file-intent-cleanup-state` adds cleanup lease/error state;
