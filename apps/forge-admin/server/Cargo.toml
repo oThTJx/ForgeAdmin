@@ -28,12 +28,8 @@ module-case-analysis = ["dep:forge-module-case-analysis", "agent-run"]
 # Optional unified AI model gateway Module (Tasks 15+).
 module-ai = ["dep:forge-module-ai", "dep:forge-model-providers"]
 # First-class assistant Module (operator/customer chat + KB).
-module-assistant = [
-    "dep:forge-module-assistant",
-    "forge-module-assistant/kb",
-    "forge-module-assistant/postgres",
-    "module-ai",
-]
+# Compiles the Module; Profile must still enable it (e.g. profile.assistant.toml).
+module-assistant = ["dep:forge-module-assistant", "module-ai"]
 # Non-admin profile modules (compiled into the single host binary).
 profile-health = ["dep:forge-module-health"]
 profile-worker = ["dep:forge-module-worker"]
@@ -43,10 +39,6 @@ otel = ["forge-obs/otel", "forge-web-axum/otel"]
 storage-s3 = ["forge-storage-s3/live"]
 # Read-only MCP over HTTP (`POST /mcp`); off by default.
 mcp-http = ["dep:forge-mcp"]
-# Compatibility alias: compiles `forge.module.assistant` into the binary.
-# Routes appear only when the Profile enables the Module (e.g. profile.assistant.toml).
-assistant = ["module-assistant"]
-assistant-kb = ["module-assistant"]
 # Durable agent runs (Plan 5); off by default. Enables Postgres RunStore.
 agent-run = ["dep:forge-run", "forge-run/postgres"]
 

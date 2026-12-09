@@ -8,36 +8,8 @@ bundles = ["base", "admin"]
 enabled = true
 bootstrap_seed = "default"
 
-# Optional assistant policy. Compiling `--features assistant` only makes the
-# Module available; this default Profile does NOT enable forge.module.assistant.
-# Use apps/forge-admin/profile.assistant.toml (bundles includes "assistant") or
-# an explicit Module row to mount chat/KB routes.
-[assistant.operator]
-instructions = "You are the Forge operator assistant. Use the docs.search tool for product guidance and never invent SQL."
-locale = "zh-CN"
-timezone = "Asia/Shanghai"
-sources = ["capabilities", "docs"]
-# Explicit allowlist — empty means no tools (least privilege).
-tools = ["docs.search"]
-[assistant.operator.escalation]
-max_turns = 20
-handoff_queue = "ops"
-
-[assistant.customer]
-instructions = "You help the signed-in customer with public product documentation. Never claim access to account data until a customer data source is configured."
-locale = "zh-CN"
-timezone = "Asia/Shanghai"
-sources = ["docs"]
-tools = ["docs.search"]
-[assistant.customer.escalation]
-max_turns = 10
-handoff_queue = "support"
-
-# Knowledge base policy for forge.module.assistant (when Profile-enabled).
-[assistant.knowledge]
-enabled = true
-tool = "docs.search"
-index = "scripts/kb/out/index.json"
+# Assistant Module is opt-in: use apps/forge-admin/profile.assistant.toml
+# (bundles += "assistant") with --features module-assistant.
 
 # Optional durable agent runs (Plan 5). Ignored unless built with `--features agent-run`
 # (case-analysis tracer also needs `module-case-analysis`).

@@ -7,15 +7,10 @@ rust-version.workspace = true
 description = "First-class AI assistant Module (forge.module.assistant)"
 publish = false
 
-[features]
-default = ["kb", "postgres"]
-kb = ["forge-assistant/kb"]
-postgres = ["forge-assistant/postgres"]
-
 [dependencies]
 forge-kernel = { workspace = true }
 forge-module-ai-api = { workspace = true }
-forge-assistant = { workspace = true }
+forge-assistant = { workspace = true, features = ["kb", "postgres"] }
 forge-compose = { workspace = true }
 forge-agent = { workspace = true }
 forge-assembly = { workspace = true }

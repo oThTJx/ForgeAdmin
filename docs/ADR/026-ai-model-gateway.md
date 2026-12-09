@@ -46,9 +46,9 @@ Forge's authority for RouteKey, prompts, budgets, secrets, or audit.
 - `forge-module-ai-api` is the only cross-module AI dependency.
 - Assistant (`forge.module.assistant`), Runs, and business modules call
   RouteKeys; they never name upstream models. Assistant is a first-class Module
-  (not Host-owned HTTP); it depends on AI via descriptor + seam
-  `ai.model_gateway`, and Host only supplies typed `AssistantRuntimeSlot` +
-  `SharedAiGateway` (no `NoopAiGateway` on the assistant path).
+  compiled with `module-assistant` and Profile-enabled; it depends on AI via
+  descriptor + seam `ai.model_gateway`. Host only supplies typed
+  `AssistantRuntimeSlot` + `SharedAiGateway` (no `NoopAiGateway` on this path).
 - Integrations keeps vault/secret implementation but loses AI policy ownership.
 - Distributed rate-limit sidecars may implement `AdmissionController` later;
   unimplemented backends are not configured and do not silently fall back.

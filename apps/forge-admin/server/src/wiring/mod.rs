@@ -1,9 +1,6 @@
 //! Host wiring slices — `host::build` only orchestrates.
 
 pub mod admin;
-/// Durable-run wiring (Admin AI HTTP is owned by `forge.module.ai`;
-/// assistant chat/KB by `forge.module.assistant`).
-pub mod ai;
 #[cfg(feature = "module-ai")]
 pub mod ai_runtime;
 #[cfg(feature = "agent-run")]
@@ -28,3 +25,9 @@ pub mod route_mount;
 pub mod runs_contrib;
 pub mod seeds;
 pub mod storage;
+
+/// Durable-run wiring entry (assistant chat/KB is owned by `forge.module.assistant`).
+#[cfg(feature = "agent-run")]
+pub mod ai {
+    pub use crate::wiring::ai_runs::{build_agent_runs, AgentRunHandles};
+}

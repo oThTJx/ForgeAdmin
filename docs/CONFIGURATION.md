@@ -200,7 +200,7 @@ bootstrap_seed = "default"
 `bootstrap_seed = "default"` applies the code-owned seed **only** when the
 control plane is empty. Runtime AI Admin still requires Cargo feature
 `module-ai` plus an enabled `forge.module.ai` row. Assistant chat additionally
-needs `module-assistant` (alias `assistant`) **and** a Profile that enables
+needs `module-assistant` **and** a Profile that enables
 `forge.module.assistant` (see `profile.assistant.toml`).
 
 ## Feature and policy matrix
@@ -214,16 +214,17 @@ needs `module-assistant` (alias `assistant`) **and** a Profile that enables
 | Product mall | `module-mall` | Enable distribution and mall in a Bundle |
 | Product affiliate | `module-affiliate` | Enable distribution and affiliate in a Bundle |
 | Unified AI gateway Module | `module-ai` | Enable `forge.module.ai`; slim `[ai]` |
-| Operator/customer assistant + KB | `assistant` (= `module-assistant`, implies `module-ai`) | Enable `forge.module.assistant` via `assistant` Bundle / `profile.assistant.toml`; `[assistant.*]` policy |
+| Operator/customer assistant + KB | `module-assistant` (implies `module-ai`) | Enable `forge.module.assistant` via `assistant` Bundle / `profile.assistant.toml`; `[assistant.*]` policy |
 | Durable agent runs | `agent-run` | `[agent.runs]` |
 | Case-analysis **Proof** tracer (optional) | `module-case-analysis` | Not a product module; Bundle `case-analysis` + `[agent.runs]`; menu reuses Runs |
 | Read-only HTTP MCP | `mcp-http` | No extra profile section |
 | S3 object storage | `storage-s3` | `FORGE_STORAGE_DRIVER=s3` |
 | OTLP export | `otel` | `FORGE_OTLP_ENDPOINT` |
 
-Default Admin Profile keeps assistant **disabled** so a binary without
-`module-assistant` still boots. Compiling `--features assistant` alone does not
-mount routes until the Profile enables the Module.
+Default Admin Profile omits the assistant Bundle and `[assistant.*]` policy so a
+binary without `module-assistant` still boots. Compiling
+`--features module-assistant` alone does not mount routes until the Profile
+enables the Module.
 
 ## Production checklist
 

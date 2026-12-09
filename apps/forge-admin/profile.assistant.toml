@@ -9,7 +9,7 @@ enabled = true
 bootstrap_seed = "default"
 
 # Opt-in assistant Module (forge.module.assistant). Requires a binary built with
-# `--features assistant` (or `module-assistant`) and `forge.module.ai` enabled.
+# `--features module-assistant` (pulls `module-ai`) and `forge.module.ai` enabled.
 [assistant.operator]
 instructions = "You are the Forge operator assistant. Use the docs.search tool for product guidance and never invent SQL."
 locale = "zh-CN"

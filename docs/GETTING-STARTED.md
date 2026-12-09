@@ -137,7 +137,7 @@ Common examples:
 
 ```powershell
 # Assistant + KB: compile the Module, then enable it via Profile
-cargo run -p forge-admin-server --features assistant -- `
+cargo run -p forge-admin-server --features module-assistant -- `
   --profile apps/forge-admin/profile.assistant.toml
 
 # Read-only HTTP MCP endpoint

@@ -87,10 +87,11 @@ must still fail closed). See [ops/BACKUP.md](ops/BACKUP.md).
 
 - Chat / KB HTTP and menus move from Host (`forge.host.assistant` /
   `forge.host.kb`) to first-class Module `forge.module.assistant`.
-- Cargo feature `assistant` is a compatibility alias for `module-assistant`
-  (implies `module-ai`). Compiling the feature alone does **not** enable routes.
-- Default Admin Profile stays valid without the Module. To enable:
-  `--features assistant -- --profile apps/forge-admin/profile.assistant.toml`
+- Cargo feature is `module-assistant` (implies `module-ai`). Compiling it alone
+  does **not** enable routes.
+- Default Admin Profile stays valid without the Module and without
+  `[assistant.*]` policy. To enable:
+  `--features module-assistant -- --profile apps/forge-admin/profile.assistant.toml`
   (or an explicit Module row + `assistant` Bundle).
 - **Hard constraint on first upgraded boot that runs menu sync:** enable
   `forge.module.assistant` (so Module migration local version **1** remaps

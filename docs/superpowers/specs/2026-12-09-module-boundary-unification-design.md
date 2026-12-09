@@ -232,38 +232,26 @@ Required module dependencies are auto-added when the descriptor exists.
 Missing, disabled, cyclic, or contract-incompatible dependencies fail before
 Module construction, migrations, or listener binding.
 
-### 6. Feature and Profile compatibility
+### 6. Feature and Profile activation
 
-The new Cargo feature is `module-assistant`. The existing `assistant` feature
-becomes a compatibility alias:
+Canonical Cargo feature:
 
 ```toml
-module-assistant = [
-  "dep:forge-module-assistant",
-  "forge-module-assistant/kb",
-  "forge-module-assistant/postgres",
-  "module-ai",
-]
-assistant = ["module-assistant"]
+module-assistant = ["dep:forge-module-assistant", "module-ai"]
 ```
 
-Feature availability only trims the binary. It does not enable a Module.
-Profiles enable `forge.module.assistant`.
+No `assistant` / `assistant-kb` aliases. Feature availability only trims the
+binary; it does not enable a Module. Profiles enable `forge.module.assistant`.
 
 Add `bundles/assistant.bundle.toml` and embed it in `admin_embedded()` so the
 default binary can resolve an opt-in embedded Profile. A Profile opts in with
 `bundles = ["base", "admin", "assistant"]` or an explicit Module row. The AI
 Module is auto-added from the assistant descriptor.
 
-Keep the default `apps/forge-admin/profile.toml` free of the assistant Module;
-the default feature set does not compile it. Add
-`apps/forge-admin/profile.assistant.toml` for assistant builds. This keeps
-default boots valid while providing a checked-in profile that pairs the
-`module-assistant` feature with runtime enablement.
-
-This is an intentional compatibility change: building with `--features
-assistant` without enabling the assistant Module no longer exposes assistant
-routes. Documentation and release notes must state this explicitly.
+Keep the default `apps/forge-admin/profile.toml` free of the assistant Module
+and free of `[assistant.*]` policy. Add
+`apps/forge-admin/profile.assistant.toml` for assistant builds so compile-time
+availability and runtime enablement stay paired.
 
 ### 7. Error semantics
 

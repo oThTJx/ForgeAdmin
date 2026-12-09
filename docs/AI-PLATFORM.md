@@ -19,7 +19,7 @@ AI-related behavior is opt-in at compile time:
 | Feature | Enables | Requires at runtime |
 |---------|---------|---------------------|
 | `module-ai` | Unified AI Module (control plane, Admin HTTP, migrations) | Module enabled + slim `[ai]` |
-| `assistant` / `module-assistant` | First-class `forge.module.assistant` (chat + KB; implies `module-ai`) | Enable Module via `assistant` Bundle / `profile.assistant.toml` + `[assistant.*]` |
+| `module-assistant` | First-class `forge.module.assistant` (chat + KB; implies `module-ai`) | Enable Module via `assistant` Bundle / `profile.assistant.toml` + `[assistant.*]` |
 | `mcp-http` | Read-only MCP endpoint at `POST /mcp` | An authenticated session |
 | `agent-run` | Durable run store, run trigger, review endpoint | `[agent.runs]` |
 | `module-case-analysis` | Optional **Proof** case-analysis run tracer (not product CCC) | `agent-run`, case-analysis Bundle/Profile, `[agent.runs]` |
@@ -29,7 +29,7 @@ Example builds:
 
 ```powershell
 cargo run -p forge-admin-server --features module-ai
-cargo run -p forge-admin-server --features assistant -- `
+cargo run -p forge-admin-server --features module-assistant -- `
   --profile apps/forge-admin/profile.assistant.toml
 cargo run -p forge-admin-server --features mcp-http
 cargo run -p forge-admin-server --features agent-run

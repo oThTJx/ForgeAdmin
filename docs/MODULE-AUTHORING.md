@@ -75,9 +75,9 @@ See also [`scripts/ai-authoring/WIRING-CHECKLIST.md`](../scripts/ai-authoring/WI
 
 ### Assistant Module (`forge.module.assistant`)
 
-- Cargo: `--features assistant` (alias of `module-assistant`; pulls `module-ai`).
-- Profile: default Admin Profile does **not** enable the Module. Use
-  `apps/forge-admin/profile.assistant.toml` (`bundles = ["base", "admin", "assistant"]`)
-  or an explicit Module row.
+- Cargo: `--features module-assistant` (pulls `module-ai`).
+- Profile: default Admin Profile does **not** enable the Module and does not
+  carry `[assistant.*]`. Use `apps/forge-admin/profile.assistant.toml`
+  (`bundles = ["base", "admin", "assistant"]`) or an explicit Module row.
 - Descriptor depends on `forge.module.ai` and requires seam `ai.model_gateway`.
 - Compiling the feature alone does not mount chat/KB routes.

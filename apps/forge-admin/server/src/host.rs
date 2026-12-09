@@ -341,10 +341,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         .any(|row| row.enable && row.module == forge_module_assistant::MODULE_ID);
     #[cfg(feature = "module-assistant")]
     let assistant_slot = if assistant_enabled {
-        let gateway = shared_ai_gateway.clone().ok_or_else(|| {
-            "forge.module.assistant requires SharedAiGateway (enable forge.module.ai)".to_string()
-        })?;
-        let _ = gateway; // validated presence; initialize uses shared_ai_gateway later
+        if shared_ai_gateway.is_none() {
+            return Err(
+                "forge.module.assistant requires SharedAiGateway (enable forge.module.ai)"
+                    .to_string(),
+            );
+        }
         Some(
             forge_module_assistant::AssistantRuntimeSlot::new(resolved.assistant.clone())
                 .map_err(|e| format!("assistant runtime slot: {e}"))?,
@@ -433,7 +435,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let uow: Arc<dyn AdminUnitOfWork> = Arc::new(db.clone());
     // Keep a copy for OpenAPI CRUD docs — `build_runtime` consumes the vec.
     let openapi_resources = modules.resources.clone();
-    let mut admin_rt = wiring::admin::build_runtime(
+    let admin_rt = wiring::admin::build_runtime(
         audit.clone(),
         uow,
         outbox.appender.clone(),
@@ -442,28 +444,33 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         tenant_mode,
         &config.tenant_unscoped_allow,
     )?;
-    #[cfg(feature = "orders")]
-    {
-        let orders_on = resolved
-            .modules
-            .iter()
-            .any(|row| row.enable && row.module == forge_module_orders::MODULE_ID);
-        if orders_on {
-            let exec: Arc<dyn forge_data::Executor> = Arc::new(db.clone());
-            forge_module_orders::register_lifecycle_actions(&mut admin_rt, exec);
+    let admin_rt = {
+        #[allow(unused_mut)]
+        let mut admin_rt = admin_rt;
+        #[cfg(feature = "orders")]
+        {
+            let orders_on = resolved
+                .modules
+                .iter()
+                .any(|row| row.enable && row.module == forge_module_orders::MODULE_ID);
+            if orders_on {
+                let exec: Arc<dyn forge_data::Executor> = Arc::new(db.clone());
+                forge_module_orders::register_lifecycle_actions(&mut admin_rt, exec);
+            }
         }
-    }
-    #[cfg(feature = "module-mall")]
-    {
-        let mall_on = resolved
-            .modules
-            .iter()
-            .any(|row| row.enable && row.module == forge_module_mall::MODULE_ID);
-        if mall_on {
-            let exec: Arc<dyn forge_data::Executor> = Arc::new(db.clone());
-            forge_module_mall::register_actions(&mut admin_rt, exec);
+        #[cfg(feature = "module-mall")]
+        {
+            let mall_on = resolved
+                .modules
+                .iter()
+                .any(|row| row.enable && row.module == forge_module_mall::MODULE_ID);
+            if mall_on {
+                let exec: Arc<dyn forge_data::Executor> = Arc::new(db.clone());
+                forge_module_mall::register_actions(&mut admin_rt, exec);
+            }
         }
-    }
+        admin_rt
+    };
     let admin: AppAdmin = Arc::new(admin_rt);
 
     let sessions_dyn: SharedSessions = sessions;

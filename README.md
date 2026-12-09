@@ -68,7 +68,7 @@ enable the Module (or policy) in the Profile:
 
 ```bash
 # Operator/customer assistant + KB (needs OPENAI_API_KEY / provider env)
-cargo run -p forge-admin-server --features assistant -- \
+cargo run -p forge-admin-server --features module-assistant -- \
   --profile apps/forge-admin/profile.assistant.toml
 
 # Durable agent runs (+ optional case-analysis tracer)

@@ -95,10 +95,6 @@ Assert-Same "module-assistant" `
     (Get-ModuleList @("--no-default-features", "--features", "module-assistant")) `
     ($core + @("forge.module.ai", "forge.module.assistant"))
 
-Assert-Same "assistant" `
-    (Get-ModuleList @("--no-default-features", "--features", "assistant")) `
-    ($core + @("forge.module.ai", "forge.module.assistant"))
-
 $all = $core + @(
     "forge.module.affiliate",
     "forge.module.ai",

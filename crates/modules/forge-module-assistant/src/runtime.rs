@@ -169,24 +169,26 @@ impl AssistantRuntimeSlot {
                     .map_err(|e| format!("assistant capability tools: {e}"))?,
             )];
 
+            // Schema for conversation + KB FTS is owned by MigrationContribution
+            // (local versions 2/3). Do not dual-create tables at initialize.
             let kb = if self.inner.has_knowledge {
-                let cfg = knowledge_section(self.inner.raw.as_ref()).unwrap_or(
-                    crate::config::KnowledgeTable {
-                        enabled: Some(true),
-                        tool: Some("docs.search".into()),
-                        index: Some("scripts/kb/out/index.json".into()),
-                    },
-                );
+                let cfg = knowledge_section(self.inner.raw.as_ref()).ok_or_else(|| {
+                    "assistant knowledge flag set but [assistant.knowledge] is missing".to_string()
+                })?;
                 let enabled = cfg.enabled.unwrap_or(true);
-                let tool = cfg.tool.unwrap_or_else(|| "docs.search".into());
+                let tool = cfg
+                    .tool
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or_else(|| "docs.search".into());
                 let index_rel = cfg
                     .index
-                    .unwrap_or_else(|| "scripts/kb/out/index.json".into());
+                    .filter(|p| !p.trim().is_empty())
+                    .ok_or_else(|| {
+                        "[assistant.knowledge].index is required when knowledge is enabled"
+                            .to_string()
+                    })?;
                 let index = resolve_kb_index_path(&index_rel);
                 let src = forge_assistant::PgDocsToolSource::new(db);
-                src.ensure_schema()
-                    .await
-                    .map_err(|e| format!("kb schema: {e}"))?;
                 if enabled && index.exists() {
                     src.load_index_file(&index)
                         .await
@@ -201,10 +203,6 @@ impl AssistantRuntimeSlot {
             let model: Arc<dyn forge_assistant::ModelLoop> =
                 Arc::new(GatewayModelLoop::operator_chat(gateway));
             let store = Arc::new(PgConversationStore::new(db));
-            store
-                .ensure_schema()
-                .await
-                .map_err(|e| format!("assistant conversation schema: {e}"))?;
             let runtime = Arc::new(AssistantRuntime::new(model, sources, store));
 
             let operator = profiles

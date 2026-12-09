@@ -20,7 +20,6 @@ pub use runtime::{
     AssistantRuntimeSlot, AssistantRuntimeState, AssistantStartupError, CustomerRuntimeState,
     OperatorRuntimeState,
 };
-pub use store::{PgConversationStore, SCHEMA_SQL};
 
 /// Menu seeds for Host fixtures (include KB when `include_kb`).
 pub fn contributed_menu_seeds(include_kb: bool) -> Vec<forge_admin_runtime::MenuSeed> {
@@ -47,10 +46,6 @@ pub struct AssistantModule {
 
 pub fn build(runtime: AssistantRuntimeSlot) -> ModuleResult<Arc<dyn ContributedModule>> {
     Ok(Arc::new(AssistantModule { runtime }))
-}
-
-pub fn describe(module_id: &str) -> Option<ModuleDescriptor> {
-    (module_id == MODULE_ID).then(catalog_descriptor)
 }
 
 impl Module for AssistantModule {

@@ -2,7 +2,7 @@
 
 use forge_compose::{
     dump_profile, load_resolved_with_catalog, select_profile_source, EmbeddedProfile,
-    ProfileManifest, ResolvedProfile,
+    ResolvedProfile,
 };
 use forge_model::load_ai_profile_value;
 use std::path::PathBuf;
@@ -74,9 +74,4 @@ pub fn check_profile_text(
 /// Embedded default profile TOML (for tests / docs tooling).
 pub fn embedded_profile_toml() -> &'static str {
     ADMIN_PROFILE_TOML
-}
-
-/// Parse a ProfileManifest from embedded admin TOML (tests).
-pub fn embedded_manifest() -> Result<ProfileManifest, String> {
-    toml::from_str(ADMIN_PROFILE_TOML).map_err(|e| format!("parse embedded profile: {e}"))
 }
