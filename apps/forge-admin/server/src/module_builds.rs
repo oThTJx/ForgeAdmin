@@ -54,8 +54,7 @@ pub fn forge_module_member(host: &HostServices) -> ModuleResult<Arc<dyn Contribu
     forge_module_member::build(
         slots.members.clone(),
         slots.wechat.clone(),
-        slots.sms.clone(),
-        slots.sms_codes.clone(),
+        slots.verification.clone(),
     )
 }
 

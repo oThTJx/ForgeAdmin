@@ -374,6 +374,12 @@ pub enum VerificationDeliveryError {
 
 pub trait VerificationDelivery: Send + Sync {
     fn channel(&self) -> VerificationChannel;
+    fn select_mode<'a>(
+        &'a self,
+        _destination: &'a str,
+    ) -> VerificationFuture<'a, VerificationDeliveryMode> {
+        Box::pin(async { Ok(VerificationDeliveryMode::Live) })
+    }
     fn send<'a>(
         &'a self,
         request: &'a VerificationRequest,

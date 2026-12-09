@@ -116,7 +116,9 @@ impl VerificationSecret {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChallengeVerification {
-    Verified,
+    Verified {
+        mode: VerificationDeliveryMode,
+    },
     Invalid { remaining_attempts: u8 },
     NotFound,
 }
@@ -175,6 +177,7 @@ pub trait VerificationRateLimitStore: Send + Sync {
 struct MemoryChallenge {
     code_hash: String,
     attempts: u8,
+    mode: VerificationDeliveryMode,
     provider_request_id: Option<String>,
     expires_at: u64,
     last_sent_at: u64,
@@ -218,6 +221,7 @@ impl VerificationChallengeStore for MemoryVerificationChallengeStore {
             MemoryChallenge {
                 code_hash,
                 attempts: 0,
+                mode,
                 provider_request_id: None,
                 expires_at,
                 last_sent_at: now,
@@ -263,8 +267,9 @@ impl VerificationChallengeStore for MemoryVerificationChallengeStore {
             .ct_eq(candidate_code_hash.as_bytes())
             .into()
         {
+            let mode = challenge.mode;
             challenges.remove(&key);
-            return Ok(ChallengeVerification::Verified);
+            return Ok(ChallengeVerification::Verified { mode });
         }
         let challenge = challenges.get_mut(&key).expect("challenge remains present");
         challenge.attempts = challenge.attempts.saturating_add(1);

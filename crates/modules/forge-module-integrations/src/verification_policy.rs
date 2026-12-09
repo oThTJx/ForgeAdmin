@@ -155,7 +155,9 @@ impl VerificationTestInbox for MemoryVerificationTestInbox {
             .cipher
             .encrypt(code.as_bytes())
             .map_err(|error| error.to_string())?;
-        self.messages.lock().await.insert(
+        let mut messages = self.messages.lock().await;
+        messages.retain(|_, stored| stored.message.challenge_key != challenge_key);
+        messages.insert(
             id.clone(),
             StoredTestMessage {
                 message: VerificationTestMessage {

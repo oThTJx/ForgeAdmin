@@ -1,20 +1,23 @@
 //! Public `/member/auth/*` routes (C-end).
 
 use crate::store::{
-    oauth_dry_run, sms_dry_run, Member, SharedMembers, SharedSmsCodes, SharedSmsLimiter,
-    SharedWeChatLogin,
+    oauth_dry_run, Member, SharedMembers, SharedWeChatLogin,
 };
-use crate::SharedMemberSms;
-use axum::extract::{Path, Query, State};
+use crate::verification_service::{
+    VerificationServiceError, VerificationServiceSlot,
+};
+use axum::extract::{ConnectInfo, FromRequestParts, Path, Query, State};
+use axum::http::request::Parts;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_admin_runtime::SharedAudit;
-use forge_module_messaging_api::SmsMessage;
+use forge_module_messaging_api::VerificationChannel;
 use forge_web_axum::{PublicRouterContribution, RouteCatalog, RouterContribution, WebError};
 use http::{HeaderMap, Method};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
+use std::{net::SocketAddr, sync::Arc};
 use uuid::Uuid;
 
 const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
@@ -22,11 +25,13 @@ const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 fn member_json(m: &Member) -> Value {
     json!({
         "id": m.id,
+        "email": m.email,
         "mobile": m.mobile,
         "nickname": m.nickname,
         "avatar": m.avatar,
         "status": m.status,
         "last_login_at": m.last_login_at,
+        "test_only": m.test_only,
     })
 }
 
@@ -82,23 +87,65 @@ async fn extract_bearer(headers: &http::HeaderMap) -> Result<Option<String>, Web
     Ok(Some(token.trim().to_string()))
 }
 
-fn client_ip(headers: &http::HeaderMap) -> String {
-    headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .or_else(|| {
-            headers
-                .get("x-real-ip")
-                .and_then(|v| v.to_str().ok())
+pub trait ClientAddressResolver: Send + Sync {
+    fn resolve(&self, headers: &http::HeaderMap, peer: Option<SocketAddr>) -> String;
+}
+
+#[derive(Clone, Copy)]
+struct PeerAddress(Option<SocketAddr>);
+
+impl<S> FromRequestParts<S> for PeerAddress
+where
+    S: Send + Sync,
+{
+    type Rejection = std::convert::Infallible;
+
+    fn from_request_parts(
+        parts: &mut Parts,
+        _state: &S,
+    ) -> impl std::future::Future<Output = Result<Self, Self::Rejection>> + Send {
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ConnectInfo(peer)| *peer);
+        async move { Ok(Self(peer)) }
+    }
+}
+
+pub struct DefaultClientAddressResolver {
+    trust_forwarded: bool,
+}
+
+impl DefaultClientAddressResolver {
+    pub fn new(trust_forwarded: bool) -> Self {
+        Self { trust_forwarded }
+    }
+}
+
+impl ClientAddressResolver for DefaultClientAddressResolver {
+    fn resolve(&self, headers: &http::HeaderMap, peer: Option<SocketAddr>) -> String {
+        if self.trust_forwarded {
+            if let Some(value) = headers
+                .get("x-forwarded-for")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.split(',').next())
                 .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-        })
-        .unwrap_or_else(|| "unknown".into())
+                .filter(|value| !value.is_empty())
+            {
+                return value.to_string();
+            }
+            if let Some(value) = headers
+                .get("x-real-ip")
+                .and_then(|value| value.to_str().ok())
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                return value.to_string();
+            }
+        }
+        peer.map(|peer| peer.ip().to_string())
+            .unwrap_or_else(|| "unknown".into())
+    }
 }
 
 async fn me(
@@ -118,87 +165,109 @@ async fn me(
 }
 
 #[derive(Deserialize)]
-struct SmsSendIn {
-    mobile: String,
+struct VerificationSendIn {
+    channel: VerificationChannel,
+    destination: String,
 }
 
-async fn sms_send(
+async fn verification_send(
     headers: HeaderMap,
-    State(sms): State<SharedMemberSms>,
-    State(codes): State<SharedSmsCodes>,
-    State(limiter): State<SharedSmsLimiter>,
-    Json(body): Json<SmsSendIn>,
+    PeerAddress(peer): PeerAddress,
+    State(verification): State<VerificationServiceSlot>,
+    State(client_address): State<Arc<dyn ClientAddressResolver>>,
+    Json(body): Json<VerificationSendIn>,
 ) -> Result<Json<Value>, WebError> {
-    let mobile = body.mobile.trim().to_string();
-    if mobile.len() < 6 {
-        return Err(WebError::BadRequest("invalid mobile".into()));
-    }
-    let ip = client_ip(&headers);
-    limiter
-        .check_send(&mobile, &ip)
+    let ip = client_address.resolve(&headers, peer);
+    let result = verification
+        .0
+        .send(body.channel, &body.destination, &ip)
         .await
-        .map_err(WebError::BadRequest)?;
-    // Codes are never echoed in the HTTP response (even in dry-run).
-    let code = format!("{:06}", Uuid::new_v4().as_u128() % 1_000_000);
-    codes
-        .put(&mobile, &code, 300)
-        .await
-        .map_err(WebError::Internal)?;
-    sms.send_message(&SmsMessage::plain(
-        &mobile,
-        format!("Forge login code: {code}"),
-    ))
-    .await
-    .map_err(|e| WebError::Internal(e.to_string()))?;
+        .map_err(verification_web_error)?;
     Ok(Json(json!({
         "ok": true,
-        "dry_run": sms_dry_run(),
+        "delivery": match result.delivery_mode {
+            forge_module_messaging_api::VerificationDeliveryMode::Live => "live",
+            forge_module_messaging_api::VerificationDeliveryMode::Test => "test",
+        },
+        "expires_at": result.expires_at,
     })))
 }
 
 #[derive(Deserialize)]
-struct SmsLoginIn {
-    mobile: String,
+struct VerificationLoginIn {
+    channel: VerificationChannel,
+    destination: String,
     code: String,
 }
 
-async fn sms_login(
+async fn verification_login(
     headers: HeaderMap,
+    PeerAddress(peer): PeerAddress,
     State(store): State<SharedMembers>,
-    State(codes): State<SharedSmsCodes>,
-    State(limiter): State<SharedSmsLimiter>,
-    Json(body): Json<SmsLoginIn>,
+    State(verification): State<VerificationServiceSlot>,
+    State(client_address): State<Arc<dyn ClientAddressResolver>>,
+    Json(body): Json<VerificationLoginIn>,
 ) -> Result<Json<Value>, WebError> {
-    let mobile = body.mobile.trim().to_string();
-    let ip = client_ip(&headers);
-    limiter
-        .check_verify(&mobile, &ip)
+    let ip = client_address.resolve(&headers, peer);
+    let member = verification
+        .0
+        .verify_for_login(body.channel, &body.destination, &body.code, &ip)
         .await
-        .map_err(WebError::BadRequest)?;
-    let ok = codes
-        .verify_and_consume(&mobile, body.code.trim())
-        .await
-        .map_err(WebError::Internal)?;
-    if !ok {
-        return Err(WebError::Unauthorized("invalid sms code".into()));
-    }
-    let member = match store
-        .find_by_mobile(&mobile)
-        .await
-        .map_err(WebError::Internal)?
-    {
-        Some(m) => m,
-        None => store
-            .create(Some(mobile), "会员")
-            .await
-            .map_err(WebError::Internal)?,
-    };
+        .map_err(verification_web_error)?;
     let (token, member) = finish_login(&store, &member).await?;
     Ok(Json(json!({
         "token": token,
         "token_type": "Bearer",
         "member": member_json(&member),
     })))
+}
+
+#[derive(Deserialize)]
+struct VerificationBindIn {
+    channel: VerificationChannel,
+    destination: String,
+    code: String,
+}
+
+async fn verification_bind(
+    headers: HeaderMap,
+    PeerAddress(peer): PeerAddress,
+    State(store): State<SharedMembers>,
+    State(verification): State<VerificationServiceSlot>,
+    State(client_address): State<Arc<dyn ClientAddressResolver>>,
+    Json(body): Json<VerificationBindIn>,
+) -> Result<Json<Value>, WebError> {
+    let token = extract_bearer(&headers)
+        .await?
+        .ok_or_else(|| WebError::Unauthorized("missing bearer".into()))?;
+    let member = store
+        .resolve_session(&token)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or_else(|| WebError::Unauthorized("invalid session".into()))?;
+    assert_member_active(&member)?;
+    let ip = client_address.resolve(&headers, peer);
+    let updated = verification
+        .0
+        .verify_for_bind(&member.id, body.channel, &body.destination, &body.code, &ip)
+        .await
+        .map_err(verification_web_error)?;
+    Ok(Json(json!({ "member": member_json(&updated) })))
+}
+
+fn verification_web_error(error: VerificationServiceError) -> WebError {
+    match error {
+        VerificationServiceError::Invalid(message) => WebError::BadRequest(message),
+        VerificationServiceError::Forbidden(message)
+            if message.contains("verification code") =>
+        {
+            WebError::Unauthorized(message)
+        }
+        VerificationServiceError::Forbidden(message) => WebError::Forbidden(message),
+        VerificationServiceError::RateLimited(message) => WebError::TooManyRequests(message),
+        VerificationServiceError::Delivery(message) => WebError::Unavailable(message),
+        VerificationServiceError::Internal(message) => WebError::Internal(message),
+    }
 }
 
 #[derive(Deserialize)]
@@ -345,44 +414,6 @@ async fn wechat_oa_login(
 }
 
 #[derive(Deserialize)]
-struct BindMobileIn {
-    mobile: String,
-    code: String,
-}
-
-async fn bind_mobile(
-    headers: HeaderMap,
-    State(store): State<SharedMembers>,
-    State(codes): State<SharedSmsCodes>,
-    Json(body): Json<BindMobileIn>,
-) -> Result<Json<Value>, WebError> {
-    let token = extract_bearer(&headers)
-        .await?
-        .ok_or_else(|| WebError::Unauthorized("missing bearer".into()))?;
-    let member = store
-        .resolve_session(&token)
-        .await
-        .map_err(WebError::Internal)?
-        .ok_or_else(|| WebError::Unauthorized("invalid session".into()))?;
-    let mobile = body.mobile.trim().to_string();
-    if !codes
-        .verify_and_consume(&mobile, body.code.trim())
-        .await
-        .map_err(WebError::Internal)?
-    {
-        return Err(WebError::Unauthorized("invalid sms code".into()));
-    }
-    let updated = store.bind_mobile(&member.id, &mobile).await.map_err(|e| {
-        if e.contains("already") {
-            WebError::BadRequest(e)
-        } else {
-            WebError::Internal(e)
-        }
-    })?;
-    Ok(Json(json!({ "member": member_json(&updated) })))
-}
-
-#[derive(Deserialize)]
 struct OAuthStartQuery {
     redirect_uri: Option<String>,
 }
@@ -518,10 +549,9 @@ async fn update_profile(
 #[derive(Clone)]
 pub struct MemberPublicState {
     pub members: SharedMembers,
-    pub sms: SharedMemberSms,
-    pub codes: SharedSmsCodes,
-    pub limiter: SharedSmsLimiter,
     pub wechat: SharedWeChatLogin,
+    pub verification: VerificationServiceSlot,
+    pub client_address: Arc<dyn ClientAddressResolver>,
 }
 
 macro_rules! member_pub_from_ref {
@@ -534,10 +564,14 @@ macro_rules! member_pub_from_ref {
     };
 }
 member_pub_from_ref!(members, SharedMembers);
-member_pub_from_ref!(sms, SharedMemberSms);
-member_pub_from_ref!(codes, SharedSmsCodes);
-member_pub_from_ref!(limiter, SharedSmsLimiter);
 member_pub_from_ref!(wechat, SharedWeChatLogin);
+member_pub_from_ref!(verification, VerificationServiceSlot);
+
+impl axum::extract::FromRef<MemberPublicState> for Arc<dyn ClientAddressResolver> {
+    fn from_ref(state: &MemberPublicState) -> Self {
+        state.client_address.clone()
+    }
+}
 
 /// Public `/member/auth/*` routes (state already applied).
 pub fn public_routes(state: MemberPublicState) -> PublicRouterContribution {
@@ -545,22 +579,28 @@ pub fn public_routes(state: MemberPublicState) -> PublicRouterContribution {
         .route(Method::GET, "/member/auth/me")
         .route(Method::POST, "/member/auth/logout")
         .route(Method::POST, "/member/auth/profile")
-        .route(Method::POST, "/member/auth/sms/send")
-        .route(Method::POST, "/member/auth/sms/login")
+        .route(Method::POST, "/member/auth/verification/send")
+        .route(Method::POST, "/member/auth/verification/login")
+        .route(Method::POST, "/member/auth/verification/bind")
         .route(Method::POST, "/member/auth/wechat/mnp/login")
         .route(Method::POST, "/member/auth/wechat/oa/login")
-        .route(Method::POST, "/member/auth/bind/mobile")
         .route(Method::GET, "/member/auth/oauth/{provider}/start")
         .route(Method::POST, "/member/auth/oauth/{provider}/callback");
     let router = Router::new()
         .route("/member/auth/me", get(me))
         .route("/member/auth/logout", post(logout))
         .route("/member/auth/profile", post(update_profile))
-        .route("/member/auth/sms/send", post(sms_send))
-        .route("/member/auth/sms/login", post(sms_login))
+        .route("/member/auth/verification/send", post(verification_send))
+        .route(
+            "/member/auth/verification/login",
+            post(verification_login),
+        )
+        .route(
+            "/member/auth/verification/bind",
+            post(verification_bind),
+        )
         .route("/member/auth/wechat/mnp/login", post(wechat_mnp_login))
         .route("/member/auth/wechat/oa/login", post(wechat_oa_login))
-        .route("/member/auth/bind/mobile", post(bind_mobile))
         .route("/member/auth/oauth/{provider}/start", get(oauth_start))
         .route(
             "/member/auth/oauth/{provider}/callback",
@@ -747,17 +787,57 @@ pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
         Ok(Json(json!({ "ok": true, "sessions_revoked": revoked })))
     }
 
+#[derive(Deserialize)]
+struct SetTestOnlyIn {
+    test_only: bool,
+}
+
+async fn set_member_test_only(
+    user: CurrentUser,
+    Path(id): Path<String>,
+    State(store): State<SharedMembers>,
+    State(audit): State<SharedAudit>,
+    Json(body): Json<SetTestOnlyIn>,
+) -> Result<Json<Value>, WebError> {
+    require_perm(&user, "member.update")?;
+    let before = store
+        .get(&id)
+        .await
+        .map_err(WebError::Internal)?
+        .ok_or(WebError::NotFound)?;
+    let updated = store
+        .set_test_only(&id, body.test_only)
+        .await
+        .map_err(WebError::Internal)?;
+    append_audit(
+        &*audit,
+        Some(&user.user.id),
+        "member",
+        Some(&id),
+        "set_test_only",
+        Some(member_json(&before)),
+        Some(member_json(&updated)),
+    )
+    .await?;
+    Ok(Json(json!({ "data": member_json(&updated) })))
+}
+
     let catalog = RouteCatalog::new()
         .route(Method::GET, "/admin/members")
         .route(Method::GET, "/admin/members/{id}")
         .route(Method::POST, "/admin/members/{id}/enable")
         .route(Method::POST, "/admin/members/{id}/disable")
+        .route(Method::POST, "/admin/members/{id}/test-only")
         .route(Method::POST, "/admin/members/{id}/revoke-sessions");
     let router = Router::new()
         .route("/admin/members", get(list_members))
         .route("/admin/members/{id}", get(get_member))
         .route("/admin/members/{id}/enable", post(enable_member))
         .route("/admin/members/{id}/disable", post(disable_member))
+        .route(
+            "/admin/members/{id}/test-only",
+            post(set_member_test_only),
+        )
         .route(
             "/admin/members/{id}/revoke-sessions",
             post(revoke_member_sessions),

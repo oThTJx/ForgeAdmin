@@ -137,7 +137,7 @@ async fn successful_verification_is_single_use() {
     );
     let verified = [left, right]
         .into_iter()
-        .filter(|result| *result == ChallengeVerification::Verified)
+        .filter(|result| matches!(result, ChallengeVerification::Verified { .. }))
         .count();
     assert_eq!(verified, 1);
 }

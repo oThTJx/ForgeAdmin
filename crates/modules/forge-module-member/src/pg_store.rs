@@ -593,7 +593,8 @@ impl VerificationChallengeStore for PgVerificationChallengeStore {
             .await
             .map_err(|error| VerificationError::Store(error.to_string()))?;
         let row = sqlx::query(
-            r#"SELECT code_hash, attempts, expires_at > to_timestamp($3) AS active
+            r#"SELECT code_hash, attempts, delivery_mode,
+                      expires_at > to_timestamp($3) AS active
                  FROM forge_verification_challenges
                 WHERE channel = $1 AND destination_key = $2
                 FOR UPDATE"#,
@@ -642,7 +643,11 @@ impl VerificationChallengeStore for PgVerificationChallengeStore {
             tx.commit()
                 .await
                 .map_err(|error| VerificationError::Store(error.to_string()))?;
-            return Ok(ChallengeVerification::Verified);
+            let mode = match row.get::<String, _>("delivery_mode").as_str() {
+                "test" => VerificationDeliveryMode::Test,
+                _ => VerificationDeliveryMode::Live,
+            };
+            return Ok(ChallengeVerification::Verified { mode });
         }
         let attempts = row.get::<i16, _>("attempts").saturating_add(1);
         if attempts >= 5 {

@@ -98,7 +98,16 @@ impl VerificationTestInbox for PgVerificationTestInbox {
             r#"INSERT INTO forge_verification_test_messages
                  (id, challenge_key, channel, destination_masked, code_ciphertext,
                   expires_at, created_at)
-               VALUES ($1, $2, $3, $4, $5, to_timestamp($6 + 300), to_timestamp($6))"#,
+               VALUES ($1, $2, $3, $4, $5, to_timestamp($6 + 300), to_timestamp($6))
+               ON CONFLICT (challenge_key) DO UPDATE SET
+                 id = EXCLUDED.id,
+                 channel = EXCLUDED.channel,
+                 destination_masked = EXCLUDED.destination_masked,
+                 code_ciphertext = EXCLUDED.code_ciphertext,
+                 expires_at = EXCLUDED.expires_at,
+                 created_at = EXCLUDED.created_at,
+                 revealed_at = NULL,
+                 revealed_by = NULL"#,
         )
         .bind(&id)
         .bind(challenge_key)

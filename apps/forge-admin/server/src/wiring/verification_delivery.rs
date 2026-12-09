@@ -18,6 +18,35 @@ pub struct PolicyVerificationDelivery {
     inbox: Arc<dyn VerificationTestInbox>,
 }
 
+pub struct DisabledVerificationDelivery {
+    channel: VerificationChannel,
+    reason: String,
+}
+
+impl DisabledVerificationDelivery {
+    pub fn new(channel: VerificationChannel, reason: impl Into<String>) -> Self {
+        Self {
+            channel,
+            reason: reason.into(),
+        }
+    }
+}
+
+impl VerificationDelivery for DisabledVerificationDelivery {
+    fn channel(&self) -> VerificationChannel {
+        self.channel
+    }
+
+    fn send<'a>(
+        &'a self,
+        _request: &'a VerificationRequest,
+    ) -> VerificationFuture<'a, VerificationDeliveryReceipt> {
+        Box::pin(async move {
+            Err(VerificationDeliveryError::Disabled(self.reason.clone()))
+        })
+    }
+}
+
 impl PolicyVerificationDelivery {
     pub fn new(
         channel: VerificationChannel,
@@ -39,6 +68,29 @@ impl VerificationDelivery for PolicyVerificationDelivery {
         self.channel
     }
 
+    fn select_mode<'a>(
+        &'a self,
+        destination: &'a str,
+    ) -> VerificationFuture<'a, VerificationDeliveryMode> {
+        Box::pin(async move {
+            let destination = normalize_verification_destination(
+                self.channel,
+                destination,
+            )
+            .map_err(VerificationDeliveryError::InvalidDestination)?;
+            let policy = self
+                .policies
+                .get(self.channel)
+                .await
+                .map_err(VerificationDeliveryError::InvalidConfiguration)?;
+            Ok(select_verification_delivery(
+                policy.test_mode,
+                &policy.test_recipients,
+                &destination,
+            ))
+        })
+    }
+
     fn send<'a>(
         &'a self,
         request: &'a VerificationRequest,
@@ -49,20 +101,12 @@ impl VerificationDelivery for PolicyVerificationDelivery {
                     "verification channel mismatch".into(),
                 ));
             }
-            let destination =
-                normalize_verification_destination(self.channel, &request.destination).map_err(
-                    VerificationDeliveryError::InvalidDestination,
-                )?;
-            let policy = self
-                .policies
-                .get(self.channel)
-                .await
-                .map_err(VerificationDeliveryError::InvalidConfiguration)?;
-            let mode = select_verification_delivery(
-                policy.test_mode,
-                &policy.test_recipients,
-                &destination,
-            );
+            let destination = normalize_verification_destination(
+                self.channel,
+                &request.destination,
+            )
+            .map_err(VerificationDeliveryError::InvalidDestination)?;
+            let mode = self.select_mode(&destination).await?;
             if mode == VerificationDeliveryMode::Test {
                 let now = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
