@@ -9,6 +9,8 @@ import {
   MailConfigPage,
   PaymentConfigPage,
 } from "../../src/admin/modules/integrations/IntegrationsPage";
+import { ProviderConsole } from "../../src/admin/modules/integrations/ProviderConsole";
+import type { ProviderCard } from "../../src/admin/modules/integrations/model";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -262,4 +264,59 @@ describe("integration config workbench", () => {
     },
     15_000,
   );
+
+  it("renders ProviderConsole without a nested page heading", async () => {
+    const localProvider: ProviderCard = {
+      provider_key: "local",
+      kind: "storage",
+      title: { "zh-CN": "本地存储", "en-US": "Local storage" },
+      description: {
+        "zh-CN": "本地文件系统。",
+        "en-US": "Local filesystem.",
+      },
+      probe_mode: "connectivity",
+      secret_fields: [],
+      config_fields: ["root"],
+      fields: [
+        {
+          key: "root",
+          label: { "zh-CN": "根目录", "en-US": "Root" },
+          control: "text",
+          required: true,
+          secret: false,
+          options: [],
+          placeholder: { "zh-CN": "", "en-US": "" },
+          help: { "zh-CN": "", "en-US": "" },
+          default_value: "./data",
+        },
+      ],
+      connection: {
+        enabled: true,
+        config: { root: "./data" },
+        status: "verified",
+        source: "manual",
+        secrets_configured: [],
+      },
+    };
+    const resource = {
+      data: [localProvider],
+      loading: false,
+      initialLoading: false,
+      error: null as string | null,
+      reload: vi.fn(),
+    };
+    wrap(
+      <ProviderConsole
+        kind="storage"
+        providers={[localProvider]}
+        resource={resource as never}
+        summary={{ configured: 1, active: 1, needsAttention: 0 }}
+        allowWrite
+        showSummaryHeading={false}
+      />,
+    );
+    await screen.findByRole("button", { name: /Local storage/i });
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(screen.getByLabelText(/Configuration overview/i)).toBeTruthy();
+  });
 });
