@@ -1,5 +1,4 @@
-//! Stable failure paths: expired intent, duplicate complete, size/hash mismatch,
-//! missing-object delete, expired-intent reaper (Task 14).
+//! Stable upload, delete, quota, and reaper failure paths.
 
 mod support;
 
@@ -9,25 +8,27 @@ use forge_auth::{
     shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory, UserAccount, UserStatus,
 };
 use forge_contracts::storage::{
-    ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
-    SignDownloadRequest, SignUploadRequest, SignedDownload, SignedUpload,
+    ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead, ObjectStore, ObjectStoreError,
+    ObjectStoreFuture, PutObject, SignUploadRequest, SignedUpload, UploadDelivery,
 };
 use forge_kernel::core::AttrMap;
 use forge_module_storage::{
-    sha256_hex, FileRecord, FileStore, FileUploadIntent, MemoryFileStore, SharedStorage,
-    StorageConfig, StorageState,
+    FileRecord, FileStore, FileUploadIntent, MemoryFileStore, SharedStorage, StorageConfig,
+    StorageState,
 };
+use forge_storage::ObjectStoreRegistry;
+use futures_util::StreamExt;
 use http::StatusCode;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use support::{body_json, call, storage_app};
 
 #[derive(Default)]
 struct FakeObjects {
-    objects: Mutex<HashMap<String, (ObjectMetadata, Vec<u8>)>>,
+    objects: Mutex<HashMap<String, (ObjectMetadata, bytes::Bytes)>>,
     force_not_found_on_delete: Mutex<bool>,
+    deletes: Mutex<Vec<String>>,
 }
 
 impl FakeObjects {
@@ -39,30 +40,55 @@ impl FakeObjects {
 impl ObjectStore for FakeObjects {
     fn put<'a>(&'a self, object: PutObject) -> ObjectStoreFuture<'a, ObjectMetadata> {
         Box::pin(async move {
-            let meta = ObjectMetadata {
-                key: object.key.clone(),
-                size: object.bytes.len() as u64,
-                content_type: object.content_type,
-                sha256: sha256_hex(&object.bytes),
-                created_at_unix_ms: 1,
-                tags: Default::default(),
-            };
+            let metadata =
+                ObjectMetadata::from_bytes(&object.key, object.bytes.as_ref(), object.content_type);
             self.objects.lock().unwrap().insert(
                 object.key.as_str().to_string(),
-                (meta.clone(), object.bytes),
+                (metadata.clone(), object.bytes),
             );
-            Ok(meta)
+            Ok(metadata)
         })
     }
 
-    fn get_bytes<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, Vec<u8>> {
+    fn put_stream<'a>(
+        &'a self,
+        key: ObjectKey,
+        content_type: String,
+        max_bytes: u64,
+        mut body: ObjectByteStream,
+    ) -> ObjectStoreFuture<'a, ObjectMetadata> {
         Box::pin(async move {
+            let mut bytes = Vec::new();
+            while let Some(chunk) = body.next().await {
+                let chunk = chunk?;
+                if bytes.len().saturating_add(chunk.len()) as u64 > max_bytes {
+                    return Err(ObjectStoreError::TooLarge { max: max_bytes });
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            let bytes = bytes::Bytes::from(bytes);
+            let metadata = ObjectMetadata::from_bytes(&key, bytes.as_ref(), content_type);
             self.objects
                 .lock()
                 .unwrap()
+                .insert(key.as_str().to_string(), (metadata.clone(), bytes));
+            Ok(metadata)
+        })
+    }
+
+    fn open<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectRead> {
+        Box::pin(async move {
+            let (metadata, bytes) = self
+                .objects
+                .lock()
+                .unwrap()
                 .get(key.as_str())
-                .map(|(_, b)| b.clone())
-                .ok_or_else(|| ObjectStoreError::NotFound(key.to_string()))
+                .cloned()
+                .ok_or_else(|| ObjectStoreError::NotFound(key.to_string()))?;
+            Ok(ObjectRead {
+                metadata,
+                body: Box::pin(futures_util::stream::once(async move { Ok(bytes) })),
+            })
         })
     }
 
@@ -72,13 +98,14 @@ impl ObjectStore for FakeObjects {
                 .lock()
                 .unwrap()
                 .get(key.as_str())
-                .map(|(m, _)| m.clone())
+                .map(|(metadata, _)| metadata.clone())
                 .ok_or_else(|| ObjectStoreError::NotFound(key.to_string()))
         })
     }
 
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()> {
         Box::pin(async move {
+            self.deletes.lock().unwrap().push(key.as_str().to_string());
             if *self.force_not_found_on_delete.lock().unwrap() {
                 return Err(ObjectStoreError::NotFound(key.to_string()));
             }
@@ -95,31 +122,18 @@ impl ObjectStore for FakeObjects {
         Box::pin(async move {
             Ok(SignedUpload {
                 key: req.key,
+                delivery: UploadDelivery::Direct,
                 url: "https://upload.test".into(),
-                expires_at_unix_ms: 1,
+                expires_at_unix_ms: 9_999_999_999,
                 content_type: req.content_type,
                 max_bytes: req.max_bytes,
                 headers: Default::default(),
             })
         })
     }
-
-    fn sign_download<'a>(
-        &'a self,
-        req: SignDownloadRequest,
-    ) -> ObjectStoreFuture<'a, SignedDownload> {
-        Box::pin(async move {
-            Ok(SignedDownload {
-                key: req.key,
-                url: "https://dl.test".into(),
-                expires_at_unix_ms: 1,
-                via_proxy: false,
-            })
-        })
-    }
 }
 
-struct Fx {
+struct Fixture {
     router: Router,
     objects: Arc<FakeObjects>,
     metadata: Arc<MemoryFileStore>,
@@ -127,11 +141,11 @@ struct Fx {
     session: String,
 }
 
-async fn fixture(quota: u64) -> Fx {
+async fn fixture(quota: u64) -> Fixture {
     let users = Arc::new(MemoryUserDirectory::new());
     let sessions = Arc::new(MemorySessionStore::new());
-    let svc = AuthService::new(users.clone(), sessions);
-    let password = svc.hash_password("secret").unwrap();
+    let service = AuthService::new(users.clone(), sessions);
+    let password = service.hash_password("secret").unwrap();
     users
         .upsert(UserAccount {
             id: "u1".into(),
@@ -151,26 +165,30 @@ async fn fixture(quota: u64) -> Fx {
         })
         .await
         .unwrap();
-    let auth = shared_auth(svc);
+    let auth = shared_auth(service);
     let session = auth.login("alice", "secret").await.unwrap().session_id;
     let objects = FakeObjects::new();
     let metadata = MemoryFileStore::shared();
+    let registry = Arc::new(ObjectStoreRegistry::single(
+        "local",
+        "local:test",
+        objects.clone(),
+    ));
     let audit_log = MemoryAuditLog::shared();
     let audit: SharedAudit = audit_log.clone();
     let storage: SharedStorage = Arc::new(StorageState::new(
         StorageConfig {
-            root: PathBuf::from("./unused"),
             max_bytes: 1024,
             allowed_exts: vec!["txt".into(), "png".into()],
             upload_intent_ttl_secs: 900,
-            direct_upload: true,
             quota_bytes_per_owner: quota,
         },
         metadata.clone(),
-        objects.clone(),
+        registry,
+        b"upload-test-key".to_vec(),
     ));
     let router = storage_app(auth, storage, audit);
-    Fx {
+    Fixture {
         router,
         objects,
         metadata,
@@ -179,192 +197,210 @@ async fn fixture(quota: u64) -> Fx {
     }
 }
 
+fn sample_record(id: &str, key: &str) -> FileRecord {
+    FileRecord {
+        id: id.into(),
+        name: "gone.txt".into(),
+        stored_name: key.into(),
+        size: 3,
+        content_type: Some("text/plain".into()),
+        sha256: "abc".into(),
+        uploaded_by: Some("u1".into()),
+        storage_provider: "local".into(),
+        storage_fingerprint: "local:test".into(),
+        created_at_unix: 1,
+    }
+}
+
+fn intent(id: &str, key: &str, size: u64, expires_at_unix: u64) -> FileUploadIntent {
+    FileUploadIntent {
+        id: id.into(),
+        object_key: key.into(),
+        filename: "file.txt".into(),
+        content_type: "text/plain".into(),
+        expected_size: size,
+        uploaded_by: "u1".into(),
+        storage_provider: "local".into(),
+        storage_fingerprint: "local:test".into(),
+        expires_at_unix,
+        completed_at_unix: None,
+    }
+}
+
 #[tokio::test]
 async fn delete_missing_object_still_removes_metadata_and_audits() {
-    let fx = fixture(0).await;
-    fx.metadata
-        .insert(FileRecord {
-            id: "orphan".into(),
-            name: "gone.txt".into(),
-            stored_name: "missing-key.txt".into(),
-            size: 3,
-            content_type: Some("text/plain".into()),
-            sha256: "abc".into(),
-            uploaded_by: Some("u1".into()),
-            created_at_unix: 1,
-        })
+    let fixture = fixture(0).await;
+    fixture
+        .metadata
+        .insert(sample_record("orphan", "missing-key.txt"))
         .await
         .unwrap();
-    *fx.objects.force_not_found_on_delete.lock().unwrap() = true;
-
-    let res = call(
-        &fx.router,
+    *fixture.objects.force_not_found_on_delete.lock().unwrap() = true;
+    let response = call(
+        &fixture.router,
         "DELETE",
         "/admin/files/orphan",
-        &fx.session,
+        &fixture.session,
         Value::Null,
     )
     .await;
-    assert_eq!(res.status(), StatusCode::OK);
-    assert!(fx.metadata.get("orphan".into()).await.unwrap().is_none());
-    let rows = fx.audit.list_recent(10).await;
-    assert!(rows
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(fixture
+        .metadata
+        .get("orphan".into())
+        .await
+        .unwrap()
+        .is_none());
+    assert!(fixture
+        .audit
+        .list_recent(10)
+        .await
         .iter()
-        .any(|e| e.action == "delete" && e.record_id.as_deref() == Some("orphan")));
+        .any(|entry| entry.action == "delete" && entry.record_id.as_deref() == Some("orphan")));
 }
 
 #[tokio::test]
 async fn expired_intent_rejected_on_complete() {
-    let fx = fixture(0).await;
-    fx.metadata
-        .create_upload_intent(FileUploadIntent {
-            id: "exp".into(),
-            object_key: "uploads/exp.txt".into(),
-            filename: "exp.txt".into(),
-            content_type: "text/plain".into(),
-            expected_size: 4,
-            uploaded_by: "u1".into(),
-            expires_at_unix: 1,
-            completed_at_unix: None,
-        })
+    let fixture = fixture(0).await;
+    fixture
+        .metadata
+        .create_upload_intent(intent("exp", "uploads/exp.txt", 4, 1))
         .await
         .unwrap();
-    fx.objects
-        .put(PutObject {
-            key: ObjectKey::new("uploads/exp.txt").unwrap(),
-            bytes: b"data".to_vec(),
-            content_type: "text/plain".into(),
-        })
-        .await
-        .unwrap();
-
-    let res = call(
-        &fx.router,
+    let response = call(
+        &fixture.router,
         "POST",
         "/admin/files/exp/complete",
-        &fx.session,
+        &fixture.session,
         Value::Null,
     )
     .await;
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
-async fn size_mismatch_on_complete() {
-    let fx = fixture(0).await;
-    fx.metadata
-        .create_upload_intent(FileUploadIntent {
-            id: "sz".into(),
-            object_key: "uploads/sz.txt".into(),
-            filename: "sz.txt".into(),
-            content_type: "text/plain".into(),
-            expected_size: 10,
-            uploaded_by: "u1".into(),
-            expires_at_unix: forge_auth::unix_now() + 600,
-            completed_at_unix: None,
-        })
+async fn size_mismatch_on_complete_deletes_object() {
+    let fixture = fixture(0).await;
+    fixture
+        .metadata
+        .create_upload_intent(intent(
+            "sz",
+            "uploads/sz.txt",
+            10,
+            forge_auth::unix_now() + 600,
+        ))
         .await
         .unwrap();
-    fx.objects
+    fixture
+        .objects
         .put(PutObject {
             key: ObjectKey::new("uploads/sz.txt").unwrap(),
-            bytes: b"short".to_vec(),
+            bytes: b"short".to_vec().into(),
             content_type: "text/plain".into(),
         })
         .await
         .unwrap();
-
-    let res = call(
-        &fx.router,
+    let response = call(
+        &fixture.router,
         "POST",
         "/admin/files/sz/complete",
-        &fx.session,
+        &fixture.session,
         Value::Null,
     )
     .await;
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(fixture
+        .objects
+        .deletes
+        .lock()
+        .unwrap()
+        .contains(&"uploads/sz.txt".into()));
 }
 
 #[tokio::test]
 async fn hash_mismatch_query_rejected() {
-    let fx = fixture(0).await;
-    fx.metadata
-        .create_upload_intent(FileUploadIntent {
-            id: "hash".into(),
-            object_key: "uploads/hash.txt".into(),
-            filename: "hash.txt".into(),
-            content_type: "text/plain".into(),
-            expected_size: 4,
-            uploaded_by: "u1".into(),
-            expires_at_unix: forge_auth::unix_now() + 600,
-            completed_at_unix: None,
-        })
+    let fixture = fixture(0).await;
+    fixture
+        .metadata
+        .create_upload_intent(intent(
+            "hash",
+            "uploads/hash.txt",
+            4,
+            forge_auth::unix_now() + 600,
+        ))
         .await
         .unwrap();
-    fx.objects
+    fixture
+        .objects
         .put(PutObject {
             key: ObjectKey::new("uploads/hash.txt").unwrap(),
-            bytes: b"data".to_vec(),
+            bytes: b"data".to_vec().into(),
             content_type: "text/plain".into(),
         })
         .await
         .unwrap();
-
-    let res = call(
-        &fx.router,
+    let response = call(
+        &fixture.router,
         "POST",
         "/admin/files/hash/complete?expected_sha256=deadbeef",
-        &fx.session,
+        &fixture.session,
         Value::Null,
     )
     .await;
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
-async fn quota_blocks_upload() {
-    let fx = fixture(5).await;
-    use base64::Engine;
-    let payload = base64::engine::general_purpose::STANDARD.encode(b"too-big-file");
-    let body = serde_json::json!({
-        "filename": "big.txt",
-        "content_base64": payload,
-    });
-    let res = call(&fx.router, "POST", "/admin/files", &fx.session, body).await;
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+async fn quota_blocks_upload_intent() {
+    let fixture = fixture(5).await;
+    let response = call(
+        &fixture.router,
+        "POST",
+        "/admin/files/upload-url",
+        &fixture.session,
+        serde_json::json!({
+            "filename": "big.txt",
+            "content_type": "text/plain",
+            "expected_size": 13
+        }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
 }
 
 #[tokio::test]
-async fn reaper_purges_expired_intents() {
-    let fx = fixture(0).await;
-    fx.metadata
-        .create_upload_intent(FileUploadIntent {
-            id: "old".into(),
-            object_key: "uploads/old.txt".into(),
-            filename: "old.txt".into(),
+async fn reaper_purges_and_deletes_expired_intent_objects() {
+    let fixture = fixture(0).await;
+    fixture
+        .metadata
+        .create_upload_intent(intent("old", "uploads/old.txt", 1, 1))
+        .await
+        .unwrap();
+    fixture
+        .objects
+        .put(PutObject {
+            key: ObjectKey::new("uploads/old.txt").unwrap(),
+            bytes: b"x".to_vec().into(),
             content_type: "text/plain".into(),
-            expected_size: 1,
-            uploaded_by: "u1".into(),
-            expires_at_unix: 1,
-            completed_at_unix: None,
         })
         .await
         .unwrap();
-    let res = call(
-        &fx.router,
+    let response = call(
+        &fixture.router,
         "POST",
         "/admin/files/reaper",
-        &fx.session,
+        &fixture.session,
         Value::Null,
     )
     .await;
-    assert_eq!(res.status(), StatusCode::OK);
-    assert!(fx
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_json(response).await;
+    assert_eq!(body["purged"], 1);
+    assert_eq!(body["objects_deleted"], 1);
+    assert!(fixture
         .metadata
         .get_upload_intent("old".into())
         .await
         .unwrap()
         .is_none());
-    let body = body_json(res).await;
-    assert_eq!(body["purged"], 1);
 }

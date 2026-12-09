@@ -3,16 +3,20 @@ use axum::response::Response;
 use axum::Router;
 use forge_admin_runtime::SharedAudit;
 use forge_auth::{auth_session_required, SharedAuth, SESSION_COOKIE_NAME};
-use forge_module_storage::{storage_protected_routes, SharedStorage, StorageHttpState};
+use forge_module_storage::{
+    storage_protected_routes, storage_public_routes, SharedStorage, StorageHttpState,
+};
 use http::Request;
 use serde_json::Value;
 use tower::ServiceExt;
 
 pub fn storage_app(auth: SharedAuth, storage: SharedStorage, audit: SharedAudit) -> Router {
-    let mounted = storage_protected_routes(StorageHttpState { storage, audit });
-    Router::new()
-        .merge(mounted.router)
-        .layer(auth_session_required(auth))
+    let state = StorageHttpState { storage, audit };
+    let public = storage_public_routes(state.clone());
+    let protected = storage_protected_routes(state)
+        .router
+        .layer(auth_session_required(auth));
+    Router::new().merge(public.router).merge(protected)
 }
 
 pub async fn call(

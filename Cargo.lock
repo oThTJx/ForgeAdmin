@@ -2130,7 +2130,6 @@ name = "forge-module-storage"
 version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
- "base64 0.22.1",
  "bytes",
  "forge-admin-runtime",
  "forge-assembly",
@@ -2147,6 +2146,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "tokio",
  "tower 0.5.3",
  "uuid",
