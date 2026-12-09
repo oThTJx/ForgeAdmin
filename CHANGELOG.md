@@ -4,8 +4,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- Unified AI model gateway (`forge.module.ai` / `module-ai`): RouteKey-based
+  `AiGateway`, control-plane Admin UI, credential pools, budgets, prompts,
+  invocation/usage surfaces, conformance fixtures, and ops runbook
+  [`docs/ops/AI-MODEL-GATEWAY.md`](docs/ops/AI-MODEL-GATEWAY.md)
+  ([`ADR-026`](docs/ADR/026-ai-model-gateway.md)).
+
 ### Changed
 
+- AI Profile TOML is slim (`enabled` / `bootstrap_seed`); connections, models,
+  and routes are control-plane records. Removed Purpose / single-row policy JSON
+  path with no compatibility shim.
 - Menu management cutover: strict `MenuRecord` / `MenuWrite` / `MenuTreeNode`,
   additive migration 19 + `MenusSeeder` v9 (`sync_menu_seeds` + one-shot empty
   `menu_ids` backfill), Iconify seeds/icons, `forge_menu_tree:v2` cache, and a

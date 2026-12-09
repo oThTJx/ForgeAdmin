@@ -1,0 +1,30 @@
+[package]
+name = "forge-model-providers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Compiled AI protocol adapters and guarded HTTP/SSE client"
+publish = false
+
+[dependencies]
+forge-model = { workspace = true }
+forge-module-ai-api = { workspace = true }
+forge-secret = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+futures-util = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+url = "2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+axum = { workspace = true }
+serde_json = { workspace = true }
+forge-secret = { workspace = true }
+futures-util = { workspace = true }

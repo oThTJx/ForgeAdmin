@@ -1846,7 +1846,10 @@ dependencies = [
  "forge-mcp",
  "forge-messaging-smtp",
  "forge-model",
+ "forge-model-providers",
  "forge-module-affiliate",
+ "forge-module-ai",
+ "forge-module-ai-api",
  "forge-module-case-analysis",
  "forge-module-crm",
  "forge-module-distribution",
@@ -1864,6 +1867,7 @@ dependencies = [
  "forge-module-worker",
  "forge-obs",
  "forge-run",
+ "forge-secret",
  "forge-seed",
  "forge-storage",
  "forge-storage-s3",
@@ -1975,7 +1979,7 @@ dependencies = [
  "forge-data",
  "forge-data-postgres",
  "forge-kernel",
- "forge-model",
+ "forge-module-ai-api",
  "hex",
  "serde",
  "serde_json",
@@ -2266,13 +2270,37 @@ name = "forge-model"
 version = "0.1.0"
 dependencies = [
  "forge-compose",
+ "forge-kernel",
+ "forge-module-ai-api",
+ "forge-secret",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror",
+ "tokio",
+ "toml",
+ "tracing",
+]
+
+[[package]]
+name = "forge-model-providers"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "bytes",
+ "forge-model",
+ "forge-module-ai-api",
+ "forge-secret",
+ "futures-util",
+ "http 1.6.0",
  "reqwest",
  "serde",
  "serde_json",
  "thiserror",
  "tokio",
- "toml",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -2291,6 +2319,40 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "forge-module-ai"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "forge-admin-runtime",
+ "forge-assembly",
+ "forge-auth",
+ "forge-data-postgres",
+ "forge-kernel",
+ "forge-model",
+ "forge-module-ai-api",
+ "forge-secret",
+ "forge-web-axum",
+ "http 1.6.0",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tower 0.5.3",
+ "uuid",
+]
+
+[[package]]
+name = "forge-module-ai-api"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
@@ -2382,6 +2444,7 @@ dependencies = [
  "forge-data-postgres",
  "forge-jobs",
  "forge-kernel",
+ "forge-secret",
  "forge-web-axum",
  "http 1.6.0",
  "rsa",
@@ -2631,6 +2694,18 @@ dependencies = [
  "thiserror",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "forge-secret"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "forge-config",
+ "forge-kernel",
+ "serde",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -4655,12 +4730,14 @@ dependencies = [
  "sync_wrapper",
  "tokio",
  "tokio-rustls 0.26.6",
+ "tokio-util",
  "tower 0.5.3",
  "tower-http",
  "tower-service",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wasm-streams",
  "web-sys",
  "webpki-roots",
 ]
@@ -6238,6 +6315,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "wasm-streams"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15053d8d85c7eccdbefef60f06769760a563c7f0a9d6902a13d35c7800b0ad65"
+dependencies = [
+ "futures-util",
+ "js-sys",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

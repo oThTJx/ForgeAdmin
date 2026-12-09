@@ -23,9 +23,14 @@ export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
   "system.infra.storage": "settings",
   "system.infra.channels": "settings",
   "system.infra.payment": "settings",
-  "system.infra.ai.providers": "settings",
+  "system.infra.ai.overview": "dashboard",
+  "system.infra.ai.connections": "settings",
   "system.infra.ai.models": "settings",
-  "system.infra.ai.routing": "settings",
+  "system.infra.ai.routes": "settings",
+  "system.infra.ai.prompts": "settings",
+  "system.infra.ai.invocations": "table",
+  "system.infra.ai.usage": "table",
+
 
   "monitor.sessions": "table",
   "monitor.login_logs": "table",

@@ -1,87 +1,98 @@
-//! OpenAPI route docs for host product surfaces.
+//! OpenAPI route docs for unified AI Module Admin surfaces.
 
 use forge_web_axum::OpenApiBuilder;
 use http::Method;
 
 use crate::openapi::common::protected;
 
-/// Admin AI policy (providers / models / purpose routing).
-pub fn document_ai_policy_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
+/// AI Module Admin routes (`forge.module.ai`).
+pub fn document_ai_admin_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
     builder
         .operation(
             Method::GET,
-            "/admin/ai/policy",
+            "/admin/ai/overview",
             protected(
-                "getAiPolicy",
-                "Get effective AI policy",
+                "getAiOverview",
+                "AI control-plane overview",
                 "ai",
-                "integrations.ai.access",
+                "ai.connection.read",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/ai/connections",
+            protected(
+                "listAiConnections",
+                "List AI provider connections",
+                "ai",
+                "ai.connection.read",
             )
             .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::PUT,
-            "/admin/ai/providers",
+            "/admin/ai/connections",
             protected(
-                "putAiProviders",
-                "Replace AI providers",
+                "upsertAiConnection",
+                "Create or update an AI provider connection",
                 "ai",
-                "integrations.update",
+                "ai.connection.write",
             )
             .json_response("200", "OkEnvelope"),
         )
         .operation(
-            Method::PUT,
+            Method::GET,
             "/admin/ai/models",
             protected(
-                "putAiModels",
-                "Replace AI model catalog",
+                "listAiModels",
+                "List AI model deployments",
                 "ai",
-                "integrations.update",
+                "ai.model.read",
             )
             .json_response("200", "OkEnvelope"),
         )
         .operation(
-            Method::PUT,
-            "/admin/ai/routing",
+            Method::GET,
+            "/admin/ai/routes",
             protected(
-                "putAiRouting",
-                "Update AI purpose routing",
+                "listAiRoutes",
+                "List AI route definitions",
                 "ai",
-                "integrations.update",
+                "ai.route.read",
             )
             .json_response("200", "OkEnvelope"),
         )
         .operation(
-            Method::POST,
-            "/admin/ai/resolve",
+            Method::GET,
+            "/admin/ai/prompts",
             protected(
-                "resolveAiPurpose",
-                "Preview purpose → model resolution",
+                "listAiPrompts",
+                "List AI prompt catalog entries",
                 "ai",
-                "integrations.ai.access",
+                "ai.prompt.read",
             )
             .json_response("200", "OkEnvelope"),
         )
         .operation(
-            Method::POST,
-            "/admin/ai/reset",
+            Method::GET,
+            "/admin/ai/invocations",
             protected(
-                "resetAiPolicy",
-                "Clear AI overlay and restore profile",
+                "listAiInvocations",
+                "List AI invocation records",
                 "ai",
-                "integrations.update",
+                "ai.invocation.read",
             )
             .json_response("200", "OkEnvelope"),
         )
         .operation(
-            Method::POST,
-            "/admin/ai/providers/{id}/test",
+            Method::GET,
+            "/admin/ai/usage",
             protected(
-                "testAiProvider",
-                "Probe AI provider credentials",
+                "listAiUsage",
+                "List AI usage aggregates",
                 "ai",
-                "integrations.update",
+                "ai.usage.read",
             )
             .json_response("200", "OkEnvelope"),
         )

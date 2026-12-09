@@ -39,8 +39,8 @@ pub fn kind_access_perm(kind: &str) -> &'static str {
         "storage" => "integrations.storage.access",
         "channel" => "integrations.channel.access",
         "payment" => "integrations.payment.access",
-        "ai" => "integrations.ai.access",
         // OIDC / unknown kinds stay behind the umbrella access code.
+        // AI model connections are owned by forge.module.ai (not integrations).
         _ => "integrations.access",
     }
 }

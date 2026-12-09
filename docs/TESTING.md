@@ -17,7 +17,7 @@ document explains how to prove that a change satisfies them.
 | PostgreSQL integration | ignored suites with `FORGE_DATABASE_URL` | Real migrations, locks, rows, jobs, runs |
 | Frontend | `pnpm lint typecheck test build` | Spec, UI, accessibility, and packaging |
 | Structural gates | standards, dependency, registry, strip matrix | Composition and ownership honesty |
-| AI deterministic evals | `node scripts/... --dry-run` | Stable tool routing and denial behavior |
+| AI deterministic evals | `node scripts/model-eval|model-conformance/... --dry-run` | Route/tool fixtures and adapter coverage |
 | End-to-end | Admin stack and Playwright/API smoke | Browser and multi-process behavior |
 
 ## Fast baseline
@@ -122,9 +122,11 @@ Deterministic AI suites are part of normal CI. They do not require a live model:
 
 ```powershell
 node scripts/model-eval/run.mjs --dry-run
+node scripts/model-conformance/run.mjs --dry-run
 node scripts/ai-eval/run-assistant-eval.mjs --dry-run
 node scripts/agent-eval/run-agent-eval.mjs --dry-run
 node scripts/kb/index-docs.mjs
+cargo test -p forge-admin-server --features module-ai --test ai_strip_matrix --test ai_e2e
 ```
 
 Live-model runs are optional evidence, never a substitute for denial,
@@ -137,7 +139,7 @@ For a model or purpose-routing change, record:
 - fallback chain
 - eval fixture result
 - latency/cost sample when available
-- rollback action in the Admin AI policy page or `POST /admin/ai/reset`
+- republish control-plane snapshot after Admin AI edits; empty-DB bootstrap only
 
 ## Full CI
 

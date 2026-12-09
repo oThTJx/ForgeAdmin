@@ -18,7 +18,8 @@ AI-related behavior is opt-in at compile time:
 
 | Feature | Enables | Requires at runtime |
 |---------|---------|---------------------|
-| `assistant` | Operator/customer assistant runtime, conversation persistence, knowledge-base source | `[ai]` and at least one `[assistant.*]` profile |
+| `module-ai` | Unified AI Module (control plane, Admin HTTP, migrations) | Module enabled + slim `[ai]` |
+| `assistant` | Operator/customer assistant (implies `module-ai`) | `[ai]` and at least one `[assistant.*]` profile |
 | `mcp-http` | Read-only MCP endpoint at `POST /mcp` | An authenticated session |
 | `agent-run` | Durable run store, run trigger, review endpoint | `[agent.runs]` |
 | `module-case-analysis` | Optional **Proof** case-analysis run tracer (not product CCC) | `agent-run`, case-analysis Bundle/Profile, `[agent.runs]` |
@@ -27,97 +28,76 @@ AI-related behavior is opt-in at compile time:
 Example builds:
 
 ```powershell
+cargo run -p forge-admin-server --features module-ai
 cargo run -p forge-admin-server --features assistant
 cargo run -p forge-admin-server --features mcp-http
 cargo run -p forge-admin-server --features agent-run
 cargo run -p forge-admin-server --features agent-run,module-case-analysis
 ```
 
-The Admin model/provider/routing policy API is available without the assistant
-feature so operators can prepare policy before enabling chat.
+AI Admin (connections, models, routes, prompts) is contributed by
+`forge.module.ai` when `module-ai` is compiled and the Module is enabled —
+assistant chat is not required to prepare the control plane.
 
 ## Model gateway
 
-Application code requests a model by purpose; provider adapters resolve the
-configured model and fallback chain. Product code must not hard-code vendor model
-names.
+All product AI I/O goes through `forge-module-ai-api::AiGateway`:
 
-Supported purpose keys:
+| Method | Use |
+|--------|-----|
+| `invoke` | Request/response (chat, embedding, …) |
+| `stream` | Streaming completions (sole streaming entry) |
+| `open_realtime` | Realtime sessions via `RealtimeInvocation` |
+| `poll_media` | Async media jobs with tenant-bound handles |
 
-- `chat`
-- `tool_use`
-- `summarize`
-- `embed`
-- `rerank`
-- `extract`
-- `judge`
+Callers select a **RouteKey** (`owner.scenario`, e.g. `assistant.operator.chat`).
+They must not hard-code upstream model names. One Model Deployment stores
+exactly one Operation, endpoint, capability set, and BillingScheme.
 
-The checked-in profile demonstrates a minimal OpenAI-compatible setup:
+Provider Presets are data (base URL, auth, rate-limit header maps). Protocol
+differences are compile-time Adapters (`openai_chat`, `openai_responses`,
+`anthropic_messages`, embeddings, media, realtime, …).
+
+Checked-in Profile TOML is intentionally slim:
 
 ```toml
 [ai]
-default = "openai/gpt-4o-mini"
-
-[ai.purposes]
-chat = "openai/gpt-4o-mini"
-tool_use = "openai/gpt-4o-mini"
-summarize = "openai/gpt-4o-mini"
-embed = "openai/text-embedding-3-small"
-
-[ai.providers.openai]
-base_url = "https://api.openai.com/v1"
-api_key_env = "OPENAI_API_KEY"
-
-[ai.limits]
-max_cost_per_run_micros = 5000000
-max_tokens_per_call = 8192
-
-[[ai.models]]
-id = "openai/gpt-4o-mini"
-provider = "openai"
-tools = true
-json_schema = true
-vision = false
-streaming = true
-context_window = 128000
-cost_per_1k_input = 0.15
-cost_per_1k_output = 0.6
+enabled = true
+bootstrap_seed = "default"
 ```
 
-Each model record declares the capabilities used for eligibility checks. A
-purpose that requires tools, JSON schema, vision, streaming, or a context window
-must resolve to a model that supports it.
+Connections, credentials, deployments, routes, and prompts are control-plane
+records (Admin UI or bootstrap seed on an empty DB). See
+[`ops/AI-MODEL-GATEWAY.md`](ops/AI-MODEL-GATEWAY.md) and
+[`ADR-026`](ADR/026-ai-model-gateway.md).
 
 ### Provider credentials
 
-Credentials come from one of two places:
-
-1. The environment variable named by `api_key_env`.
-2. The integrations AI vault, written through the Admin AI provider page.
-
-The vault value takes precedence. This enables a credential HotSwap without
-mutating process environment variables. Provider `base_url` and model policy can
-also use an external OpenAI-compatible gateway when the deployment already has
-one.
+Credentials are vault-backed via the AI Connections credential pool
+(`platform.secrets` / `SecretStore`). Multiple credentials may share one
+connection with priority, weight, and cooldown. Connection admission runs before
+key selection; credential admission runs after.
 
 Never put raw provider keys in Profile TOML, source control, logs, or issue
 reports.
 
-### Admin policy API
+### Admin AI HTTP
 
-The host exposes session-authenticated Admin routes:
+Session-authenticated routes under `/admin/ai/*` (Module Contributions), including:
 
-| Method and path | Purpose |
-|-----------------|---------|
-| `GET /admin/ai/policy` | Current policy, source, providers, models, routing |
-| `PUT /admin/ai/providers` | Update provider definitions and optional vault secrets |
-| `PUT /admin/ai/models` | Replace registered model metadata |
-| `PUT /admin/ai/routing` | Update default, purposes, and fallback chains |
-| `POST /admin/ai/resolve` | Resolve a purpose to a model and validate capability match |
-| `POST /admin/ai/providers/{id}/test` | Test provider reachability |
-| `POST /admin/ai/reset` | Reset the database overlay to the Profile baseline |
+| Method and path | Role |
+|-----------------|------|
+| `GET /admin/ai/overview` | Control-plane counts / version |
+| `GET/PUT /admin/ai/connections` | Provider connections |
+| `…/connections/{id}/credentials` | Credential pool (no secret readout) |
+| `GET/PUT /admin/ai/models` | Deployments (one Operation each) |
+| `GET/PUT /admin/ai/routes` | RouteKey definitions + resolve preview |
+| `GET/POST /admin/ai/prompts` + publish | Versioned prompts |
+| `GET/PUT /admin/ai/rate-limit-policies` | Explicit rate-limit CRUD |
+| `GET/PUT /admin/ai/budget-policies` | Shared hard budgets |
+| `GET /admin/ai/invocations` / `usage` | Ledger and aggregates |
 
-Use reset when an experimental policy change must be rolled back.
+There is no legacy `/admin/ai/policy` JSON surface.
 
 ## Operator assistant
 

@@ -70,7 +70,7 @@ Dangerous dry-run overrides (`FORGE_PAYMENT_DRY_RUN`, `FORGE_SMS_DRY_RUN`, `FORG
 
 Saving/enabling `smtp` / `aliyun_sms` / `tencent_sms` / `s3` rebuilds process drivers without restart (DI still wire-once; interior `HotSwap`).
 
-Saving/enabling `openai_compat` updates `SharedAiVault` (`AiVaultSnapshot`). Assistant providers prefer vault credentials on each completion when present; otherwise profile `[ai]` env keys. **No `std::env::set_var`.**
+AI model credentials are **not** integrations HotSwap. They live in `forge.module.ai` (control plane + credential pool). Legacy `openai_compat` / `ai.*` vault cards are ignored or rejected on apply/probe — configure connections in AI Admin.
 
 Admin OIDC for **operators** remains enterprise-auth / `forge-auth-oidc`. Vault `oidc` with `audience=admin|member` is the config surface only.
 

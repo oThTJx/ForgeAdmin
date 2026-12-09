@@ -2,12 +2,20 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
-use forge_model::{CompletionRequest, Message, MessageRole, ModelGateway, Purpose, ToolSpec};
+use forge_module_ai_api::{
+    AiGateway, CallContext, ChatItem, ChatRequest, CommonParams, ContentPart, InvocationOutcome,
+    MessageRole, ModelInvocation, ModelOutput, ModelRequest, RouteKey, ToolSpec,
+};
 use serde_json::json;
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::tool_source::ToolCall;
+
+/// Operator assistant chat route — product code never names an upstream model.
+pub const ROUTE_ASSISTANT_OPERATOR_CHAT: &str = "assistant.operator.chat";
 
 #[derive(Debug, Clone)]
 pub enum ModelStep {
@@ -59,14 +67,26 @@ pub struct ReplyModel {
     pub text: String,
 }
 
-/// Purpose-routed model loop backed by a HotSwap [`ModelGateway`] (Admin policy reload).
+/// RouteKey-backed model loop over the unified [`AiGateway`].
 pub struct GatewayModelLoop {
-    gateway: std::sync::Arc<forge_kernel::HotSwap<ModelGateway>>,
+    gateway: Arc<dyn AiGateway>,
+    route: RouteKey,
 }
 
 impl GatewayModelLoop {
-    pub fn new(gateway: std::sync::Arc<forge_kernel::HotSwap<ModelGateway>>) -> Self {
-        Self { gateway }
+    pub fn new(gateway: Arc<dyn AiGateway>, route: RouteKey) -> Self {
+        Self { gateway, route }
+    }
+
+    pub fn operator_chat(gateway: Arc<dyn AiGateway>) -> Self {
+        Self::new(
+            gateway,
+            RouteKey::parse(ROUTE_ASSISTANT_OPERATOR_CHAT).expect("assistant.operator.chat"),
+        )
+    }
+
+    pub fn route(&self) -> &RouteKey {
+        &self.route
     }
 }
 
@@ -84,46 +104,81 @@ impl ModelLoop for GatewayModelLoop {
                     }),
                 })
                 .collect();
-            let gateway = self.gateway.get();
-            let completion = gateway
-                .complete(
-                    Purpose::ToolUse,
-                    CompletionRequest {
-                        model: String::new(),
-                        messages: vec![Message {
-                            role: MessageRole::User,
-                            content: prompt.to_string(),
-                            tool_call_id: None,
+            let request_id = Uuid::new_v4().to_string();
+            let ctx = CallContext::new(request_id.clone(), request_id);
+            let invocation = ModelInvocation::new(
+                self.route.clone(),
+                ModelRequest::Chat(ChatRequest {
+                    items: vec![ChatItem::Message {
+                        role: MessageRole::User,
+                        content: vec![ContentPart::Text {
+                            text: prompt.to_string(),
                         }],
-                        tools,
-                        json_schema: None,
-                        max_tokens: None,
-                    },
-                )
+                    }],
+                    prompt: None,
+                    tools,
+                    params: CommonParams::default(),
+                    provider_options: Value::Null,
+                }),
+            );
+            let outcome = self
+                .gateway
+                .invoke(ctx, invocation)
                 .await
                 .map_err(|e| e.to_string())?;
-            if completion.completion.tool_calls.is_empty() {
-                return Ok(ModelStep::Message(completion.completion.content));
-            }
-            Ok(ModelStep::ToolCalls(
-                completion
-                    .completion
-                    .tool_calls
-                    .into_iter()
-                    .map(|call| ToolCall {
-                        name: call.name,
-                        arguments: call.arguments,
-                    })
-                    .collect(),
-            ))
+            map_outcome(outcome)
         })
+    }
+}
+
+fn map_outcome(outcome: InvocationOutcome) -> Result<ModelStep, String> {
+    match outcome {
+        InvocationOutcome::Accepted(_) => {
+            Err("assistant chat route returned async media handle".into())
+        }
+        InvocationOutcome::Completed(response) => match response.output {
+            ModelOutput::Chat { items, text } => {
+                let tool_calls: Vec<ToolCall> = items
+                    .iter()
+                    .filter_map(|item| match item {
+                        ChatItem::ToolCall {
+                            name, arguments, ..
+                        } => Some(ToolCall {
+                            name: name.clone(),
+                            arguments: arguments.clone(),
+                        }),
+                        _ => None,
+                    })
+                    .collect();
+                if !tool_calls.is_empty() {
+                    return Ok(ModelStep::ToolCalls(tool_calls));
+                }
+                if let Some(text) = text {
+                    return Ok(ModelStep::Message(text));
+                }
+                let message = items
+                    .into_iter()
+                    .find_map(|item| match item {
+                        ChatItem::Message { content, .. } => content.into_iter().find_map(|part| {
+                            match part {
+                                ContentPart::Text { text } => Some(text),
+                                _ => None,
+                            }
+                        }),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                Ok(ModelStep::Message(message))
+            }
+            other => Err(format!("assistant chat expected chat output, got {other:?}")),
+        },
     }
 }
 
 impl ReplyModel {
     pub fn online() -> Self {
         Self {
-            text: "Assistant runtime is online. Configure a model API key under [ai] to enable live tool use.".into(),
+            text: "Assistant runtime is online. Configure a model API key under AI Admin to enable live tool use.".into(),
         }
     }
 }

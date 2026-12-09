@@ -2,7 +2,6 @@
 //!
 //! Test hosts should prefer [`config::AppConfig::for_test`] over mutating env vars.
 
-pub mod ai_policy;
 pub mod app;
 #[cfg(feature = "assistant")]
 pub mod assistant_store;

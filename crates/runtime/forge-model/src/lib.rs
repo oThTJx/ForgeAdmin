@@ -1,30 +1,59 @@
-//! Model registry and `[ai]` profile policy (Plan 3A).
+//! Unified AI model control plane and gateway runtime.
 //!
-//! Callers select a [`Purpose`]; they never hard-code vendor model names.
-//! Absent `[ai]` disables the subsystem without failing profile load.
+//! Business callers select a `RouteKey` via `forge_module_ai_api::AiGateway`.
+//! They never hard-code vendor model names. Absent `[ai]` disables bootstrap
+//! without failing profile load.
 
-mod config;
-mod executor;
-mod openai_compat;
-mod provider;
-mod registry;
-mod router;
-mod usage;
+mod adapter;
+mod admission;
+mod billing;
+mod budget;
+mod credential;
+mod gateway;
+mod persistence;
+mod preset;
+mod profile_ai;
+mod prompt;
+mod route;
+mod snapshot;
 
-pub use config::{
-    ai_config_from_document, ai_config_to_document, load_ai_config, AiConfig, AiLimits,
-    AiPolicyDocument, ConfigError, LimitsDocument, ModelDocument, ProviderConfig, ProviderDocument,
-    Purpose,
+pub use adapter::{
+    AdapterCall, AdapterCallMeta, AdapterEventStream, AdapterFuture, AdapterOutcome,
+    AdapterRegistry, AdapterStreamEvent, AdapterStreamFuture, MediaFuture, ProviderAdapter,
+    RealtimeAdapterFuture,
 };
-pub use executor::{CircuitBreaker, FallbackReason, GatewayCompletion, GatewayError, ModelGateway};
-pub use openai_compat::{message, OpenAiCompatProvider};
-pub use provider::{
-    Completion, CompletionRequest, Message, MessageRole, Provider, ProviderError, ProviderFuture,
-    ToolCall, ToolSpec, Usage,
+pub use admission::{
+    AdmissionContext, AdmissionController, AdmissionDecision, AdmissionLease,
+    CompositeAdmissionController, InMemoryAdmissionController, RateLimitScope,
 };
-pub use registry::{ModelCapabilities, ModelDescriptor, ModelId, ModelRegistry};
-pub use router::{resolve, Requirements, RouteError};
-pub use usage::{
-    actual_cost, estimate_prompt_tokens, estimate_reservation, BudgetCheck, BudgetExceeded,
-    CallTimer, CostEstimate, UsageLedger, UsageRecord,
+pub use billing::{estimate_cost, settle_cost, CostMicros};
+pub use budget::{BudgetLedger, BudgetLease, BudgetRequest, MemoryBudgetLedger};
+pub use credential::{
+    CredentialContext, CredentialHealth, CredentialLease, CredentialLimits, CredentialPool,
+    ProviderCredential, SelectReason, SelectedCredential,
+};
+pub use gateway::{ModelGatewayBuilder, UnifiedModelGateway};
+pub use persistence::{
+    AttemptRecord, InvocationFinish, InvocationSink, InvocationStart, MediaJobSink,
+    MemoryInvocationSink, MemoryMediaJobSink, PromptSnapshot, RecordingAdmissionLog,
+};
+pub use preset::{
+    AuthScheme, ParameterSchema, PresetEndpoint, PresetRegistry, ProviderPreset, RateLimitHeaderMap,
+    RateLimitPolicy,
+};
+pub use profile_ai::{load_ai_profile, AiProfileError, AiProfileSection};
+pub use prompt::{
+    compile_prompt, prompt_ref, CompiledPrompt, PromptDefinition, PromptFragment,
+    PromptMessageTemplate, PromptStatus, PromptStore, PromptVarType, PromptVariable, PromptVersion,
+};
+pub use route::{
+    PromptBinding, ResolvedRoute, ResolvedTarget, RouteCatalog, RouteContext, RouteDefinition,
+    RouteRequirements, RouteResolveError, RouteResolver, RouteTarget,
+};
+pub use snapshot::{
+    prompt_binding, AdmissionPolicyCatalog, AdmissionPolicyRecord, BudgetPolicyCatalog,
+    BudgetPolicyRecord, ConformanceState, ControlPlaneCandidate, ControlPlaneSnapshot,
+    EndpointBinding, HttpMethod, ModelDeployment, OperationCapabilities, ParameterOverrides,
+    PromptCatalog, PromptRecord, ProviderConnection, SharedControlPlane, SnapshotError,
+    SnapshotStore,
 };

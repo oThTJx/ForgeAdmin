@@ -25,6 +25,8 @@ module-mall = ["dep:forge-module-mall", "module-distribution"]
 module-affiliate = ["dep:forge-module-affiliate", "module-distribution"]
 # Optional case-analysis durable-run tracer (Plan 5); off by default.
 module-case-analysis = ["dep:forge-module-case-analysis", "agent-run"]
+# Optional unified AI model gateway Module (Tasks 15+).
+module-ai = ["dep:forge-module-ai", "dep:forge-model-providers"]
 # Non-admin profile modules (compiled into the single host binary).
 profile-health = ["dep:forge-module-health"]
 profile-worker = ["dep:forge-module-worker"]
@@ -41,6 +43,8 @@ assistant = [
     "forge-assistant/kb",
     "forge-assistant/postgres",
     "assistant-kb",
+    # Assistant chat loops consume SharedAiGateway (Task 18); fail closed without the Module.
+    "module-ai",
 ]
 assistant-kb = []
 # Durable agent runs (Plan 5); off by default. Enables Postgres RunStore.
@@ -63,6 +67,8 @@ forge-analytics = { workspace = true }
 forge-compose = { workspace = true }
 forge-assembly = { workspace = true }
 forge-model = { workspace = true }
+forge-module-ai-api = { workspace = true }
+forge-secret = { workspace = true }
 toml = { workspace = true }
 forge-mcp = { workspace = true, optional = true }
 forge-assistant = { workspace = true, optional = true }
@@ -85,6 +91,8 @@ forge-module-distribution = { workspace = true, optional = true }
 forge-module-mall = { workspace = true, optional = true }
 forge-module-affiliate = { workspace = true, optional = true }
 forge-module-case-analysis = { workspace = true, optional = true }
+forge-module-ai = { workspace = true, optional = true, features = ["postgres"] }
+forge-model-providers = { workspace = true, optional = true }
 forge-module-health = { workspace = true, optional = true }
 forge-module-worker = { workspace = true, optional = true }
 serde = { workspace = true }

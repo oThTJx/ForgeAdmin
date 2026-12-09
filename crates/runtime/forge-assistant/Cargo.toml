@@ -16,7 +16,7 @@ forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }
 forge-compose = { workspace = true }
 forge-agent = { workspace = true }
-forge-model = { workspace = true }
+forge-module-ai-api = { workspace = true }
 forge-data = { workspace = true, optional = true }
 forge-data-postgres = { workspace = true, optional = true }
 serde = { workspace = true }

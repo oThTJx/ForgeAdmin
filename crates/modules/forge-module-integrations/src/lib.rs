@@ -1,15 +1,16 @@
 //! Integrations module: encrypted provider vault + Admin config API.
 
-mod ai_vault;
 mod catalog;
 mod payment_events;
 mod payment_verify;
+mod platform_secrets;
 mod routes;
 mod schema;
 mod vault;
 mod webhooks;
 
-pub use ai_vault::{empty_ai_vault, AiVaultSlot, AiVaultSnapshot, AiVaultState, SharedAiVault};
+pub use platform_secrets::{empty_platform_secrets, platform_secrets_slot};
+pub use forge_secret::{SecretRef, SecretStore, SecretStoreSlot};
 pub use catalog::{catalog, catalog_json, find as find_provider, ProviderDef};
 #[cfg(feature = "postgres")]
 pub use payment_events::PgPaymentEventStore;
@@ -86,7 +87,6 @@ fn permission_codes() -> Vec<&'static str> {
         "integrations.storage.access",
         "integrations.channel.access",
         "integrations.payment.access",
-        "integrations.ai.access",
     ]
 }
 
@@ -176,62 +176,6 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         icon: Some("ri:links-line".into()),
         ..MenuSeed::default()
         },
-        MenuSeed {
-            id: "system.infra.ai".into(),
-            parent_id: Some("system.infra".into()),
-            title: "大模型".into(),
-            title_i18n: i18n_map("大模型", "AI models"),
-            path: None,
-            component_key: None,
-            permission: Some("integrations.ai.access".into()),
-            menu_type: "dir".into(),
-            sort: 6,
-            owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
-        },
-        MenuSeed {
-            id: "system.infra.ai.providers".into(),
-            parent_id: Some("system.infra.ai".into()),
-            title: "供应商管理".into(),
-            title_i18n: i18n_map("供应商管理", "Providers"),
-            path: Some("/system/infra/ai/providers".into()),
-            component_key: Some("system.infra.ai.providers".into()),
-            permission: Some("integrations.ai.access".into()),
-            menu_type: "menu".into(),
-            sort: 1,
-            owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
-        },
-        MenuSeed {
-            id: "system.infra.ai.models".into(),
-            parent_id: Some("system.infra.ai".into()),
-            title: "模型管理".into(),
-            title_i18n: i18n_map("模型管理", "Models"),
-            path: Some("/system/infra/ai/models".into()),
-            component_key: Some("system.infra.ai.models".into()),
-            permission: Some("integrations.ai.access".into()),
-            menu_type: "menu".into(),
-            sort: 2,
-            owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
-        },
-        MenuSeed {
-            id: "system.infra.ai.routing".into(),
-            parent_id: Some("system.infra.ai".into()),
-            title: "用途路由".into(),
-            title_i18n: i18n_map("用途路由", "Purpose routing"),
-            path: Some("/system/infra/ai/routing".into()),
-            component_key: Some("system.infra.ai.routing".into()),
-            permission: Some("integrations.ai.access".into()),
-            menu_type: "menu".into(),
-            sort: 3,
-            owner_id: MODULE_ID.into(),
-        icon: Some("ri:links-line".into()),
-        ..MenuSeed::default()
-        },
     ]
 }
 
@@ -260,6 +204,7 @@ impl IntegrationsModule {
             .expect("CARGO_PKG_VERSION must be valid semver")
             .provides("integrations.vault")
             .provides("integrations.payments")
+            .provides("platform.secrets")
     }
 }
 
@@ -269,7 +214,7 @@ pub fn build(
     payment_events: PaymentEventStoreSlot,
     payment_member_auth: PaymentMemberAuthSlot,
     payment_job_queue: PaymentJobQueueSlot,
-    ai_vault: AiVaultSlot,
+    secrets: SecretStoreSlot,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
     // Slots required so host fail-closed; request path uses host-mounted State.
     let _ = (
@@ -278,7 +223,7 @@ pub fn build(
         payment_events,
         payment_member_auth,
         payment_job_queue,
-        ai_vault,
+        secrets,
     );
     Ok(Arc::new(IntegrationsModule))
 }

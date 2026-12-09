@@ -1,0 +1,7 @@
+name = "ai"
+
+# Optional AI model gateway control plane (feature-gated on the host).
+[[modules]]
+id = "ai"
+module = "forge.module.ai"
+enable = true

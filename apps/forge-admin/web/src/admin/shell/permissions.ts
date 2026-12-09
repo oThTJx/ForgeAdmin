@@ -35,7 +35,6 @@ const RESOURCE_LABEL_KEYS: Record<string, string> = {
   storage: "files.title",
   task: "jobs.title",
   integrations: "integrations.title",
-  "integrations.ai": "integrations.permissionGroups.ai",
   "integrations.mail": "integrations.permissionGroups.mail",
   "integrations.sms": "integrations.permissionGroups.sms",
   "integrations.storage": "integrations.permissionGroups.storage",

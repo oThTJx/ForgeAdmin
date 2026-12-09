@@ -15,3 +15,8 @@ enable = true
 id = "member"
 module = "forge.module.member"
 enable = true
+
+[[modules]]
+id = "ai"
+module = "forge.module.ai"
+enable = true

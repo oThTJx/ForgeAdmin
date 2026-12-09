@@ -20,6 +20,7 @@ members = [
     "crates/runtime/forge-storage",
     "crates/runtime/forge-analytics",
     "crates/runtime/forge-model",
+    "crates/runtime/forge-secret",
     "crates/runtime/forge-assistant",
     "crates/runtime/forge-run",
     # Testing
@@ -38,8 +39,11 @@ members = [
     "crates/adapters/forge-storage-s3",
     "crates/adapters/forge-cache-redis",
     "crates/adapters/forge-messaging-smtp",
+    "crates/adapters/forge-model-providers",
     # Platform modules (ADR-021)
     "crates/modules/forge-module-system-api",
+    "crates/modules/forge-module-ai-api",
+    "crates/modules/forge-module-ai",
     "crates/modules/forge-module-system",
     "crates/modules/forge-module-task",
     "crates/modules/forge-module-storage",
@@ -127,6 +131,8 @@ forge-obs = { path = "crates/runtime/forge-obs" }
 forge-storage = { path = "crates/runtime/forge-storage" }
 forge-analytics = { path = "crates/runtime/forge-analytics" }
 forge-model = { path = "crates/runtime/forge-model" }
+forge-model-providers = { path = "crates/adapters/forge-model-providers" }
+forge-secret = { path = "crates/runtime/forge-secret" }
 forge-assistant = { path = "crates/runtime/forge-assistant" }
 forge-run = { path = "crates/runtime/forge-run" }
 forge-storage-s3 = { path = "crates/adapters/forge-storage-s3" }
@@ -138,6 +144,8 @@ forge-compose = { path = "crates/compose/forge-compose" }
 forge-assembly = { path = "crates/compose/forge-assembly" }
 forge-mcp = { path = "crates/tools/forge-mcp" }
 forge-module-system-api = { path = "crates/modules/forge-module-system-api" }
+forge-module-ai-api = { path = "crates/modules/forge-module-ai-api" }
+forge-module-ai = { path = "crates/modules/forge-module-ai" }
 forge-module-system = { path = "crates/modules/forge-module-system" }
 forge-module-task = { path = "crates/modules/forge-module-task" }
 forge-module-storage = { path = "crates/modules/forge-module-storage" }

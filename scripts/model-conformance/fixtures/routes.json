@@ -1,0 +1,324 @@
+{
+  "version": 1,
+  "built_in_adapters": [
+    "openai_chat",
+    "openai_responses",
+    "anthropic_messages",
+    "openai_embeddings",
+    "openai_rerank",
+    "translation",
+    "openai_media",
+    "openai_realtime"
+  ],
+  "cases": [
+    {
+      "id": "chat.openai_chat.tools",
+      "route": "conformance.chat.openai",
+      "adapter": "openai_chat",
+      "operation": "chat",
+      "status": "Ready",
+      "checks": ["tools", "json_schema", "streaming_terminal_usage"],
+      "billing": { "kind": "tokens", "input_per_million": 1, "output_per_million": 2 },
+      "fixture": {
+        "http_status": 200,
+        "headers": {
+          "x-ratelimit-remaining-requests": "59",
+          "x-ratelimit-remaining-tokens": "99900",
+          "retry-after": null
+        },
+        "body": {
+          "choices": [
+            {
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": { "name": "demo.query", "arguments": "{\"n\":1}" }
+                  }
+                ]
+              },
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": { "prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16 }
+        }
+      }
+    },
+    {
+      "id": "chat.openai_responses.json_schema",
+      "route": "conformance.chat.responses",
+      "adapter": "openai_responses",
+      "operation": "chat",
+      "status": "Ready",
+      "checks": ["json_schema", "streaming_terminal_usage"],
+      "billing": { "kind": "tokens", "input_per_million": 1, "output_per_million": 2 },
+      "fixture": {
+        "http_status": 200,
+        "headers": {},
+        "body": {
+          "output": [
+            {
+              "type": "message",
+              "role": "assistant",
+              "content": [{ "type": "output_text", "text": "{\"ok\":true}" }]
+            }
+          ],
+          "usage": { "input_tokens": 8, "output_tokens": 3 }
+        }
+      }
+    },
+    {
+      "id": "chat.anthropic_messages.tools",
+      "route": "conformance.chat.anthropic",
+      "adapter": "anthropic_messages",
+      "operation": "chat",
+      "status": "Ready",
+      "checks": ["tools", "streaming_terminal_usage"],
+      "billing": { "kind": "tokens", "input_per_million": 3, "output_per_million": 15 },
+      "fixture": {
+        "http_status": 200,
+        "headers": {
+          "anthropic-ratelimit-requests-remaining": "40"
+        },
+        "body": {
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_1",
+              "name": "demo.query",
+              "input": { "n": 1 }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "usage": { "input_tokens": 10, "output_tokens": 6 }
+        }
+      }
+    },
+    {
+      "id": "chat.rate_limit_headers",
+      "route": "conformance.chat.ratelimit",
+      "adapter": "openai_chat",
+      "operation": "chat",
+      "status": "Conformance required",
+      "checks": ["rate_limit_header_mapping"],
+      "billing": { "kind": "tokens", "input_per_million": 1, "output_per_million": 1 },
+      "fixture": {
+        "http_status": 429,
+        "headers": {
+          "retry-after": "2",
+          "x-ratelimit-remaining-requests": "0"
+        },
+        "body": { "error": { "message": "rate limited", "type": "rate_limit_error" } },
+        "expect_error_code": "rate_limited"
+      }
+    },
+    {
+      "id": "chat.auth_failure",
+      "route": "conformance.chat.auth",
+      "adapter": "openai_chat",
+      "operation": "chat",
+      "status": "Conformance required",
+      "checks": ["auth"],
+      "billing": { "kind": "tokens", "input_per_million": 1, "output_per_million": 1 },
+      "fixture": {
+        "http_status": 401,
+        "headers": {},
+        "body": { "error": { "message": "invalid api key", "type": "invalid_request_error" } },
+        "expect_error_code": "auth_failed"
+      }
+    },
+    {
+      "id": "chat.quota",
+      "route": "conformance.chat.quota",
+      "adapter": "openai_chat",
+      "operation": "chat",
+      "status": "Conformance required",
+      "checks": ["quota"],
+      "billing": { "kind": "tokens", "input_per_million": 1, "output_per_million": 1 },
+      "fixture": {
+        "http_status": 429,
+        "headers": {},
+        "body": { "error": { "message": "insufficient_quota", "type": "insufficient_quota" } },
+        "expect_error_code": "quota_exceeded"
+      }
+    },
+    {
+      "id": "chat.server_error",
+      "route": "conformance.chat.server_error",
+      "adapter": "openai_chat",
+      "operation": "chat",
+      "status": "Conformance required",
+      "checks": ["5xx"],
+      "billing": { "kind": "tokens", "input_per_million": 1, "output_per_million": 1 },
+      "fixture": {
+        "http_status": 503,
+        "headers": { "retry-after": "1" },
+        "body": { "error": { "message": "unavailable" } },
+        "expect_error_code": "upstream_unavailable"
+      }
+    },
+    {
+      "id": "chat.timeout",
+      "route": "conformance.chat.timeout",
+      "adapter": "openai_chat",
+      "operation": "chat",
+      "status": "Conformance required",
+      "checks": ["timeout"],
+      "billing": { "kind": "tokens", "input_per_million": 1, "output_per_million": 1 },
+      "fixture": {
+        "http_status": 0,
+        "headers": {},
+        "body": null,
+        "simulate": "timeout",
+        "expect_error_code": "timeout"
+      }
+    },
+    {
+      "id": "chat.malformed",
+      "route": "conformance.chat.malformed",
+      "adapter": "openai_chat",
+      "operation": "chat",
+      "status": "Conformance required",
+      "checks": ["malformed_response"],
+      "billing": { "kind": "tokens", "input_per_million": 1, "output_per_million": 1 },
+      "fixture": {
+        "http_status": 200,
+        "headers": {},
+        "body": "{not-json",
+        "expect_error_code": "malformed_response"
+      }
+    },
+    {
+      "id": "embedding.openai",
+      "route": "conformance.embedding.openai",
+      "adapter": "openai_embeddings",
+      "operation": "embedding",
+      "status": "Ready",
+      "checks": ["embedding"],
+      "billing": { "kind": "tokens", "input_per_million": 0.1, "output_per_million": 0 },
+      "fixture": {
+        "http_status": 200,
+        "headers": {},
+        "body": {
+          "data": [{ "embedding": [0.1, 0.2, 0.3], "index": 0 }],
+          "usage": { "prompt_tokens": 4, "total_tokens": 4 }
+        }
+      }
+    },
+    {
+      "id": "rerank.openai",
+      "route": "conformance.rerank.openai",
+      "adapter": "openai_rerank",
+      "operation": "rerank",
+      "status": "Ready",
+      "checks": ["rerank"],
+      "billing": { "kind": "tokens", "input_per_million": 0.2, "output_per_million": 0 },
+      "fixture": {
+        "http_status": 200,
+        "headers": {},
+        "body": {
+          "results": [{ "index": 1, "relevance_score": 0.91 }]
+        }
+      }
+    },
+    {
+      "id": "translation.segments",
+      "route": "conformance.translation.roundtrip",
+      "adapter": "translation",
+      "operation": "translation",
+      "status": "Ready",
+      "checks": ["translation_segment_glossary"],
+      "billing": { "kind": "per_character", "price_per_character": 0.00002 },
+      "fixture": {
+        "http_status": 200,
+        "headers": {},
+        "body": {
+          "choices": [
+            {
+              "message": {
+                "role": "assistant",
+                "content": "Bonjour {{glossary:product}}"
+              }
+            }
+          ],
+          "usage": { "prompt_tokens": 5, "completion_tokens": 3 }
+        }
+      }
+    },
+    {
+      "id": "media.image_generation",
+      "route": "conformance.media.image",
+      "adapter": "openai_media",
+      "operation": "image_generation",
+      "status": "Config only",
+      "checks": ["image_job_mapping"],
+      "billing": { "kind": "per_image", "price_per_image": 0.04 },
+      "fixture": {
+        "http_status": 200,
+        "headers": {},
+        "body": { "data": [{ "url": "https://example.invalid/img.png" }] },
+        "job": { "state": "succeeded", "async": false }
+      }
+    },
+    {
+      "id": "media.speech_to_text",
+      "route": "conformance.media.stt",
+      "adapter": "openai_media",
+      "operation": "speech_to_text",
+      "status": "Contract first",
+      "checks": ["stt"],
+      "billing": { "kind": "per_second", "price_per_second": 0.006 },
+      "fixture": {
+        "http_status": 200,
+        "headers": {},
+        "body": { "text": "hello world" }
+      }
+    },
+    {
+      "id": "media.text_to_speech",
+      "route": "conformance.media.tts",
+      "adapter": "openai_media",
+      "operation": "text_to_speech",
+      "status": "Contract first",
+      "checks": ["tts"],
+      "billing": { "kind": "per_character", "price_per_character": 0.000015 },
+      "fixture": {
+        "http_status": 200,
+        "headers": { "content-type": "audio/mpeg" },
+        "body": { "bytes_b64": "AAAA" }
+      }
+    },
+    {
+      "id": "media.video_async",
+      "route": "conformance.media.video",
+      "adapter": "openai_media",
+      "operation": "video_generation",
+      "status": "Config only",
+      "checks": ["video_async_job"],
+      "billing": { "kind": "hybrid", "input_per_million": 0, "output_per_million": 0, "price_per_second": 0.1 },
+      "fixture": {
+        "http_status": 202,
+        "headers": {},
+        "body": { "id": "video_job_1", "status": "queued" },
+        "job": { "state": "accepted", "async": true }
+      }
+    },
+    {
+      "id": "realtime.session",
+      "route": "conformance.realtime.session",
+      "adapter": "openai_realtime",
+      "operation": "realtime",
+      "status": "Config only",
+      "checks": ["realtime_session"],
+      "billing": { "kind": "per_second", "price_per_second": 0.06 },
+      "fixture": {
+        "http_status": 101,
+        "headers": { "upgrade": "websocket" },
+        "body": { "type": "session.created", "session": { "id": "sess_1" } }
+      }
+    }
+  ]
+}

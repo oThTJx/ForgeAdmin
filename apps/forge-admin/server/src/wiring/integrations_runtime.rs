@@ -1,17 +1,18 @@
 //! Hot-swappable channel drivers driven by the integrations vault.
 
-use crate::wiring::integration_drivers::{
-    ai_vault_snapshot, ai_vault_snapshot_for, build_s3_from_vault, probe_ai_vault, smtp_from_row,
-};
+use crate::wiring::integration_drivers::{build_s3_from_vault, smtp_from_row};
 use forge_contracts::storage::{
     ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
     SignDownloadRequest, SignUploadRequest, SignedDownload, SignedUpload,
 };
 use forge_kernel::HotSwap;
 use forge_messaging_smtp::SmtpEmailTransport;
-use forge_module_integrations::{empty_ai_vault, ConnectionStore, IntegrationApply, SharedAiVault};
+use forge_module_integrations::{
+    empty_platform_secrets, ConnectionStore, IntegrationApply,
+};
 use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
 use forge_module_messaging_api::{EmailTransport, MsgFuture, SmsMessage, SmsTransport};
+use forge_secret::SecretStore;
 use std::sync::Arc;
 
 /// Process-wide swappable drivers bound once into messaging/storage DI.
@@ -20,7 +21,7 @@ pub struct IntegrationsRuntime {
     pub email: Arc<HotSwap<dyn EmailTransport>>,
     pub sms: Arc<HotSwap<dyn SmsTransport>>,
     pub objects: Arc<HotSwap<dyn ObjectStore>>,
-    pub ai_vault: SharedAiVault,
+    pub secrets: Arc<dyn SecretStore>,
 }
 
 impl IntegrationsRuntime {
@@ -30,22 +31,22 @@ impl IntegrationsRuntime {
         sms: Arc<dyn SmsTransport>,
         objects: Arc<dyn ObjectStore>,
     ) -> Arc<Self> {
-        Self::with_ai_vault(store, email, sms, objects, empty_ai_vault())
+        Self::with_secrets(store, email, sms, objects, empty_platform_secrets())
     }
 
-    pub fn with_ai_vault(
+    pub fn with_secrets(
         store: Arc<dyn ConnectionStore>,
         email: Arc<dyn EmailTransport>,
         sms: Arc<dyn SmsTransport>,
         objects: Arc<dyn ObjectStore>,
-        ai_vault: SharedAiVault,
+        secrets: Arc<dyn SecretStore>,
     ) -> Arc<Self> {
         Arc::new(Self {
             store,
             email: HotSwap::shared(email),
             sms: HotSwap::shared(sms),
             objects: HotSwap::shared(objects),
-            ai_vault,
+            secrets,
         })
     }
 
@@ -62,22 +63,13 @@ impl IntegrationsRuntime {
     }
 
     pub async fn boot_apply_all(&self) -> Result<(), String> {
-        let mut keys = vec![
+        // AI model credentials are owned by forge.module.ai — not integrations.
+        let keys = vec![
             "smtp".to_string(),
             "aliyun_sms".to_string(),
             "tencent_sms".to_string(),
             "s3".to_string(),
-            "openai_compat".to_string(),
         ];
-        if let Ok(rows) = self.store.list().await {
-            for row in rows {
-                if row.provider_key.starts_with("ai.")
-                    && !keys.iter().any(|k| k == &row.provider_key)
-                {
-                    keys.push(row.provider_key);
-                }
-            }
-        }
         let mut failures = Vec::new();
         for key in keys {
             let exists = self.store.get(&key).await.ok().flatten().is_some();
@@ -119,16 +111,18 @@ impl IntegrationsRuntime {
         let Some(row) = self.store.get(provider_key).await? else {
             return Ok(());
         };
+        if is_legacy_ai_provider(provider_key) {
+            tracing::info!(
+                provider = %provider_key,
+                "ignoring legacy AI integrations card; use forge.module.ai"
+            );
+            return Ok(());
+        }
         if !row.enabled {
             match provider_key {
                 "smtp" => self.email.replace(Arc::new(LogEmailTransport)),
                 "aliyun_sms" | "tencent_sms" => {
                     self.sms.replace(Arc::new(DisabledSmsTransport::default()))
-                }
-                "openai_compat" => {
-                    let mut state = (*self.ai_vault.get()).clone();
-                    state.remove("openai");
-                    self.ai_vault.replace(Arc::new(state));
                 }
                 _ => {}
             }
@@ -164,27 +158,14 @@ impl IntegrationsRuntime {
                     build_s3_from_vault(&self.store, provider_key, &row.config_json).await?;
                 self.objects.replace(store);
             }
-            "openai_compat" => {
-                let snap = ai_vault_snapshot(&self.store, &row.config_json).await?;
-                let mut state = (*self.ai_vault.get()).clone();
-                // Legacy single vault card maps onto the default `openai` provider name.
-                state.insert("openai", snap);
-                self.ai_vault.replace(Arc::new(state));
-            }
-            key if key.starts_with("ai.") => {
-                let name = key.trim_start_matches("ai.");
-                if name.is_empty() {
-                    return Ok(());
-                }
-                let snap = ai_vault_snapshot_for(&self.store, key, &row.config_json).await?;
-                let mut state = (*self.ai_vault.get()).clone();
-                state.insert(name, snap);
-                self.ai_vault.replace(Arc::new(state));
-            }
             _ => {}
         }
         Ok(())
     }
+}
+
+fn is_legacy_ai_provider(provider_key: &str) -> bool {
+    provider_key == "openai_compat" || provider_key.starts_with("ai.")
 }
 
 #[async_trait::async_trait]
@@ -194,6 +175,11 @@ impl IntegrationApply for IntegrationsRuntime {
     }
 
     async fn probe(&self, provider_key: &str, target: Option<&str>) -> Result<(), String> {
+        if is_legacy_ai_provider(provider_key) {
+            return Err(format!(
+                "AI model credentials moved to forge.module.ai; use AI Admin (not `{provider_key}`)"
+            ));
+        }
         match provider_key {
             "smtp" => {
                 let to = target
@@ -218,15 +204,12 @@ impl IntegrationApply for IntegrationsRuntime {
             }
             "s3" => {
                 let objects = self.objects.get();
-                // Head a synthetic key; NotFound still proves the driver answered.
                 let key = ObjectKey::generate("probe", "txt");
                 match objects.head(&key).await {
                     Ok(_) | Err(ObjectStoreError::NotFound(_)) => Ok(()),
                     Err(e) => Err(e.to_string()),
                 }
             }
-            "openai_compat" => probe_ai_vault(&self.store, "openai_compat").await,
-            key if key.starts_with("ai.") => probe_ai_vault(&self.store, key).await,
             "wechat_pay" => {
                 let row = self
                     .store
@@ -299,7 +282,6 @@ impl SmsTransport for HotSwapSms {
     }
 
     fn disabled_reason(&self) -> Option<&str> {
-        // Hot-swap indirection: surface a stable reason when the current driver is off.
         if self.0.get().enabled() {
             None
         } else {

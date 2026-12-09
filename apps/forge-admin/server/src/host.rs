@@ -123,7 +123,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let sms0: Arc<dyn SmsTransport> = Arc::new(DisabledSmsTransport::default());
     let objects0 = crate::config::build_object_store(&config).await?;
 
-    let ai_vault = forge_module_integrations::empty_ai_vault();
+    let platform_secrets = forge_module_integrations::empty_platform_secrets();
     let (email_driver, sms_driver, objects_driver, integrations_slots, vault_for_wechat) =
         if integrations_enabled {
             let pepper =
@@ -132,12 +132,12 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 forge_module_integrations::PgConnectionStore::with_pepper(db.clone(), &pepper)
                     .map_err(|e| format!("integrations vault: {e}"))?,
             );
-            let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_ai_vault(
+            let runtime = wiring::integrations_runtime::IntegrationsRuntime::with_secrets(
                 store.clone(),
                 email0,
                 sms0,
                 objects0,
-                ai_vault.clone(),
+                platform_secrets.clone(),
             );
             if let Err(e) = runtime.boot_apply_all().await {
                 // Do not abort boot — operators fix vault via Admin; failures are logged
@@ -155,7 +155,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 runtime.email_facade(),
                 runtime.sms_facade(),
                 runtime.objects_facade(),
-                Some((store.clone(), apply, payment_events, ai_vault.clone())),
+                Some((store.clone(), apply, payment_events)),
                 Some(store),
             )
         } else {
@@ -256,17 +256,15 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     #[cfg(not(feature = "member"))]
     let _ = (vault_for_wechat, sms_for_member);
 
-    let integrations_route_parts = integrations_slots
-        .as_ref()
-        .map(|(store, apply, events, _)| {
-            (
-                store.clone(),
-                apply.clone(),
-                events.clone(),
-                Some(shared_job_queue.clone()),
-            )
-        });
-    let integrations_slots = integrations_slots.map(|(store, apply, payment_events, ai_vault)| {
+    let integrations_route_parts = integrations_slots.as_ref().map(|(store, apply, events)| {
+        (
+            store.clone(),
+            apply.clone(),
+            events.clone(),
+            Some(shared_job_queue.clone()),
+        )
+    });
+    let integrations_slots = integrations_slots.map(|(store, apply, payment_events)| {
         wiring::modules::IntegrationsAssembleSlots {
             connections: forge_module_integrations::ConnectionStoreSlot(store),
             apply: forge_module_integrations::OptionalApplySlot(Some(apply)),
@@ -277,7 +275,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             payment_job_queue: forge_module_integrations::PaymentJobQueueSlot(Some(
                 shared_job_queue.clone(),
             )),
-            ai_vault: forge_module_integrations::AiVaultSlot(ai_vault),
+            secrets: forge_module_integrations::platform_secrets_slot(platform_secrets.clone()),
         }
     });
 
@@ -287,8 +285,73 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         member: member_slots,
     };
 
+    // Audit sink is created before Module assemble so AI Admin HTTP can audit writes.
+    let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
+    let audit: Arc<dyn AuditSink> = pg_audit;
+
+    // Shared across AI Module Admin HTTP and assistant/run consumers.
+    #[cfg(feature = "module-ai")]
+    let ai_runtime = {
+        let ai_enabled = resolved
+            .modules
+            .iter()
+            .any(|row| row.enable && row.module == forge_module_ai::MODULE_ID);
+        if ai_enabled {
+            let ai_section = {
+                let manifest: forge_compose::ProfileManifest =
+                    toml::from_str(include_str!(concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/../profile.toml"
+                    )))
+                    .map_err(|e| format!("parse embedded [ai]: {e}"))?;
+                forge_model::load_ai_profile(&manifest)
+                    .map_err(|e| format!("[ai] profile: {e}"))?
+            };
+            let bootstrap = match ai_section.as_ref() {
+                Some(section) if section.enabled => match section.bootstrap_seed_id() {
+                    Some("default") => Some(forge_module_ai::AiBootstrapSeed::default_seed()),
+                    Some(other) => {
+                        return Err(format!("unknown [ai].bootstrap_seed `{other}`"));
+                    }
+                    None => None,
+                },
+                _ => None,
+            };
+            Some(wiring::ai_runtime::build(
+                &db,
+                platform_secrets.clone(),
+                bootstrap,
+            )?)
+        } else {
+            None
+        }
+    };
+    #[cfg(feature = "module-ai")]
+    #[cfg_attr(not(feature = "assistant"), allow(unused_variables))]
+    let shared_ai_gateway: Option<forge_module_ai::SharedAiGateway> =
+        ai_runtime.as_ref().map(|rt| Arc::clone(&rt.gateway));
+    #[cfg(feature = "module-ai")]
+    let ai_slots = ai_runtime.as_ref().map(|rt| wiring::modules::AiAssembleSlots {
+        secret_store: platform_secrets.clone(),
+        gateway: Arc::clone(&rt.gateway),
+        audit: audit.clone(),
+        snapshot: rt.snapshot.clone(),
+        bootstrap: rt.bootstrap.clone(),
+        plane: Arc::clone(&rt.plane),
+        store: Some(rt.store.clone()),
+        credential_pool: Arc::clone(&rt.credential_pool),
+    });
+
     // assemble = register Contributions → capability catalog preflight.
-    let mut modules = wiring::modules::assemble(&db, &resolved, messaging_slots, extra).await?;
+    let mut modules = wiring::modules::assemble(
+        &db,
+        &resolved,
+        messaging_slots,
+        extra,
+        #[cfg(feature = "module-ai")]
+        ai_slots,
+    )
+    .await?;
     let capability_ids: Vec<String> = modules
         .capability_catalog
         .inspect()
@@ -307,6 +370,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     crate::database::migrations::assert_removal_guard(&db, &modules.migration_owners).await?;
     crate::database::migrations::run_with_fragments(&db, modules.migration_fragments.clone())
         .await?;
+    #[cfg(feature = "module-ai")]
+    if let Some(rt) = &ai_runtime {
+        rt.publish_after_migrate().await?;
+    }
     modules
         .registration
         .start()
@@ -331,8 +398,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     );
     let storage = wiring::storage::build(&config, &db, objects_driver).await?;
 
-    let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
-    let audit: Arc<dyn AuditSink> = pg_audit;
     let uow: Arc<dyn AdminUnitOfWork> = Arc::new(db.clone());
     // Keep a copy for OpenAPI CRUD docs — `build_runtime` consumes the vec.
     let openapi_resources = modules.resources.clone();
@@ -443,23 +508,18 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         ),
         None => (None, None),
     };
-    let ai_handles = wiring::ai::build_ai_policy(&db, ai_vault.clone()).await?;
-    let ai_connections: forge_module_integrations::SharedConnections =
-        match &integrations_route_parts {
-            Some((store, _, _, _)) => store.clone(),
-            None => Arc::new(
-                forge_module_integrations::MemoryConnectionStore::with_pepper(b"forge-ai-dev")
-                    .expect("dev connection store"),
-            ),
-        };
     #[cfg(feature = "assistant")]
-    let assistant_handles = wiring::ai::build_assistant(
-        &db,
-        &modules.capability_catalog,
-        ai_handles.ai.clone(),
-        ai_handles.gw.clone(),
-    )
-    .await?;
+    let assistant_handles = {
+        let gateway = shared_ai_gateway.clone().ok_or_else(|| {
+            "feature `assistant` requires module-ai runtime (enable forge.module.ai)".to_string()
+        })?;
+        wiring::ai::build_assistant(
+            &db,
+            &modules.capability_catalog,
+            gateway as Arc<dyn forge_module_ai_api::AiGateway>,
+        )
+        .await?
+    };
     #[cfg(feature = "mcp-http")]
     let mcp_gateway = crate::http::McpHttpGateway::from_admin(admin.clone(), audit.clone());
     let objects = storage.object_store().clone();
@@ -470,14 +530,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         // Retention workers build their own SharedRunStore in wiring/jobs.
         let _ = handles.shared_store;
         handles.gateway
-    };
-    let ai_policy_http = crate::http::ai_policy::AiPolicyHttpState {
-        ai: ai_handles.ai,
-        gw: ai_handles.gw,
-        store: ai_connections,
-        vault: ai_vault,
-        policy_store: ai_handles.policy_store,
-        baseline: ai_handles.baseline,
     };
     let mounted = wiring::route_mount::mount_product_routes(
         modules.public_routes,
@@ -509,7 +561,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             job_admin: Some(jobs.job_admin),
             messaging: messaging_http,
             integrations: integrations_http,
-            ai_policy: Some(ai_policy_http),
             realtime: Some(crate::http::RealtimeState {
                 hub: realtime_hub,
                 policy: Arc::new(config.ws_origins.clone()),

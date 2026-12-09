@@ -50,7 +50,6 @@ pub struct RouteMountInput {
     pub job_admin: Option<SharedJobAdmin>,
     pub messaging: Option<MessagingHttpState>,
     pub integrations: Option<IntegrationsHttpState>,
-    pub ai_policy: Option<crate::http::ai_policy::AiPolicyHttpState>,
     pub realtime: Option<crate::http::RealtimeState>,
     #[cfg(feature = "member")]
     pub member_public: Option<forge_module_member::MemberPublicState>,
@@ -217,12 +216,6 @@ pub fn mount_product_routes(
         public = public.merge(public_mounted.router);
         public_catalog.merge(public_mounted.catalog);
         let mounted = forge_module_integrations::integrations_protected_routes(integrations);
-        protected = protected.merge(mounted.router);
-        protected_catalog.merge(mounted.catalog);
-    }
-
-    if let Some(ai_policy) = input.ai_policy {
-        let mounted = crate::http::ai_policy::protected_routes(ai_policy);
         protected = protected.merge(mounted.router);
         protected_catalog.merge(mounted.catalog);
     }

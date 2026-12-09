@@ -29,6 +29,12 @@ pub(crate) const ENTRIES: &[ModuleEntry] = &[
         descriptor: forge_module_integrations::IntegrationsModule::catalog_descriptor,
         build: ModuleBuild::Host(crate::module_builds::forge_module_integrations),
     },
+    #[cfg(feature = "module-ai")]
+    ModuleEntry {
+        id: "forge.module.ai",
+        descriptor: forge_module_ai::catalog_descriptor,
+        build: ModuleBuild::Host(crate::module_builds::forge_module_ai),
+    },
     #[cfg(feature = "member")]
     ModuleEntry {
         id: "forge.module.member",

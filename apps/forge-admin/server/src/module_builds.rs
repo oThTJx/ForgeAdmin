@@ -40,7 +40,7 @@ pub fn forge_module_integrations(host: &HostServices) -> ModuleResult<Arc<dyn Co
         slots.payment_events.clone(),
         slots.payment_member_auth.clone(),
         slots.payment_job_queue.clone(),
-        slots.ai_vault.clone(),
+        slots.secrets.clone(),
     )
 }
 
@@ -95,4 +95,20 @@ pub fn forge_module_case_analysis(
     _host: &HostServices,
 ) -> ModuleResult<Arc<dyn ContributedModule>> {
     forge_module_case_analysis::build()
+}
+
+#[cfg(feature = "module-ai")]
+pub fn forge_module_ai(host: &HostServices) -> ModuleResult<Arc<dyn ContributedModule>> {
+    let slots = host.require_ai()?;
+    forge_module_ai::build(forge_module_ai::AiModuleBuildInput {
+        secret_store: slots.secret_store.clone(),
+        gateway: slots.gateway.clone(),
+        audit: slots.audit.clone(),
+        snapshot: slots.snapshot.clone(),
+        // Host applies PG bootstrap after migrate; avoid dual memory seed.
+        bootstrap: None,
+        plane: Some(slots.plane.clone()),
+        store: slots.store.clone(),
+        credential_pool: Some(slots.credential_pool.clone()),
+    })
 }

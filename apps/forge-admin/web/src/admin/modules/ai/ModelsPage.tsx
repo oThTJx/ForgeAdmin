@@ -1,11 +1,16 @@
-import { PlusOutlined, ReloadOutlined, StarOutlined } from "@ant-design/icons";
+import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { DIALOG_WIDTHS } from "@/admin";
+import { adminQueryKeys } from "@/admin/query/keys";
+import { queryPolicy } from "@/admin/query/policies";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  App,
   Button,
+  Drawer,
   Form,
   Input,
   InputNumber,
-  Modal,
-  Popconfirm,
+  Radio,
   Select,
   Space,
   Switch,
@@ -13,278 +18,415 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DIALOG_WIDTHS } from "@/admin";
 import { AdminPage } from "@/components/AdminPage";
-import type { AiModelRow } from "./types";
-import { tableLoading } from "@/shell/table-loading";
-import { useAiPolicy } from "./useAiPolicy";
+import { aiAdminApi } from "./api";
+import {
+  AI_PRESETS,
+  billingPayload,
+  deploymentStatusLabel,
+  discoveryDraftsFromPreset,
+  PRESET_ONLY_OPERATIONS,
+  resolveDeploymentSaveId,
+  SUPPORTED_OPERATIONS,
+  type BillingKind,
+  type SupportedOperation,
+} from "./presets";
+import { invalidateAiModels, invalidateAiOverview } from "./query";
+import type { AiConnection, AiModelDeployment } from "./types";
+
+type ModelForm = {
+  id: string;
+  alias: string;
+  connection_id: string;
+  upstream_model: string;
+  operation: SupportedOperation;
+  enabled: boolean;
+  adapter_id: string;
+  endpoint_path: string;
+  billing_kind: BillingKind;
+  input_per_million?: number;
+  output_per_million?: number;
+  price_per_image?: number;
+  price_per_second?: number;
+  price_per_character?: number;
+  conformance: string;
+};
+
+function defaultEndpoint(operation: string): { adapter_id: string; endpoint_path: string } {
+  switch (operation) {
+    case "embedding":
+      return { adapter_id: "openai_embeddings", endpoint_path: "/embeddings" };
+    case "rerank":
+      return { adapter_id: "cohere_rerank", endpoint_path: "/rerank" };
+    default:
+      return { adapter_id: "openai_chat", endpoint_path: "/chat/completions" };
+  }
+}
+
+function toDeployment(values: ModelForm): Record<string, unknown> {
+  return {
+    id: values.id,
+    alias: values.alias,
+    connection_id: values.connection_id,
+    upstream_model: values.upstream_model,
+    operation: values.operation,
+    enabled: values.enabled,
+    endpoint: {
+      adapter_id: values.adapter_id,
+      endpoint_path: values.endpoint_path,
+      method: "post",
+    },
+    capabilities: {
+      tools: values.operation === "chat",
+      json_schema: values.operation === "chat",
+      streaming: values.operation === "chat",
+      vision: false,
+      context_window: 128000,
+      max_output_tokens: 8192,
+    },
+    billing: billingPayload(values.billing_kind, values),
+    default_params: {},
+    conformance: values.conformance,
+  };
+}
 
 export function ModelsPage() {
   const { t } = useTranslation();
-  const { policy, loading, saving, reload, saveModels, saveRouting } = useAiPolicy();
+  const { message } = App.useApp();
+  const queryClient = useQueryClient();
+  const [form] = Form.useForm<ModelForm>();
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<AiModelRow | null>(null);
-  const [form] = Form.useForm<AiModelRow>();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const billingKind = Form.useWatch("billing_kind", form);
+  const operation = Form.useWatch("operation", form);
 
-  const providerOptions = useMemo(
-    () => (policy?.providers ?? []).map((p) => ({ label: p.name, value: p.name })),
-    [policy?.providers],
-  );
+  const modelsQuery = useQuery({
+    queryKey: adminQueryKeys.ai.models(),
+    queryFn: async () => {
+      const res = await aiAdminApi.listModels();
+      return (res.items ?? []) as AiModelDeployment[];
+    },
+    ...queryPolicy.page,
+  });
 
-  const columns = useMemo(
-    () => [
-      {
-        title: t("ai.modelId"),
-        dataIndex: "id",
-        key: "id",
-        render: (v: string, row: AiModelRow) => (
-          <Space>
-            <Typography.Text code>{v}</Typography.Text>
-            {policy?.default === row.id ? <Tag color="processing">{t("ai.default")}</Tag> : null}
-          </Space>
-        ),
-      },
-      {
-        title: t("ai.providerName"),
-        dataIndex: "provider",
-        key: "provider",
-      },
-      {
-        title: t("ai.capabilities"),
-        key: "caps",
-        render: (_: unknown, row: AiModelRow) => (
-          <Space size={4} wrap>
-            {row.tools ? <Tag>tools</Tag> : null}
-            {row.json_schema ? <Tag>json</Tag> : null}
-            {row.vision ? <Tag>vision</Tag> : null}
-            {row.streaming ? <Tag>stream</Tag> : null}
-          </Space>
-        ),
-      },
-      {
-        title: t("ai.contextWindow"),
-        dataIndex: "context_window",
-        key: "context_window",
-        width: 110,
-        render: (v: number) => v.toLocaleString(),
-      },
-      {
-        title: t("ai.cost"),
-        key: "cost",
-        width: 140,
-        render: (_: unknown, row: AiModelRow) => (
-          <Typography.Text type="secondary">
-            {row.cost_per_1k_input}/{row.cost_per_1k_output}
-          </Typography.Text>
-        ),
-      },
-      {
-        title: t("common.operations"),
-        key: "actions",
-        width: 220,
-        render: (_: unknown, row: AiModelRow) => (
-          <Space>
-            <Button
-              type="link"
-              size="small"
-              icon={<StarOutlined />}
-              disabled={policy?.default === row.id}
-              onClick={async () => {
-                if (!policy) return;
-                await saveRouting({
-                  default: row.id,
-                  gateway_url: policy.gateway_url,
-                  purposes: policy.purposes,
-                  fallback: policy.fallback,
-                  limits: policy.limits,
-                });
-              }}
-            >
-              {t("ai.setDefault")}
-            </Button>
-            <Button
-              type="link"
-              size="small"
-              onClick={() => {
-                setEditing(row);
-                form.setFieldsValue(row);
-                setOpen(true);
-              }}
-            >
-              {t("common.edit")}
-            </Button>
-            <Popconfirm
-              title={t("ai.removeModelConfirm")}
-              okText={t("common.delete")}
-              okButtonProps={{ danger: true }}
-              onConfirm={async () => {
-                if (!policy) return;
-                const models = policy.models.filter((m) => m.id !== row.id);
-                await saveModels(models);
-                if (policy.default === row.id && models[0]) {
-                  const purposes = { ...policy.purposes };
-                  for (const [k, v] of Object.entries(purposes)) {
-                    if (v === row.id) delete purposes[k];
-                  }
-                  const fallback = { ...policy.fallback };
-                  for (const [k, list] of Object.entries(fallback)) {
-                    fallback[k] = list.filter((id) => id !== row.id);
-                  }
-                  await saveRouting({
-                    default: models[0].id,
-                    gateway_url: policy.gateway_url,
-                    purposes,
-                    fallback,
-                    limits: policy.limits,
-                  });
-                }
-              }}
-            >
-              <Button type="link" size="small" danger>
-                {t("common.delete")}
-              </Button>
-            </Popconfirm>
-          </Space>
-        ),
-      },
-    ],
-    [form, policy, saveModels, saveRouting, t],
-  );
+  const connectionsQuery = useQuery({
+    queryKey: adminQueryKeys.ai.connections(),
+    queryFn: async () => {
+      const res = await aiAdminApi.listConnections();
+      return (res.items ?? []) as AiConnection[];
+    },
+    ...queryPolicy.reference,
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: (body: Record<string, unknown>) => aiAdminApi.upsertModel(body as AiModelDeployment),
+    onSuccess: async () => {
+      message.success(t("ai.saved"));
+      setOpen(false);
+      setEditingId(null);
+      form.resetFields();
+      await Promise.all([
+        invalidateAiModels(queryClient),
+        invalidateAiOverview(queryClient),
+      ]);
+    },
+    onError: (err: Error) => message.error(err.message),
+  });
+
+  const discoverMutation = useMutation({
+    mutationFn: async (connection: AiConnection) => {
+      const preset = AI_PRESETS.find((p) => p.id === connection.preset_id);
+      const ops = (preset?.suggested_operations ?? ["chat"]).filter((op) =>
+        (SUPPORTED_OPERATIONS as readonly string[]).includes(op),
+      );
+      const drafts = discoveryDraftsFromPreset(connection.id, ops);
+      for (const draft of drafts) {
+        await aiAdminApi.upsertModel({
+          ...draft,
+          endpoint: {
+            adapter_id: "openai_chat",
+            endpoint_path: "/chat/completions",
+            method: "post",
+          },
+          billing: billingPayload("tokens", {}),
+          capabilities: {},
+        });
+      }
+      return drafts.length;
+    },
+    onSuccess: async (count) => {
+      message.success(`${t("ai.discoveryDraftOnly")} (${count})`);
+      await Promise.all([
+        invalidateAiModels(queryClient),
+        invalidateAiOverview(queryClient),
+      ]);
+    },
+    onError: (err: Error) => message.error(err.message),
+  });
+
+  const openCreate = (seedOperation?: SupportedOperation) => {
+    const op = seedOperation ?? "chat";
+    const ep = defaultEndpoint(op);
+    setEditingId(null);
+    form.setFieldsValue({
+      id: `model_${Date.now()}`,
+      alias: "",
+      connection_id: connectionsQuery.data?.[0]?.id,
+      upstream_model: "",
+      operation: op,
+      enabled: true,
+      adapter_id: ep.adapter_id,
+      endpoint_path: ep.endpoint_path,
+      billing_kind: "tokens",
+      input_per_million: 0.15,
+      output_per_million: 0.6,
+      conformance: PRESET_ONLY_OPERATIONS.has(op) ? "contract_first" : "unknown",
+    });
+    setOpen(true);
+  };
+
+  const openEdit = (row: AiModelDeployment) => {
+    setEditingId(row.id);
+    form.setFieldsValue({
+      id: row.id,
+      alias: row.alias,
+      connection_id: row.connection_id,
+      upstream_model: row.upstream_model,
+      operation: row.operation as SupportedOperation,
+      enabled: row.enabled,
+      adapter_id: String((row.endpoint as { adapter_id?: string } | undefined)?.adapter_id ?? ""),
+      endpoint_path: String(
+        (row.endpoint as { endpoint_path?: string } | undefined)?.endpoint_path ?? "",
+      ),
+      billing_kind: "tokens",
+      conformance: row.conformance ?? "unknown",
+    });
+    setOpen(true);
+  };
+
+  const rows = modelsQuery.data ?? [];
 
   return (
     <AdminPage
       title={t("ai.modelsTitle")}
       subtitle={t("ai.modelsHint")}
       extra={
-        <Space wrap>
-          <Button icon={<ReloadOutlined />} onClick={() => void reload()}>
-            {t("common.refresh")}
+        <Space>
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={() => void modelsQuery.refetch()}
+            loading={modelsQuery.isFetching}
+          >
+            {t("ai.refresh")}
           </Button>
           <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            disabled={!providerOptions.length}
+            loading={discoverMutation.isPending}
+            disabled={!connectionsQuery.data?.length}
             onClick={() => {
-              setEditing(null);
-              form.resetFields();
-              form.setFieldsValue({
-                id: "",
-                provider: providerOptions[0]?.value,
-                tools: true,
-                json_schema: true,
-                vision: false,
-                streaming: true,
-                context_window: 128000,
-                cost_per_1k_input: 0,
-                cost_per_1k_output: 0,
-              });
-              setOpen(true);
+              const connection = connectionsQuery.data?.[0];
+              if (connection) discoverMutation.mutate(connection);
             }}
           >
+            {t("ai.discoverDrafts")}
+          </Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
             {t("ai.addModel")}
           </Button>
         </Space>
       }
     >
-      <div className="fa-card fa-table-card">
-        <Table
-          className="fa-protable"
-          rowKey="id"
-          loading={tableLoading(loading)}
-          dataSource={policy?.models ?? []}
-          columns={columns}
-          pagination={false}
-        />
-      </div>
+      <Table
+        rowKey="id"
+        loading={modelsQuery.isFetching}
+        dataSource={rows}
+        columns={[
+          { title: t("ai.alias"), dataIndex: "alias" },
+          {
+            title: t("ai.upstreamModel"),
+            dataIndex: "upstream_model",
+            render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
+          },
+          {
+            title: t("ai.operation"),
+            dataIndex: "operation",
+            render: (v: string) => <Tag>{v}</Tag>,
+          },
+          { title: t("ai.connection"), dataIndex: "connection_id" },
+          {
+            title: t("ai.status"),
+            key: "status",
+            render: (_: unknown, row: AiModelDeployment) => {
+              const label = deploymentStatusLabel(
+                row.operation,
+                row.conformance ?? "unknown",
+              );
+              return (
+                <Tag data-testid={`status-${row.id}`} color={label === "Ready" ? "green" : "default"}>
+                  {label}
+                </Tag>
+              );
+            },
+          },
+          {
+            title: t("ai.actions"),
+            key: "actions",
+            render: (_: unknown, row: AiModelDeployment) => (
+              <Button size="small" onClick={() => openEdit(row)}>
+                {t("ai.edit")}
+              </Button>
+            ),
+          },
+        ]}
+      />
 
-      <Modal
-        title={editing ? t("ai.editModel") : t("ai.addModel")}
+      <Drawer
+        title={editingId ? t("ai.editModel") : t("ai.addModel")}
         open={open}
-        confirmLoading={saving}
-        onCancel={() => setOpen(false)}
-        okText={t("common.save")}
-        cancelText={t("common.cancel")}
-        forceRender
-        width={DIALOG_WIDTHS.formModal}
-        onOk={async () => {
-          if (!policy) return;
-          const values = await form.validateFields();
-          const row: AiModelRow = {
-            id: values.id.trim(),
-            provider: values.provider,
-            tools: !!values.tools,
-            json_schema: !!values.json_schema,
-            vision: !!values.vision,
-            streaming: !!values.streaming,
-            context_window: Number(values.context_window) || 0,
-            cost_per_1k_input: Number(values.cost_per_1k_input) || 0,
-            cost_per_1k_output: Number(values.cost_per_1k_output) || 0,
-          };
-          if (!editing && policy.models.some((m) => m.id === row.id)) {
-            form.setFields([{ name: "id", errors: [t("ai.modelExists")] }]);
-            return;
-          }
-          const models = editing
-            ? policy.models.map((m) => (m.id === editing.id ? row : m))
-            : [...policy.models, row];
-          await saveModels(models);
-          if (editing && editing.id !== row.id) {
-            const purposes = Object.fromEntries(
-              Object.entries(policy.purposes).map(([k, v]) => [k, v === editing.id ? row.id : v]),
-            );
-            const fallback = Object.fromEntries(
-              Object.entries(policy.fallback).map(([k, list]) => [
-                k,
-                list.map((id) => (id === editing.id ? row.id : id)),
-              ]),
-            );
-            await saveRouting({
-              default: policy.default === editing.id ? row.id : (policy.default ?? row.id),
-              gateway_url: policy.gateway_url,
-              purposes,
-              fallback,
-              limits: policy.limits,
-            });
-          }
+        onClose={() => {
           setOpen(false);
+          setEditingId(null);
+          form.resetFields();
         }}
+        width={DIALOG_WIDTHS.detailDrawer}
+        destroyOnHidden
+        extra={
+          <Button type="primary" loading={saveMutation.isPending} onClick={() => form.submit()}>
+            {t("ai.save")}
+          </Button>
+        }
       >
-        <Form form={form} layout="vertical" style={{ marginTop: 8 }}>
-          <Form.Item name="id" label={t("ai.modelId")} rules={[{ required: true }]}>
-            <Input disabled={!!editing} placeholder="openai/gpt-4o-mini" />
+        <Form
+          form={form}
+          layout="vertical"
+          onFinish={(values) => {
+            const previous = rows.find((r) => r.id === editingId)?.operation;
+            const id = resolveDeploymentSaveId(
+              editingId,
+              values.id,
+              values.operation,
+              previous,
+            );
+            saveMutation.mutate(toDeployment({ ...values, id }));
+          }}
+        >
+          <Form.Item name="id" label="ID" rules={[{ required: true }]}>
+            <Input disabled={Boolean(editingId)} />
           </Form.Item>
-          <Form.Item name="provider" label={t("ai.providerName")} rules={[{ required: true }]}>
-            <Select options={providerOptions} />
+          <Form.Item name="alias" label={t("ai.alias")} rules={[{ required: true }]}>
+            <Input data-testid="model-alias" />
           </Form.Item>
-          <Space wrap style={{ width: "100%", marginBottom: 12 }}>
-            <Form.Item name="tools" label="tools" valuePropName="checked">
-              <Switch />
-            </Form.Item>
-            <Form.Item name="json_schema" label="json_schema" valuePropName="checked">
-              <Switch />
-            </Form.Item>
-            <Form.Item name="vision" label="vision" valuePropName="checked">
-              <Switch />
-            </Form.Item>
-            <Form.Item name="streaming" label="streaming" valuePropName="checked">
-              <Switch />
-            </Form.Item>
-          </Space>
-          <Form.Item name="context_window" label={t("ai.contextWindow")}>
-            <InputNumber min={0} style={{ width: "100%" }} />
+          <Form.Item
+            name="upstream_model"
+            label={t("ai.upstreamModel")}
+            rules={[{ required: true }]}
+          >
+            <Input data-testid="model-upstream" />
           </Form.Item>
-          <Space style={{ width: "100%" }} size="middle">
-            <Form.Item name="cost_per_1k_input" label={t("ai.costIn")} style={{ flex: 1 }}>
-              <InputNumber min={0} step={0.0001} style={{ width: "100%" }} />
+          <Form.Item
+            name="connection_id"
+            label={t("ai.connection")}
+            rules={[{ required: true }]}
+          >
+            <Select
+              options={(connectionsQuery.data ?? []).map((c) => ({
+                value: c.id,
+                label: c.display_name || c.id,
+              }))}
+            />
+          </Form.Item>
+          <Form.Item
+            name="operation"
+            label={t("ai.operation")}
+            rules={[{ required: true }]}
+            extra={t("ai.oneOperationHint")}
+          >
+            <Select
+              options={SUPPORTED_OPERATIONS.map((op) => ({
+                value: op,
+                label: op,
+              }))}
+              onChange={(op: SupportedOperation) => {
+                const ep = defaultEndpoint(op);
+                form.setFieldsValue({
+                  adapter_id: ep.adapter_id,
+                  endpoint_path: ep.endpoint_path,
+                  conformance: PRESET_ONLY_OPERATIONS.has(op) ? "contract_first" : "unknown",
+                });
+              }}
+            />
+          </Form.Item>
+          <Form.Item name="adapter_id" label={t("ai.adapter")} rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item
+            name="endpoint_path"
+            label={t("ai.endpointPath")}
+            rules={[{ required: true }]}
+          >
+            <Input />
+          </Form.Item>
+          <Form.Item name="enabled" label={t("ai.enabled")} valuePropName="checked">
+            <Switch />
+          </Form.Item>
+          <Form.Item name="conformance" label={t("ai.conformance")}>
+            <Select
+              options={[
+                { value: "unknown", label: "unknown" },
+                { value: "contract_first", label: "contract_first" },
+                { value: "passed", label: "passed" },
+                { value: "failed", label: "failed" },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item
+            name="billing_kind"
+            label={t("ai.billing")}
+            rules={[{ required: true }]}
+          >
+            <Radio.Group
+              options={[
+                { value: "tokens", label: "tokens" },
+                { value: "per_image", label: "per_image" },
+                { value: "per_second", label: "per_second" },
+                { value: "per_character", label: "per_character" },
+                { value: "hybrid", label: "hybrid" },
+              ]}
+            />
+          </Form.Item>
+          {billingKind === "tokens" || billingKind === "hybrid" ? (
+            <>
+              <Form.Item name="input_per_million" label={t("ai.costIn")}>
+                <InputNumber style={{ width: "100%" }} />
+              </Form.Item>
+              <Form.Item name="output_per_million" label={t("ai.costOut")}>
+                <InputNumber style={{ width: "100%" }} />
+              </Form.Item>
+            </>
+          ) : null}
+          {billingKind === "per_image" ? (
+            <Form.Item name="price_per_image" label={t("ai.pricePerImage")}>
+              <InputNumber style={{ width: "100%" }} />
             </Form.Item>
-            <Form.Item name="cost_per_1k_output" label={t("ai.costOut")} style={{ flex: 1 }}>
-              <InputNumber min={0} step={0.0001} style={{ width: "100%" }} />
+          ) : null}
+          {billingKind === "per_second" ? (
+            <Form.Item name="price_per_second" label={t("ai.pricePerSecond")}>
+              <InputNumber style={{ width: "100%" }} />
             </Form.Item>
-          </Space>
+          ) : null}
+          {billingKind === "per_character" ? (
+            <Form.Item name="price_per_character" label={t("ai.pricePerCharacter")}>
+              <InputNumber style={{ width: "100%" }} />
+            </Form.Item>
+          ) : null}
+          {operation && PRESET_ONLY_OPERATIONS.has(operation) ? (
+            <Typography.Paragraph type="secondary">
+              {t("ai.presetOnlyStatusHint")}
+            </Typography.Paragraph>
+          ) : null}
         </Form>
-      </Modal>
+      </Drawer>
     </AdminPage>
   );
 }

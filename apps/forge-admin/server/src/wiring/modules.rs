@@ -1,7 +1,7 @@
 //! Profile resolve → ModuleRegistration → typed contributions.
 //!
-//! `[ai]` model policy is fail-closed in [`crate::profile::load_boot_profile`]
-//! via `forge_model::load_ai_config` (Plan 3A).
+//! `[ai]` profile section is fail-closed in [`crate::profile::load_boot_profile`]
+//! via `forge_model::load_ai_profile`.
 
 use crate::catalog;
 use crate::host_services::HostServices;
@@ -184,7 +184,7 @@ pub struct IntegrationsAssembleSlots {
     pub payment_events: forge_module_integrations::PaymentEventStoreSlot,
     pub payment_member_auth: forge_module_integrations::PaymentMemberAuthSlot,
     pub payment_job_queue: forge_module_integrations::PaymentJobQueueSlot,
-    pub ai_vault: forge_module_integrations::AiVaultSlot,
+    pub secrets: forge_module_integrations::SecretStoreSlot,
 }
 
 /// Optional member store when forge.module.member is compiled + enabled.
@@ -205,12 +205,28 @@ pub struct ExtraAssembleSlots {
     pub member: Option<MemberAssembleSlots>,
 }
 
+/// Typed AI Module factory inputs (feature `module-ai`).
+#[cfg(feature = "module-ai")]
+#[derive(Clone)]
+pub struct AiAssembleSlots {
+    pub secret_store: std::sync::Arc<dyn forge_secret::SecretStore>,
+    pub gateway: forge_module_ai::SharedAiGateway,
+    pub audit: forge_admin_runtime::SharedAudit,
+    pub snapshot: forge_model::SnapshotStore,
+    /// Retained for host boot bookkeeping; Module build uses host-hydrated [`Self::plane`].
+    pub bootstrap: Option<forge_module_ai::AiBootstrapSeed>,
+    pub plane: forge_module_ai::SharedAdminPlane,
+    pub store: Option<forge_module_ai::ControlPlaneStore>,
+    pub credential_pool: std::sync::Arc<forge_model::CredentialPool>,
+}
+
 /// Admin host path: typed [`HostServices`] then [`build_modules`].
 pub async fn assemble(
     db: &PgDatabase,
     resolved: &ResolvedProfile,
     messaging: Option<MessagingAssembleSlots>,
     extra: ExtraAssembleSlots,
+    #[cfg(feature = "module-ai")] ai: Option<AiAssembleSlots>,
 ) -> Result<ModuleAssembly, String> {
     let executor: Arc<dyn Executor> = Arc::new(db.clone());
     #[cfg_attr(not(feature = "module-distribution"), allow(unused_mut))]
@@ -218,6 +234,8 @@ pub async fn assemble(
         executor: Some(SharedExecutor(executor)),
         messaging,
         extra,
+        #[cfg(feature = "module-ai")]
+        ai,
         ..HostServices::default()
     };
     // Seed one DistributionService instance for distribution + mall/affiliate factories.

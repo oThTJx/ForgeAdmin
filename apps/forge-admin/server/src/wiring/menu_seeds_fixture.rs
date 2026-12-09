@@ -27,6 +27,8 @@ pub fn active_menu_seed_fixture() -> Vec<MenuSeed> {
     menus.extend(forge_module_affiliate::contributed_menu_seeds());
     #[cfg(feature = "module-case-analysis")]
     menus.extend(forge_module_case_analysis::contributed_menu_seeds());
+    #[cfg(feature = "module-ai")]
+    menus.extend(forge_module_ai::contributed_menu_seeds());
 
     #[cfg(any(feature = "assistant", feature = "mcp-http", feature = "agent-run"))]
     {

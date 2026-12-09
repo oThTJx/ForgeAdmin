@@ -418,35 +418,128 @@ export function createAdminApi(client: AdminApiHttpClient) {
     },
 
     ai: {
-      policy: () => client.get<Record<string, unknown>>("/admin/ai/policy"),
-      putProviders: (body: {
-        providers: Record<
-          string,
-          { base_url: string; api_key_env: string; gateway_url?: string | null }
-        >;
-        secrets?: Record<string, string | null | undefined>;
-      }) => client.put<{ ok: boolean }>("/admin/ai/providers", body),
-      putModels: (body: { models: Array<Record<string, unknown>> }) =>
-        client.put<{ ok: boolean }>("/admin/ai/models", body),
-      putRouting: (body: {
-        default: string;
-        gateway_url?: string | null;
-        purposes: Record<string, string>;
-        fallback: Record<string, string[]>;
-        limits?: { max_cost_per_run_micros: number; max_tokens_per_call: number } | null;
-      }) => client.put<{ ok: boolean }>("/admin/ai/routing", body),
-      resolve: (body: {
-        purpose: string;
-        need_tools?: boolean;
-        need_json_schema?: boolean;
-        need_vision?: boolean;
-        min_context?: number;
-      }) => client.post<Record<string, unknown>>("/admin/ai/resolve", body),
-      reset: () => client.post<{ ok: boolean; source?: string }>("/admin/ai/reset"),
-      testProvider: (id: string) =>
-        client.post<{ ok: boolean; error?: string }>(
-          `/admin/ai/providers/${encodeURIComponent(id)}/test`,
+      overview: () => client.get<Record<string, unknown>>("/admin/ai/overview"),
+      listConnections: () =>
+        client.get<{ items: Array<Record<string, unknown>> }>("/admin/ai/connections"),
+      upsertConnection: (body: Record<string, unknown>) =>
+        client.put<{ item: Record<string, unknown> }>("/admin/ai/connections", body),
+      deleteConnection: (id: string) =>
+        client.del<{ ok: boolean }>(`/admin/ai/connections/${encodeURIComponent(id)}`),
+      testConnection: (id: string) =>
+        client.post<Record<string, unknown>>(
+          `/admin/ai/connections/${encodeURIComponent(id)}/test`,
         ),
+      listCredentials: (connectionId: string) =>
+        client.get<{ items: Array<Record<string, unknown>> }>(
+          `/admin/ai/connections/${encodeURIComponent(connectionId)}/credentials`,
+        ),
+      upsertCredential: (connectionId: string, body: Record<string, unknown>) =>
+        client.post<{ item: Record<string, unknown> }>(
+          `/admin/ai/connections/${encodeURIComponent(connectionId)}/credentials`,
+          body,
+        ),
+      deleteCredential: (connectionId: string, credentialId: string) =>
+        client.del<{ ok: boolean }>(
+          `/admin/ai/connections/${encodeURIComponent(connectionId)}/credentials/${encodeURIComponent(credentialId)}`,
+        ),
+      listModels: () =>
+        client.get<{ items: Array<Record<string, unknown>> }>("/admin/ai/models"),
+      upsertModel: (body: Record<string, unknown>) =>
+        client.put<{ item: Record<string, unknown> }>("/admin/ai/models", body),
+      deleteModel: (id: string) =>
+        client.del<{ ok: boolean }>(`/admin/ai/models/${encodeURIComponent(id)}`),
+      listRoutes: () =>
+        client.get<{ items: Array<Record<string, unknown>> }>("/admin/ai/routes"),
+      upsertRoute: (body: Record<string, unknown>) =>
+        client.put<{ item: Record<string, unknown> }>("/admin/ai/routes", body),
+      deleteRoute: (key: string) =>
+        client.del<{ ok: boolean }>(`/admin/ai/routes/${encodeURIComponent(key)}`),
+      resolveRoute: (key: string, body: Record<string, unknown>) =>
+        client.post<Record<string, unknown>>(
+          `/admin/ai/routes/${encodeURIComponent(key)}/resolve`,
+          body,
+        ),
+      listRateLimitPolicies: () =>
+        client.get<{ items: Array<Record<string, unknown>> }>(
+          "/admin/ai/rate-limit-policies",
+        ),
+      upsertRateLimitPolicy: (body: Record<string, unknown>) =>
+        client.put<{ item: Record<string, unknown> }>(
+          "/admin/ai/rate-limit-policies",
+          body,
+        ),
+      deleteRateLimitPolicy: (id: string) =>
+        client.del<{ ok: boolean }>(
+          `/admin/ai/rate-limit-policies/${encodeURIComponent(id)}`,
+        ),
+      listBudgetPolicies: () =>
+        client.get<{ items: Array<Record<string, unknown>> }>("/admin/ai/budget-policies"),
+      upsertBudgetPolicy: (body: Record<string, unknown>) =>
+        client.put<{ item: Record<string, unknown> }>("/admin/ai/budget-policies", body),
+      deleteBudgetPolicy: (id: string) =>
+        client.del<{ ok: boolean }>(
+          `/admin/ai/budget-policies/${encodeURIComponent(id)}`,
+        ),
+      listPrompts: () =>
+        client.get<{ items: Array<Record<string, unknown>> }>("/admin/ai/prompts"),
+      upsertPrompt: (body: Record<string, unknown>) =>
+        client.post<{ item: Record<string, unknown> }>("/admin/ai/prompts", body),
+      publishPrompt: (key: string, version: string) =>
+        client.post<{ ok: boolean }>(
+          `/admin/ai/prompts/${encodeURIComponent(key)}/versions/${encodeURIComponent(version)}/publish`,
+        ),
+      listInvocations: (filter: {
+        route?: string;
+        tenant_id?: string;
+        operation?: string;
+        provider?: string;
+        deployment_id?: string;
+        status?: string;
+        outcome_unknown?: boolean;
+        from?: string;
+        to?: string;
+        limit?: number;
+        offset?: number;
+        sort?: string;
+      } = {}) => {
+        const qs = new URLSearchParams();
+        if (filter.route) qs.set("route", filter.route);
+        if (filter.tenant_id) qs.set("tenant_id", filter.tenant_id);
+        if (filter.operation) qs.set("operation", filter.operation);
+        if (filter.provider) qs.set("provider", filter.provider);
+        if (filter.deployment_id) qs.set("deployment_id", filter.deployment_id);
+        if (filter.status) qs.set("status", filter.status);
+        if (filter.outcome_unknown != null) {
+          qs.set("outcome_unknown", String(filter.outcome_unknown));
+        }
+        if (filter.from) qs.set("from", filter.from);
+        if (filter.to) qs.set("to", filter.to);
+        if (filter.limit != null) qs.set("limit", String(filter.limit));
+        if (filter.offset != null) qs.set("offset", String(filter.offset));
+        if (filter.sort) qs.set("sort", filter.sort);
+        const text = qs.toString();
+        return client.get<Record<string, unknown>>(
+          `/admin/ai/invocations${text ? `?${text}` : ""}`,
+        );
+      },
+      listUsage: (filter: {
+        route?: string;
+        tenant_id?: string;
+        group_by?: string;
+        from?: string;
+        to?: string;
+      } = {}) => {
+        const qs = new URLSearchParams();
+        if (filter.route) qs.set("route", filter.route);
+        if (filter.tenant_id) qs.set("tenant_id", filter.tenant_id);
+        if (filter.group_by) qs.set("group_by", filter.group_by);
+        if (filter.from) qs.set("from", filter.from);
+        if (filter.to) qs.set("to", filter.to);
+        const text = qs.toString();
+        return client.get<Record<string, unknown>>(
+          `/admin/ai/usage${text ? `?${text}` : ""}`,
+        );
+      },
     },
 
     members: {

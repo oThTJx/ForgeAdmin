@@ -20,6 +20,9 @@ This file is the **dependency-layer authority**. Do not invent parallel
 | Profile hosts (`apps/*`) | Resolve Profile/Bundle, assemble Modules, run catalog/preflight before migrations/listeners; projections (HTTP/Admin/MCP) |
 | `forge-config` | Multi-source typed config, `SecretString`, schema validation |
 | `forge-testkit` | In-memory `TestApp` / `TestClock` / `TestTrace` (+ optional memory providers) |
+| `forge-module-ai-api` | Stable `AiGateway`, RouteKey, Operation/request/response DTOs, error codes — **only** cross-module AI dependency ([`ADR-026`](ADR/026-ai-model-gateway.md)) |
+| `forge-model` | Control-plane snapshots, route resolution, credential pool, admission/budgets, prompt compile, UnifiedModelGateway engine |
+| `forge-module-ai` | Optional Module Contributions (menus, permissions, migrations, Admin HTTP, persistence) |
 
 ### Capability metadata ownership (ADR-022)
 

@@ -13,6 +13,7 @@ postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 
 [dependencies]
 forge-kernel = { workspace = true }
+forge-secret = { workspace = true }
 forge-assembly = { workspace = true }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-auth = { workspace = true, features = ["web"] }

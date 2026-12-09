@@ -97,7 +97,7 @@ A change is not complete until its documentation impact is decided.
 | New command or setup path | [`GETTING-STARTED.md`](GETTING-STARTED.md) |
 | New env var, profile key, or feature | [`CONFIGURATION.md`](CONFIGURATION.md) and `.env.example` if applicable |
 | New Module shape or Contribution | [`MODULE-AUTHORING.md`](MODULE-AUTHORING.md) and relevant STANDARDS section |
-| AI runtime surface or policy | [`AI-PLATFORM.md`](AI-PLATFORM.md) |
+| AI runtime surface or gateway ops | [`AI-PLATFORM.md`](AI-PLATFORM.md), [`ops/AI-MODEL-GATEWAY.md`](ops/AI-MODEL-GATEWAY.md) |
 | New test tier or release gate | [`TESTING.md`](TESTING.md) |
 | New common failure mode | [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) |
 | Stable API or wire-format change | [`STABILITY.md`](STABILITY.md), [`UPGRADING.md`](UPGRADING.md), `CHANGELOG.md` |

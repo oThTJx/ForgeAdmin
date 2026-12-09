@@ -20,6 +20,7 @@ pub use engine::{
 pub use forge_agent::ToolDefinition;
 pub use model_loop::{
     tool_call, GatewayModelLoop, ModelLoop, ModelLoopFuture, ModelStep, ReplyModel, ScriptedModel,
+    ROUTE_ASSISTANT_OPERATOR_CHAT,
 };
 pub use profile::{
     load_profiles, load_profiles_from_toml, AssistantProfile, Audience, EscalationPolicy,
