@@ -54,4 +54,13 @@ scripts/check-docs-claims.fixtures/.run/
 
 # --- Local scratch / agent logs (never commit) ---
 .tmp/
+*.log
+*.probe
+/forge-admin-run.exe
+/forge-admin.exe
+/pgdata/
+/pgdata-*/
+/shots/
+/shots-*/
+/files-perf/
 

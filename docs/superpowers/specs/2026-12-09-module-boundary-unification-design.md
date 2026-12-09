@@ -341,15 +341,16 @@ All of the following must pass:
 - `powershell -File scripts/check-standards.ps1`
 - `powershell -File scripts/check-dep-edges.ps1`
 - `node scripts/check-admin-frontends.mjs`
-- `cargo check -p forge-admin-server --features assistant,agent-run`
+- `cargo check -p forge-admin-server --features module-assistant,agent-run`
 
 ## Migration Notes
 
 - Existing API paths, request bodies, permissions, and menu component keys stay
   unchanged.
-- A deployment that previously enabled only the `assistant` Cargo feature must
-  add the `assistant` bundle or assistant Module row to its Profile. The
-  checked-in `profile.assistant.toml` is the supported starting point.
+- A deployment that previously relied on the Host `assistant` Cargo feature must
+  switch to `module-assistant` and enable the Module via the `assistant` bundle
+  or an explicit Module row. The checked-in `profile.assistant.toml` is the
+  supported starting point.
 - **Hard upgrade constraint:** the first boot after this change must enable
   `forge.module.assistant`. If the binary is rebuilt without Host assistant
   menu helpers and the Profile still omits the Module, seed sync treats
