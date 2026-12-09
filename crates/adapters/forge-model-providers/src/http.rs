@@ -100,43 +100,14 @@ impl GuardedHttpClient {
         &self,
         base_url: &str,
         path: &str,
-        auth: &RedactedHeader,
+        headers: &[RedactedHeader],
         body: &Value,
         deadline: Option<Duration>,
     ) -> Result<(StatusCode, HeaderMap, Value), AiError> {
-        let base = self.validate_base_url(base_url)?;
-        let url = base
-            .join(path.trim_start_matches('/'))
-            .map_err(|e| AiError::new(error_codes::AI_INVALID_REQUEST, e.to_string()))?;
-
-        let mut req = self
-            .client
-            .request(Method::POST, url)
-            .header(auth.name.as_str(), auth.value.reveal())
-            .header(http::header::CONTENT_TYPE, "application/json")
-            .header(http::header::ACCEPT, "application/json")
-            .json(body);
-        if let Some(timeout) = deadline {
-            req = req.timeout(timeout);
-        }
-
-        let response = req.send().await.map_err(map_reqwest_error)?;
-        let status = response.status();
-        let headers = response.headers().clone();
-        let bytes = response.bytes().await.map_err(map_reqwest_error)?;
-        if bytes.len() > MAX_BODY_BYTES {
-            return Err(AiError::new(
-                error_codes::AI_INVALID_PROVIDER_RESPONSE,
-                "response body exceeds size limit",
-            ));
-        }
-        let json: Value = serde_json::from_slice(&bytes).map_err(|e| {
-            AiError::new(
-                error_codes::AI_INVALID_PROVIDER_RESPONSE,
-                format!("invalid json body: {e}"),
-            )
-        })?;
-        Ok((status, headers, json))
+        let response = self
+            .send_json(base_url, path, headers, body, deadline, "application/json")
+            .await?;
+        read_json_response(response).await
     }
 
     /// POST JSON and return a bounded byte stream (SSE / chunked).
@@ -146,10 +117,30 @@ impl GuardedHttpClient {
         &self,
         base_url: &str,
         path: &str,
-        auth: &RedactedHeader,
+        headers: &[RedactedHeader],
         body: &Value,
         deadline: Option<Duration>,
     ) -> Result<(StatusCode, HeaderMap, ByteStream), AiError> {
+        let response = self
+            .send_json(base_url, path, headers, body, deadline, "text/event-stream")
+            .await?;
+        let status = response.status();
+        let resp_headers = response.headers().clone();
+        let stream: ByteStream = Box::pin(response.bytes_stream().map(|item| {
+            item.map_err(map_reqwest_error)
+        }));
+        Ok((status, resp_headers, Box::pin(bounded_byte_stream(stream))))
+    }
+
+    async fn send_json(
+        &self,
+        base_url: &str,
+        path: &str,
+        headers: &[RedactedHeader],
+        body: &Value,
+        deadline: Option<Duration>,
+        accept: &str,
+    ) -> Result<Response, AiError> {
         let base = self.validate_base_url(base_url)?;
         let url = base
             .join(path.trim_start_matches('/'))
@@ -158,21 +149,16 @@ impl GuardedHttpClient {
         let mut req = self
             .client
             .request(Method::POST, url)
-            .header(auth.name.as_str(), auth.value.reveal())
             .header(http::header::CONTENT_TYPE, "application/json")
-            .header(http::header::ACCEPT, "text/event-stream")
+            .header(http::header::ACCEPT, accept)
             .json(body);
+        for header in headers {
+            req = req.header(header.name.as_str(), header.value.reveal());
+        }
         if let Some(timeout) = deadline {
             req = req.timeout(timeout);
         }
-
-        let response = req.send().await.map_err(map_reqwest_error)?;
-        let status = response.status();
-        let headers = response.headers().clone();
-        let stream: ByteStream = Box::pin(response.bytes_stream().map(|item| {
-            item.map_err(map_reqwest_error)
-        }));
-        Ok((status, headers, Box::pin(bounded_byte_stream(stream))))
+        req.send().await.map_err(map_reqwest_error)
     }
 }
 
@@ -256,8 +242,7 @@ fn provider_error_message(body: &Value) -> String {
 fn looks_like_content_filter(text: &str) -> bool {
     text.contains("content_filter")
         || text.contains("content filter")
-        || text.contains("safety")
-            && (text.contains("blocked") || text.contains("policy"))
+        || (text.contains("safety") && (text.contains("blocked") || text.contains("policy")))
 }
 
 fn looks_like_context_too_long(text: &str) -> bool {

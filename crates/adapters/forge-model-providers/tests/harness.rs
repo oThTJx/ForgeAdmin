@@ -56,7 +56,7 @@ async fn json_response_round_trip_and_rate_limit_headers() {
         value: SecretString::new("Bearer sk-test"),
     };
     let (status, headers, json) = client
-        .post_json(&base, "/v1/echo", &auth, &json!({"hello": "world"}), None)
+        .post_json(&base, "/v1/echo", &[auth], &json!({"hello": "world"}), None)
         .await
         .unwrap();
     assert_eq!(status, StatusCode::OK);
@@ -120,7 +120,7 @@ async fn timeout_maps_to_deadline_exceeded() {
         .post_json(
             &base,
             "/v1/slow",
-            &auth,
+            &[auth],
             &json!({}),
             Some(Duration::from_millis(20)),
         )
@@ -140,10 +140,12 @@ fn redacted_header_debug_hides_secret() {
 }
 
 #[test]
-fn register_builtins_registers_openai_chat() {
+fn register_builtins_registers_chat_protocols() {
     let mut registry = forge_model::AdapterRegistry::new();
     forge_model_providers::register_builtins(&mut registry).unwrap();
     assert!(registry.contains(&forge_module_ai_api::AdapterId::new("openai_chat")));
-    assert_eq!(registry.len(), 1);
+    assert!(registry.contains(&forge_module_ai_api::AdapterId::new("openai_responses")));
+    assert!(registry.contains(&forge_module_ai_api::AdapterId::new("anthropic_messages")));
+    assert_eq!(registry.len(), 3);
     let _ = Arc::new(registry);
 }
