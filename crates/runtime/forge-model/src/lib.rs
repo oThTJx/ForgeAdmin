@@ -8,7 +8,9 @@ mod executor;
 mod openai_compat;
 mod provider;
 mod registry;
+mod route;
 mod router;
+mod snapshot;
 mod usage;
 
 pub use config::{
@@ -23,7 +25,18 @@ pub use provider::{
     ToolCall, ToolSpec, Usage,
 };
 pub use registry::{ModelCapabilities, ModelDescriptor, ModelId, ModelRegistry};
+pub use route::{
+    PromptBinding, ResolvedRoute, ResolvedTarget, RouteCatalog, RouteContext, RouteDefinition,
+    RouteRequirements, RouteResolveError, RouteResolver, RouteTarget,
+};
 pub use router::{resolve, Requirements, RouteError};
+pub use snapshot::{
+    prompt_binding, AdmissionPolicyCatalog, AdmissionPolicyRecord, BudgetPolicyCatalog,
+    BudgetPolicyRecord, ConformanceState, ControlPlaneCandidate, ControlPlaneSnapshot,
+    EndpointBinding, HttpMethod, ModelDeployment, OperationCapabilities, ParameterOverrides,
+    PromptCatalog, PromptRecord, ProviderConnection, SharedControlPlane, SnapshotError,
+    SnapshotStore,
+};
 pub use usage::{
     actual_cost, estimate_prompt_tokens, estimate_reservation, BudgetCheck, BudgetExceeded,
     CallTimer, CostEstimate, UsageLedger, UsageRecord,
