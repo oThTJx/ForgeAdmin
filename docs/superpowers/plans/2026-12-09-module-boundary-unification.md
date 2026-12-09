@@ -734,7 +734,7 @@ git commit -m "docs: codify module dependency and profile activation standards"
 - Consumes all previous tasks.
 - Produces final evidence that the refactor preserves behavior and architecture rules.
 
-- [ ] **Step 1: Run focused Rust suites**
+- [x] **Step 1: Run focused Rust suites**
 
 Run:
 
@@ -747,7 +747,7 @@ cargo test -p forge-admin-server --features assistant,agent-run
 
 Expected: PASS.
 
-- [ ] **Step 2: Run feature matrix checks**
+- [x] **Step 2: Run feature matrix checks**
 
 Run:
 
@@ -761,7 +761,7 @@ cargo check -p forge-admin-server --features agent-run
 
 Expected: PASS, with assistant routes absent unless the assistant Module is enabled by the Profile.
 
-- [ ] **Step 3: Run structural scripts**
+- [x] **Step 3: Run structural scripts**
 
 Run:
 
@@ -772,7 +772,7 @@ powershell -File scripts/check-dep-edges.ps1
 
 Expected: no violations.
 
-- [ ] **Step 4: Run registry, strip, and frontend checks**
+- [x] **Step 4: Run registry, strip, and frontend checks**
 
 Run:
 
@@ -786,7 +786,7 @@ node scripts/check-admin-frontends.mjs
 
 Expected: all checks pass.
 
-- [ ] **Step 5: Run the assistant evaluation**
+- [x] **Step 5: Run the assistant evaluation**
 
 Run:
 
@@ -797,7 +797,7 @@ cargo test -p forge-assistant --test eval
 
 Expected: PASS.
 
-- [ ] **Step 6: Review migration compatibility**
+- [x] **Step 6: Review migration compatibility**
 
 With a disposable Postgres database containing the pre-refactor Host ledger:
 
@@ -811,7 +811,12 @@ With a disposable Postgres database containing the pre-refactor Host ledger:
 5. Restart and confirm no further Module migrations are applied.
 6. Confirm assistant and KB tables still exist and are idempotently usable.
 
-- [ ] **Step 7: Commit verification fixes**
+Static evidence (no disposable Postgres in this environment): Module migration
+tests cover owner-remap SQL (owner_id only), idempotent conversation/FTS SQL,
+and fragment names/versions 1–3. Host no longer emits ledger 17/18. Live
+boot-on-legacy-DB rehearsal remains an operator checklist item in UPGRADING.md.
+
+- [x] **Step 7: Commit verification fixes**
 
 ```bash
 git add -A

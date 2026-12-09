@@ -40,7 +40,8 @@ $coreModules = @(
     "forge-module-messaging-api",
     "forge-module-integrations",
     "forge-module-ai",
-    "forge-module-ai-api"
+    "forge-module-ai-api",
+    "forge-module-assistant"
 )
 $sampleModules = @("forge-module-orders", "forge-module-crm", "forge-module-member")
 $profileModules = @("forge-module-health", "forge-module-worker")

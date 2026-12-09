@@ -3,9 +3,9 @@ use std::sync::Arc;
 use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
 use forge_model::SnapshotStore;
 use forge_module_ai::{
-    build, catalog_descriptor, credential_is_admin_resource, menu_seeds, permission_codes,
-    resource_definitions, AiBootstrapSeed, AiModule, AiModuleBuildInput, NoopAiGateway,
-    SharedAiGateway, MENU_COMPONENT_KEYS, MODULE_ID,
+    build, catalog_descriptor, contributed_menu_seeds, contributed_permission_codes,
+    credential_is_admin_resource, resource_definitions, AiBootstrapSeed, AiModule,
+    AiModuleBuildInput, NoopAiGateway, SharedAiGateway, MENU_COMPONENT_KEYS, MODULE_ID,
 };
 use forge_secret::MemorySecretStore;
 
@@ -35,7 +35,7 @@ fn descriptor_id_and_seams() {
 
 #[test]
 fn menus_owned_by_ai_module_with_exact_component_keys() {
-    let menus = menu_seeds();
+    let menus = contributed_menu_seeds();
     assert!(menus.iter().all(|m| m.owner_id == MODULE_ID));
     let keys: Vec<_> = menus
         .iter()
@@ -52,7 +52,7 @@ fn menus_owned_by_ai_module_with_exact_component_keys() {
 
 #[test]
 fn permission_codes_cover_spec_matrix() {
-    let codes = permission_codes();
+    let codes = contributed_permission_codes();
     for required in [
         "ai.connection.read",
         "ai.connection.write",

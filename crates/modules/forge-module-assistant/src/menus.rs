@@ -6,7 +6,7 @@ use crate::http::kb::PERMISSION_KB;
 use crate::http::PERMISSION_CHAT;
 use crate::MODULE_ID;
 
-pub fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
+pub(crate) fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
     let mut menus = vec![MenuSeed {
         id: "ops.assistant".into(),
         parent_id: None,
@@ -41,7 +41,7 @@ pub fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
     menus
 }
 
-pub fn permission_codes(include_kb: bool) -> Vec<String> {
+pub(crate) fn permission_codes(include_kb: bool) -> Vec<String> {
     let mut codes = vec![PERMISSION_CHAT.into()];
     if include_kb {
         codes.push(PERMISSION_KB.into());
