@@ -35,7 +35,7 @@ Normative layout: [`STANDARDS.md`](STANDARDS.md), [`AGENTS.md`](../AGENTS.md),
 - [ ] Generated files as the source of truth (schemas are derived + checked in)
 - [ ] `forge generate` / Filament Form DSL / mini ORM revival
 - [ ] `forge_kernel::di` / `Container` / `Inject` / TypeId service locator revival
-- [ ] Hard-coded model names (use Plan 3A Purpose routing when assistant lands)
+- [ ] Hard-coded upstream model names (call `AiGateway` with a RouteKey)
 - [ ] MCP / Agent tools that bypass `AdminPolicy` / Capability binding audit
 
 ## Evidence hooks

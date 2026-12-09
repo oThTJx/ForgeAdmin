@@ -77,6 +77,7 @@ const MENU_SEED_GLOBS = [
   "crates/modules/forge-module-affiliate/src/lib.rs",
   "crates/modules/forge-module-case-analysis/src/lib.rs",
   "crates/modules/forge-module-member/src/lib.rs",
+  "crates/modules/forge-module-ai/src/catalog.rs",
 ];
 
 /** Pages that may exist without a registry import (feature-gated / helpers). */
@@ -143,9 +144,13 @@ const PAGE_OPENAPI_PREFIXES = {
   "biz.mall": ["/admin/mall.order"],
   "biz.distribution": ["/admin/distribution.plan"],
   "biz.affiliate": ["/admin/affiliate.settlement"],
-  "system.infra.ai.providers": ["/admin/ai/providers"],
+  "system.infra.ai.overview": ["/admin/ai/overview"],
+  "system.infra.ai.connections": ["/admin/ai/connections"],
   "system.infra.ai.models": ["/admin/ai/models"],
-  "system.infra.ai.routing": ["/admin/ai/routing"],
+  "system.infra.ai.routes": ["/admin/ai/routes"],
+  "system.infra.ai.prompts": ["/admin/ai/prompts"],
+  "system.infra.ai.invocations": ["/admin/ai/invocations"],
+  "system.infra.ai.usage": ["/admin/ai/usage"],
   "system.infra.channels": ["/admin/integrations"],
   "system.infra.mail": ["/admin/integrations"],
   "system.infra.sms": ["/admin/integrations"],

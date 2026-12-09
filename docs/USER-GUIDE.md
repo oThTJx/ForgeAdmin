@@ -136,18 +136,17 @@ job history for the final result.
 The integrations area stores connection metadata and secrets used by optional
 drivers, such as email, SMS, object storage, payment, or AI providers.
 
-For AI operations:
+For AI operations (Module `forge.module.ai`):
 
-- **Providers** defines OpenAI-compatible endpoints and references secret keys.
-- **Models** declares capabilities, context, and pricing.
-- **Purpose routing** binds chat/tool/embed/etc. use cases to primary and fallback
-  models.
+- **Connections** define provider base URLs and credential pools (vault secrets).
+- **Models** declare one Operation per Deployment, capabilities, and billing.
+- **Routes** bind RouteKeys to ordered Deployments, prompt bindings, and budgets.
 
-Use **resolve** or **test** before enabling an assistant in production. Keep
-provider secrets in the vault or a managed environment and never copy them into
-tickets.
+Use **resolve preview** or connection **test** before enabling an assistant in
+production. Keep secrets in the vault; never copy them into tickets.
 
-See [`AI-PLATFORM.md`](AI-PLATFORM.md) for the complete operating model.
+See [`AI-PLATFORM.md`](AI-PLATFORM.md) and
+[`ops/AI-MODEL-GATEWAY.md`](ops/AI-MODEL-GATEWAY.md).
 
 ## Operator assistant
 

@@ -30,8 +30,8 @@ Invoke-RestMethod http://127.0.0.1:3020/ready
 | `FORGE_METRICS_TOKEN is required` | Non-loopback bind without metrics auth | Set a token or bind to loopback for local work |
 | `feature ... is missing` / profile feature error | Profile enables uncompiled Module | Add the matching Cargo feature or remove the Module row |
 | `MissingSeam` / seam preflight failure | `requires` has no provider | Enable/fix the provider Module or the descriptor |
-| `[ai]` validation error | Unknown model/provider/purpose or invalid model metadata | Fix the Profile or use the Admin AI policy page |
-| `feature assistant ...` / missing credentials | Assistant compiled but key unavailable | Set provider env key or configure the AI vault |
+| `[ai]` validation error | Invalid slim `[ai]` (`enabled` / `bootstrap_seed`) | Fix Profile TOML; configure connections in AI Admin |
+| `feature assistant ...` / missing credentials | Assistant compiled but no usable credential | Add vault credentials on an AI Connection |
 | `STORAGE_DRIVER=s3 requires ...` | S3 selected without feature or bucket | Rebuild with `storage-s3` and set `FORGE_S3_BUCKET` |
 | Redis cache driver error | `FORGE_CACHE_DRIVER=redis` without URL | Set `FORGE_REDIS_URL` or choose `none`/`memory` |
 
@@ -88,23 +88,24 @@ the checksum by hand.
 
 ## AI surfaces
 
+See also [`ops/AI-MODEL-GATEWAY.md`](ops/AI-MODEL-GATEWAY.md).
+
 ### AI pages exist but chat route is missing
 
-The AI policy pages are host surfaces; assistant chat requires
-`--features assistant`. Rebuild the API with the feature.
+AI Admin pages require `--features module-ai` and an enabled Module. Assistant
+chat additionally requires `--features assistant`. Rebuild the API with the
+needed features.
 
 ### `missing credentials for ...`
 
-Either set the provider environment variable named by
-`[ai.providers.<name>].api_key_env`, or configure the matching provider secret
-through the Admin integrations AI provider page. The vault value caches into the
-process and takes precedence over the environment.
+Add or rotate a credential on the AI Connection (vault-backed). Profile TOML
+must not hold raw provider keys.
 
-### `unknown model for purpose`
+### `route not found` / no eligible deployment
 
-The purpose points to a model absent from `[[ai.models]]`. Add the model first,
-then update purpose routing. Valid purposes include `chat`, `tool_use`,
-`summarize`, `embed`, `rerank`, `extract`, and `judge`.
+The RouteKey is missing or no enabled Deployment satisfies Operation and
+capability requirements. Fix route targets / capabilities in AI Admin
+(**Routes** / **Models**).
 
 ### KB search returns no documents
 

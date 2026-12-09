@@ -29,7 +29,9 @@ import `forge-module-system` impl (ADR-023 / `check-dep-edges`).
    `preflight_capabilities` runs after Contributions and before migrations;
    discover the sealed catalog with `cargo run -p forge-cli -- inspect --json`.
 6. **Metrics / assistant tools** — annotate queryable metrics and tool
-   projections when the Module exposes them (0.3+ analytics seam).
+   projections when the Module exposes them (0.3+ analytics seam). AI I/O from
+   other Modules uses `forge-module-ai-api::AiGateway` + RouteKey only (never
+   depend on `forge-module-ai` impl or hard-code upstream models).
 7. **Migrations** — `MigrationContribution` fragments with namespaced
    `(module_id, local_version)`; never edit frozen host ledger SQL.
 8. **Admin** — `AdminResourceContribution` + provider + permissions/menus;

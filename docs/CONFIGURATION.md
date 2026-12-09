@@ -183,36 +183,23 @@ when it is exposed.
 | `OPENAI_API_KEY` | Example provider key referenced by `[ai.providers.openai].api_key_env` |
 | `FORGE_CUSTOMER_SESSION_SECRET` | Signs customer-assistant bearer sessions |
 
-Provider API keys are not stored in Profile TOML. The Profile names the
-environment variable; the Admin AI provider page can write a vault secret that
-takes precedence over the environment value. See [`AI-PLATFORM.md`](AI-PLATFORM.md).
+Provider API keys are not stored in Profile TOML. Credentials live in the
+platform secret store (vault) via the AI Connections Admin UI. See
+[`AI-PLATFORM.md`](AI-PLATFORM.md) and [`ops/AI-MODEL-GATEWAY.md`](ops/AI-MODEL-GATEWAY.md).
 
-The checked-in Admin profile contains a valid default `[ai]` policy. Runtime AI
-surfaces still require the relevant Cargo features. For example:
+The checked-in Admin profile uses a slim `[ai]` section. Connections, models,
+routes, and prompts are control-plane records (optionally bootstrapped), not
+TOML purpose maps:
 
 ```toml
 [ai]
-default = "openai/gpt-4o-mini"
-
-[ai.purposes]
-chat = "openai/gpt-4o-mini"
-tool_use = "openai/gpt-4o-mini"
-
-[ai.providers.openai]
-base_url = "https://api.openai.com/v1"
-api_key_env = "OPENAI_API_KEY"
-
-[[ai.models]]
-id = "openai/gpt-4o-mini"
-provider = "openai"
-tools = true
-json_schema = true
-vision = false
-streaming = true
-context_window = 128000
-cost_per_1k_input = 0.15
-cost_per_1k_output = 0.6
+enabled = true
+bootstrap_seed = "default"
 ```
+
+`bootstrap_seed = "default"` applies the code-owned seed **only** when the
+control plane is empty. Runtime AI Admin and assistant still require Cargo
+features (`module-ai`, and `assistant` for chat).
 
 ## Feature and policy matrix
 
@@ -224,7 +211,8 @@ cost_per_1k_output = 0.6
 | Product distribution | `module-distribution` | Enable `forge.module.distribution` in a Bundle |
 | Product mall | `module-mall` | Enable distribution and mall in a Bundle |
 | Product affiliate | `module-affiliate` | Enable distribution and affiliate in a Bundle |
-| Operator/customer assistant | `assistant` | `[ai]` and `[assistant.*]` |
+| Unified AI gateway Module | `module-ai` | Enable `forge.module.ai`; slim `[ai]` |
+| Operator/customer assistant | `assistant` (implies `module-ai`) | `[ai]` and `[assistant.*]` |
 | Durable agent runs | `agent-run` | `[agent.runs]` |
 | Case-analysis **Proof** tracer (optional) | `module-case-analysis` | Not a product module; Bundle `case-analysis` + `[agent.runs]`; menu reuses Runs |
 | Read-only HTTP MCP | `mcp-http` | No extra profile section |
