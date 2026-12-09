@@ -96,9 +96,11 @@ fn default_queue() -> String {
     "ops".into()
 }
 
-/// Load `[assistant.*]` tables from a profile. Absent section → empty list (feature off).
-pub fn load_profiles(profile: &ProfileManifest) -> Result<Vec<AssistantProfile>, String> {
-    let Some(raw_ai) = profile.assistant.as_ref() else {
+/// Load `[assistant.*]` tables from a raw TOML value. Absent → empty list.
+pub fn load_profiles_from_value(
+    assistant: Option<&toml::Value>,
+) -> Result<Vec<AssistantProfile>, String> {
+    let Some(raw_ai) = assistant else {
         return Ok(Vec::new());
     };
     let raw: RawAssistant = raw_ai
@@ -113,6 +115,11 @@ pub fn load_profiles(profile: &ProfileManifest) -> Result<Vec<AssistantProfile>,
         out.push(into_profile("customer", Audience::Customer, cu));
     }
     Ok(out)
+}
+
+/// Load `[assistant.*]` tables from a profile. Absent section → empty list (feature off).
+pub fn load_profiles(profile: &ProfileManifest) -> Result<Vec<AssistantProfile>, String> {
+    load_profiles_from_value(profile.assistant.as_ref())
 }
 
 fn into_profile(id: &str, audience: Audience, raw: RawProfile) -> AssistantProfile {
@@ -138,5 +145,5 @@ fn into_profile(id: &str, audience: Audience, raw: RawProfile) -> AssistantProfi
 
 pub fn load_profiles_from_toml(toml_src: &str) -> Result<Vec<AssistantProfile>, String> {
     let profile: ProfileManifest = toml::from_str(toml_src).map_err(|e| e.to_string())?;
-    load_profiles(&profile)
+    load_profiles_from_value(profile.assistant.as_ref())
 }

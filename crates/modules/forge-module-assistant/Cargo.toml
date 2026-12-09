@@ -7,9 +7,22 @@ rust-version.workspace = true
 description = "First-class AI assistant Module (forge.module.assistant)"
 publish = false
 
+[features]
+default = []
+kb = ["forge-assistant/kb"]
+postgres = ["forge-assistant/postgres"]
+
 [dependencies]
 forge-kernel = { workspace = true }
 forge-module-ai-api = { workspace = true }
+forge-assistant = { workspace = true }
+forge-compose = { workspace = true }
+forge-agent = { workspace = true }
+forge-data-postgres = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+tokio = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
