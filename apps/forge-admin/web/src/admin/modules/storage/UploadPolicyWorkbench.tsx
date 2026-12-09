@@ -1,9 +1,11 @@
+import { PlusOutlined } from "@ant-design/icons";
 import { App, Button, Tag } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatMiBLabel } from "./model";
 import type {
   PolicySettingsResponse,
+  CreateUploadPolicyBody,
   UpdateUploadPolicyBody,
   UploadPolicyView,
 } from "./types";
@@ -17,6 +19,8 @@ type Props = {
   policySaving?: boolean;
   boundaryError?: string | null;
   onSaveBoundary: Parameters<typeof UploadBoundaryForm>[0]["onSave"];
+  onBoundaryDirtyChange?: (dirty: boolean) => void;
+  onCreatePolicy: (body: CreateUploadPolicyBody) => Promise<void>;
   onSavePolicy: (key: string, body: UpdateUploadPolicyBody) => Promise<void>;
   onDisablePolicy: (key: string, expectedRevision: number) => Promise<void>;
 };
@@ -28,12 +32,16 @@ export function UploadPolicyWorkbench({
   policySaving,
   boundaryError,
   onSaveBoundary,
+  onBoundaryDirtyChange,
+  onCreatePolicy,
   onSavePolicy,
   onDisablePolicy,
 }: Props) {
   const { t, i18n } = useTranslation();
   const { modal } = App.useApp();
-  const [editing, setEditing] = useState<UploadPolicyView | null>(null);
+  const [editing, setEditing] = useState<UploadPolicyView | "create" | null>(null);
+  const creating = editing === "create";
+  const editingView = creating ? null : editing;
 
   return (
     <div className="fa-storage-policy-workbench">
@@ -44,6 +52,7 @@ export function UploadPolicyWorkbench({
         saving={boundarySaving}
         error={boundaryError}
         onSave={onSaveBoundary}
+        onDirtyChange={onBoundaryDirtyChange}
       />
 
       <section className="fa-storage-policy-list" aria-label={t("storagePolicy.policiesTitle")}>
@@ -52,6 +61,15 @@ export function UploadPolicyWorkbench({
             <h2>{t("storagePolicy.policiesTitle")}</h2>
             <p>{t("storagePolicy.policiesHint")}</p>
           </div>
+          {canManage ? (
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setEditing("create")}
+            >
+              {t("storagePolicy.newPolicy")}
+            </Button>
+          ) : null}
         </header>
         <ul className="fa-storage-policy-cards">
           {settings.policies.map((view) => {
@@ -75,14 +93,25 @@ export function UploadPolicyWorkbench({
                   <p>{i18n.language.startsWith("zh")
                     ? view.policy.description_zh
                     : view.policy.description_en}</p>
+                  {view.validation_error ? (
+                    <p className="fa-storage-policy-validation">
+                      {t("storagePolicy.disabledInvalid", {
+                        error: view.validation_error,
+                      })}
+                    </p>
+                  ) : null}
                   <dl className="fa-storage-effective">
                     <div>
                       <dt>{t("storagePolicy.effectiveMaxFile")}</dt>
-                      <dd>{formatMiBLabel(view.effective.max_file_bytes)} MiB</dd>
+                      <dd>
+                        {view.effective
+                          ? `${formatMiBLabel(view.effective.max_file_bytes)} MiB`
+                          : "-"}
+                      </dd>
                     </div>
                     <div>
                       <dt>{t("storagePolicy.effectiveFormats")}</dt>
-                      <dd>{view.effective.allowed_formats.join(", ")}</dd>
+                      <dd>{view.effective?.allowed_formats.join(", ") || "-"}</dd>
                     </div>
                     <div>
                       <dt>{t("storagePolicy.revisionLabel")}</dt>
@@ -123,10 +152,16 @@ export function UploadPolicyWorkbench({
 
       <UploadPolicyDrawer
         open={Boolean(editing)}
-        view={editing}
+        view={editingView}
+        creating={creating}
+        boundary={settings.boundary}
         formats={settings.formats}
         saving={policySaving}
         onClose={() => setEditing(null)}
+        onCreate={async (body) => {
+          await onCreatePolicy(body);
+          setEditing(null);
+        }}
         onSave={async (key, body) => {
           await onSavePolicy(key, body);
           setEditing(null);

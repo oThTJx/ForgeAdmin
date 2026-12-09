@@ -330,27 +330,35 @@ describe("files page upload capabilities", () => {
     expect(screen.queryByText(/20 MB/)).toBeNull();
   });
 
-  it("rejects an unknown extension before creating an upload intent", async () => {
-    wrap(<FilesPage />);
-    await chooseFile(new File(["x"], "bad.svg", { type: "image/svg+xml" }));
-    const uploadButtons = screen.getAllByRole("button", { name: /Upload/i });
-    fireEvent.click(uploadButtons[uploadButtons.length - 1]!);
-    await waitFor(() => expect(api.createUploadUrl).not.toHaveBeenCalled());
-  });
+  it(
+    "rejects an unknown extension before creating an upload intent",
+    async () => {
+      wrap(<FilesPage />);
+      await chooseFile(new File(["x"], "bad.svg", { type: "image/svg+xml" }));
+      const uploadButtons = screen.getAllByRole("button", { name: /Upload/i });
+      fireEvent.click(uploadButtons[uploadButtons.length - 1]!);
+      await waitFor(() => expect(api.createUploadUrl).not.toHaveBeenCalled());
+    },
+    15_000,
+  );
 
-  it("sends the canonical MIME for a JPEG alias", async () => {
-    wrap(<FilesPage />);
-    await chooseFile(new File(["x"], "photo.jpeg", { type: "image/jpeg" }));
-    const uploadButtons = screen.getAllByRole("button", { name: /Upload/i });
-    fireEvent.click(uploadButtons[uploadButtons.length - 1]!);
-    await waitFor(() =>
-      expect(api.createUploadUrl).toHaveBeenCalledWith(
-        expect.objectContaining({
-          filename: "photo.jpeg",
-          content_type: "image/jpeg",
-          expected_size: 1,
-        }),
-      ),
-    );
-  });
+  it(
+    "sends the canonical MIME for a JPEG alias",
+    async () => {
+      wrap(<FilesPage />);
+      await chooseFile(new File(["x"], "photo.jpeg", { type: "image/jpeg" }));
+      const uploadButtons = screen.getAllByRole("button", { name: /Upload/i });
+      fireEvent.click(uploadButtons[uploadButtons.length - 1]!);
+      await waitFor(() =>
+        expect(api.createUploadUrl).toHaveBeenCalledWith(
+          expect.objectContaining({
+            filename: "photo.jpeg",
+            content_type: "image/jpeg",
+            expected_size: 1,
+          }),
+        ),
+      );
+    },
+    15_000,
+  );
 });

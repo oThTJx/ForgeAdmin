@@ -67,6 +67,7 @@ export type ProviderConsoleProps = {
   allowWrite: boolean;
   /** Hide the summary heading when the parent page already shows the same title. */
   showSummaryHeading?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 export function ProviderConsole({
@@ -76,6 +77,7 @@ export function ProviderConsole({
   summary,
   allowWrite,
   showSummaryHeading = true,
+  onDirtyChange,
 }: ProviderConsoleProps) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -110,6 +112,7 @@ export function ProviderConsole({
       cancelText: t("integrations.stayOnProvider"),
       onOk: () => {
         setDirtyProvider(false);
+        onDirtyChange?.(false);
         setSelectedKey(nextKey);
       },
     });
@@ -235,7 +238,10 @@ export function ProviderConsole({
           <ProviderWorkbench
             provider={selectedProvider}
             onSaved={() => resource.reload({ silent: true })}
-            onDirtyChange={setDirtyProvider}
+            onDirtyChange={(dirty) => {
+              setDirtyProvider(dirty);
+              onDirtyChange?.(dirty);
+            }}
             allowWrite={allowWrite}
           />
         ) : null}

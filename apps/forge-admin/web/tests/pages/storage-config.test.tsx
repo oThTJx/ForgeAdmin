@@ -1,10 +1,17 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIALOG_WIDTHS } from "../../src/admin";
+import { adminQueryKeys } from "../../src/admin/query/keys";
 import i18n from "../../src/i18n";
 import { StorageConfigPage } from "../../src/admin/modules/storage/StorageConfigPage";
 
@@ -48,7 +55,7 @@ function wrap(ui: React.ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const view = render(
     <MemoryRouter>
       <QueryClientProvider client={client}>
         <I18nextProvider i18n={i18n}>
@@ -59,6 +66,7 @@ function wrap(ui: React.ReactNode) {
       </QueryClientProvider>
     </MemoryRouter>,
   );
+  return { client, view };
 }
 
 const formats = [
@@ -228,4 +236,84 @@ describe("storage config page", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save boundary/i }));
     await screen.findByText(/avatar: max_file_bytes/);
   });
+
+  it(
+    "creates a custom upload policy",
+    async () => {
+      api.create.mockResolvedValue({ data: { policy: {} } });
+      wrap(<StorageConfigPage />);
+      fireEvent.click(await screen.findByRole("tab", { name: "Upload policies" }));
+      await screen.findByText("Named upload policies");
+
+      fireEvent.click(await screen.findByRole("button", { name: /New policy/i }));
+      fireEvent.change(screen.getByLabelText("Policy key"), {
+        target: { value: "listing-image" },
+      });
+      fireEvent.change(screen.getByLabelText("English name"), {
+        target: { value: "Listing image" },
+      });
+      fireEvent.change(screen.getByLabelText("Chinese name"), {
+        target: { value: "商品图" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() =>
+        expect(api.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            key: "listing-image",
+            name_en: "Listing image",
+            name_zh: "商品图",
+            enabled: true,
+          }),
+        ),
+      );
+    },
+    20_000,
+  );
+
+  it("invalidates file capabilities after saving policy settings", async () => {
+    const { client } = wrap(<StorageConfigPage />);
+    const capabilityKey = adminQueryKeys.storage.capabilities();
+    client.setQueryData(capabilityKey, { default_policy: { max_file_bytes: 1 } });
+    fireEvent.click(await screen.findByRole("tab", { name: "Upload policies" }));
+    await screen.findByText("Global upload boundary");
+    fireEvent.click(screen.getByRole("button", { name: /Save boundary/i }));
+    await waitFor(() =>
+      expect(client.getQueryState(capabilityKey)?.isInvalidated).toBe(true),
+    );
+  });
+
+  it("warns before switching tabs with unsaved boundary changes", async () => {
+    wrap(<StorageConfigPage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Upload policies" }));
+    await screen.findByText("Global upload boundary");
+    fireEvent.change(screen.getByLabelText("Max file size (MiB)"), {
+      target: { value: "5" },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Storage backend" }));
+    await screen.findAllByText("Discard unsaved changes?");
+    fireEvent.click(screen.getAllByRole("button", { name: "Discard changes" })[0]!);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("tab", { name: "Storage backend" }).getAttribute(
+          "aria-selected",
+        ),
+      ).toBe("true"),
+    );
+  });
+
+  it(
+    "warns before closing a dirty policy drawer",
+    async () => {
+      wrap(<StorageConfigPage />);
+      fireEvent.click(await screen.findByRole("tab", { name: "Upload policies" }));
+      fireEvent.click(await screen.findByRole("button", { name: /Edit Avatar/i }));
+      fireEvent.change(screen.getByLabelText("English name"), {
+        target: { value: "Changed avatar" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await screen.findAllByText("Discard unsaved changes?");
+    },
+    15_000,
+  );
 });

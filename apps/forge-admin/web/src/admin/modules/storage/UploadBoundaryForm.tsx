@@ -15,6 +15,7 @@ type Props = {
   saving?: boolean;
   error?: string | null;
   onSave: (body: BoundaryUpdateBody) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 export function UploadBoundaryForm({
@@ -24,6 +25,7 @@ export function UploadBoundaryForm({
   saving,
   error,
   onSave,
+  onDirtyChange,
 }: Props) {
   const { t, i18n } = useTranslation();
   const [form] = Form.useForm();
@@ -41,7 +43,8 @@ export function UploadBoundaryForm({
       upload_intent_ttl_secs: boundary.upload_intent_ttl_secs,
     });
     setLocalError(null);
-  }, [boundary, form]);
+    onDirtyChange?.(false);
+  }, [boundary, form, onDirtyChange]);
 
   return (
     <section className="fa-storage-boundary" aria-label={t("storagePolicy.boundaryTitle")}>
@@ -63,6 +66,7 @@ export function UploadBoundaryForm({
         form={form}
         layout="vertical"
         disabled={!canManage || saving}
+        onValuesChange={() => onDirtyChange?.(true)}
         onFinish={async (values) => {
           setLocalError(null);
           try {
@@ -76,6 +80,7 @@ export function UploadBoundaryForm({
               quota_bytes_per_owner: Number(values.quota_bytes_per_owner),
               upload_intent_ttl_secs: Number(values.upload_intent_ttl_secs),
             });
+            onDirtyChange?.(false);
           } catch (err) {
             setLocalError(err instanceof Error ? err.message : String(err));
           }
@@ -84,7 +89,7 @@ export function UploadBoundaryForm({
         <Form.Item
           name="max_file_mib"
           label={t("storagePolicy.maxFileMiB")}
-          rules={[{ required: true }]}
+          rules={[{ required: true, type: "number", min: 0.1 }]}
         >
           <InputNumber min={0.1} step={0.5} style={{ width: "100%" }} />
         </Form.Item>
@@ -101,20 +106,40 @@ export function UploadBoundaryForm({
           />
         </Form.Item>
         <Space wrap size="large">
-          <Form.Item name="max_image_width" label={t("storagePolicy.maxImageWidth")}>
+          <Form.Item
+            name="max_image_width"
+            label={t("storagePolicy.maxImageWidth")}
+            rules={[{ required: true, type: "number", min: 1 }]}
+          >
             <InputNumber min={1} style={{ width: 140 }} />
           </Form.Item>
-          <Form.Item name="max_image_height" label={t("storagePolicy.maxImageHeight")}>
+          <Form.Item
+            name="max_image_height"
+            label={t("storagePolicy.maxImageHeight")}
+            rules={[{ required: true, type: "number", min: 1 }]}
+          >
             <InputNumber min={1} style={{ width: 140 }} />
           </Form.Item>
-          <Form.Item name="max_image_pixels" label={t("storagePolicy.maxImagePixels")}>
+          <Form.Item
+            name="max_image_pixels"
+            label={t("storagePolicy.maxImagePixels")}
+            rules={[{ required: true, type: "number", min: 1 }]}
+          >
             <InputNumber min={1} style={{ width: 180 }} />
           </Form.Item>
         </Space>
-        <Form.Item name="quota_bytes_per_owner" label={t("storagePolicy.quotaBytes")}>
+        <Form.Item
+          name="quota_bytes_per_owner"
+          label={t("storagePolicy.quotaBytes")}
+          rules={[{ required: true, type: "number", min: 0 }]}
+        >
           <InputNumber min={0} style={{ width: "100%" }} />
         </Form.Item>
-        <Form.Item name="upload_intent_ttl_secs" label={t("storagePolicy.intentTtlSecs")}>
+        <Form.Item
+          name="upload_intent_ttl_secs"
+          label={t("storagePolicy.intentTtlSecs")}
+          rules={[{ required: true, type: "number", min: 1 }]}
+        >
           <InputNumber min={1} style={{ width: "100%" }} />
         </Form.Item>
         {canManage ? (

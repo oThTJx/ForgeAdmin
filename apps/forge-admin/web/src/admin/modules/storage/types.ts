@@ -82,7 +82,8 @@ export type EffectiveUploadPolicy = {
 
 export type UploadPolicyView = {
   policy: UploadPolicy;
-  effective: EffectiveUploadPolicy;
+  effective: EffectiveUploadPolicy | null;
+  validation_error?: string | null;
 };
 
 export type PolicySettingsResponse = {

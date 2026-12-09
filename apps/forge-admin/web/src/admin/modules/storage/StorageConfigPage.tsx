@@ -1,4 +1,5 @@
 import { ReloadOutlined } from "@ant-design/icons";
+import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Skeleton, Tabs } from "antd";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -36,7 +37,8 @@ function emptySettings(): PolicySettingsResponse {
 
 export function StorageConfigPage() {
   const { t } = useTranslation();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
+  const queryClient = useQueryClient();
   const { data: identity } = useIdentity<{ permissions?: string[] }>();
   const permissions = identity?.permissions ?? [];
   const allowWrite = hasPermission(permissions, "integrations", "update");
@@ -52,6 +54,8 @@ export function StorageConfigPage() {
   const [boundarySaving, setBoundarySaving] = useState(false);
   const [policySaving, setPolicySaving] = useState(false);
   const [boundaryError, setBoundaryError] = useState<string | null>(null);
+  const [providerDirty, setProviderDirty] = useState(false);
+  const [boundaryDirty, setBoundaryDirty] = useState(false);
 
   const providers = useProviderCatalog("storage");
   const policies = useAsyncResource(
@@ -97,7 +101,9 @@ export function StorageConfigPage() {
         try {
           await adminApi.storagePolicies.updateBoundary(body);
           message.success(t("storagePolicy.boundarySaved"));
-          await policies.reload({ silent: true });
+          await queryClient.invalidateQueries({
+            queryKey: adminQueryKeys.storage.all(),
+          });
         } catch (error) {
           const text = error instanceof Error ? error.message : String(error);
           setBoundaryError(text);
@@ -106,12 +112,30 @@ export function StorageConfigPage() {
           setBoundarySaving(false);
         }
       }}
+      onBoundaryDirtyChange={setBoundaryDirty}
+      onCreatePolicy={async (body) => {
+        setPolicySaving(true);
+        try {
+          await adminApi.storagePolicies.create(body);
+          message.success(t("storagePolicy.policyCreated"));
+          await queryClient.invalidateQueries({
+            queryKey: adminQueryKeys.storage.all(),
+          });
+        } catch (error) {
+          message.error(error instanceof Error ? error.message : String(error));
+          throw error;
+        } finally {
+          setPolicySaving(false);
+        }
+      }}
       onSavePolicy={async (key, body) => {
         setPolicySaving(true);
         try {
           await adminApi.storagePolicies.update(key, body);
           message.success(t("storagePolicy.policySaved"));
-          await policies.reload({ silent: true });
+          await queryClient.invalidateQueries({
+            queryKey: adminQueryKeys.storage.all(),
+          });
         } catch (error) {
           message.error(error instanceof Error ? error.message : String(error));
           throw error;
@@ -123,7 +147,9 @@ export function StorageConfigPage() {
         try {
           await adminApi.storagePolicies.disable(key, expectedRevision);
           message.success(t("storagePolicy.policyDisabled"));
-          await policies.reload({ silent: true });
+          await queryClient.invalidateQueries({
+            queryKey: adminQueryKeys.storage.all(),
+          });
         } catch (error) {
           message.error(error instanceof Error ? error.message : String(error));
           throw error;
@@ -151,7 +177,24 @@ export function StorageConfigPage() {
       <Tabs
         className="fa-storage-config-tabs"
         activeKey={activeTab}
-        onChange={setActiveTab}
+        onChange={(nextTab) => {
+          if (nextTab === activeTab) return;
+          if (!providerDirty && !boundaryDirty) {
+            setActiveTab(nextTab);
+            return;
+          }
+          modal.confirm({
+            title: t("storagePolicy.unsavedTitle"),
+            content: t("storagePolicy.unsavedBody"),
+            okText: t("storagePolicy.leaveWithoutSaving"),
+            cancelText: t("common.cancel"),
+            onOk: () => {
+              setProviderDirty(false);
+              setBoundaryDirty(false);
+              setActiveTab(nextTab);
+            },
+          });
+        }}
         items={[
           { key: "backend", label: t("storagePolicy.tabBackend") },
           { key: "policies", label: t("storagePolicy.tabPolicies") },
@@ -164,6 +207,7 @@ export function StorageConfigPage() {
           resource={providers.resource}
           summary={providers.summary}
           allowWrite={allowWrite}
+          onDirtyChange={setProviderDirty}
         />
       ) : (
         policyPanel
