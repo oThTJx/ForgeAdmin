@@ -2651,6 +2651,7 @@ dependencies = [
  "forge-data",
  "forge-jobs",
  "forge-kernel",
+ "forge-module-payment-api",
  "serde_json",
  "tokio",
  "tracing",

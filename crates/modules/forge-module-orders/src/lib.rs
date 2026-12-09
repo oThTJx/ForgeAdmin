@@ -3,6 +3,7 @@
 //! Host feature: `orders` (default on).
 
 mod lifecycle;
+pub mod payment_bridge;
 mod payment_job;
 
 pub use lifecycle::{
@@ -39,6 +40,8 @@ pub const ORDERS_COLUMNS: &[&str] = &[
     "site",
     "dept_id",
     "tenant_id",
+    "amount_minor",
+    "currency",
     "status",
     "deleted",
     "version",
@@ -51,6 +54,15 @@ const STATUS_SQL: &str = "ALTER TABLE orders ADD COLUMN IF NOT EXISTS status TEX
 UPDATE orders SET status = 'draft' WHERE status IS NULL OR status = '';
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
 ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('draft', 'paid', 'cancelled'));";
+
+const PAYMENT_AMOUNT_SQL: &str = "ALTER TABLE orders ADD COLUMN IF NOT EXISTS amount_minor BIGINT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'CNY';
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_amount_positive;
+ALTER TABLE orders ADD CONSTRAINT orders_amount_positive
+    CHECK (amount_minor IS NULL OR amount_minor > 0);
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_currency_check;
+ALTER TABLE orders ADD CONSTRAINT orders_currency_check
+    CHECK (currency ~ '^[A-Z]{3}$');";
 
 fn status_field() -> AdminFieldSpec {
     let mut field = AdminFieldSpec::new("status", FieldKind::Enum)
@@ -95,6 +107,15 @@ pub fn resource_definition() -> AdminResourceSpec {
         .field(AdminFieldSpec::text("dept_id"))
         // Nullable when tenant mode is off; stamped from principal when required.
         .field(AdminFieldSpec::text("tenant_id").read_only())
+        .field(
+            AdminFieldSpec::int("amount_minor")
+                .required()
+                .with_validation(FieldValidation {
+                    min: Some(1.0),
+                    ..Default::default()
+                }),
+        )
+        .field(AdminFieldSpec::text("currency").required())
         .field(status_field())
         .field(AdminFieldSpec::bool("deleted").read_only())
         .scope("dept", "orders.scope.dept")
@@ -113,6 +134,8 @@ pub fn resource_definition() -> AdminResourceSpec {
                 "owner_id".into(),
                 "dept_id".into(),
                 "tenant_id".into(),
+                "amount_minor".into(),
+                "currency".into(),
                 "version".into(),
             ],
             labels: None,
@@ -127,6 +150,8 @@ pub fn resource_definition() -> AdminResourceSpec {
                 "site".into(),
                 "owner_id".into(),
                 "dept_id".into(),
+                "amount_minor".into(),
+                "currency".into(),
             ],
             labels: None,
         },
@@ -140,6 +165,8 @@ pub fn resource_definition() -> AdminResourceSpec {
                 "site".into(),
                 "owner_id".into(),
                 "dept_id".into(),
+                "amount_minor".into(),
+                "currency".into(),
                 "status".into(),
                 "version".into(),
             ],
@@ -161,6 +188,7 @@ pub fn migration_fragments() -> Vec<MigrationFragment> {
         MigrationFragment::new(1, "orders-tenant-id", TENANT_ID_SQL),
         MigrationFragment::new(2, "orders-status", STATUS_SQL),
         MigrationFragment::new(3, "orders-status-history", lifecycle::STATUS_HISTORY_SQL),
+        MigrationFragment::new(4, "orders-payment-amount", PAYMENT_AMOUNT_SQL),
     ]
 }
 
@@ -227,10 +255,11 @@ impl OrdersModule {
 /// `FORGE_TENANT_MODE=required` isolation evidence.
 pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
     db.execute(Statement::new(
-        "INSERT INTO orders (id, title, qty, owner_id, site, dept_id, tenant_id, status)
+        "INSERT INTO orders
+            (id, title, qty, owner_id, site, dept_id, tenant_id, amount_minor, currency, status)
          VALUES
-           ('o1', 'Sample order', 1, 'admin', 'hq', 'root', 'default', 'draft'),
-           ('o-tenant-b', 'Tenant B sample', 1, 'tenant_b_admin', 'hq', 'root', 'tenant-b', 'draft')
+           ('o1', 'Sample order', 1, 'admin', 'hq', 'root', 'default', 10000, 'CNY', 'draft'),
+           ('o-tenant-b', 'Tenant B sample', 1, 'tenant_b_admin', 'hq', 'root', 'tenant-b', 10000, 'CNY', 'draft')
          ON CONFLICT (id) DO NOTHING",
         vec![],
     ))

@@ -57,6 +57,7 @@ pub struct VerifiedNotification {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedSettlement {
+    pub tenant_id: String,
     pub notification: VerifiedNotification,
     pub source: String,
     pub payable_id: String,

@@ -11,6 +11,7 @@ forge-kernel = { workspace = true }
 forge-assembly = { workspace = true }
 forge-contracts = { workspace = true }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
+forge-module-payment-api = { workspace = true }
 forge-data = { workspace = true }
 axum = { workspace = true }
 forge-jobs = { workspace = true }
