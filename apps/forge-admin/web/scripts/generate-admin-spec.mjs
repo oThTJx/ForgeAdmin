@@ -244,6 +244,14 @@ const IMPORT_CATALOG = {
     importPath: "./pages/integrations",
     exportName: "ChannelsConfigPage",
   },
+  "system.infra.payment": {
+    importPath: "./pages/payment",
+    exportName: "PaymentConfigPage",
+  },
+  "system.infra.payment.operations": {
+    importPath: "./pages/payment",
+    exportName: "PaymentOperationsPage",
+  },
   "system.infra.ai.overview": {
     importPath: "./pages/ai",
     exportName: "AiOverviewPage",
@@ -360,6 +368,7 @@ const SHELL_KEYS = [
   "system.infra.storage",
   "system.infra.channels",
   "system.infra.payment",
+  "system.infra.payment.operations",
   "system.infra.ai.overview",
   "system.infra.ai.connections",
   "system.infra.ai.models",

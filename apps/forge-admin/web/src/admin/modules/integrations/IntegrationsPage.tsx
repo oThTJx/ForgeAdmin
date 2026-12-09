@@ -9,7 +9,6 @@ import {
   Space,
   Spin,
   Switch,
-  Table,
   Tag,
   Typography,
 } from "antd";
@@ -18,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/components/AdminPage";
 import { AdminState } from "@/components/AdminState";
 import { adminApi } from "@/forge-client";
-import { TABLE_LOADING_DELAY_MS, tableLoading } from "@/shell/table-loading";
+import { TABLE_LOADING_DELAY_MS } from "@/shell/table-loading";
 import { useAsyncResource } from "@/shell/use-async-resource";
 
 type ProviderCard = {
