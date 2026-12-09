@@ -1,0 +1,147 @@
+//! Provider adapter SPI and registry (compile-time adapters only).
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use forge_module_ai_api::{
+    AiError, AdapterId, MediaJobHandle, MediaJobState, ModelOutput, ModelRequest, OperationKind,
+    ProviderFeedback, RealtimeRequest, Usage,
+};
+use forge_secret::SecretString;
+
+use crate::snapshot::{EndpointBinding, ModelDeployment, ProviderConnection};
+
+/// Short-lived credential material for one adapter call.
+#[derive(Clone)]
+pub struct CredentialLease {
+    pub credential_id: String,
+    pub secret: SecretString,
+}
+
+impl std::fmt::Debug for CredentialLease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CredentialLease")
+            .field("credential_id", &self.credential_id)
+            .field("secret", &self.secret)
+            .finish()
+    }
+}
+
+pub struct AdapterCall<'a> {
+    pub connection: &'a ProviderConnection,
+    pub deployment: &'a ModelDeployment,
+    pub endpoint: &'a EndpointBinding,
+    pub credential: &'a CredentialLease,
+    pub request: &'a ModelRequest,
+    pub deadline: Option<Duration>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AdapterOutcome {
+    pub output: ModelOutput,
+    pub usage: Usage,
+    pub feedback: ProviderFeedback,
+    pub provider_request_id: Option<String>,
+}
+
+pub type AdapterFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<AdapterOutcome, AiError>> + Send + 'a>>;
+
+pub type MediaFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<MediaJobState, AiError>> + Send + 'a>>;
+
+pub type RealtimeAdapterFuture<'a> = Pin<
+    Box<
+        dyn Future<Output = Result<Box<dyn forge_module_ai_api::RealtimeSession>, AiError>>
+            + Send
+            + 'a,
+    >,
+>;
+
+/// Compile-time provider protocol adapter.
+pub trait ProviderAdapter: Send + Sync {
+    fn id(&self) -> &AdapterId;
+    fn supports(&self, operation: OperationKind) -> bool;
+    fn invoke<'a>(&'a self, call: AdapterCall<'a>) -> AdapterFuture<'a>;
+
+    fn start_media<'a>(
+        &'a self,
+        _call: AdapterCall<'a>,
+    ) -> MediaFuture<'a> {
+        Box::pin(async {
+            Err(AiError::unsupported_operation(OperationKind::VideoGeneration))
+        })
+    }
+
+    fn poll_media<'a>(
+        &'a self,
+        _handle: &'a MediaJobHandle,
+    ) -> MediaFuture<'a> {
+        Box::pin(async {
+            Err(AiError::unsupported_operation(OperationKind::VideoGeneration))
+        })
+    }
+
+    fn cancel_media<'a>(
+        &'a self,
+        _handle: &'a MediaJobHandle,
+    ) -> MediaFuture<'a> {
+        Box::pin(async {
+            Err(AiError::unsupported_operation(OperationKind::VideoGeneration))
+        })
+    }
+
+    fn open_realtime<'a>(
+        &'a self,
+        _connection: &'a ProviderConnection,
+        _deployment: &'a ModelDeployment,
+        _credential: &'a CredentialLease,
+        _request: &'a RealtimeRequest,
+    ) -> RealtimeAdapterFuture<'a> {
+        Box::pin(async { Err(AiError::unsupported_operation(OperationKind::Realtime)) })
+    }
+}
+
+#[derive(Default)]
+pub struct AdapterRegistry {
+    by_id: BTreeMap<String, Arc<dyn ProviderAdapter>>,
+}
+
+impl AdapterRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register(&mut self, adapter: Arc<dyn ProviderAdapter>) -> Result<(), AiError> {
+        let id = adapter.id().as_str().to_string();
+        if self.by_id.contains_key(&id) {
+            return Err(AiError::invalid_request(format!(
+                "duplicate adapter id `{id}`"
+            )));
+        }
+        self.by_id.insert(id, adapter);
+        Ok(())
+    }
+
+    pub fn get(&self, id: &AdapterId) -> Result<Arc<dyn ProviderAdapter>, AiError> {
+        self.by_id
+            .get(id.as_str())
+            .cloned()
+            .ok_or_else(|| AiError::invalid_request(format!("unknown adapter `{}`", id.as_str())))
+    }
+
+    pub fn contains(&self, id: &AdapterId) -> bool {
+        self.by_id.contains_key(id.as_str())
+    }
+
+    pub fn len(&self) -> usize {
+        self.by_id.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.by_id.is_empty()
+    }
+}

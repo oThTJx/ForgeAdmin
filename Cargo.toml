@@ -39,6 +39,7 @@ members = [
     "crates/adapters/forge-storage-s3",
     "crates/adapters/forge-cache-redis",
     "crates/adapters/forge-messaging-smtp",
+    "crates/adapters/forge-model-providers",
     # Platform modules (ADR-021)
     "crates/modules/forge-module-system-api",
     "crates/modules/forge-module-ai-api",
@@ -129,6 +130,7 @@ forge-obs = { path = "crates/runtime/forge-obs" }
 forge-storage = { path = "crates/runtime/forge-storage" }
 forge-analytics = { path = "crates/runtime/forge-analytics" }
 forge-model = { path = "crates/runtime/forge-model" }
+forge-model-providers = { path = "crates/adapters/forge-model-providers" }
 forge-secret = { path = "crates/runtime/forge-secret" }
 forge-assistant = { path = "crates/runtime/forge-assistant" }
 forge-run = { path = "crates/runtime/forge-run" }
