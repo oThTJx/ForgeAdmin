@@ -26,7 +26,7 @@ pub struct UploadBoundary {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct UploadPolicyOverrides {
     pub max_file_bytes: Option<u64>,
     pub allowed_formats: Option<BTreeSet<FileFormat>>,

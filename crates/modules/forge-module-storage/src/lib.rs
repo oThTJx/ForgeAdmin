@@ -3,6 +3,7 @@
 
 mod format;
 mod policy;
+mod policy_routes;
 mod policy_store;
 mod routes;
 mod store;
@@ -86,6 +87,8 @@ fn permission_codes() -> Vec<&'static str> {
         "storage.access.all",
         "storage.upload",
         "storage.delete",
+        "storage.policies.read",
+        "storage.policies.manage",
     ]
 }
 

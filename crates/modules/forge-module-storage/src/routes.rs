@@ -1,6 +1,7 @@
 //! Storage HTTP routes: metadata, direct upload intents, streaming bytes.
 
 use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy, DEFAULT_POLICY_KEY};
+use crate::policy_routes;
 use crate::store::{FileRecord, FileUploadIntent, StorageState};
 use crate::FileFormat;
 use axum::body::Body;
@@ -25,7 +26,7 @@ use uuid::Uuid;
 
 pub type SharedStorage = Arc<StorageState>;
 
-fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
+pub(crate) fn require_perm(user: &CurrentUser, code: &str) -> Result<(), WebError> {
     if permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
         || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
     {
@@ -228,19 +229,13 @@ async fn storage_capabilities(
     require_perm(&user, "storage.access")?;
     let active = state.registry().active().map_err(map_object_err)?;
     let policy = default_upload_policy(&state).await?;
-    let allowed_exts: Vec<&str> = policy
-        .allowed_formats
-        .iter()
-        .flat_map(|format| format.descriptor().extensions.iter().copied())
-        .collect();
     Ok(Json(json!({
         "provider": active.backend.provider,
         "backend_fingerprint": active.backend.fingerprint,
         "upload_mode": "api_proxy",
-        "max_bytes": policy.max_file_bytes,
         "quota_bytes_per_owner": policy.quota_bytes_per_owner,
-        "allowed_exts": allowed_exts,
-        "upload_intent_ttl_secs": policy.upload_intent_ttl_secs,
+        "default_policy": policy,
+        "format_catalog": policy_routes::format_catalog_json(),
     })))
 }
 
@@ -736,6 +731,12 @@ pub fn protected_routes(state: StorageHttpState) -> RouterContribution {
     let catalog = RouteCatalog::new()
         .route(Method::GET, "/admin/files")
         .route(Method::GET, "/admin/files/capabilities")
+        .route(Method::GET, "/admin/files/upload-policy-settings")
+        .route(Method::PUT, "/admin/files/upload-boundary")
+        .route(Method::GET, "/admin/files/upload-policies")
+        .route(Method::POST, "/admin/files/upload-policies")
+        .route(Method::PUT, "/admin/files/upload-policies/{key}")
+        .route(Method::POST, "/admin/files/upload-policies/{key}/disable")
         .route(Method::POST, "/admin/files/upload-url")
         .route(Method::POST, "/admin/files/reaper")
         .route(Method::POST, "/admin/files/{intent_id}/complete")
@@ -744,6 +745,26 @@ pub fn protected_routes(state: StorageHttpState) -> RouterContribution {
     let router = Router::new()
         .route("/admin/files", get(list_files))
         .route("/admin/files/capabilities", get(storage_capabilities))
+        .route(
+            "/admin/files/upload-policy-settings",
+            get(policy_routes::get_policy_settings),
+        )
+        .route(
+            "/admin/files/upload-boundary",
+            put(policy_routes::update_upload_boundary),
+        )
+        .route(
+            "/admin/files/upload-policies",
+            get(policy_routes::list_upload_policies).post(policy_routes::create_upload_policy),
+        )
+        .route(
+            "/admin/files/upload-policies/{key}",
+            put(policy_routes::update_upload_policy),
+        )
+        .route(
+            "/admin/files/upload-policies/{key}/disable",
+            post(policy_routes::disable_upload_policy),
+        )
         .route("/admin/files/upload-url", post(create_upload_url))
         .route("/admin/files/reaper", post(reaper_expired_intents))
         .route("/admin/files/{intent_id}/complete", post(complete_upload))
