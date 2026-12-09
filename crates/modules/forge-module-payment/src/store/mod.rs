@@ -48,6 +48,7 @@ pub struct AttemptTransition {
 #[async_trait::async_trait]
 pub trait PaymentStore: Send + Sync {
     async fn upsert_binding(&self, binding: PaymentBindingRecord) -> Result<(), String>;
+    async fn list_bindings(&self, tenant_id: &str) -> Result<Vec<PaymentBindingRecord>, String>;
     async fn upsert_method(&self, method: PaymentMethodRecord) -> Result<(), String>;
     async fn get_method(
         &self,

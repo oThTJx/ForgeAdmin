@@ -42,7 +42,27 @@ impl PaymentStore for MemoryPaymentStore {
         Ok(())
     }
 
+    async fn list_bindings(&self, tenant_id: &str) -> Result<Vec<PaymentBindingRecord>, String> {
+        Ok(self
+            .bindings
+            .lock()
+            .await
+            .values()
+            .filter(|binding| binding.tenant_id == tenant_id)
+            .cloned()
+            .collect())
+    }
+
     async fn upsert_method(&self, method: PaymentMethodRecord) -> Result<(), String> {
+        let guard = self.methods.lock().await;
+        if guard.values().any(|existing| {
+            existing.binding_id == method.binding_id
+                && existing.scene == method.scene
+                && existing.id != method.id
+        }) {
+            return Err("PAYMENT_METHOD_SCENE_DUPLICATE".into());
+        }
+        drop(guard);
         self.methods.lock().await.insert(
             (method.tenant_id.clone(), method.id.as_str().to_string()),
             method,

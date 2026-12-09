@@ -190,7 +190,11 @@ async fn fixture_service(mode: AdapterMode, amount_minor: i64) -> DefaultPayment
                 tenant_id: "acme".into(),
                 binding_id: PaymentBindingId::new("binding-1"),
                 provider: ProviderKey::wechat(),
-                scene: PaymentScene::WechatNative,
+                scene: if method_id == "pm_other" {
+                    PaymentScene::WechatH5
+                } else {
+                    PaymentScene::WechatNative
+                },
                 display_name: method_id.into(),
                 allowed_return_urls: Vec::new(),
                 enabled: true,

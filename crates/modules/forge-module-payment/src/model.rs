@@ -4,9 +4,10 @@ use forge_module_payment_api::{
     PaymentNotificationId, PaymentNotificationStatus, PaymentRefundId, PaymentRefundStatus,
     PaymentScene,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaymentBindingRecord {
     pub id: PaymentBindingId,
     pub public_id: String,
@@ -16,7 +17,7 @@ pub struct PaymentBindingRecord {
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaymentMethodRecord {
     pub id: PaymentMethodId,
     pub tenant_id: String,
@@ -29,7 +30,7 @@ pub struct PaymentMethodRecord {
     pub config_version: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaymentAttemptRecord {
     pub id: PaymentAttemptId,
     pub tenant_id: String,
@@ -67,7 +68,7 @@ impl PaymentAttemptRecord {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaymentNotificationRecord {
     pub id: PaymentNotificationId,
     pub tenant_id: String,
@@ -85,7 +86,7 @@ pub struct PaymentNotificationRecord {
     pub created_at_unix: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaymentRefundRecord {
     pub id: PaymentRefundId,
     pub tenant_id: String,

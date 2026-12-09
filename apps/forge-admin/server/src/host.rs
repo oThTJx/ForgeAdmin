@@ -327,14 +327,18 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                     Arc::new(forge_module_payment::UuidPaymentIdGenerator),
                 ));
             let webhooks = Arc::new(forge_module_payment::PaymentWebhookService::new(
-                store,
+                store.clone(),
                 adapters,
                 catalog,
                 Arc::new(forge_module_payment::SystemPaymentClock),
                 Arc::new(forge_module_payment::UuidPaymentIdGenerator),
             ));
             Some(forge_module_payment::PaymentAssembleSlots {
-                runtime: forge_module_payment::PaymentRuntime { service, webhooks },
+                runtime: forge_module_payment::PaymentRuntime {
+                    store,
+                    service,
+                    webhooks,
+                },
             })
         } else {
             None

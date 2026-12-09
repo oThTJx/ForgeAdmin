@@ -205,6 +205,31 @@ impl PaymentStore for PgPaymentStore {
         Ok(())
     }
 
+    async fn list_bindings(&self, tenant_id: &str) -> Result<Vec<PaymentBindingRecord>, String> {
+        let rows = sqlx::query(
+            r#"SELECT id, public_id, tenant_id, application_id, merchant_credential_id, enabled
+                 FROM payment_bindings WHERE tenant_id = $1 ORDER BY public_id"#,
+        )
+        .bind(tenant_id)
+        .fetch_all(self.db.pool())
+        .await
+        .map_err(map_error)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(PaymentBindingRecord {
+                    id: PaymentBindingId::new(row.try_get::<String, _>("id").map_err(map_error)?),
+                    public_id: row.try_get("public_id").map_err(map_error)?,
+                    tenant_id: row.try_get("tenant_id").map_err(map_error)?,
+                    application_id: row.try_get("application_id").map_err(map_error)?,
+                    merchant_credential_id: row
+                        .try_get("merchant_credential_id")
+                        .map_err(map_error)?,
+                    enabled: row.try_get("enabled").map_err(map_error)?,
+                })
+            })
+            .collect()
+    }
+
     async fn upsert_method(&self, method: PaymentMethodRecord) -> Result<(), String> {
         sqlx::query(
             r#"INSERT INTO payment_methods

@@ -2665,14 +2665,17 @@ name = "forge-module-payment"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum 0.8.9",
  "forge-admin-runtime",
  "forge-assembly",
+ "forge-auth",
  "forge-data-postgres",
  "forge-events",
  "forge-jobs",
  "forge-kernel",
  "forge-module-integrations-api",
  "forge-module-payment-api",
+ "forge-web-axum",
  "hex",
  "serde",
  "serde_json",

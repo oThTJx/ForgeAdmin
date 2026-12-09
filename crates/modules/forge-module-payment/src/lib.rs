@@ -1,11 +1,13 @@
 //! Payment Module persistence and orchestration.
 
+mod admin_routes;
 mod model;
 mod schema;
 mod service;
 mod store;
 mod webhooks;
 
+pub use admin_routes::{protected_routes as payment_admin_routes, PaymentAdminState};
 pub use model::{
     PaymentAttemptRecord, PaymentBindingRecord, PaymentMethodRecord, PaymentNotificationRecord,
     PaymentRefundRecord,
@@ -39,6 +41,7 @@ pub const MODULE_ID: &str = "forge.module.payment";
 
 #[derive(Clone)]
 pub struct PaymentRuntime {
+    pub store: Arc<dyn PaymentStore>,
     pub service: Arc<dyn PaymentService>,
     pub webhooks: Arc<PaymentWebhookService>,
 }
@@ -132,6 +135,9 @@ impl ContributedModule for PaymentModule {
             ),
             menus: MenuContribution::from_seeds(Self::menus()),
             permissions: PermissionContribution::from_codes(Self::permissions()),
+            protected_routes: payment_admin_routes(PaymentAdminState {
+                store: self.runtime.store.clone(),
+            }),
             ..ModuleContributions::default()
         })
     }
