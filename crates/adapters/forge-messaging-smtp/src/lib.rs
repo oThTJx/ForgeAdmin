@@ -3,12 +3,17 @@
 //! Enable from the host when `FORGE_SMTP_HOST` (+ `FORGE_SMTP_FROM`) are set.
 //! Without those vars the host keeps the in-module log transport.
 
-use forge_module_messaging_api::{ApiError, EmailTransport, MsgFuture};
+use forge_module_messaging_api::{
+    ApiError, EmailTransport, MsgFuture, VerificationChannel, VerificationDelivery,
+    VerificationDeliveryError, VerificationDeliveryReceipt, VerificationFuture,
+    VerificationRequest,
+};
 use lettre::message::{header::ContentType, Mailbox, Message};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// TLS mode for outbound SMTP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,8 +22,6 @@ pub enum SmtpTls {
     StartTls,
     /// Implicit TLS (typical 465).
     Wrapper,
-    /// Plain SMTP (local/dev only).
-    None,
 }
 
 impl SmtpTls {
@@ -26,9 +29,8 @@ impl SmtpTls {
         match raw.trim().to_ascii_lowercase().as_str() {
             "starttls" | "start_tls" | "start-tls" => Ok(Self::StartTls),
             "wrapper" | "tls" | "ssl" | "implicit" => Ok(Self::Wrapper),
-            "none" | "off" | "plain" => Ok(Self::None),
             other => Err(format!(
-                "FORGE_SMTP_TLS must be starttls|wrapper|none, got {other}"
+                "SMTP TLS must be starttls|wrapper, got {other}"
             )),
         }
     }
@@ -43,6 +45,9 @@ pub struct SmtpConfig {
     pub password: Option<String>,
     pub from: String,
     pub tls: SmtpTls,
+    pub reply_to: Option<Mailbox>,
+    pub connection_timeout: Duration,
+    pub timeout: Duration,
 }
 
 impl SmtpConfig {
@@ -101,6 +106,9 @@ impl SmtpConfig {
             password,
             from,
             tls,
+            reply_to: None,
+            connection_timeout: Duration::from_secs(10),
+            timeout: Duration::from_secs(20),
         }))
     }
 }
@@ -109,6 +117,7 @@ impl SmtpConfig {
 pub struct SmtpEmailTransport {
     mailer: AsyncSmtpTransport<Tokio1Executor>,
     from: Mailbox,
+    reply_to: Option<Mailbox>,
 }
 
 impl SmtpEmailTransport {
@@ -134,21 +143,46 @@ impl SmtpEmailTransport {
                     .port(cfg.port)
                     .tls(Tls::Wrapper(tls))
             }
-            SmtpTls::None => {
-                AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&cfg.host).port(cfg.port)
-            }
         };
         if let (Some(user), Some(pass)) = (cfg.username.as_ref(), cfg.password.as_ref()) {
             builder = builder.credentials(Credentials::new(user.clone(), pass.clone()));
         }
+        builder = builder.timeout(Some(cfg.timeout));
         Ok(Self {
             mailer: builder.build(),
             from,
+            reply_to: cfg.reply_to.clone(),
         })
     }
 
     pub fn shared(cfg: &SmtpConfig) -> Result<Arc<Self>, String> {
         Ok(Arc::new(Self::try_new(cfg)?))
+    }
+
+    fn build_verification_message(&self, request: &VerificationRequest) -> Result<Message, String> {
+        if request.channel != VerificationChannel::Email {
+            return Err("smtp received a non-email channel".into());
+        }
+        let to: Mailbox = request
+            .destination
+            .parse()
+            .map_err(|error| format!("verification email destination: {error}"))?;
+        let mut builder = Message::builder()
+            .from(self.from.clone())
+            .to(to)
+            .subject("Forge verification code")
+            .date_now()
+            .message_id(None);
+        if let Some(reply_to) = self.reply_to.clone() {
+            builder = builder.reply_to(reply_to);
+        }
+        builder
+            .header(ContentType::TEXT_PLAIN)
+            .body(format!(
+                "Your Forge verification code is {}. It expires in {} seconds.",
+                request.code, request.expires_in_secs
+            ))
+            .map_err(|error| format!("build verification email: {error}"))
     }
 }
 
@@ -175,6 +209,34 @@ impl EmailTransport for SmtpEmailTransport {
     }
 }
 
+impl VerificationDelivery for SmtpEmailTransport {
+    fn channel(&self) -> VerificationChannel {
+        VerificationChannel::Email
+    }
+
+    fn send<'a>(
+        &'a self,
+        request: &'a VerificationRequest,
+    ) -> VerificationFuture<'a, VerificationDeliveryReceipt> {
+        Box::pin(async move {
+            let email = self.build_verification_message(request).map_err(|error| {
+                if error.contains("destination") {
+                    VerificationDeliveryError::InvalidDestination(error)
+                } else {
+                    VerificationDeliveryError::InvalidConfiguration(error)
+                }
+            })?;
+            self.mailer.send(email).await.map_err(|error| {
+                VerificationDeliveryError::OutcomeUnknown(format!("smtp verification send: {error}"))
+            })?;
+            Ok(VerificationDeliveryReceipt {
+                mode: forge_module_messaging_api::VerificationDeliveryMode::Live,
+                provider_request_id: None,
+            })
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,7 +245,37 @@ mod tests {
     fn tls_parse_accepts_aliases() {
         assert_eq!(SmtpTls::parse("starttls").unwrap(), SmtpTls::StartTls);
         assert_eq!(SmtpTls::parse("wrapper").unwrap(), SmtpTls::Wrapper);
-        assert_eq!(SmtpTls::parse("none").unwrap(), SmtpTls::None);
         assert!(SmtpTls::parse("bogus").is_err());
+    }
+
+    #[test]
+    fn verification_message_has_required_headers_and_private_code() {
+        let config = SmtpConfig {
+            host: "smtp.example.com".into(),
+            port: 587,
+            username: None,
+            password: None,
+            from: "noreply@example.com".into(),
+            tls: SmtpTls::StartTls,
+            reply_to: Some("support@example.com".parse().unwrap()),
+            connection_timeout: Duration::from_secs(10),
+            timeout: Duration::from_secs(20),
+        };
+        let transport = SmtpEmailTransport::try_new(&config).unwrap();
+        let request = forge_module_messaging_api::VerificationRequest {
+            channel: forge_module_messaging_api::VerificationChannel::Email,
+            destination: "member@example.com".into(),
+            code: "123456".into(),
+            expires_in_secs: 300,
+        };
+        let message = transport.build_verification_message(&request).unwrap();
+        let rendered = String::from_utf8(message.formatted()).unwrap();
+        assert!(rendered.contains("To: member@example.com"));
+        assert!(rendered.contains("From: noreply@example.com"));
+        assert!(rendered.contains("Reply-To: support@example.com"));
+        assert!(rendered.contains("Subject: Forge verification code"));
+        assert!(rendered.contains("Message-ID: <"));
+        assert!(rendered.contains("Date: "));
+        assert!(rendered.contains("123456"));
     }
 }
