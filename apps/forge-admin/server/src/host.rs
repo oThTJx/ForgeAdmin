@@ -295,6 +295,11 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let pg_audit = Arc::new(PgAuditLog::new(db.clone()));
     let audit: Arc<dyn AuditSink> = pg_audit;
 
+    // Shared across AI Module Admin HTTP and assistant/run consumers (Task 18).
+    #[cfg(feature = "module-ai")]
+    #[cfg_attr(not(feature = "assistant"), allow(unused_variables))]
+    let shared_ai_gateway: forge_module_ai::SharedAiGateway =
+        Arc::new(forge_module_ai::NoopAiGateway);
     #[cfg(feature = "module-ai")]
     let ai_slots = {
         let ai_enabled = resolved
@@ -302,11 +307,9 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             .iter()
             .any(|row| row.enable && row.module == forge_module_ai::MODULE_ID);
         if ai_enabled {
-            let gateway: forge_module_ai::SharedAiGateway =
-                Arc::new(forge_module_ai::NoopAiGateway);
             Some(wiring::modules::AiAssembleSlots {
                 secret_store: platform_secrets.clone(),
-                gateway,
+                gateway: Arc::clone(&shared_ai_gateway),
                 audit: audit.clone(),
                 snapshot: forge_model::SnapshotStore::empty(),
                 bootstrap: Some(forge_module_ai::AiBootstrapSeed::default_seed()),
@@ -491,8 +494,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let assistant_handles = wiring::ai::build_assistant(
         &db,
         &modules.capability_catalog,
-        ai_handles.ai.clone(),
-        ai_handles.gw.clone(),
+        Arc::clone(&shared_ai_gateway) as Arc<dyn forge_module_ai_api::AiGateway>,
     )
     .await?;
     #[cfg(feature = "mcp-http")]

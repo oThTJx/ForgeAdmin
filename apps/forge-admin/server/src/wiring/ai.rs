@@ -1,4 +1,7 @@
 //! AI policy HotSwap + optional assistant / durable runs (Plan 3A / 3B / 5).
+//!
+//! Assistant consumers use [`forge_module_ai_api::AiGateway`] + RouteKey (Task 18).
+//! Legacy Purpose ModelGateway remains only for the old Admin policy HTTP until Task 19.
 
 use crate::ai_policy::{
     apply_overlay, shared_ai_config, AiPolicyStore, SharedAiConfig, SharedModelGateway,
@@ -65,12 +68,11 @@ pub struct AssistantHandles {
 pub async fn build_assistant(
     db: &PgDatabase,
     capability_catalog: &CapabilityCatalog,
-    shared_ai: SharedAiConfig,
-    shared_gw: SharedModelGateway,
+    gateway: Arc<dyn forge_module_ai_api::AiGateway>,
 ) -> Result<AssistantHandles, String> {
     use forge_assistant::{
         apply_skills, load_profiles_from_toml, load_skills, AssistantRuntime, CapabilityToolSource,
-        ToolDefinition,
+        GatewayModelLoop, ToolDefinition,
     };
 
     let manifest: ProfileManifest =
@@ -118,11 +120,8 @@ pub async fn build_assistant(
         p.tools = tools.into_iter().map(|t| t.name).collect();
     }
 
-    if !shared_ai.get().enabled() {
-        return Err("feature `assistant` requires an enabled [ai] profile section".into());
-    }
     let model: Arc<dyn forge_assistant::ModelLoop> =
-        Arc::new(forge_assistant::GatewayModelLoop::new(shared_gw));
+        Arc::new(GatewayModelLoop::operator_chat(gateway));
     let store = Arc::new(crate::assistant_store::PgConversationStore::new(db));
     store
         .ensure_schema()

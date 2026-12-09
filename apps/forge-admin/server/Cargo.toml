@@ -43,6 +43,8 @@ assistant = [
     "forge-assistant/kb",
     "forge-assistant/postgres",
     "assistant-kb",
+    # Assistant chat loops consume SharedAiGateway (Task 18); fail closed without the Module.
+    "module-ai",
 ]
 assistant-kb = []
 # Durable agent runs (Plan 5); off by default. Enables Postgres RunStore.
@@ -65,6 +67,7 @@ forge-analytics = { workspace = true }
 forge-compose = { workspace = true }
 forge-assembly = { workspace = true }
 forge-model = { workspace = true }
+forge-module-ai-api = { workspace = true }
 forge-secret = { workspace = true }
 toml = { workspace = true }
 forge-mcp = { workspace = true, optional = true }
