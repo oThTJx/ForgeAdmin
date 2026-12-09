@@ -239,6 +239,12 @@ export type FileRow = {
   content_type?: string | null;
   uploaded_by?: string | null;
   created_at_unix?: number;
+  format?: string | null;
+  policy_key?: string | null;
+  policy_revision?: number | null;
+  image_width?: number | null;
+  image_height?: number | null;
+  image_pixels?: number | null;
 };
 
 export type ListQuery = {

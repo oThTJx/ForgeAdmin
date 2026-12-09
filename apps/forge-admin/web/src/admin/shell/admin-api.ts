@@ -15,6 +15,16 @@ import type {
   SessionRow,
 } from "./types";
 import type { CrudResource } from "./resources";
+import type {
+  BoundaryUpdateBody,
+  CreateUploadPolicyBody,
+  PolicySettingsResponse,
+  StorageCapabilities,
+  UpdateUploadPolicyBody,
+  UploadBoundary,
+  UploadPolicy,
+  UploadPolicyView,
+} from "../modules/storage/types";
 
 /** Shell-shaped client: AdminApiClient plus optional `blob` (present after package lift). */
 export type AdminApiHttpClient = Pick<
@@ -317,16 +327,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
         quota_bytes?: number;
       }>(`/admin/files${suffix}`);
     },
-    fileCapabilities: () =>
-      client.get<{
-        upload_mode: "api_proxy";
-        provider?: string;
-        backend_fingerprint?: string;
-        max_bytes: number;
-        quota_bytes_per_owner: number;
-        allowed_exts: string[];
-        upload_intent_ttl_secs: number;
-      }>("/admin/files/capabilities"),
+    fileCapabilities: () => client.get<StorageCapabilities>("/admin/files/capabilities"),
     createUploadUrl: (body: {
       filename: string;
       content_type: string;
@@ -352,6 +353,28 @@ export function createAdminApi(client: AdminApiHttpClient) {
     reaperFiles: () => client.post<{ ok: boolean; purged: number }>("/admin/files/reaper"),
     downloadFile: (id: string) => client.blob(`/admin/files/${encodeURIComponent(id)}/download`),
     deleteFile: (id: string) => client.del<{ ok: boolean }>(`/admin/files/${encodeURIComponent(id)}`),
+    storagePolicies: {
+      settings: () =>
+        client.get<{ data: PolicySettingsResponse }>("/admin/files/upload-policy-settings"),
+      updateBoundary: (body: BoundaryUpdateBody) =>
+        client.put<{ data: UploadBoundary }>("/admin/files/upload-boundary", body),
+      create: (body: CreateUploadPolicyBody) =>
+        client.post<{ data: { policy: UploadPolicy } }>("/admin/files/upload-policies", body),
+      update: (key: string, body: UpdateUploadPolicyBody) =>
+        client.put<{ data: { policy: UploadPolicy } }>(
+          `/admin/files/upload-policies/${encodeURIComponent(key)}`,
+          body,
+        ),
+      disable: (key: string, expectedRevision: number) =>
+        client.post<{ data: { policy: UploadPolicy } }>(
+          `/admin/files/upload-policies/${encodeURIComponent(key)}/disable`,
+          { expected_revision: expectedRevision },
+        ),
+      list: () =>
+        client.get<{ data: UploadPolicyView[]; formats: PolicySettingsResponse["formats"] }>(
+          "/admin/files/upload-policies",
+        ),
+    },
 
     permissionCodes: () => client.get<{ data: string[] }>("/admin/permission-codes"),
     access: (resource: string, action: string) =>

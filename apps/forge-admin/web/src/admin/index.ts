@@ -214,6 +214,28 @@ export {
   type AuditQuery,
 } from "./shell/admin-api";
 
+export {
+  acceptedExtensions,
+  bytesToMiB,
+  formatForFilename,
+  mibToBytes,
+  validateCandidateFile,
+  type BoundaryUpdateBody,
+  type CreateUploadPolicyBody,
+  type EffectiveUploadPolicy,
+  type PolicySettingsResponse,
+  type StorageCapabilities,
+  type StorageFileRow,
+  type StorageFormat,
+  type StorageFormatId,
+  type StorageFormatKind,
+  type UpdateUploadPolicyBody,
+  type UploadBoundary,
+  type UploadPolicy,
+  type UploadPolicyOverrides,
+  type UploadPolicyView,
+} from "./modules/storage";
+
 export { permissionParts, type PermissionKind, type PermissionParts } from "./shell/permissions";
 
 export {

@@ -41,6 +41,12 @@ export const adminQueryKeys = {
       provider?: string;
     } = {}) => [admin, "integrations", "payment-events", filter] as const,
   },
+  storage: {
+    policySettings: () => [admin, "storage", "policy-settings"] as const,
+    capabilities: () => [admin, "storage", "capabilities"] as const,
+    files: (page?: number, pageSize?: number, query?: string) =>
+      [admin, "storage", "files", { page, pageSize, query }] as const,
+  },
   permissions: {
     codes: () => [admin, "permissions", "codes"] as const,
   },
