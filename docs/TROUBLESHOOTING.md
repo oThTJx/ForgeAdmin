@@ -34,6 +34,11 @@ Invoke-RestMethod http://127.0.0.1:3020/ready
 | `feature assistant ...` / missing credentials | Assistant compiled but no usable credential | Add vault credentials on an AI Connection |
 | Storage provider apply failed | Bucket/endpoint/credentials/addressing style invalid | Fix the provider in Admin → File storage and run save/test; the previous active provider remains selected |
 | Local upload URL rejected as expired | Upload-intent TTL from the Admin upload boundary elapsed | Request a new upload intent |
+| Verification code returns 403 in test mode | Destination is not provisioned as a test-only member | Mark the member test-only under Members, then add it to the channel allowlist |
+| SMS provider accepted configuration but verification does not send | Approved verification template ID/Code is missing or incorrect | Fix `template_code` / `template_id` in the active SMS provider |
+| Test code exists but cannot be revealed | Missing `integrations.verification_test.reveal` permission or code expired | Grant the dedicated permission and generate a fresh code |
+| Verification rate limit persists after restart | Expected: limits are stored in PostgreSQL | Wait for the window/cooldown or adjust the policy through a migration-backed change |
+| `FORGE_VERIFICATION_PEPPER required` | Non-loopback process has no verification pepper | Set an independent high-entropy pepper and restart |
 | Redis cache driver error | `FORGE_CACHE_DRIVER=redis` without URL | Set `FORGE_REDIS_URL` or choose `none`/`memory` |
 
 ## Database and migrations

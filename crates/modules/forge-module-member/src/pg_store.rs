@@ -77,16 +77,16 @@ impl MemberStore for PgMemberStore {
     async fn find_by_identity(&self, identity: &MemberIdentity) -> Result<Option<Member>, String> {
         let row = match identity {
             MemberIdentity::Email(email) => {
-                let query =
-                    format!("SELECT {MEMBER_COLS} FROM forge_members WHERE lower(email) = lower($1)");
+                let query = format!(
+                    "SELECT {MEMBER_COLS} FROM forge_members WHERE lower(email) = lower($1)"
+                );
                 sqlx::query(&query)
                     .bind(email)
                     .fetch_optional(self.db.pool())
                     .await
             }
             MemberIdentity::Mobile(mobile) => {
-                let query =
-                    format!("SELECT {MEMBER_COLS} FROM forge_members WHERE mobile = $1");
+                let query = format!("SELECT {MEMBER_COLS} FROM forge_members WHERE mobile = $1");
                 sqlx::query(&query)
                     .bind(mobile)
                     .fetch_optional(self.db.pool())
@@ -341,14 +341,12 @@ impl MemberStore for PgMemberStore {
     }
 
     async fn set_test_only(&self, member_id: &str, test_only: bool) -> Result<Member, String> {
-        sqlx::query(
-            "UPDATE forge_members SET test_only = $2, updated_at = NOW() WHERE id = $1",
-        )
-        .bind(member_id)
-        .bind(test_only)
-        .execute(self.db.pool())
-        .await
-        .map_err(|e| e.to_string())?;
+        sqlx::query("UPDATE forge_members SET test_only = $2, updated_at = NOW() WHERE id = $1")
+            .bind(member_id)
+            .bind(test_only)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
         self.get(member_id)
             .await?
             .ok_or_else(|| "member not found".into())
@@ -755,4 +753,3 @@ impl VerificationRateLimitStore for PgVerificationRateLimitStore {
         Ok(())
     }
 }
-

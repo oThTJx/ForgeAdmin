@@ -37,4 +37,3 @@ async fn profile_update() {
         .unwrap_err();
     assert!(err.contains("invalid nickname"));
 }
-

@@ -46,10 +46,7 @@ async fn test_inbox_masks_destination_and_encrypts_code() {
     let listed = inbox.list(1_999).await.unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].destination_masked, "m***@example.com");
-    assert_eq!(
-        inbox.reveal(&id, 1_999, "admin-1").await.unwrap(),
-        "123456"
-    );
+    assert_eq!(inbox.reveal(&id, 1_999, "admin-1").await.unwrap(), "123456");
     assert!(!format!("{listed:?}").contains("123456"));
     assert_ne!(inbox.ciphertext_for_test(&id).await.unwrap(), b"123456");
 }
@@ -84,9 +81,6 @@ async fn deleting_by_challenge_consumes_test_message() {
         )
         .await
         .unwrap();
-    inbox
-        .delete_by_challenge("challenge-3")
-        .await
-        .unwrap();
+    inbox.delete_by_challenge("challenge-3").await.unwrap();
     assert!(inbox.reveal(&id, 4_001, "admin-1").await.is_err());
 }

@@ -7,18 +7,12 @@ use forge_module_member::verification::{
 
 #[test]
 fn normalizes_email_and_sms_destinations() {
-    let email = VerificationDestination::parse(
-        VerificationChannel::Email,
-        " Member@Example.COM ",
-    )
-    .unwrap();
+    let email =
+        VerificationDestination::parse(VerificationChannel::Email, " Member@Example.COM ").unwrap();
     assert_eq!(email.normalized(), "member@example.com");
 
-    let mobile = VerificationDestination::parse(
-        VerificationChannel::Sms,
-        " +86 139-0000-0000 ",
-    )
-    .unwrap();
+    let mobile =
+        VerificationDestination::parse(VerificationChannel::Sms, " +86 139-0000-0000 ").unwrap();
     assert_eq!(mobile.normalized(), "+8613900000000");
 }
 
@@ -36,11 +30,8 @@ fn generated_codes_are_six_ascii_digits() {
 fn code_and_destination_digests_depend_on_pepper() {
     let left = VerificationSecret::new(b"pepper-a");
     let right = VerificationSecret::new(b"pepper-b");
-    let destination = VerificationDestination::parse(
-        VerificationChannel::Sms,
-        "+8613900000000",
-    )
-    .unwrap();
+    let destination =
+        VerificationDestination::parse(VerificationChannel::Sms, "+8613900000000").unwrap();
     assert_ne!(
         left.destination_key(&destination),
         right.destination_key(&destination)
@@ -54,11 +45,8 @@ fn code_and_destination_digests_depend_on_pepper() {
 #[tokio::test]
 async fn wrong_code_uses_one_attempt_and_fifth_deletes_challenge() {
     let secret = VerificationSecret::new(b"verification-test-pepper");
-    let destination = VerificationDestination::parse(
-        VerificationChannel::Sms,
-        "+8613900000000",
-    )
-    .unwrap();
+    let destination =
+        VerificationDestination::parse(VerificationChannel::Sms, "+8613900000000").unwrap();
     let key = secret.destination_key(&destination);
     let correct = secret.code_hash(&destination, "123456");
     let wrong = secret.code_hash(&destination, "000000");
@@ -96,11 +84,8 @@ async fn wrong_code_uses_one_attempt_and_fifth_deletes_challenge() {
 #[tokio::test]
 async fn successful_verification_is_single_use() {
     let secret = VerificationSecret::new(b"verification-test-pepper");
-    let destination = VerificationDestination::parse(
-        VerificationChannel::Email,
-        "member@example.com",
-    )
-    .unwrap();
+    let destination =
+        VerificationDestination::parse(VerificationChannel::Email, "member@example.com").unwrap();
     let key = secret.destination_key(&destination);
     let hash = secret.code_hash(&destination, "123456");
     let store = std::sync::Arc::new(MemoryVerificationChallengeStore::new());

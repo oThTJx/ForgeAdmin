@@ -7,8 +7,8 @@ use crate::verification::{
     VerificationRateLimitStore, VerificationSecret,
 };
 use forge_module_messaging_api::{
-    VerificationChannel, VerificationDelivery, VerificationDeliveryError,
-    VerificationDeliveryMode, VerificationRequest,
+    VerificationChannel, VerificationDelivery, VerificationDeliveryError, VerificationDeliveryMode,
+    VerificationRequest,
 };
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -67,18 +67,12 @@ impl VerificationService {
         }
     }
 
-    pub fn with_generator(
-        mut self,
-        generator: Arc<dyn VerificationCodeGenerator>,
-    ) -> Self {
+    pub fn with_generator(mut self, generator: Arc<dyn VerificationCodeGenerator>) -> Self {
         self.generator = generator;
         self
     }
 
-    pub fn with_clock(
-        mut self,
-        clock: Arc<dyn Fn() -> u64 + Send + Sync>,
-    ) -> Self {
+    pub fn with_clock(mut self, clock: Arc<dyn Fn() -> u64 + Send + Sync>) -> Self {
         self.clock = clock;
         self
     }
@@ -89,18 +83,19 @@ impl VerificationService {
         raw_destination: &str,
         client_ip: &str,
     ) -> Result<VerificationSendResult, VerificationServiceError> {
-        let destination = VerificationDestination::parse(channel, raw_destination)
-            .map_err(service_error)?;
+        let destination =
+            VerificationDestination::parse(channel, raw_destination).map_err(service_error)?;
         self.hit_limit(
-            format!("send:{}:destination:{}", channel.as_str(), destination.normalized()),
+            format!(
+                "send:{}:destination:{}",
+                channel.as_str(),
+                destination.normalized()
+            ),
             5,
         )
         .await?;
-        self.hit_limit(
-            format!("send:{}:ip:{client_ip}", channel.as_str()),
-            20,
-        )
-        .await?;
+        self.hit_limit(format!("send:{}:ip:{client_ip}", channel.as_str()), 20)
+            .await?;
         let mode = self
             .delivery(channel)
             .select_mode(destination.normalized())
@@ -181,13 +176,9 @@ impl VerificationService {
             .await
             .map_err(VerificationServiceError::Internal)?;
         if mode == VerificationDeliveryMode::Test {
-            return existing
-                .filter(|member| member.test_only)
-                .ok_or_else(|| {
-                    VerificationServiceError::Forbidden(
-                        "test code requires a test-only member".into(),
-                    )
-                });
+            return existing.filter(|member| member.test_only).ok_or_else(|| {
+                VerificationServiceError::Forbidden("test code requires a test-only member".into())
+            });
         }
         match existing {
             Some(member) => Ok(member),
@@ -242,8 +233,8 @@ impl VerificationService {
         code: &str,
         client_ip: &str,
     ) -> Result<(VerificationDestination, VerificationDeliveryMode), VerificationServiceError> {
-        let destination = VerificationDestination::parse(channel, raw_destination)
-            .map_err(service_error)?;
+        let destination =
+            VerificationDestination::parse(channel, raw_destination).map_err(service_error)?;
         self.hit_limit(
             format!(
                 "verify:{}:destination:{}",
@@ -253,11 +244,8 @@ impl VerificationService {
             10,
         )
         .await?;
-        self.hit_limit(
-            format!("verify:{}:ip:{client_ip}", channel.as_str()),
-            40,
-        )
-        .await?;
+        self.hit_limit(format!("verify:{}:ip:{client_ip}", channel.as_str()), 40)
+            .await?;
         let key = self.secret.destination_key(&destination);
         let candidate = self.secret.code_hash(&destination, code.trim());
         let result = self
@@ -273,11 +261,7 @@ impl VerificationService {
         }
     }
 
-    async fn hit_limit(
-        &self,
-        scope: String,
-        max: usize,
-    ) -> Result<(), VerificationServiceError> {
+    async fn hit_limit(&self, scope: String, max: usize) -> Result<(), VerificationServiceError> {
         self.rate_limits
             .hit(&scope, max, 600, (self.clock)())
             .await
@@ -298,9 +282,7 @@ impl VerificationService {
 }
 
 impl MemberIdentity {
-    fn from_destination(
-        destination: &VerificationDestination,
-    ) -> Result<Self, String> {
+    fn from_destination(destination: &VerificationDestination) -> Result<Self, String> {
         match destination.channel() {
             VerificationChannel::Email => Self::email(destination.normalized()),
             VerificationChannel::Sms => Self::mobile(destination.normalized()),
@@ -316,9 +298,7 @@ fn service_error(error: VerificationError) -> VerificationServiceError {
         VerificationError::TooSoon => {
             VerificationServiceError::RateLimited("verification code requested too soon".into())
         }
-        VerificationError::RateLimited(message) => {
-            VerificationServiceError::RateLimited(message)
-        }
+        VerificationError::RateLimited(message) => VerificationServiceError::RateLimited(message),
         VerificationError::Store(message) => VerificationServiceError::Internal(message),
     }
 }

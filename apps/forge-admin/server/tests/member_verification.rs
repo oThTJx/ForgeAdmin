@@ -6,22 +6,22 @@ use forge_module_integrations::verification_policy::{
     MemoryVerificationPolicyStore, MemoryVerificationTestInbox, VerificationPolicy,
     VerificationPolicyStore, VerificationTestInbox,
 };
+use forge_module_member::verification::{
+    MemoryVerificationChallengeStore, MemoryVerificationRateLimitStore, VerificationCodeGenerator,
+    VerificationSecret,
+};
 use forge_module_member::{
     member_public_routes, ClientAddressResolver, DefaultClientAddressResolver, MemberIdentity,
     MemberPublicState, MemberStore, MemoryMemberStore, VerificationService,
     VerificationServiceSlot, WeChatLogin,
-};
-use forge_module_member::verification::{
-    MemoryVerificationChallengeStore, MemoryVerificationRateLimitStore,
-    VerificationCodeGenerator, VerificationSecret,
 };
 use forge_module_messaging_api::{
     VerificationChannel, VerificationDelivery, VerificationDeliveryMode,
     VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
 };
 use serde_json::json;
-use std::sync::Arc;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use tower::ServiceExt;
 
 struct FixedCode;
@@ -86,9 +86,10 @@ async fn test_state(
     if test_mode {
         let member = members
             .create_with_identity(
-                Some(MemberIdentity::mobile(destination).unwrap_or_else(|_| {
-                    MemberIdentity::email(destination).unwrap()
-                })),
+                Some(
+                    MemberIdentity::mobile(destination)
+                        .unwrap_or_else(|_| MemberIdentity::email(destination).unwrap()),
+                ),
                 "tester",
             )
             .await
@@ -109,24 +110,24 @@ async fn test_state(
         .await
         .unwrap();
     let inbox = Arc::new(MemoryVerificationTestInbox::with_pepper(b"test-inbox"));
-    let live = Arc::new(forge_admin_server::wiring::verification_delivery::DisabledVerificationDelivery::new(
-        VerificationChannel::Sms,
-        "live sms disabled",
-    ));
-    let sms_delivery: Arc<dyn VerificationDelivery> =
-        Arc::new(PolicyVerificationDelivery::new(
+    let live = Arc::new(
+        forge_admin_server::wiring::verification_delivery::DisabledVerificationDelivery::new(
             VerificationChannel::Sms,
-            live,
-            policies.clone() as Arc<dyn VerificationPolicyStore>,
-            inbox.clone() as Arc<dyn VerificationTestInbox>,
-        ));
-    let email_delivery: Arc<dyn VerificationDelivery> =
-        Arc::new(PolicyVerificationDelivery::new(
-            VerificationChannel::Email,
-            Arc::new(LiveOk),
-            policies,
-            inbox.clone(),
-        ));
+            "live sms disabled",
+        ),
+    );
+    let sms_delivery: Arc<dyn VerificationDelivery> = Arc::new(PolicyVerificationDelivery::new(
+        VerificationChannel::Sms,
+        live,
+        policies.clone() as Arc<dyn VerificationPolicyStore>,
+        inbox.clone() as Arc<dyn VerificationTestInbox>,
+    ));
+    let email_delivery: Arc<dyn VerificationDelivery> = Arc::new(PolicyVerificationDelivery::new(
+        VerificationChannel::Email,
+        Arc::new(LiveOk),
+        policies,
+        inbox.clone(),
+    ));
     let verification = Arc::new(
         VerificationService::new(
             VerificationSecret::new(b"service-pepper"),
@@ -148,7 +149,11 @@ async fn test_state(
     (router, members, inbox)
 }
 
-async fn post(router: axum::Router, path: &str, body: serde_json::Value) -> (StatusCode, serde_json::Value) {
+async fn post(
+    router: axum::Router,
+    path: &str,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
     let response = router
         .oneshot(
             Request::post(path)
@@ -179,10 +184,7 @@ async fn test_delivery_never_returns_code_and_test_member_can_login() {
     assert!(!body.to_string().contains("123456"));
     let message = inbox.list(0).await.unwrap().remove(0);
     assert_eq!(
-        inbox
-            .reveal(&message.id, 0, "admin")
-            .await
-            .unwrap(),
+        inbox.reveal(&message.id, 0, "admin").await.unwrap(),
         "123456"
     );
     let (status, body) = post(
@@ -236,24 +238,24 @@ async fn test_delivery_rejects_normal_member() {
         .await
         .unwrap();
     let inbox = Arc::new(MemoryVerificationTestInbox::with_pepper(b"test-inbox"));
-    let live: Arc<dyn VerificationDelivery> =
-        Arc::new(forge_admin_server::wiring::verification_delivery::DisabledVerificationDelivery::new(
+    let live: Arc<dyn VerificationDelivery> = Arc::new(
+        forge_admin_server::wiring::verification_delivery::DisabledVerificationDelivery::new(
             VerificationChannel::Sms,
             "live sms disabled",
-        ));
+        ),
+    );
     let sms: Arc<dyn VerificationDelivery> = Arc::new(PolicyVerificationDelivery::new(
         VerificationChannel::Sms,
         live,
         policies.clone() as Arc<dyn VerificationPolicyStore>,
         inbox.clone(),
     ));
-    let email: Arc<dyn VerificationDelivery> =
-        Arc::new(PolicyVerificationDelivery::new(
-            VerificationChannel::Email,
-            Arc::new(LiveOk),
-            policies,
-            inbox,
-        ));
+    let email: Arc<dyn VerificationDelivery> = Arc::new(PolicyVerificationDelivery::new(
+        VerificationChannel::Email,
+        Arc::new(LiveOk),
+        policies,
+        inbox,
+    ));
     let service = Arc::new(
         VerificationService::new(
             VerificationSecret::new(b"service-pepper"),

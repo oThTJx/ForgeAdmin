@@ -191,12 +191,8 @@ impl MemberStore for MemoryMemberStore {
 
     async fn find_by_identity(&self, identity: &MemberIdentity) -> Result<Option<Member>, String> {
         let id = match identity {
-            MemberIdentity::Email(email) => {
-                self.by_email.lock().await.get(email).cloned()
-            }
-            MemberIdentity::Mobile(mobile) => {
-                self.by_mobile.lock().await.get(mobile).cloned()
-            }
+            MemberIdentity::Email(email) => self.by_email.lock().await.get(email).cloned(),
+            MemberIdentity::Mobile(mobile) => self.by_mobile.lock().await.get(mobile).cloned(),
         };
         match id {
             Some(id) => self.get(&id).await,
@@ -567,4 +563,3 @@ impl forge_module_messaging_api::SmsTransport for LogMemberSms {
         })
     }
 }
-

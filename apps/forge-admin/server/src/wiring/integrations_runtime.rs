@@ -9,9 +9,8 @@ use forge_messaging_smtp::SmtpEmailTransport;
 use forge_module_integrations::{empty_platform_secrets, ConnectionStore, IntegrationApply};
 use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
 use forge_module_messaging_api::{
-    EmailTransport, MsgFuture, SmsMessage, SmsTransport, VerificationChannel,
-    VerificationDelivery, VerificationDeliveryReceipt, VerificationFuture,
-    VerificationRequest,
+    EmailTransport, MsgFuture, SmsMessage, SmsTransport, VerificationChannel, VerificationDelivery,
+    VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
 };
 use forge_secret::SecretStore;
 use forge_storage::ObjectStoreRegistry;

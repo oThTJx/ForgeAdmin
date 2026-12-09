@@ -76,9 +76,12 @@ async fn sends_expected_verification_template_payload() {
     assert_eq!(body["PhoneNumbers"], "+8613900000000");
     assert_eq!(body["SignName"], "Forge");
     assert_eq!(body["TemplateCode"], "SMS_123456");
-    let params: Value =
-        serde_json::from_str(body["TemplateParam"].as_str().expect("TemplateParam string"))
-            .unwrap();
+    let params: Value = serde_json::from_str(
+        body["TemplateParam"]
+            .as_str()
+            .expect("TemplateParam string"),
+    )
+    .unwrap();
     assert_eq!(params["code"], "123456");
 }
 
@@ -133,7 +136,10 @@ async fn timeout_is_outcome_unknown_without_retry() {
     .unwrap();
 
     let error = client.send(&request("123456")).await.unwrap_err();
-    assert!(matches!(error, VerificationDeliveryError::OutcomeUnknown(_)));
+    assert!(matches!(
+        error,
+        VerificationDeliveryError::OutcomeUnknown(_)
+    ));
     tokio::time::sleep(Duration::from_millis(220)).await;
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
@@ -153,7 +159,10 @@ async fn server_error_is_outcome_unknown_without_retry() {
     .unwrap();
 
     let error = client.send(&request("123456")).await.unwrap_err();
-    assert!(matches!(error, VerificationDeliveryError::OutcomeUnknown(_)));
+    assert!(matches!(
+        error,
+        VerificationDeliveryError::OutcomeUnknown(_)
+    ));
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
 

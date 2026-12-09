@@ -1,10 +1,10 @@
 //! Aliyun Dysmsapi OpenAPI V3 verification delivery.
 
+use crate::clock::{unix_now, utc_timestamp};
 use forge_module_messaging_api::{
     VerificationChannel, VerificationDelivery, VerificationDeliveryError,
     VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
 };
-use crate::clock::{utc_timestamp, unix_now};
 use hmac::{Hmac, Mac};
 use reqwest::{header::HeaderValue, Url};
 use serde::Deserialize;
@@ -140,12 +140,7 @@ impl AliyunSmsClient {
         Ok(request)
     }
 
-    fn authorization_for(
-        &self,
-        body: &[u8],
-        now: &str,
-        nonce: &str,
-    ) -> Result<String, String> {
+    fn authorization_for(&self, body: &[u8], now: &str, nonce: &str) -> Result<String, String> {
         let host = host_header(&self.config.endpoint)?;
         let content_hash = hex::encode(Sha256::digest(body));
         let content_type = "application/json; charset=utf-8";
@@ -205,16 +200,17 @@ impl VerificationDelivery for AliyunSmsClient {
                     "aliyun response exceeded 64 KiB".into(),
                 ));
             }
-            let payload: AliyunResponse = serde_json::from_slice(&bytes).unwrap_or(AliyunResponse {
-                code: if status.is_success() {
-                    "OK".into()
-                } else {
-                    format!("HTTP_{}", status.as_u16())
-                },
-                message: String::from_utf8_lossy(&bytes).into_owned(),
-                request_id: None,
-                biz_id: None,
-            });
+            let payload: AliyunResponse =
+                serde_json::from_slice(&bytes).unwrap_or(AliyunResponse {
+                    code: if status.is_success() {
+                        "OK".into()
+                    } else {
+                        format!("HTTP_{}", status.as_u16())
+                    },
+                    message: String::from_utf8_lossy(&bytes).into_owned(),
+                    request_id: None,
+                    biz_id: None,
+                });
             if status.is_server_error() {
                 return Err(VerificationDeliveryError::OutcomeUnknown(format!(
                     "aliyun HTTP {status}: {}",
@@ -331,7 +327,11 @@ mod tests {
         let client = AliyunSmsClient::new(config, reqwest::Client::new()).unwrap();
         let body = br#"{"PhoneNumbers":"+8613900000000","SignName":"Forge","TemplateCode":"SMS_123456","TemplateParam":"{\"code\":\"123456\"}"}"#;
         let authorization = client
-            .authorization_for(body, "2026-12-10T00:00:00Z", "0123456789abcdef0123456789abcdef")
+            .authorization_for(
+                body,
+                "2026-12-10T00:00:00Z",
+                "0123456789abcdef0123456789abcdef",
+            )
             .unwrap();
         assert_eq!(
             authorization,

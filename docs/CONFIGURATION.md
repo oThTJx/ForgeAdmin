@@ -146,13 +146,20 @@ SMTP is enabled when `FORGE_SMTP_HOST` is set:
 | `FORGE_SMTP_HOST` | with SMTP | SMTP server |
 | `FORGE_SMTP_PORT` | when host is set | SMTP port |
 | `FORGE_SMTP_FROM` | when host is set | Sender address |
-| `FORGE_SMTP_TLS` | No | `starttls`, `wrapper`, or `none` |
+| `FORGE_SMTP_TLS` | No | `starttls` or `wrapper` (implicit TLS); plaintext SMTP is rejected |
 | `FORGE_SMTP_USER` | No | Must be paired with password |
 | `FORGE_SMTP_PASSWORD` | No | Must be paired with user |
 
-Integration dry-run switches default to safe local behavior:
+Verification-code security and channel test controls:
 
-- `FORGE_VERIFICATION_PEPPER` (required off loopback)
+- `FORGE_VERIFICATION_PEPPER` signs destination/code digests and encrypts the
+  test inbox. It is required off loopback and must be independent from other
+  peppers.
+- Aliyun requires an approved `template_code`;
+- Tencent requires an approved `template_id`.
+
+Synthetic identity switches:
+
 - `FORGE_WECHAT_DRY_RUN`
 - `FORGE_OAUTH_DRY_RUN`
 

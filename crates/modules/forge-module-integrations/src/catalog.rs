@@ -163,14 +163,30 @@ const SMTP_FIELDS: &[FieldSpec] = &[
             "必须与 SMTP 服务商的发件人策略一致。",
             "Must match the SMTP provider sender policy.",
         ),
-    FieldSpec::text("connection_timeout_seconds", "连接超时（秒）", "Connect timeout (seconds)", false)
-        .control("number")
-        .default("10")
-        .help("建立 SMTP 连接的最长等待时间。", "Maximum time to establish the SMTP connection."),
-    FieldSpec::text("timeout_seconds", "请求超时（秒）", "Request timeout (seconds)", false)
-        .control("number")
-        .default("20")
-        .help("单次 SMTP 投递的最长等待时间。", "Maximum time for one SMTP send."),
+    FieldSpec::text(
+        "connection_timeout_seconds",
+        "连接超时（秒）",
+        "Connect timeout (seconds)",
+        false,
+    )
+    .control("number")
+    .default("10")
+    .help(
+        "建立 SMTP 连接的最长等待时间。",
+        "Maximum time to establish the SMTP connection.",
+    ),
+    FieldSpec::text(
+        "timeout_seconds",
+        "请求超时（秒）",
+        "Request timeout (seconds)",
+        false,
+    )
+    .control("number")
+    .default("20")
+    .help(
+        "单次 SMTP 投递的最长等待时间。",
+        "Maximum time for one SMTP send.",
+    ),
     FieldSpec::text("reply_to", "Reply-To", "Reply-To", false).control("email"),
 ];
 
@@ -248,18 +264,28 @@ const ALIYUN_SMS_FIELDS: &[FieldSpec] = &[
         "Must be approved in the Aliyun console.",
     ),
     FieldSpec::text("region", "区域", "Region", false).default("cn-hangzhou"),
-    FieldSpec::text("template_code", "验证码模板 Code", "Verification template code", true)
-        .placeholder("SMS_123456", "SMS_123456")
-        .help(
-            "必须已在阿里云控制台审核通过，且包含验证码参数。",
-            "Must be approved in the Aliyun console and include the verification-code parameter.",
-        ),
-    FieldSpec::text("template_param_key", "验证码参数名", "Code parameter key", false)
-        .default("code")
-        .help(
-            "模板变量名，例如 code。",
-            "Template variable name, for example code.",
-        ),
+    FieldSpec::text(
+        "template_code",
+        "验证码模板 Code",
+        "Verification template code",
+        true,
+    )
+    .placeholder("SMS_123456", "SMS_123456")
+    .help(
+        "必须已在阿里云控制台审核通过，且包含验证码参数。",
+        "Must be approved in the Aliyun console and include the verification-code parameter.",
+    ),
+    FieldSpec::text(
+        "template_param_key",
+        "验证码参数名",
+        "Code parameter key",
+        false,
+    )
+    .default("code")
+    .help(
+        "模板变量名，例如 code。",
+        "Template variable name, for example code.",
+    ),
 ];
 
 const TENCENT_SMS_FIELDS: &[FieldSpec] = &[
@@ -268,19 +294,29 @@ const TENCENT_SMS_FIELDS: &[FieldSpec] = &[
     FieldSpec::text("sdk_app_id", "短信应用 ID", "SMS app ID", true),
     FieldSpec::text("sign_name", "短信签名", "SMS signature", true),
     FieldSpec::text("region", "区域", "Region", false).default("ap-guangzhou"),
-    FieldSpec::text("template_id", "验证码模板 ID", "Verification template ID", true)
-        .placeholder("1234567", "1234567")
-        .help(
-            "必须已在腾讯云控制台审核通过。",
-            "Must be approved in the Tencent Cloud console.",
-        ),
-    FieldSpec::text("template_param_index", "验证码参数位置", "Code parameter index", false)
-        .control("number")
-        .default("0")
-        .help(
-            "验证码在 TemplateParamSet 中的从 0 开始的位置。",
-            "Zero-based position of the verification code in TemplateParamSet.",
-        ),
+    FieldSpec::text(
+        "template_id",
+        "验证码模板 ID",
+        "Verification template ID",
+        true,
+    )
+    .placeholder("1234567", "1234567")
+    .help(
+        "必须已在腾讯云控制台审核通过。",
+        "Must be approved in the Tencent Cloud console.",
+    ),
+    FieldSpec::text(
+        "template_param_index",
+        "验证码参数位置",
+        "Code parameter index",
+        false,
+    )
+    .control("number")
+    .default("0")
+    .help(
+        "验证码在 TemplateParamSet 中的从 0 开始的位置。",
+        "Zero-based position of the verification code in TemplateParamSet.",
+    ),
 ];
 
 const WECHAT_OA_FIELDS: &[FieldSpec] = &[

@@ -5,9 +5,8 @@ use forge_module_integrations::verification_policy::{
     VerificationTestInbox,
 };
 use forge_module_messaging_api::{
-    VerificationChannel, VerificationDelivery, VerificationDeliveryError,
-    VerificationDeliveryMode, VerificationDeliveryReceipt, VerificationFuture,
-    VerificationRequest,
+    VerificationChannel, VerificationDelivery, VerificationDeliveryError, VerificationDeliveryMode,
+    VerificationDeliveryReceipt, VerificationFuture, VerificationRequest,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;

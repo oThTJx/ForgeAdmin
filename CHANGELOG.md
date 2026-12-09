@@ -6,6 +6,11 @@
 
 ### Added
 
+- Unified email/SMS verification delivery with secure chained challenges,
+  channel-scoped test mode and allowlists, audited encrypted test inbox,
+  test-only members, real Aliyun ACS3 and Tencent TC3 adapters, hardened SMTP,
+  and durable PostgreSQL rate limits. Legacy SMS-only routes, storage, host
+  drivers, and `FORGE_SMS_DRY_RUN` were removed without compatibility paths.
 - Unified email, SMS, storage, and channel configuration workbench:
   provider field metadata and server-side validation, explicit saved/verified
   state, per-capability default activation, write-only secret clearing, and

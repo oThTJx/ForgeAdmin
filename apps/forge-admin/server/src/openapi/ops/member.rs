@@ -38,7 +38,7 @@ pub fn document_member_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "Send an email or SMS verification code",
                 "member-auth",
             )
-                .json_response("200", "OkEnvelope"),
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::POST,

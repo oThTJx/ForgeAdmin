@@ -1,11 +1,7 @@
 //! Public `/member/auth/*` routes (C-end).
 
-use crate::store::{
-    oauth_dry_run, Member, SharedMembers, SharedWeChatLogin,
-};
-use crate::verification_service::{
-    VerificationServiceError, VerificationServiceSlot,
-};
+use crate::store::{oauth_dry_run, Member, SharedMembers, SharedWeChatLogin};
+use crate::verification_service::{VerificationServiceError, VerificationServiceSlot};
 use axum::extract::{ConnectInfo, FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
 use axum::routing::{get, post};
@@ -258,9 +254,7 @@ async fn verification_bind(
 fn verification_web_error(error: VerificationServiceError) -> WebError {
     match error {
         VerificationServiceError::Invalid(message) => WebError::BadRequest(message),
-        VerificationServiceError::Forbidden(message)
-            if message.contains("verification code") =>
-        {
+        VerificationServiceError::Forbidden(message) if message.contains("verification code") => {
             WebError::Unauthorized(message)
         }
         VerificationServiceError::Forbidden(message) => WebError::Forbidden(message),
@@ -591,14 +585,8 @@ pub fn public_routes(state: MemberPublicState) -> PublicRouterContribution {
         .route("/member/auth/logout", post(logout))
         .route("/member/auth/profile", post(update_profile))
         .route("/member/auth/verification/send", post(verification_send))
-        .route(
-            "/member/auth/verification/login",
-            post(verification_login),
-        )
-        .route(
-            "/member/auth/verification/bind",
-            post(verification_bind),
-        )
+        .route("/member/auth/verification/login", post(verification_login))
+        .route("/member/auth/verification/bind", post(verification_bind))
         .route("/member/auth/wechat/mnp/login", post(wechat_mnp_login))
         .route("/member/auth/wechat/oa/login", post(wechat_oa_login))
         .route("/member/auth/oauth/{provider}/start", get(oauth_start))
@@ -787,40 +775,40 @@ pub fn protected_routes(state: MemberProtectedState) -> RouterContribution {
         Ok(Json(json!({ "ok": true, "sessions_revoked": revoked })))
     }
 
-#[derive(Deserialize)]
-struct SetTestOnlyIn {
-    test_only: bool,
-}
+    #[derive(Deserialize)]
+    struct SetTestOnlyIn {
+        test_only: bool,
+    }
 
-async fn set_member_test_only(
-    user: CurrentUser,
-    Path(id): Path<String>,
-    State(store): State<SharedMembers>,
-    State(audit): State<SharedAudit>,
-    Json(body): Json<SetTestOnlyIn>,
-) -> Result<Json<Value>, WebError> {
-    require_perm(&user, "member.update")?;
-    let before = store
-        .get(&id)
-        .await
-        .map_err(WebError::Internal)?
-        .ok_or(WebError::NotFound)?;
-    let updated = store
-        .set_test_only(&id, body.test_only)
-        .await
-        .map_err(WebError::Internal)?;
-    append_audit(
-        &*audit,
-        Some(&user.user.id),
-        "member",
-        Some(&id),
-        "set_test_only",
-        Some(member_json(&before)),
-        Some(member_json(&updated)),
-    )
-    .await?;
-    Ok(Json(json!({ "data": member_json(&updated) })))
-}
+    async fn set_member_test_only(
+        user: CurrentUser,
+        Path(id): Path<String>,
+        State(store): State<SharedMembers>,
+        State(audit): State<SharedAudit>,
+        Json(body): Json<SetTestOnlyIn>,
+    ) -> Result<Json<Value>, WebError> {
+        require_perm(&user, "member.update")?;
+        let before = store
+            .get(&id)
+            .await
+            .map_err(WebError::Internal)?
+            .ok_or(WebError::NotFound)?;
+        let updated = store
+            .set_test_only(&id, body.test_only)
+            .await
+            .map_err(WebError::Internal)?;
+        append_audit(
+            &*audit,
+            Some(&user.user.id),
+            "member",
+            Some(&id),
+            "set_test_only",
+            Some(member_json(&before)),
+            Some(member_json(&updated)),
+        )
+        .await?;
+        Ok(Json(json!({ "data": member_json(&updated) })))
+    }
 
     let catalog = RouteCatalog::new()
         .route(Method::GET, "/admin/members")
@@ -834,10 +822,7 @@ async fn set_member_test_only(
         .route("/admin/members/{id}", get(get_member))
         .route("/admin/members/{id}/enable", post(enable_member))
         .route("/admin/members/{id}/disable", post(disable_member))
-        .route(
-            "/admin/members/{id}/test-only",
-            post(set_member_test_only),
-        )
+        .route("/admin/members/{id}/test-only", post(set_member_test_only))
         .route(
             "/admin/members/{id}/revoke-sessions",
             post(revoke_member_sessions),

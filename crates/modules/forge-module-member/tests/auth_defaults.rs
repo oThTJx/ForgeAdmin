@@ -1,8 +1,6 @@
 //! Phase 0 Task 1 — dry-run defaults are opt-in and loopback-gated.
 
-use forge_kernel::{
-    assert_safe_for_bind, install_bind_context, oauth_dry_run, ENV_OAUTH_DRY_RUN,
-};
+use forge_kernel::{assert_safe_for_bind, install_bind_context, oauth_dry_run, ENV_OAUTH_DRY_RUN};
 use std::sync::Mutex;
 
 static LOCK: Mutex<()> = Mutex::new(());

@@ -63,11 +63,11 @@ Do **not** register a second `/api` prefix on the Rust router (SPA already proxi
 
 | Path | Purpose |
 |------|---------|
-| `POST /member/auth/sms/send` | Send login code via Sms HotSwap; stores hashed code (TTL 5m) |
-| `POST /member/auth/sms/login` | SMS login / register (requires prior send) |
+| `POST /member/auth/verification/send` | Send an email or SMS verification code using the channel test policy |
+| `POST /member/auth/verification/login` | Email or SMS verification login / first registration |
+| `POST /member/auth/verification/bind` | Bind a verified email or mobile identity |
 | `POST /member/auth/wechat/mnp/login` | Mini-program code login |
 | `POST /member/auth/wechat/oa/login` | Official Account / H5 code |
-| `POST /member/auth/bind/mobile` | Bind mobile (Bearer + SMS code from send) |
 | `GET /member/auth/oauth/{provider}/start` | OAuth start (**dry-run only** until IdP adapter) |
 | `POST /member/auth/oauth/{provider}/callback` | OAuth callback (**dry-run only** until IdP adapter) |
 | `GET /member/auth/me` | Bearer `mbr_…` session |
@@ -150,6 +150,34 @@ Saving/enabling `smtp` / `aliyun_sms` / `tencent_sms` / `s3` rebuilds process dr
 AI model credentials are **not** integrations HotSwap. They live in `forge.module.ai` (control plane + credential pool). Legacy `openai_compat` / `ai.*` vault cards are ignored or rejected on apply/probe — configure connections in AI Admin.
 
 Admin OIDC for **operators** remains enterprise-auth / `forge-auth-oidc`. Vault `oidc` with `audience=admin|member` is the config surface only.
+
+## Verification codes
+
+Email and SMS verification share the same flow:
+
+- `POST /member/auth/verification/send` accepts `channel` plus a normalized
+  destination.
+- `POST /member/auth/verification/login` accepts the same identity plus code.
+- `POST /member/auth/verification/bind` verifies an identity before binding it
+  to the current member.
+
+Channel policy is configured at `PUT /admin/integrations/verification-policies/{channel}`.
+An allowlisted recipient always uses the local test inbox; otherwise test mode
+uses the inbox for every recipient. With both off, delivery uses the active
+provider.
+
+Only members explicitly marked test-only may authenticate with a test code.
+Use `POST /admin/members/{id}/test-only` to provision one. Test-only members
+cannot create payments.
+
+Test inbox rows are masked and stored encrypted. Listing uses
+`GET /admin/integrations/test-messages`; revealing a code requires
+`integrations.verification_test.reveal` and is audited.
+
+Aliyun and Tencent SMS require approved verification template IDs. Generic SMS
+campaigns stay disabled until a separate campaign-template contract exists.
+SMTP verification requires STARTTLS or implicit TLS; plaintext SMTP is not
+available.
 
 ## CORS
 

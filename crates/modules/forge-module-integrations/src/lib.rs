@@ -8,10 +8,10 @@ mod routes;
 mod schema;
 mod schema_v5;
 mod schema_v6;
+mod vault;
 pub mod verification_policy;
 #[cfg(feature = "postgres")]
 mod verification_policy_pg;
-mod vault;
 
 #[cfg(feature = "postgres")]
 pub use admin_config::PgIntegrationAdminStore;
@@ -34,15 +34,13 @@ pub use routes::{
 pub use schema::{CONNECTIONS_V4_SQL, PAYMENT_EVENTS_SQL, PAYMENT_EVENTS_V3_SQL, SCHEMA_SQL};
 pub use schema_v5::payment_migration_fragments;
 pub use schema_v6::verification_migration_fragments;
-#[cfg(feature = "postgres")]
-pub use verification_policy_pg::{
-    PgVerificationPolicyStore, PgVerificationTestInbox,
-};
 pub use vault::{ConnectionRow, ConnectionStore, MemoryConnectionStore};
 pub use verification_policy::{
     MemoryVerificationPolicyStore, MemoryVerificationTestInbox, VerificationPolicy,
     VerificationPolicyStore, VerificationTestInbox, VerificationTestMessage,
 };
+#[cfg(feature = "postgres")]
+pub use verification_policy_pg::{PgVerificationPolicyStore, PgVerificationTestInbox};
 
 #[derive(Clone)]
 pub struct VerificationPolicySlot(pub Arc<dyn VerificationPolicyStore>);

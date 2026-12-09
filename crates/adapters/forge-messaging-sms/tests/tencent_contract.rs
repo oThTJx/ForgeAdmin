@@ -157,7 +157,10 @@ async fn timeout_is_outcome_unknown_without_retry() {
     .unwrap();
 
     let error = client.send(&request("654321")).await.unwrap_err();
-    assert!(matches!(error, VerificationDeliveryError::OutcomeUnknown(_)));
+    assert!(matches!(
+        error,
+        VerificationDeliveryError::OutcomeUnknown(_)
+    ));
     tokio::time::sleep(Duration::from_millis(220)).await;
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
@@ -177,7 +180,10 @@ async fn server_error_is_outcome_unknown_without_retry() {
     .unwrap();
 
     let error = client.send(&request("654321")).await.unwrap_err();
-    assert!(matches!(error, VerificationDeliveryError::OutcomeUnknown(_)));
+    assert!(matches!(
+        error,
+        VerificationDeliveryError::OutcomeUnknown(_)
+    ));
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
 

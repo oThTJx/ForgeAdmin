@@ -509,7 +509,9 @@ async fn test_one(
     })))
 }
 
-fn parse_verification_channel(raw: &str) -> Result<forge_module_messaging_api::VerificationChannel, WebError> {
+fn parse_verification_channel(
+    raw: &str,
+) -> Result<forge_module_messaging_api::VerificationChannel, WebError> {
     match raw {
         "email" => Ok(forge_module_messaging_api::VerificationChannel::Email),
         "sms" => Ok(forge_module_messaging_api::VerificationChannel::Sms),

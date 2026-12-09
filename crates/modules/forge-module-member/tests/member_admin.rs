@@ -81,4 +81,3 @@ async fn disable_revokes_and_last_login_stamped() {
     store.revoke_sessions(&member.id).await.unwrap();
     assert!(store.resolve_session(&token).await.unwrap().is_none());
 }
-

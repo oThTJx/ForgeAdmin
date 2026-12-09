@@ -12,9 +12,7 @@ fn smtp_catalog_exposes_structured_field_metadata() {
             && field.label_zh == "SMTP 服务器"
     }));
     assert!(smtp.fields.iter().any(|field| {
-        field.key == "tls"
-            && field.control == "select"
-            && field.options == &["starttls", "ssl"]
+        field.key == "tls" && field.control == "select" && field.options == &["starttls", "ssl"]
     }));
     assert!(smtp.fields.iter().any(|field| field.key == "reply_to"));
     assert!(smtp

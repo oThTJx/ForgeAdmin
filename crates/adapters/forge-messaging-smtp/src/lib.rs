@@ -29,9 +29,7 @@ impl SmtpTls {
         match raw.trim().to_ascii_lowercase().as_str() {
             "starttls" | "start_tls" | "start-tls" => Ok(Self::StartTls),
             "wrapper" | "tls" | "ssl" | "implicit" => Ok(Self::Wrapper),
-            other => Err(format!(
-                "SMTP TLS must be starttls|wrapper, got {other}"
-            )),
+            other => Err(format!("SMTP TLS must be starttls|wrapper, got {other}")),
         }
     }
 }
@@ -227,7 +225,9 @@ impl VerificationDelivery for SmtpEmailTransport {
                 }
             })?;
             self.mailer.send(email).await.map_err(|error| {
-                VerificationDeliveryError::OutcomeUnknown(format!("smtp verification send: {error}"))
+                VerificationDeliveryError::OutcomeUnknown(format!(
+                    "smtp verification send: {error}"
+                ))
             })?;
             Ok(VerificationDeliveryReceipt {
                 mode: forge_module_messaging_api::VerificationDeliveryMode::Live,

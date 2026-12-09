@@ -41,9 +41,7 @@ impl VerificationDelivery for DisabledVerificationDelivery {
         &'a self,
         _request: &'a VerificationRequest,
     ) -> VerificationFuture<'a, VerificationDeliveryReceipt> {
-        Box::pin(async move {
-            Err(VerificationDeliveryError::Disabled(self.reason.clone()))
-        })
+        Box::pin(async move { Err(VerificationDeliveryError::Disabled(self.reason.clone())) })
     }
 }
 
@@ -73,11 +71,8 @@ impl VerificationDelivery for PolicyVerificationDelivery {
         destination: &'a str,
     ) -> VerificationFuture<'a, VerificationDeliveryMode> {
         Box::pin(async move {
-            let destination = normalize_verification_destination(
-                self.channel,
-                destination,
-            )
-            .map_err(VerificationDeliveryError::InvalidDestination)?;
+            let destination = normalize_verification_destination(self.channel, destination)
+                .map_err(VerificationDeliveryError::InvalidDestination)?;
             let policy = self
                 .policies
                 .get(self.channel)
@@ -101,11 +96,9 @@ impl VerificationDelivery for PolicyVerificationDelivery {
                     "verification channel mismatch".into(),
                 ));
             }
-            let destination = normalize_verification_destination(
-                self.channel,
-                &request.destination,
-            )
-            .map_err(VerificationDeliveryError::InvalidDestination)?;
+            let destination =
+                normalize_verification_destination(self.channel, &request.destination)
+                    .map_err(VerificationDeliveryError::InvalidDestination)?;
             let mode = self.select_mode(&destination).await?;
             if mode == VerificationDeliveryMode::Test {
                 let now = SystemTime::now()

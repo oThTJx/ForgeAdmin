@@ -179,6 +179,28 @@ A useful evidence record answers four questions:
 
 Do not report “tests pass” from a skipped suite, a dry-run that did not compile
 the changed path, or a subset that excluded the failing feature.
+
+## Verification messaging gates
+
+Run these before closing email/SMS verification changes:
+
+```powershell
+cargo test -p forge-module-messaging-api
+cargo test -p forge-module-member
+cargo test -p forge-module-integrations
+cargo test -p forge-messaging-smtp
+cargo test -p forge-messaging-sms
+cargo test -p forge-admin-server --test member_verification
+cargo test -p forge-admin-server --test verification_delivery
+pnpm --filter forge-admin-web test -- verification-policy
+```
+
+Ordinary tests cover provider request signing with fixed vectors,
+allowlist/test-mode selection, test-only member restrictions, chained-PostgreSQL
+rate-limit semantics, and the absence of compatibility routes/tables. Live
+Aliyun, Tencent, and SMTP delivery must use dedicated test credentials and
+recipients and be reported separately.
+
 ## Payment architecture gates
 
 Run the focused provider and domain suites before closing payment changes:

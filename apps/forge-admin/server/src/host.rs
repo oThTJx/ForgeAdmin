@@ -143,16 +143,19 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         match &config.smtp {
             Some(smtp) => forge_messaging_smtp::SmtpEmailTransport::shared(smtp)
                 .map_err(|e| format!("smtp verification transport: {e}"))?,
-            None => Arc::new(wiring::verification_delivery::DisabledVerificationDelivery::new(
-                forge_module_messaging_api::VerificationChannel::Email,
-                "SMTP verification delivery is not configured",
-            )),
+            None => Arc::new(
+                wiring::verification_delivery::DisabledVerificationDelivery::new(
+                    forge_module_messaging_api::VerificationChannel::Email,
+                    "SMTP verification delivery is not configured",
+                ),
+            ),
         };
-    let sms_verification_live: Arc<dyn forge_module_messaging_api::VerificationDelivery> =
-        Arc::new(wiring::verification_delivery::DisabledVerificationDelivery::new(
+    let sms_verification_live: Arc<dyn forge_module_messaging_api::VerificationDelivery> = Arc::new(
+        wiring::verification_delivery::DisabledVerificationDelivery::new(
             forge_module_messaging_api::VerificationChannel::Sms,
             "SMS verification delivery is not configured",
-        ));
+        ),
+    );
     let sms0: Arc<dyn SmsTransport> = Arc::new(DisabledSmsTransport::default());
     let storage_defaults = wiring::integrations_runtime::StorageRuntimeDefaults {
         local_root: config.storage_local_root.clone(),
@@ -225,20 +228,22 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             None,
         )
     };
-    let email_verification: Arc<dyn forge_module_messaging_api::VerificationDelivery> =
-        Arc::new(wiring::verification_delivery::PolicyVerificationDelivery::new(
+    let email_verification: Arc<dyn forge_module_messaging_api::VerificationDelivery> = Arc::new(
+        wiring::verification_delivery::PolicyVerificationDelivery::new(
             forge_module_messaging_api::VerificationChannel::Email,
             email_verification_driver,
             verification_policies.clone(),
             verification_inbox.clone(),
-        ));
-    let sms_verification: Arc<dyn forge_module_messaging_api::VerificationDelivery> =
-        Arc::new(wiring::verification_delivery::PolicyVerificationDelivery::new(
+        ),
+    );
+    let sms_verification: Arc<dyn forge_module_messaging_api::VerificationDelivery> = Arc::new(
+        wiring::verification_delivery::PolicyVerificationDelivery::new(
             forge_module_messaging_api::VerificationChannel::Sms,
             sms_verification_driver,
             verification_policies.clone(),
             verification_inbox.clone(),
-        ));
+        ),
+    );
 
     // Build the PG job queue before Module assemble so messaging can satisfy
     // `requires("jobs.queue")` with the same instance workers later claim from.
@@ -327,9 +332,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             Some(wiring::modules::MemberAssembleSlots {
                 members: forge_module_member::MemberStoreSlot(store),
                 wechat: forge_module_member::WeChatLoginSlot(wechat),
-                verification: forge_module_member::VerificationServiceSlot(
-                    verification_service,
-                ),
+                verification: forge_module_member::VerificationServiceSlot(verification_service),
             }),
             Some(payer_auth),
             Some(route_parts),

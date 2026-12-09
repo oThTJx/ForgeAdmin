@@ -1,10 +1,8 @@
 //! Verification-code normalization, secrets, challenges, and rate limits.
 
 use async_trait::async_trait;
-use forge_module_messaging_api::{
-    normalize_verification_destination, VerificationDeliveryMode,
-};
 pub use forge_module_messaging_api::VerificationChannel;
+use forge_module_messaging_api::{normalize_verification_destination, VerificationDeliveryMode};
 use hmac::{Hmac, Mac};
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
@@ -38,13 +36,13 @@ pub struct VerificationDestination {
 }
 
 impl VerificationDestination {
-    pub fn parse(
-        channel: VerificationChannel,
-        raw: &str,
-    ) -> Result<Self, VerificationError> {
+    pub fn parse(channel: VerificationChannel, raw: &str) -> Result<Self, VerificationError> {
         let normalized = normalize_verification_destination(channel, raw)
             .map_err(VerificationError::InvalidDestination)?;
-        Ok(Self { channel, normalized })
+        Ok(Self {
+            channel,
+            normalized,
+        })
     }
 
     pub fn channel(&self) -> VerificationChannel {
@@ -116,9 +114,7 @@ impl VerificationSecret {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChallengeVerification {
-    Verified {
-        mode: VerificationDeliveryMode,
-    },
+    Verified { mode: VerificationDeliveryMode },
     Invalid { remaining_attempts: u8 },
     NotFound,
 }

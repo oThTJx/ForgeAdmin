@@ -65,6 +65,50 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
         )
         .operation(
             Method::GET,
+            "/admin/integrations/verification-policies",
+            protected(
+                "listVerificationPolicies",
+                "List channel verification policies",
+                "integrations",
+                "integrations.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/integrations/verification-policies/{channel}",
+            protected(
+                "putVerificationPolicy",
+                "Update a channel verification policy",
+                "integrations",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/integrations/test-messages",
+            protected(
+                "listVerificationTestMessages",
+                "List masked test verification messages",
+                "integrations",
+                "integrations.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/integrations/test-messages/{id}/reveal",
+            protected(
+                "revealVerificationTestMessage",
+                "Reveal a test verification code",
+                "integrations",
+                "integrations.verification_test.reveal",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
             "/admin/integration-applications",
             protected(
                 "listIntegrationApplications",

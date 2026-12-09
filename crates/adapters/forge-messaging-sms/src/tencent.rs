@@ -133,12 +133,7 @@ impl TencentSmsClient {
         Ok(request)
     }
 
-    fn authorization_for(
-        &self,
-        body: &[u8],
-        host: &str,
-        timestamp: u64,
-    ) -> Result<String, String> {
+    fn authorization_for(&self, body: &[u8], host: &str, timestamp: u64) -> Result<String, String> {
         let date = utc_date(timestamp);
         let payload_hash = hex::encode(Sha256::digest(body));
         let canonical_headers =
@@ -146,8 +141,7 @@ impl TencentSmsClient {
         let signed_headers = "content-type;host";
         let canonical_request =
             format!("POST\n/\n\n{canonical_headers}\n{signed_headers}\n{payload_hash}");
-        let hashed_canonical_request =
-            hex::encode(Sha256::digest(canonical_request.as_bytes()));
+        let hashed_canonical_request = hex::encode(Sha256::digest(canonical_request.as_bytes()));
         let string_to_sign = format!(
             "TC3-HMAC-SHA256\n{timestamp}\n{date}/{SERVICE}/tc3_request\n{hashed_canonical_request}"
         );

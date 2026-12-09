@@ -391,7 +391,11 @@ pub fn select_verification_delivery(
     test_recipients: &[String],
     destination: &str,
 ) -> VerificationDeliveryMode {
-    if test_mode || test_recipients.iter().any(|recipient| recipient == destination) {
+    if test_mode
+        || test_recipients
+            .iter()
+            .any(|recipient| recipient == destination)
+    {
         VerificationDeliveryMode::Test
     } else {
         VerificationDeliveryMode::Live

@@ -11,23 +11,20 @@ mod pg_store;
 
 pub use auth::{
     assert_member_active, protected_routes as member_protected_routes,
-    public_routes as member_public_routes, ClientAddressResolver,
-    DefaultClientAddressResolver, MemberProtectedState, MemberPublicState,
+    public_routes as member_public_routes, ClientAddressResolver, DefaultClientAddressResolver,
+    MemberProtectedState, MemberPublicState,
 };
 pub use schema::{MEMBERS_V2_SQL, MEMBERS_V3_SQL, MEMBERS_V4_SQL, SCHEMA_SQL};
 pub use store::{
-    oauth_dry_run, Member, MemberIdentity, MemberStore, MemoryMemberStore,
-    SharedMembers, SharedWeChatLogin, WeChatLogin, WeChatLoginSlot,
+    oauth_dry_run, Member, MemberIdentity, MemberStore, MemoryMemberStore, SharedMembers,
+    SharedWeChatLogin, WeChatLogin, WeChatLoginSlot,
 };
 pub use verification_service::{
-    VerificationSendResult, VerificationService, VerificationServiceError,
-    VerificationServiceSlot,
+    VerificationSendResult, VerificationService, VerificationServiceError, VerificationServiceSlot,
 };
 
 #[cfg(feature = "postgres")]
-pub use pg_store::{
-    PgMemberStore, PgVerificationChallengeStore, PgVerificationRateLimitStore,
-};
+pub use pg_store::{PgMemberStore, PgVerificationChallengeStore, PgVerificationRateLimitStore};
 
 use forge_admin_runtime::{
     i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,

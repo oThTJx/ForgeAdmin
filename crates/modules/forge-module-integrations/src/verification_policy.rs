@@ -2,9 +2,7 @@
 
 use async_trait::async_trait;
 use forge_auth::{AesGcmSecretCipher, SecretCipher};
-use forge_module_messaging_api::{
-    normalize_verification_destination, VerificationChannel,
-};
+use forge_module_messaging_api::{normalize_verification_destination, VerificationChannel};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,11 +66,8 @@ impl VerificationPolicyStore for MemoryVerificationPolicyStore {
     }
 
     async fn put(&self, policy: VerificationPolicy) -> Result<VerificationPolicy, String> {
-        let normalized = VerificationPolicy::new(
-            policy.channel,
-            policy.test_mode,
-            policy.test_recipients,
-        );
+        let normalized =
+            VerificationPolicy::new(policy.channel, policy.test_mode, policy.test_recipients);
         self.policies
             .lock()
             .await
