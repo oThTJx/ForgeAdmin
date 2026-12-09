@@ -35,8 +35,6 @@ profile-health = ["dep:forge-module-health"]
 profile-worker = ["dep:forge-module-worker"]
 # Build with OTLP export + W3C trace propagation; enable at runtime via FORGE_OTLP_ENDPOINT.
 otel = ["forge-obs/otel", "forge-web-axum/otel"]
-# Enable live AWS SDK S3 object storage (`FORGE_STORAGE_DRIVER=s3`).
-storage-s3 = ["forge-storage-s3/live"]
 # Read-only MCP over HTTP (`POST /mcp`); off by default.
 mcp-http = ["dep:forge-mcp"]
 # Durable agent runs (Plan 5); off by default. Enables Postgres RunStore.

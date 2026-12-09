@@ -4,26 +4,18 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "S3-compatible ObjectStore adapter (aws-sdk-s3)"
+description = "S3-compatible ObjectStore adapter backed by OpenDAL"
 publish = false
-
-[features]
-default = []
-# Live AWS SDK client. Tests use the in-process fake by default.
-live = ["dep:aws-sdk-s3", "dep:aws-config", "dep:aws-credential-types", "dep:sha2", "dep:hex"]
 
 [dependencies]
 forge-contracts = { workspace = true }
 forge-storage = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-thiserror = { workspace = true }
-tokio = { workspace = true }
-sha2 = { version = "0.10", optional = true }
-hex = { version = "0.4", optional = true }
-aws-sdk-s3 = { version = "1", optional = true }
-aws-config = { version = "1", optional = true, features = ["behavior-version-latest"] }
-aws-credential-types = { version = "1", optional = true }
+bytes = { workspace = true }
+futures-util = { workspace = true }
+http = { workspace = true }
+opendal = { workspace = true, features = ["services-s3", "reqwest-rustls-tls"] }
+sha2 = { workspace = true }
+hex = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

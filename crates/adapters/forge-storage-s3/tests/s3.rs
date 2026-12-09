@@ -1,159 +1,138 @@
-use forge_contracts::storage::{ObjectStore, PutObject};
-use forge_storage_s3::{S3Config, S3ObjectStore};
+use forge_contracts::storage::{ObjectKey, ObjectStore, ObjectStoreError, SignUploadRequest};
+use forge_storage_s3::{S3AddressingStyle, S3Config, S3CredentialMode, S3ObjectStore};
 use std::time::Duration;
 
-fn test_config() -> S3Config {
+fn static_config(style: S3AddressingStyle, endpoint: &str) -> S3Config {
     S3Config {
         bucket: "forge-test".into(),
-        region: "us-east-1".into(),
-        endpoint: Some("http://127.0.0.1:9000".into()),
+        region: "auto".into(),
+        endpoint: Some(endpoint.into()),
         prefix: "objects".into(),
-        signing_key: b"s3-test-key".to_vec(),
-        public_base_url: "https://forge.local/storage/proxy".into(),
+        addressing_style: style,
+        allow_http: endpoint.starts_with("http://"),
+        credential_mode: S3CredentialMode::Static,
+        access_key_id: Some("AKIAIOSFODNN7EXAMPLE".into()),
+        secret_access_key: Some("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".into()),
+        session_token: None,
+        role_arn: None,
+        external_id: None,
     }
 }
 
-#[tokio::test]
-async fn fake_s3_put_get_round_trip() {
-    let store = S3ObjectStore::fake(test_config());
-    let key = store.object_key_for("report.pdf").unwrap();
-    assert!(key.as_str().starts_with("objects/"));
-    assert!(key.as_str().ends_with(".pdf"));
-
+async fn presign(store: &S3ObjectStore) -> forge_contracts::storage::SignedUpload {
     store
-        .put(PutObject {
-            key: key.clone(),
-            bytes: b"%PDF-1.4".to_vec(),
-            content_type: "application/pdf".into(),
-        })
-        .await
-        .unwrap();
-    let bytes = store.get_bytes(&key).await.unwrap();
-    assert_eq!(bytes, b"%PDF-1.4");
-    let head = store.head(&key).await.unwrap();
-    assert_eq!(head.content_type, "application/pdf");
-}
-
-#[tokio::test]
-async fn fake_s3_signed_urls() {
-    let store = S3ObjectStore::fake(test_config());
-    let key = store.object_key_for("img.png").unwrap();
-    let up = store
-        .sign_upload(forge_contracts::storage::SignUploadRequest {
-            key: key.clone(),
+        .sign_upload(SignUploadRequest {
+            intent_id: "intent-1".into(),
+            key: ObjectKey::new("photo.png").unwrap(),
             content_type: "image/png".into(),
             max_bytes: 2048,
-            ttl: Duration::from_secs(60),
-        })
-        .await
-        .unwrap();
-    assert!(up.url.contains("token="));
-    let down = store
-        .sign_download(forge_contracts::storage::SignDownloadRequest {
-            key,
-            ttl: Duration::from_secs(60),
-            sensitive: true,
-        })
-        .await
-        .unwrap();
-    assert!(down.via_proxy);
-}
-
-#[tokio::test]
-#[cfg(feature = "live")]
-async fn live_presign_urls_contain_aws_signature() {
-    use forge_contracts::storage::{SignDownloadRequest, SignUploadRequest};
-
-    let config = S3Config {
-        bucket: "forge-presign".into(),
-        region: "us-east-1".into(),
-        endpoint: None,
-        prefix: "objects".into(),
-        signing_key: Vec::new(),
-        public_base_url: "https://unused.example".into(),
-    };
-    let store = S3ObjectStore::connect_static(
-        config,
-        "AKIAIOSFODNN7EXAMPLE",
-        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-    )
-    .await
-    .expect("static credentials");
-    let key = store.object_key_for("photo.png").unwrap();
-
-    let up = store
-        .sign_upload(SignUploadRequest {
-            key: key.clone(),
-            content_type: "image/png".into(),
-            max_bytes: 1024,
             ttl: Duration::from_secs(120),
         })
         .await
-        .unwrap();
-    assert!(
-        up.url.contains("X-Amz-Algorithm=")
-            && up.url.contains("X-Amz-Credential=")
-            && up.url.contains("X-Amz-Signature="),
-        "upload URL must be SDK-presigned, got {}",
-        up.url
-    );
-    assert!(up.url.contains("X-Amz-Expires=120") || up.url.contains("X-Amz-Expires%3D120"));
-
-    let down = store
-        .sign_download(SignDownloadRequest {
-            key,
-            ttl: Duration::from_secs(90),
-            sensitive: false,
-        })
-        .await
-        .unwrap();
-    assert!(
-        down.url.contains("X-Amz-Algorithm=")
-            && down.url.contains("X-Amz-Credential=")
-            && down.url.contains("X-Amz-Signature="),
-        "download URL must be SDK-presigned, got {}",
-        down.url
-    );
-
-    let err = store
-        .sign_upload(SignUploadRequest {
-            key: store.object_key_for("z.bin").unwrap(),
-            content_type: "application/octet-stream".into(),
-            max_bytes: 1,
-            ttl: Duration::from_secs(0),
-        })
-        .await
-        .expect_err("zero TTL must fail");
-    assert!(
-        format!("{err:?}").to_ascii_lowercase().contains("ttl")
-            || format!("{err}").to_ascii_lowercase().contains("ttl")
-            || format!("{err:?}").to_ascii_lowercase().contains("expir"),
-        "{err}"
-    );
+        .expect("presign")
 }
 
 #[tokio::test]
-#[ignore = "requires live S3 credentials and feature `live`"]
-async fn live_s3_put_get() {
-    let config = S3Config::from_env().expect("env");
-    #[cfg(feature = "live")]
-    {
-        let store = S3ObjectStore::connect_live(config).await.expect("connect");
-        let key = store.object_key_for("ci.txt").unwrap();
-        store
-            .put(PutObject {
-                key: key.clone(),
-                bytes: b"live".to_vec(),
-                content_type: "text/plain".into(),
-            })
-            .await
-            .unwrap();
-        assert_eq!(store.get_bytes(&key).await.unwrap(), b"live");
-        store.delete(&key).await.unwrap();
-    }
-    #[cfg(not(feature = "live"))]
-    {
-        let _ = config;
-        panic!("enable feature live for this ignored test");
-    }
+async fn path_style_presign_targets_endpoint_bucket_and_key() {
+    let store = S3ObjectStore::connect(static_config(
+        S3AddressingStyle::Path,
+        "http://127.0.0.1:9000",
+    ))
+    .expect("connect");
+    let signed = presign(&store).await;
+    assert!(signed
+        .url
+        .starts_with("http://127.0.0.1:9000/forge-test/objects/photo.png?"));
+}
+
+#[tokio::test]
+async fn virtual_host_presign_puts_bucket_in_host() {
+    let store = S3ObjectStore::connect(static_config(
+        S3AddressingStyle::VirtualHost,
+        "https://s3.example.com",
+    ))
+    .expect("connect");
+    let signed = presign(&store).await;
+    assert!(signed
+        .url
+        .starts_with("https://forge-test.s3.example.com/objects/photo.png?"));
+}
+
+#[tokio::test]
+async fn presign_binds_content_type_header() {
+    let store = S3ObjectStore::connect(static_config(
+        S3AddressingStyle::Path,
+        "https://s3.example.com",
+    ))
+    .expect("connect");
+    let signed = presign(&store).await;
+    assert_eq!(
+        signed.headers.get("content-type").map(String::as_str),
+        Some("image/png")
+    );
+    assert_eq!(signed.content_type, "image/png");
+}
+
+#[tokio::test]
+async fn presign_requires_real_sigv4_query() {
+    let store = S3ObjectStore::connect(static_config(
+        S3AddressingStyle::Path,
+        "https://s3.example.com",
+    ))
+    .expect("connect");
+    let signed = presign(&store).await;
+    assert!(signed.url.contains("X-Amz-Algorithm=AWS4-HMAC-SHA256"));
+    assert!(signed.url.contains("X-Amz-Credential="));
+    assert!(signed.url.contains("X-Amz-Signature="));
+    assert!(signed.url.contains("X-Amz-Expires=120"));
+}
+
+#[test]
+fn plain_http_endpoint_requires_opt_in() {
+    let mut config = static_config(S3AddressingStyle::Path, "http://127.0.0.1:9000");
+    config.allow_http = false;
+    assert!(matches!(
+        S3ObjectStore::connect(config),
+        Err(ObjectStoreError::Invalid(_))
+    ));
+}
+
+#[test]
+fn static_credentials_require_access_and_secret() {
+    let mut config = static_config(S3AddressingStyle::Path, "https://s3.example.com");
+    config.secret_access_key = None;
+    assert!(matches!(
+        S3ObjectStore::connect(config),
+        Err(ObjectStoreError::Invalid(_))
+    ));
+}
+
+#[test]
+fn assume_role_requires_role_arn() {
+    let mut config = static_config(S3AddressingStyle::Path, "https://s3.example.com");
+    config.credential_mode = S3CredentialMode::AssumeRole;
+    config.role_arn = None;
+    assert!(matches!(
+        S3ObjectStore::connect(config),
+        Err(ObjectStoreError::Invalid(_))
+    ));
+}
+
+#[test]
+fn fingerprint_changes_with_identity_not_secrets() {
+    let base = static_config(S3AddressingStyle::Path, "https://s3.example.com");
+    let mut rotated = base.clone();
+    rotated.access_key_id = Some("rotated-access".into());
+    rotated.secret_access_key = Some("rotated-secret".into());
+    assert_eq!(
+        S3ObjectStore::fingerprint(&base),
+        S3ObjectStore::fingerprint(&rotated)
+    );
+
+    let mut moved = base.clone();
+    moved.prefix = "archive".into();
+    assert_ne!(
+        S3ObjectStore::fingerprint(&base),
+        S3ObjectStore::fingerprint(&moved)
+    );
 }

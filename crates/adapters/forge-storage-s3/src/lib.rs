@@ -1,324 +1,261 @@
-//! S3-compatible [`ObjectStore`] adapter.
-//!
-//! Default builds expose [`S3ObjectStore`] as a configuration + key-policy
-//! wrapper around an injectable backend. Enable feature `live` to construct a
-//! real `aws-sdk-s3` client (signing is performed by the SDK — never manually).
+//! S3/OSS-compatible [`ObjectStore`] adapter backed by OpenDAL.
 
 use forge_contracts::storage::{
-    ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, ObjectStoreFuture, PutObject,
-    SignDownloadRequest, SignUploadRequest, SignedDownload, SignedUpload,
+    ObjectBackendRef, ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead, ObjectStore,
+    ObjectStoreError, ObjectStoreFuture, PutObject, SignUploadRequest, SignedUpload,
+    UploadDelivery,
 };
-use forge_storage::MemoryObjectStore;
-use std::sync::Arc;
-use std::time::Duration;
-
-#[cfg(feature = "live")]
-use forge_contracts::storage::now_unix_ms;
-#[cfg(feature = "live")]
+use forge_storage::{map_opendal_error, OpendalObjectStore};
+use opendal::services::S3;
+use opendal::Operator;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum S3AddressingStyle {
+    Path,
+    VirtualHost,
+}
+
+impl S3AddressingStyle {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Path => "path",
+            Self::VirtualHost => "virtual_host",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum S3CredentialMode {
+    Ambient,
+    Static,
+    AssumeRole,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct S3Config {
     pub bucket: String,
     pub region: String,
     pub endpoint: Option<String>,
     pub prefix: String,
-    pub signing_key: Vec<u8>,
-    pub public_base_url: String,
+    pub addressing_style: S3AddressingStyle,
+    pub allow_http: bool,
+    pub credential_mode: S3CredentialMode,
+    pub access_key_id: Option<String>,
+    pub secret_access_key: Option<String>,
+    pub session_token: Option<String>,
+    pub role_arn: Option<String>,
+    pub external_id: Option<String>,
 }
 
 impl S3Config {
-    pub fn from_env() -> Result<Self, ObjectStoreError> {
-        Ok(Self {
-            bucket: std::env::var("FORGE_S3_BUCKET")
-                .map_err(|_| ObjectStoreError::Invalid("FORGE_S3_BUCKET required".into()))?,
-            region: std::env::var("FORGE_S3_REGION").unwrap_or_else(|_| "us-east-1".into()),
-            endpoint: std::env::var("FORGE_S3_ENDPOINT").ok(),
-            prefix: std::env::var("FORGE_S3_PREFIX").unwrap_or_else(|_| "objects".into()),
-            signing_key: std::env::var("FORGE_STORAGE_SIGNING_KEY")
-                .unwrap_or_else(|_| "dev-only-signing-key".into())
-                .into_bytes(),
-            public_base_url: std::env::var("FORGE_S3_PUBLIC_BASE")
-                .unwrap_or_else(|_| "https://s3.example".into()),
-        })
+    fn validate(&self) -> Result<(), ObjectStoreError> {
+        if self.bucket.trim().is_empty() {
+            return Err(ObjectStoreError::Invalid("S3 bucket is required".into()));
+        }
+        if self.region.trim().is_empty() {
+            return Err(ObjectStoreError::Invalid("S3 region is required".into()));
+        }
+        if let Some(endpoint) = self.endpoint.as_deref() {
+            let endpoint = endpoint.trim();
+            if endpoint.is_empty() {
+                return Err(ObjectStoreError::Invalid(
+                    "S3 endpoint must not be empty".into(),
+                ));
+            }
+            if endpoint.starts_with("http://") && !self.allow_http {
+                return Err(ObjectStoreError::Invalid(
+                    "plaintext S3 endpoint requires allow_http=true".into(),
+                ));
+            }
+            if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
+                return Err(ObjectStoreError::Invalid(
+                    "S3 endpoint must use http:// or https://".into(),
+                ));
+            }
+        }
+        match self.credential_mode {
+            S3CredentialMode::Ambient => {}
+            S3CredentialMode::Static => {
+                if self
+                    .access_key_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .is_none()
+                    || self
+                        .secret_access_key
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .is_none()
+                {
+                    return Err(ObjectStoreError::Invalid(
+                        "static S3 credentials require access_key_id and secret_access_key".into(),
+                    ));
+                }
+            }
+            S3CredentialMode::AssumeRole => {
+                if self
+                    .role_arn
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .is_none()
+                {
+                    return Err(ObjectStoreError::Invalid(
+                        "assume_role S3 credentials require role_arn".into(),
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 }
 
-/// S3-facing object store. Without `live`, uses an in-process memory backend so
-/// unit tests never call the network.
 pub struct S3ObjectStore {
-    pub config: S3Config,
-    backend: Arc<dyn ObjectStore>,
+    inner: OpendalObjectStore,
 }
 
 impl S3ObjectStore {
-    /// Fake/local backend for CI (no AWS credentials required).
-    pub fn fake(config: S3Config) -> Self {
-        let backend = Arc::new(
-            MemoryObjectStore::new(config.signing_key.clone())
-                .with_proxy_base(config.public_base_url.clone()),
-        );
-        Self { config, backend }
+    pub fn connect(config: S3Config) -> Result<Self, ObjectStoreError> {
+        config.validate()?;
+        let backend = ObjectBackendRef {
+            provider: "s3".into(),
+            fingerprint: Self::fingerprint(&config),
+        };
+        let mut builder = S3::default()
+            .bucket(config.bucket.trim())
+            .region(config.region.trim())
+            .root(config.prefix.trim_matches('/'));
+        if let Some(endpoint) = config.endpoint.as_deref() {
+            builder = builder.endpoint(endpoint.trim().trim_end_matches('/'));
+        }
+        if config.addressing_style == S3AddressingStyle::VirtualHost {
+            builder = builder.enable_virtual_host_style();
+        }
+        match config.credential_mode {
+            S3CredentialMode::Ambient => {}
+            S3CredentialMode::Static | S3CredentialMode::AssumeRole => {
+                if let (Some(access_key), Some(secret_key)) = (
+                    config.access_key_id.as_deref(),
+                    config.secret_access_key.as_deref(),
+                ) {
+                    builder = builder
+                        .access_key_id(access_key)
+                        .secret_access_key(secret_key);
+                    if let Some(token) = config.session_token.as_deref() {
+                        builder = builder.session_token(token);
+                    }
+                }
+            }
+        }
+        if config.credential_mode == S3CredentialMode::AssumeRole {
+            builder = builder.role_arn(config.role_arn.as_deref().unwrap_or_default());
+            if let Some(external_id) = config.external_id.as_deref() {
+                builder = builder.external_id(external_id);
+            }
+        }
+        let operator = Operator::new(builder).map_err(map_opendal_error)?.finish();
+        Ok(Self {
+            inner: OpendalObjectStore::new(operator, backend),
+        })
     }
 
-    pub fn object_key_for(&self, filename: &str) -> Result<ObjectKey, ObjectStoreError> {
-        let ext = std::path::Path::new(filename)
-            .extension()
-            .and_then(|e| e.to_str())
-            .ok_or_else(|| ObjectStoreError::Invalid("missing extension".into()))?;
-        Ok(ObjectKey::generate(&self.config.prefix, ext))
+    pub fn backend_ref(&self) -> &ObjectBackendRef {
+        self.inner.backend_ref()
+    }
+
+    pub fn fingerprint(config: &S3Config) -> String {
+        let identity = format!(
+            "s3|{}|{}|{}|{}|{}|{}",
+            config.endpoint.as_deref().unwrap_or("aws-default"),
+            config.bucket.trim(),
+            config.region.trim(),
+            config.prefix.trim_matches('/'),
+            config.addressing_style.as_str(),
+            config.allow_http,
+        );
+        format!("s3:{}", hex::encode(Sha256::digest(identity.as_bytes())))
     }
 }
 
 impl ObjectStore for S3ObjectStore {
     fn put<'a>(&'a self, object: PutObject) -> ObjectStoreFuture<'a, ObjectMetadata> {
-        self.backend.put(object)
+        self.inner.put(object)
     }
 
-    fn get_bytes<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, Vec<u8>> {
-        self.backend.get_bytes(key)
-    }
-
-    fn head<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectMetadata> {
-        self.backend.head(key)
-    }
-
-    fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()> {
-        self.backend.delete(key)
-    }
-
-    fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
-        // Prefer SDK presign when `live` is enabled; fake path delegates.
-        self.backend.sign_upload(req)
-    }
-
-    fn sign_download<'a>(
+    fn put_stream<'a>(
         &'a self,
-        req: SignDownloadRequest,
-    ) -> ObjectStoreFuture<'a, SignedDownload> {
-        self.backend.sign_download(req)
-    }
-}
-
-#[cfg(feature = "live")]
-impl S3ObjectStore {
-    pub async fn connect_live(config: S3Config) -> Result<Self, ObjectStoreError> {
-        let mut loader = aws_config::defaults(aws_config::BehaviorVersion::latest())
-            .region(aws_config::Region::new(config.region.clone()));
-        if let Some(endpoint) = &config.endpoint {
-            loader = loader.endpoint_url(endpoint);
-        }
-        let sdk_config = loader.load().await;
-        let client = aws_sdk_s3::Client::new(&sdk_config);
-        Ok(Self::from_live_client(config, client))
+        key: ObjectKey,
+        content_type: String,
+        max_bytes: u64,
+        body: ObjectByteStream,
+    ) -> ObjectStoreFuture<'a, ObjectMetadata> {
+        self.inner.put_stream(key, content_type, max_bytes, body)
     }
 
-    /// Build a live client with static credentials (unit tests / deterministic signing).
-    /// Never labels unsigned URLs as presigned.
-    pub async fn connect_static(
-        config: S3Config,
-        access_key: impl Into<String>,
-        secret_key: impl Into<String>,
-    ) -> Result<Self, ObjectStoreError> {
-        use aws_credential_types::Credentials;
-        use aws_sdk_s3::config::SharedCredentialsProvider;
-
-        let creds = Credentials::new(
-            access_key,
-            secret_key,
-            None,
-            None,
-            "forge-storage-s3-static",
-        );
-        let mut builder = aws_sdk_s3::Config::builder()
-            .behavior_version(aws_config::BehaviorVersion::latest())
-            .region(aws_config::Region::new(config.region.clone()))
-            .credentials_provider(SharedCredentialsProvider::new(creds));
-        if let Some(endpoint) = &config.endpoint {
-            builder = builder.endpoint_url(endpoint);
-        }
-        let client = aws_sdk_s3::Client::from_conf(builder.build());
-        Ok(Self::from_live_client(config, client))
-    }
-
-    fn from_live_client(config: S3Config, client: aws_sdk_s3::Client) -> Self {
-        let backend = Arc::new(LiveS3Backend {
-            client,
-            bucket: config.bucket.clone(),
-        });
-        Self { config, backend }
-    }
-}
-
-#[cfg(feature = "live")]
-struct LiveS3Backend {
-    client: aws_sdk_s3::Client,
-    bucket: String,
-}
-
-#[cfg(feature = "live")]
-impl ObjectStore for LiveS3Backend {
-    fn put<'a>(&'a self, object: PutObject) -> ObjectStoreFuture<'a, ObjectMetadata> {
-        Box::pin(async move {
-            let sha = hex::encode(Sha256::digest(&object.bytes));
-            self.client
-                .put_object()
-                .bucket(&self.bucket)
-                .key(object.key.as_str())
-                .content_type(&object.content_type)
-                .body(object.bytes.clone().into())
-                .send()
-                .await
-                .map_err(|e| ObjectStoreError::Backend(e.to_string()))?;
-            Ok(ObjectMetadata {
-                key: object.key,
-                size: object.bytes.len() as u64,
-                content_type: object.content_type,
-                sha256: sha,
-                created_at_unix_ms: now_unix_ms(),
-                tags: Default::default(),
-            })
-        })
-    }
-
-    fn get_bytes<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, Vec<u8>> {
-        Box::pin(async move {
-            let out = self
-                .client
-                .get_object()
-                .bucket(&self.bucket)
-                .key(key.as_str())
-                .send()
-                .await
-                .map_err(|e| ObjectStoreError::NotFound(format!("{key}: {e}")))?;
-            let bytes = out
-                .body
-                .collect()
-                .await
-                .map_err(|e| ObjectStoreError::Backend(e.to_string()))?
-                .into_bytes()
-                .to_vec();
-            Ok(bytes)
-        })
+    fn open<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectRead> {
+        self.inner.open(key)
     }
 
     fn head<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ObjectMetadata> {
-        Box::pin(async move {
-            let out = self
-                .client
-                .head_object()
-                .bucket(&self.bucket)
-                .key(key.as_str())
-                .send()
-                .await
-                .map_err(|e| ObjectStoreError::NotFound(format!("{key}: {e}")))?;
-            Ok(ObjectMetadata {
-                key: key.clone(),
-                size: out.content_length().unwrap_or(0) as u64,
-                content_type: out
-                    .content_type()
-                    .unwrap_or("application/octet-stream")
-                    .to_string(),
-                sha256: String::new(),
-                created_at_unix_ms: now_unix_ms(),
-                tags: Default::default(),
-            })
-        })
+        self.inner.head(key)
     }
 
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> ObjectStoreFuture<'a, ()> {
-        Box::pin(async move {
-            self.client
-                .delete_object()
-                .bucket(&self.bucket)
-                .key(key.as_str())
-                .send()
-                .await
-                .map_err(|e| ObjectStoreError::Backend(e.to_string()))?;
-            Ok(())
-        })
+        self.inner.delete(key)
     }
 
     fn sign_upload<'a>(&'a self, req: SignUploadRequest) -> ObjectStoreFuture<'a, SignedUpload> {
         Box::pin(async move {
-            let ttl = require_positive_ttl(req.ttl)?;
-            let presigning = aws_sdk_s3::presigning::PresigningConfig::expires_in(ttl)
-                .map_err(|e| ObjectStoreError::Invalid(format!("presign ttl: {e}")))?;
-            let signed = self
-                .client
-                .put_object()
-                .bucket(&self.bucket)
-                .key(req.key.as_str())
+            if req.ttl.is_zero() {
+                return Err(ObjectStoreError::Invalid(
+                    "upload ttl must be greater than zero".into(),
+                ));
+            }
+            let presigned = self
+                .inner
+                .operator()
+                .presign_write_with(req.key.as_str(), req.ttl)
                 .content_type(&req.content_type)
-                .presigned(presigning)
                 .await
-                .map_err(|e| ObjectStoreError::Backend(e.to_string()))?;
-            let url = signed.uri().to_string();
-            assert_presigned_url(&url)?;
+                .map_err(map_opendal_error)?;
+            if presigned.method() != http::Method::PUT {
+                return Err(ObjectStoreError::Backend(
+                    "S3 presigner returned a non-PUT request".into(),
+                ));
+            }
+            let url = presigned.uri().to_string();
+            if !url.contains("X-Amz-Algorithm=")
+                || !url.contains("X-Amz-Credential=")
+                || !url.contains("X-Amz-Signature=")
+            {
+                return Err(ObjectStoreError::Backend(
+                    "S3 presigner returned an unsigned URL".into(),
+                ));
+            }
+            let headers = presigned
+                .header()
+                .iter()
+                .filter_map(|(name, value)| {
+                    value
+                        .to_str()
+                        .ok()
+                        .map(|value| (name.as_str().to_ascii_lowercase(), value.to_string()))
+                })
+                .collect::<BTreeMap<_, _>>();
             Ok(SignedUpload {
-                key: req.key.clone(),
+                key: req.key,
+                delivery: UploadDelivery::Direct,
                 url,
-                expires_at_unix_ms: now_unix_ms() + ttl.as_millis() as u64,
+                expires_at_unix_ms: forge_contracts::storage::now_unix_ms()
+                    .saturating_add(req.ttl.as_millis() as u64),
                 content_type: req.content_type,
                 max_bytes: req.max_bytes,
-                headers: Default::default(),
+                headers,
             })
         })
     }
-
-    fn sign_download<'a>(
-        &'a self,
-        req: SignDownloadRequest,
-    ) -> ObjectStoreFuture<'a, SignedDownload> {
-        Box::pin(async move {
-            let ttl = require_positive_ttl(req.ttl)?;
-            let presigning = aws_sdk_s3::presigning::PresigningConfig::expires_in(ttl)
-                .map_err(|e| ObjectStoreError::Invalid(format!("presign ttl: {e}")))?;
-            let signed = self
-                .client
-                .get_object()
-                .bucket(&self.bucket)
-                .key(req.key.as_str())
-                .presigned(presigning)
-                .await
-                .map_err(|e| ObjectStoreError::Backend(e.to_string()))?;
-            let url = signed.uri().to_string();
-            assert_presigned_url(&url)?;
-            Ok(SignedDownload {
-                key: req.key.clone(),
-                url,
-                expires_at_unix_ms: now_unix_ms() + ttl.as_millis() as u64,
-                via_proxy: req.sensitive,
-            })
-        })
-    }
-}
-
-#[cfg(feature = "live")]
-fn require_positive_ttl(ttl: Duration) -> Result<Duration, ObjectStoreError> {
-    if ttl.is_zero() {
-        return Err(ObjectStoreError::Invalid(
-            "presign ttl must be greater than zero".into(),
-        ));
-    }
-    Ok(ttl)
-}
-
-#[cfg(feature = "live")]
-fn assert_presigned_url(url: &str) -> Result<(), ObjectStoreError> {
-    let ok = url.contains("X-Amz-Algorithm=")
-        && url.contains("X-Amz-Credential=")
-        && url.contains("X-Amz-Signature=");
-    if ok {
-        Ok(())
-    } else {
-        Err(ObjectStoreError::Backend(
-            "refusing to label unsigned URL as presigned".into(),
-        ))
-    }
-}
-
-/// Helper used by ignored live tests.
-pub fn default_ttl() -> Duration {
-    Duration::from_secs(300)
 }
