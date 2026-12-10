@@ -17,7 +17,7 @@
 | 用途 | 命令 |
 |---|---|
 | 类型检查 | `pnpm --pm-on-fail=ignore --filter forge-admin-web exec tsc --noEmit` |
-| 单测 | `pnpm --pm-on-fail=ignore --filter forge-admin-web exec vitest run` |
+| 单测 | `$env:NODE_OPTIONS="--max-old-space-size=6144"; pnpm --pm-on-fail=ignore --filter forge-admin-web exec vitest run --maxWorkers=4` |
 | 依赖图 | `pnpm --pm-on-fail=ignore --filter forge-admin-web exec depcruise src --config .dependency-cruiser.cjs` |
 | 契约门禁 | `node scripts/check-admin-frontends.mjs` |
 | 前端隔离 | `pwsh -NoProfile -File scripts/check-frontend-isolation.ps1` |
