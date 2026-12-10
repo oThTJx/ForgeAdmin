@@ -6,9 +6,23 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import i18n from "@/core/i18n";
 import { HeaderActions } from "../../src/layout/HeaderActions";
 
-vi.mock("@refinedev/core", () => ({
-  useGetIdentity: () => ({ data: { name: "admin", id: "1" } }),
-  useLogout: () => ({ mutate: vi.fn() }),
+vi.mock("@/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/core")>();
+  return {
+    ...actual,
+    useIdentity: () => ({ data: { name: "admin", id: "1" } }),
+  };
+});
+
+vi.mock("@/runtime/auth/auth-provider", () => ({
+  useAuth: () => ({
+    logout: vi.fn(),
+    login: vi.fn(),
+    identity: null,
+    isLoading: false,
+    isAuthenticated: true,
+    refetch: vi.fn(),
+  }),
 }));
 
 vi.mock("@/runtime/forge-client", () => ({

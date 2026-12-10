@@ -7,8 +7,8 @@ import {
   SearchOutlined,
   SettingOutlined,
 } from "@ant-design/icons";
+import { useAuth } from "@/runtime/auth/auth-provider";
 import type { MenuItem } from "@/core";
-import { useLogout } from "@refinedev/core";
 import { Empty, Input, Modal, type InputRef } from "antd";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -43,7 +43,7 @@ export function CommandPalette({
   const { flat } = useMenus();
   const { tabs, openTab, refreshTab } = useTabs();
   const { effectiveDark, update, lock } = useThemeSettings();
-  const { mutate: logout } = useLogout();
+  const { logout } = useAuth();
   const { compact } = useCompactLayout();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);

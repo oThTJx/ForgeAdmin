@@ -65,8 +65,15 @@ vi.mock("@/ui/compact", () => ({
   useCompactLayout: () => ({ compact: false }),
 }));
 
-vi.mock("@refinedev/core", () => ({
-  useLogout: () => ({ mutate: vi.fn() }),
+vi.mock("@/runtime/auth/auth-provider", () => ({
+  useAuth: () => ({
+    logout: vi.fn(),
+    login: vi.fn(),
+    identity: null,
+    isLoading: false,
+    isAuthenticated: true,
+    refetch: vi.fn(),
+  }),
 }));
 
 describe("CommandPalette", () => {

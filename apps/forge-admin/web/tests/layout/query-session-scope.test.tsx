@@ -3,9 +3,13 @@ import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QuerySessionScope } from "../../src/layout/QuerySessionScope";
 
-vi.mock("@refinedev/core", () => ({
-  useGetIdentity: () => ({ data: { id: "user-b" }, isLoading: false }),
-}));
+vi.mock("@/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/core")>();
+  return {
+    ...actual,
+    useIdentity: () => ({ data: { id: "user-b" }, isLoading: false }),
+  };
+});
 
 describe("QuerySessionScope", () => {
   afterEach(() => sessionStorage.clear());

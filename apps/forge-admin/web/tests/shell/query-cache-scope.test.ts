@@ -52,7 +52,7 @@ describe("tab-driven cache invalidation", () => {
 
   it("keeps clearQueryCache for logout only", () => {
     const provider = fs.readFileSync(
-      path.resolve(HERE, "../../src/app/forge-provider.ts"),
+      path.resolve(HERE, "../../src/runtime/auth/auth-provider.tsx"),
       "utf8",
     );
     expect(provider).toMatch(/clearQueryCache/);

@@ -5,10 +5,11 @@ import {
   ThunderboltOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { useLogin } from "@refinedev/core";
 import { Alert, Button, Form, Input, Modal, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router";
+import { useAuth } from "@/runtime/auth/auth-provider";
 import {
   SliderCaptcha,
   type SliderCaptchaChallenge,
@@ -45,8 +46,10 @@ function defaultMfaMode(factors: string[]): MfaMode {
 }
 
 export function LoginPage() {
-  const { mutateAsync: login, isPending } = useLogin<LoginVars>();
+  const { login } = useAuth();
+  const navigate = useNavigate();
   const { t } = useTranslation();
+  const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [captchaRequired, setCaptchaRequired] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -103,28 +106,29 @@ export function LoginPage() {
   }, []);
 
   // Previously signed-in on this browser → enter the app. Cookie is verified by
-  // Authenticated check there (not on this page), so cold guests never hit /auth/me.
+  // RequireAuth there (not on this page), so cold guests never hit /auth/me.
   useEffect(() => {
     if (!hasSessionHint()) return;
     const params = new URLSearchParams(window.location.search);
     const to = params.get("to");
     const target =
       to && to.startsWith("/") && !to.startsWith("//") ? to : "/dashboard";
-    window.location.replace(target);
-  }, []);
+    navigate(target, { replace: true });
+  }, [navigate]);
 
   const finishAfterSession = useCallback(async () => {
     const params = new URLSearchParams(window.location.search);
     const to = params.get("to");
     const target =
       to && to.startsWith("/") && !to.startsWith("//") ? to : "/dashboard";
-    window.location.assign(target);
-  }, []);
+    navigate(target, { replace: true });
+  }, [navigate]);
 
   const submitLogin = useCallback(
     async (values: FormValues, ticket?: string | null) => {
       if (loggingIn.current) return;
       loggingIn.current = true;
+      setIsPending(true);
       setError(null);
       try {
         await login({
@@ -156,6 +160,7 @@ export function LoginPage() {
         );
       } finally {
         loggingIn.current = false;
+        setIsPending(false);
         pendingRef.current = null;
       }
     },

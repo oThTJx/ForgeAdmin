@@ -27,9 +27,13 @@ const mocks = vi.hoisted(() => ({
   readyRequest: vi.fn(),
 }));
 
-vi.mock("@refinedev/core", () => ({
-  useGetIdentity: () => ({ data: { name: "admin", id: "1" } }),
-}));
+vi.mock("@/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/core")>();
+  return {
+    ...actual,
+    useIdentity: () => ({ data: { name: "admin", id: "1" } }),
+  };
+});
 
 vi.mock("@/runtime/forge-client", () => ({
   adminApi: {

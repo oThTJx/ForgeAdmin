@@ -1,4 +1,5 @@
 import { createAdminApi, createApiClient, createAuthApi } from "@/core";
+import { bindIdentityAuthApi } from "@/core/auth/identity-query";
 import i18n from "@/core/i18n";
 
 /** Prefer Vite/nginx proxy (`/api` → :3020). Override with absolute `VITE_API_URL`. */
@@ -13,4 +14,5 @@ export const client = createApiClient({
 });
 
 export const authApi = createAuthApi(client);
+bindIdentityAuthApi(authApi);
 export const adminApi = createAdminApi(client);

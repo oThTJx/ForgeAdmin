@@ -1,8 +1,8 @@
 import { LockOutlined, SafetyCertificateOutlined, UserOutlined } from "@ant-design/icons";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
-import { useLogout } from "@refinedev/core";
 import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/runtime/auth/auth-provider";
 import {
   App,
   Avatar,
@@ -56,7 +56,7 @@ type ApiKeyRow = {
 export default function ProfilePage() {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
-  const { mutate: logout } = useLogout();
+  const { logout } = useAuth();
   const [saving, setSaving] = useState(false);
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [keyOpen, setKeyOpen] = useState(false);
