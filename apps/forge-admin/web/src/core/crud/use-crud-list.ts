@@ -3,10 +3,11 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ListFilterValues } from "@/core/query/list-filters";
 import {
   invalidateResourceLists,
+  pruneListPages,
   resourceListKey,
   type ResourceListInput,
   type ResourceSort,
@@ -91,6 +92,10 @@ export function useCrudList<T>(
     retry: false,
     placeholderData: keepPreviousData,
   });
+
+  useEffect(() => {
+    pruneListPages(queryClient, resource.schemaId, queryKey);
+  }, [queryClient, queryKey, resource.schemaId]);
 
   const setPage = useCallback((next: number) => {
     setPageState(next);

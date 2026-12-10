@@ -64,3 +64,19 @@ export function invalidateResourceLists(
     queryKey: resourceListPrefix(resourceId),
   });
 }
+
+/**
+ * Drop stale pagination entries for a resource, keeping only `keepKey`.
+ * Without this, each page flip leaves another cache row forever (or until gcTime).
+ */
+export function pruneListPages(
+  client: QueryClient,
+  resourceId: string,
+  keepKey: QueryKey,
+): void {
+  const keep = JSON.stringify(keepKey);
+  client.removeQueries({
+    queryKey: resourceListPrefix(resourceId),
+    predicate: (query) => JSON.stringify(query.queryKey) !== keep,
+  });
+}

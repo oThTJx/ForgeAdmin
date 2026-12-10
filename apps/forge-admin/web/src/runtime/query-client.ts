@@ -17,7 +17,9 @@ export const ADMIN_QUERY_CLIENT_CONFIG: QueryClientConfig = {
       refetchOnMount: false,
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
-      gcTime: Infinity, // P3: bound to a finite window
+      // Bound inactive keep-alive cache growth; pages that need sticky data
+      // override via queryPolicy.
+      gcTime: 10 * 60_000,
     },
   },
 };

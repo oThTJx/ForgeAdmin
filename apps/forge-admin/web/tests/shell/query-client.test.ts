@@ -8,4 +8,11 @@ describe("ADMIN_QUERY_CLIENT_CONFIG", () => {
     expect(queries?.refetchOnWindowFocus).toBe(false);
     expect(queries?.refetchOnReconnect).toBe(false);
   });
+
+  it("keeps a finite gcTime so inactive query data can expire", () => {
+    const gcTime = ADMIN_QUERY_CLIENT_CONFIG.defaultOptions?.queries?.gcTime;
+    expect(typeof gcTime).toBe("number");
+    expect(gcTime).toBeGreaterThan(0);
+    expect(Number.isFinite(gcTime as number)).toBe(true);
+  });
 });
