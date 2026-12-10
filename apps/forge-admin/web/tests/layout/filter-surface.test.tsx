@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import { FilterSurface } from "../../src/layout/compact/FilterSurface";
+import { FilterSurface } from "@/ui/compact/FilterSurface";
 
 afterEach(() => cleanup());
 

@@ -1,12 +1,12 @@
 import { ReloadOutlined } from "@ant-design/icons";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
-import { useQueryErrorNotice } from "@/shell/use-query-error-notice";
+import { useQueryErrorNotice } from "@/runtime/use-query-error-notice";
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Space, Table, Tag, Typography } from "antd";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "../../../components/AdminPage";
+import { AdminPage } from "@/ui/AdminPage";
 import { adminApi } from "@/runtime/forge-client";
 
 type McpTool = {

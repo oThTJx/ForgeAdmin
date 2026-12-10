@@ -24,7 +24,7 @@ import {
 } from "antd";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "../components/AdminPage";
+import { AdminPage } from "@/ui/AdminPage";
 import { authApi, client } from "@/runtime/forge-client";
 
 type PasswordForm = { old_password: string; new_password: string; confirm: string };

@@ -94,7 +94,7 @@ vi.mock("@/runtime/tab-context", async () => {
   };
 });
 
-vi.mock("../../src/registry", () => ({
+vi.mock("@/runtime/registry", () => ({
   componentRegistry: {
     dashboard: () => {
       renderCounts.dashboard += 1;

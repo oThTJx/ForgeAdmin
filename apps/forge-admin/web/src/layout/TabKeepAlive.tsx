@@ -9,14 +9,14 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminState } from "../components/AdminState";
-import { PageSkeleton } from "../components/skeletons";
+import { AdminState } from "@/ui/AdminState";
+import { PageSkeleton } from "@/ui/skeletons";
 import { resolveI18n } from "@/core/i18n";
 import { useMenus } from "@/runtime/menu-context";
-import { componentRegistry } from "../registry";
-import { pageArchetype } from "../shell/page-archetypes";
-import { retryComponent } from "../shell/lazy-page";
-import { addVisit, isPaneMounted, pruneVisits } from "../shell/tab-visits";
+import { componentRegistry } from "@/runtime/registry";
+import { pageArchetype } from "@/runtime/page-archetypes";
+import { retryComponent } from "@/runtime/lazy-page";
+import { addVisit, isPaneMounted, pruneVisits } from "@/runtime/tab-visits";
 import { TabActiveContext, useTabs, type AppTab } from "@/runtime/tab-context";
 import { IframePane } from "./IframePane";
 import { TabErrorBoundary } from "./TabErrorBoundary";

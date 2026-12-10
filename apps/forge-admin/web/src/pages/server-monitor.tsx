@@ -22,14 +22,14 @@ import {
 } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "../components/AdminPage";
-import { AdminState } from "../components/AdminState";
-import { PageSkeleton } from "../components/skeletons";
+import { AdminPage } from "@/ui/AdminPage";
+import { AdminState } from "@/ui/AdminState";
+import { PageSkeleton } from "@/ui/skeletons";
 import { adminApi } from "@/runtime/forge-client";
-import { tableLoading } from "../shell/table-loading";
-import { useAsyncResource } from "../shell/use-async-resource";
-import { usePageVisible } from "../shell/use-page-visible";
-import { usePolling } from "../shell/use-polling";
+import { tableLoading } from "@/runtime/table-loading";
+import { useAsyncResource } from "@/runtime/use-async-resource";
+import { usePageVisible } from "@/runtime/use-page-visible";
+import { usePolling } from "@/runtime/use-polling";
 
 type DiskRow = MonitorSnapshot["disks"][number];
 

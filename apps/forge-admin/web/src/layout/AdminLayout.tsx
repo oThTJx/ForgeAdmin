@@ -13,12 +13,12 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
-import { SchemaDriftBanner } from "../components/SchemaDriftBanner";
+import { SchemaDriftBanner } from "@/ui/SchemaDriftBanner";
 import { useMenus } from "@/runtime/menu-context";
-import { prefetchComponent } from "../shell/prefetch";
+import { prefetchComponent } from "@/runtime/prefetch";
 import { useTabs } from "@/runtime/tab-context";
 import { useThemeSettings } from "@/runtime/theme-context";
-import { useCompactLayout } from "./compact";
+import { useCompactLayout } from "@/ui/compact";
 import { CommandPalette } from "./CommandPalette";
 import { HeaderActions } from "./HeaderActions";
 import { LockScreen } from "./LockScreen";

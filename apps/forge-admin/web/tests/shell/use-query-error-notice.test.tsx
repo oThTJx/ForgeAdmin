@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { useQueryErrorNotice } from "../../src/shell/use-query-error-notice";
+import { useQueryErrorNotice } from "@/runtime/use-query-error-notice";
 
 describe("useQueryErrorNotice", () => {
   it("notifies once per query error", () => {

@@ -8,8 +8,8 @@ import { App, Button, Skeleton } from "antd";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { AdminState } from "@/components/AdminState";
-import type { useAsyncResource } from "@/shell/use-async-resource";
+import { AdminState } from "@/ui/AdminState";
+import type { useAsyncResource } from "@/runtime/use-async-resource";
 import {
   isExclusiveDefaultKind,
   localize,

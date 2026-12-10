@@ -1,4 +1,4 @@
-import type { OverflowAction } from "../../layout/compact";
+import type { OverflowAction } from "@/ui/compact";
 
 export function buildCrudOverflowActions(input: {
   allowCreate: boolean;

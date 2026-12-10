@@ -3,12 +3,12 @@ import { App, Button, Drawer, Form, Input, Modal, Select, Space, Table, Tag, Typ
 import { DIALOG_WIDTHS } from "@/core";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "../../../components/AdminPage";
-import { AdminState } from "../../../components/AdminState";
+import { AdminPage } from "@/ui/AdminPage";
+import { AdminState } from "@/ui/AdminState";
 import { adminApi } from "@/runtime/forge-client";
-import { ListSurfacePending } from "../../../shell/list-surface";
-import { tableLoading } from "../../../shell/table-loading";
-import { useAsyncResource } from "../../../shell/use-async-resource";
+import { ListSurfacePending } from "@/ui/list-surface";
+import { tableLoading } from "@/runtime/table-loading";
+import { useAsyncResource } from "@/runtime/use-async-resource";
 import type { RunArtifactRow, RunRow, RunStepRow } from "@/core/http/admin-api";
 
 export function RunsPage() {

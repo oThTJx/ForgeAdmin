@@ -37,8 +37,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { AdminState } from "../../components/AdminState";
-import { MenuIcon } from "../../components/icon";
+import { AdminState } from "@/ui/AdminState";
+import { MenuIcon } from "@/ui/icon";
 import { filterMenuTree, menuNodeToWrite, siblingIds } from "./menu-admin-model";
 import { useMenuMutations } from "./use-menus-admin";
 

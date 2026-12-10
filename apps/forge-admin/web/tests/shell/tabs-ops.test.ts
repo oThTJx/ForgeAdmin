@@ -6,7 +6,7 @@ import {
   reorderTabList,
   retainAllowedTabs,
   tabPathAfterClose,
-} from "../../src/shell/tabs-ops";
+} from "@/runtime/tabs-ops";
 
 const tabs = [
   { path: "/dashboard", closable: false },

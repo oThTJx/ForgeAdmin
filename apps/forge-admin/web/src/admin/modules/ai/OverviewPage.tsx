@@ -9,8 +9,8 @@ import {
 } from "@ant-design/icons";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
-import { AdminPage } from "@/components/AdminPage";
-import { useQueryErrorNotice } from "@/shell/use-query-error-notice";
+import { AdminPage } from "@/ui/AdminPage";
+import { useQueryErrorNotice } from "@/runtime/use-query-error-notice";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, App, Button } from "antd";
 import { useTranslation } from "react-i18next";

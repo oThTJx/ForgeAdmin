@@ -31,10 +31,10 @@ const ROOT = resolve(
 const WEB = {
   name: "forge-admin-web",
   dir: "apps/forge-admin/web",
-  registry: "src/registry.tsx",
+  registry: "src/runtime/registry.ts",
 };
 
-/** Schema resource id â†?shell component key (or null = custom / embedded page). */
+/** Schema resource id â†’ shell component key (or null = custom / embedded page). */
 const RESOURCE_COMPONENT_MAP = {
   activities: "biz.crm.activities",
   contacts: "biz.crm.contacts",
@@ -355,7 +355,7 @@ function collectI18nKeys(source) {
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/([,{]\s*)([A-Za-z_][\w]*)(\s*:)/g, '$1"$2"$3')
       .replace(/,(\s*[}\]])/g, "$1");
-    // Do not globally rewrite apostrophes â€?they break contractions inside strings.
+    // Do not globally rewrite apostrophes â€” they break contractions inside strings.
     try {
       const parsed = JSON.parse(jsonish);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -470,7 +470,7 @@ function checkWeb(schema) {
     fail(`${WEB.name} still has legacy src/admin-vue`);
   }
 
-  const manifest = read(`${base}/src/shell/manifest.ts`);
+  const manifest = read(`${base}/src/runtime/manifest.ts`);
   if (manifest) {
     if (!manifest.includes("ADMIN_SCHEMA_CHECKSUM")) {
       fail(`${WEB.name} manifest missing ADMIN_SCHEMA_CHECKSUM`);
@@ -562,7 +562,7 @@ function checkWeb(schema) {
       ) {
         continue;
       }
-      // Registry uses `./pages/foo` â€?check that form.
+      // Registry uses `./pages/foo` â€” check that form.
       if (registrySrc.includes(`./pages/${stem}`)) continue;
       fail(`${WEB.name} orphan page src/pages/${name} (not in registry)`);
     }
@@ -659,7 +659,7 @@ function pathCovered(documented, prefix, opts = {}) {
 }
 
 /**
- * Assert each registry page has â‰? OpenAPI path prefix (Task 35 / C12).
+ * Assert each registry page has â‰¥1 OpenAPI path prefix (Task 35 / C12).
  * Skips feature-gated keys absent from the current schema map.
  */
 function checkPageOpenApiMatrix(schema, componentKeys, schemaMappedKeys) {
@@ -698,7 +698,7 @@ function checkPageOpenApiMatrix(schema, componentKeys, schemaMappedKeys) {
       continue;
     }
     if (!componentKeys.has(key) && !SHELL_ONLY_KEYS.has(key)) {
-      // Not in this product web registry â€?skip (fixtures / strip builds).
+      // Not in this product web registry â€” skip (fixtures / strip builds).
       continue;
     }
     if (!componentKeys.has(key) && SHELL_ONLY_KEYS.has(key)) {

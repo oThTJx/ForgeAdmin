@@ -10,12 +10,12 @@ import {
 import { App, Button, Form, Input, Select, Space, Table, Tag, Typography } from "antd";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "../components/AdminPage";
-import { AdminState } from "../components/AdminState";
+import { AdminPage } from "@/ui/AdminPage";
+import { AdminState } from "@/ui/AdminState";
 import { adminApi } from "@/runtime/forge-client";
-import { ListSurfacePending } from "../shell/list-surface";
-import { tableLoading } from "../shell/table-loading";
-import { useAsyncResource } from "../shell/use-async-resource";
+import { ListSurfacePending } from "@/ui/list-surface";
+import { tableLoading } from "@/runtime/table-loading";
+import { useAsyncResource } from "@/runtime/use-async-resource";
 
 const PAGE_SIZE = 50;
 

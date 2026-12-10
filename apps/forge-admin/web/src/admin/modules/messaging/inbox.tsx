@@ -24,12 +24,12 @@ import {
 } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "../../../components/AdminPage";
-import { AdminState } from "../../../components/AdminState";
+import { AdminPage } from "@/ui/AdminPage";
+import { AdminState } from "@/ui/AdminState";
 import { adminApi } from "@/runtime/forge-client";
-import { ListSurfacePending } from "../../../shell/list-surface";
-import { tableLoading } from "../../../shell/table-loading";
-import { useAsyncResource } from "../../../shell/use-async-resource";
+import { ListSurfacePending } from "@/ui/list-surface";
+import { tableLoading } from "@/runtime/table-loading";
+import { useAsyncResource } from "@/runtime/use-async-resource";
 import { useTabs } from "@/runtime/tab-context";
 
 const LEVEL_COLOR: Record<string, string> = {

@@ -13,9 +13,9 @@ import {
 } from "antd";
 import { useEffect, useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { IconPicker } from "../../components/icon-picker";
-import { OverlayShell, useCompactLayout } from "../../layout/compact";
-import { shellManifest } from "../../shell/manifest";
+import { IconPicker } from "@/ui/icon-picker";
+import { OverlayShell, useCompactLayout } from "@/ui/compact";
+import { shellManifest } from "@/runtime/manifest";
 import {
   dirTreeOptions,
   emptyDraft,

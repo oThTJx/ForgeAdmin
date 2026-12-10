@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { componentRegistry } from "../../src/registry";
-import { PAGE_ARCHETYPES, pageArchetype } from "../../src/shell/page-archetypes";
+import { componentRegistry } from "@/runtime/registry";
+import { PAGE_ARCHETYPES, pageArchetype } from "@/runtime/page-archetypes";
 
 describe("page-archetypes", () => {
   it("classifies every registered page explicitly", () => {

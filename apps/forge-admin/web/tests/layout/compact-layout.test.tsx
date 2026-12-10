@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useCompactLayout } from "../../src/layout/compact/useCompactLayout";
+import { useCompactLayout } from "@/ui/compact/useCompactLayout";
 
 type Listener = (event: MediaQueryListEvent) => void;
 

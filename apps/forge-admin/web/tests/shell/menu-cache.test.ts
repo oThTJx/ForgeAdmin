@@ -4,7 +4,7 @@ import {
   clearCachedMenuTree,
   readCachedMenuTree,
   writeCachedMenuTree,
-} from "../../src/shell/menu-cache";
+} from "@/runtime/menu-cache";
 
 type WebStorage = {
   getItem: (key: string) => string | null;

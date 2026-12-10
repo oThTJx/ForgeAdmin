@@ -1,6 +1,6 @@
 import type { NavNode } from "@/core";
 import type { ReactNode } from "react";
-import { MenuIcon } from "../components/icon";
+import { MenuIcon } from "@/ui/icon";
 
 export type ProRoute = {
   path?: string;

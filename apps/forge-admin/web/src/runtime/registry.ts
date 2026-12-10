@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { createLazyPage } from "./shell/lazy-page";
+import { createLazyPage } from "./lazy-page";
 import { installRegistry } from "@/runtime/registry-handle";
 
 /**
@@ -11,124 +11,124 @@ import { installRegistry } from "@/runtime/registry-handle";
  * when the active schema includes that module's resource/component_key.
  */
 const page_biz_crm_activities = createLazyPage(() =>
-    import("./pages/crm").then((m) => m.CrmActivitiesPage),
+    import("../pages/crm").then((m) => m.CrmActivitiesPage),
   );
 const page_biz_crm_contacts = createLazyPage(() =>
-    import("./pages/crm").then((m) => m.CrmContactsPage),
+    import("../pages/crm").then((m) => m.CrmContactsPage),
   );
 const page_biz_crm_customers = createLazyPage(() =>
-    import("./pages/crm").then((m) => m.CrmCustomersPage),
+    import("../pages/crm").then((m) => m.CrmCustomersPage),
   );
 const page_biz_crm_opportunities = createLazyPage(() =>
-    import("./pages/crm").then((m) => m.CrmOpportunitiesPage),
+    import("../pages/crm").then((m) => m.CrmOpportunitiesPage),
   );
 const page_biz_crm_products = createLazyPage(() =>
-    import("./pages/crm").then((m) => m.CrmProductsPage),
+    import("../pages/crm").then((m) => m.CrmProductsPage),
   );
 const page_biz_orders = createLazyPage(() =>
-    import("./pages/orders").then((m) => m.OrderList),
+    import("../pages/orders").then((m) => m.OrderList),
   );
 const page_dashboard = createLazyPage(() =>
-    import("./pages/dashboard").then((m) => m.DashboardPage),
+    import("../pages/dashboard").then((m) => m.DashboardPage),
   );
 const page_member_users = createLazyPage(() =>
-    import("./pages/members").then((m) => m.MembersPage),
+    import("../pages/members").then((m) => m.MembersPage),
   );
 const page_monitor_audit = createLazyPage(() =>
-    import("./pages/audit").then((m) => m.AuditPage),
+    import("../pages/audit").then((m) => m.AuditPage),
   );
 const page_monitor_login_logs = createLazyPage(() =>
-    import("./pages/login-logs").then((m) => m.LoginLogsPage),
+    import("../pages/login-logs").then((m) => m.LoginLogsPage),
   );
 const page_monitor_server = createLazyPage(() =>
-    import("./pages/server-monitor").then((m) => m.ServerMonitorPage),
+    import("../pages/server-monitor").then((m) => m.ServerMonitorPage),
   );
 const page_monitor_sessions = createLazyPage(() =>
-    import("./pages/sessions").then((m) => m.SessionsPage),
+    import("../pages/sessions").then((m) => m.SessionsPage),
   );
 const page_ops_assistant = createLazyPage(() =>
-    import("./pages/assistant").then((m) => m.AssistantPage),
+    import("../pages/assistant").then((m) => m.AssistantPage),
   );
 const page_ops_files = createLazyPage(() =>
-    import("./pages/files").then((m) => m.FilesPage),
+    import("../pages/files").then((m) => m.FilesPage),
   );
 const page_ops_jobs = createLazyPage(() =>
-    import("./pages/jobs").then((m) => m.JobsPage),
+    import("../pages/jobs").then((m) => m.JobsPage),
   );
 const page_ops_kb = createLazyPage(() =>
-    import("./pages/kb").then((m) => m.KbPage),
+    import("../pages/kb").then((m) => m.KbPage),
   );
 const page_ops_messaging_campaigns = createLazyPage(() =>
-    import("./pages/messaging").then((m) => m.MessagingCampaignsPage),
+    import("../pages/messaging").then((m) => m.MessagingCampaignsPage),
   );
 const page_ops_messaging_deliveries = createLazyPage(() =>
-    import("./pages/messaging").then((m) => m.MessagingDeliveriesPage),
+    import("../pages/messaging").then((m) => m.MessagingDeliveriesPage),
   );
 const page_ops_messaging_inbox = createLazyPage(() =>
-    import("./pages/messaging").then((m) => m.MessagingInboxPage),
+    import("../pages/messaging").then((m) => m.MessagingInboxPage),
   );
 const page_ops_runs = createLazyPage(() =>
-    import("./pages/runs").then((m) => m.RunsPage),
+    import("../pages/runs").then((m) => m.RunsPage),
   );
 const page_profile = createLazyPage(() =>
-    import("./pages/profile").then((m) => m.ProfilePage),
+    import("../pages/profile").then((m) => m.ProfilePage),
   );
 const page_system_depts = createLazyPage(() =>
-    import("./pages/depts").then((m) => m.DeptsPage),
+    import("../pages/depts").then((m) => m.DeptsPage),
   );
 const page_system_dicts = createLazyPage(() =>
-    import("./pages/dicts").then((m) => m.DictsPage),
+    import("../pages/dicts").then((m) => m.DictsPage),
   );
 const page_system_infra_ai_connections = createLazyPage(() =>
-    import("./pages/ai").then((m) => m.AiConnectionsPage),
+    import("../pages/ai").then((m) => m.AiConnectionsPage),
   );
 const page_system_infra_ai_invocations = createLazyPage(() =>
-    import("./pages/ai").then((m) => m.AiInvocationsPage),
+    import("../pages/ai").then((m) => m.AiInvocationsPage),
   );
 const page_system_infra_ai_models = createLazyPage(() =>
-    import("./pages/ai").then((m) => m.AiModelsPage),
+    import("../pages/ai").then((m) => m.AiModelsPage),
   );
 const page_system_infra_ai_overview = createLazyPage(() =>
-    import("./pages/ai").then((m) => m.AiOverviewPage),
+    import("../pages/ai").then((m) => m.AiOverviewPage),
   );
 const page_system_infra_ai_prompts = createLazyPage(() =>
-    import("./pages/ai").then((m) => m.AiPromptsPage),
+    import("../pages/ai").then((m) => m.AiPromptsPage),
   );
 const page_system_infra_ai_routes = createLazyPage(() =>
-    import("./pages/ai").then((m) => m.AiRoutesPage),
+    import("../pages/ai").then((m) => m.AiRoutesPage),
   );
 const page_system_infra_ai_usage = createLazyPage(() =>
-    import("./pages/ai").then((m) => m.AiUsagePage),
+    import("../pages/ai").then((m) => m.AiUsagePage),
   );
 const page_system_infra_channels = createLazyPage(() =>
-    import("./pages/integrations").then((m) => m.ChannelsConfigPage),
+    import("../pages/integrations").then((m) => m.ChannelsConfigPage),
   );
 const page_system_infra_mail = createLazyPage(() =>
-    import("./pages/integrations").then((m) => m.MailConfigPage),
+    import("../pages/integrations").then((m) => m.MailConfigPage),
   );
 const page_system_infra_payment = createLazyPage(() =>
-    import("./pages/payment").then((m) => m.PaymentConfigPage),
+    import("../pages/payment").then((m) => m.PaymentConfigPage),
   );
 const page_system_infra_payment_operations = createLazyPage(() =>
-    import("./pages/payment").then((m) => m.PaymentOperationsPage),
+    import("../pages/payment").then((m) => m.PaymentOperationsPage),
   );
 const page_system_infra_sms = createLazyPage(() =>
-    import("./pages/integrations").then((m) => m.SmsConfigPage),
+    import("../pages/integrations").then((m) => m.SmsConfigPage),
   );
 const page_system_infra_storage = createLazyPage(() =>
-    import("./pages/integrations").then((m) => m.StorageConfigPage),
+    import("../pages/integrations").then((m) => m.StorageConfigPage),
   );
 const page_system_menus = createLazyPage(() =>
-    import("./pages/menus").then((m) => m.MenusPage),
+    import("../pages/menus").then((m) => m.MenusPage),
   );
 const page_system_params = createLazyPage(() =>
-    import("./pages/params").then((m) => m.ParamsPage),
+    import("../pages/params").then((m) => m.ParamsPage),
   );
 const page_system_roles = createLazyPage(() =>
-    import("./pages/roles").then((m) => m.RolesPage),
+    import("../pages/roles").then((m) => m.RolesPage),
   );
 const page_system_users = createLazyPage(() =>
-    import("./pages/users").then((m) => m.UsersPage),
+    import("../pages/users").then((m) => m.UsersPage),
   );
 
 export const componentRegistry: Record<string, ComponentType> = {

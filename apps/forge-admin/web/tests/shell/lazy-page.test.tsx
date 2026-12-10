@@ -1,7 +1,7 @@
 import { Component, Suspense, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createLazyPage, retryComponent } from "../../src/shell/lazy-page";
+import { createLazyPage, retryComponent } from "@/runtime/lazy-page";
 
 describe("createLazyPage", () => {
   afterEach(() => {

@@ -1,6 +1,6 @@
 import { Checkbox, Spin } from "antd";
 import type { ReactNode } from "react";
-import { ListSurfacePending } from "../../shell/list-surface";
+import { ListSurfacePending } from "@/ui/list-surface";
 
 export type ResourceCardField = {
   key: string;

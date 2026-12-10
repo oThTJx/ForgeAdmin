@@ -1,12 +1,12 @@
-export { useCompactLayout } from "./useCompactLayout";
+export { useCompactLayout } from "@/ui/compact/useCompactLayout";
 export {
   ActionOverflow,
   type ActionPriority,
   type OverflowAction,
-} from "./ActionOverflow";
-export { OverlayShell, type OverlayKind } from "./OverlayShell";
-export { FilterSurface } from "./FilterSurface";
+} from "@/ui/compact/ActionOverflow";
+export { OverlayShell, type OverlayKind } from "@/ui/compact/OverlayShell";
+export { FilterSurface } from "@/ui/compact/FilterSurface";
 export {
   ResourceListBody,
   type ResourceCardField,
-} from "./ResourceListBody";
+} from "@/ui/compact/ResourceListBody";

@@ -178,151 +178,151 @@ console.log(
 );
 
 // --- registry.tsx from active schema (Task 9) ---
-const registryPath = join(root, "src", "registry.tsx");
+const registryPath = join(root, "src", "runtime", "registry.ts");
 
 /** component_key → { importPath, exportName } */
 const IMPORT_CATALOG = {
-  dashboard: { importPath: "./pages/dashboard", exportName: "DashboardPage" },
-  "system.users": { importPath: "./pages/users", exportName: "UsersPage" },
-  "system.roles": { importPath: "./pages/roles", exportName: "RolesPage" },
-  "system.menus": { importPath: "./pages/menus", exportName: "MenusPage" },
-  "system.depts": { importPath: "./pages/depts", exportName: "DeptsPage" },
-  "system.dicts": { importPath: "./pages/dicts", exportName: "DictsPage" },
-  "system.params": { importPath: "./pages/params", exportName: "ParamsPage" },
+  dashboard: { importPath: "../pages/dashboard", exportName: "DashboardPage" },
+  "system.users": { importPath: "../pages/users", exportName: "UsersPage" },
+  "system.roles": { importPath: "../pages/roles", exportName: "RolesPage" },
+  "system.menus": { importPath: "../pages/menus", exportName: "MenusPage" },
+  "system.depts": { importPath: "../pages/depts", exportName: "DeptsPage" },
+  "system.dicts": { importPath: "../pages/dicts", exportName: "DictsPage" },
+  "system.params": { importPath: "../pages/params", exportName: "ParamsPage" },
   "monitor.sessions": {
-    importPath: "./pages/sessions",
+    importPath: "../pages/sessions",
     exportName: "SessionsPage",
   },
   "monitor.login_logs": {
-    importPath: "./pages/login-logs",
+    importPath: "../pages/login-logs",
     exportName: "LoginLogsPage",
   },
-  "monitor.audit": { importPath: "./pages/audit", exportName: "AuditPage" },
+  "monitor.audit": { importPath: "../pages/audit", exportName: "AuditPage" },
   "monitor.server": {
-    importPath: "./pages/server-monitor",
+    importPath: "../pages/server-monitor",
     exportName: "ServerMonitorPage",
   },
-  "ops.jobs": { importPath: "./pages/jobs", exportName: "JobsPage" },
-  "ops.files": { importPath: "./pages/files", exportName: "FilesPage" },
+  "ops.jobs": { importPath: "../pages/jobs", exportName: "JobsPage" },
+  "ops.files": { importPath: "../pages/files", exportName: "FilesPage" },
   "ops.messaging.inbox": {
-    importPath: "./pages/messaging",
+    importPath: "../pages/messaging",
     exportName: "MessagingInboxPage",
   },
   "ops.messaging.campaigns": {
-    importPath: "./pages/messaging",
+    importPath: "../pages/messaging",
     exportName: "MessagingCampaignsPage",
   },
   "ops.messaging.deliveries": {
-    importPath: "./pages/messaging",
+    importPath: "../pages/messaging",
     exportName: "MessagingDeliveriesPage",
   },
   "ops.assistant": {
-    importPath: "./pages/assistant",
+    importPath: "../pages/assistant",
     exportName: "AssistantPage",
   },
   "ops.kb": {
-    importPath: "./pages/kb",
+    importPath: "../pages/kb",
     exportName: "KbPage",
   },
   "ops.runs": {
-    importPath: "./pages/runs",
+    importPath: "../pages/runs",
     exportName: "RunsPage",
   },
   "system.infra.mail": {
-    importPath: "./pages/integrations",
+    importPath: "../pages/integrations",
     exportName: "MailConfigPage",
   },
   "system.infra.sms": {
-    importPath: "./pages/integrations",
+    importPath: "../pages/integrations",
     exportName: "SmsConfigPage",
   },
   "system.infra.storage": {
-    importPath: "./pages/integrations",
+    importPath: "../pages/integrations",
     exportName: "StorageConfigPage",
   },
   "system.infra.channels": {
-    importPath: "./pages/integrations",
+    importPath: "../pages/integrations",
     exportName: "ChannelsConfigPage",
   },
   "system.infra.payment": {
-    importPath: "./pages/payment",
+    importPath: "../pages/payment",
     exportName: "PaymentConfigPage",
   },
   "system.infra.payment.operations": {
-    importPath: "./pages/payment",
+    importPath: "../pages/payment",
     exportName: "PaymentOperationsPage",
   },
   "system.infra.ai.overview": {
-    importPath: "./pages/ai",
+    importPath: "../pages/ai",
     exportName: "AiOverviewPage",
   },
   "system.infra.ai.connections": {
-    importPath: "./pages/ai",
+    importPath: "../pages/ai",
     exportName: "AiConnectionsPage",
   },
   "system.infra.ai.models": {
-    importPath: "./pages/ai",
+    importPath: "../pages/ai",
     exportName: "AiModelsPage",
   },
   "system.infra.ai.routes": {
-    importPath: "./pages/ai",
+    importPath: "../pages/ai",
     exportName: "AiRoutesPage",
   },
   "system.infra.ai.prompts": {
-    importPath: "./pages/ai",
+    importPath: "../pages/ai",
     exportName: "AiPromptsPage",
   },
   "system.infra.ai.invocations": {
-    importPath: "./pages/ai",
+    importPath: "../pages/ai",
     exportName: "AiInvocationsPage",
   },
   "system.infra.ai.usage": {
-    importPath: "./pages/ai",
+    importPath: "../pages/ai",
     exportName: "AiUsagePage",
   },
 
   "member.users": {
-    importPath: "./pages/members",
+    importPath: "../pages/members",
     exportName: "MembersPage",
   },
-  "biz.orders": { importPath: "./pages/orders", exportName: "OrderList" },
+  "biz.orders": { importPath: "../pages/orders", exportName: "OrderList" },
   "biz.crm.customers": {
-    importPath: "./pages/crm",
+    importPath: "../pages/crm",
     exportName: "CrmCustomersPage",
   },
   "biz.crm.contacts": {
-    importPath: "./pages/crm",
+    importPath: "../pages/crm",
     exportName: "CrmContactsPage",
   },
   "biz.crm.opportunities": {
-    importPath: "./pages/crm",
+    importPath: "../pages/crm",
     exportName: "CrmOpportunitiesPage",
   },
   "biz.crm.activities": {
-    importPath: "./pages/crm",
+    importPath: "../pages/crm",
     exportName: "CrmActivitiesPage",
   },
   "biz.crm.products": {
-    importPath: "./pages/crm",
+    importPath: "../pages/crm",
     exportName: "CrmProductsPage",
   },
   "biz.mall": {
-    importPath: "./admin/modules/mall/OrderList",
+    importPath: "../admin/modules/mall/OrderList",
     exportName: "MallOrderList",
   },
   "biz.distribution": {
-    importPath: "./admin/modules/distribution/PlanList",
+    importPath: "../admin/modules/distribution/PlanList",
     exportName: "DistributionPlanList",
   },
   "biz.distribution.commission": {
-    importPath: "./admin/modules/distribution/CommissionTab",
+    importPath: "../admin/modules/distribution/CommissionTab",
     exportName: "DistributionCommissionTab",
   },
   "biz.affiliate": {
-    importPath: "./admin/modules/affiliate/SettlementList",
+    importPath: "../admin/modules/affiliate/SettlementList",
     exportName: "AffiliateSettlementList",
   },
-  profile: { importPath: "./pages/profile", exportName: "ProfilePage" },
+  profile: { importPath: "../pages/profile", exportName: "ProfilePage" },
 };
 
 /** resource id → shell component key (null = no page). */
@@ -440,7 +440,7 @@ const preloadEntries = registryKeys.map((key) => {
 });
 
 const registryBody = `import type { ComponentType } from "react";
-import { createLazyPage } from "./shell/lazy-page";
+import { createLazyPage } from "./lazy-page";
 import { installRegistry } from "@/runtime/registry-handle";
 
 /**

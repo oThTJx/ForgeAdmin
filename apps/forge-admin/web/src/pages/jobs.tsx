@@ -12,8 +12,8 @@ import {
   type JobsSnapshot,
   type JobEnvelope,
 } from "@/core";
-import { AdminPage } from "../components/AdminPage";
-import { AdminState } from "../components/AdminState";
+import { AdminPage } from "@/ui/AdminPage";
+import { AdminState } from "@/ui/AdminState";
 import {
   App,
   Button,
@@ -31,9 +31,9 @@ import {
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "@/runtime/forge-client";
-import { ListSurfacePending } from "../shell/list-surface";
-import { tableLoading } from "../shell/table-loading";
-import { useAsyncResource } from "../shell/use-async-resource";
+import { ListSurfacePending } from "@/ui/list-surface";
+import { tableLoading } from "@/runtime/table-loading";
+import { useAsyncResource } from "@/runtime/use-async-resource";
 
 type EnqueueForm = { name: string; payload?: string };
 

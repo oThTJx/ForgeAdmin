@@ -35,7 +35,7 @@ vi.mock("@/runtime/menu-context", () => ({
   useMenus: () => mocks.menus,
 }));
 
-vi.mock("../../src/shell/prefetch", () => ({
+vi.mock("@/runtime/prefetch", () => ({
   prefetchComponent: mocks.prefetchComponent,
 }));
 

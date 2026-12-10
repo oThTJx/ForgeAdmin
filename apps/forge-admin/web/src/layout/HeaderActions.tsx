@@ -19,10 +19,10 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { client } from "@/runtime/forge-client";
 import i18n, { setLocale, type Locale } from "@/core/i18n";
-import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
+import { LanguageSwitcher } from "@/ui/LanguageSwitcher";
 import { useTabs } from "@/runtime/tab-context";
 import { useThemeSettings } from "@/runtime/theme-context";
-import { useCompactLayout } from "./compact";
+import { useCompactLayout } from "@/ui/compact";
 import { NotificationBell } from "./NotificationBell";
 
 export function HeaderActions({

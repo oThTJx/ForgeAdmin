@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ActionOverflow } from "../../src/layout/compact/ActionOverflow";
+import { ActionOverflow } from "@/ui/compact/ActionOverflow";
 
 afterEach(() => cleanup());
 

@@ -61,7 +61,7 @@ vi.mock("@/runtime/theme-context", () => ({
   }),
 }));
 
-vi.mock("../../src/layout/compact", () => ({
+vi.mock("@/ui/compact", () => ({
   useCompactLayout: () => ({ compact: false }),
 }));
 

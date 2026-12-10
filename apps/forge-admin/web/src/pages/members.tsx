@@ -10,12 +10,12 @@ import { useProTableCache } from "@/core/query/pro-table";
 import { App, Button, Drawer, Popconfirm, Space, Tag, Typography } from "antd";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminState } from "../components/AdminState";
+import { AdminState } from "@/ui/AdminState";
 import { adminApi } from "@/runtime/forge-client";
-import { ListViewBar } from "../list-views-bar";
+import { ListViewBar } from "@/ui/list-views-bar";
 import { useListViews } from "@/runtime/list-views";
-import { ListSurfacePending } from "../shell/list-surface";
-import { tableLoading } from "../shell/table-loading";
+import { ListSurfacePending } from "@/ui/list-surface";
+import { tableLoading } from "@/runtime/table-loading";
 
 type MemberRow = {
   id: string;

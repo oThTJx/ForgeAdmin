@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import { AppErrorBoundary } from "../../src/components/AppErrorBoundary";
+import { AppErrorBoundary } from "@/ui/AppErrorBoundary";
 
 function BrokenSurface(): never {
   throw new Error("render failed");

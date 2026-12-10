@@ -35,7 +35,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { MenuIcon } from "../components/icon";
+import { MenuIcon } from "@/ui/icon";
 import { resolveI18n } from "@/core/i18n";
 import { useTabs, type AppTab } from "@/runtime/tab-context";
 

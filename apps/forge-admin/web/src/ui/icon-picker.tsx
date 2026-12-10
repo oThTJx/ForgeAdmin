@@ -10,8 +10,8 @@ import {
   availableIcons,
   ensureIconCollections,
   type IconPrefix,
-} from "./icon-collections";
-import { MenuIcon } from "./icon";
+} from "@/ui/icon-collections";
+import { MenuIcon } from "@/ui/icon";
 
 const PAGE = 96;
 

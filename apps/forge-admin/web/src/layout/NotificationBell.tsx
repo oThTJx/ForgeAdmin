@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { adminApi } from "@/runtime/forge-client";
 import { useTabs } from "@/runtime/tab-context";
-import { useCompactLayout } from "./compact";
+import { useCompactLayout } from "@/ui/compact";
 
 const LEVEL_COLOR: Record<string, string> = {
   success: "green",

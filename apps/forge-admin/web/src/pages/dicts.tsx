@@ -3,10 +3,10 @@ import { SettingOutlined } from "@ant-design/icons";
 import { App, Button, Drawer, List, Typography } from "antd";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "../components/AdminPage";
-import { AdminState } from "../components/AdminState";
+import { AdminPage } from "@/ui/AdminPage";
+import { AdminState } from "@/ui/AdminState";
 import { client } from "@/runtime/forge-client";
-import { useAsyncResource } from "../shell/use-async-resource";
+import { useAsyncResource } from "@/runtime/use-async-resource";
 import { CrudModalPage } from "./crud-page";
 
 type DictTypeRow = {

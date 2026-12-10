@@ -165,7 +165,7 @@ foreach ($cap in $coreModules) {
 }
 
 # 7) Product web must register sample module pages and keep layered frontend
-$registryPath = "apps/forge-admin/web/src/registry.tsx"
+$registryPath = "apps/forge-admin/web/src/runtime/registry.ts"
 if (-not (Has-TrackedContent $registryPath)) {
     Add-Violation "missing tracked frontend registry: $registryPath"
 }

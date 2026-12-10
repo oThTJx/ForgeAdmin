@@ -10,7 +10,7 @@ import {
   checkRuntimeSchemaDrift,
   type SchemaDriftStatus,
 } from "@/core";
-import { shellManifest } from "@/shell/manifest";
+import { shellManifest } from "@/runtime/manifest";
 import { client } from "@/runtime/forge-client";
 import {
   SchemaDriftContext,

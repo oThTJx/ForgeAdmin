@@ -6,8 +6,8 @@ import {
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { Activity, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { ADMIN_QUERY_CLIENT_CONFIG } from "../../src/shell/query-client";
-import { useAsyncResource } from "../../src/shell/use-async-resource";
+import { ADMIN_QUERY_CLIENT_CONFIG } from "@/runtime/query-client";
+import { useAsyncResource } from "@/runtime/use-async-resource";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

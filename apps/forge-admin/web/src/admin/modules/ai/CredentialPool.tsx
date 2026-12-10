@@ -2,7 +2,7 @@ import { PlusOutlined } from "@ant-design/icons";
 import { DIALOG_WIDTHS } from "@/core";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
-import { responsiveTableCell } from "@/components/responsiveTableCell";
+import { responsiveTableCell } from "@/ui/responsiveTableCell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   App,

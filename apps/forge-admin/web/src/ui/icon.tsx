@@ -6,7 +6,7 @@ import {
   FALLBACK_BY_PREFIX,
   iconPrefix,
   UNKNOWN_FALLBACK,
-} from "./icon-collections";
+} from "@/ui/icon-collections";
 
 export type MenuIconProps = {
   icon?: string | null;

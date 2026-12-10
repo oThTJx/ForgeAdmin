@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { ADMIN_QUERY_CLIENT_CONFIG } from "../../src/shell/query-client";
-import { useAsyncResource } from "../../src/shell/use-async-resource";
+import { ADMIN_QUERY_CLIENT_CONFIG } from "@/runtime/query-client";
+import { useAsyncResource } from "@/runtime/use-async-resource";
 
 function wrapper(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {

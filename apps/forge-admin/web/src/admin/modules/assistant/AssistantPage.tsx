@@ -3,7 +3,7 @@ import { App, Button, Card, Input, Space, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
-import { AdminPage } from "../../../components/AdminPage";
+import { AdminPage } from "@/ui/AdminPage";
 import {
   cancelAssistantRun,
   loadAssistantConversation,

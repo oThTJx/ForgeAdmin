@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { usePolling } from "../../src/shell/use-polling";
+import { usePolling } from "@/runtime/use-polling";
 
 describe("usePolling", () => {
   beforeEach(() => {

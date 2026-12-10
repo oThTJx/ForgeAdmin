@@ -6,7 +6,7 @@ import i18n from "@/core/i18n";
 import { SettingsDrawer } from "../../src/layout/SettingsDrawer";
 import { ThemeProvider } from "@/runtime/theme-context";
 
-vi.mock("../../src/layout/compact", () => ({
+vi.mock("@/ui/compact", () => ({
   useCompactLayout: () => ({ compact: false }),
 }));
 

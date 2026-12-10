@@ -4,8 +4,8 @@ import {
   fixedTabsFromFlat,
   resolveTabMeta,
   syncTabsMeta,
-} from "../../src/shell/tabs-meta";
-import { retainAllowedTabs } from "../../src/shell/tabs-ops";
+} from "@/runtime/tabs-meta";
+import { retainAllowedTabs } from "@/runtime/tabs-ops";
 
 function item(partial: Partial<MenuItem> & Pick<MenuItem, "path" | "title">): MenuItem {
   return {

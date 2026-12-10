@@ -19,7 +19,7 @@ foreach ($legacy in @("web-shadcn", "web-vben", "web-soybean", "web-tailadmin"))
 
 $dir = "apps/forge-admin/web"
 if (-not (Test-Path "$dir/package.json")) { $violations.Add("web missing package.json") }
-if (-not (Test-Path "$dir/src/shell/manifest.ts")) { $violations.Add("web missing src/shell/manifest.ts") }
+if (-not (Test-Path "$dir/src/runtime/manifest.ts")) { $violations.Add("web missing src/runtime/manifest.ts") }
 if (-not (Test-Path "$dir/src/spec/index.ts")) { $violations.Add("web missing src/spec (admin contract layer)") }
 if (-not (Test-Path "$dir/src/core/index.ts")) { $violations.Add("web missing src/core (core layer barrel)") }
 if (Test-Path "$dir/src/admin-core") { $violations.Add("web still has legacy src/admin-core") }

@@ -12,7 +12,7 @@ import {
   ensureIconCollections,
   iconPrefix,
   resolveMenuIconId,
-} from "@/components/icon-collections";
+} from "@/ui/icon-collections";
 
 function menuNode(
   partial: Partial<MenuNode> & Pick<MenuNode, "id" | "path">,

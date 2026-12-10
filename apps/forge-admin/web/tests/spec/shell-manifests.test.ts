@@ -5,13 +5,13 @@ import { ADMIN_SCHEMA_CHECKSUM } from "@/spec";
 import {
   componentPreloaders,
   componentRegistry,
-} from "../../src/registry";
+} from "@/runtime/registry";
 
 const WEB_ROOT = resolve(import.meta.dirname, "../..");
 
 describe("shell manifest", () => {
   it("forge-admin-web exports ShellManifest wired to schema checksum", () => {
-    const manifestPath = resolve(WEB_ROOT, "src/shell/manifest.ts");
+    const manifestPath = resolve(WEB_ROOT, "src/runtime/manifest.ts");
     expect(existsSync(manifestPath)).toBe(true);
     const source = readFileSync(manifestPath, "utf8");
     expect(source).toContain("export type ShellManifest");

@@ -4,7 +4,7 @@ import { useEffect, type ReactNode } from "react";
 import {
   registerQueryClient,
   unregisterQueryClient,
-} from "../shell/query-cache";
+} from "@/runtime/query-cache";
 
 const QUERY_SCOPE_USER_KEY = "forge_query_scope_user";
 

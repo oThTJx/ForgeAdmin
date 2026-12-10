@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import { afterEach, describe, expect, it } from "vitest";
-import { OverlayShell } from "../../src/layout/compact/OverlayShell";
+import { OverlayShell } from "@/ui/compact/OverlayShell";
 
 afterEach(() => cleanup());
 

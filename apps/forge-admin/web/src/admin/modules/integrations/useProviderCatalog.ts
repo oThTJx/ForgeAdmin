@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { adminQueryKeys } from "@/core/query/keys";
 import { adminApi } from "@/runtime/forge-client";
-import { useAsyncResource } from "@/shell/use-async-resource";
+import { useAsyncResource } from "@/runtime/use-async-resource";
 import { orderProviders, providerState, type ProviderCard } from "./model";
 
 export type ProviderCatalogSummary = {

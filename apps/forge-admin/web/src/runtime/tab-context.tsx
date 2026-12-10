@@ -12,8 +12,8 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useMenus, type FlatMenu } from "@/runtime/menu-context";
-import { prefetchComponent } from "@/shell/prefetch";
-import { invalidateActiveQueries } from "@/shell/query-cache";
+import { prefetchComponent } from "@/runtime/prefetch";
+import { invalidateActiveQueries } from "@/runtime/query-cache";
 import {
   closeTabsLeft,
   closeTabsRight,
@@ -21,14 +21,14 @@ import {
   retainAllowedTabs,
   tabPathAfterClose,
   withActiveTab,
-} from "@/shell/tabs-ops";
+} from "@/runtime/tabs-ops";
 import {
   fixedTabsFromFlat,
   mergeFixedTabs,
   resolveTabMeta,
   syncTabsMeta,
   type AppTab,
-} from "@/shell/tabs-meta";
+} from "@/runtime/tabs-meta";
 
 export type { AppTab };
 

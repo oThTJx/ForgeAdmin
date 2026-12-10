@@ -31,14 +31,14 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminState } from "../components/AdminState";
-import { ChartSkeleton, ListSkeleton } from "../components/skeletons";
+import { AdminState } from "@/ui/AdminState";
+import { ChartSkeleton, ListSkeleton } from "@/ui/skeletons";
 import { adminApi } from "@/runtime/forge-client";
 import { useTabs } from "@/runtime/tab-context";
 import { dashboardViewData } from "./dashboard-view";
 
 const LoginTrendChart = lazy(() =>
-  import("../components/DashboardTrendChart").then((m) => ({
+  import("@/ui/DashboardTrendChart").then((m) => ({
     default: m.LoginTrendChart,
   })),
 );

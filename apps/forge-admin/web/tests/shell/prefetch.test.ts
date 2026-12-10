@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createPrefetcher } from "../../src/shell/prefetch";
+import { createPrefetcher } from "@/runtime/prefetch";
 
 describe("createPrefetcher", () => {
   it("loads a page chunk once even when intent fires repeatedly", async () => {

@@ -67,8 +67,10 @@ module.exports = {
     {
       name: "ui-no-above",
       severity: "warn",
+      // Layer order is app -> layout -> ui -> runtime -> core -> spec, so ui may
+      // use runtime and core; only modules, layout and app are upward.
       from: { path: "^src/ui/" },
-      to: { path: "^src/(modules|runtime|layout|app)/" },
+      to: { path: "^src/(modules|layout|app)/" },
     },
     {
       name: "layout-no-above",

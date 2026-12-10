@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { hasPermission, useIdentity } from "@/core";
 import { adminQueryKeys } from "@/core/query/keys";
 import { adminApi } from "@/runtime/forge-client";
-import { useAsyncResource } from "@/shell/use-async-resource";
+import { useAsyncResource } from "@/runtime/use-async-resource";
 
 export type VerificationChannel = "email" | "sms";
 

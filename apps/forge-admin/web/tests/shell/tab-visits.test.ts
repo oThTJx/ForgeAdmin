@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addVisit, isPaneMounted, pruneVisits } from "../../src/shell/tab-visits";
+import { addVisit, isPaneMounted, pruneVisits } from "@/runtime/tab-visits";
 
 describe("tab-visits", () => {
   it("mounts the active tab even before it has been visited", () => {

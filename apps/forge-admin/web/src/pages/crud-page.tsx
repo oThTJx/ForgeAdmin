@@ -40,7 +40,7 @@ import {
   type MenuNode,
   type SelectOption,
 } from "@/core";
-import { shellManifest } from "../shell/manifest";
+import { shellManifest } from "@/runtime/manifest";
 import {
   App,
   Button,
@@ -74,9 +74,9 @@ import type { ProFormInstance } from "@ant-design/pro-components";
 import { useTranslation } from "react-i18next";
 import { adminApi, client } from "@/runtime/forge-client";
 import { useListViews } from "@/runtime/list-views";
-import { ListViewBar } from "../list-views-bar";
-import { AdminPage } from "../components/AdminPage";
-import { AdminState } from "../components/AdminState";
+import { ListViewBar } from "@/ui/list-views-bar";
+import { AdminPage } from "@/ui/AdminPage";
+import { AdminState } from "@/ui/AdminState";
 import {
   ActionOverflow,
   FilterSurface,
@@ -84,15 +84,15 @@ import {
   ResourceListBody,
   useCompactLayout,
   type ResourceCardField,
-} from "../layout/compact";
+} from "@/ui/compact";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   relationOptionsKey,
   type ResourceListInput,
   type ResourceSort,
 } from "@/core/query/resource-keys";
-import { ListSurfacePending } from "../shell/list-surface";
-import { tableLoading } from "../shell/table-loading";
+import { ListSurfacePending } from "@/ui/list-surface";
+import { tableLoading } from "@/runtime/table-loading";
 import {
   useCrudList,
   useInvalidateCrudList,

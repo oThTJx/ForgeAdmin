@@ -16,7 +16,7 @@ import { useMenus } from "@/runtime/menu-context";
 import { resolveI18n } from "@/core/i18n";
 import { useTabs } from "@/runtime/tab-context";
 import { useThemeSettings } from "@/runtime/theme-context";
-import { useCompactLayout } from "./compact";
+import { useCompactLayout } from "@/ui/compact";
 
 type PaletteGroup = "actions" | "open" | "pages";
 

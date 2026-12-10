@@ -8,7 +8,7 @@ import {
   invalidateActiveQueries,
   registerQueryClient,
   unregisterQueryClient,
-} from "@/shell/query-cache";
+} from "@/runtime/query-cache";
 
 /**
  * Tab lifecycle must not throw away page data.

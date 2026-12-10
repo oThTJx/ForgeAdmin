@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TABLE_LOADING_DELAY_MS, tableLoading } from "../../src/shell/table-loading";
+import { TABLE_LOADING_DELAY_MS, tableLoading } from "@/runtime/table-loading";
 
 describe("tableLoading", () => {
   it("stays off when nothing is loading", () => {

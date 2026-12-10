@@ -2,7 +2,7 @@ import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   ListSurfacePending,
-} from "../../src/shell/list-surface";
+} from "@/ui/list-surface";
 
 describe("ListSurfacePending", () => {
   it("paints adaptive cell-shaped placeholder rows without a fixed slot style", () => {

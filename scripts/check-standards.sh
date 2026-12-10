@@ -119,7 +119,7 @@ for cap in "${core_modules[@]}"; do
   fi
 done
 
-registry="apps/forge-admin/web/src/registry.tsx"
+registry="apps/forge-admin/web/src/runtime/registry.ts"
 if ! tracked "$registry"; then
   add "missing tracked frontend registry: $registry"
 else

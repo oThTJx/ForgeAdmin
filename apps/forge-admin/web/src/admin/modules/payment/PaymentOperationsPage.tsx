@@ -3,10 +3,10 @@ import { App, Button, Table, Tabs, Tag } from "antd";
 import { useIsFetching, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "@/components/AdminPage";
+import { AdminPage } from "@/ui/AdminPage";
 import { adminQueryKeys } from "@/core/query/keys";
 import { adminApi } from "@/runtime/forge-client";
-import { useAsyncResource } from "@/shell/use-async-resource";
+import { useAsyncResource } from "@/runtime/use-async-resource";
 
 type Row = Record<string, unknown>;
 

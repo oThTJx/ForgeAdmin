@@ -14,7 +14,7 @@ import {
 import { client } from "@/runtime/forge-client";
 import { applyLocale, isLocale } from "@/core/i18n";
 import { authApi } from "@/runtime/forge-client";
-import { clearQueryCache } from "@/shell/query-cache";
+import { clearQueryCache } from "@/runtime/query-cache";
 
 type ListParams = {
   resource: string;

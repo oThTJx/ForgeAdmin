@@ -26,7 +26,7 @@ import {
   browserMenuStorage,
   readCachedMenuTree,
   writeCachedMenuTree,
-} from "@/shell/menu-cache";
+} from "@/runtime/menu-cache";
 
 export type FlatMenu = MenuItem;
 

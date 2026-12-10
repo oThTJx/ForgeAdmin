@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ReactNode } from "react";
 import { TabActiveContext } from "@/runtime/tab-context";
-import { usePageVisible } from "../../src/shell/use-page-visible";
+import { usePageVisible } from "@/runtime/use-page-visible";
 
 function wrapperFor(active: boolean) {
   return ({ children }: { children: ReactNode }) => (

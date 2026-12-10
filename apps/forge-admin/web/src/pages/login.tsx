@@ -12,14 +12,14 @@ import { useTranslation } from "react-i18next";
 import {
   SliderCaptcha,
   type SliderCaptchaChallenge,
-} from "../components/SliderCaptcha";
+} from "@/ui/SliderCaptcha";
 import { hasSessionHint } from "@/core/auth/session-hint";
 import {
   collectWebAuthnAssertion,
   webAuthnApiAvailable,
 } from "@/core/auth/webauthn-browser";
 import { authApi, client } from "@/runtime/forge-client";
-import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
+import { LanguageSwitcher } from "@/ui/LanguageSwitcher";
 
 type LoginVars = {
   username: string;

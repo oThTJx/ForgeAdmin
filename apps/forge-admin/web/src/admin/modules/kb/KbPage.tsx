@@ -1,12 +1,12 @@
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
-import { useQueryErrorNotice } from "@/shell/use-query-error-notice";
+import { useQueryErrorNotice } from "@/runtime/use-query-error-notice";
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Form, Input, Select, Space, Table, Typography } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminPage } from "../../../components/AdminPage";
+import { AdminPage } from "@/ui/AdminPage";
 import { adminApi } from "@/runtime/forge-client";
 
 type Citation = {

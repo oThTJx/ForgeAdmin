@@ -16,7 +16,7 @@ import {
   type SidebarScheme,
   type ThemeMode,
 } from "@/runtime/theme-context";
-import { useCompactLayout } from "./compact";
+import { useCompactLayout } from "@/ui/compact";
 
 /** Ember leads; the remaining swatches are utility accents, not palette decoration. */
 const PRESETS = [
