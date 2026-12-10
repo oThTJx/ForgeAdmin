@@ -12,12 +12,12 @@ import { useTranslation } from "react-i18next";
 import { AdminState } from "../components/AdminState";
 import { PageSkeleton } from "../components/skeletons";
 import { resolveI18n } from "../i18n";
-import { useMenus } from "../menu-context";
+import { useMenus } from "@/runtime/menu-context";
 import { componentRegistry } from "../registry";
 import { pageArchetype } from "../shell/page-archetypes";
 import { retryComponent } from "../shell/lazy-page";
 import { addVisit, isPaneMounted, pruneVisits } from "../shell/tab-visits";
-import { TabActiveContext, useTabs, type AppTab } from "../tab-context";
+import { TabActiveContext, useTabs, type AppTab } from "@/runtime/tab-context";
 import { IframePane } from "./IframePane";
 import { TabErrorBoundary } from "./TabErrorBoundary";
 

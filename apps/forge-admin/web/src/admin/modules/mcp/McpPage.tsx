@@ -7,7 +7,7 @@ import { App, Button, Space, Table, Tag, Typography } from "antd";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
-import { adminApi } from "../../../forge-client";
+import { adminApi } from "@/runtime/forge-client";
 
 type McpTool = {
   name: string;

@@ -6,7 +6,7 @@ import { usePermissionCodes } from "../../src/pages/crud/use-permission-codes";
 
 const permissionCodes = vi.hoisted(() => vi.fn());
 
-vi.mock("../../src/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   adminApi: {
     permissionCodes,
   },

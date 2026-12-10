@@ -5,7 +5,7 @@ import { useCallback, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/components/AdminPage";
 import { adminQueryKeys } from "@/admin/query/keys";
-import { adminApi } from "@/forge-client";
+import { adminApi } from "@/runtime/forge-client";
 import { useAsyncResource } from "@/shell/use-async-resource";
 
 type Row = Record<string, unknown>;

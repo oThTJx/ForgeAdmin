@@ -11,9 +11,9 @@ import {
   type ReactNode,
 } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { useMenus, type FlatMenu } from "./menu-context";
-import { prefetchComponent } from "./shell/prefetch";
-import { invalidateActiveQueries } from "./shell/query-cache";
+import { useMenus, type FlatMenu } from "@/runtime/menu-context";
+import { prefetchComponent } from "@/shell/prefetch";
+import { invalidateActiveQueries } from "@/shell/query-cache";
 import {
   closeTabsLeft,
   closeTabsRight,
@@ -21,14 +21,14 @@ import {
   retainAllowedTabs,
   tabPathAfterClose,
   withActiveTab,
-} from "./shell/tabs-ops";
+} from "@/shell/tabs-ops";
 import {
   fixedTabsFromFlat,
   mergeFixedTabs,
   resolveTabMeta,
   syncTabsMeta,
   type AppTab,
-} from "./shell/tabs-meta";
+} from "@/shell/tabs-meta";
 
 export type { AppTab };
 

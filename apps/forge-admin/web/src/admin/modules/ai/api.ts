@@ -1,4 +1,4 @@
-import { adminApi } from "@/forge-client";
+import { adminApi } from "@/runtime/forge-client";
 import type {
   AiBudgetPolicy,
   AiConnection,

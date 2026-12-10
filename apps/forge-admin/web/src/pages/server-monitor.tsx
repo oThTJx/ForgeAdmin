@@ -25,7 +25,7 @@ import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
 import { PageSkeleton } from "../components/skeletons";
-import { adminApi } from "../forge-client";
+import { adminApi } from "@/runtime/forge-client";
 import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";
 import { usePageVisible } from "../shell/use-page-visible";

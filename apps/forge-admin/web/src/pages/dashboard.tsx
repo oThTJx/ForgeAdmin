@@ -33,8 +33,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { AdminState } from "../components/AdminState";
 import { ChartSkeleton, ListSkeleton } from "../components/skeletons";
-import { adminApi } from "../forge-client";
-import { useTabs } from "../tab-context";
+import { adminApi } from "@/runtime/forge-client";
+import { useTabs } from "@/runtime/tab-context";
 import { dashboardViewData } from "./dashboard-view";
 
 const LoginTrendChart = lazy(() =>

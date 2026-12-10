@@ -7,7 +7,7 @@ import { App, Button, Form, Input, Select, Space, Table, Typography } from "antd
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
-import { adminApi } from "../../../forge-client";
+import { adminApi } from "@/runtime/forge-client";
 
 type Citation = {
   path: string;

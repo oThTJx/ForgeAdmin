@@ -18,7 +18,7 @@ import {
   collectWebAuthnAssertion,
   webAuthnApiAvailable,
 } from "../admin/shell/webauthn-browser";
-import { authApi, client } from "../forge-client";
+import { authApi, client } from "@/runtime/forge-client";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 
 type LoginVars = {

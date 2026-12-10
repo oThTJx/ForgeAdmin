@@ -18,6 +18,11 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 5180,
     strictPort: true,
+    // Windows editors write atomic-save *.tmpdir / *.tmp next to sources; watching
+    // those locked paths crashes Vite with EBUSY.
+    watch: {
+      ignored: ["**/*.tmpdir/**", "**/*.tmp"],
+    },
     proxy: {
       "/api": {
         target: apiTarget,

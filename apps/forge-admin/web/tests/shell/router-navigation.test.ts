@@ -6,7 +6,7 @@ const WEB_SRC = resolve(import.meta.dirname, "../../src");
 
 describe("router navigation", () => {
   it("uses React Router data transitions for page navigation", () => {
-    const source = readFileSync(resolve(WEB_SRC, "App.tsx"), "utf8");
+    const source = readFileSync(resolve(WEB_SRC, "app/App.tsx"), "utf8");
 
     expect(source).toContain("createBrowserRouter");
     expect(source).toContain("RouterProvider");

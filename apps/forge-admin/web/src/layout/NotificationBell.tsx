@@ -3,8 +3,8 @@ import { timeAgo, type NotificationRow } from "@/admin";
 import { App, Badge, Button, Drawer, Empty, Popover, Tag, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { adminApi } from "../forge-client";
-import { useTabs } from "../tab-context";
+import { adminApi } from "@/runtime/forge-client";
+import { useTabs } from "@/runtime/tab-context";
 import { useCompactLayout } from "./compact";
 
 const LEVEL_COLOR: Record<string, string> = {

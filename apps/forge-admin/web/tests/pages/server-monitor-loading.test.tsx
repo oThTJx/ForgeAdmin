@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   monitorRequest: vi.fn(() => new Promise(() => undefined)),
 }));
 
-vi.mock("../../src/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   adminApi: {
     monitor: mocks.monitorRequest,
     ready: () => new Promise(() => undefined),

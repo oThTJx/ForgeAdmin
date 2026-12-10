@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
-import { TabProvider, useTabs } from "../../src/tab-context";
+import { TabProvider, useTabs } from "@/runtime/tab-context";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -31,7 +31,7 @@ vi.mock("react-router", () => ({
   useNavigate: () => mocks.navigate,
 }));
 
-vi.mock("../../src/menu-context", () => ({
+vi.mock("@/runtime/menu-context", () => ({
   useMenus: () => mocks.menus,
 }));
 

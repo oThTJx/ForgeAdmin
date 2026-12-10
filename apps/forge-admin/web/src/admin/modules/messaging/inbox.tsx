@@ -26,11 +26,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
-import { adminApi } from "../../../forge-client";
+import { adminApi } from "@/runtime/forge-client";
 import { ListSurfacePending } from "../../../shell/list-surface";
 import { tableLoading } from "../../../shell/table-loading";
 import { useAsyncResource } from "../../../shell/use-async-resource";
-import { useTabs } from "../../../tab-context";
+import { useTabs } from "@/runtime/tab-context";
 
 const LEVEL_COLOR: Record<string, string> = {
   success: "green",

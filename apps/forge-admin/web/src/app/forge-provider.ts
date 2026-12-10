@@ -10,11 +10,11 @@ import {
   clearSessionHint,
   hasSessionHint,
   markSessionHint,
-} from "./admin/auth/session-hint";
-import { client } from "./forge-client";
-import { applyLocale, isLocale } from "./i18n";
-import { authApi } from "./forge-client";
-import { clearQueryCache } from "./shell/query-cache";
+} from "@/admin/auth/session-hint";
+import { client } from "@/runtime/forge-client";
+import { applyLocale, isLocale } from "@/i18n";
+import { authApi } from "@/runtime/forge-client";
+import { clearQueryCache } from "@/shell/query-cache";
 
 type ListParams = {
   resource: string;

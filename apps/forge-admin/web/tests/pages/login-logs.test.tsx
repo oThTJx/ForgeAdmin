@@ -18,7 +18,7 @@ const listLoginLogs = vi.fn(async ({ start = 0, limit = 20 }) => ({
   total: 60,
 }));
 
-vi.mock("@/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   adminApi: {
     loginLogs: (query: { start?: number; limit?: number; q?: string }) =>
       listLoginLogs(query),

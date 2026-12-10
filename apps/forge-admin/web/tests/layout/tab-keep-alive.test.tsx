@@ -53,7 +53,7 @@ const tabState = vi.hoisted(() => ({
   refreshTab: vi.fn(),
 }));
 
-vi.mock("../../src/menu-context", () => ({
+vi.mock("@/runtime/menu-context", () => ({
   useMenus: () => ({
     flat: [
       {
@@ -81,7 +81,7 @@ vi.mock("../../src/menu-context", () => ({
   }),
 }));
 
-vi.mock("../../src/tab-context", async () => {
+vi.mock("@/runtime/tab-context", async () => {
   const { createContext } = await import("react");
   return {
     useTabs: () => ({

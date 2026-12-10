@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { hasPermission, useIdentity } from "@/admin";
 import { adminQueryKeys } from "@/admin/query/keys";
-import { adminApi } from "@/forge-client";
+import { adminApi } from "@/runtime/forge-client";
 import { useAsyncResource } from "@/shell/use-async-resource";
 
 export type VerificationChannel = "email" | "sms";

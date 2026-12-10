@@ -3,8 +3,8 @@ import { useIdentity } from "@/admin";
 import { Alert, Button, Form, Input, Typography } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { authApi } from "../forge-client";
-import { useThemeSettings } from "../theme-context";
+import { authApi } from "@/runtime/forge-client";
+import { useThemeSettings } from "@/runtime/theme-context";
 
 export function LockScreen() {
   const { t } = useTranslation();

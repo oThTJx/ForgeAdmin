@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ReactNode } from "react";
-import { TabActiveContext } from "../../src/tab-context";
+import { TabActiveContext } from "@/runtime/tab-context";
 import { usePageVisible } from "../../src/shell/use-page-visible";
 
 function wrapperFor(active: boolean) {

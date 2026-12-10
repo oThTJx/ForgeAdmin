@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
-import { client } from "../forge-client";
+import { client } from "@/runtime/forge-client";
 import { useAsyncResource } from "../shell/use-async-resource";
 import { CrudModalPage } from "./crud-page";
 

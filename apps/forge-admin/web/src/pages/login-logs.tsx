@@ -6,7 +6,7 @@ import { App, Button, Tag, Typography } from "antd";
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminState } from "../components/AdminState";
-import { adminApi } from "../forge-client";
+import { adminApi } from "@/runtime/forge-client";
 
 type LoginLogInput = {
   start: number;

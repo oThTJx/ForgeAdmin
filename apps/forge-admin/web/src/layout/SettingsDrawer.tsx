@@ -15,7 +15,7 @@ import {
   type NavMode,
   type SidebarScheme,
   type ThemeMode,
-} from "../theme-context";
+} from "@/runtime/theme-context";
 import { useCompactLayout } from "./compact";
 
 /** Ember leads; the remaining swatches are utility accents, not palette decoration. */

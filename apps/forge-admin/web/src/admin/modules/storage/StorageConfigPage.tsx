@@ -8,7 +8,7 @@ import { adminQueryKeys } from "@/admin/query/keys";
 import { hasPermission } from "@/admin/shell/resources";
 import { AdminPage } from "@/components/AdminPage";
 import { AdminState } from "@/components/AdminState";
-import { adminApi } from "@/forge-client";
+import { adminApi } from "@/runtime/forge-client";
 import { useAsyncResource } from "@/shell/use-async-resource";
 import { ProviderConsole } from "../integrations/ProviderConsole";
 import { useProviderCatalog } from "../integrations/useProviderCatalog";

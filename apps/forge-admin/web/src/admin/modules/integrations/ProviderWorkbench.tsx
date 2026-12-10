@@ -21,7 +21,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/admin";
-import { adminApi } from "@/forge-client";
+import { adminApi } from "@/runtime/forge-client";
 import {
   buildProviderPayload,
   backendIdentityChanged,

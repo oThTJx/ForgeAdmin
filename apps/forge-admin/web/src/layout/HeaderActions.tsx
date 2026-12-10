@@ -17,11 +17,11 @@ import { Avatar, Button, Dropdown, Space, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { client } from "../forge-client";
+import { client } from "@/runtime/forge-client";
 import i18n, { setLocale, type Locale } from "../i18n";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
-import { useTabs } from "../tab-context";
-import { useThemeSettings } from "../theme-context";
+import { useTabs } from "@/runtime/tab-context";
+import { useThemeSettings } from "@/runtime/theme-context";
 import { useCompactLayout } from "./compact";
 import { NotificationBell } from "./NotificationBell";
 

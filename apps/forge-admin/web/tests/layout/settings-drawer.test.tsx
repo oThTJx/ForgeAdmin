@@ -4,7 +4,7 @@ import { I18nextProvider } from "react-i18next";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
 import { SettingsDrawer } from "../../src/layout/SettingsDrawer";
-import { ThemeProvider } from "../../src/theme-context";
+import { ThemeProvider } from "@/runtime/theme-context";
 
 vi.mock("../../src/layout/compact", () => ({
   useCompactLayout: () => ({ compact: false }),

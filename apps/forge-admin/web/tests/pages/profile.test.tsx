@@ -28,7 +28,7 @@ vi.mock("@refinedev/core", () => ({
   useLogout: () => ({ mutate: vi.fn() }),
 }));
 
-vi.mock("../../src/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   authApi: {
     me: mocks.me,
     mfaStatus: mocks.mfaStatus,

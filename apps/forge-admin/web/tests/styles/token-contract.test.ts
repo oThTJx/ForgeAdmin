@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
  * Token ↔ AntD theme contract.
  *
  * `src/styles/tokens.css` is the single numeric source of truth. The theme in
- * `src/main.tsx` may only use numbers that the token file declares — otherwise
+ * `src/app/main.tsx` may only use numbers that the token file declares — otherwise
  * Ant Design components and hand-written CSS render against two different
  * scales (which is exactly what the 2026-12-10 audit found: radius 5px in CSS
  * vs 4px in every Ant component).
@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../..");
 const TOKENS = path.join(WEB_ROOT, "src/styles/tokens.css");
-const MAIN = path.join(WEB_ROOT, "src/main.tsx");
+const MAIN = path.join(WEB_ROOT, "src/app/main.tsx");
 
 function tokenValue(name: string): number | null {
   const css = fs.readFileSync(TOKENS, "utf8");

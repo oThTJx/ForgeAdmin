@@ -515,7 +515,7 @@ dep-cruiser 在 S0–S6 用 `warn` + 基线比对（只禁止**新增**违规）
 2. 记录 `vitest` 与 `check-admin-frontends` 的当前输出作为对照。
 
 **S1 装配层（不含 registry）**
-3. 根目录文件 → `app/`：`main.tsx` `App.tsx` `forge-provider.ts` `forge-client.ts` `session.ts` `*-context.tsx` `schema-drift-*.ts`。
+3. 根目录文件分两处落：装配（`main.tsx` `App.tsx` `forge-provider.ts`）→ `app/`；被下层消费的共享状态与服务（`forge-client.ts` `session.ts` `*-context.tsx` `schema-drift-context.tsx`）→ `runtime/`。全塞进 `app/` 会立刻产生 56 条 `modules/layout → app` 反向依赖。
 4. `api-types.ts` → `spec/`；`list-views*.ts` 按 5.6 归属表落位。
 5. `vitest.config.ts` 改为 `mergeConfig(viteConfig, …)`，先加一个 `import.meta.glob` 冒烟测试证明 transform 生效。
 6. **`registry.tsx` 不动**（仍由生成器写、仍在 `src/` 根）。理由：此时 `shell/prefetch.ts`、`menu-context.tsx`、`shell/manifest.ts` 三个消费方还没搬，提前把它移进 `app/` 会立刻构成 `shell → app` 违规。它随 S2 一起走。

@@ -1,7 +1,7 @@
 import { CheckOutlined, LoadingOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { client } from "../forge-client";
+import { client } from "@/runtime/forge-client";
 
 export type SliderCaptchaChallenge = {
   id: string;

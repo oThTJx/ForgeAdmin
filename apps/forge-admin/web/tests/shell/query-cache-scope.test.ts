@@ -20,7 +20,7 @@ import {
  */
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const TAB_CONTEXT = path.resolve(HERE, "../../src/tab-context.tsx");
+const TAB_CONTEXT = path.resolve(HERE, "../../src/runtime/tab-context.tsx");
 
 describe("tab-driven cache invalidation", () => {
   it("keeps cached pages when refreshing the visible tab", () => {
@@ -52,7 +52,7 @@ describe("tab-driven cache invalidation", () => {
 
   it("keeps clearQueryCache for logout only", () => {
     const provider = fs.readFileSync(
-      path.resolve(HERE, "../../src/forge-provider.ts"),
+      path.resolve(HERE, "../../src/app/forge-provider.ts"),
       "utf8",
     );
     expect(provider).toMatch(/clearQueryCache/);

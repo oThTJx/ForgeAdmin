@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { client } from "../../forge-client";
-import { useMenus } from "../../menu-context";
+import { client } from "@/runtime/forge-client";
+import { useMenus } from "@/runtime/menu-context";
 import { MENUS_KEY } from "./menu-admin-model";
 
 export function useMenusList() {

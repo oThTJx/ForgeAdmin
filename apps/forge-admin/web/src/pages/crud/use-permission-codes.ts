@@ -1,6 +1,6 @@
 import { adminQueryKeys } from "@/admin/query/keys";
 import { queryPolicy } from "@/admin/query/policies";
-import { adminApi } from "@/forge-client";
+import { adminApi } from "@/runtime/forge-client";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 

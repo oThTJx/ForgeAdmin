@@ -1,4 +1,4 @@
-import { adminApi, API_URL } from "@/forge-client";
+import { adminApi, API_URL } from "@/runtime/forge-client";
 import type {
   AssistantConversationResponse,
   AssistantPageContext,

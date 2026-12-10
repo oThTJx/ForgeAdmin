@@ -30,7 +30,7 @@ import {
 } from "antd";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { adminApi } from "../forge-client";
+import { adminApi } from "@/runtime/forge-client";
 import { ListSurfacePending } from "../shell/list-surface";
 import { tableLoading } from "../shell/table-loading";
 import { useAsyncResource } from "../shell/use-async-resource";

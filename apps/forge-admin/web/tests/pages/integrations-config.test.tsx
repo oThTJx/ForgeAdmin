@@ -20,7 +20,7 @@ const api = vi.hoisted(() => ({
   revealVerificationTestMessage: vi.fn(),
 }));
 
-vi.mock("@/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   adminApi: {
     integrations: api,
   },

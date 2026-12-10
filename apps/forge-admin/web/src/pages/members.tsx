@@ -11,7 +11,7 @@ import { App, Button, Drawer, Popconfirm, Space, Tag, Typography } from "antd";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminState } from "../components/AdminState";
-import { adminApi } from "@/forge-client";
+import { adminApi } from "@/runtime/forge-client";
 import { ListViewBar } from "../list-views-bar";
 import { useListViews } from "../list-views";
 import { ListSurfacePending } from "../shell/list-surface";

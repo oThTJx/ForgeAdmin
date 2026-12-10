@@ -1,4 +1,4 @@
-import { authApi } from "./forge-client";
+import { authApi } from "@/runtime/forge-client";
 
 /** Identity cache + GET coalescing live in the shared auth client. */
 export const invalidateMeCache = authApi.invalidateMe;

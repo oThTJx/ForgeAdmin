@@ -188,13 +188,14 @@ git commit -m "chore(web): add dependency-cruiser with baseline-delta gate"
 
 **Files:**
 - Create: `apps/forge-admin/web/src/app/`
-- Move: `src/main.tsx` `src/App.tsx` `src/forge-provider.ts` `src/forge-client.ts` `src/session.ts` `src/theme-context.tsx` `src/tab-context.tsx` `src/menu-context.tsx` `src/schema-drift-context.tsx` → `src/app/`
+- Move: `src/main.tsx` `src/App.tsx` `src/forge-provider.ts` → `src/app/`；`src/forge-client.ts` `src/session.ts` `src/theme-context.tsx` `src/tab-context.tsx` `src/menu-context.tsx` `src/schema-drift-context.tsx` → `src/runtime/`
+  **为什么拆两处**：`layout/AdminLayout.tsx`、`components/*`、`admin/modules/**` 都在消费后 6 个；放进 `app/` 就是 56 条 `→ app` 反向依赖。`app/` 只保留纯装配，其余进 `runtime/` 才让 `layout → runtime`、`modules → runtime` 合法。
 - Move: `src/pages/login.tsx` → `src/app/routes/login.tsx`（非菜单页，不参与 registry；`App.tsx` 的 import 同步改）
 - Modify: `apps/forge-admin/web/index.html:18`（`/src/main.tsx` → `/src/app/main.tsx`）
 
 **Interfaces:**
 - Consumes: 无
-- Produces: `@/app/forge-client`（`client`、`adminApi`）、`@/app/tab-context`（`TabProvider`、`useTabs`、`AppTab`）、`@/app/menu-context`（`MenuProvider`、`useMenus`）、`@/app/theme-context`、`@/app/schema-drift-context`、`@/app/forge-provider`、`@/app/session`
+- Produces: `@/runtime/forge-client`（`client`、`adminApi`）、`@/runtime/tab-context`（`TabProvider`、`useTabs`、`AppTab`）、`@/runtime/menu-context`（`MenuProvider`、`useMenus`）、`@/runtime/theme-context`、`@/runtime/schema-drift-context`、`@/runtime/session`、`@/app/forge-provider`
 
 - [ ] **Step 1: 移动文件**
 
@@ -211,12 +212,12 @@ git commit -m "chore(web): add dependency-cruiser with baseline-delta gate"
 | `app/menu-context.tsx` | `./registry` | `@/registry` |
 | `app/menu-context.tsx` | `./shell/menu-cache` | `@/shell/menu-cache` |
 | `app/tab-context.tsx` | `./shell/prefetch` `./shell/query-cache` `./shell/tabs-ops` `./shell/tabs-meta` | 对应 `@/shell/*` |
-| `app/tab-context.tsx` | `./forge-client` | `@/app/forge-client` |
+| `runtime/tab-context.tsx` | `./forge-client` | `@/runtime/forge-client` |
 | `app/schema-drift-context.tsx` | `./shell/manifest` | `@/shell/manifest` |
 | `app/schema-drift-context.tsx` | `./schema-drift-state` | `@/schema-drift-state` |
 | `app/forge-provider.ts` | `./admin/auth/session-hint` 等 `./admin/*` | `@/admin/*` |
 | `app/forge-provider.ts` | `./shell/query-cache` | `@/shell/query-cache` |
-| `app/main.tsx` | `./App` `./theme-context` | `./App` `./theme-context`（同目录，不变） |
+| `app/main.tsx` | `./App` `./theme-context` | `./App` `@/runtime/theme-context` |
 | `app/main.tsx` | `./i18n` `./styles.css` `./styles/theme-color` | `@/i18n` `@/styles.css` `@/styles/theme-color` |
 | `app/routes/login.tsx` | `../i18n` `../forge-client` `../components/*` | `@/i18n` `@/app/forge-client` `@/ui/*` |
 

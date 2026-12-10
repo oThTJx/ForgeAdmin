@@ -1,5 +1,5 @@
 import { useIdentity } from "@/admin";
-import { useThemeSettings } from "../theme-context";
+import { useThemeSettings } from "@/runtime/theme-context";
 
 /** Non-interactive content watermark (username + date). */
 export function Watermark() {

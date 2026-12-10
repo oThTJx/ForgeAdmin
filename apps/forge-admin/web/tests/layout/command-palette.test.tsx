@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   refreshTab: vi.fn(),
 }));
 
-vi.mock("../../src/menu-context", () => ({
+vi.mock("@/runtime/menu-context", () => ({
   useMenus: () => ({
     flat: [
       {
@@ -32,7 +32,7 @@ vi.mock("../../src/menu-context", () => ({
   }),
 }));
 
-vi.mock("../../src/tab-context", () => ({
+vi.mock("@/runtime/tab-context", () => ({
   useTabs: () => ({
     tabs: [
       {
@@ -53,7 +53,7 @@ vi.mock("../../src/tab-context", () => ({
   }),
 }));
 
-vi.mock("../../src/theme-context", () => ({
+vi.mock("@/runtime/theme-context", () => ({
   useThemeSettings: () => ({
     effectiveDark: false,
     update: vi.fn(),

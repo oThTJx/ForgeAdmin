@@ -27,7 +27,7 @@ const api = vi.hoisted(() => ({
   disablePolicy: vi.fn(),
 }));
 
-vi.mock("@/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   adminApi: {
     integrations: {
       list: api.list,

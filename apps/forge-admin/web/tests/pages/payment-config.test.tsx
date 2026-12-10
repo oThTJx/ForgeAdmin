@@ -25,7 +25,7 @@ const api = vi.hoisted(() => ({
   reconcile: vi.fn(),
 }));
 
-vi.mock("@/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   adminApi: { payment: api },
 }));
 

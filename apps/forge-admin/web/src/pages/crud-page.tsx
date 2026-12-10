@@ -72,7 +72,7 @@ import {
 } from "react";
 import type { ProFormInstance } from "@ant-design/pro-components";
 import { useTranslation } from "react-i18next";
-import { adminApi, client } from "../forge-client";
+import { adminApi, client } from "@/runtime/forge-client";
 import { useListViews } from "../list-views";
 import { ListViewBar } from "../list-views-bar";
 import { AdminPage } from "../components/AdminPage";

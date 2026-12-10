@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useTabActive } from "../tab-context";
+import { useTabActive } from "@/runtime/tab-context";
 
 export function useDocumentVisible(): boolean {
   const [visible, setVisible] = useState(

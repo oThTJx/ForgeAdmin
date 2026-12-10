@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   rebuild: vi.fn(),
 }));
 
-vi.mock("../../src/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   adminApi: {
     kb: {
       status: mocks.status,

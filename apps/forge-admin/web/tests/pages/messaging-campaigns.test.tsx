@@ -17,7 +17,7 @@ const sendCampaign = vi.fn(
   async (_body: unknown, _idempotencyKey?: string) => ({ data: { id: "campaign-1" } }),
 );
 
-vi.mock("@/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   adminApi: {
     messagingCampaigns: () => listCampaigns(),
     messagingChannels: channelMocks.channels,

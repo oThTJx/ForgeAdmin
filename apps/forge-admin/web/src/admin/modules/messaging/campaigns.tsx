@@ -34,11 +34,11 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
-import { adminApi } from "../../../forge-client";
+import { adminApi } from "@/runtime/forge-client";
 import { ListSurfacePending } from "../../../shell/list-surface";
 import { tableLoading } from "../../../shell/table-loading";
 import { useAsyncResource } from "../../../shell/use-async-resource";
-import { useTabs } from "../../../tab-context";
+import { useTabs } from "@/runtime/tab-context";
 import { AudiencePickerDialog, type DeptNode, type PickerOption } from "./AudiencePicker";
 
 const CATEGORIES = ["announce", "system", "ops", "biz", "security"] as const;

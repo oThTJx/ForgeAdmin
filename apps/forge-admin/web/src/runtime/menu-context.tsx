@@ -20,13 +20,13 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { client } from "./forge-client";
-import { componentRegistry } from "./registry";
+import { client } from "@/runtime/forge-client";
+import { componentRegistry } from "@/registry";
 import {
   browserMenuStorage,
   readCachedMenuTree,
   writeCachedMenuTree,
-} from "./shell/menu-cache";
+} from "@/shell/menu-cache";
 
 export type FlatMenu = MenuItem;
 

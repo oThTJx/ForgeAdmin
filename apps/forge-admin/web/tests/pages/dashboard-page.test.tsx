@@ -31,7 +31,7 @@ vi.mock("@refinedev/core", () => ({
   useGetIdentity: () => ({ data: { name: "admin", id: "1" } }),
 }));
 
-vi.mock("../../src/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   adminApi: {
     dashboard: mocks.dashboardRequest,
     monitor: mocks.monitorRequest,
@@ -39,7 +39,7 @@ vi.mock("../../src/forge-client", () => ({
   },
 }));
 
-vi.mock("../../src/tab-context", () => ({
+vi.mock("@/runtime/tab-context", () => ({
   useTabs: () => ({ openTab: vi.fn() }),
 }));
 

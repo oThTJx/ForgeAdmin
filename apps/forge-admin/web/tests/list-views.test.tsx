@@ -28,7 +28,7 @@ vi.mock("@/admin", async (importOriginal) => {
   };
 });
 
-vi.mock("../src/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   client: {},
 }));
 

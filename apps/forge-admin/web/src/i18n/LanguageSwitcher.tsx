@@ -1,6 +1,6 @@
 import { TranslationOutlined } from "@ant-design/icons";
 import { Dropdown, Tooltip } from "antd";
-import { client } from "../forge-client";
+import { client } from "@/runtime/forge-client";
 import i18n, { setLocale, type Locale } from "./index";
 
 export function LanguageSwitcher() {

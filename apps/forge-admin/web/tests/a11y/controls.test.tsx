@@ -11,7 +11,7 @@ vi.mock("@refinedev/core", () => ({
   useLogout: () => ({ mutate: vi.fn() }),
 }));
 
-vi.mock("../../src/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   adminApi: {
     messagingInbox: async () => ({ data: [], unread: 0 }),
     markMessagingInboxRead: async () => undefined,

@@ -35,7 +35,7 @@ const setTestOnly = vi.fn(async (id: string, testOnly: boolean) => ({
   },
 }));
 
-vi.mock("@/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   client: {
     get: async () => ({ data: [] }),
     post: async () => ({ data: null }),

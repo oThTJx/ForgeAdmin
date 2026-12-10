@@ -27,7 +27,7 @@ const api = vi.hoisted(() => ({
   deleteFile: vi.fn(),
 }));
 
-vi.mock("@/forge-client", () => ({
+vi.mock("@/runtime/forge-client", () => ({
   adminApi: api,
   client: { baseUrl: "/api" },
 }));

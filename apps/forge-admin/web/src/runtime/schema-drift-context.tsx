@@ -10,12 +10,12 @@ import {
   checkRuntimeSchemaDrift,
   type SchemaDriftStatus,
 } from "@/admin";
-import { shellManifest } from "./shell/manifest";
-import { client } from "./forge-client";
+import { shellManifest } from "@/shell/manifest";
+import { client } from "@/runtime/forge-client";
 import {
   SchemaDriftContext,
   type SchemaDriftContextValue,
-} from "./schema-drift-state";
+} from "@/schema-drift-state";
 
 const GUARD_MESSAGE_KEY = "schema.driftBlocked";
 

@@ -66,7 +66,7 @@ const tabs = [
   },
 ];
 
-vi.mock("../../src/tab-context", () => ({
+vi.mock("@/runtime/tab-context", () => ({
   useTabs: () => ({
     tabs,
     active: "/dashboard",

@@ -19,15 +19,15 @@ import {
   forgeAuthProvider,
   forgeDataProvider,
 } from "./forge-provider";
-import { AdminLayout } from "./layout/AdminLayout";
-import { AppErrorBoundary } from "./components/AppErrorBoundary";
-import { MenuProvider } from "./menu-context";
-import { LoginPage } from "./pages/login";
-import { SchemaDriftProvider } from "./schema-drift-context";
-import { TabProvider } from "./tab-context";
-import { refineI18nProvider } from "./i18n/refine";
-import { QuerySessionScope } from "./layout/QuerySessionScope";
-import { ADMIN_QUERY_CLIENT_CONFIG } from "./shell/query-client";
+import { AdminLayout } from "@/layout/AdminLayout";
+import { AppErrorBoundary } from "@/components/AppErrorBoundary";
+import { MenuProvider } from "@/runtime/menu-context";
+import { LoginPage } from "@/pages/login";
+import { SchemaDriftProvider } from "@/runtime/schema-drift-context";
+import { TabProvider } from "@/runtime/tab-context";
+import { refineI18nProvider } from "@/i18n/refine";
+import { QuerySessionScope } from "@/layout/QuerySessionScope";
+import { ADMIN_QUERY_CLIENT_CONFIG } from "@/shell/query-client";
 import "@refinedev/antd/dist/reset.css";
 
 function AuthenticatedShell() {
