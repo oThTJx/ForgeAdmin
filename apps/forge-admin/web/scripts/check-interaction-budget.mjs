@@ -27,8 +27,16 @@ const SUITES = [
 ];
 
 const result = spawnSync(
-  process.platform === "win32" ? "pnpm.cmd" : "pnpm",
-  ["exec", "vitest", "run", ...SUITES],
+  // Calling pnpm here made the gate depend on the toolchain version: this repo
+  // pins a different pnpm than corepack resolves, so the wrapper refused to run
+  // and the budget could not be checked locally at all.
+  path.join(
+    WEB_ROOT,
+    "node_modules",
+    ".bin",
+    process.platform === "win32" ? "vitest.cmd" : "vitest",
+  ),
+  ["run", ...SUITES],
   {
     cwd: WEB_ROOT,
     stdio: "inherit",

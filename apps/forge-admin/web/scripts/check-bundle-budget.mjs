@@ -127,11 +127,28 @@ const firstLoadIcons = current.filter(
 const firstLoadIconGzip = firstLoadIcons.reduce((sum, c) => sum + c.gzip, 0);
 const firstRouteGzip = entry.gzip + (css?.gzip ?? 0) + firstLoadIconGzip;
 
+/**
+ * `index.html` only sees modulepreload links, so a pack pulled by a dynamic
+ * import never shows up there. Read the entry chunk as well: if the full icon
+ * collections are reachable from it, the "first-load icons 0 B" line would stay
+ * green while every user still downloads them.
+ */
+const iconPacks = current.filter((c) => isIconPack(c.file));
+const onDemandIconGzip = iconPacks.reduce((sum, c) => sum + c.gzip, 0);
+const entrySource = fs.readFileSync(path.join(DIST, entry.file), "utf8");
+const iconPacksInEntry = iconPacks.filter((c) => entrySource.includes(c.file));
+
 const failures = [];
 
 if (firstLoadIconGzip > ICON_FIRST_LOAD_GZIP_MAX) {
   failures.push(
     `first-load icon packs gzip ${firstLoadIconGzip} > ${ICON_FIRST_LOAD_GZIP_MAX} (baseline ${baselineIconGzip})`,
+  );
+}
+
+if (iconPacksInEntry.length) {
+  failures.push(
+    `icon packs reachable from the entry chunk: ${iconPacksInEntry.map((c) => c.file).join(", ")}`,
   );
 }
 
@@ -164,6 +181,9 @@ for (const chunk of current) {
 console.log("bundle budget:");
 console.log(
   `  first-load icons  ${firstLoadIconGzip.toLocaleString()} B gzip  (max ${ICON_FIRST_LOAD_GZIP_MAX.toLocaleString()}; refs ${[...iconRefs].join(", ") || "none"})`,
+);
+console.log(
+  `  on-demand icons   ${onDemandIconGzip.toLocaleString()} B gzip  (${iconPacks.length} pack(s), none referenced from the entry)`,
 );
 console.log(
   `  entry             ${entry.gzip.toLocaleString()} B gzip  (max ${indexBudget.toLocaleString()})`,
