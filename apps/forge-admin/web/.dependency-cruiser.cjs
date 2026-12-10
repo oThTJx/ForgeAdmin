@@ -89,10 +89,10 @@ module.exports = {
     },
     {
       name: "no-refinedev",
-      severity: "warn",
-      comment: "Refine is being removed; nothing may add new imports.",
+      severity: "error",
+      comment: "Refine has been removed; do not reintroduce @refinedev/*.",
       from: {},
-      to: { path: "^node_modules/@refinedev/" },
+      to: { path: "node_modules/@refinedev/" },
     },
   ],
   options: {
