@@ -1,7 +1,7 @@
 use crate::PaymentWebhookService;
 use axum::body::Bytes;
 use axum::extract::ConnectInfo;
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -50,7 +50,15 @@ async fn payer(
             bearer_token: bearer(headers)?,
         })
         .await
-        .map_err(|error| WebError::Unauthorized(error.to_string()))
+        .map_err(|error| match error {
+            PaymentError::Forbidden(_) => WebError::Forbidden("payment forbidden".into()),
+            PaymentError::PaymentConfigInvalid(message)
+            | PaymentError::PaymentConfigUnavailable(message) => WebError::Unavailable(message),
+            PaymentError::Internal(_) => {
+                WebError::Internal("payment payer authentication failed".into())
+            }
+            other => WebError::Unauthorized(other.code().into()),
+        })
 }
 
 fn client_type(raw: Option<&str>) -> ClientType {
@@ -219,6 +227,7 @@ async fn payment_callback(
     State(state): State<PaymentPublicState>,
     Path((provider, binding_public_id)): Path<(String, String)>,
     headers: HeaderMap,
+    Query(query): Query<BTreeMap<String, String>>,
     body: Bytes,
 ) -> Result<Response, WebError> {
     let mut raw_headers = Vec::new();
@@ -237,7 +246,7 @@ async fn payment_callback(
             &binding_public_id,
             RawNotification {
                 headers: raw_headers,
-                query: BTreeMap::new(),
+                query,
                 body: body.to_vec(),
                 received_at_unix: SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -363,6 +372,17 @@ mod tests {
         }
     }
 
+    struct DeniedPayerAuth;
+
+    impl PaymentPayerAuth for DeniedPayerAuth {
+        fn require_payer<'a>(
+            &'a self,
+            _credential: PayerCredential<'a>,
+        ) -> forge_module_payment_api::PaymentFuture<'a, PaymentPrincipal> {
+            Box::pin(async { Err(PaymentError::Forbidden("member disabled".into())) })
+        }
+    }
+
     struct TestService;
 
     impl PaymentService for TestService {
@@ -442,6 +462,22 @@ mod tests {
         .router
     }
 
+    fn denied_router() -> Router {
+        let store = Arc::new(MemoryPaymentStore::new());
+        let webhooks = Arc::new(PaymentWebhookService::new(
+            store,
+            Arc::new(PaymentRuntime::empty()),
+            Arc::new(TestClock),
+            Arc::new(TestIds),
+        ));
+        public_routes(PaymentPublicState {
+            service: Arc::new(TestService),
+            webhooks,
+            payer_auth: Arc::new(DeniedPayerAuth),
+        })
+        .router
+    }
+
     #[test]
     fn routes_are_binding_specific_and_have_no_legacy_alias() {
         let paths: Vec<_> = [
@@ -472,6 +508,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn forbidden_payer_is_reported_as_forbidden_not_unauthorized() {
+        let response = denied_router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/member/payment-methods")
+                    .header("authorization", "Bearer member-a")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]

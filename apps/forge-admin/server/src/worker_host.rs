@@ -10,11 +10,13 @@ use forge_jobs::{
     JobHandlerContribution, JobHandlerEntry, JobOutcome, JobPrincipal, JobQueue, JobRegistry,
     JobWorker,
 };
+use forge_kernel::core::Cancellation;
 use forge_module_system::SharedUsers;
-use forge_web_axum::{record_domain_failure, DOMAIN_JOB};
+use forge_web_axum::{record_domain_event, record_domain_failure, DOMAIN_JOB};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::task::JoinSet;
 
 /// Assembled job consumer ready to spawn (no side effects until [`run_worker_host`]).
 pub struct WorkerHost {
@@ -23,6 +25,7 @@ pub struct WorkerHost {
     pub principal: JobPrincipal,
     pub idle: Duration,
     pub probe_path: PathBuf,
+    pub concurrency: usize,
 }
 
 /// Install contribution handlers once. Fails closed when database URL is missing.
@@ -61,6 +64,7 @@ pub fn build_worker_host(
         },
         idle: config.job_idle,
         probe_path: config.worker_probe_path.clone(),
+        concurrency: config.job_concurrency.max(1),
     })
 }
 
@@ -72,46 +76,69 @@ pub fn run_worker_host(host: WorkerHost, users: SharedUsers, roles: &mut RoleRun
         principal,
         idle,
         probe_path,
+        concurrency,
     } = host;
-    let worker = JobWorker::new((*registry).clone(), queue)
-        .with_actor_validator(DirectoryJobActorValidator::shared(users));
-    let worker_cancel = worker.cancellation().clone();
+    let worker_cancel = Cancellation::new();
+    let validator = DirectoryJobActorValidator::shared(users);
+    let mut workers = Vec::with_capacity(concurrency);
+    for _ in 0..concurrency {
+        workers.push(
+            JobWorker::new((*registry).clone(), queue.clone())
+                .with_actor_validator(validator.clone())
+                .with_cancellation(worker_cancel.clone()),
+        );
+    }
     let probe_cancel = worker_cancel.clone();
     let probe_idle = idle;
     let probe_path_for_loop = probe_path.clone();
-    let probe_handle = tokio::spawn(async move {
+    tokio::spawn(async move {
         refresh_worker_probe_loop(&probe_path_for_loop, probe_idle, probe_cancel).await;
     });
     let handle = tokio::spawn(async move {
-        loop {
-            if worker.cancellation().is_cancelled() {
-                break;
-            }
-            match worker.run_once(&principal).await {
-                Some(outcome) => {
-                    if matches!(outcome, JobOutcome::Failed { .. }) {
-                        record_domain_failure(DOMAIN_JOB);
-                    }
-                    if matches!(outcome, JobOutcome::Cancelled)
-                        || worker.cancellation().is_cancelled()
-                    {
-                        break;
-                    }
-                }
-                None => tokio::time::sleep(idle).await,
+        let mut set = JoinSet::new();
+        for worker in workers {
+            let principal = principal.clone();
+            set.spawn(async move { run_worker_loop(worker, principal, idle).await });
+        }
+        while let Some(joined) = set.join_next().await {
+            if let Err(error) = joined {
+                tracing::error!(error = %error, "job worker loop stopped unexpectedly");
             }
         }
     });
     roles.worker = Some((worker_cancel, handle));
-    // Keep the probe task alive for the process lifetime; abort with the worker cancel path.
-    tokio::spawn(async move {
-        let _ = probe_handle.await;
-    });
     tracing::info!(
         idle_ms = idle.as_millis() as u64,
+        concurrency,
         probe = %probe_path.display(),
         "process role: worker started"
     );
+}
+
+async fn run_worker_loop(worker: JobWorker, principal: JobPrincipal, idle: Duration) {
+    loop {
+        if worker.cancellation().is_cancelled() {
+            break;
+        }
+        match worker.run_once(&principal).await {
+            Some(outcome) => {
+                match &outcome {
+                    JobOutcome::Succeeded => record_domain_event(DOMAIN_JOB, "succeeded"),
+                    JobOutcome::Failed { .. } => {
+                        record_domain_failure(DOMAIN_JOB);
+                        record_domain_event(DOMAIN_JOB, "failed");
+                    }
+                    JobOutcome::Cancelled => record_domain_event(DOMAIN_JOB, "cancelled"),
+                    JobOutcome::Denied { .. } => record_domain_event(DOMAIN_JOB, "denied"),
+                }
+                if matches!(outcome, JobOutcome::Cancelled) || worker.cancellation().is_cancelled()
+                {
+                    break;
+                }
+            }
+            None => tokio::time::sleep(idle).await,
+        }
+    }
 }
 
 async fn refresh_worker_probe_loop(

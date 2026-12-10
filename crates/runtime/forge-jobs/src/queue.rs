@@ -23,6 +23,8 @@ pub struct JobEnvelope {
     pub enqueued_by: Option<JobActor>,
     #[serde(default)]
     pub priority: i32,
+    /// When set, at most one matching pending job may exist. Enforced by both
+    /// `enqueue` and `enqueue_with` (options may override the value).
     #[serde(default)]
     pub unique_key: Option<String>,
     #[serde(default)]
@@ -58,9 +60,18 @@ impl JobEnvelope {
     }
 
     pub fn apply_options(mut self, options: &EnqueueOptions) -> Self {
-        self.priority = options.priority.0;
-        self.unique_key = options.unique_key.clone();
-        self.enqueue_id = options.enqueue_id.clone();
+        // Merge, don't clobber: producers may set `unique_key` / `priority`
+        // directly on the envelope (payment, outbox) and then call `enqueue`.
+        // `EnqueueOptions::default()` must not erase those fields.
+        if options.priority != JobPriority::default() {
+            self.priority = options.priority.0;
+        }
+        if options.unique_key.is_some() {
+            self.unique_key = options.unique_key.clone();
+        }
+        if options.enqueue_id.is_some() {
+            self.enqueue_id = options.enqueue_id.clone();
+        }
         self
     }
 
@@ -76,6 +87,18 @@ impl JobEnvelope {
             enqueue_id: self.enqueue_id.clone(),
             trace_context: self.trace_context.clone(),
         }
+    }
+}
+
+/// Options derived from fields already present on an envelope, so plain
+/// `enqueue` keeps its dedupe / priority / correlation semantics across
+/// adapters instead of silently resetting them.
+pub(crate) fn options_from_envelope(envelope: &JobEnvelope) -> EnqueueOptions {
+    EnqueueOptions {
+        priority: JobPriority(envelope.priority),
+        unique_key: envelope.unique_key.clone(),
+        enqueue_id: envelope.enqueue_id.clone(),
+        ..EnqueueOptions::default()
     }
 }
 
@@ -335,8 +358,8 @@ impl MemoryJobQueue {
 impl JobQueue for MemoryJobQueue {
     fn enqueue(&self, envelope: JobEnvelope) -> JobQueueFuture<'_, ()> {
         Box::pin(async move {
-            push_queued(&mut self.inner.lock().expect("queue"), envelope, now_ms());
-            Ok(())
+            let options = options_from_envelope(&envelope);
+            self.enqueue_with(envelope, options).await.map(|_| ())
         })
     }
 
@@ -349,7 +372,7 @@ impl JobQueue for MemoryJobQueue {
             let envelope = envelope.apply_options(&options);
             let available_at_ms = options.available_at_ms.unwrap_or_else(now_ms);
             let mut guard = self.inner.lock().expect("queue");
-            if let Some(key) = options.unique_key.as_deref() {
+            if let Some(key) = envelope.unique_key.as_deref() {
                 if let Some(existing) = find_unique_conflict(&guard, key, options.dedupe_running) {
                     return Ok(EnqueueResult::AlreadyPending {
                         job_id: existing.envelope.id.clone(),
@@ -614,9 +637,8 @@ impl FileJobQueue {
 impl JobQueue for FileJobQueue {
     fn enqueue(&self, envelope: JobEnvelope) -> JobQueueFuture<'_, ()> {
         Box::pin(async move {
-            let mut guard = self.inner.lock().expect("queue");
-            push_queued(&mut guard, envelope, now_ms());
-            self.persist(&guard)
+            let options = options_from_envelope(&envelope);
+            self.enqueue_with(envelope, options).await.map(|_| ())
         })
     }
 
@@ -629,7 +651,7 @@ impl JobQueue for FileJobQueue {
             let envelope = envelope.apply_options(&options);
             let available_at_ms = options.available_at_ms.unwrap_or_else(now_ms);
             let mut guard = self.inner.lock().expect("queue");
-            if let Some(key) = options.unique_key.as_deref() {
+            if let Some(key) = envelope.unique_key.as_deref() {
                 if let Some(existing) = find_unique_conflict(&guard, key, options.dedupe_running) {
                     return Ok(EnqueueResult::AlreadyPending {
                         job_id: existing.envelope.id.clone(),

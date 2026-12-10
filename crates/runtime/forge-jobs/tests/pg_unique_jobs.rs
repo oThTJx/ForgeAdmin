@@ -89,3 +89,36 @@ async fn pg_priority_and_delay() {
     }
     assert!(found, "expected to claim the available low-priority job");
 }
+
+#[tokio::test]
+#[ignore = "requires FORGE_DATABASE_URL"]
+async fn pg_plain_enqueue_honors_envelope_key_and_priority() {
+    let url = database_url().expect("FORGE_DATABASE_URL");
+    let db = PgDatabase::connect(&url).await.expect("connect");
+    let queue = PgJobQueue::new(db).with_lease_secs(30);
+    queue.ensure_schema().await.expect("schema");
+
+    let key = format!("pg-envelope-{}", uuid::Uuid::new_v4());
+    let job_name = format!("pg_envelope_{}", uuid::Uuid::new_v4());
+    let mut first = JobEnvelope::new(job_name.clone(), json!({"n": 1}));
+    first.unique_key = Some(key.clone());
+    first.priority = 1_000_000;
+    queue.enqueue(first).await.unwrap();
+
+    let mut second = JobEnvelope::new(job_name.clone(), json!({"n": 2}));
+    second.unique_key = Some(key);
+    second.priority = 1_000_001;
+    queue.enqueue(second).await.unwrap();
+
+    let claimed = queue.dequeue().await.unwrap().expect("claim");
+    assert_eq!(claimed.name, job_name);
+    assert_eq!(
+        claimed.priority, 1_000_000,
+        "plain enqueue must preserve envelope priority"
+    );
+    assert!(
+        queue.dequeue().await.unwrap().is_none(),
+        "envelope unique_key must dedupe the second plain enqueue"
+    );
+    queue.complete(&claimed.id).await.unwrap();
+}

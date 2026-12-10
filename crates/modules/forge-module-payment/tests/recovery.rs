@@ -50,6 +50,14 @@ fn attempt(id: &str, status: PaymentAttemptStatus, updated_at_unix: u64) -> Paym
 }
 
 fn refund(id: &str, updated_at_unix: u64) -> PaymentRefundRecord {
+    refund_with_status(id, updated_at_unix, PaymentRefundStatus::Submitting)
+}
+
+fn refund_with_status(
+    id: &str,
+    updated_at_unix: u64,
+    status: PaymentRefundStatus,
+) -> PaymentRefundRecord {
     PaymentRefundRecord {
         id: PaymentRefundId::new(id),
         tenant_id: "acme".into(),
@@ -57,7 +65,7 @@ fn refund(id: &str, updated_at_unix: u64) -> PaymentRefundRecord {
         out_refund_no: format!("refund_trade_{id}"),
         amount_minor: 50,
         currency: "CNY".into(),
-        status: PaymentRefundStatus::Submitting,
+        status,
         provider_refund_id: None,
         idempotency_key: format!("refund_idem_{id}"),
         request_sha256: format!("refund_hash_{id}"),
@@ -122,4 +130,23 @@ async fn stale_submitting_payment_and_refund_are_recovered_and_queued() {
         PaymentRefundStatus::Unknown
     );
     assert_eq!(queue.len().await.unwrap(), 2);
+}
+
+#[tokio::test]
+async fn pending_refunds_are_requeued_for_reconciliation() {
+    let store = Arc::new(MemoryPaymentStore::new());
+    store
+        .create_attempt(attempt("pay_paid_pending", PaymentAttemptStatus::Paid, 100))
+        .await
+        .unwrap();
+    let mut pending = refund_with_status("refund_pending", 100, PaymentRefundStatus::Pending);
+    pending.attempt_id = PaymentAttemptId::new("pay_paid_pending");
+    store.create_refund(pending).await.unwrap();
+    let queue = Arc::new(MemoryJobQueue::new());
+    let recovery = PaymentRecovery::with_clock(store.clone(), queue.clone(), Arc::new(Clock));
+
+    let report = recovery.recover(300, 100).await.unwrap();
+
+    assert_eq!(report.refunds_recovered, 0);
+    assert_eq!(queue.len().await.unwrap(), 1);
 }

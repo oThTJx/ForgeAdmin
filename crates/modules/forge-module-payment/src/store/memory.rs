@@ -35,10 +35,24 @@ impl MemoryPaymentStore {
 #[async_trait::async_trait]
 impl PaymentStore for MemoryPaymentStore {
     async fn upsert_binding(&self, binding: PaymentBindingRecord) -> Result<(), String> {
-        self.bindings
-            .lock()
-            .await
-            .insert(binding.public_id.clone(), binding);
+        let mut guard = self.bindings.lock().await;
+        let existing = guard
+            .iter()
+            .find(|(_, existing)| existing.id == binding.id)
+            .map(|(key, existing)| (key.clone(), existing.tenant_id.clone()));
+        if let Some((key, tenant_id)) = existing {
+            if tenant_id != binding.tenant_id {
+                return Err("PAYMENT_TENANT_CONFLICT: binding id belongs to another tenant".into());
+            }
+            guard.remove(&key);
+        }
+        if guard
+            .values()
+            .any(|other| other.public_id == binding.public_id && other.id != binding.id)
+        {
+            return Err("PAYMENT_PUBLIC_ID_CONFLICT: public id is already in use".into());
+        }
+        guard.insert(binding.public_id.clone(), binding);
         Ok(())
     }
 
@@ -65,7 +79,12 @@ impl PaymentStore for MemoryPaymentStore {
     }
 
     async fn upsert_method(&self, method: PaymentMethodRecord) -> Result<(), String> {
-        let guard = self.methods.lock().await;
+        let mut guard = self.methods.lock().await;
+        if let Some((_, existing)) = guard.iter().find(|((_, id), _)| id == method.id.as_str()) {
+            if existing.tenant_id != method.tenant_id {
+                return Err("PAYMENT_TENANT_CONFLICT: method id belongs to another tenant".into());
+            }
+        }
         if guard.values().any(|existing| {
             existing.binding_id == method.binding_id
                 && existing.scene == method.scene
@@ -73,8 +92,7 @@ impl PaymentStore for MemoryPaymentStore {
         }) {
             return Err("PAYMENT_METHOD_SCENE_DUPLICATE".into());
         }
-        drop(guard);
-        self.methods.lock().await.insert(
+        guard.insert(
             (method.tenant_id.clone(), method.id.as_str().to_string()),
             method,
         );
@@ -131,8 +149,9 @@ impl PaymentStore for MemoryPaymentStore {
         attempt: PaymentAttemptRecord,
     ) -> Result<CreateAttemptResult, String> {
         let mut guard = self.attempts.lock().await;
-        let out_key = (attempt.tenant_id.clone(), attempt.out_trade_no.clone());
-        if let Some(existing) = guard.get(&out_key) {
+        if let Some(existing) = guard.values().find(|existing| {
+            existing.tenant_id == attempt.tenant_id && existing.out_trade_no == attempt.out_trade_no
+        }) {
             return if existing.request_sha256 == attempt.request_sha256 {
                 Ok(CreateAttemptResult::Existing(existing.clone()))
             } else {
@@ -151,6 +170,22 @@ impl PaymentStore for MemoryPaymentStore {
             } else {
                 Err("PAYMENT_IDEMPOTENCY_CONFLICT: key reused with different request".into())
             };
+        }
+        // A different idempotency key for a payable that already has a live
+        // attempt reuses that attempt instead of creating a second charge.
+        if let Some(existing) = guard.values().find(|existing| {
+            existing.tenant_id == attempt.tenant_id
+                && existing.source == attempt.source
+                && existing.payable_id == attempt.payable_id
+                && matches!(
+                    existing.status,
+                    PaymentAttemptStatus::Created
+                        | PaymentAttemptStatus::Submitting
+                        | PaymentAttemptStatus::Pending
+                        | PaymentAttemptStatus::Unknown
+                )
+        }) {
+            return Ok(CreateAttemptResult::Existing(existing.clone()));
         }
         guard.insert(
             (attempt.tenant_id.clone(), attempt.id.as_str().to_string()),
@@ -252,6 +287,26 @@ impl PaymentStore for MemoryPaymentStore {
                     && attempt.payable_id == payable_id
                     && attempt.idempotency_key == idempotency_key
             })
+            .cloned())
+    }
+
+    async fn find_attempt_by_payable(
+        &self,
+        tenant_id: &str,
+        source: &str,
+        payable_id: &str,
+    ) -> Result<Option<PaymentAttemptRecord>, String> {
+        Ok(self
+            .attempts
+            .lock()
+            .await
+            .values()
+            .filter(|attempt| {
+                attempt.tenant_id == tenant_id
+                    && attempt.source == source
+                    && attempt.payable_id == payable_id
+            })
+            .max_by_key(|attempt| attempt.created_at_unix)
             .cloned())
     }
 
@@ -586,7 +641,9 @@ impl PaymentStore for MemoryPaymentStore {
             .filter(|refund| {
                 matches!(
                     refund.status,
-                    PaymentRefundStatus::Submitting | PaymentRefundStatus::Unknown
+                    PaymentRefundStatus::Submitting
+                        | PaymentRefundStatus::Pending
+                        | PaymentRefundStatus::Unknown
                 ) && refund.updated_at_unix <= cutoff_unix
             })
             .cloned()

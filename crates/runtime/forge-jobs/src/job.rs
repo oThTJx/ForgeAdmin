@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Optional principal for job permission checks (ADR-002 Action dimension).
 #[derive(Debug, Clone, Default)]
@@ -47,6 +48,9 @@ pub struct JobDefinition {
     pub max_attempts: u32,
     /// When false, a failed attempt is terminal (no re-enqueue).
     pub retryable: bool,
+    /// When `Some`, a handler that exceeds this duration is cancelled and
+    /// treated as a normal failure (retry/dead-letter policy applies).
+    pub timeout: Option<Duration>,
 }
 
 impl JobDefinition {
@@ -56,6 +60,7 @@ impl JobDefinition {
             permission: None,
             max_attempts: 1,
             retryable: false,
+            timeout: None,
         }
     }
 
@@ -71,6 +76,11 @@ impl JobDefinition {
 
     pub fn retryable(mut self, yes: bool) -> Self {
         self.retryable = yes;
+        self
+    }
+
+    pub fn timeout(mut self, limit: Duration) -> Self {
+        self.timeout = Some(limit);
         self
     }
 }

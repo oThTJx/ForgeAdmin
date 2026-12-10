@@ -52,11 +52,11 @@ impl PaymentAdapter for NotifyAdapter {
     fn verify_notification<'a>(
         &'a self,
         _context: &'a PaymentContext,
-        _raw: RawNotification,
+        raw: RawNotification,
     ) -> PaymentFuture<'a, VerifiedNotification> {
         Box::pin(async move {
             Ok(VerifiedNotification {
-                provider_event_id: "evt-1".into(),
+                provider_event_id: event_id(&raw),
                 provider_trade_no: "wx-1".into(),
                 out_trade_no: "trade_1".into(),
                 merchant_id: self.merchant_id.clone(),
@@ -79,11 +79,11 @@ impl PaymentNotificationVerifier for NotifyAdapter {
     fn verify_notification<'a>(
         &'a self,
         _context: &'a forge_module_payment_api::NotificationContext,
-        _raw: RawNotification,
+        raw: RawNotification,
     ) -> PaymentFuture<'a, VerifiedNotification> {
         Box::pin(async move {
             Ok(VerifiedNotification {
-                provider_event_id: "evt-1".into(),
+                provider_event_id: event_id(&raw),
                 provider_trade_no: "wx-1".into(),
                 out_trade_no: "trade_1".into(),
                 merchant_id: self.merchant_id.clone(),
@@ -295,12 +295,28 @@ async fn fixture_service(merchant_id: &str) -> (Arc<MemoryPaymentStore>, Payment
 }
 
 fn notification() -> RawNotification {
+    notification_with_id("evt-1")
+}
+
+fn notification_with_id(id: &str) -> RawNotification {
     RawNotification {
         headers: Default::default(),
         query: Default::default(),
-        body: br#"{"id":"evt-1"}"#.to_vec(),
+        body: serde_json::json!({ "id": id }).to_string().into_bytes(),
         received_at_unix: 100,
     }
+}
+
+fn event_id(raw: &RawNotification) -> String {
+    serde_json::from_slice::<serde_json::Value>(&raw.body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "evt-unknown".into())
 }
 
 #[tokio::test]
@@ -337,4 +353,29 @@ async fn callback_cannot_settle_an_attempt_from_another_binding() {
         .unwrap_err();
     assert_eq!(err.code(), "PAYMENT_NOT_FOUND");
     assert!(store.outbox_events().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_late_notification_for_a_paid_attempt_is_a_duplicate_without_another_settlement() {
+    let (store, service) = fixture_service("mch-1").await;
+    service
+        .handle("wechat", "bind-public-1", notification())
+        .await
+        .unwrap();
+
+    service
+        .handle("wechat", "bind-public-1", notification_with_id("evt-2"))
+        .await
+        .unwrap();
+
+    assert_eq!(store.outbox_events().await.len(), 1);
+    let notification = store
+        .get_notification(&PaymentBindingId::new("binding-1"), "evt-2")
+        .await
+        .unwrap()
+        .expect("late notification is retained");
+    assert_eq!(
+        notification.status,
+        forge_module_payment_api::PaymentNotificationStatus::Duplicate
+    );
 }

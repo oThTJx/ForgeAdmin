@@ -1,7 +1,7 @@
 use crate::model::{PaymentAttemptRecord, PaymentMethodRecord};
 use crate::store::{CreateAttemptResult, PaymentStore};
 use crate::PaymentRuntime;
-use forge_jobs::{JobEnvelope, JobQueue};
+use forge_jobs::{EnqueueOptions, JobEnvelope, JobQueue};
 use forge_module_payment_api::{
     ClientContext, CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolverRegistry,
     PaymentAttemptId, PaymentAttemptStatus, PaymentAttemptView, PaymentClose, PaymentError,
@@ -38,7 +38,16 @@ pub struct UuidPaymentIdGenerator;
 
 impl PaymentIdGenerator for UuidPaymentIdGenerator {
     fn next_id(&self, prefix: &str) -> String {
-        format!("{prefix}_{}", uuid::Uuid::new_v4().simple())
+        let raw = uuid::Uuid::new_v4().simple().to_string();
+        // WeChat Pay limits `out_trade_no` to 32 characters (6-32, [0-9A-Za-z_-|*]).
+        // Keep the generated merchant order number inside that ceiling so the
+        // same generator is safe for every provider.
+        let body = if prefix == "trade" {
+            &raw[..26]
+        } else {
+            raw.as_str()
+        };
+        format!("{prefix}_{body}")
     }
 }
 
@@ -212,6 +221,11 @@ impl PaymentService for DefaultPaymentService {
                     "idempotency_key required".into(),
                 ));
             }
+            if input.idempotency_key.len() > 128 {
+                return Err(PaymentError::InvalidRequest(
+                    "idempotency_key too long".into(),
+                ));
+            }
             let payable = self.resolvers.resolve(principal, &input.payable).await?;
             let request_sha256 = Self::request_hash(&input)?;
             if let Some(existing) = self
@@ -237,6 +251,37 @@ impl PaymentService for DefaultPaymentService {
                 return Err(PaymentError::InvalidRequest(
                     "payable is not currently payable".into(),
                 ));
+            }
+            // One payable may have at most one live payment attempt. Reusing the
+            // live attempt keeps retries idempotent; a completed payment blocks a
+            // second charge instead of relying on the settlement sink noticing it
+            // after money has already moved.
+            if let Some(existing) = self
+                .store
+                .find_attempt_by_payable(&principal.tenant_id, &payable.source, &payable.payable_id)
+                .await
+                .map_err(PaymentError::Internal)?
+            {
+                match existing.status {
+                    PaymentAttemptStatus::Created
+                    | PaymentAttemptStatus::Submitting
+                    | PaymentAttemptStatus::Pending
+                    | PaymentAttemptStatus::Unknown => {
+                        forge_web_axum::record_domain_event("payment", "active_attempt_reused");
+                        return Ok(Self::attempt_result(existing));
+                    }
+                    PaymentAttemptStatus::Paid
+                    | PaymentAttemptStatus::Refunding
+                    | PaymentAttemptStatus::PartiallyRefunded
+                    | PaymentAttemptStatus::Refunded => {
+                        return Err(PaymentError::Conflict(
+                            "payable already has a completed payment".into(),
+                        ));
+                    }
+                    PaymentAttemptStatus::Failed
+                    | PaymentAttemptStatus::Closed
+                    | PaymentAttemptStatus::Expired => {}
+                }
             }
             let method_runtime = self
                 .method_runtime(&principal.tenant_id, &input.method_id)
@@ -430,7 +475,7 @@ impl PaymentService for DefaultPaymentService {
                 .await
                 .map_err(PaymentError::Internal)?
                 .ok_or(PaymentError::NotFound)?;
-            let payable = self
+            let _ = self
                 .resolvers
                 .resolve(
                     principal,
@@ -440,12 +485,6 @@ impl PaymentService for DefaultPaymentService {
                     },
                 )
                 .await?;
-            if payable.amount_minor != attempt.amount_minor || payable.currency != attempt.currency
-            {
-                return Err(PaymentError::AmountMismatch(
-                    "payment attempt amount no longer matches payable".into(),
-                ));
-            }
             Ok(Self::attempt_view(attempt))
         })
     }
@@ -472,7 +511,7 @@ impl PaymentService for DefaultPaymentService {
                     },
                 )
                 .await?;
-            if attempt.status == PaymentAttemptStatus::Closed {
+            if is_terminal_attempt(attempt.status) {
                 return Ok(Self::attempt_view(attempt));
             }
             if !matches!(
@@ -498,7 +537,7 @@ impl PaymentService for DefaultPaymentService {
                 .cloned()
                 .ok_or(PaymentError::NotFound)?;
             validate_attempt_runtime_identity(&attempt, &method)?;
-            method
+            if let Err(error) = method
                 .adapter
                 .close_order(
                     &method.context,
@@ -506,8 +545,23 @@ impl PaymentService for DefaultPaymentService {
                         out_trade_no: attempt.out_trade_no.clone(),
                     },
                 )
-                .await?;
-            let updated = self
+                .await
+            {
+                // A concurrent callback may already have settled the attempt.
+                // Return the terminal state instead of surfacing a provider error.
+                if let Some(latest) = self
+                    .store
+                    .get_attempt(&principal.tenant_id, &attempt.id)
+                    .await
+                    .map_err(PaymentError::Internal)?
+                {
+                    if is_terminal_attempt(latest.status) {
+                        return Ok(Self::attempt_view(latest));
+                    }
+                }
+                return Err(error);
+            }
+            match self
                 .store
                 .transition_attempt(
                     &principal.tenant_id,
@@ -517,8 +571,25 @@ impl PaymentService for DefaultPaymentService {
                     self.clock.now_unix(),
                 )
                 .await
-                .map_err(PaymentError::Internal)?;
-            Ok(Self::attempt_view(updated))
+            {
+                Ok(updated) => Ok(Self::attempt_view(updated)),
+                Err(error) if error.contains("PAYMENT_STATE_CONFLICT") => {
+                    let latest = self
+                        .store
+                        .get_attempt(&principal.tenant_id, &attempt.id)
+                        .await
+                        .map_err(PaymentError::Internal)?
+                        .ok_or(PaymentError::NotFound)?;
+                    if is_terminal_attempt(latest.status) {
+                        Ok(Self::attempt_view(latest))
+                    } else {
+                        Err(PaymentError::Conflict(
+                            "payment attempt changed while it was being closed".into(),
+                        ))
+                    }
+                }
+                Err(error) => Err(PaymentError::Internal(error)),
+            }
         })
     }
 
@@ -533,13 +604,18 @@ impl PaymentService for DefaultPaymentService {
                     "refund idempotency_key required".into(),
                 ));
             }
+            if input.idempotency_key.len() > 128 {
+                return Err(PaymentError::InvalidRequest(
+                    "refund idempotency_key too long".into(),
+                ));
+            }
             let attempt = self
                 .store
                 .get_attempt(&principal.tenant_id, &input.attempt_id)
                 .await
                 .map_err(PaymentError::Internal)?
                 .ok_or(PaymentError::NotFound)?;
-            let payable = self
+            let _ = self
                 .resolvers
                 .resolve(
                     principal,
@@ -549,12 +625,6 @@ impl PaymentService for DefaultPaymentService {
                     },
                 )
                 .await?;
-            if payable.amount_minor != attempt.amount_minor || payable.currency != attempt.currency
-            {
-                return Err(PaymentError::AmountMismatch(
-                    "payment attempt no longer matches payable".into(),
-                ));
-            }
             let request_sha256 = Self::refund_request_hash(&input)?;
             let existing = self
                 .store
@@ -809,15 +879,15 @@ async fn enqueue_reconcile(jobs: Option<&Arc<dyn JobQueue>>, attempt: &PaymentAt
     let Some(jobs) = jobs else {
         return;
     };
-    let mut envelope = JobEnvelope::new(
+    let envelope = JobEnvelope::new(
         crate::JOB_PAYMENT_RECONCILE,
         serde_json::json!({
             "tenant_id": &attempt.tenant_id,
             "attempt_id": attempt.id.as_str(),
         }),
     );
-    envelope.unique_key = Some(format!("payment:reconcile:{}", attempt.id));
-    if let Err(error) = jobs.enqueue(envelope).await {
+    let options = EnqueueOptions::new().unique_key(format!("payment:reconcile:{}", attempt.id));
+    if let Err(error) = jobs.enqueue_with(envelope, options).await {
         tracing::error!(
             error = %error,
             attempt_id = attempt.id.as_str(),
@@ -833,15 +903,15 @@ async fn enqueue_refund_reconcile(
     let Some(jobs) = jobs else {
         return;
     };
-    let mut envelope = JobEnvelope::new(
+    let envelope = JobEnvelope::new(
         crate::JOB_PAYMENT_REFUND,
         serde_json::json!({
             "tenant_id": &refund.tenant_id,
             "refund_id": refund.id.as_str(),
         }),
     );
-    envelope.unique_key = Some(format!("payment:refund:{}", refund.id));
-    if let Err(error) = jobs.enqueue(envelope).await {
+    let options = EnqueueOptions::new().unique_key(format!("payment:refund:{}", refund.id));
+    if let Err(error) = jobs.enqueue_with(envelope, options).await {
         tracing::error!(
             error = %error,
             refund_id = refund.id.as_str(),
@@ -867,4 +937,17 @@ fn validate_attempt_runtime_identity(
             "active payment method no longer matches the attempt configuration identity".into(),
         ))
     }
+}
+
+fn is_terminal_attempt(status: PaymentAttemptStatus) -> bool {
+    matches!(
+        status,
+        PaymentAttemptStatus::Paid
+            | PaymentAttemptStatus::Failed
+            | PaymentAttemptStatus::Closed
+            | PaymentAttemptStatus::Expired
+            | PaymentAttemptStatus::Refunding
+            | PaymentAttemptStatus::PartiallyRefunded
+            | PaymentAttemptStatus::Refunded
+    )
 }

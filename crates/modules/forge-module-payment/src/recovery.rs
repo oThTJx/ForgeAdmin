@@ -1,6 +1,6 @@
 use crate::service::{PaymentClock, SystemPaymentClock};
 use crate::store::PaymentStore;
-use forge_jobs::{JobEnvelope, JobQueue};
+use forge_jobs::{EnqueueOptions, JobEnvelope, JobQueue};
 use forge_module_payment_api::{PaymentAttemptStatus, PaymentError, PaymentRefundStatus};
 use std::sync::Arc;
 
@@ -59,16 +59,17 @@ impl PaymentRecovery {
                     .map_err(PaymentError::Internal)?;
                 report.attempts_recovered += 1;
             }
-            let mut job = JobEnvelope::new(
+            let job = JobEnvelope::new(
                 crate::JOB_PAYMENT_RECONCILE,
                 serde_json::json!({
                     "tenant_id": &attempt.tenant_id,
                     "attempt_id": attempt.id.as_str(),
                 }),
             );
-            job.unique_key = Some(format!("payment:reconcile:{}", attempt.id));
+            let options =
+                EnqueueOptions::new().unique_key(format!("payment:reconcile:{}", attempt.id));
             self.jobs
-                .enqueue(job)
+                .enqueue_with(job, options)
                 .await
                 .map_err(|error| PaymentError::Internal(error.to_string()))?;
         }
@@ -92,16 +93,16 @@ impl PaymentRecovery {
                     .map_err(PaymentError::Internal)?;
                 report.refunds_recovered += 1;
             }
-            let mut job = JobEnvelope::new(
+            let job = JobEnvelope::new(
                 crate::JOB_PAYMENT_REFUND,
                 serde_json::json!({
                     "tenant_id": &refund.tenant_id,
                     "refund_id": refund.id.as_str(),
                 }),
             );
-            job.unique_key = Some(format!("payment:refund:{}", refund.id));
+            let options = EnqueueOptions::new().unique_key(format!("payment:refund:{}", refund.id));
             self.jobs
-                .enqueue(job)
+                .enqueue_with(job, options)
                 .await
                 .map_err(|error| PaymentError::Internal(error.to_string()))?;
         }

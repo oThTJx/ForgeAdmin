@@ -4,7 +4,8 @@
 use crate::actor::JobActor;
 use crate::error::{JobError, JobResult};
 use crate::queue::{
-    retry_backoff_secs, DeadLetter, JobEnvelope, JobQueue, JobQueueFuture, JobQueueStats,
+    options_from_envelope, retry_backoff_secs, DeadLetter, JobEnvelope, JobQueue, JobQueueFuture,
+    JobQueueStats,
 };
 use forge_contracts::jobs::{EnqueueOptions, EnqueueResult};
 use forge_data_postgres::PgDatabase;
@@ -101,9 +102,8 @@ impl PgJobQueue {
 impl JobQueue for PgJobQueue {
     fn enqueue(&self, envelope: JobEnvelope) -> JobQueueFuture<'_, ()> {
         Box::pin(async move {
-            self.enqueue_with(envelope, EnqueueOptions::default())
-                .await
-                .map(|_| ())
+            let options = options_from_envelope(&envelope);
+            self.enqueue_with(envelope, options).await.map(|_| ())
         })
     }
 
@@ -114,7 +114,26 @@ impl JobQueue for PgJobQueue {
     ) -> JobQueueFuture<'_, EnqueueResult> {
         Box::pin(async move {
             let envelope = envelope.apply_options(&options);
-            if let Some(key) = options.unique_key.as_deref() {
+            let actor = envelope
+                .enqueued_by
+                .as_ref()
+                .and_then(|a| serde_json::to_value(a).ok());
+            let trace = envelope
+                .trace_context
+                .as_ref()
+                .and_then(|t| serde_json::to_value(t).ok());
+            let available_at_ms = options.available_at_ms;
+            let mut tx = self.db.pool().begin().await.map_err(map_sqlx)?;
+
+            // Serialize same-key enqueues so `dedupe_running` cannot race
+            // between the existence check and the insert. The partial unique
+            // index remains a backstop for non-cooperating writers.
+            if let Some(key) = envelope.unique_key.as_deref() {
+                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+                    .bind(key)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map_sqlx)?;
                 let existing = if options.dedupe_running {
                     sqlx::query_as::<_, (String,)>(
                         "SELECT id FROM forge_jobs
@@ -123,7 +142,7 @@ impl JobQueue for PgJobQueue {
                          LIMIT 1",
                     )
                     .bind(key)
-                    .fetch_optional(self.db.pool())
+                    .fetch_optional(&mut *tx)
                     .await
                     .map_err(map_sqlx)?
                 } else {
@@ -136,25 +155,17 @@ impl JobQueue for PgJobQueue {
                          LIMIT 1",
                     )
                     .bind(key)
-                    .fetch_optional(self.db.pool())
+                    .fetch_optional(&mut *tx)
                     .await
                     .map_err(map_sqlx)?
                 };
                 if let Some((job_id,)) = existing {
+                    tx.commit().await.map_err(map_sqlx)?;
                     return Ok(EnqueueResult::AlreadyPending { job_id });
                 }
             }
 
-            let actor = envelope
-                .enqueued_by
-                .as_ref()
-                .and_then(|a| serde_json::to_value(a).ok());
-            let trace = envelope
-                .trace_context
-                .as_ref()
-                .and_then(|t| serde_json::to_value(t).ok());
-            let available_at_ms = options.available_at_ms;
-            let insert = sqlx::query(
+            sqlx::query(
                 "INSERT INTO forge_jobs
                     (id, name, payload, attempt, enqueued_by, available_at, status,
                      priority, unique_key, enqueue_id, trace_context)
@@ -190,35 +201,13 @@ impl JobQueue for PgJobQueue {
             .bind(&envelope.unique_key)
             .bind(&envelope.enqueue_id)
             .bind(trace)
-            .execute(self.db.pool())
-            .await;
-
-            match insert {
-                Ok(_) => Ok(EnqueueResult::Enqueued {
-                    job_id: envelope.id.clone(),
-                }),
-                Err(err) => {
-                    // Race on partial unique pending index.
-                    let msg = err.to_string();
-                    if msg.contains("forge_jobs_unique_pending_idx") {
-                        if let Some(key) = options.unique_key.as_deref() {
-                            if let Some((job_id,)) = sqlx::query_as::<_, (String,)>(
-                                "SELECT id FROM forge_jobs
-                                 WHERE unique_key = $1 AND status = 'pending'
-                                 ORDER BY created_at ASC LIMIT 1",
-                            )
-                            .bind(key)
-                            .fetch_optional(self.db.pool())
-                            .await
-                            .map_err(map_sqlx)?
-                            {
-                                return Ok(EnqueueResult::AlreadyPending { job_id });
-                            }
-                        }
-                    }
-                    Err(map_sqlx(err))
-                }
-            }
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+            tx.commit().await.map_err(map_sqlx)?;
+            Ok(EnqueueResult::Enqueued {
+                job_id: envelope.id.clone(),
+            })
         })
     }
 

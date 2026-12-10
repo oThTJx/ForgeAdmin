@@ -68,6 +68,10 @@ impl JobAdminState {
         self.queue.clone()
     }
 
+    pub fn schedules(&self) -> Arc<dyn ScheduleStore> {
+        self.schedules.clone()
+    }
+
     pub fn scheduler_failures(&self) -> Arc<Mutex<Vec<SchedulerFailure>>> {
         self.scheduler_failures.clone()
     }

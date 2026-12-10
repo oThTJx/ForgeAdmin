@@ -63,26 +63,6 @@ impl PgScheduleStore {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
-
-    /// Claim `(schedule_id, UTC minute)` for enqueue. Returns `true` only for the
-    /// first successful insert — other replicas see a unique conflict and skip.
-    pub async fn try_claim_fire(
-        &self,
-        schedule_id: &str,
-        fire_minute: u64,
-    ) -> ScheduleResult<bool> {
-        let res = sqlx::query(
-            "INSERT INTO forge_job_schedule_fires (schedule_id, fire_minute)
-             VALUES ($1, $2)
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(schedule_id)
-        .bind(fire_minute as i64)
-        .execute(self.db.pool())
-        .await
-        .map_err(|e| e.to_string())?;
-        Ok(res.rows_affected() > 0)
-    }
 }
 
 impl ScheduleStore for PgScheduleStore {
@@ -144,6 +124,58 @@ impl ScheduleStore for PgScheduleStore {
                 .await
                 .map_err(|e| e.to_string())?;
             Ok(())
+        })
+    }
+
+    /// Claim `(schedule_id, UTC minute)` for enqueue. Returns `true` only for the
+    /// first successful insert — other replicas see a unique conflict and skip.
+    fn try_claim_fire<'a>(
+        &'a self,
+        schedule_id: &'a str,
+        fire_minute: u64,
+    ) -> ScheduleFuture<'a, bool> {
+        Box::pin(async move {
+            let res = sqlx::query(
+                "INSERT INTO forge_job_schedule_fires (schedule_id, fire_minute)
+                 VALUES ($1, $2)
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(schedule_id)
+            .bind(fire_minute as i64)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(res.rows_affected() > 0)
+        })
+    }
+
+    fn release_fire<'a>(
+        &'a self,
+        schedule_id: &'a str,
+        fire_minute: u64,
+    ) -> ScheduleFuture<'a, ()> {
+        Box::pin(async move {
+            sqlx::query(
+                "DELETE FROM forge_job_schedule_fires
+                 WHERE schedule_id = $1 AND fire_minute = $2",
+            )
+            .bind(schedule_id)
+            .bind(fire_minute as i64)
+            .execute(self.db.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+    }
+
+    fn prune_fires(&self, before_minute: u64) -> ScheduleFuture<'_, u64> {
+        Box::pin(async move {
+            let res = sqlx::query("DELETE FROM forge_job_schedule_fires WHERE fire_minute < $1")
+                .bind(before_minute as i64)
+                .execute(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(res.rows_affected())
         })
     }
 }

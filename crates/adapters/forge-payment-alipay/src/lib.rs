@@ -173,6 +173,15 @@ impl AlipayAdapter {
         method: &str,
         fields: impl IntoIterator<Item = (&'static str, String)>,
     ) -> Result<Vec<(String, String)>, PaymentError> {
+        self.signed_form_with_extra(method, fields, std::iter::empty())
+    }
+
+    fn signed_form_with_extra(
+        &self,
+        method: &str,
+        fields: impl IntoIterator<Item = (&'static str, String)>,
+        extra: impl IntoIterator<Item = (&'static str, String)>,
+    ) -> Result<Vec<(String, String)>, PaymentError> {
         let business: HashMap<String, String> = fields
             .into_iter()
             .map(|(key, value)| (key.to_string(), value))
@@ -197,6 +206,9 @@ impl AlipayAdapter {
         }
         if let Some(value) = &self.root_cert_sn {
             params.insert("alipay_root_cert_sn".into(), value.clone());
+        }
+        for (key, value) in extra {
+            params.insert(key.into(), value);
         }
         let source = sign_source(&params, true);
         let signature = self.signer.sign(&source)?;
@@ -266,34 +278,47 @@ impl PaymentAdapter for AlipayAdapter {
     ) -> PaymentFuture<'a, PaymentOrderResult> {
         Box::pin(async move {
             self.validate_context(context)?;
+            if request.currency != "CNY" {
+                return Err(PaymentError::InvalidRequest(
+                    "Alipay supports CNY only".into(),
+                ));
+            }
             let total_amount = minor_to_decimal(request.amount_minor)?;
             let action = match self.scene {
                 PaymentScene::AlipayPage => {
-                    let form = self.signed_form(
-                        "alipay.trade.page.pay",
-                        [
-                            ("out_trade_no", request.out_trade_no.clone()),
-                            ("total_amount", total_amount),
-                            ("subject", request.description.clone()),
-                            ("product_code", "FAST_INSTANT_TRADE_PAY".into()),
-                            ("qr_pay_mode", "4".into()),
-                            ("qrcode_width", "120".into()),
-                        ],
-                    )?;
+                    let fields = vec![
+                        ("out_trade_no", request.out_trade_no.clone()),
+                        ("total_amount", total_amount),
+                        ("subject", request.description.clone()),
+                        ("product_code", "FAST_INSTANT_TRADE_PAY".into()),
+                        ("qr_pay_mode", "4".into()),
+                        ("qrcode_width", "120".into()),
+                    ];
+                    let extra = request
+                        .return_url
+                        .clone()
+                        .map(|url| vec![("return_url", url)])
+                        .unwrap_or_default();
+                    let form =
+                        self.signed_form_with_extra("alipay.trade.page.pay", fields, extra)?;
                     PaymentAction::RedirectUrl {
                         url: append_query(&self.gateway_url, &form)?,
                     }
                 }
                 PaymentScene::AlipayWap => {
-                    let form = self.signed_form(
-                        "alipay.trade.wap.pay",
-                        [
-                            ("out_trade_no", request.out_trade_no.clone()),
-                            ("total_amount", total_amount),
-                            ("subject", request.description.clone()),
-                            ("product_code", "QUICK_WAP_WAY".into()),
-                        ],
-                    )?;
+                    let fields = vec![
+                        ("out_trade_no", request.out_trade_no.clone()),
+                        ("total_amount", total_amount),
+                        ("subject", request.description.clone()),
+                        ("product_code", "QUICK_WAP_WAY".into()),
+                    ];
+                    let extra = request
+                        .return_url
+                        .clone()
+                        .map(|url| vec![("return_url", url)])
+                        .unwrap_or_default();
+                    let form =
+                        self.signed_form_with_extra("alipay.trade.wap.pay", fields, extra)?;
                     PaymentAction::RedirectUrl {
                         url: append_query(&self.gateway_url, &form)?,
                     }
@@ -309,7 +334,12 @@ impl PaymentAdapter for AlipayAdapter {
                         ],
                     )?;
                     PaymentAction::AppOrder {
-                        order: append_query(&self.gateway_url, &form)?,
+                        // The Alipay APP SDK expects the signed order string, not a
+                        // gateway URL. Prefixing the gateway makes the client SDK
+                        // treat the URL as a parameter and fail to parse the order.
+                        order: serde_urlencoded::to_string(&form).map_err(|_| {
+                            PaymentError::Internal("Alipay order encoding failed".into())
+                        })?,
                     }
                 }
                 PaymentScene::AlipayMiniProgram => {
@@ -424,6 +454,11 @@ impl PaymentAdapter for AlipayAdapter {
     ) -> PaymentFuture<'a, RefundResult> {
         Box::pin(async move {
             self.validate_context(context)?;
+            if request.currency != "CNY" {
+                return Err(PaymentError::InvalidRequest(
+                    "Alipay supports CNY only".into(),
+                ));
+            }
             let mut fields = vec![
                 ("out_trade_no", request.out_trade_no.clone()),
                 ("refund_amount", minor_to_decimal(request.amount_minor)?),
@@ -543,11 +578,6 @@ impl PaymentNotificationVerifier for AlipayAdapter {
                     PaymentError::ProviderRejected("Alipay trade_status missing".into())
                 })?
                 .clone();
-            if !matches!(trade_status.as_str(), "TRADE_SUCCESS" | "TRADE_FINISHED") {
-                return Err(PaymentError::ProviderRejected(
-                    "Alipay notification is not successful".into(),
-                ));
-            }
             let out_trade_no = params.get("out_trade_no").cloned().ok_or_else(|| {
                 PaymentError::ProviderRejected("Alipay out_trade_no missing".into())
             })?;
@@ -570,8 +600,8 @@ impl PaymentNotificationVerifier for AlipayAdapter {
                 seller_id: Some(seller_id.clone()),
                 amount_minor,
                 currency: "CNY".into(),
+                succeeded: matches!(trade_status.as_str(), "TRADE_SUCCESS" | "TRADE_FINISHED"),
                 trade_state: trade_status,
-                succeeded: true,
             })
         })
     }

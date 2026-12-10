@@ -89,3 +89,17 @@ fn trust_key_is_selected_by_provider_scope_and_key_id() {
         .expect("trust key");
     assert_eq!(key.secret_ref, "wechat-platform-key-1");
 }
+
+#[test]
+fn trust_key_respects_rotation_validity_window() {
+    let mut key = fixture_snapshot().trust_keys.remove(0);
+    key.valid_from_unix = 100;
+    key.valid_until_unix = Some(200);
+
+    assert!(!key.is_active_at(99));
+    assert!(key.is_active_at(100));
+    assert!(key.is_active_at(199));
+    assert!(!key.is_active_at(200));
+    key.enabled = false;
+    assert!(!key.is_active_at(150));
+}

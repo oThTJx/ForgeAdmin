@@ -145,6 +145,17 @@ impl PaymentWebhookService {
             ));
         }
         if !verified.succeeded {
+            self.record_notification(
+                &binding,
+                Some(&attempt),
+                &verified,
+                PaymentNotificationStatus::Rejected,
+                &payload_sha256,
+                Some("PAYMENT_PROVIDER_REJECTED"),
+                Some("notification is not successful"),
+                None,
+            )
+            .await?;
             return Err(PaymentError::ProviderRejected(
                 "notification is not successful".into(),
             ));
@@ -160,7 +171,23 @@ impl PaymentWebhookService {
                     paid_at_unix: Some(now),
                 })
             }
-            PaymentAttemptStatus::Paid => None,
+            PaymentAttemptStatus::Paid => {
+                // The attempt is already settled. Record the delivery for
+                // operations, but never emit a second settlement event: the
+                // callback is a duplicate (or a later state for the same trade).
+                self.record_notification(
+                    &binding,
+                    Some(&attempt),
+                    &verified,
+                    PaymentNotificationStatus::Duplicate,
+                    &payload_sha256,
+                    None,
+                    None,
+                    None,
+                )
+                .await?;
+                return Ok(());
+            }
             status => {
                 return Err(PaymentError::Conflict(format!(
                     "attempt is not payable in status {status:?}"

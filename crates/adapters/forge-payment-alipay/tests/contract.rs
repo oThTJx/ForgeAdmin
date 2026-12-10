@@ -196,6 +196,10 @@ async fn app_payment_returns_order_string() {
         PaymentAction::AppOrder { order } => {
             assert!(order.contains("alipay.trade.app.pay"));
             assert!(order.contains("sign="));
+            assert!(
+                !order.starts_with("http"),
+                "the Alipay APP SDK expects an order string, not a gateway URL"
+            );
         }
         other => panic!("unexpected action: {other:?}"),
     }
@@ -325,12 +329,44 @@ async fn wrong_seller_is_rejected_even_with_valid_signature() {
 
 #[tokio::test]
 async fn closed_trade_is_not_success() {
-    let err = PaymentNotificationVerifier::verify_notification(
+    let verified = PaymentNotificationVerifier::verify_notification(
         &adapter(PaymentScene::AlipayPage, "unused", "{}"),
         &fixture_notification_context(),
         raw_notification(notification_body("ali-app", "seller-1", "TRADE_CLOSED")),
     )
     .await
-    .unwrap_err();
-    assert_eq!(err.code(), "PAYMENT_PROVIDER_REJECTED");
+    .unwrap();
+    assert!(!verified.succeeded);
+    assert_eq!(verified.trade_state, "TRADE_CLOSED");
+}
+
+#[tokio::test]
+async fn non_cny_currency_is_rejected_before_network() {
+    let adapter = adapter(PaymentScene::AlipayPage, "unused", "{}");
+    let mut request = order_request();
+    request.currency = "USD".into();
+
+    let err = adapter
+        .create_order(&fixture_context(PaymentScene::AlipayPage), &request)
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.code(), "PAYMENT_INVALID_REQUEST");
+}
+
+#[tokio::test]
+async fn page_redirect_carries_the_allowlisted_return_url() {
+    let mut request = order_request();
+    request.return_url = Some("https://shop.example/return".into());
+    let result = adapter(PaymentScene::AlipayPage, "unused", "{}")
+        .create_order(&fixture_context(PaymentScene::AlipayPage), &request)
+        .await
+        .unwrap();
+
+    let PaymentAction::RedirectUrl { url } = result.action else {
+        panic!("expected redirect");
+    };
+    let parsed = url::Url::parse(&url).unwrap();
+    let params: BTreeMap<_, _> = parsed.query_pairs().into_owned().collect();
+    assert_eq!(params["return_url"], "https://shop.example/return");
 }

@@ -109,6 +109,21 @@ async fn put_binding(
     if let Some(existing) = &existing {
         validate_binding_identity(existing, &binding).map_err(WebError::Conflict)?;
     }
+    if !binding.enabled {
+        let methods = state
+            .store
+            .list_methods(&binding.tenant_id)
+            .await
+            .map_err(WebError::Internal)?;
+        if methods
+            .iter()
+            .any(|method| method.binding_id == binding.id && method.enabled)
+        {
+            return Err(WebError::Conflict(
+                "disable the binding's payment methods before disabling the binding".into(),
+            ));
+        }
+    }
     state
         .loader
         .validate_binding(&binding)
@@ -118,7 +133,7 @@ async fn put_binding(
         .store
         .upsert_binding(binding.clone())
         .await
-        .map_err(WebError::Internal)?;
+        .map_err(payment_store_error)?;
     let apply = state
         .loader
         .reload(&state.runtime, &binding.tenant_id)
@@ -240,7 +255,7 @@ async fn put_method(
         .store
         .upsert_method(method.clone())
         .await
-        .map_err(WebError::Internal)?;
+        .map_err(payment_store_error)?;
     let apply = state.loader.reload(&state.runtime, &method.tenant_id).await;
     let apply = apply_status(apply);
     let after =
@@ -281,11 +296,24 @@ fn apply_status(
     }
 }
 
+fn payment_store_error(error: String) -> WebError {
+    if error.contains("PAYMENT_TENANT_CONFLICT")
+        || error.contains("PAYMENT_PUBLIC_ID_CONFLICT")
+        || error.contains("PAYMENT_METHOD_SCENE_DUPLICATE")
+        || error.contains("PAYMENT_IDEMPOTENCY_CONFLICT")
+    {
+        WebError::Conflict(error)
+    } else {
+        WebError::Internal(error)
+    }
+}
+
 fn validate_binding_identity(
     existing: &PaymentBindingRecord,
     next: &PaymentBindingRecord,
 ) -> Result<(), String> {
-    if existing.public_id != next.public_id
+    if existing.tenant_id != next.tenant_id
+        || existing.public_id != next.public_id
         || existing.application_id != next.application_id
         || existing.merchant_credential_id != next.merchant_credential_id
     {
@@ -301,7 +329,8 @@ fn validate_method_identity(
     existing: &PaymentMethodRecord,
     next: &PaymentMethodRecord,
 ) -> Result<(), String> {
-    if existing.binding_id != next.binding_id
+    if existing.tenant_id != next.tenant_id
+        || existing.binding_id != next.binding_id
         || existing.provider != next.provider
         || existing.scene != next.scene
     {
@@ -495,7 +524,7 @@ async fn redrive_notification(
         .get("app_id")
         .and_then(Value::as_str)
         .ok_or_else(|| WebError::Conflict("notification has no application identity".into()))?;
-    let mut envelope = JobEnvelope::new(
+    let envelope = JobEnvelope::new(
         crate::JOB_PAYMENT_SETTLED,
         json!({
             "tenant_id": &attempt.tenant_id,
@@ -515,10 +544,11 @@ async fn redrive_notification(
             "trade_state": "REDRIVEN",
         }),
     );
-    envelope.unique_key = Some(format!("payment:redrive:{}", notification.id));
+    let options = forge_jobs::EnqueueOptions::new()
+        .unique_key(format!("payment:redrive:{}", notification.id));
     state
         .jobs
-        .enqueue(envelope)
+        .enqueue_with(envelope, options)
         .await
         .map_err(|error| WebError::Unavailable(error.to_string()))?;
     append_audit(

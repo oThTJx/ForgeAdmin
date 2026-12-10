@@ -99,6 +99,14 @@ pub trait PaymentStore: Send + Sync {
         payable_id: &str,
         idempotency_key: &str,
     ) -> Result<Option<PaymentAttemptRecord>, String>;
+    /// Most recent attempt for a payable, regardless of status. Used to enforce
+    /// one live attempt per payable and to reject a second charge after payment.
+    async fn find_attempt_by_payable(
+        &self,
+        tenant_id: &str,
+        source: &str,
+        payable_id: &str,
+    ) -> Result<Option<PaymentAttemptRecord>, String>;
     async fn transition_attempt(
         &self,
         tenant_id: &str,

@@ -7,6 +7,7 @@ use forge_module_payment::{
     DefaultPaymentService, MemoryPaymentStore, PaymentAttemptRecord, PaymentBindingRecord,
     PaymentBindingRuntime, PaymentClock, PaymentIdGenerator, PaymentMethodRecord,
     PaymentMethodRuntime, PaymentRuntime, PaymentRuntimeSnapshot, PaymentStore,
+    UuidPaymentIdGenerator,
 };
 use forge_module_payment_api::{
     CreatePaymentInput, CreateRefundInput, PayableRef, PayableResolver, PayableResolverRegistry,
@@ -693,4 +694,144 @@ async fn refund_provider_unavailable_records_specific_diagnostic_code() {
         record.failure_code.as_deref(),
         Some("PAYMENT_PROVIDER_UNAVAILABLE")
     );
+}
+
+#[test]
+fn generated_trade_number_fits_wechat_contract() {
+    let ids = UuidPaymentIdGenerator;
+    for _ in 0..100 {
+        let trade_no = ids.next_id("trade");
+        assert!(
+            (6..=32).contains(&trade_no.len()),
+            "trade number must satisfy WeChat's 6-32 character limit: {trade_no}"
+        );
+        assert!(trade_no
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'|' | b'*')));
+        assert!(trade_no.starts_with("trade_"));
+    }
+}
+
+#[tokio::test]
+async fn a_second_idempotency_key_reuses_the_live_attempt_for_the_same_payable() {
+    let service = fixture_service(AdapterMode::Success, 100).await;
+    let first = service
+        .create_payment(&fixture_principal(), fixture_input("pm_wechat_native"))
+        .await
+        .unwrap();
+    let mut second_input = fixture_input("pm_wechat_native");
+    second_input.idempotency_key = "idem-2".into();
+    let second = service
+        .create_payment(&fixture_principal(), second_input)
+        .await
+        .unwrap();
+
+    assert_eq!(first.attempt_id, second.attempt_id);
+}
+
+#[tokio::test]
+async fn a_paid_payable_cannot_be_charged_again() {
+    let (service, store, attempt_id) = paid_attempt().await;
+    let mut input = fixture_input("pm_wechat_native");
+    input.idempotency_key = "idem-after-paid".into();
+    let err = service
+        .create_payment(&fixture_principal(), input)
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.code(), "PAYMENT_CONFLICT");
+    assert_eq!(
+        store
+            .get_attempt("acme", &attempt_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        PaymentAttemptStatus::Paid
+    );
+}
+
+async fn attempt_for_amount(
+    store: &MemoryPaymentStore,
+    status: PaymentAttemptStatus,
+) -> forge_module_payment_api::PaymentAttemptId {
+    let attempt_id = forge_module_payment_api::PaymentAttemptId::new("pay_stale_amount");
+    store
+        .create_attempt(PaymentAttemptRecord {
+            id: attempt_id.clone(),
+            tenant_id: "acme".into(),
+            method_id: PaymentMethodId::new("pm_wechat_native"),
+            provider: ProviderKey::wechat(),
+            scene: PaymentScene::WechatNative,
+            binding_id: PaymentBindingId::new("binding-1"),
+            application_id: "app-1".into(),
+            merchant_credential_id: "merchant-1".into(),
+            merchant_key_version_id: "merchant-1:1".into(),
+            config_version: 1,
+            source: "orders".into(),
+            payable_id: "order-1".into(),
+            out_trade_no: "trade-stale".into(),
+            amount_minor: 100,
+            currency: "CNY".into(),
+            status,
+            idempotency_key: "idem-stale".into(),
+            request_sha256: "hash-stale".into(),
+            provider_trade_no: Some("wx-stale".into()),
+            client_action_json: None,
+            failure_code: None,
+            failure_message: None,
+            expires_at_unix: None,
+            paid_at_unix: None,
+            created_at_unix: 1,
+            updated_at_unix: 1,
+        })
+        .await
+        .unwrap();
+    attempt_id
+}
+
+#[tokio::test]
+async fn query_remains_readable_after_the_payable_amount_changes() {
+    let (service, store) =
+        fixture_service_parts_with_options(AdapterMode::Success, 250, true, None).await;
+    let attempt_id = attempt_for_amount(&store, PaymentAttemptStatus::Pending).await;
+
+    let view = service
+        .query_payment(&fixture_principal(), &attempt_id)
+        .await
+        .unwrap();
+
+    assert_eq!(view.amount_minor, 100);
+}
+
+#[tokio::test]
+async fn refund_uses_the_attempt_snapshot_after_the_payable_amount_changes() {
+    let (service, store) =
+        fixture_service_parts_with_options(AdapterMode::Success, 250, true, None).await;
+    let attempt_id = attempt_for_amount(&store, PaymentAttemptStatus::Paid).await;
+
+    let refund = service
+        .refund(
+            &fixture_principal(),
+            CreateRefundInput {
+                attempt_id,
+                amount_minor: 40,
+                idempotency_key: "refund-after-amount-change".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(refund.amount_minor, 40);
+}
+
+#[tokio::test]
+async fn closing_an_already_paid_attempt_returns_its_terminal_state() {
+    let (service, _, attempt_id) = paid_attempt().await;
+    let view = service
+        .close_payment(&fixture_principal(), &attempt_id)
+        .await
+        .unwrap();
+    assert_eq!(view.status, PaymentAttemptStatus::Paid);
 }

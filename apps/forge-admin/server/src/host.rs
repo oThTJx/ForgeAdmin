@@ -1058,8 +1058,8 @@ impl forge_module_payment_api::PaymentProviderFactory for HostWechatPaymentFacto
             let mut platform_certificates = Vec::new();
             let mut platform_public_keys = Vec::new();
             for key in &context.trust_keys {
-                if !key.enabled
-                    || key.provider != context.provider
+                if key.provider != context.provider
+                    || !key.is_active_at(payment_now_unix())
                     || !wechat_key_matches(key, context)
                 {
                     continue;
@@ -1125,6 +1125,14 @@ impl forge_module_payment_api::PaymentProviderFactory for HostWechatPaymentFacto
             Ok(forge_module_payment_api::PaymentProviderRuntime { adapters, verifier })
         })
     }
+}
+
+#[cfg(any(feature = "payment-wechat", feature = "payment-alipay"))]
+fn payment_now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
 }
 
 #[cfg(any(feature = "payment-wechat", feature = "payment-alipay"))]
@@ -1269,8 +1277,8 @@ impl forge_module_payment_api::PaymentProviderFactory for HostAlipayPaymentFacto
             .unwrap_or_default();
             let mut alipay_public_keys = Vec::new();
             for key in &context.trust_keys {
-                if !key.enabled
-                    || key.provider != context.provider
+                if key.provider != context.provider
+                    || !key.is_active_at(payment_now_unix())
                     || !alipay_key_matches(key, context)
                 {
                     continue;

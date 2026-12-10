@@ -149,6 +149,16 @@ impl PaymentAdapter for WechatNativeAdapter {
     ) -> PaymentFuture<'a, PaymentOrderResult> {
         Box::pin(async move {
             self.validate_context(context)?;
+            if request.currency != "CNY" {
+                return Err(PaymentError::InvalidRequest(
+                    "WeChat Pay supports CNY only".into(),
+                ));
+            }
+            if !valid_merchant_no(&request.out_trade_no, 6, 32) {
+                return Err(PaymentError::InvalidRequest(
+                    "WeChat out_trade_no must be 6-32 characters of [0-9A-Za-z_-|*]".into(),
+                ));
+            }
             let amount = Some(Amount {
                 total: u64::try_from(request.amount_minor).map_err(|_| {
                     PaymentError::InvalidRequest("payment amount must be a positive integer".into())
@@ -201,7 +211,7 @@ impl PaymentAdapter for WechatNativeAdapter {
                         .await
                         .map_err(map_sdk_error)?;
                     PaymentAction::RedirectUrl {
-                        url: response.h5_url,
+                        url: append_redirect_url(response.h5_url, request.return_url.as_deref())?,
                     }
                 }
                 PaymentScene::WechatApp => {
@@ -318,8 +328,13 @@ impl PaymentAdapter for WechatNativeAdapter {
             }
             let status = match transaction.trade_state.as_str() {
                 "SUCCESS" => PaymentStatus::Paid,
+                // REFUND means the payment succeeded and was later refunded; the
+                // attempt itself was still paid.
+                "REFUND" => PaymentStatus::Paid,
                 "CLOSED" | "REVOKED" => PaymentStatus::Closed,
-                "NOTPAY" | "USERPAYING" | "PAYERROR" => PaymentStatus::Pending,
+                "NOTPAY" | "USERPAYING" => PaymentStatus::Pending,
+                // PAYERROR is a definitive failure, not a pending payment.
+                "PAYERROR" => PaymentStatus::Failed,
                 _ => PaymentStatus::Unknown,
             };
             Ok(PaymentQueryResult {
@@ -363,6 +378,21 @@ impl PaymentAdapter for WechatNativeAdapter {
     ) -> PaymentFuture<'a, RefundResult> {
         Box::pin(async move {
             self.validate_context(context)?;
+            if request.currency != "CNY" {
+                return Err(PaymentError::InvalidRequest(
+                    "WeChat Pay supports CNY only".into(),
+                ));
+            }
+            if !valid_merchant_no(&request.out_trade_no, 6, 32) {
+                return Err(PaymentError::InvalidRequest(
+                    "WeChat out_trade_no must be 6-32 characters of [0-9A-Za-z_-|*]".into(),
+                ));
+            }
+            if !valid_merchant_no(&request.out_refund_no, 6, 64) {
+                return Err(PaymentError::InvalidRequest(
+                    "WeChat out_refund_no must be 6-64 characters of [0-9A-Za-z_-|*]".into(),
+                ));
+            }
             let response = self
                 .client
                 .refund()
@@ -495,6 +525,7 @@ impl PaymentNotificationVerifier for WechatNativeAdapter {
             let amount_minor = i64::try_from(amount.total).map_err(|_| {
                 PaymentError::ProviderRejected("WeChat notification amount overflow".into())
             })?;
+            let succeeded = notification_succeeded(&payment.trade_state);
             Ok(VerifiedNotification {
                 provider_event_id: verified.request().id.clone(),
                 provider_trade_no: payment.transaction_id,
@@ -505,10 +536,33 @@ impl PaymentNotificationVerifier for WechatNativeAdapter {
                 amount_minor,
                 currency: amount.currency.clone(),
                 trade_state: payment.trade_state,
-                succeeded: true,
+                succeeded,
             })
         })
     }
+}
+
+fn notification_succeeded(trade_state: &str) -> bool {
+    trade_state == "SUCCESS"
+}
+
+fn valid_merchant_no(value: &str, min: usize, max: usize) -> bool {
+    (min..=max).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'|' | b'*'))
+}
+
+fn append_redirect_url(h5_url: String, redirect_url: Option<&str>) -> Result<String, PaymentError> {
+    let Some(redirect_url) = redirect_url else {
+        return Ok(h5_url);
+    };
+    let mut parsed = url::Url::parse(&h5_url)
+        .map_err(|_| PaymentError::ProviderRejected("WeChat H5 URL is malformed".into()))?;
+    parsed
+        .query_pairs_mut()
+        .append_pair("redirect_url", redirect_url);
+    Ok(parsed.to_string())
 }
 
 fn unique_header<'a>(headers: &'a [(String, String)], name: &str) -> Result<&'a str, PaymentError> {
@@ -591,5 +645,18 @@ fn map_sdk_error(error: WxPayError) -> PaymentError {
             PaymentError::ProviderRejected("WeChat response is malformed".into())
         }
         _ => PaymentError::Internal("WeChat adapter failure".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::notification_succeeded;
+
+    #[test]
+    fn only_success_trade_state_settles() {
+        assert!(notification_succeeded("SUCCESS"));
+        assert!(!notification_succeeded("PAYERROR"));
+        assert!(!notification_succeeded("NOTPAY"));
+        assert!(!notification_succeeded("CLOSED"));
     }
 }

@@ -1,14 +1,16 @@
 use crate::actor::JobActor;
 use crate::error::JobError;
-use crate::job::{JobInvokeContext, JobPrincipal, JobRegistry};
+use crate::job::{JobDefinition, JobInvokeContext, JobPrincipal, JobRegistry};
 use crate::queue::{JobEnvelope, JobOutcome, JobQueue};
 use forge_kernel::context::{ExecutionContext, JobContext};
 use forge_kernel::core::Cancellation;
+use futures_util::future::FutureExt;
 use serde_json::Value;
 use std::future::Future;
+use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Optional live check against the enqueuer snapshot (e.g. perm_version / disabled user).
 pub trait JobActorValidator: Send + Sync {
@@ -95,6 +97,12 @@ impl JobWorker {
 
     pub fn with_actor_validator(mut self, validator: Arc<dyn JobActorValidator>) -> Self {
         self.actor_validator = Some(validator);
+        self
+    }
+
+    /// Share one cancellation token across several workers in the same process.
+    pub fn with_cancellation(mut self, cancel: Cancellation) -> Self {
+        self.cancel = cancel;
         self
     }
 
@@ -272,49 +280,137 @@ impl JobWorker {
             attempt: envelope.attempt,
         };
 
-        let heartbeat = Heartbeat::start(self.queue.clone(), envelope.id.clone());
-        let invoke = registered
-            .handler
-            .invoke(JobInvokeContext {
-                job: &job_ctx,
-                principal: actor,
-                payload: envelope.payload.clone(),
-            })
-            .await;
+        let job_id = envelope.id.clone();
+        let job_name = envelope.name.clone();
+        let attempt = envelope.attempt;
+        let started = Instant::now();
+        let heartbeat = Heartbeat::start(self.queue.clone(), job_id.clone());
+        // A handler panic must not unwind the worker task: contain it, record a
+        // normal failure (retry/dead-letter policy still applies), keep polling.
+        let invoke = AssertUnwindSafe(registered.handler.invoke(JobInvokeContext {
+            job: &job_ctx,
+            principal: actor,
+            payload: envelope.payload.clone(),
+        }))
+        .catch_unwind();
+        let invoke = match registered.def.timeout {
+            Some(limit) => match tokio::time::timeout(limit, invoke).await {
+                Ok(result) => result,
+                Err(_) => {
+                    drop(heartbeat);
+                    let message = format!("handler timed out after {}ms", limit.as_millis());
+                    tracing::error!(
+                        job_id = %job_id,
+                        job = %job_name,
+                        attempt,
+                        elapsed_ms = started.elapsed().as_millis() as u64,
+                        error = %message,
+                        "job timeout"
+                    );
+                    return self
+                        .record_failure(envelope, &registered.def, message)
+                        .await;
+                }
+            },
+            None => invoke.await,
+        };
         drop(heartbeat);
+        let elapsed_ms = started.elapsed().as_millis() as u64;
 
         match invoke {
-            Ok(_) => {
+            Ok(Ok(_)) => {
+                tracing::debug!(
+                    job_id = %job_id,
+                    job = %job_name,
+                    attempt,
+                    elapsed_ms,
+                    "job succeeded"
+                );
                 if let Err(e) = self.queue.complete(&envelope.id).await {
+                    tracing::error!(
+                        job_id = %job_id,
+                        job = %job_name,
+                        attempt,
+                        error = %e,
+                        "job completion failed"
+                    );
                     return JobOutcome::Failed {
                         message: format!("complete failed: {e}"),
                     };
                 }
                 JobOutcome::Succeeded
             }
-            Err(JobError::Cancelled) => {
+            Ok(Err(JobError::Cancelled)) => {
+                tracing::warn!(
+                    job_id = %job_id,
+                    job = %job_name,
+                    attempt,
+                    elapsed_ms,
+                    "job cancelled; requeueing"
+                );
                 let _ = self
                     .queue
                     .abandon(envelope, true, "cancelled during execute")
                     .await;
                 JobOutcome::Cancelled
             }
-            Err(e) => {
+            Ok(Err(e)) => {
                 let message = e.to_string();
-                let def = &registered.def;
-                let retry = def.retryable && envelope.attempt < def.max_attempts;
-                let next = if retry {
-                    envelope.next_attempt()
-                } else {
-                    envelope
-                };
-                if let Err(qe) = self.queue.abandon(next, retry, &message).await {
-                    return JobOutcome::Failed {
-                        message: format!("{message}; abandon failed: {qe}"),
-                    };
-                }
-                JobOutcome::Failed { message }
+                tracing::warn!(
+                    job_id = %job_id,
+                    job = %job_name,
+                    attempt,
+                    elapsed_ms,
+                    error = %message,
+                    "job failed"
+                );
+                self.record_failure(envelope, &registered.def, message)
+                    .await
+            }
+            Err(panic) => {
+                let message = format!("handler panic: {}", panic_message(panic.as_ref()));
+                tracing::error!(
+                    job_id = %job_id,
+                    job = %job_name,
+                    attempt,
+                    elapsed_ms,
+                    error = %message,
+                    "job panicked; worker stays alive"
+                );
+                self.record_failure(envelope, &registered.def, message)
+                    .await
             }
         }
+    }
+
+    /// Apply the definition's retry policy and abandon/requeue/dead-letter.
+    async fn record_failure(
+        &self,
+        envelope: JobEnvelope,
+        def: &JobDefinition,
+        message: String,
+    ) -> JobOutcome {
+        let retry = def.retryable && envelope.attempt < def.max_attempts;
+        let next = if retry {
+            envelope.next_attempt()
+        } else {
+            envelope
+        };
+        if let Err(qe) = self.queue.abandon(next, retry, &message).await {
+            return JobOutcome::Failed {
+                message: format!("{message}; abandon failed: {qe}"),
+            };
+        }
+        JobOutcome::Failed { message }
+    }
+}
+
+fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
+    if let Some(value) = panic.downcast_ref::<&str>() {
+        (*value).to_string()
+    } else if let Some(value) = panic.downcast_ref::<String>() {
+        value.clone()
+    } else {
+        "unknown panic".to_string()
     }
 }

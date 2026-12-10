@@ -34,14 +34,16 @@ struct PaymentSettledHandler {
 impl EventHandler for PaymentSettledHandler {
     fn handle<'a>(&'a self, event: &'a EventEnvelope) -> forge_events::EventFuture<'a, ()> {
         Box::pin(async move {
-            let mut job = JobEnvelope::new(
+            let job = JobEnvelope::new(
                 forge_module_payment::JOB_PAYMENT_SETTLED,
                 event.payload.clone(),
             );
-            job.unique_key = Some(format!("payment.settled:{}", event.id));
+            let options = forge_jobs::EnqueueOptions::new()
+                .unique_key(format!("payment.settled:{}", event.id));
             self.jobs
-                .enqueue(job)
+                .enqueue_with(job, options)
                 .await
+                .map(|_| ())
                 .map_err(|error| EventError::Message(error.to_string()))
         })
     }

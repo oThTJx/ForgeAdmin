@@ -181,7 +181,7 @@ SELECT id, tenant_id, attempt_id, out_refund_no, amount_minor, currency, status,
 #[async_trait::async_trait]
 impl PaymentStore for PgPaymentStore {
     async fn upsert_binding(&self, binding: PaymentBindingRecord) -> Result<(), String> {
-        sqlx::query(
+        let result = sqlx::query(
             r#"INSERT INTO payment_bindings
                  (id, public_id, tenant_id, application_id, merchant_credential_id, enabled)
                VALUES ($1,$2,$3,$4,$5,$6)
@@ -191,7 +191,8 @@ impl PaymentStore for PgPaymentStore {
                  application_id = EXCLUDED.application_id,
                  merchant_credential_id = EXCLUDED.merchant_credential_id,
                  enabled = EXCLUDED.enabled,
-                 updated_at = NOW()"#,
+                 updated_at = NOW()
+               WHERE payment_bindings.tenant_id = EXCLUDED.tenant_id"#,
         )
         .bind(binding.id.as_str())
         .bind(&binding.public_id)
@@ -202,6 +203,9 @@ impl PaymentStore for PgPaymentStore {
         .execute(self.db.pool())
         .await
         .map_err(map_error)?;
+        if result.rows_affected() == 0 {
+            return Err("PAYMENT_TENANT_CONFLICT: binding id belongs to another tenant".into());
+        }
         Ok(())
     }
 
@@ -245,7 +249,7 @@ impl PaymentStore for PgPaymentStore {
     }
 
     async fn upsert_method(&self, method: PaymentMethodRecord) -> Result<(), String> {
-        sqlx::query(
+        let result = sqlx::query(
             r#"INSERT INTO payment_methods
                  (id, tenant_id, binding_id, provider, scene, display_name,
                   allowed_return_urls, enabled, config_version)
@@ -259,7 +263,8 @@ impl PaymentStore for PgPaymentStore {
                  allowed_return_urls = EXCLUDED.allowed_return_urls,
                  enabled = EXCLUDED.enabled,
                  config_version = EXCLUDED.config_version,
-                 updated_at = NOW()"#,
+                 updated_at = NOW()
+               WHERE payment_methods.tenant_id = EXCLUDED.tenant_id"#,
         )
         .bind(method.id.as_str())
         .bind(&method.tenant_id)
@@ -273,6 +278,9 @@ impl PaymentStore for PgPaymentStore {
         .execute(self.db.pool())
         .await
         .map_err(map_error)?;
+        if result.rows_affected() == 0 {
+            return Err("PAYMENT_TENANT_CONFLICT: method id belongs to another tenant".into());
+        }
         Ok(())
     }
 
@@ -450,24 +458,44 @@ impl PaymentStore for PgPaymentStore {
         if inserted {
             return Ok(CreateAttemptResult::Created(attempt));
         }
+        // Idempotent replay for the same (payable, idempotency key).
         let query = format!(
-            "{ATTEMPT_SELECT} WHERE tenant_id = $1 AND (out_trade_no = $2 OR \
-             (source = $3 AND payable_id = $4 AND idempotency_key = $5)) LIMIT 1"
+            "{ATTEMPT_SELECT} WHERE tenant_id = $1 AND source = $2 \
+             AND payable_id = $3 AND idempotency_key = $4"
         );
         let row = sqlx::query(&query)
             .bind(&attempt.tenant_id)
-            .bind(&attempt.out_trade_no)
             .bind(&attempt.source)
             .bind(&attempt.payable_id)
             .bind(&attempt.idempotency_key)
-            .fetch_one(self.db.pool())
+            .fetch_optional(self.db.pool())
             .await
             .map_err(map_error)?;
-        let existing = attempt_from_row(row)?;
-        if existing.request_sha256 != attempt.request_sha256 {
-            return Err("PAYMENT_IDEMPOTENCY_CONFLICT: request differs".into());
+        if let Some(row) = row {
+            let existing = attempt_from_row(row)?;
+            if existing.request_sha256 != attempt.request_sha256 {
+                return Err("PAYMENT_IDEMPOTENCY_CONFLICT: request differs".into());
+            }
+            return Ok(CreateAttemptResult::Existing(existing));
         }
-        Ok(CreateAttemptResult::Existing(existing))
+        // A different idempotency key for a payable that already has a live
+        // attempt reuses that attempt (backed by the partial unique index).
+        let query = format!(
+            "{ATTEMPT_SELECT} WHERE tenant_id = $1 AND source = $2 AND payable_id = $3 \
+             AND status IN ('created', 'submitting', 'pending', 'unknown') \
+             ORDER BY created_at DESC LIMIT 1"
+        );
+        let row = sqlx::query(&query)
+            .bind(&attempt.tenant_id)
+            .bind(&attempt.source)
+            .bind(&attempt.payable_id)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        if let Some(row) = row {
+            return Ok(CreateAttemptResult::Existing(attempt_from_row(row)?));
+        }
+        Err("PAYMENT_ATTEMPT_CONFLICT: conflicting attempt was not found".into())
     }
 
     async fn get_attempt(
@@ -565,6 +593,26 @@ impl PaymentStore for PgPaymentStore {
             .bind(source)
             .bind(payable_id)
             .bind(idempotency_key)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(map_error)?;
+        row.map(attempt_from_row).transpose()
+    }
+
+    async fn find_attempt_by_payable(
+        &self,
+        tenant_id: &str,
+        source: &str,
+        payable_id: &str,
+    ) -> Result<Option<PaymentAttemptRecord>, String> {
+        let query = format!(
+            "{ATTEMPT_SELECT} WHERE tenant_id = $1 AND source = $2 AND payable_id = $3 \
+             ORDER BY created_at DESC LIMIT 1"
+        );
+        let row = sqlx::query(&query)
+            .bind(tenant_id)
+            .bind(source)
+            .bind(payable_id)
             .fetch_optional(self.db.pool())
             .await
             .map_err(map_error)?;
@@ -1086,7 +1134,7 @@ impl PaymentStore for PgPaymentStore {
         limit: u64,
     ) -> Result<Vec<PaymentRefundRecord>, String> {
         let query = format!(
-            "{REFUND_SELECT} WHERE status IN ('submitting', 'unknown') \
+            "{REFUND_SELECT} WHERE status IN ('submitting', 'pending', 'unknown') \
              AND updated_at <= to_timestamp($1) \
              ORDER BY updated_at, id LIMIT $2"
         );

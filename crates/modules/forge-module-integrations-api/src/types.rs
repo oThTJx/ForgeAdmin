@@ -149,6 +149,20 @@ pub struct ProviderTrustKey {
     pub enabled: bool,
 }
 
+impl ProviderTrustKey {
+    /// A trust key is usable only while it is enabled and the caller's clock is
+    /// inside the configured validity window. Rotation relies on overlapping
+    /// windows; an expired key must never verify a new notification.
+    pub fn is_active_at(&self, now_unix: u64) -> bool {
+        self.enabled
+            && now_unix >= self.valid_from_unix
+            && self
+                .valid_until_unix
+                .map(|valid_until| now_unix < valid_until)
+                .unwrap_or(true)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IntegrationSnapshot {
     pub generation: u64,

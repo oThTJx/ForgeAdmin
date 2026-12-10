@@ -15,6 +15,7 @@ fn payment_schema_has_expected_fragment_order_and_constraints() {
             "payment-attempts",
             "payment-notifications",
             "payment-refunds",
+            "payment-active-attempts",
         ]
     );
 
@@ -28,4 +29,6 @@ fn payment_schema_has_expected_fragment_order_and_constraints() {
     assert!(all_sql.contains("UNIQUE (tenant_id, out_trade_no)"));
     assert!(all_sql.contains("UNIQUE (binding_id, provider_event_id)"));
     assert!(all_sql.contains("UNIQUE (tenant_id, out_refund_no)"));
+    assert!(all_sql.contains("payment_attempts_active_payable_idx"));
+    assert!(all_sql.contains("WHERE status IN ('created', 'submitting', 'pending', 'unknown')"));
 }

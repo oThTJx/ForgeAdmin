@@ -1977,12 +1977,14 @@ dependencies = [
  "forge-data",
  "forge-data-postgres",
  "forge-kernel",
+ "futures-util",
  "jiff 1.1.1",
  "serde",
  "serde_json",
  "sqlx",
  "thiserror",
  "tokio",
+ "tracing",
  "uuid",
 ]
 
@@ -2585,6 +2587,7 @@ dependencies = [
  "forge-module-payment-api",
  "serde_json",
  "tokio",
+ "url",
  "wxpay-rs",
 ]
 

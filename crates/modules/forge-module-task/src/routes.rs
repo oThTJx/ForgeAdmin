@@ -8,7 +8,7 @@ use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_jobs::{parse_timezone, CronSchedule, JobActor, JobEnvelope, JobPrincipal, ScheduleSpec};
 use forge_kernel::core::permissions_grant;
-use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
+use forge_web_axum::{record_domain_event, RouteCatalog, RouterContribution, WebError, DOMAIN_JOB};
 use http::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -140,6 +140,7 @@ async fn enqueue_job(
         .enqueue(envelope.clone())
         .await
         .map_err(|e| WebError::Internal(e.to_string()))?;
+    record_domain_event(DOMAIN_JOB, "enqueued");
     {
         let mut g = admin.recent.lock().expect("poison");
         g.insert(0, envelope.clone());
@@ -160,11 +161,18 @@ struct ScheduleWrite {
 
 fn build_schedule(
     admin: &JobAdminState,
+    principal: &JobPrincipal,
     id: String,
     input: ScheduleWrite,
 ) -> Result<ScheduleSpec, WebError> {
     if admin.registry.get(&input.job).is_none() {
         return Err(WebError::BadRequest("unknown job".into()));
+    }
+    // A schedule executes later under the system worker identity, so creation
+    // must prove the author is allowed to enqueue that job now.
+    let decision = admin.registry.can_enqueue(principal, &input.job);
+    if !decision.allowed() {
+        return Err(WebError::Forbidden(decision.reason_code.into()));
     }
     CronSchedule::parse(&input.cron).map_err(WebError::BadRequest)?;
     let timezone = input
@@ -224,7 +232,11 @@ async fn create_schedule(
         .clone()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| Uuid::new_v4().to_string());
-    let spec = build_schedule(&admin, id, input)?;
+    let principal = JobPrincipal {
+        identity: user.identity.clone(),
+        permissions: user.user.permissions.clone(),
+    };
+    let spec = build_schedule(&admin, &principal, id, input)?;
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -251,7 +263,11 @@ async fn update_schedule(
     Json(input): Json<ScheduleWrite>,
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "task.schedule")?;
-    let spec = build_schedule(&admin, id, input)?;
+    let principal = JobPrincipal {
+        identity: user.identity.clone(),
+        permissions: user.user.permissions.clone(),
+    };
+    let spec = build_schedule(&admin, &principal, id, input)?;
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -595,4 +611,81 @@ pub fn protected_routes(state: TaskHttpState) -> RouterContribution {
         .route("/admin/job-schedules/preview", post(preview_schedule))
         .with_state(state);
     RouterContribution::new(router, catalog)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MemoryScheduleStore;
+    use forge_jobs::{
+        JobDefinition, JobFuture, JobHandler, JobInvokeContext, JobRegistry, MemoryJobQueue,
+    };
+    use std::sync::Arc;
+
+    struct Noop;
+
+    impl JobHandler for Noop {
+        fn invoke<'a>(&'a self, ctx: JobInvokeContext<'a>) -> JobFuture<'a> {
+            Box::pin(async move { Ok(ctx.payload) })
+        }
+    }
+
+    fn admin() -> JobAdminState {
+        let mut registry = JobRegistry::new();
+        registry
+            .register(
+                JobDefinition::new("secure").permission("secure.run"),
+                Arc::new(Noop),
+            )
+            .expect("register");
+        JobAdminState::new(
+            Arc::new(MemoryJobQueue::new()),
+            Arc::new(registry),
+            Arc::new(MemoryScheduleStore::new()),
+        )
+    }
+
+    fn input(job: &str) -> ScheduleWrite {
+        ScheduleWrite {
+            id: None,
+            job: job.into(),
+            cron: "* * * * *".into(),
+            payload: None,
+            enabled: None,
+            timezone: None,
+        }
+    }
+
+    #[test]
+    fn schedule_creation_requires_the_job_permission() {
+        let admin = admin();
+        let denied = JobPrincipal::new("alice", [] as [&str; 0]);
+        assert!(matches!(
+            build_schedule(&admin, &denied, "s1".into(), input("secure")),
+            Err(WebError::Forbidden(_))
+        ));
+
+        let allowed = JobPrincipal::new("alice", ["secure.run"]);
+        assert!(
+            build_schedule(&admin, &allowed, "s1".into(), input("secure")).is_ok(),
+            "authorized creators must still be able to schedule"
+        );
+    }
+
+    #[test]
+    fn unknown_job_and_invalid_cron_are_rejected() {
+        let admin = admin();
+        let principal = JobPrincipal::new("alice", ["secure.run"]);
+        assert!(matches!(
+            build_schedule(&admin, &principal, "s1".into(), input("missing")),
+            Err(WebError::BadRequest(_))
+        ));
+
+        let mut bad = input("secure");
+        bad.cron = "not a cron".into();
+        assert!(matches!(
+            build_schedule(&admin, &principal, "s1".into(), bad),
+            Err(WebError::BadRequest(_))
+        ));
+    }
 }

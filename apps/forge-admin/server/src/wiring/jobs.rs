@@ -121,13 +121,7 @@ pub async fn build(
     } else {
         tracing::info!("process role: workers disabled");
     }
-    runtime::start_scheduler(
-        role_plan,
-        schedule_store,
-        job_queue,
-        job_admin.clone(),
-        &mut role_runtime,
-    );
+    runtime::start_scheduler(role_plan, job_queue, job_admin.clone(), &mut role_runtime);
 
     Ok(JobsBundle {
         job_admin,

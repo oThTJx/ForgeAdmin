@@ -280,6 +280,9 @@ impl PaymentRuntimeLoader {
         if method.binding_id != binding.id {
             return invalid("method references a different binding");
         }
+        if method.enabled && !binding.enabled {
+            return invalid("enabled payment method requires an enabled binding");
+        }
         if method.provider != method.scene.provider() {
             return invalid("method provider does not match payment scene");
         }
@@ -427,6 +430,12 @@ impl PaymentRuntimeLoader {
                     method.id
                 ));
             };
+            if method.enabled && !binding_runtime.binding.enabled {
+                return invalid(format!(
+                    "payment method `{}` is enabled under a disabled binding",
+                    method.id
+                ));
+            }
             if method.provider != binding_runtime.context.provider {
                 return invalid(format!(
                     "payment method `{}` provider does not match its binding",

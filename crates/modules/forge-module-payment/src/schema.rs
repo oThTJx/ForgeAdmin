@@ -130,6 +130,12 @@ CREATE INDEX IF NOT EXISTS payment_refunds_status_idx
     ON payment_refunds (tenant_id, status, created_at DESC);
 "#;
 
+pub const PAYMENT_ACTIVE_ATTEMPTS_SQL: &str = r#"
+CREATE UNIQUE INDEX IF NOT EXISTS payment_attempts_active_payable_idx
+    ON payment_attempts (tenant_id, source, payable_id)
+    WHERE status IN ('created', 'submitting', 'pending', 'unknown');
+"#;
+
 pub fn payment_migration_fragments() -> Vec<MigrationFragment> {
     vec![
         MigrationFragment::new(1, "payment-bindings", PAYMENT_BINDINGS_SQL),
@@ -137,5 +143,6 @@ pub fn payment_migration_fragments() -> Vec<MigrationFragment> {
         MigrationFragment::new(3, "payment-attempts", PAYMENT_ATTEMPTS_SQL),
         MigrationFragment::new(4, "payment-notifications", PAYMENT_NOTIFICATIONS_SQL),
         MigrationFragment::new(5, "payment-refunds", PAYMENT_REFUNDS_SQL),
+        MigrationFragment::new(6, "payment-active-attempts", PAYMENT_ACTIVE_ATTEMPTS_SQL),
     ]
 }

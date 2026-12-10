@@ -78,6 +78,8 @@ pub struct AppConfig {
     pub event_relay_batch: usize,
     /// Job worker idle sleep when the queue is empty (`FORGE_JOB_IDLE_MS`, default 1000).
     pub job_idle: Duration,
+    /// Concurrent in-flight jobs per worker process (`FORGE_JOB_CONCURRENCY`, default 1).
+    pub job_concurrency: usize,
     /// Worker liveness probe file (`FORGE_WORKER_PROBE_PATH`, default `.dev/worker.probe`).
     pub worker_probe_path: std::path::PathBuf,
     /// Browser WebSocket Origin policy (`FORGE_WS_ALLOWED_ORIGINS`; default same-origin).
@@ -283,6 +285,8 @@ impl AppConfig {
         let event_relay_batch =
             parse_event_relay_batch(std::env::var("FORGE_EVENT_RELAY_BATCH").ok().as_deref())?;
         let job_idle = parse_job_idle_ms(std::env::var("FORGE_JOB_IDLE_MS").ok().as_deref())?;
+        let job_concurrency =
+            parse_job_concurrency(std::env::var("FORGE_JOB_CONCURRENCY").ok().as_deref())?;
         let worker_probe_path = std::env::var("FORGE_WORKER_PROBE_PATH")
             .ok()
             .map(|s| s.trim().to_string())
@@ -350,6 +354,7 @@ impl AppConfig {
             cache_namespace,
             event_relay_batch,
             job_idle,
+            job_concurrency,
             worker_probe_path,
             ws_origins,
             run_seeds,
@@ -398,6 +403,7 @@ impl AppConfig {
             cache_namespace: "forge".into(),
             event_relay_batch: 100,
             job_idle: Duration::from_millis(1000),
+            job_concurrency: 1,
             worker_probe_path: std::path::PathBuf::from(".dev/worker.probe"),
             ws_origins: OriginPolicy::same_origin(),
             run_seeds: true,
@@ -498,6 +504,26 @@ pub fn parse_job_idle_ms(raw: Option<&str>) -> Result<Duration, String> {
         return Err("FORGE_JOB_IDLE_MS must be > 0".into());
     }
     Ok(Duration::from_millis(n))
+}
+
+/// Parse `FORGE_JOB_CONCURRENCY` (default 1, max 64).
+///
+/// Each slot is an independent claim loop. Keep the default for handlers that
+/// assume serialization; raise it for I/O-bound work.
+pub fn parse_job_concurrency(raw: Option<&str>) -> Result<usize, String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(1);
+    };
+    let n: usize = raw
+        .parse()
+        .map_err(|_| format!("FORGE_JOB_CONCURRENCY must be a positive integer, got {raw}"))?;
+    if n == 0 {
+        return Err("FORGE_JOB_CONCURRENCY must be > 0".into());
+    }
+    if n > 64 {
+        return Err("FORGE_JOB_CONCURRENCY must be <= 64".into());
+    }
+    Ok(n)
 }
 
 fn is_loopback_host(host: &str) -> bool {
@@ -695,6 +721,7 @@ mod tests {
             cache_namespace: "forge".into(),
             event_relay_batch: 100,
             job_idle: Duration::from_millis(1000),
+            job_concurrency: 1,
             worker_probe_path: std::path::PathBuf::from(".dev/worker.probe"),
             ws_origins: OriginPolicy::same_origin(),
             run_seeds: true,
@@ -761,6 +788,15 @@ mod tests {
     fn event_relay_batch_default_and_positive() {
         assert_eq!(parse_event_relay_batch(None).unwrap(), 100);
         assert_eq!(parse_event_relay_batch(Some("25")).unwrap(), 25);
+    }
+
+    #[test]
+    fn job_concurrency_defaults_and_validates_bounds() {
+        assert_eq!(parse_job_concurrency(None).unwrap(), 1);
+        assert_eq!(parse_job_concurrency(Some("8")).unwrap(), 8);
+        assert!(parse_job_concurrency(Some("0")).is_err());
+        assert!(parse_job_concurrency(Some("65")).is_err());
+        assert!(parse_job_concurrency(Some("nope")).is_err());
     }
 
     #[test]

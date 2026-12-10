@@ -16,14 +16,17 @@ impl From<i32> for JobPriority {
 /// Options passed to queue `enqueue_with` adapters.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct EnqueueOptions {
+    /// `0` keeps the priority already set on the envelope.
     pub priority: JobPriority,
     /// When set, the job is not claimable until this Unix epoch millisecond.
     #[serde(default)]
     pub available_at_ms: Option<u64>,
     /// When set, at most one matching pending job may exist (see `dedupe_running`).
+    /// `None` keeps a `unique_key` already set on the envelope.
     #[serde(default)]
     pub unique_key: Option<String>,
     /// Optional caller-supplied idempotency / correlation id (persisted, not unique by itself).
+    /// `None` keeps an `enqueue_id` already set on the envelope.
     #[serde(default)]
     pub enqueue_id: Option<String>,
     /// When true, a running (leased) unique job also blocks a new enqueue.

@@ -677,3 +677,56 @@ async fn stale_callback_is_rejected_before_acceptance() {
 
     assert_eq!(err.code(), "PAYMENT_SIGNATURE_INVALID");
 }
+
+#[tokio::test]
+async fn pay_error_query_maps_to_failed() {
+    let http = MockHttp::success(
+        r#"{
+            "appid":"wx-app",
+            "mchid":"mch-1",
+            "out_trade_no":"trade-1",
+            "transaction_id":"wx-trade-1",
+            "trade_state":"PAYERROR",
+            "amount":{"total":199,"currency":"CNY"}
+        }"#,
+    );
+    let adapter = adapter(http).await;
+    let result = adapter
+        .query_order(
+            &fixture_context(PaymentScene::WechatNative),
+            &PaymentQuery {
+                out_trade_no: Some("trade-1".into()),
+                provider_trade_no: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        result.status,
+        forge_module_payment_api::PaymentStatus::Failed
+    );
+}
+
+#[tokio::test]
+async fn non_cny_currency_and_oversized_trade_numbers_are_rejected() {
+    let http = MockHttp::success("{}");
+    let adapter = adapter(http.clone()).await;
+
+    let mut usd = order_request(199);
+    usd.currency = "USD".into();
+    let err = adapter
+        .create_order(&fixture_context(PaymentScene::WechatNative), &usd)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_INVALID_REQUEST");
+
+    let mut long = order_request(199);
+    long.out_trade_no = "trade_0123456789abcdef0123456789abcdef".into();
+    let err = adapter
+        .create_order(&fixture_context(PaymentScene::WechatNative), &long)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "PAYMENT_INVALID_REQUEST");
+    assert_eq!(http.requests.load(Ordering::SeqCst), 0);
+}

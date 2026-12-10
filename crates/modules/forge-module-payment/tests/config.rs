@@ -385,3 +385,21 @@ async fn method_provider_must_match_bound_application_and_merchant() {
 
     assert_eq!(err.code(), "PAYMENT_CONFIG_INVALID");
 }
+
+#[tokio::test]
+async fn enabled_method_requires_an_enabled_binding() {
+    let loader = PaymentRuntimeLoader::new(
+        Arc::new(MemoryPaymentStore::new()),
+        Arc::new(Catalog(integration_snapshot())),
+        Arc::new(PaymentProviderFactoryRegistry::new(vec![Arc::new(NoopFactory)]).unwrap()),
+    );
+    let mut disabled_binding = binding();
+    disabled_binding.enabled = false;
+
+    let err = loader
+        .validate_method(&disabled_binding, &method())
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.code(), "PAYMENT_CONFIG_INVALID");
+}

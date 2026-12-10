@@ -101,3 +101,50 @@ async fn tenant_ids_are_derived_from_configured_bindings() {
         vec!["acme".to_string(), "globex".to_string()]
     );
 }
+
+#[tokio::test]
+async fn duplicate_merchant_order_number_is_not_inserted_twice() {
+    let store = MemoryPaymentStore::new();
+    store.create_attempt(fixture_attempt()).await.unwrap();
+    let mut changed = fixture_attempt();
+    changed.id = PaymentAttemptId::new("attempt-2");
+    changed.idempotency_key = "idem-2".into();
+    changed.request_sha256 = "hash-2".into();
+
+    let result = store.create_attempt(changed).await;
+
+    assert!(
+        result.is_err(),
+        "a duplicate out_trade_no must not create a second row"
+    );
+}
+
+#[tokio::test]
+async fn binding_ids_cannot_be_taken_over_by_another_tenant() {
+    let store = MemoryPaymentStore::new();
+    store
+        .upsert_binding(PaymentBindingRecord {
+            id: PaymentBindingId::new("binding-1"),
+            public_id: "public-1".into(),
+            tenant_id: "acme".into(),
+            application_id: "app-1".into(),
+            merchant_credential_id: "merchant-1".into(),
+            enabled: true,
+        })
+        .await
+        .unwrap();
+
+    let err = store
+        .upsert_binding(PaymentBindingRecord {
+            id: PaymentBindingId::new("binding-1"),
+            public_id: "public-2".into(),
+            tenant_id: "globex".into(),
+            application_id: "app-1".into(),
+            merchant_credential_id: "merchant-1".into(),
+            enabled: true,
+        })
+        .await
+        .unwrap_err();
+
+    assert!(err.contains("PAYMENT_TENANT_CONFLICT"));
+}
