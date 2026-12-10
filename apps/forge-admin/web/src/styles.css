@@ -19,7 +19,7 @@
 @import "./styles/payment.css";
 @import "./styles/storage-policy.css";
 @import "./styles/responsive.css";
-@import "./layout/compact/compact.css";
+@import "./ui/compact/compact.css";
 
 
 html,

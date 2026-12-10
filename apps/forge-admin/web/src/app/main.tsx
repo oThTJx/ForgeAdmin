@@ -12,7 +12,7 @@ import App from "./App";
 import i18n from "@/core/i18n";
 import { ensureContrast, ensureControlPair } from "@/styles/theme-color";
 import { ThemeProvider, useThemeSettings } from "@/runtime/theme-context";
-import "./styles.css";
+import "@/styles.css";
 
 function LocaleShell({ children }: { children: React.ReactNode }) {
   const [lng, setLng] = useState(i18n.language);
