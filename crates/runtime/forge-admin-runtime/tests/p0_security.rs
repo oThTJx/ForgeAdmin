@@ -70,13 +70,9 @@ async fn patch_preserves_hidden_field() {
     let runtime = runtime_with_audit();
     let ops = AdminPrincipal::new(
         "ops",
-        [
-            "notes.access",
-            "notes.update",
-            "notes.field.internal_score",
-            "notes.scope.all",
-        ],
-    );
+        ["notes.access", "notes.update", "notes.field.internal_score"],
+    )
+    .with_attrs(forge_kernel::core::AttrMap::new().set("data_scope", "all"));
     // Ensure score is 42 via ops
     runtime
         .patch(
@@ -119,10 +115,10 @@ async fn audit_requires_permission_and_scopes() {
             "notes.access",
             "notes.update",
             "notes.field.internal_score",
-            "notes.scope.all",
             "audit.read",
         ],
-    );
+    )
+    .with_attrs(forge_kernel::core::AttrMap::new().set("data_scope", "all"));
     runtime
         .patch(
             &ops,
@@ -176,10 +172,10 @@ async fn audit_projects_hidden_fields_for_reader() {
             "notes.access",
             "notes.update",
             "notes.field.internal_score",
-            "notes.scope.all",
             "audit.read",
         ],
-    );
+    )
+    .with_attrs(forge_kernel::core::AttrMap::new().set("data_scope", "all"));
     runtime
         .patch(
             &ops,
@@ -192,7 +188,8 @@ async fn audit_projects_hidden_fields_for_reader() {
 
     // Bob has west site but can access n1? No   east. Use alice on east with audit.read
     // but without field permission   should see the row with score stripped.
-    let alice = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all", "audit.read"]);
+    let alice = AdminPrincipal::new("alice", ["notes.access", "audit.read"])
+        .with_attrs(forge_kernel::core::AttrMap::new().set("data_scope", "all"));
     let entries = runtime
         .list_audit_authorized(&alice, 50)
         .await

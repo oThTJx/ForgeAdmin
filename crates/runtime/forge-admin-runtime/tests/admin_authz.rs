@@ -2,6 +2,7 @@ use forge_admin_runtime::{
     notes_resource, AdminError, AdminPrincipal, AdminRuntime, MemoryNotesStore, Record, RecordId,
     UserQuery,
 };
+use forge_kernel::core::AttrMap;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -47,7 +48,8 @@ async fn record_scope_filters_list() {
 #[tokio::test]
 async fn scope_all_sees_everything() {
     let (runtime, _) = seeded_runtime();
-    let admin = AdminPrincipal::new("admin", ["notes.access", "notes.scope.all"]);
+    let admin = AdminPrincipal::new("admin", ["notes.access"])
+        .with_attrs(AttrMap::new().set("data_scope", "all"));
     let page = runtime
         .list(&admin, UserQuery::new("notes"))
         .await
@@ -166,7 +168,8 @@ async fn publish_on_others_record_denied_even_with_action() {
 #[tokio::test]
 async fn wildcard_permission_grants_access() {
     let (runtime, _) = seeded_runtime();
-    let root = AdminPrincipal::new("root", ["*"]);
+    let root =
+        AdminPrincipal::new("root", ["*"]).with_attrs(AttrMap::new().set("data_scope", "all"));
     let page = runtime
         .list(&root, UserQuery::new("notes"))
         .await

@@ -20,7 +20,6 @@ pub enum FieldKind {
 /// Internal execution view derived from [`AdminResourceSpec`] (not a public API).
 #[derive(Debug, Clone)]
 pub(crate) struct ExecutionResource {
-    pub id: String,
     /// Permission code required to enter this resource (list/view entry).
     pub access_permission: String,
     /// Named actions and their permission codes (default deny if absent).
@@ -51,9 +50,8 @@ pub(crate) struct ActionDef {
 }
 
 impl ExecutionResource {
-    pub fn new(id: impl Into<String>, access_permission: impl Into<String>) -> Self {
+    pub fn new(access_permission: impl Into<String>) -> Self {
         Self {
-            id: id.into(),
             access_permission: access_permission.into(),
             actions: BTreeSet::new(),
             fields: Vec::new(),
@@ -97,7 +95,7 @@ impl ExecutionResource {
 
     /// Derive the execution view from a canonical Admin spec.
     pub fn from_admin_spec(spec: &AdminResourceSpec) -> Self {
-        let mut def = Self::new(spec.id.clone(), spec.permissions.access.clone());
+        let mut def = Self::new(spec.permissions.access.clone());
         def.allowed_entries = spec.allowed_entries.clone();
         def.soft_delete_field = spec.soft_delete_field.clone();
         def.version_field = spec.version_field.clone();

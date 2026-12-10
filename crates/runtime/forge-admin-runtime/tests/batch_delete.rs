@@ -29,7 +29,7 @@ fn runtime(soft: bool) -> (AdminRuntime<PermissionPolicy>, Arc<MemoryNotesStore>
 }
 
 fn admin() -> AdminPrincipal {
-    AdminPrincipal::new("alice", ["notes.access", "notes.scope.all", "notes.delete"])
+    AdminPrincipal::new("alice", ["notes.access", "notes.delete"])
 }
 
 #[tokio::test]
@@ -77,7 +77,7 @@ async fn hard_delete_many_removes_rows() {
 #[tokio::test]
 async fn unauthorized_rows_fail_without_aborting() {
     let (rt, _) = runtime(true);
-    let readonly = AdminPrincipal::new("bob", ["notes.access", "notes.scope.all"]);
+    let readonly = AdminPrincipal::new("bob", ["notes.access"]);
     let ids = vec!["n1".to_string(), "n2".to_string()];
     let (deleted, failed) = rt
         .delete_many(&readonly, "notes", &ids)

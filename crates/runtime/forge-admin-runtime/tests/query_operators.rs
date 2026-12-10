@@ -22,14 +22,13 @@ fn orders_resource() -> AdminResourceSpec {
 }
 
 fn admin() -> AdminPrincipal {
-    AdminPrincipal::new(
-        "u1",
-        ["orders.access", "orders.scope.all", "orders.field.secret"],
-    )
+    AdminPrincipal::new("u1", ["orders.access", "orders.field.secret"])
+        .with_attrs(forge_kernel::core::AttrMap::new().set("data_scope", "all"))
 }
 
 fn restricted() -> AdminPrincipal {
-    AdminPrincipal::new("u2", ["orders.access", "orders.scope.all"])
+    AdminPrincipal::new("u2", ["orders.access"])
+        .with_attrs(forge_kernel::core::AttrMap::new().set("data_scope", "all"))
 }
 
 #[test]
@@ -186,7 +185,8 @@ fn sort_on_hidden_field_is_rejected() {
 
 #[test]
 fn row_scope_is_attached_to_list_and_count_plans() {
-    let resource = orders_resource();
+    // `self` scope needs the owner column declared on the resource.
+    let resource = orders_resource().text_fields(["owner_id"]);
     let principal = AdminPrincipal::new("alice", ["orders.access"]); // owner scope
     let request = UnsecuredQueryRequest {
         resource_id: "orders".into(),

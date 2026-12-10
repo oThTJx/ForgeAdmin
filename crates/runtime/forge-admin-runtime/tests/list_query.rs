@@ -9,16 +9,14 @@ fn seeded() -> AdminRuntime<PermissionPolicy> {
     store.insert("n2", "alice", "Beta", false);
     store.insert("n3", "alice", "Gamma", false);
     let mut rt = AdminRuntime::new(PermissionPolicy::new());
-    // scope.all so list sees all alice-owned... actually OwnerOnly for alice sees all three.
     rt.register(notes_resource(), store).expect("register");
-    // Give scope.all to simplify.
     rt
 }
 
 #[tokio::test]
 async fn limit_offset_and_sort() {
     let rt = seeded();
-    let alice = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
+    let alice = AdminPrincipal::new("alice", ["notes.access"]);
 
     let page = rt
         .list(
@@ -61,7 +59,7 @@ async fn limit_offset_and_sort() {
 #[tokio::test]
 async fn equality_filter() {
     let rt = seeded();
-    let alice = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
+    let alice = AdminPrincipal::new("alice", ["notes.access"]);
     let mut q = UserQuery::new("notes");
     q.filters.insert("title".into(), "Beta".into());
     let page = rt.list(&alice, q).await.expect("filter");
@@ -72,7 +70,7 @@ async fn equality_filter() {
 #[tokio::test]
 async fn substring_filter_is_case_insensitive() {
     let rt = seeded();
-    let alice = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
+    let alice = AdminPrincipal::new("alice", ["notes.access"]);
     let mut q = UserQuery::new("notes");
     q.like_filters.insert("title".into(), "ALP".into());
     let page = rt.list(&alice, q).await.expect("like");

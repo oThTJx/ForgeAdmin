@@ -52,15 +52,8 @@ fn items_runtime(store: Arc<MemoryJsonStore>) -> AdminRuntime<PermissionPolicy> 
 }
 
 fn items_admin() -> AdminPrincipal {
-    AdminPrincipal::new(
-        "alice",
-        [
-            "items.access",
-            "items.create",
-            "items.update",
-            "items.scope.all",
-        ],
-    )
+    AdminPrincipal::new("alice", ["items.access", "items.create", "items.update"])
+        .with_attrs(forge_kernel::core::AttrMap::new().set("data_scope", "all"))
 }
 
 #[test]

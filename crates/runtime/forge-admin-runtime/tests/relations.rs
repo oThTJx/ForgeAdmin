@@ -4,6 +4,7 @@ use forge_admin_runtime::{
     AdminRuntime, MemoryJsonStore, PermissionPolicy, Record, RecordId, RelationLoadPlan,
     ResourceDataProvider, SecuredQuery, UserQuery,
 };
+use forge_kernel::core::AttrMap;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -96,22 +97,20 @@ fn full_admin() -> AdminPrincipal {
         "alice",
         [
             "customers.access",
-            "customers.scope.all",
             "customers.create",
             "customers.update",
             "customers.delete",
             "orders.access",
-            "orders.scope.all",
             "orders.create",
             "orders.update",
             "orders.delete",
             "line_items.access",
-            "line_items.scope.all",
             "line_items.create",
             "line_items.update",
             "line_items.delete",
         ],
     )
+    .with_attrs(AttrMap::new().set("data_scope", "all"))
 }
 
 fn seeded() -> (
@@ -194,12 +193,11 @@ async fn belongs_to_labels_batch_in_one_find_many() {
 #[tokio::test]
 async fn has_many_applies_authz_to_related_records() {
     let (rt, _, _, _) = seeded();
-    // Alice can see order o1 (scope all) but only her own line items without scope.all.
+    // Alice owns order o1 and sees only her own line items (owner scope).
     let alice_own = AdminPrincipal::new(
         "alice",
         [
             "orders.access",
-            "orders.scope.all",
             "orders.update",
             "line_items.access",
             "line_items.create",
@@ -222,10 +220,8 @@ async fn relation_writes_require_parent_and_child_permissions() {
         "alice",
         [
             "orders.access",
-            "orders.scope.all",
             "orders.update",
             "line_items.access",
-            "line_items.scope.all",
             // missing line_items.create
         ],
     );
@@ -248,10 +244,8 @@ async fn relation_writes_require_parent_and_child_permissions() {
         "alice",
         [
             "orders.access",
-            "orders.scope.all",
             // missing orders.update
             "line_items.access",
-            "line_items.scope.all",
             "line_items.create",
         ],
     );
@@ -297,7 +291,6 @@ async fn unauthorized_parent_indistinguishable_from_missing() {
             // own-scope only — o1 is alice's
             "orders.update",
             "line_items.access",
-            "line_items.scope.all",
             "line_items.create",
         ],
     );

@@ -3,6 +3,7 @@ use forge_admin_runtime::{
     AdminResourceSpec, AuthorizationDecision, FieldMask, PermissionPolicy, PolicyObligation,
     Record, RecordId, RowConstraint,
 };
+use forge_kernel::core::AttrMap;
 use serde_json::json;
 
 #[test]
@@ -16,21 +17,21 @@ fn undeclared_action_returns_deny_with_action_undeclared() {
 }
 
 #[test]
-fn dept_scope_without_subtree_is_never_true_row_constraint() {
+fn dept_scope_without_subtree_fails_closed_with_never_true_row_constraint() {
     let policy = PermissionPolicy::new().scope_by_dept("dept_id");
     let resource = AdminResourceSpec::new("orders", "orders.access").text_fields(["id", "dept_id"]);
-    let principal = AdminPrincipal::new("alice", ["orders.access", "orders.scope.dept"]);
-    // No dept_scope attr → empty subtree.
+    // `dept_and_sub` without a `dept_scope` attr → no subtree → None (fail closed).
+    let principal = AdminPrincipal::new("alice", ["orders.access"])
+        .with_attrs(AttrMap::new().set("data_scope", "dept_and_sub"));
     let decision = authorize_list_scope(&policy, &principal, &resource);
     assert!(
-        decision.allowed(),
-        "empty dept subtree stays allow with never-true constraint"
+        !decision.allowed(),
+        "missing dept subtree must fail closed, got {decision:?}"
     );
+    assert_eq!(decision.reason_code, "scope_none");
     assert!(
-        decision
-            .row_constraints()
-            .any(|c| c.key == "dept_id" && c.is_never_true()),
-        "expected never-true dept_id constraint, got {decision:?}"
+        decision.row_constraints().any(|c| c.is_never_true()),
+        "expected never-true row constraint, got {decision:?}"
     );
 }
 

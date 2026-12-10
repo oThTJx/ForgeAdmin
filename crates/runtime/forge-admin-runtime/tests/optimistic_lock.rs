@@ -2,6 +2,7 @@ use forge_admin_runtime::{
     AdminError, AdminPrincipal, AdminResourceSpec, AdminRuntime, MemoryNotesStore,
     PermissionPolicy, Record, RecordId, UserQuery,
 };
+use forge_kernel::core::AttrMap;
 use std::sync::Arc;
 
 fn versioned() -> AdminResourceSpec {
@@ -20,15 +21,8 @@ fn runtime() -> AdminRuntime<PermissionPolicy> {
 }
 
 fn admin() -> AdminPrincipal {
-    AdminPrincipal::new(
-        "alice",
-        [
-            "notes.access",
-            "notes.scope.all",
-            "notes.create",
-            "notes.update",
-        ],
-    )
+    AdminPrincipal::new("alice", ["notes.access", "notes.create", "notes.update"])
+        .with_attrs(AttrMap::new().set("data_scope", "all"))
 }
 
 async fn create(rt: &AdminRuntime<PermissionPolicy>, id: &str) -> serde_json::Value {

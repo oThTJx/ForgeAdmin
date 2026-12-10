@@ -10,8 +10,9 @@ mod id;
 mod principal;
 
 pub use authz::{
-    permissions_grant, AuthorizationDecision, DecisionEffect, FieldMask, Identity,
-    NoopSessionInvalidation, PolicyObligation, RowConstraint, SessionInvalidation,
+    permission_pattern_covers, permission_pattern_is_valid, permissions_grant,
+    AuthorizationDecision, DecisionEffect, FieldMask, Identity, NoopSessionInvalidation,
+    PolicyObligation, RowConstraint, SessionInvalidation,
 };
 pub use cancel::Cancellation;
 pub use context::{ActorKind, ModuleContext};

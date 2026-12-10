@@ -22,12 +22,9 @@ fn runtime(fields: &[&str]) -> AdminRuntime<PermissionPolicy> {
 }
 
 fn scoped() -> AdminPrincipal {
-    AdminPrincipal::new(
-        "alice",
-        ["notes.access", "notes.scope.dept", "notes.create"],
-    )
-    .with_attrs(
+    AdminPrincipal::new("alice", ["notes.access", "notes.create"]).with_attrs(
         AttrMap::new()
+            .set("data_scope", "dept_and_sub")
             .set("dept_id", "root")
             .set("dept_scope", "child,root"),
     )
@@ -83,11 +80,11 @@ async fn out_of_subtree_rows_are_invisible_and_unwritable() {
 #[tokio::test]
 async fn scope_all_wins_over_dept_scope() {
     let rt = runtime(&["id", "owner_id", "title", "dept_id"]);
-    let principal = AdminPrincipal::new(
-        "alice",
-        ["notes.access", "notes.scope.all", "notes.scope.dept"],
-    )
-    .with_attrs(AttrMap::new().set("dept_scope", "root"));
+    let principal = AdminPrincipal::new("alice", ["notes.access"]).with_attrs(
+        AttrMap::new()
+            .set("data_scope", "all")
+            .set("dept_scope", "root"),
+    );
     let page = rt
         .list(&principal, UserQuery::new("notes"))
         .await
@@ -96,20 +93,21 @@ async fn scope_all_wins_over_dept_scope() {
 }
 
 #[tokio::test]
-async fn dept_scope_ignored_when_resource_lacks_the_column() {
+async fn dept_scope_fails_closed_when_resource_lacks_the_column() {
     let rt = runtime(&["id", "owner_id", "title"]);
     let page = rt
         .list(&scoped(), UserQuery::new("notes"))
         .await
         .expect("list");
-    // Falls back to owner scope; all three rows belong to alice.
-    assert_eq!(page.total, 3);
+    // A dept scope on an undeclared column must not widen to owner/unscoped rows.
+    assert_eq!(page.total, 0);
 }
 
 #[tokio::test]
 async fn dept_scope_without_subtree_sees_nothing() {
     let rt = runtime(&["id", "owner_id", "title", "dept_id"]);
-    let principal = AdminPrincipal::new("alice", ["notes.access", "notes.scope.dept"]);
+    let principal = AdminPrincipal::new("alice", ["notes.access"])
+        .with_attrs(AttrMap::new().set("data_scope", "dept_and_sub"));
     let page = rt
         .list(&principal, UserQuery::new("notes"))
         .await

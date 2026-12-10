@@ -40,8 +40,8 @@ async fn missing_scope_attr_falls_back_to_owner() {
 #[tokio::test]
 async fn scope_all_ignores_attrs() {
     let rt = runtime();
-    let user = AdminPrincipal::new("ops", ["notes.access", "notes.scope.all"])
-        .with_attrs(AttrMap::new().set("site", "a"));
+    let user = AdminPrincipal::new("ops", ["notes.access"])
+        .with_attrs(AttrMap::new().set("site", "a").set("data_scope", "all"));
     let page = rt.list(&user, UserQuery::new("notes")).await.expect("list");
     assert_eq!(page.items.len(), 3);
 }

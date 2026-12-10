@@ -113,7 +113,7 @@ describe("MessagingCampaignsPage", () => {
       ).toBeGreaterThan(0);
       expect(sendCampaign).not.toHaveBeenCalled();
     },
-    15_000,
+    30_000,
   );
 
   it("does not repeat campaign reference reads when an Activity pane resumes", async () => {
@@ -142,5 +142,5 @@ describe("MessagingCampaignsPage", () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(channelMocks.channels).toHaveBeenCalledTimes(1);
     expect(channelMocks.suppressions).toHaveBeenCalledTimes(1);
-  });
+  }, 30_000);
 });

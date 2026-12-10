@@ -588,7 +588,7 @@ mod tests {
             ["id", "owner_id", "title", "site", "published"],
         );
         let policy = PermissionPolicy::new();
-        let principal = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
+        let principal = AdminPrincipal::new("alice", ["notes.access"]);
         let resource = notes_resource();
         let mut q = UserQuery::new("notes");
         q.limit = Some(5);
@@ -658,7 +658,7 @@ mod tests {
         let db: Arc<dyn Executor> = Arc::new(forge_data::MemoryDatabase::new());
         let provider = TableResourceProvider::new(db, "notes", "id", ["id", "owner_id", "title"]);
         let policy = PermissionPolicy::new();
-        let principal = AdminPrincipal::new("alice", ["notes.access", "notes.scope.all"]);
+        let principal = AdminPrincipal::new("alice", ["notes.access"]);
         let resource = notes_resource();
 
         let mut bad = UserQuery::new("notes");

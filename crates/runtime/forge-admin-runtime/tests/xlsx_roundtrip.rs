@@ -26,12 +26,7 @@ fn empty() -> (AdminRuntime<PermissionPolicy>, Arc<MemoryNotesStore>) {
 fn admin() -> AdminPrincipal {
     AdminPrincipal::new(
         "alice",
-        [
-            "notes.access",
-            "notes.scope.all",
-            "notes.create",
-            "notes.field.internal_score",
-        ],
+        ["notes.access", "notes.create", "notes.field.internal_score"],
     )
 }
 
@@ -109,8 +104,7 @@ async fn import_rejects_invalid_field_value() {
         }));
     let mut rt = AdminRuntime::new(PermissionPolicy::new());
     rt.register(spec, store).expect("register");
-    let principal =
-        AdminPrincipal::new("alice", ["codes.access", "codes.create", "codes.scope.all"]);
+    let principal = AdminPrincipal::new("alice", ["codes.access", "codes.create"]);
 
     let mut wb = rust_xlsxwriter::Workbook::new();
     let sheet = wb.add_worksheet();

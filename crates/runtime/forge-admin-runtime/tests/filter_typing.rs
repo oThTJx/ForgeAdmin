@@ -28,7 +28,8 @@ fn resource() -> AdminResourceSpec {
 }
 
 fn principal() -> AdminPrincipal {
-    AdminPrincipal::new("u", ["notes.access", "notes.scope.all"])
+    AdminPrincipal::new("u", ["notes.access"])
+        .with_attrs(forge_kernel::core::AttrMap::new().set("data_scope", "all"))
 }
 
 #[test]

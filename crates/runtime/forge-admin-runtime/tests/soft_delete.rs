@@ -34,12 +34,12 @@ fn admin() -> AdminPrincipal {
         "alice",
         [
             "notes.access",
-            "notes.scope.all",
             "notes.create",
             "notes.update",
             "notes.delete",
         ],
     )
+    .with_attrs(forge_kernel::core::AttrMap::new().set("data_scope", "all"))
 }
 
 #[tokio::test]

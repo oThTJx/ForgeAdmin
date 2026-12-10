@@ -157,14 +157,56 @@ impl AuthorizationDecision {
     }
 }
 
-/// Shared permission match used by Admin / Jobs / Agent principals.
+/// True when a single granted pattern covers `required`.
 ///
-/// Exact code match **or** the grant `"*"` (superuser wildcard).
+/// Patterns: exact code, `*`, or trailing `p.*` (matches `p.<rest>` only, never
+/// the bare `p`).
+/// `required` is treated as a concrete permission code, not validated as a pattern.
+pub fn permission_pattern_covers(pattern: &str, required: &str) -> bool {
+    if pattern == "*" || pattern == required {
+        return true;
+    }
+    let Some(prefix) = pattern.strip_suffix(".*") else {
+        return false;
+    };
+    !prefix.is_empty()
+        && required.len() > prefix.len()
+        && required.starts_with(prefix)
+        && required.as_bytes()[prefix.len()] == b'.'
+}
+
+/// A publishable / grantable pattern: exact code, `*`, or trailing `.*`.
+///
+/// Both arms apply the same dot-segment hygiene to the code (or to the prefix
+/// before `.*`): at least one segment, no empty segment, no whitespace.
+pub fn permission_pattern_is_valid(pattern: &str) -> bool {
+    if pattern == "*" {
+        return true;
+    }
+    let code = match pattern.strip_suffix(".*") {
+        Some(prefix) => prefix,
+        None => pattern,
+    };
+    !code.contains('*') && segments_are_well_formed(code)
+}
+
+/// Dot-segment hygiene for a permission code: no empty segment, no whitespace.
+fn segments_are_well_formed(code: &str) -> bool {
+    if code.is_empty() {
+        return false;
+    }
+    code.split('.')
+        .all(|segment| !segment.is_empty() && !segment.chars().any(char::is_whitespace))
+}
+
+/// Shared permission match used by Admin / Jobs / Agent principals.
 pub fn permissions_grant<'a, I>(granted: I, required: &str) -> bool
 where
     I: IntoIterator<Item = &'a str>,
 {
-    granted.into_iter().any(|p| p == required || p == "*")
+    granted
+        .into_iter()
+        .any(|pattern| permission_pattern_covers(pattern, required))
 }
 
 #[cfg(test)]
@@ -179,6 +221,43 @@ mod tests {
         assert!(!permissions_grant(["notes.access"], "notes.publish"));
         assert!(permissions_grant(["*"], "notes.publish"));
         assert!(permissions_grant(["a", "*"], "z"));
+    }
+
+    #[test]
+    fn prefix_wildcard_matches_at_segment_boundary() {
+        use super::{permission_pattern_covers as covers, permission_pattern_is_valid as valid};
+        assert!(covers("*", "system.user.access"));
+        assert!(covers("system.*", "system.user.access"));
+        assert!(covers("system.*", "system.user"));
+        assert!(!covers("system.*", "system"));
+        assert!(!covers("sys.*", "system.user.access"));
+        assert!(!covers("system.user.*", "system.other"));
+        assert!(covers("system.user.access", "system.user.access"));
+        assert!(valid("*"));
+        assert!(valid("system.*"));
+        assert!(valid("system.user.access"));
+        assert!(valid("system"));
+        assert!(!valid("system.*.access"));
+        assert!(!valid("**"));
+    }
+
+    #[test]
+    fn validator_rejects_malformed_codes() {
+        use super::permission_pattern_is_valid as valid;
+        assert!(!valid(""));
+        assert!(!valid(".system"));
+        assert!(!valid("system."));
+        assert!(!valid("a..*"));
+        assert!(!valid("system..access"));
+        assert!(!valid(" system.user"));
+        assert!(!valid("system user"));
+    }
+
+    #[test]
+    fn grant_uses_prefix_wildcards() {
+        assert!(permissions_grant(["system.*"], "system.user.access"));
+        assert!(permissions_grant(["*"], "anything.at.all"));
+        assert!(!permissions_grant(["system.*"], "sysuser.access"));
     }
 
     #[test]

@@ -139,23 +139,21 @@ pub trait AdminPolicy: Send + Sync {
 
 /// Permission-code Policy.
 ///
-/// Data scope precedence:
-/// 1. `{resource}.scope.all`   All;
-/// 2. `{resource}.scope.dept` (when `dept_field` is configured and the resource
-///    declares that field)   rows whose column is in the principal's
-///    `dept_scope` attr (denormalized subtree, comma-separated);
-/// 3. `scope_attr` match   AttrBound;
-/// 4. attr-bound on `owner_field` / None.
+/// Data scope is carried by the identity attr `data_scope` (materialized by the
+/// role model): `all`, `dept` (`dept_id`), `dept_and_sub` (`dept_scope`),
+/// `custom` (`data_scope_depts`), `self` (`owner_field`). Missing or unknown
+/// values fail closed to `None`; a dept-type scope whose resource does not
+/// declare `dept_field` also fails closed to `None`.
+///
+/// When no `data_scope` attr is present the legacy fallback stays available:
+/// `scope_attr` match   AttrBound; otherwise owner-bound / None.
 #[derive(Debug, Clone)]
 pub struct PermissionPolicy {
-    pub scope_all_suffix: &'static str,
-    /// Suffix enabling department-subtree scope (default `scope.dept`).
-    pub scope_dept_suffix: &'static str,
-    /// Optional attr key used as default list filter (app-defined, e.g. `"tenant"`).
+    /// Optional attr key used as default list filter when no `data_scope` attr.
     pub scope_attr: Option<String>,
-    /// Row column holding the owning department; enables `scope.dept`.
+    /// Row column holding the owning department; enables dept scopes.
     pub dept_field: Option<String>,
-    /// Column that ties a row to its owner when no attr/all scope applies.
+    /// Column that ties a row to its owner when `self` scope applies.
     /// App-defined: defaults to `owner_id`, override for a different schema.
     pub owner_field: String,
     /// When `Some`, principal.entry must be in this set (ADR-010). `None` = any entry.
@@ -174,8 +172,6 @@ impl Default for PermissionPolicy {
 impl PermissionPolicy {
     pub fn new() -> Self {
         Self {
-            scope_all_suffix: "scope.all",
-            scope_dept_suffix: "scope.dept",
             scope_attr: None,
             dept_field: None,
             owner_field: "owner_id".into(),
@@ -186,9 +182,10 @@ impl PermissionPolicy {
 
     /// Enable department-subtree scope on `field` (e.g. `"dept_id"`).
     ///
-    /// Only resources that declare the field are affected; subjects need the
-    /// `{resource}.scope.dept` permission and a `dept_scope` identity attr
-    /// (comma-separated subtree ids, maintained by the system plugin).
+    /// Only resources that declare the field are affected; subjects need a
+    /// `data_scope` attr of `dept` / `dept_and_sub` / `custom` plus the matching
+    /// dept attrs (`dept_id`, `dept_scope`, `data_scope_depts`, maintained by the
+    /// system module).
     pub fn scope_by_dept(mut self, field: impl Into<String>) -> Self {
         self.dept_field = Some(field.into());
         self
@@ -254,7 +251,7 @@ impl PermissionPolicy {
         };
         // Fail closed: tenant mode requires the resource to declare the tenant field.
         // Missing field must not silently widen to unscoped data.
-        if !resource.fields.iter().any(|f| f == field) {
+        if !declared(resource, field) {
             return RecordScope::None;
         }
         let Some(tid) = principal.identity.attrs.get("tenant") else {
@@ -267,6 +264,49 @@ impl PermissionPolicy {
                 value: tid.to_string(),
             }),
         )
+    }
+}
+
+fn declared(resource: &ExecutionResource, field: &str) -> bool {
+    resource.fields.iter().any(|f| f == field)
+}
+
+/// Comma-separated dept attr → subtree scope on `field`; empty/missing = none.
+fn dept_scope(attrs: &AttrMap, key: &str, field: &str) -> RecordScope {
+    let Some(raw) = attrs.get(key) else {
+        return RecordScope::None;
+    };
+    let values: Vec<String> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    if values.is_empty() {
+        RecordScope::None
+    } else {
+        RecordScope::DeptTree {
+            key: field.to_string(),
+            values,
+        }
+    }
+}
+
+/// Owner-bound scope; fails closed when the resource does not declare the column.
+fn owner_scope(
+    principal: &AdminPrincipal,
+    resource: &ExecutionResource,
+    field: &str,
+) -> RecordScope {
+    if !declared(resource, field) {
+        return RecordScope::None;
+    }
+    match principal.user_id() {
+        Some(uid) => RecordScope::AttrBound {
+            key: field.to_string(),
+            value: uid.to_string(),
+        },
+        None => RecordScope::None,
     }
 }
 
@@ -305,76 +345,39 @@ impl AdminPolicy for PermissionPolicy {
         resource: &AdminResourceSpec,
     ) -> RecordScope {
         let resource = exec_resource(resource);
-        let all_code = format!("{}.{}", resource.id, self.scope_all_suffix);
-        let base = if principal.has_permission(&all_code) {
-            RecordScope::All
-        } else if let Some(field) = &self.dept_field {
-            let declared = resource.fields.iter().any(|f| f == field);
-            let dept_code = format!("{}.{}", resource.id, self.scope_dept_suffix);
-            if declared && principal.has_permission(&dept_code) {
-                // Fail closed: a dept-scoped subject without a subtree sees nothing.
-                let values = principal
-                    .identity
-                    .attrs
-                    .get("dept_scope")
-                    .map(|raw| {
-                        raw.split(',')
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_string)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                RecordScope::DeptTree {
-                    key: field.clone(),
-                    values,
+        let attrs = &principal.identity.attrs;
+
+        let base = match attrs.get("data_scope") {
+            Some("all") => RecordScope::All,
+            Some(scope @ ("dept" | "dept_and_sub" | "custom")) => {
+                match self.dept_field.as_deref() {
+                    Some(field) if declared(&resource, field) => {
+                        let key = match scope {
+                            "dept" => "dept_id",
+                            "dept_and_sub" => "dept_scope",
+                            _ => "data_scope_depts",
+                        };
+                        dept_scope(attrs, key, field)
+                    }
+                    _ => RecordScope::None,
                 }
-            } else if let Some(key) = &self.scope_attr {
-                if let Some(value) = principal.identity.attrs.get(key) {
-                    RecordScope::AttrBound {
-                        key: key.clone(),
-                        value: value.to_string(),
+            }
+            Some("self") => owner_scope(principal, &resource, &self.owner_field),
+            Some(_) => RecordScope::None,
+            // No materialized scope attr: keep the legacy attr/owner fallback for
+            // principals constructed without the system module (tests, tools).
+            None => {
+                if let Some(key) = &self.scope_attr {
+                    match attrs.get(key) {
+                        Some(value) => RecordScope::AttrBound {
+                            key: key.clone(),
+                            value: value.to_string(),
+                        },
+                        None => owner_scope(principal, &resource, &self.owner_field),
                     }
                 } else {
-                    match principal.user_id() {
-                        Some(uid) => RecordScope::AttrBound {
-                            key: self.owner_field.clone(),
-                            value: uid.to_string(),
-                        },
-                        None => RecordScope::None,
-                    }
+                    owner_scope(principal, &resource, &self.owner_field)
                 }
-            } else {
-                match principal.user_id() {
-                    Some(uid) => RecordScope::AttrBound {
-                        key: self.owner_field.clone(),
-                        value: uid.to_string(),
-                    },
-                    None => RecordScope::None,
-                }
-            }
-        } else if let Some(key) = &self.scope_attr {
-            if let Some(value) = principal.identity.attrs.get(key) {
-                RecordScope::AttrBound {
-                    key: key.clone(),
-                    value: value.to_string(),
-                }
-            } else {
-                match principal.user_id() {
-                    Some(uid) => RecordScope::AttrBound {
-                        key: self.owner_field.clone(),
-                        value: uid.to_string(),
-                    },
-                    None => RecordScope::None,
-                }
-            }
-        } else {
-            match principal.user_id() {
-                Some(uid) => RecordScope::AttrBound {
-                    key: self.owner_field.clone(),
-                    value: uid.to_string(),
-                },
-                None => RecordScope::None,
             }
         };
         self.apply_tenant(principal, &resource, base)
