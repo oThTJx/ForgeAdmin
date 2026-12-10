@@ -2,7 +2,6 @@ import {
   CloudServerOutlined,
   MailOutlined,
   MessageOutlined,
-  PayCircleOutlined,
   SafetyCertificateOutlined,
 } from "@ant-design/icons";
 import { App, Button, Skeleton } from "antd";
@@ -46,11 +45,6 @@ const KIND_META: Record<
     hintKey: "integrations.page.channel.hint",
     icon: <SafetyCertificateOutlined />,
   },
-  payment: {
-    titleKey: "integrations.page.payment.title",
-    hintKey: "integrations.page.payment.hint",
-    icon: <PayCircleOutlined />,
-  },
 };
 
 const DEFAULT_KIND_META = {
@@ -65,8 +59,6 @@ export type ProviderConsoleProps = {
   resource: ProviderResource;
   summary: ProviderCatalogSummary;
   allowWrite: boolean;
-  /** Hide the summary heading when the parent page already shows the same title. */
-  showSummaryHeading?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 };
 
@@ -76,7 +68,6 @@ export function ProviderConsole({
   resource,
   summary,
   allowWrite,
-  showSummaryHeading = true,
   onDirtyChange,
 }: ProviderConsoleProps) {
   const { t, i18n } = useTranslation();
@@ -150,15 +141,13 @@ export function ProviderConsole({
   return (
     <div className="fa-integrations-surface">
       <section className="fa-integrations-summary" aria-label={t("integrations.summary")}>
-        {showSummaryHeading ? (
-          <div className="fa-integrations-summary-heading">
-            <span className="fa-integrations-summary-icon">{kindMeta.icon}</span>
-            <div>
-              <strong>{t(kindMeta.titleKey)}</strong>
-              <p>{t(kindMeta.hintKey)}</p>
-            </div>
+        <div className="fa-integrations-summary-heading">
+          <span className="fa-integrations-summary-icon">{kindMeta.icon}</span>
+          <div>
+            <strong>{t(kindMeta.titleKey)}</strong>
+            <p>{t(kindMeta.hintKey)}</p>
           </div>
-        ) : null}
+        </div>
         <dl className="fa-integrations-metrics">
           <div>
             <dt>{t("integrations.metric.providers")}</dt>

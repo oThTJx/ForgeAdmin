@@ -9,7 +9,6 @@ import {
   Alert,
   App,
   Button,
-  Descriptions,
   Form,
   Input,
   InputNumber,
@@ -36,6 +35,10 @@ import {
   type ProviderField,
   type ProviderFormValues,
 } from "./model";
+import {
+  useVerificationPolicy,
+  VerificationPolicySection,
+} from "./VerificationPolicySection";
 
 const { Text, Paragraph } = Typography;
 
@@ -162,6 +165,10 @@ export function ProviderWorkbench({
   );
   const secretFields = fields.filter((field) => field.secret);
   const needsTarget = provider.kind === "email" || provider.kind === "sms";
+  const verificationChannel = needsTarget ? (provider.kind as "email" | "sms") : null;
+  const verificationPolicy = useVerificationPolicy(verificationChannel, () =>
+    onDirtyChange?.(true),
+  );
   const exclusiveDefault = isExclusiveDefaultKind(provider.kind);
   const title = localize(provider.title, i18n.language, provider.provider_key);
   const description = localize(
@@ -197,6 +204,7 @@ export function ProviderWorkbench({
       setSaving(true);
       const payload = buildProviderPayload(provider, values, clearedSecrets);
       await adminApi.integrations.put(provider.provider_key, payload);
+      await verificationPolicy.save();
       message.success(
         payload.enabled
           ? t(
@@ -490,28 +498,17 @@ export function ProviderWorkbench({
                   }
                 />
               </Form.Item>
-            ) : (
-              <Descriptions
-                className="fa-probe-summary"
-                size="small"
-                column={1}
-                items={[
-                  { key: "mode", label: t("integrations.probeMode"), children: probeHelp },
-                  {
-                    key: "result",
-                    label: t("integrations.lastProbe"),
-                    children: connection?.last_probe_error
-                      ? connection.last_probe_error
-                      : formatDateTime(
-                          connection?.last_probe_at,
-                          i18n.language === "zh-CN" ? "zh-CN" : "en-US",
-                        ),
-                  },
-                ]}
-              />
-            )}
+            ) : null}
           </div>
         </section>
+
+        {verificationChannel ? (
+          <VerificationPolicySection
+            channel={verificationChannel}
+            allowWrite={allowWrite}
+            policy={verificationPolicy}
+          />
+        ) : null}
       </Form>
 
       <footer className="fa-provider-actions" data-testid="provider-actions">

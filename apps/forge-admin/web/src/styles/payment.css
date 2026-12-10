@@ -1,0 +1,6 @@
+/* Payment settings pages: hint line on top of the standard table-card surface. */
+.fa-payment-panel-hint {
+  margin: 0 0 var(--fa-space-3);
+  color: var(--fa-text-2);
+  font-size: var(--fa-font-sm);
+}

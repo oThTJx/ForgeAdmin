@@ -175,7 +175,6 @@ export function StorageConfigPage() {
       }
     >
       <Tabs
-        className="fa-storage-config-tabs"
         activeKey={activeTab}
         onChange={(nextTab) => {
           if (nextTab === activeTab) return;

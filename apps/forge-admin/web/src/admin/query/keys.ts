@@ -54,6 +54,7 @@ export const adminQueryKeys = {
     list: [admin, "members", "list"] as const,
   },
   payment: {
+    all: () => [admin, "payment"] as const,
     applications: () => [admin, "payment", "applications"] as const,
     merchants: () => [admin, "payment", "merchants"] as const,
     trustKeys: () => [admin, "payment", "trust-keys"] as const,

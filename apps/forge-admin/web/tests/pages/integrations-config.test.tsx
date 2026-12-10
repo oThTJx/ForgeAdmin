@@ -208,7 +208,7 @@ describe("integration config workbench", () => {
     15_000,
   );
 
-  it("renders ProviderConsole without a nested page heading", async () => {
+  it("renders the console summary surface without a nested page heading", async () => {
     const localProvider: ProviderCard = {
       provider_key: "local",
       kind: "storage",
@@ -255,11 +255,11 @@ describe("integration config workbench", () => {
         resource={resource as never}
         summary={{ configured: 1, active: 1, needsAttention: 0 }}
         allowWrite
-        showSummaryHeading={false}
       />,
     );
     await screen.findByRole("button", { name: /Local storage/i });
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
-    expect(screen.getByLabelText(/Configuration overview/i)).toBeTruthy();
+    const summary = screen.getByLabelText(/Configuration overview/i);
+    expect(within(summary).getByText("File storage")).toBeTruthy();
   });
 });

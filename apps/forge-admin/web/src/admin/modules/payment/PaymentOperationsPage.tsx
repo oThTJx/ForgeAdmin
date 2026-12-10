@@ -1,14 +1,32 @@
-import { App, Button, Card, Table, Tabs, Tag, Typography } from "antd";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { ReloadOutlined } from "@ant-design/icons";
+import { App, Button, Table, Tabs, Tag } from "antd";
+import { useIsFetching, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useCallback, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { AdminPage } from "@/components/AdminPage";
-import { adminApi } from "@/forge-client";
 import { adminQueryKeys } from "@/admin/query/keys";
+import { adminApi } from "@/forge-client";
 import { useAsyncResource } from "@/shell/use-async-resource";
 
 type Row = Record<string, unknown>;
 
+function OperationsSurface({
+  hint,
+  children,
+}: {
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="fa-card fa-table-card">
+      {hint ? <p className="fa-payment-panel-hint">{hint}</p> : null}
+      {children}
+    </div>
+  );
+}
+
 function AttemptsPanel() {
+  const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const resource = useAsyncResource(
@@ -20,29 +38,37 @@ function AttemptsPanel() {
   const reconcile = useMutation({
     mutationFn: (attemptId: string) => adminApi.payment.reconcile(attemptId),
     onSuccess: async () => {
-      message.success("Reconciled");
+      message.success(t("payment.messages.reconciled"));
       await queryClient.invalidateQueries({ queryKey: adminQueryKeys.payment.attempts() });
     },
     onError: (error) => message.error(error instanceof Error ? error.message : String(error)),
   });
   return (
-    <Card title="Payment attempts">
+    <OperationsSurface>
       <Table<Row>
+        className="fa-protable"
+        scroll={{ x: "max-content" }}
         rowKey="id"
         loading={resource.loading}
         dataSource={resource.data}
         pagination={false}
         columns={[
-          { title: "Attempt", dataIndex: "id" },
-          { title: "Payable", dataIndex: "payable_id" },
-          { title: "Method", dataIndex: "method_id" },
-          { title: "Scene", dataIndex: "scene" },
+          { title: t("payment.operations.attempts.columns.attempt"), dataIndex: "id" },
+          { title: t("payment.operations.attempts.columns.payable"), dataIndex: "payable_id" },
+          { title: t("payment.operations.attempts.columns.method"), dataIndex: "method_id" },
+          { title: t("payment.operations.attempts.columns.scene"), dataIndex: "scene" },
           {
-            title: "Amount",
+            title: t("payment.operations.attempts.columns.amount"),
             dataIndex: "amount_minor",
             render: (value, row) => `${value} ${row.currency ?? ""}`,
           },
-          { title: "Status", dataIndex: "status", render: (value) => <Tag>{String(value)}</Tag> },
+          {
+            title: t("payment.operations.attempts.columns.status"),
+            dataIndex: "status",
+            render: (value) => (
+              <Tag>{t(`payment.status.${String(value)}`, { defaultValue: String(value) })}</Tag>
+            ),
+          },
           {
             title: "",
             width: 120,
@@ -53,17 +79,18 @@ function AttemptsPanel() {
                   loading={reconcile.isPending && reconcile.variables === row.id}
                   onClick={() => reconcile.mutate(String(row.id))}
                 >
-                  Reconcile
+                  {t("payment.operations.attempts.reconcile")}
                 </Button>
               ) : null,
           },
         ]}
       />
-    </Card>
+    </OperationsSurface>
   );
 }
 
 function NotificationsPanel() {
+  const { t } = useTranslation();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const resource = useAsyncResource(
@@ -76,29 +103,49 @@ function NotificationsPanel() {
     mutationFn: (notificationId: string) =>
       adminApi.payment.redriveNotification(notificationId),
     onSuccess: async () => {
-      message.success("Settlement redrive enqueued");
+      message.success(t("payment.messages.redriveQueued"));
       await queryClient.invalidateQueries({ queryKey: adminQueryKeys.payment.notifications() });
     },
     onError: (error) => message.error(error instanceof Error ? error.message : String(error)),
   });
   return (
-    <Card title="Notifications">
-      <Typography.Paragraph type="secondary">
-        Raw callback bodies are never shown. Only the digest, normalized fields, verification and
-        processing outcome are exposed.
-      </Typography.Paragraph>
+    <OperationsSurface hint={t("payment.operations.notifications.hint")}>
       <Table<Row>
+        className="fa-protable"
+        scroll={{ x: "max-content" }}
         rowKey="id"
         loading={resource.loading}
         dataSource={resource.data}
         pagination={false}
         columns={[
-          { title: "Notification", dataIndex: "id" },
-          { title: "Provider event", dataIndex: "provider_event_id" },
-          { title: "Attempt", dataIndex: "attempt_id" },
-          { title: "Status", dataIndex: "status", render: (value) => <Tag>{String(value)}</Tag> },
-          { title: "Payload SHA-256", dataIndex: "payload_sha256", ellipsis: true },
-          { title: "Error", dataIndex: "error_code" },
+          {
+            title: t("payment.operations.notifications.columns.notification"),
+            dataIndex: "id",
+          },
+          {
+            title: t("payment.operations.notifications.columns.providerEvent"),
+            dataIndex: "provider_event_id",
+          },
+          {
+            title: t("payment.operations.notifications.columns.attempt"),
+            dataIndex: "attempt_id",
+          },
+          {
+            title: t("payment.operations.notifications.columns.status"),
+            dataIndex: "status",
+            render: (value) => (
+              <Tag>{t(`payment.status.${String(value)}`, { defaultValue: String(value) })}</Tag>
+            ),
+          },
+          {
+            title: t("payment.operations.notifications.columns.payload"),
+            dataIndex: "payload_sha256",
+            ellipsis: true,
+          },
+          {
+            title: t("payment.operations.notifications.columns.error"),
+            dataIndex: "error_code",
+          },
           {
             title: "",
             width: 110,
@@ -109,17 +156,18 @@ function NotificationsPanel() {
                   loading={redrive.isPending && redrive.variables === row.id}
                   onClick={() => redrive.mutate(String(row.id))}
                 >
-                  Redrive
+                  {t("payment.operations.notifications.redrive")}
                 </Button>
               ) : null,
           },
         ]}
       />
-    </Card>
+    </OperationsSurface>
   );
 }
 
 function RefundsPanel() {
+  const { t } = useTranslation();
   const { message } = App.useApp();
   const resource = useAsyncResource(
     adminQueryKeys.payment.refunds(),
@@ -128,37 +176,79 @@ function RefundsPanel() {
     { onError: message.error },
   );
   return (
-    <Card title="Refunds">
+    <OperationsSurface>
       <Table<Row>
+        className="fa-protable"
+        scroll={{ x: "max-content" }}
         rowKey="id"
         loading={resource.loading}
         dataSource={resource.data}
         pagination={false}
         columns={[
-          { title: "Refund", dataIndex: "id" },
-          { title: "Attempt", dataIndex: "attempt_id" },
-          { title: "Merchant refund no.", dataIndex: "out_refund_no" },
+          { title: t("payment.operations.refunds.columns.refund"), dataIndex: "id" },
+          { title: t("payment.operations.refunds.columns.attempt"), dataIndex: "attempt_id" },
           {
-            title: "Amount",
+            title: t("payment.operations.refunds.columns.outRefundNo"),
+            dataIndex: "out_refund_no",
+          },
+          {
+            title: t("payment.operations.refunds.columns.amount"),
             dataIndex: "amount_minor",
             render: (value, row) => `${value} ${row.currency ?? ""}`,
           },
-          { title: "Status", dataIndex: "status", render: (value) => <Tag>{String(value)}</Tag> },
-          { title: "Provider refund ID", dataIndex: "provider_refund_id" },
+          {
+            title: t("payment.operations.refunds.columns.status"),
+            dataIndex: "status",
+            render: (value) => (
+              <Tag>{t(`payment.status.${String(value)}`, { defaultValue: String(value) })}</Tag>
+            ),
+          },
+          {
+            title: t("payment.operations.refunds.columns.providerRefundId"),
+            dataIndex: "provider_refund_id",
+          },
         ]}
       />
-    </Card>
+    </OperationsSurface>
   );
 }
 
 export function PaymentOperationsPage() {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const fetching = useIsFetching({ queryKey: adminQueryKeys.payment.all() }) > 0;
   return (
-    <AdminPage>
+    <AdminPage
+      title={t("payment.operationsTitle")}
+      extra={
+        <Button
+          icon={<ReloadOutlined />}
+          loading={fetching}
+          onClick={() =>
+            void queryClient.invalidateQueries({ queryKey: adminQueryKeys.payment.all() })
+          }
+        >
+          {t("common.refresh")}
+        </Button>
+      }
+    >
       <Tabs
         items={[
-          { key: "attempts", label: "Attempts", children: <AttemptsPanel /> },
-          { key: "notifications", label: "Notifications", children: <NotificationsPanel /> },
-          { key: "refunds", label: "Refunds", children: <RefundsPanel /> },
+          {
+            key: "attempts",
+            label: t("payment.operations.attempts.tab"),
+            children: <AttemptsPanel />,
+          },
+          {
+            key: "notifications",
+            label: t("payment.operations.notifications.tab"),
+            children: <NotificationsPanel />,
+          },
+          {
+            key: "refunds",
+            label: t("payment.operations.refunds.tab"),
+            children: <RefundsPanel />,
+          },
         ]}
       />
     </AdminPage>

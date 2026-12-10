@@ -1,5 +1,4 @@
 export {
-  AiConfigPage,
   ChannelsConfigPage,
   MailConfigPage,
   SmsConfigPage,

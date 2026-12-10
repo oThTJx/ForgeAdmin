@@ -115,7 +115,8 @@ describe("Payment admin surfaces", () => {
 
   it("keeps attempts, notifications, and refunds on the operations surface", async () => {
     wrap(<PaymentOperationsPage />);
-    expect(await screen.findByText("Payment attempts")).toBeTruthy();
+    expect(await screen.findByRole("tab", { name: "Attempts" })).toBeTruthy();
+    expect(await screen.findByRole("columnheader", { name: "Attempt" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Notifications" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Refunds" })).toBeTruthy();
   });

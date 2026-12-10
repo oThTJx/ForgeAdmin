@@ -345,10 +345,6 @@
 
 .fa-provider-form-section {
   min-width: 0;
-  padding: var(--fa-space-4);
-  border: 1px solid var(--fa-border);
-  border-radius: var(--fa-radius-md);
-  background: color-mix(in srgb, var(--fa-ink) 1.5%, var(--fa-card-bg));
 }
 
 .fa-form-section-heading {
@@ -427,15 +423,6 @@
   border-top: 1px solid var(--fa-border);
 }
 
-.fa-verification-policy {
-  display: grid;
-  gap: 18px;
-  padding: 24px;
-  border: 1px solid var(--fa-border);
-  border-radius: 16px;
-  background: var(--fa-surface);
-}
-
 .fa-verification-policy-grid {
   display: grid;
   grid-template-columns: minmax(180px, 0.4fr) minmax(0, 1.6fr);
@@ -451,6 +438,10 @@
   min-width: 0;
 }
 
+.fa-verification-policy-grid .ant-switch {
+  justify-self: start;
+}
+
 .fa-verification-policy-grid small {
   color: var(--fa-text-secondary);
 }
@@ -459,7 +450,12 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  margin-top: var(--fa-space-3);
   color: var(--fa-text-secondary);
+}
+
+.fa-verification-policy-summary .ant-btn {
+  margin-left: auto;
 }
 
 @media (max-width: 767px) {
@@ -467,9 +463,8 @@
     grid-template-columns: 1fr;
   }
 
-  .fa-verification-policy .fa-provider-actions {
-    align-items: stretch;
-    flex-direction: column;
+  .fa-verification-policy-summary {
+    flex-wrap: wrap;
   }
 }
 
@@ -482,18 +477,6 @@
 
 .fa-verification-grid > .ant-form-item {
   margin-bottom: var(--fa-space-3);
-}
-
-.fa-probe-summary {
-  padding: var(--fa-space-3);
-  border: 1px solid var(--fa-border);
-  border-radius: var(--fa-radius-sm);
-  background: var(--fa-surface);
-}
-
-.fa-probe-summary .ant-descriptions-item-label {
-  width: 96px;
-  color: var(--fa-text-3);
 }
 
 .fa-provider-actions {
