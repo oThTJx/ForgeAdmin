@@ -299,7 +299,7 @@ export default function ConnectionsPage() {
             </Typography.Text>
           </AiSection>
         ) : null}
-        <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
+        <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)} requiredMark="optional">
           <AiSection title={t("ai.sectionIdentity")} description={t("ai.sectionIdentityHint")}>
             <Form.Item name="id" label="ID" rules={[{ required: true }]}>
               <Input disabled={Boolean(draftPreset)} />
@@ -391,7 +391,7 @@ export default function ConnectionsPage() {
                     max_concurrency: values.max_concurrency ?? null,
                   })
                 }
-              >
+               requiredMark="optional">
                 <Form.Item name="id" hidden>
                   <Input />
                 </Form.Item>

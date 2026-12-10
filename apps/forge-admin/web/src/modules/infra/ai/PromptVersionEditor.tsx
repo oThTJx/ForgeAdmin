@@ -105,7 +105,7 @@ export function PromptVersionEditor({
       </AiSection>
 
       <AiSection title={t("ai.promptPreview")} description={t("ai.sectionPreviewHint")}>
-        <Form layout="vertical">
+        <Form layout="vertical" requiredMark="optional">
           <div className="fa-ai-filter-grid">
             {variables.map((variable) => (
               <Form.Item key={variable.name} label={variable.name}>

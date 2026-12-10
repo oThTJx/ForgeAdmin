@@ -491,7 +491,7 @@ export default function JobsPage() {
         okText={t("jobs.enqueue")}
         cancelText={t("common.cancel")}
       >
-        <Form form={enqueueForm} layout="vertical">
+        <Form form={enqueueForm} layout="vertical" requiredMark="optional">
           <Form.Item name="name" label={t("jobs.job")} rules={[{ required: true }]}>
             <Select options={jobOptions} placeholder={t("jobs.selectJob")} />
           </Form.Item>
@@ -509,7 +509,7 @@ export default function JobsPage() {
         okText={t("common.save")}
         cancelText={t("common.cancel")}
       >
-        <Form form={scheduleForm} layout="vertical">
+        <Form form={scheduleForm} layout="vertical" requiredMark="optional">
           <Form.Item name="job" label={t("jobs.job")} rules={[{ required: true }]}>
             <Select options={jobOptions} placeholder={t("jobs.selectJob")} />
           </Form.Item>

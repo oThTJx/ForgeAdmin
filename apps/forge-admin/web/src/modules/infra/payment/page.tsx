@@ -178,7 +178,7 @@ function ApplicationsPanel() {
         confirmLoading={save.isPending}
         destroyOnHidden
       >
-        <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
+        <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)} requiredMark="optional">
           <Form.Item
             name="provider"
             label={t("payment.apps.form.provider")}
@@ -359,7 +359,7 @@ function MerchantsPanel() {
         confirmLoading={save.isPending}
         destroyOnHidden
       >
-        <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
+        <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)} requiredMark="optional">
           <Form.Item
             name="provider"
             label={t("payment.merchants.form.provider")}
@@ -505,7 +505,7 @@ function TrustKeysPanel() {
         confirmLoading={save.isPending}
         destroyOnHidden
       >
-        <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
+        <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)} requiredMark="optional">
           <Form.Item
             name="provider"
             label={t("payment.trustKeys.form.provider")}
@@ -687,7 +687,7 @@ function BindingsPanel() {
         confirmLoading={save.isPending}
         destroyOnHidden
       >
-        <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
+        <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)} requiredMark="optional">
           <Form.Item
             name="public_id"
             label={t("payment.bindings.form.publicId")}
@@ -865,7 +865,7 @@ function MethodsPanel() {
         confirmLoading={save.isPending}
         destroyOnHidden
       >
-        <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
+        <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)} requiredMark="optional">
           <Form.Item
             name="binding_id"
             label={t("payment.methods.form.binding")}

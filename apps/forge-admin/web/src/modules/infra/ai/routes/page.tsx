@@ -331,7 +331,7 @@ export default function RoutesPage() {
           </Button>
         }
       >
-        <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
+        <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)} requiredMark="optional">
           <AiSection title={t("ai.sectionIdentity")} description={t("ai.routesHint")}>
             <Form.Item
               name="key"

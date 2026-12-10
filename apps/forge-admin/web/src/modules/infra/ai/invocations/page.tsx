@@ -101,7 +101,7 @@ export default function InvocationsPage() {
               sort: values.sort ?? previous.sort,
             }))
           }
-        >
+         requiredMark="optional">
           <AiFilterGrid>
             <Form.Item name="route" label={t("ai.routeKey")}>
               <Input data-testid="filter-route" allowClear />

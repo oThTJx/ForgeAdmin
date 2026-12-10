@@ -24,6 +24,7 @@ import {
 } from "antd";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DIALOG_WIDTHS } from "@/core";
 import { AdminPage } from "@/ui/AdminPage";
 import { authApi, client } from "@/runtime/forge-client";
 
@@ -294,7 +295,12 @@ export default function ProfilePage() {
             }
           >
             <Typography.Paragraph type="secondary">{t("profile.changeHint")}</Typography.Paragraph>
-            <Form<PasswordForm> form={form} layout="vertical" style={{ maxWidth: 420 }}>
+            <Form<PasswordForm>
+              form={form}
+              layout="vertical"
+              style={{ maxWidth: DIALOG_WIDTHS.compactDetail }}
+              requiredMark="optional"
+            >
               <Form.Item
                 name="old_password"
                 label={t("auth.oldPassword")}

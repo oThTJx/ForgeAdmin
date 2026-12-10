@@ -85,7 +85,7 @@ export function UploadBoundaryForm({
             setLocalError(err instanceof Error ? err.message : String(err));
           }
         }}
-      >
+       requiredMark="optional">
         <Form.Item
           name="max_file_mib"
           label={t("storagePolicy.maxFileMiB")}

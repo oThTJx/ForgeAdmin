@@ -295,7 +295,7 @@ export function CredentialPool({
           form={form}
           layout="vertical"
           onFinish={(values) => saveMutation.mutate(values)}
-        >
+         requiredMark="optional">
           <Form.Item name="id" label="ID" rules={[{ required: true }]}>
             <Input disabled={Boolean(rotateTarget)} />
           </Form.Item>

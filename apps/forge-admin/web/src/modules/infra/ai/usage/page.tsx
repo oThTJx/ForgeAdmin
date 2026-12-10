@@ -122,7 +122,7 @@ export default function UsagePage() {
           layout="vertical"
           initialValues={filter}
           onFinish={(values) => setFilter({ ...filter, ...values })}
-        >
+         requiredMark="optional">
           <AiFilterGrid>
             <Form.Item name="group_by" label={t("ai.groupBy")}>
               <Select

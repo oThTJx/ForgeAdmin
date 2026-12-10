@@ -68,7 +68,7 @@ export function RouteResolvePreview({ routeKey }: Props) {
           layout="vertical"
           initialValues={{ route: routeKey ?? "" }}
           onFinish={(values) => void run(values)}
-        >
+         requiredMark="optional">
           <div className="fa-ai-filter-grid">
             <Form.Item
               name="route"

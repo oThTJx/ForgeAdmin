@@ -113,6 +113,7 @@ export default function KbPage() {
         <Form
           form={form}
           layout="inline"
+          requiredMark="optional"
           initialValues={{ audience: "operator", q: "" }}
           onFinish={search}
         >

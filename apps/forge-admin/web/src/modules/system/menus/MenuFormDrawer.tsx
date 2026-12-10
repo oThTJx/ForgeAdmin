@@ -212,7 +212,7 @@ export function MenuFormDrawer({
           })}
         />
       ) : null}
-      <Form form={form} layout="vertical" initialValues={emptyDraft()}>
+      <Form form={form} layout="vertical" initialValues={emptyDraft()} requiredMark="optional">
         <FormSection title={t("menus.sectionBasic")}>
           <Form.Item name="parent_id" label={t("menus.parent")} className="fa-form-span">
             <Select

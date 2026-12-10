@@ -546,7 +546,7 @@ export default function MessagingInboxPage() {
         onCancel={() => setAssignOpen(false)}
         forceRender
       >
-        <Form form={assignForm} layout="vertical">
+        <Form form={assignForm} layout="vertical" requiredMark="optional">
           <Form.Item
             name="user_id"
             label={t("messaging.assignUserId")}

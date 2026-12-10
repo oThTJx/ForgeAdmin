@@ -179,7 +179,7 @@ export function UploadPolicyDrawer({
             }
             setDirty(false);
           }}
-        >
+         requiredMark="optional">
           {creating ? (
             <Form.Item
               name="key"

@@ -292,7 +292,7 @@ export function LoginPage() {
           <Form
             form={form}
             layout="vertical"
-            requiredMark={false}
+            requiredMark="optional"
             onFinish={(values) => {
               if (captchaRequired) {
                 openCaptchaModal(values);

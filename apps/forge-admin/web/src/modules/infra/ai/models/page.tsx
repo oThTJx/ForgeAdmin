@@ -382,7 +382,7 @@ export default function ModelsPage() {
             );
             saveMutation.mutate(toDeployment({ ...values, id }));
           }}
-        >
+         requiredMark="optional">
           <AiSection title={t("ai.sectionIdentity")} description={t("ai.sectionIdentityHint")}>
             <Form.Item name="id" label="ID" rules={[{ required: true }]}>
               <Input disabled={Boolean(editingId)} />

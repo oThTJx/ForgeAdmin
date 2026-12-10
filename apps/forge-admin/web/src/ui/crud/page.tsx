@@ -891,7 +891,7 @@ function CrudPage({
               updateList({ current: 1, formValues: {} });
             }}
           >
-            <Form form={filterForm} layout="vertical">
+            <Form form={filterForm} layout="vertical" requiredMark="optional">
               <Form.Item name="q" label={t("common.search")}>
                 <Input allowClear placeholder={t("common.searchPlaceholder")} />
               </Form.Item>
@@ -1247,7 +1247,7 @@ function CrudPage({
         }}
       >
         <p className="fa-muted">{t("users.resetHint")}</p>
-        <Form form={passwordForm} layout="vertical">
+        <Form form={passwordForm} layout="vertical" requiredMark="optional">
           <Form.Item
             name="password"
             label={t("auth.newPassword")}

@@ -299,7 +299,7 @@ export default function PromptsPage() {
           </Button>
         }
       >
-        <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)}>
+        <Form form={form} layout="vertical" onFinish={(values) => saveMutation.mutate(values)} requiredMark="optional">
           <AiSection title={t("ai.sectionIdentity")} description={t("ai.promptsHint")}>
             <Form.Item name="key" label="Key" rules={[{ required: true }]}>
               <Input />

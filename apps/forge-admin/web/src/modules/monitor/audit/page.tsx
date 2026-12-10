@@ -116,6 +116,7 @@ export default function AuditPage() {
         <Form<AuditQuery>
           form={form}
           layout="inline"
+          requiredMark="optional"
           onFinish={() => {
             applyQuery();
           }}

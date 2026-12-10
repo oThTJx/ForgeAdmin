@@ -851,7 +851,7 @@ export default function MessagingCampaignsPage() {
         confirmLoading={suppressSaving}
         forceRender
       >
-        <Form form={suppressForm} layout="vertical" initialValues={{ channel: "email" }}>
+        <Form form={suppressForm} layout="vertical" initialValues={{ channel: "email" }} requiredMark="optional">
           <Form.Item name="channel" label={t("messaging.channel")} rules={[{ required: true }]}>
             <Select
               options={[
@@ -998,7 +998,7 @@ export default function MessagingCampaignsPage() {
         }
         forceRender
       >
-        <Form<CampaignForm> form={form} layout="vertical">
+        <Form<CampaignForm> form={form} layout="vertical" requiredMark="optional">
           <Form.Item name="category" label={t("messaging.category")}>
             <Select
               options={CATEGORIES.map((category) => ({

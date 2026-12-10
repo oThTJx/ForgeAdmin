@@ -39,7 +39,7 @@ export function LockScreen() {
         ) : null}
         <Form
           layout="vertical"
-          requiredMark={false}
+          requiredMark="optional"
           onFinish={async (values: { password: string }) => {
             setBusy(true);
             setError(null);

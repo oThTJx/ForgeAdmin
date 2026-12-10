@@ -241,6 +241,7 @@ export default function RunsPage() {
         <Form
           form={form}
           layout="vertical"
+          requiredMark="optional"
           initialValues={{ kind: kinds[0] }}
           key={kinds.join("|") || "none"}
         >
