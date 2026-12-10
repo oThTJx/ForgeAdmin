@@ -1,4 +1,4 @@
-import type { PageArchetype } from "../components/skeletons";
+import type { PageArchetype } from "@/core/page-meta";
 
 /**
  * Explicit page shape per component key. The route-chunk skeleton uses this so

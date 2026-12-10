@@ -1,7 +1,9 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-export type PageArchetype = "table" | "dashboard" | "settings" | "chat" | "form";
+import type { PageArchetype } from "@/core/page-meta";
+
+export type { PageArchetype };
 
 export function SkLine({
   width = "100%",
