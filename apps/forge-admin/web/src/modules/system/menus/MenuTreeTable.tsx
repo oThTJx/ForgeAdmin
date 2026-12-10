@@ -27,7 +27,9 @@ import { App, Button, Input, Space, Switch, Table, Tag, Tooltip } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
   createContext,
+  useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useMemo,
   useState,
@@ -129,16 +131,29 @@ export function MenuTreeTable({
   const { save, remove, reorder } = useMenuMutations();
   const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
   const [query, setQuery] = useState("");
+  // Debounce commits so rapid keystrokes coalesce; useDeferredValue then
+  // lets React interrupt the expensive forest rebuild if the UI is busy.
+  const [committedQuery, setCommittedQuery] = useState("");
+  useEffect(() => {
+    const handle = window.setTimeout(() => setCommittedQuery(query), 100);
+    return () => window.clearTimeout(handle);
+  }, [query]);
+  const deferredQuery = useDeferredValue(committedQuery);
   const [activeId, setActiveId] = useState<string | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
   );
 
   const fullTree = useMemo(() => buildMenuTree(rows) as Row[], [rows]);
-  const filtered = useMemo(() => filterMenuTree(fullTree, query), [fullTree, query]);
+  const filtered = useMemo(
+    () => filterMenuTree(fullTree, deferredQuery),
+    [fullTree, deferredQuery],
+  );
   const tree = filtered.tree as Row[];
-  const searching = query.trim().length > 0;
+  const searching = deferredQuery.trim().length > 0;
+  const expandKeySig = filtered.expandKeys.join("\0");
 
+  // Depth is stable for the unfiltered forest; filtering only hides nodes.
   const depthById = useMemo(() => {
     const map = new Map<string, number>();
     const walk = (nodes: Row[], depth: number) => {
@@ -147,28 +162,40 @@ export function MenuTreeTable({
         if (node.children?.length) walk(node.children as Row[], depth + 1);
       }
     };
-    walk(tree, 0);
+    walk(fullTree, 0);
     return map;
-  }, [tree]);
+  }, [fullTree]);
 
   const flatById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
   const activeRow = activeId ? flatById.get(activeId) ?? null : null;
 
   useEffect(() => {
     if (!searching) return;
-    setExpandedKeys(filtered.expandKeys);
-  }, [filtered.expandKeys, searching]);
+    setExpandedKeys((previous) => {
+      const next = filtered.expandKeys;
+      if (
+        previous.length === next.length &&
+        previous.every((key, index) => key === next[index])
+      ) {
+        return previous;
+      }
+      return next;
+    });
+  }, [expandKeySig, filtered.expandKeys, searching]);
 
-  const toggleField = async (row: MenuNode, field: "enabled" | "visible", checked: boolean) => {
-    const body = menuNodeToWrite({ ...row, [field]: checked });
-    await save.mutateAsync({ id: row.id, body });
-  };
+  const toggleField = useCallback(
+    async (row: MenuNode, field: "enabled" | "visible", checked: boolean) => {
+      const body = menuNodeToWrite({ ...row, [field]: checked });
+      await save.mutateAsync({ id: row.id, body });
+    },
+    [save],
+  );
 
-  const toggleExpand = (row: Row) => {
+  const toggleExpand = useCallback((row: Row) => {
     setExpandedKeys((keys) =>
       keys.includes(row.id) ? keys.filter((key) => key !== row.id) : [...keys, row.id],
     );
-  };
+  }, []);
 
   const onDragStart = (event: DragStartEvent) => {
     if (searching) return;
@@ -202,147 +229,166 @@ export function MenuTreeTable({
     void reorder.mutateAsync({ parent_id: parentId, ordered_ids: ordered });
   };
 
-  const typeTag = (type: string) => {
-    if (type === "dir") return <Tag color="blue">{t("menus.dir")}</Tag>;
-    if (type === "link") return <Tag color="purple">{t("menus.link", { defaultValue: "Link" })}</Tag>;
-    return <Tag>{t("menus.menu")}</Tag>;
-  };
+  const typeTag = useCallback(
+    (type: string) => {
+      if (type === "dir") return <Tag color="blue">{t("menus.dir")}</Tag>;
+      if (type === "link")
+        return <Tag color="purple">{t("menus.link", { defaultValue: "Link" })}</Tag>;
+      return <Tag>{t("menus.menu")}</Tag>;
+    },
+    [t],
+  );
 
-  const columns: ColumnsType<Row> = [
-    {
-      title: t("menus.titleLabel"),
-      dataIndex: "title",
-      className: "fa-menu-title-col",
-      render: (title: string, row) => {
-        const depth = depthById.get(row.id) ?? 0;
-        const hasChildren = Boolean(row.children?.length);
-        const expanded = expandedKeys.includes(row.id);
-        return (
-          <div className="fa-menu-title-cell">
-            <DragHandle />
-            <div
-              className="fa-menu-title-body"
-              style={{ paddingInlineStart: depth * 20 }}
-            >
-              {hasChildren ? (
-                <button
-                  type="button"
-                  className={`fa-menu-expand-btn${expanded ? " is-expanded" : ""}`}
-                  aria-label={expanded ? t("menus.collapseRow") : t("menus.expandRow")}
-                  aria-expanded={expanded}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    toggleExpand(row);
-                  }}
-                >
-                  {expanded ? <DownOutlined /> : <RightOutlined />}
-                </button>
-              ) : (
-                <span className="fa-menu-expand-spacer" aria-hidden />
-              )}
-              <span className="fa-menu-title-main">
-                <MenuIcon icon={row.icon} width={16} height={16} />
-                <span className="fa-menu-title-text">{title}</span>
-                {row.owner_id ? (
-                  <Tag>{t("menus.builtin", { defaultValue: "Built-in" })}</Tag>
-                ) : null}
-              </span>
+  const columns: ColumnsType<Row> = useMemo(
+    () => [
+      {
+        title: t("menus.titleLabel"),
+        dataIndex: "title",
+        className: "fa-menu-title-col",
+        render: (title: string, row) => {
+          const depth = depthById.get(row.id) ?? 0;
+          const hasChildren = Boolean(row.children?.length);
+          const expanded = expandedKeys.includes(row.id);
+          return (
+            <div className="fa-menu-title-cell">
+              <DragHandle />
+              <div
+                className="fa-menu-title-body"
+                style={{ paddingInlineStart: depth * 20 }}
+              >
+                {hasChildren ? (
+                  <button
+                    type="button"
+                    className={`fa-menu-expand-btn${expanded ? " is-expanded" : ""}`}
+                    aria-label={expanded ? t("menus.collapseRow") : t("menus.expandRow")}
+                    aria-expanded={expanded}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      toggleExpand(row);
+                    }}
+                  >
+                    {expanded ? <DownOutlined /> : <RightOutlined />}
+                  </button>
+                ) : (
+                  <span className="fa-menu-expand-spacer" aria-hidden />
+                )}
+                <span className="fa-menu-title-main">
+                  <MenuIcon icon={row.icon} width={16} height={16} />
+                  <span className="fa-menu-title-text">{title}</span>
+                  {row.owner_id ? (
+                    <Tag>{t("menus.builtin", { defaultValue: "Built-in" })}</Tag>
+                  ) : null}
+                </span>
+              </div>
             </div>
-          </div>
-        );
+          );
+        },
       },
-    },
-    {
-      title: t("menus.type"),
-      dataIndex: "menu_type",
-      width: 100,
-      render: (type: string) => typeTag(type),
-    },
-    {
-      title: t("menus.path"),
-      dataIndex: "path",
-      ellipsis: true,
-      render: (path: string | null | undefined) => path || "—",
-    },
-    {
-      title: t("common.enabled"),
-      dataIndex: "enabled",
-      width: 80,
-      render: (enabled: boolean | undefined, row) => (
-        <Switch
-          size="small"
-          checked={enabled !== false}
-          loading={save.isPending}
-          onChange={(checked) => void toggleField(row, "enabled", checked)}
-        />
-      ),
-    },
-    {
-      title: t("menus.visible"),
-      dataIndex: "visible",
-      width: 80,
-      render: (visible: boolean | undefined, row) => (
-        <Switch
-          size="small"
-          checked={visible !== false}
-          loading={save.isPending}
-          onChange={(checked) => void toggleField(row, "visible", checked)}
-        />
-      ),
-    },
-    {
-      title: t("common.operations"),
-      width: 140,
-      render: (_, row) => {
-        const builtin = Boolean(row.owner_id);
-        return (
-          <Space size={4}>
-            <Tooltip title={t("menus.addChild")}>
-              <Button
-                type="text"
-                size="small"
-                icon={<PlusOutlined />}
-                onClick={() => onCreate(row.id)}
-              />
-            </Tooltip>
-            <Tooltip title={t("common.edit")}>
-              <Button
-                type="text"
-                size="small"
-                icon={<EditOutlined />}
-                onClick={() => onEdit(row)}
-              />
-            </Tooltip>
-            <Tooltip
-              title={
-                builtin
-                  ? t("menus.builtinDeleteBlocked", {
-                      defaultValue: "Module-owned menus cannot be deleted here",
-                    })
-                  : t("common.delete")
-              }
-            >
-              <Button
-                type="text"
-                size="small"
-                danger
-                disabled={builtin}
-                icon={<DeleteOutlined />}
-                onClick={() => {
-                  modal.confirm({
-                    title: t("common.confirmDelete"),
-                    okText: t("common.delete"),
-                    okButtonProps: { danger: true },
-                    onOk: () => remove.mutateAsync(row.id),
-                  });
-                }}
-              />
-            </Tooltip>
-          </Space>
-        );
+      {
+        title: t("menus.type"),
+        dataIndex: "menu_type",
+        width: 100,
+        render: (type: string) => typeTag(type),
       },
-    },
-  ];
+      {
+        title: t("menus.path"),
+        dataIndex: "path",
+        ellipsis: true,
+        render: (path: string | null | undefined) => path || "—",
+      },
+      {
+        title: t("common.enabled"),
+        dataIndex: "enabled",
+        width: 80,
+        render: (enabled: boolean | undefined, row) => (
+          <Switch
+            size="small"
+            checked={enabled !== false}
+            loading={save.isPending}
+            onChange={(checked) => void toggleField(row, "enabled", checked)}
+          />
+        ),
+      },
+      {
+        title: t("menus.visible"),
+        dataIndex: "visible",
+        width: 80,
+        render: (visible: boolean | undefined, row) => (
+          <Switch
+            size="small"
+            checked={visible !== false}
+            loading={save.isPending}
+            onChange={(checked) => void toggleField(row, "visible", checked)}
+          />
+        ),
+      },
+      {
+        title: t("common.operations"),
+        width: 140,
+        render: (_, row) => {
+          const builtin = Boolean(row.owner_id);
+          return (
+            <Space size={4}>
+              <Tooltip title={t("menus.addChild")}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<PlusOutlined />}
+                  onClick={() => onCreate(row.id)}
+                />
+              </Tooltip>
+              <Tooltip title={t("common.edit")}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<EditOutlined />}
+                  onClick={() => onEdit(row)}
+                />
+              </Tooltip>
+              <Tooltip
+                title={
+                  builtin
+                    ? t("menus.builtinDeleteBlocked", {
+                        defaultValue: "Module-owned menus cannot be deleted here",
+                      })
+                    : t("common.delete")
+                }
+              >
+                <Button
+                  type="text"
+                  size="small"
+                  danger
+                  disabled={builtin}
+                  icon={<DeleteOutlined />}
+                  onClick={() => {
+                    modal.confirm({
+                      title: t("common.confirmDelete"),
+                      okText: t("common.delete"),
+                      okButtonProps: { danger: true },
+                      onOk: () => remove.mutateAsync(row.id),
+                    });
+                  }}
+                />
+              </Tooltip>
+            </Space>
+          );
+        },
+      },
+    ],
+    [
+      depthById,
+      expandedKeys,
+      modal,
+      onCreate,
+      onEdit,
+      remove,
+      save.isPending,
+      t,
+      toggleExpand,
+      toggleField,
+      typeTag,
+    ],
+  );
 
   const sortableIds = useMemo(() => rows.map((row) => row.id), [rows]);
   const expandTargetKeys = useMemo(() => {
