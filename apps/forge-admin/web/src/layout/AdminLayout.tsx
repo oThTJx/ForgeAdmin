@@ -218,8 +218,8 @@ export function AdminLayout() {
   );
 
   const collapsedButtonRender = useCallback(
-    (nextCollapsed: boolean, defaultDom: ReactNode) => {
-      if (!isValidElement(defaultDom)) return defaultDom;
+    (nextCollapsed?: boolean, defaultDom?: ReactNode) => {
+      if (!isValidElement(defaultDom)) return defaultDom ?? null;
       return cloneElement(defaultDom as ReactElement<{ "aria-label"?: string }>, {
         "aria-label": nextCollapsed ? t("a11y.expand") : t("a11y.collapse"),
       });
