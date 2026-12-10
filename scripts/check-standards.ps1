@@ -227,7 +227,7 @@ foreach ($h in @($extHits)) {
 }
 
 # 8b) Public product copy must describe Modules, not a deleted Extension world.
-$copyHits = Get-ChildItem "apps/forge-admin/web/src/modules", "apps/forge-admin/web/src/core/platform/i18n", "apps/forge-admin/web/src/pages" -Recurse -Include *.ts,*.tsx -ErrorAction SilentlyContinue |
+$copyHits = Get-ChildItem "apps/forge-admin/web/src/modules", "apps/forge-admin/web/src/core/i18n/locales", "apps/forge-admin/web/src/pages" -Recurse -Include *.ts,*.tsx -ErrorAction SilentlyContinue |
     Select-String -Pattern '插件化|写插件|compile-time plugins|plugin-first admin' -ErrorAction SilentlyContinue
 foreach ($h in @($copyHits)) {
     $rel = $h.Path.Substring((Get-Location).Path.Length + 1)

@@ -173,8 +173,8 @@ const OPENAPI_DIR = "apps/forge-admin/server/src/openapi";
 
 const SCHEMA_JSON = "apps/forge-admin/web/src/spec/admin-schema.json";
 const SCHEMA_GENERATED = "apps/forge-admin/web/src/spec/generated.ts";
-const I18N_EN = "apps/forge-admin/web/src/core/platform/i18n/en-US.ts";
-const I18N_ZH = "apps/forge-admin/web/src/core/platform/i18n/zh-CN.ts";
+const I18N_EN_DIR = "apps/forge-admin/web/src/core/i18n/locales/en";
+const I18N_ZH_DIR = "apps/forge-admin/web/src/core/i18n/locales/zh";
 
 const violations = [];
 
@@ -599,12 +599,46 @@ function checkWeb(schema) {
   return { componentKeys, schemaMappedKeys };
 }
 
+function collectLocaleDirKeys(dirRel) {
+  const dir = join(ROOT, dirRel);
+  if (!existsSync(dir)) {
+    fail(`missing i18n locale dir: ${dirRel}`);
+    return new Set();
+  }
+  const keys = new Set();
+  for (const name of readdirSync(dir).sort()) {
+    if (!name.endsWith(".ts")) continue;
+    const domain = name.replace(/\.ts$/, "");
+    const src = readFileSync(join(dir, name), "utf8");
+    const body = extractTsObjectBody(src, domain);
+    const found = body
+      ? (() => {
+          const jsonish = body
+            .replace(/\/\/[^\n]*/g, "")
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .replace(/([,{]\s*)([A-Za-z_][\w]*)(\s*:)/g, '$1"$2"$3')
+            .replace(/,(\s*[}\]])/g, "$1");
+          try {
+            const parsed = JSON.parse(`{${jsonish}}`);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              return flattenDictKeys(parsed);
+            }
+          } catch {
+            /* line walk */
+          }
+          return collectKeysFromObjectBody(body);
+        })()
+      : collectI18nKeys(src);
+    for (const key of found) keys.add(key);
+  }
+  return keys;
+}
+
 function checkI18nParity() {
-  const enSrc = read(I18N_EN);
-  const zhSrc = read(I18N_ZH);
-  if (!enSrc || !zhSrc) return;
-  const enKeys = new Set(collectI18nKeys(enSrc));
-  const zhKeys = new Set(collectI18nKeys(zhSrc));
+  // Merge the seven domain modules, then compare en ↔ zh key sets.
+  const enKeys = collectLocaleDirKeys(I18N_EN_DIR);
+  const zhKeys = collectLocaleDirKeys(I18N_ZH_DIR);
+  if (!enKeys.size || !zhKeys.size) return;
   for (const k of enKeys) {
     if (!zhKeys.has(k)) fail(`i18n key missing in zh-CN: ${k}`);
   }

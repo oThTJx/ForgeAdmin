@@ -1,14 +1,13 @@
-import zh, { type Dict } from "@/core/platform/i18n/zh-CN";
-import en from "@/core/platform/i18n/en-US";
+import {
+  dictionaries,
+  en,
+  zh,
+  type Dict,
+} from "@/core/i18n/locales";
 import { LOCALES, isLocale, type Locale } from "@/core/platform/types";
 
 export type { Dict };
-export { zh, en };
-
-export const dictionaries: Record<Locale, Dict> = {
-  "zh-CN": zh,
-  "en-US": en,
-};
+export { zh, en, dictionaries };
 
 export const LOCALE_STORAGE_KEY = "forge_locale";
 
