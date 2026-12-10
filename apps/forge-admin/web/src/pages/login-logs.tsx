@@ -1,4 +1,4 @@
-import { defaultProTableOptions, formatDateTime, type LoginLogRow } from "@/admin";
+import { defaultProTableOptions, formatDateTime, type LoginLogRow } from "@/core";
 import { adminQueryKeys } from "@/core/query/keys";
 import { useProTableCache } from "@/core/query/pro-table";
 import { ProTable, type ActionType, type ProColumns } from "@ant-design/pro-components";

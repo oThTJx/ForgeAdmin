@@ -2,7 +2,7 @@ import { Refine } from "@refinedev/core";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { Activity } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { useIdentity } from "@/admin";
+import { useIdentity } from "@/core";
 
 function IdentityProbe() {
   const { data } = useIdentity<{ name?: string }>();

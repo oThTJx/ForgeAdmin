@@ -15,8 +15,8 @@ const savedViewMocks = vi.hoisted(() => ({
   list: vi.fn(async () => []),
 }));
 
-vi.mock("@/admin", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/admin")>();
+vi.mock("@/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/core")>();
   return {
     ...actual,
     createSavedViewProvider: () => ({

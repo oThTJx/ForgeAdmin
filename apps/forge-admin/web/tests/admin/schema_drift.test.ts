@@ -5,7 +5,7 @@ import {
   compareSchemaChecksum,
   createAdminApiClient,
   type AdminApiClient,
-} from "@/admin";
+} from "@/core";
 import { matchSchemaChecksum, shellManifest } from "../../src/shell/manifest";
 
 type MetaGet = Pick<AdminApiClient, "get">;

@@ -3,7 +3,7 @@ import {
   AdminApiError,
   createAdminApiClient,
   newIdempotencyKey,
-} from "@/admin";
+} from "@/core";
 
 function mockFetch(
   handler: (

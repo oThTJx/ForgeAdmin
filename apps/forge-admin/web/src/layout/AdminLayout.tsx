@@ -1,4 +1,4 @@
-import { menuTrail, type Locale, type NavNode } from "@/admin";
+import { menuTrail, type Locale, type NavNode } from "@/core";
 import { ProLayout } from "@ant-design/pro-components";
 import { Breadcrumb, Grid, theme } from "antd";
 import {

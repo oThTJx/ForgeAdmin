@@ -6,7 +6,7 @@ import {
   useIdentity,
   type MessagingCategoryCount,
   type NotificationRow,
-} from "@/admin";
+} from "@/core";
 import {
   App,
   AutoComplete,

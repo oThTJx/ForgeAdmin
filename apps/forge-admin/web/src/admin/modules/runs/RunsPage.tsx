@@ -1,6 +1,6 @@
 import { ReloadOutlined, PlayCircleOutlined } from "@ant-design/icons";
 import { App, Button, Drawer, Form, Input, Modal, Select, Space, Table, Tag, Typography } from "antd";
-import { DIALOG_WIDTHS } from "@/admin";
+import { DIALOG_WIDTHS } from "@/core";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";

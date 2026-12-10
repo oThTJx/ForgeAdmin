@@ -404,6 +404,10 @@ git commit -m "refactor(web): narrow core barrel, break admin cycle, unify 51 im
 
 > **Task 7–20 期间 `runtime/registry.ts` 仍由生成器产出。禁止手改该文件**；任何手工编辑都会被下一次 `pnpm generate:admin-spec` 覆盖。真正的切换在 Task 20。
 
+> **Task 6 执行后发现：16 条循环依赖全部经过 `registry.tsx`，不是 barrel 环。** 真正的反向边只有三条：`runtime/menu-context.tsx:24`、`shell/prefetch.ts:1`、`shell/manifest.ts:2` 都静态 import 了 registry，而 registry 又 import 所有页面。所以 Task 7 必须额外来一步：
+>
+> **Step 0（新增）：把这三处改成注入。** `menu-context` 只要一个「componentKey 是否存在」的布尔查表，`manifest.ts` 只要 registry 的键集合，`prefetch.ts` 只要 preloaders 表。做法：`runtime/registry-handle.ts` 暴露 `installRegistry({ registry, preloaders })` 与只读查询函数，由 `app/main.tsx` 在 bootstrap 时注入；三个消费方改调查询函数，不再 import registry。做完后 `no-circular` 应从 16 降到 0。
+
 - [ ] **Step 1: 移动并改 import**（`@/shell/*` → `@/runtime/*`，`@/registry` → `@/runtime/registry`）
 - [ ] **Step 2: 改生成器路径并重跑**
 

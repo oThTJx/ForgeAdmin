@@ -4,7 +4,7 @@ import {
   hasPermission,
   useIdentity,
   type SessionRow,
-} from "@/admin";
+} from "@/core";
 import { App, Button, Popconfirm, Table, Tag, Tooltip, Typography } from "antd";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";

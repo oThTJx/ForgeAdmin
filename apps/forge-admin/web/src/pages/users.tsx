@@ -1,4 +1,4 @@
-import { usersResource } from "@/admin";
+import { usersResource } from "@/core";
 import { CrudModalPage } from "./crud-page";
 
 /**

@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { SchemaDriftStatus } from "@/admin";
+import type { SchemaDriftStatus } from "@/core";
 
 export type SchemaDriftContextValue = {
   status: SchemaDriftStatus | null;

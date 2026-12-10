@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dashboardViewData } from "../../src/pages/dashboard-view";
-import type { DashboardStats } from "@/admin";
+import type { DashboardStats } from "@/core";
 
 describe("dashboard view data", () => {
   it("keeps complete aggregate distributions and recent rows", () => {

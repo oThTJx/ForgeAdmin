@@ -1,4 +1,4 @@
-import { createAdminApi, createApiClient, createAuthApi } from "@/admin";
+import { createAdminApi, createApiClient, createAuthApi } from "@/core";
 import i18n from "@/core/i18n";
 
 /** Prefer Vite/nginx proxy (`/api` → :3020). Override with absolute `VITE_API_URL`. */

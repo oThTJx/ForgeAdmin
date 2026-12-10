@@ -8,7 +8,7 @@ import {
   type MenuNode,
   type NavNode,
   useIdentity,
-} from "@/admin";
+} from "@/core";
 import {
   createContext,
   useCallback,

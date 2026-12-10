@@ -1,4 +1,4 @@
-import { deptsResource } from "@/admin";
+import { deptsResource } from "@/core";
 import { CrudModalPage } from "./crud-page";
 
 export function DeptsPage() {

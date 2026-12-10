@@ -10,7 +10,7 @@ import {
   type ListViewsState,
   type SavedListView,
   type SavedView,
-} from "@/admin";
+} from "@/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

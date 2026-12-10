@@ -1,5 +1,5 @@
 import { FileTextOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { DIALOG_WIDTHS } from "@/admin";
+import { DIALOG_WIDTHS } from "@/core";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { AdminPage } from "@/components/AdminPage";

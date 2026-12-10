@@ -11,7 +11,7 @@ import {
   type JobSchedule,
   type JobsSnapshot,
   type JobEnvelope,
-} from "@/admin";
+} from "@/core";
 import { AdminPage } from "../components/AdminPage";
 import { AdminState } from "../components/AdminState";
 import {

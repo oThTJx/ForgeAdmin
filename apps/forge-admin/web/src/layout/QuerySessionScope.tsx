@@ -1,4 +1,4 @@
-import { useIdentity } from "@/admin";
+import { useIdentity } from "@/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
 import {

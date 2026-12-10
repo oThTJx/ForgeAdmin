@@ -1,4 +1,4 @@
-import { paramsResource } from "@/admin";
+import { paramsResource } from "@/core";
 import { CrudModalPage } from "./crud-page";
 
 export function ParamsPage() {

@@ -5,7 +5,7 @@ import {
   useIdentity,
   type MessagingDeliveryRow,
   type MessagingDeliveryStats,
-} from "@/admin";
+} from "@/core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { App, Button, Select, Space, Statistic, Table, Tag } from "antd";
 import { useCallback, useEffect, useState } from "react";

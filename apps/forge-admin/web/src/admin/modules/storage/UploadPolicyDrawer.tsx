@@ -11,7 +11,7 @@ import {
 } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DIALOG_WIDTHS } from "@/admin";
+import { DIALOG_WIDTHS } from "@/core";
 import { bytesToMiB, mibToBytes } from "./model";
 import type {
   CreateUploadPolicyBody,

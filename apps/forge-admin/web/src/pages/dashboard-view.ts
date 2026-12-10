@@ -1,4 +1,4 @@
-import type { DashboardStats } from "@/admin";
+import type { DashboardStats } from "@/core";
 
 export function dashboardViewData(stats: DashboardStats) {
   return {

@@ -5,7 +5,7 @@ import {
   formatUptime,
   percentUsed,
   type MonitorSnapshot,
-} from "@/admin";
+} from "@/core";
 import {
   App,
   Button,

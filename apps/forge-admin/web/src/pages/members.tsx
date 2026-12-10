@@ -3,7 +3,7 @@ import {
   DIALOG_WIDTHS,
   hasPermission,
   useIdentity,
-} from "@/admin";
+} from "@/core";
 import { ProTable, type ActionType, type ProColumns, type ProFormInstance } from "@ant-design/pro-components";
 import { adminQueryKeys } from "@/core/query/keys";
 import { useProTableCache } from "@/core/query/pro-table";

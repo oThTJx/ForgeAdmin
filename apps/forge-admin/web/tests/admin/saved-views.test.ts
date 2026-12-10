@@ -5,7 +5,7 @@ import {
   loadListViews,
   validateSavedViewAgainstMeta,
   type AdminMetaResource,
-} from "@/admin";
+} from "@/core";
 
 const meta: AdminMetaResource = {
   id: "orders",

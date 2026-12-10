@@ -6,7 +6,7 @@ import {
   permissionParts,
   type AuditQuery,
   type AuditRow,
-} from "@/admin";
+} from "@/core";
 import { App, Button, Form, Input, Select, Space, Table, Tag, Typography } from "antd";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";

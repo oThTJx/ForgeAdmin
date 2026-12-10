@@ -4,7 +4,7 @@ import {
   crmCustomersResource,
   crmOpportunitiesResource,
   crmProductsResource,
-} from "@/admin";
+} from "@/core";
 import { CrudModalPage } from "./crud-page";
 
 export function CrmCustomersPage() {

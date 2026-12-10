@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { listFilterValues, listRequestFilters } from "@/admin";
-import type { ColumnDef } from "@/admin";
+import { listFilterValues, listRequestFilters } from "@/core";
+import type { ColumnDef } from "@/core";
 
 const columns: ColumnDef[] = [
   { key: "title", editor: { type: "text" } },

@@ -1,4 +1,4 @@
-import { useIdentity } from "@/admin";
+import { useIdentity } from "@/core";
 import { useThemeSettings } from "@/runtime/theme-context";
 
 /** Non-interactive content watermark (username + date). */

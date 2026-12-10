@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import {
   checkRuntimeSchemaDrift,
   type SchemaDriftStatus,
-} from "@/admin";
+} from "@/core";
 import { shellManifest } from "@/shell/manifest";
 import { client } from "@/runtime/forge-client";
 import {

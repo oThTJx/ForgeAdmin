@@ -1,4 +1,4 @@
-import { DIALOG_WIDTHS, rolesResource } from "@/admin";
+import { DIALOG_WIDTHS, rolesResource } from "@/core";
 import { CrudDrawerPage } from "./crud-page";
 
 export function RolesPage() {

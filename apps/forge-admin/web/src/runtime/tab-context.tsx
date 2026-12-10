@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { findHomePath } from "@/admin";
+import { findHomePath } from "@/core";
 import {
   createContext,
   useCallback,

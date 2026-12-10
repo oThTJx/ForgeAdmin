@@ -9,7 +9,7 @@ import {
   type MessagingDeliveryStats,
   type MessagingDeptOption,
   type MessagingRoleOption,
-} from "@/admin";
+} from "@/core";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

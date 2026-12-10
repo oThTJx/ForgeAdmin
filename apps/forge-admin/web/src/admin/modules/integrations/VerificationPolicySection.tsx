@@ -2,7 +2,7 @@ import { EyeOutlined, MailOutlined, MessageOutlined } from "@ant-design/icons";
 import { App, Button, Drawer, Input, Space, Switch, Table, Tag, Typography } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { hasPermission, useIdentity } from "@/admin";
+import { hasPermission, useIdentity } from "@/core";
 import { adminQueryKeys } from "@/core/query/keys";
 import { adminApi } from "@/runtime/forge-client";
 import { useAsyncResource } from "@/shell/use-async-resource";

@@ -221,29 +221,6 @@ export {
   type MessagingUserOption,
 } from "@/core/http/admin-api";
 
-export {
-  acceptedExtensions,
-  bytesToMiB,
-  formatForFilename,
-  formatMiBLabel,
-  formatsAllowedByPolicy,
-  mibToBytes,
-  validateCandidateFile,
-  type BoundaryUpdateBody,
-  type CreateUploadPolicyBody,
-  type EffectiveUploadPolicy,
-  type PolicySettingsResponse,
-  type StorageCapabilities,
-  type StorageFileRow,
-  type StorageFormat,
-  type StorageFormatId,
-  type StorageFormatKind,
-  type UpdateUploadPolicyBody,
-  type UploadBoundary,
-  type UploadPolicy,
-  type UploadPolicyOverrides,
-  type UploadPolicyView,
-} from "./modules/storage";
 
 export { permissionParts, type PermissionKind, type PermissionParts } from "@/core/platform/permissions";
 

@@ -11,7 +11,7 @@ import {
   TranslationOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { useIdentity } from "@/admin";
+import { useIdentity } from "@/core";
 import { useLogout } from "@refinedev/core";
 import { Avatar, Button, Dropdown, Space, Tooltip } from "antd";
 import type { MenuProps } from "antd";

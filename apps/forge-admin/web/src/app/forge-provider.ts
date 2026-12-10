@@ -5,7 +5,7 @@ import {
   type ListEnvelope,
   type LoginVars,
   type RecordEnvelope,
-} from "@/admin";
+} from "@/core";
 import {
   clearSessionHint,
   hasSessionHint,

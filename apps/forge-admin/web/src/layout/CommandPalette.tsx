@@ -7,7 +7,7 @@ import {
   SearchOutlined,
   SettingOutlined,
 } from "@ant-design/icons";
-import type { MenuItem } from "@/admin";
+import type { MenuItem } from "@/core";
 import { useLogout } from "@refinedev/core";
 import { Empty, Input, Modal, type InputRef } from "antd";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";

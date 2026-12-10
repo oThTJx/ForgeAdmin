@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultProTableOptions, mapCrudWriteError } from "@/admin";
+import { defaultProTableOptions, mapCrudWriteError } from "@/core";
 
 describe("table-ux", () => {
   it("defaults density and fullscreen on", () => {

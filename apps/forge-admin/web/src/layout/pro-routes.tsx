@@ -1,4 +1,4 @@
-import type { NavNode } from "@/admin";
+import type { NavNode } from "@/core";
 import type { ReactNode } from "react";
 import { MenuIcon } from "../components/icon";
 

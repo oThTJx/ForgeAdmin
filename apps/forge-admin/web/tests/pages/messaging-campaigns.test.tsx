@@ -34,8 +34,8 @@ vi.mock("@/runtime/forge-client", () => ({
   },
 }));
 
-vi.mock("@/admin", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/admin")>()),
+vi.mock("@/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/core")>()),
   useIdentity: () => ({ data: { permissions: ["*"] } }),
 }));
 

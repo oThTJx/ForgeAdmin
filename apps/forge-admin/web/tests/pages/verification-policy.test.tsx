@@ -23,8 +23,8 @@ vi.mock("@/runtime/forge-client", () => ({
   adminApi: { integrations: api },
 }));
 
-vi.mock("@/admin", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/admin")>()),
+vi.mock("@/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/core")>()),
   useIdentity: () => ({ data: { permissions: ["*"] } }),
 }));
 

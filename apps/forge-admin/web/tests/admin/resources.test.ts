@@ -12,7 +12,7 @@ import {
   rolesResource,
   ordersResource,
   crmCustomersResource,
-} from "@/admin";
+} from "@/core";
 
 function lookup(dict: unknown, key: string): unknown {
   return key.split(".").reduce<unknown>((node, part) => {

@@ -39,7 +39,7 @@ import {
   type FieldEditor,
   type MenuNode,
   type SelectOption,
-} from "@/admin";
+} from "@/core";
 import { shellManifest } from "../shell/manifest";
 import {
   App,

@@ -7,7 +7,7 @@ import {
   createSavedViewProvider,
   newIdempotencyKey,
   type AdminApiClient,
-} from "@/admin";
+} from "@/core";
 import type {
   ConformanceFactory,
   ConformanceHarness,

@@ -18,7 +18,7 @@ import {
   type DashboardStats,
   type MonitorSnapshot,
   useIdentity,
-} from "@/admin";
+} from "@/core";
 import { adminQueryKeys } from "@/core/query/keys";
 import { queryPolicy } from "@/core/query/policies";
 import { useQuery } from "@tanstack/react-query";

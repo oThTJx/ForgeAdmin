@@ -10,7 +10,7 @@ import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { DIALOG_WIDTHS } from "../../src/admin";
+import { DIALOG_WIDTHS } from "@/core";
 import { adminQueryKeys } from "@/core/query/keys";
 import i18n from "@/core/i18n";
 import { StorageConfigPage } from "../../src/admin/modules/storage/StorageConfigPage";

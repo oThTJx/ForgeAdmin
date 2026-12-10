@@ -5,7 +5,7 @@ import {
   formatDateTime,
   hasPermission,
   type FileRow,
-} from "@/admin";
+} from "@/core";
 import { useIdentity } from "@/core/auth/identity";
 import { adminQueryKeys } from "@/core/query/keys";
 import {
