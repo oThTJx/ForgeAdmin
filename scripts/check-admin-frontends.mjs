@@ -635,7 +635,9 @@ function collectLocaleDirKeys(dirRel) {
 }
 
 function checkI18nParity() {
-  // Merge the seven domain modules, then compare en ↔ zh key sets.
+  // Domain files under locales/{en,zh}/*.ts are merged first, then compared.
+  // Spreads in locales/index.ts are invisible to source scans, so directory
+  // merge is the only correct parity gate after the Task 28 split.
   const enKeys = collectLocaleDirKeys(I18N_EN_DIR);
   const zhKeys = collectLocaleDirKeys(I18N_ZH_DIR);
   if (!enKeys.size || !zhKeys.size) return;
