@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "check:query-boundaries": "node scripts/check-query-boundaries.mjs",
+    "check:design": "node scripts/check-design-tokens.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "generate:admin-spec": "node scripts/generate-admin-spec.mjs",

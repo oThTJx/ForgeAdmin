@@ -26,18 +26,23 @@
 
 ## 二、量化指标（ratchet 基线）
 
-统计口径：**每条 CSS 声明计一次**，范围 `src/styles/*.css` 排除 `tokens.css`（后者是数值真源，不算违规）。
+统计口径：**每条 CSS 声明计一次**，范围 `src/styles/*.css` 排除 `tokens.css`（后者是数值真源，不算违规）。下表与 `2026-12-10-frontend-design-baseline.json`（D9 门禁生成）逐项一致。
 
-| 指标 | 基线 | 目标 | 责任任务 |
+| 指标 | 门禁基线 | 目标 | 责任任务 |
 |---|---|---|---|
 | 裸 spacing 声明（`padding`/`margin`/`gap`） | **211** | 0 | D4 |
-| 其中非 4px 网格值 | **87** | 0 | D4 |
+| 其中非 4px 网格值 | **79** | 0 | D4 |
 | 裸 `font-size` 声明 | **41** | 0 | D5 |
+| 裸 `font-weight` 声明 | **69** | 0 | D5 |
 | 裸 `border-radius` 声明 | **9** | 0 | D1/D4 |
-| `tokens.css` 之外的色值字面量 | **13** | 0 | D2 |
-| 焦点环实现数 | **6** | 1 | D3 |
-| `var(--ant-*)` 使用（非标准 Ant 变量名） | **4** | 0 | D2 |
-| 不引用 `AdminPage`/`AdminState` 的页面文件 | **34** | 0 | D6 |
+| `tokens.css` 之外的色值字面量 | **5**（审计时 13，D2 已清 8） | 0 | D2 |
+| `var(--ant-*)` 使用（非标准 Ant 变量名） | **0**（审计时 4） | 0 | D2 |
+| 焦点环实现数 | **1**（审计时 6） | 1 | D3 |
+| 对 `width`/`height`/`padding`/`margin` 的 transition | **2** | 0 | D12 |
+| 不引用 `AdminPage`/`AdminState` 的页面组件 | **34** | 0 | D6 |
+| 单文件出现 ≥2 个 `type="primary"` | **12** | 0 | D7 |
+
+门禁：`node scripts/check-design-tokens.mjs`（warn 模式，只禁止上升）。D10 把目标列全部压到 0 后转为 error。
 
 最差文件（裸 spacing 声明数）：`shell.css` 40、`dashboard.css` 37、`ai.css` 27、`integrations.css` 19、`storage-policy.css` 14、`skeleton.css` 11。
 
