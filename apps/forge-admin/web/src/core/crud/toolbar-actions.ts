@@ -41,9 +41,11 @@ export function buildCrudOverflowActions(input: {
     });
   }
   if (input.allowDelete && input.selectedCount > 0) {
+    // Destructive stays secondary: create remains the sole primary CTA.
+    // ActionOverflow also refuses to paint danger as type="primary".
     actions.push({
       key: "batch",
-      priority: "primary",
+      priority: "secondary",
       danger: true,
       label: input.labels.batchDelete,
       onClick: input.onBatchDelete,

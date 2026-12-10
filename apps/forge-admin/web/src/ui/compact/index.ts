@@ -1,6 +1,7 @@
 export { useCompactLayout } from "@/ui/compact/useCompactLayout";
 export {
   ActionOverflow,
+  overflowButtonType,
   type ActionPriority,
   type OverflowAction,
 } from "@/ui/compact/ActionOverflow";

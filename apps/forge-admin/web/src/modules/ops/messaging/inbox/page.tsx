@@ -501,7 +501,7 @@ export default function MessagingInboxPage() {
                 {detail.read_at_unix ? t("messaging.markUnread") : t("messaging.markRead")}
               </Button>
               {allowManage ? (
-                <Button danger onClick={() => confirmDelete([detail.id])}>
+                <Button type="default" danger onClick={() => confirmDelete([detail.id])}>
                   {t("common.delete")}
                 </Button>
               ) : null}

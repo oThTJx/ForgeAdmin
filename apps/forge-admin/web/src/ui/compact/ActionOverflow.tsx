@@ -23,6 +23,20 @@ function isInline(action: OverflowAction, compact: boolean): boolean {
   return false;
 }
 
+/**
+ * Map overflow metadata → Ant Design button type.
+ *
+ * Destructive actions must never receive the primary fill, even when a caller
+ * sets `priority: "primary"` together with `danger: true`. That combination is
+ * treated as “keep inline, paint as default+danger” — not a silent quirk.
+ */
+export function overflowButtonType(
+  action: Pick<OverflowAction, "priority" | "danger">,
+): "primary" | "default" {
+  if (action.danger) return "default";
+  return action.priority === "primary" ? "primary" : "default";
+}
+
 export function ActionOverflow({
   compact,
   actions,
@@ -57,7 +71,7 @@ export function ActionOverflow({
         ) : (
           <Button
             key={action.key}
-            type={action.priority === "primary" && !action.danger ? "primary" : "default"}
+            type={overflowButtonType(action)}
             danger={action.danger}
             disabled={action.disabled}
             icon={action.icon}

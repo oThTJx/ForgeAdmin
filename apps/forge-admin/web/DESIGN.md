@@ -91,6 +91,21 @@ not a peer of business modules. Profile remains in the account menu.
 
 ## Components
 
+### Button tiers
+
+Three painted roles — never invent a fourth:
+
+| Tier | When | Ant Design props |
+|------|------|------------------|
+| Primary | Exactly **one** call-to-action per visible toolbar | `type="primary"` |
+| Row / inline | Table and tree operation columns | `type="link"` + `size="small"` + visible text label (icons alone are forbidden) |
+| Destructive | Delete / discard / revoke | `danger` on `default` or `link` — **never** `type="primary"` |
+
+`priority: "primary"` in overflow action metadata means “keep this inline”.
+Destructive overflow actions use `priority: "secondary"` + `danger: true`; the
+overflow renderer refuses to paint `danger` as a primary fill even if a caller
+mistakenly sets both.
+
 - One primary action per toolbar.
 - Table row actions remain text-labeled.
 - Record details and audit history open in a consistent detail drawer.

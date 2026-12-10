@@ -28,7 +28,7 @@ describe("buildCrudOverflowActions", () => {
     expect(actions.find((action) => action.key === "batch")).toBeUndefined();
   });
 
-  it("promotes batch delete when rows are selected", () => {
+  it("keeps batch delete secondary+danger so create stays the sole primary", () => {
     const actions = buildCrudOverflowActions({
       allowCreate: true,
       allowDelete: true,
@@ -49,7 +49,8 @@ describe("buildCrudOverflowActions", () => {
       onBatchDelete: vi.fn(),
     });
 
-    expect(actions.find((action) => action.key === "batch")?.priority).toBe("primary");
+    expect(actions.find((action) => action.key === "create")?.priority).toBe("primary");
+    expect(actions.find((action) => action.key === "batch")?.priority).toBe("secondary");
     expect(actions.find((action) => action.key === "batch")?.danger).toBe(true);
   });
 });
