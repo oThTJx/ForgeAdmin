@@ -111,36 +111,42 @@ export function AssistantPage() {
       const ac = new AbortController();
       abortRef.current = ac;
       setDraftReply("");
+      let text = "";
+      let sawApproval = false;
       const stream = await followAssistantEvents({
         runId,
         load: loadAssistantEvents,
         openSse: openAssistantEventSse,
         signal: ac.signal,
         intervalMs: 250,
+        // Render each delta as it arrives instead of replaying the finished
+        // stream in one synchronous loop (React would batch that into a
+        // single paint and the answer would pop in all at once).
+        onEvent: (ev) => {
+          if (ev.kind === "text_delta") {
+            const chunk =
+              ev.payload && typeof ev.payload === "object"
+                ? String((ev.payload as { text?: string }).text ?? "")
+                : "";
+            if (!chunk) return;
+            text += chunk;
+            setDraftReply(text);
+          }
+          if (ev.kind === "approval_required") {
+            sawApproval = true;
+            const key = toolKeyFromPayload(ev.payload);
+            setPending({
+              runId,
+              toolCallKey: key || "tool",
+              summary: t("assistant.needsConfirm", { tool: key || "tool" }),
+            });
+          }
+        },
       });
-      let text = "";
-      for (const ev of stream.events) {
-        if (ev.kind === "text_delta") {
-          const chunk =
-            ev.payload && typeof ev.payload === "object"
-              ? String((ev.payload as { text?: string }).text ?? "")
-              : "";
-          text += chunk;
-          setDraftReply(text);
-        }
-        if (ev.kind === "approval_required") {
-          const key = toolKeyFromPayload(ev.payload);
-          setPending({
-            runId,
-            toolCallKey: key || "tool",
-            summary: t("assistant.needsConfirm", { tool: key || "tool" }),
-          });
-        }
-      }
       if (text) {
         push("assistant", text);
         setDraftReply("");
-      } else if (!stream.events.some((e) => e.kind === "approval_required")) {
+      } else if (!sawApproval) {
         await refreshHistory();
       }
       if (stream.gap) {

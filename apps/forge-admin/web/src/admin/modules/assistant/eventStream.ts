@@ -154,6 +154,12 @@ export async function followAssistantEvents(opts: {
   signal?: AbortSignal;
   intervalMs?: number;
   isTerminal?: (kind: AssistantEventKind) => boolean;
+  /**
+   * Called as each event arrives, before the stream completes. Without it the
+   * caller can only see the run after it finished, which is why the assistant
+   * used to appear all at once.
+   */
+  onEvent?: (event: ParsedAssistantEvent) => void;
 }): Promise<EventStreamState> {
   const isTerminal = opts.isTerminal ?? defaultIsTerminal;
   if (opts.openSse) {
@@ -164,6 +170,7 @@ export async function followAssistantEvents(opts: {
         openSse: opts.openSse,
         signal: opts.signal,
         isTerminal,
+        onEvent: opts.onEvent,
       });
     } catch {
       // SSE unavailable — continue with JSON pages.
@@ -177,7 +184,9 @@ export async function followAssistantEvents(opts: {
       return state;
     }
     const res = await opts.load(opts.runId, state.lastSeq);
+    const before = state.events.length;
     state = ingestEventBatch(state, opts.runId, res.events ?? []);
+    emitNewEvents(opts.onEvent, state, before);
     if (state.error || state.gap) {
       return state;
     }
@@ -187,6 +196,16 @@ export async function followAssistantEvents(opts: {
     }
     await new Promise((r) => setTimeout(r, interval));
   }
+}
+
+/** Report events appended by the last ingest, in arrival order. */
+function emitNewEvents(
+  onEvent: ((event: ParsedAssistantEvent) => void) | undefined,
+  state: EventStreamState,
+  before: number,
+): void {
+  if (!onEvent || state.events.length <= before) return;
+  for (const event of state.events.slice(before)) onEvent(event);
 }
 
 async function consumeAssistantSse(opts: {
@@ -199,6 +218,7 @@ async function consumeAssistantSse(opts: {
   ) => Promise<Response>;
   signal?: AbortSignal;
   isTerminal: (kind: AssistantEventKind) => boolean;
+  onEvent?: (event: ParsedAssistantEvent) => void;
 }): Promise<EventStreamState> {
   let state = createEventStreamState(opts.after);
   const res = await opts.openSse(opts.runId, opts.after, opts.signal);
@@ -238,7 +258,9 @@ async function consumeAssistantSse(opts: {
       } catch {
         return { ...state, error: "invalid sse json" };
       }
+      const before = state.events.length;
       state = ingestEventBatch(state, opts.runId, [parsed]);
+      emitNewEvents(opts.onEvent, state, before);
       if (state.error || state.gap) return state;
       const last = state.events[state.events.length - 1];
       if (last && opts.isTerminal(last.kind)) return state;
