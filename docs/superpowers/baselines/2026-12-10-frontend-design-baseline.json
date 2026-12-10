@@ -1,16 +1,16 @@
 {
   "generatedAt": "2026-12-10",
-  "note": "Warn-mode baseline. Counts may only go down. Task D10 sets them to zero and turns the gate into an error.",
+  "note": "Error-mode baseline (D10). Every rule must stay at zero.",
   "rules": {
-    "raw-spacing": 117,
-    "off-grid-spacing": 42,
-    "raw-font-size": 1,
-    "raw-radius": 9,
+    "raw-spacing": 0,
+    "off-grid-spacing": 0,
+    "raw-font-size": 0,
+    "raw-radius": 0,
     "raw-font-weight": 0,
-    "color-literals": 5,
+    "color-literals": 0,
     "ant-variables": 0,
-    "layout-transition": 2,
+    "layout-transition": 0,
     "pages-without-shell": 0,
-    "multi-primary-files": 11
+    "multi-primary-files": 0
   }
 }

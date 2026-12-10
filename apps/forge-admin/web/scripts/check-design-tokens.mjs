@@ -1,17 +1,12 @@
 #!/usr/bin/env node
 /**
- * Design token gate.
+ * Design token gate (error mode after D10).
  *
- * Warn mode: it never blocks a change that keeps or lowers a count. It fails
- * only when a rule *increases*, which is what stops the design system from
- * drifting further while the refactor lands. Task D10 flips the baselines to
- * zero and this becomes an error gate.
+ * Any rule count above the baseline fails. Baseline is zeroed: new literals
+ * and multi-primary toolbars are regressions.
  *
  *   node scripts/check-design-tokens.mjs            # compare against baseline
  *   node scripts/check-design-tokens.mjs --write    # rewrite the baseline
- *
- * Counts are per CSS *declaration*, across src/styles/*.css excluding
- * tokens.css (the single source of numeric truth).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -49,7 +44,7 @@ function walk(dir, acc = []) {
 
 function rules() {
   const sheets = stylesheets();
-  const rules = {};
+  const result = {};
 
   const rawSpacing = [];
   const rawFontSize = [];
@@ -60,24 +55,31 @@ function rules() {
   const layoutTransitions = [];
 
   for (const { name, text } of sheets) {
-    for (const m of text.matchAll(/(?:^|[;{])\s*(padding|margin|gap)(?:-[a-z-]+)?\s*:\s*([^;}]+)/g)) {
-      const value = m[2];
-      if (!/\d+(?:\.\d+)?(?:px|rem)/.test(value)) continue;
-      rawSpacing.push({ file: name, value: value.trim() });
-      for (const n of value.matchAll(/(\d+(?:\.\d+)?)(?:px|rem)/g)) {
+    for (const m of text.matchAll(
+      /(?:^|[;{])\s*(padding|margin|gap)(?:-[a-z]+)*\s*:\s*([^;}]+)/g,
+    )) {
+      const value = m[2].trim();
+      const bare = [...value.matchAll(/(\d+(?:\.\d+)?)(?:px|rem)\b/g)];
+      if (!bare.length) continue;
+      rawSpacing.push({ file: name, value });
+      for (const n of bare) {
         if (!SPACE_SCALE.has(n[1])) rawSpacing.at(-1).offGrid = true;
       }
     }
     for (const m of text.matchAll(/font-size\s*:\s*([^;}]+)/g)) {
-      if (!/var\(--fa-font/.test(m[1])) rawFontSize.push({ file: name, value: m[1].trim() });
+      if (!/var\(--fa-/.test(m[1])) rawFontSize.push({ file: name, value: m[1].trim() });
     }
     for (const m of text.matchAll(/border-radius\s*:\s*([^;}]+)/g)) {
-      if (!/var\(--fa-radius/.test(m[1]) && !/50%/.test(m[1])) rawRadius.push({ file: name, value: m[1].trim() });
+      if (!/var\(--fa-radius|50%|inherit/.test(m[1])) {
+        rawRadius.push({ file: name, value: m[1].trim() });
+      }
     }
     for (const m of text.matchAll(/font-weight\s*:\s*([^;}]+)/g)) {
       if (!/var\(--fa-weight/.test(m[1])) rawWeight.push({ file: name, value: m[1].trim() });
     }
-    for (const m of text.matchAll(/#[0-9a-fA-F]{3,8}\b|oklch\(|rgba?\(|hsla?\(/g)) {
+    for (const m of text.matchAll(
+      /#[0-9a-fA-F]{3,8}\b|(?<!var\(--fa-[^)]*)\b(?:oklch|rgba?|hsla?)\(/g,
+    )) {
       colorLiterals.push({ file: name, value: m[0] });
     }
     for (const m of text.matchAll(/var\(--ant-[\w-]+/g)) antVars.push({ file: name, value: m[0] });
@@ -89,7 +91,6 @@ function rules() {
   }
 
   const sourceFiles = walk(SRC).filter((f) => !/\.test\./.test(f));
-  // Product pages live under src/modules/**/page.tsx (CRUD shells count).
   const pages = sourceFiles.filter(
     (f) =>
       /src[\\/]modules[\\/].*[\\/]page\.tsx$/i.test(f) ||
@@ -100,7 +101,6 @@ function rules() {
     if (/AdminPage|AdminState|CrudModalPage|CrudDrawerPage|IntegrationsKindPage/.test(text)) {
       return false;
     }
-    // channels/mail/sms are one-line re-exports of IntegrationsPage (AdminPage).
     const reexport = text.match(/export\s*\{[^}]+\}\s*from\s*["']([^"']+)["']/);
     if (!reexport) return true;
     const targetTsx = path.resolve(path.dirname(f), `${reexport[1]}.tsx`);
@@ -110,28 +110,49 @@ function rules() {
     );
   });
 
-  const primarySites = sourceFiles.filter(
-    (f) => (fs.readFileSync(f, "utf8").match(/type="primary"/g) ?? []).length >= 2,
-  );
+  // One primary per *toolbar* (AiPageToolbar / ActionOverflow / page extra Space),
+  // not per file (drawers and empty-state CTAs are separate surfaces).
+  const multiPrimary = [];
+  for (const file of sourceFiles) {
+    if (!/\.tsx$/.test(file)) continue;
+    const text = fs.readFileSync(file, "utf8");
+    const blocks = [
+      ...text.matchAll(/<AiPageToolbar[\s\S]*?<\/AiPageToolbar>/g),
+      ...text.matchAll(/className="fa-action-overflow"[\s\S]*?<\/Space>/g),
+      ...text.matchAll(/className="fa-protable-toolbar-start"[\s\S]*?<\/div>/g),
+    ];
+    for (const block of blocks) {
+      if ((block[0].match(/type="primary"/g) ?? []).length >= 2) {
+        multiPrimary.push(file);
+        break;
+      }
+    }
+  }
 
-  rules["raw-spacing"] = { count: rawSpacing.length, samples: rawSpacing.slice(0, 5) };
-  rules["off-grid-spacing"] = {
+  result["raw-spacing"] = { count: rawSpacing.length, samples: rawSpacing.slice(0, 5) };
+  result["off-grid-spacing"] = {
     count: rawSpacing.filter((s) => s.offGrid).length,
     samples: rawSpacing.filter((s) => s.offGrid).slice(0, 5),
   };
-  rules["raw-font-size"] = { count: rawFontSize.length, samples: rawFontSize.slice(0, 5) };
-  rules["raw-radius"] = { count: rawRadius.length, samples: rawRadius.slice(0, 5) };
-  rules["raw-font-weight"] = { count: rawWeight.length, samples: rawWeight.slice(0, 5) };
-  rules["color-literals"] = { count: colorLiterals.length, samples: colorLiterals.slice(0, 5) };
-  rules["ant-variables"] = { count: antVars.length, samples: antVars.slice(0, 5) };
-  rules["layout-transition"] = { count: layoutTransitions.length, samples: layoutTransitions.slice(0, 5) };
-  rules["pages-without-shell"] = { count: pagesWithoutShell.length, samples: pagesWithoutShell.slice(0, 5) };
-  rules["multi-primary-files"] = {
-    count: primarySites.length,
-    samples: primarySites.map((f) => path.relative(WEB_ROOT, f)).slice(0, 5),
+  result["raw-font-size"] = { count: rawFontSize.length, samples: rawFontSize.slice(0, 5) };
+  result["raw-radius"] = { count: rawRadius.length, samples: rawRadius.slice(0, 5) };
+  result["raw-font-weight"] = { count: rawWeight.length, samples: rawWeight.slice(0, 5) };
+  result["color-literals"] = { count: colorLiterals.length, samples: colorLiterals.slice(0, 5) };
+  result["ant-variables"] = { count: antVars.length, samples: antVars.slice(0, 5) };
+  result["layout-transition"] = {
+    count: layoutTransitions.length,
+    samples: layoutTransitions.slice(0, 5),
+  };
+  result["pages-without-shell"] = {
+    count: pagesWithoutShell.length,
+    samples: pagesWithoutShell.slice(0, 5),
+  };
+  result["multi-primary-files"] = {
+    count: multiPrimary.length,
+    samples: multiPrimary.map((f) => path.relative(WEB_ROOT, f)).slice(0, 5),
   };
 
-  return rules;
+  return result;
 }
 
 const current = rules();
@@ -140,7 +161,7 @@ const write = process.argv.includes("--write");
 if (write) {
   const payload = {
     generatedAt: new Date().toISOString().slice(0, 10),
-    note: "Warn-mode baseline. Counts may only go down. Task D10 sets them to zero and turns the gate into an error.",
+    note: "Error-mode baseline (D10). Every rule must stay at zero.",
     rules: Object.fromEntries(Object.entries(current).map(([k, v]) => [k, v.count])),
   };
   fs.mkdirSync(path.dirname(BASELINE), { recursive: true });
@@ -158,17 +179,23 @@ if (!fs.existsSync(BASELINE)) {
 }
 
 const baseline = JSON.parse(fs.readFileSync(BASELINE, "utf8")).rules;
-const regressions = [];
+const failures = [];
 
 for (const [name, result] of Object.entries(current)) {
   const allowed = baseline[name] ?? 0;
-  const status = result.count > allowed ? "REGRESSED" : result.count < allowed ? "improved" : "ok";
-  if (status === "REGRESSED") regressions.push(name);
-  console.log(`${status === "ok" ? " " : status === "improved" ? "↓" : "✗"} ${name.padEnd(24)} ${result.count} (baseline ${allowed})`);
+  const ok = result.count <= allowed;
+  if (!ok) failures.push(name);
+  const mark = !ok ? "✗" : result.count < allowed ? "↓" : " ";
+  console.log(`${mark} ${name.padEnd(24)} ${result.count} (baseline ${allowed})`);
+  if (!ok && result.samples?.length) {
+    for (const sample of result.samples.slice(0, 3)) {
+      console.log(`    → ${typeof sample === "string" ? sample : JSON.stringify(sample)}`);
+    }
+  }
 }
 
-if (regressions.length) {
-  console.error(`\n${regressions.length} design rule(s) regressed: ${regressions.join(", ")}`);
+if (failures.length) {
+  console.error(`\n${failures.length} design rule(s) failed: ${failures.join(", ")}`);
   process.exit(1);
 }
 

@@ -31,13 +31,13 @@
   display: inline-block;
   width: 96px;
   height: 12px;
-  margin-top: 6px;
+  margin-top: var(--fa-space-2);
 }
 
 .fa-sk-stack {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--fa-space-2);
   min-width: 0;
 }
 
@@ -75,21 +75,21 @@
 .fa-sk-table {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--fa-space-3);
 }
 
 .fa-sk-table-head {
   display: grid;
   grid-template-columns: repeat(var(--fa-sk-cols, 5), 1fr);
-  gap: 18px;
-  padding-bottom: 10px;
+  gap: var(--fa-page-padding);
+  padding-bottom: var(--fa-space-3);
   border-bottom: 1px solid var(--fa-border);
 }
 
 .fa-sk-table-row {
   display: grid;
   grid-template-columns: repeat(var(--fa-sk-cols, 5), 1fr);
-  gap: 18px;
+  gap: var(--fa-page-padding);
   align-items: center;
 }
 
@@ -122,13 +122,13 @@
 .fa-sk-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--fa-space-4);
 }
 
 .fa-sk-list-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--fa-space-3);
 }
 
 /* forms */
@@ -136,13 +136,13 @@
 .fa-sk-form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--fa-page-padding);
 }
 
 .fa-sk-form-row {
   display: grid;
   grid-template-columns: 120px 1fr;
-  gap: 18px;
+  gap: var(--fa-page-padding);
   align-items: center;
 }
 
@@ -180,6 +180,6 @@
 
   .fa-sk-form-row {
     grid-template-columns: 1fr;
-    gap: 8px;
+    gap: var(--fa-space-2);
   }
 }

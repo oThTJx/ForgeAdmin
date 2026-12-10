@@ -13,7 +13,7 @@
 .fa-notifications-foot {
   display: flex;
   justify-content: flex-end;
-  padding: 4px 8px 0;
+  padding: var(--fa-space-1) var(--fa-space-2) 0;
 }
 
 .fa-notifications-head {
@@ -38,7 +38,7 @@
   text-align: left;
   border: none;
   background: transparent;
-  padding: 10px 8px;
+  padding: var(--fa-space-3) var(--fa-space-2);
   border-radius: var(--fa-radius-sm);
   cursor: pointer;
   transition: background-color var(--fa-duration) var(--fa-ease);
@@ -62,12 +62,12 @@
 .fa-notification-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fa-space-2);
   font-weight: var(--fa-weight-semibold);
 }
 
 .fa-notification-body {
-  margin-top: 4px;
+  margin-top: var(--fa-space-1);
   font-size: var(--fa-font-xs);
   color: var(--fa-muted);
   white-space: pre-wrap;

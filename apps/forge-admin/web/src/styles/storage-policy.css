@@ -31,7 +31,7 @@
 .fa-storage-policy-list {
   padding: var(--fa-space-4) var(--fa-page-padding);
   border: 1px solid var(--fa-border);
-  border-radius: 12px;
+  border-radius: 1var(--fa-radius-xs);
   background: var(--fa-surface-1);
 }
 
@@ -49,7 +49,7 @@
   gap: var(--fa-space-4);
   padding: var(--fa-space-4) var(--fa-space-4);
   border: 1px solid var(--fa-border);
-  border-radius: 10px;
+  border-radius: var(--fa-radius-md);
   background: var(--fa-canvas);
 }
 

@@ -26,7 +26,7 @@
 .fa-inbox-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fa-space-2);
 }
 
 .fa-inbox-bulkbar {
@@ -35,7 +35,7 @@
   justify-content: space-between;
   gap: var(--fa-space-3);
   flex-wrap: wrap;
-  padding: 8px 12px;
+  padding: var(--fa-space-2) var(--fa-space-3);
   margin-bottom: var(--fa-space-3);
   border-radius: var(--fa-radius-sm);
   background: var(--fa-code-bg);
@@ -44,7 +44,7 @@
 .fa-inbox-title {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fa-space-2);
 }
 
 .fa-inbox-title.is-unread {
@@ -89,7 +89,7 @@
 .fa-campaign-progress {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fa-space-hair);
 }
 
 .fa-campaign-progress .ant-progress {
@@ -125,7 +125,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--fa-space-3);
-  padding: 6px 10px;
+  padding: var(--fa-space-2) var(--fa-space-3);
   border: 1px solid var(--fa-border);
   border-radius: var(--fa-radius-sm);
   background: var(--fa-card-bg);
@@ -135,7 +135,7 @@
   flex: 1;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--fa-space-2);
   min-height: 24px;
   align-items: center;
 }
@@ -153,7 +153,7 @@
 .fa-audience-picker-list {
   max-height: min(420px, 50vh);
   overflow: auto;
-  padding: 4px;
+  padding: var(--fa-space-1);
   border: 1px solid var(--fa-border);
   border-radius: var(--fa-radius-sm);
 }
@@ -161,15 +161,15 @@
 .fa-audience-picker-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--fa-space-2);
 }
 
 .fa-audience-picker-group .ant-checkbox-wrapper {
   margin-inline-start: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
+  gap: var(--fa-space-2);
+  padding: var(--fa-space-1) var(--fa-space-2);
   border-radius: var(--fa-radius-sm);
 }
 

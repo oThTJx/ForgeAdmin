@@ -37,7 +37,7 @@
 .fa-dict-type-main {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fa-space-hair);
   min-width: 0;
 }
 
@@ -68,7 +68,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--fa-space-2);
-  margin-top: 8px;
+  margin-top: var(--fa-space-2);
   font-size: var(--fa-font-xs);
   color: var(--fa-text-3);
 }

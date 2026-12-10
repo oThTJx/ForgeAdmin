@@ -1,7 +1,7 @@
 /* ---------- command palette ---------- */
 
 .fa-command-modal .ant-modal-content {
-  padding: 10px 12px 8px;
+  padding: var(--fa-space-3) var(--fa-space-3) var(--fa-space-2);
   border-radius: var(--fa-radius-md);
   box-shadow: var(--fa-shadow-modal);
 }
@@ -9,14 +9,14 @@
 .fa-command-list {
   max-height: 360px;
   overflow: auto;
-  margin-top: 6px;
+  margin-top: var(--fa-space-2);
 }
 
 .fa-command-group {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 10px 12px 5px;
+  padding: var(--fa-space-3) var(--fa-space-3) var(--fa-space-1);
   background: color-mix(in srgb, var(--fa-card-bg) 96%, transparent);
   color: var(--fa-text-3);
   font-size: var(--fa-font-xs);
@@ -35,7 +35,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--fa-space-3);
-  padding: 10px 12px;
+  padding: var(--fa-space-3) var(--fa-space-3);
   border-radius: var(--fa-radius-sm);
   text-align: left;
   transition:

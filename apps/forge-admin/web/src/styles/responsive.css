@@ -58,7 +58,7 @@
   .fa-command-links {
     width: 100%;
     overflow-x: auto;
-    padding-bottom: 2px;
+    padding-bottom: var(--fa-space-hair);
   }
 
   .fa-command-links button {
@@ -103,11 +103,11 @@
   }
 
   .fa-multi-tabs {
-    padding: 6px 8px 0;
+    padding: var(--fa-space-2) var(--fa-space-2) 0;
   }
 
   .fa-tab {
-    padding-inline: 9px 6px;
+    padding-inline: var(--fa-space-2) var(--fa-space-2);
   }
 
   .fa-tab-label {
@@ -115,8 +115,8 @@
   }
 
   .fa-tab-tools {
-    margin-left: 4px;
-    padding-left: 4px;
+    margin-left: var(--fa-space-1);
+    padding-left: var(--fa-space-1);
   }
 
   .fa-hide-sm {
@@ -149,12 +149,12 @@
   }
 
   .fa-dashboard-panel {
-    padding: 16px;
+    padding: var(--fa-space-4);
   }
 
   .fa-chart-foot {
     flex-wrap: wrap;
-    gap: 8px 16px;
+    gap: var(--fa-space-2) var(--fa-space-4);
   }
 
   .fa-chart-foot .fa-success-rate {
@@ -177,7 +177,7 @@
   .fa-dashboard-footnote {
     align-items: flex-start;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--fa-space-1);
   }
 
   .fa-login-card {
@@ -232,7 +232,7 @@
 
   .fa-responsive-table .ant-table-tbody > tr.ant-table-row > td::before {
     display: block;
-    margin-bottom: 2px;
+    margin-bottom: var(--fa-space-hair);
     color: var(--fa-text-3);
     font-size: var(--fa-font-xs);
     content: attr(data-label);

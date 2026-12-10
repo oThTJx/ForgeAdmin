@@ -250,7 +250,7 @@
     minmax(72px, 0.95fr)
     minmax(48px, 0.6fr);
   align-items: center;
-  gap: 24px;
+  gap: var(--fa-space-6);
   height: var(--fa-table-row-h);
   padding-inline: var(--fa-space-4);
   border-bottom: 1px solid color-mix(in srgb, var(--fa-border) 58%, transparent);
@@ -303,7 +303,7 @@
 @media (max-width: 640px) {
   .fa-list-surface-pending-row {
     grid-template-columns: minmax(70px, 1.2fr) minmax(90px, 1.4fr) minmax(54px, 0.7fr);
-    gap: 16px;
+    gap: var(--fa-space-4);
     padding-inline: var(--fa-space-3);
   }
 
@@ -365,7 +365,7 @@
 .fa-table-title {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--fa-space-hair);
 }
 
 .fa-table-title > span:first-child {
@@ -386,7 +386,7 @@
 
 .fa-code {
   background: var(--fa-code-bg);
-  padding: 1px 6px;
+  padding: var(--fa-space-px) var(--fa-space-2);
   border-radius: var(--fa-radius-xs);
   font-size: var(--fa-font-xs);
   font-family: var(--fa-font-mono);
@@ -420,7 +420,7 @@
 .fa-menu-title-cell {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fa-space-2);
   min-width: 0;
 }
 
@@ -428,7 +428,7 @@
 .fa-menu-title-body {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fa-space-2);
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -481,7 +481,7 @@
 .fa-menu-title-main {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fa-space-2);
   min-width: 0;
 }
 
@@ -498,9 +498,9 @@
 .fa-menu-drag-preview {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fa-space-2);
   max-width: 320px;
-  padding: 8px 12px;
+  padding: var(--fa-space-2) var(--fa-space-3);
   border: 1px solid var(--fa-border);
   border-radius: var(--fa-radius-sm);
   background: var(--fa-card-bg);

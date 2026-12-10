@@ -141,6 +141,9 @@ Keep product layers `app → layout → ui → runtime → core → spec` with p
 `modules/`. Enforce with `pnpm run check:layers`. Do not revive root
 `packages/`, `src/pages`, `src/admin`, or extra `web-*` shells.
 
+Spacing, type, radius, colour literals, and one-primary-per-toolbar are
+enforced by `pnpm run check:design` (error mode; baseline is zero).
+
 ## Accessibility
 
 - Normal text contrast ≥ 4.5:1; large text / control boundaries ≥ 3:1.

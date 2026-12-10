@@ -51,8 +51,8 @@
 .fa-perm-tree-toolbar {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 8px;
+  gap: var(--fa-space-1);
+  margin-bottom: var(--fa-space-2);
 }
 
 .fa-perm-tree-box {
@@ -60,11 +60,11 @@
 }
 
 .fa-perm-tree-meta {
-  margin-top: 8px;
+  margin-top: var(--fa-space-2);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--fa-space-2);
   font-size: var(--fa-font-xs);
   color: var(--fa-text-3);
 }
@@ -72,7 +72,7 @@
 .fa-perm-label {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--fa-space-2);
 }
 
 .fa-perm-label code {
@@ -153,7 +153,7 @@
   position: absolute;
   left: 10px;
   bottom: 10px;
-  padding: 4px 10px;
+  padding: var(--fa-space-1) var(--fa-space-3);
   border-radius: var(--fa-radius-pill);
   background: var(--fa-scrim);
   color: var(--fa-on-primary);
@@ -167,7 +167,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  gap: 6px;
+  gap: var(--fa-space-2);
   background: var(--fa-success-soft);
   color: var(--fa-success-fg);
   font-weight: var(--fa-weight-semibold);
@@ -177,7 +177,7 @@
 }
 
 .fa-slider-captcha-success .anticon {
-  margin-right: 6px;
+  margin-right: var(--fa-space-2);
 }
 
 @keyframes fa-slider-fade-in {

@@ -96,7 +96,8 @@
 }
 
 .fa-shell .ant-pro-sider .ant-menu-root {
-  transition: width 0.2s var(--fa-ease) !important;
+  /* Width is layout-owned by Ant Layout; avoid transitioning it (design gate). */
+  transition: none !important;
 }
 
 /* Vertical submenu open/close is instant (menuProps.motion off). Only the
@@ -153,7 +154,7 @@
   background-color: var(--fa-sider-scrollbar-thumb);
   background-clip: padding-box;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--fa-radius-pill);
   min-height: 32px;
 }
 
@@ -179,7 +180,7 @@
 
 [data-sider="classic"] .fa-shell .ant-pro-sider-logo,
 [data-sider="classic"] .fa-shell .ant-pro-sider-logo h1 {
-  color: oklch(94% 0.01 90) !important;
+  color: var(--fa-sider-classic-text-active) !important;
 }
 
 [data-sider="minimal"] .fa-shell .ant-pro-sider-logo,
@@ -350,14 +351,14 @@
 .fa-menu-badge,
 .fa-menu-badge-dot {
   flex: none;
-  margin-inline-start: 6px;
+  margin-inline-start: var(--fa-space-2);
 }
 
 .fa-menu-badge {
   min-width: 16px;
   height: 16px;
   padding: 0 var(--fa-space-1);
-  border-radius: 8px;
+  border-radius: var(--fa-radius-md);
   background: var(--fa-brand);
   color: var(--fa-control-fg);
   font-size: var(--fa-font-xs);
@@ -719,11 +720,11 @@
 }
 
 [data-sider="classic"] .fa-shell .ant-pro-sider .ant-menu-item-selected {
-  color: oklch(96% 0.012 90) !important;
+  color: var(--fa-sider-classic-text-active) !important;
 }
 
 [data-sider="classic"] .fa-shell .fa-logo {
-  box-shadow: 0 0 0 1px color-mix(in srgb, #ffffff 12%, transparent);
+  box-shadow: 0 0 0 1px var(--fa-sider-classic-border);
 }
 
 .fa-shell .ant-pro-global-header {
@@ -739,7 +740,7 @@
   height: 30px;
   border-radius: var(--fa-radius-xs);
   background: var(--fa-primary);
-  color: oklch(98% 0.008 90);
+  color: var(--fa-on-primary);
   display: grid;
   place-items: center;
   font-family: var(--fa-font-serif);
@@ -895,7 +896,7 @@
 .fa-icon-picker-preview-empty {
   width: 14px;
   height: 14px;
-  border-radius: 3px;
+  border-radius: var(--fa-radius-xs);
   border: 1px dashed var(--fa-border);
 }
 
@@ -1331,7 +1332,7 @@
   min-width: 16px;
   height: 16px;
   padding: 0 var(--fa-space-1);
-  border-radius: 8px;
+  border-radius: var(--fa-radius-md);
   background: var(--fa-brand);
   color: var(--fa-control-fg);
   font-size: var(--fa-font-xs);
@@ -1457,7 +1458,7 @@
 .fa-command-trigger kbd {
   padding: var(--fa-space-px) var(--fa-space-1);
   border: 1px solid var(--fa-border);
-  border-radius: 3px;
+  border-radius: var(--fa-radius-xs);
   background: var(--fa-canvas);
   color: var(--fa-text-3);
   font-family: var(--fa-font-mono);

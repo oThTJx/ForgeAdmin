@@ -11,7 +11,7 @@
 .fa-settings-tab-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--fa-space-2);
 }
 
 .fa-settings-pane {
@@ -43,7 +43,7 @@
 
 .fa-setting-row .ant-typography-secondary {
   max-width: 34ch;
-  margin-top: 2px;
+  margin-top: var(--fa-space-hair);
   font-size: var(--fa-font-xs);
   line-height: var(--fa-leading-normal);
 }
@@ -55,7 +55,7 @@
 .fa-swatches {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--fa-space-3);
   flex-wrap: wrap;
 }
 

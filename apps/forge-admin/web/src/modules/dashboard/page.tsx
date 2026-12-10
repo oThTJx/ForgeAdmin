@@ -352,7 +352,7 @@ export default function DashboardPage() {
               aria-valuemin={0}
               aria-valuemax={100}
             >
-              <i style={{ width: `${cpu}%` }} />
+              <i style={{ transform: `scaleX(${Math.max(0, Math.min(cpu, 100)) / 100})` }} />
             </div>
           </div>
           <div className="fa-runtime-block">
@@ -366,7 +366,7 @@ export default function DashboardPage() {
               aria-valuemin={0}
               aria-valuemax={100}
             >
-              <i style={{ width: `${memory}%` }} />
+              <i style={{ transform: `scaleX(${Math.max(0, Math.min(memory, 100)) / 100})` }} />
             </div>
           </div>
 

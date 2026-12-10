@@ -12,7 +12,7 @@
   min-width: 0;
   position: relative;
   overflow: hidden;
-  padding: 56px;
+  padding: calc(var(--fa-space-8) + var(--fa-space-2));
   color: var(--fa-login-rail-text);
   display: flex;
   flex-direction: column;
@@ -60,7 +60,7 @@
   font-size: var(--fa-font-display);
   font-weight: var(--fa-weight-semibold);
   letter-spacing: -0.03em;
-  margin: 0 0 8px;
+  margin: 0 0 var(--fa-space-2);
   line-height: var(--fa-leading-tight);
 }
 
@@ -76,7 +76,7 @@
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--fa-space-4);
   color: var(--fa-login-rail-text);
   font-size: var(--fa-font-sm);
 }
@@ -84,7 +84,7 @@
 .fa-login-features li {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--fa-space-3);
 }
 
 .fa-login-features .anticon {
@@ -119,7 +119,7 @@
   width: min(400px, 100%);
   background: var(--fa-card-bg);
   border-radius: var(--fa-radius-lg);
-  padding: 32px;
+  padding: var(--fa-space-7);
   box-shadow: var(--fa-shadow-pop);
   border: 1px solid var(--fa-border);
 }
@@ -168,7 +168,7 @@
 }
 
 .fa-login-mobile-brand p {
-  margin: 4px 0 0;
+  margin: var(--fa-space-1) 0 0;
   color: var(--fa-text-2);
   font-size: var(--fa-font-sm);
 }
@@ -177,7 +177,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--fa-space-2);
   margin-top: var(--fa-space-5);
   font-size: var(--fa-font-xs);
   color: var(--fa-muted);
