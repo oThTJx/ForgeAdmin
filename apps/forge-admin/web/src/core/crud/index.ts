@@ -28,7 +28,11 @@ export {
   type RoleNode,
 } from "@/core/crud/role-tree";
 export { renderCrudCell } from "@/core/crud/render-cell";
-export { CrudTableShell } from "@/core/crud/table";
+export {
+  CRUD_PAGE_SIZE_OPTIONS,
+  CrudTableShell,
+  labeledColumnTitle,
+} from "@/core/crud/table";
 export {
   buildCrudOverflowActions,
   buildCrudToolbarActions,

@@ -74,6 +74,10 @@ export {
   type SavedViewVisibility,
 } from "@/core/resources/saved-views";
 export { defaultProTableOptions, mapCrudWriteError } from "@/core/platform/table-ux";
+export {
+  CRUD_PAGE_SIZE_OPTIONS,
+  labeledColumnTitle,
+} from "@/core/crud/table";
 
 export { DIALOG_WIDTHS, isWideFormEditor } from "@/core/platform/dialogs";
 

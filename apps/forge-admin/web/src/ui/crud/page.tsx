@@ -12,6 +12,7 @@ import {
 import {
   buildListQueryString,
   columnLabel,
+  CRUD_PAGE_SIZE_OPTIONS,
   crudResources,
   defaultProTableOptions,
   DIALOG_WIDTHS,
@@ -20,6 +21,7 @@ import {
   fileToBase64,
   filterableColumns,
   hasPermission,
+  labeledColumnTitle,
   listFilterValues,
   listRequestFilters,
   mapCrudWriteError,
@@ -527,11 +529,11 @@ function CrudPage({
     for (const column of visibleColumns) {
       const searchable = searchColumns.some((candidate) => candidate.key === column.key);
       const options = editorOptions(column.editor);
+      const { title, onCell } = labeledColumnTitle(column, tr);
       defs.push({
-        title: columnLabel(column, tr),
+        title,
         dataIndex: column.key,
-        onCell: () =>
-          ({ "data-label": columnLabel(column, tr) }) as TdHTMLAttributes<HTMLTableCellElement>,
+        onCell,
         width: column.width,
         ellipsis: true,
         hideInSearch: !searchable,
@@ -556,11 +558,12 @@ function CrudPage({
         render: (_: unknown, row: Row) => renderCrudCell(column, row, tr, relations[column.key]),
       });
     }
+    const operationsTitle = t("common.operations");
     defs.push({
-      title: t("common.operations"),
+      title: operationsTitle,
       valueType: "option",
       onCell: () =>
-        ({ "data-label": t("common.operations") }) as TdHTMLAttributes<HTMLTableCellElement>,
+        ({ "data-label": operationsTitle }) as TdHTMLAttributes<HTMLTableCellElement>,
       width: tree ? 250 : 290,
       hideInSetting: true,
       hideInSearch: true,
@@ -995,6 +998,7 @@ function CrudPage({
           pageSize={listPage.pageSize}
           total={listTotal}
           showSizeChanger
+          pageSizeOptions={CRUD_PAGE_SIZE_OPTIONS}
           showTotal={(total) => t("common.total", { total })}
           onChange={(current, pageSize) => {
             setListPage({ current, pageSize });
@@ -1038,6 +1042,7 @@ function CrudPage({
                 pageSize: listPage.pageSize,
                 total: listTotal,
                 showSizeChanger: true,
+                pageSizeOptions: CRUD_PAGE_SIZE_OPTIONS,
                 showTotal: (total) => t("common.total", { total }),
               }
         }
