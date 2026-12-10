@@ -22,7 +22,7 @@ See also [`docs/ADR/021-module-bundle-profile.md`](docs/ADR/021-module-bundle-pr
 - Generate and drift-check the explicit host registry from `modules.toml`; do not hand-edit the generated module table.
 - TanStack Query owns page-resource caching and invalidation. New page surfaces use explicit query keys; do not add another resource cache.
 - Prefer conventions + AI-authored code; do not revive `forge generate` / `--wire`. `forge new app` is optional host scaffold only.
-- `apps/forge-admin` = Admin profile (`server` + single `web`) and the **only** product host binary. Frontend: `web/src/spec` → `web/src/admin` → UI. No root `packages/`, no multi-shell `web-*`.
+- `apps/forge-admin` = Admin profile (`server` + single `web`) and the **only** product host binary. Frontend: `app → layout → ui → runtime → core → spec` with pages in `web/src/modules`. Layer rules enforced by `dependency-cruiser` (`check:layers`). No root `packages/`, no multi-shell `web-*`.
 - Additional profiles: `apps/api-minimal`, `apps/worker` are **profile directories only** (no separate `main.rs`); prove the base is not Admin-only via `--profile` / `--role`.
 - Do not add: Temporal History embed, mini Langfuse, mini ORM, second HTTP framework as product features.
 - After structural changes: `powershell -File scripts/check-standards.ps1` and `powershell -File scripts/check-dep-edges.ps1` (plus `node scripts/check-admin-frontends.mjs` for frontend).

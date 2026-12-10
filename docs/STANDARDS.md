@@ -43,7 +43,7 @@
 | `crates/runtime/*` + `crates/adapters/*` | 能力行为与驱动；**不**放产品 Profile 组装 |
 | `apps/forge-admin/` | **Admin Profile**：`server` + `web` + `profile.toml`；**唯一**产品宿主二进制 |
 | `apps/api-minimal/`、`apps/worker/` | **仅** `profile.toml`（+ 可选本地配置）；由同一 `forge-admin` 二进制以 `--profile` / `--role` 启动，**不是**独立 host crate |
-| `apps/forge-admin/web` | 产品唯一前端：`src/spec` → `src/admin` → UI |
+| `apps/forge-admin/web` | 产品唯一前端：`app → layout → ui → runtime → core → spec`；页面在 `src/modules` |
 | `examples/` | 能力切片，不是产品 |
 | `docs/archive/` | 历史研究，不指导现行实现 |
 
@@ -132,14 +132,14 @@ registries and downcast access are forbidden.
 | `CapabilityContribution`（Plan 1+） | 原子 `CapabilityBinding`（descriptor + invoker）；见 [ADR-022](ADR/022-contribution-contract-metadata.md) |
 
 样板 CRUD：[`forge-module-orders`](../crates/modules/forge-module-orders)、[`forge-module-crm`](../crates/modules/forge-module-crm)。  
-产品模块（默认 Admin bundle **不**启用；启用后具备 provider/路由/真实页面/持久化/权限审计）：[`forge-module-distribution`](../crates/modules/forge-module-distribution)、[`forge-module-mall`](../crates/modules/forge-module-mall)、[`forge-module-affiliate`](../crates/modules/forge-module-affiliate)。启用需 host feature + Bundle/Profile；UI 仅在 schema 含对应 `component_key` 时进入 `registry.tsx`（`check-strip-matrix`：base / mall / full）。
+产品模块（默认 Admin bundle **不**启用；启用后具备 provider/路由/真实页面/持久化/权限审计）：[`forge-module-distribution`](../crates/modules/forge-module-distribution)、[`forge-module-mall`](../crates/modules/forge-module-mall)、[`forge-module-affiliate`](../crates/modules/forge-module-affiliate)。启用需 host feature + Bundle/Profile；UI 仅在 schema 含对应 `component_key` 时经 registry glob 激活（`check-strip-matrix`：base / mall / full）。
 
 ### 2.6 权限 / 菜单
 
 - 权限码：`{resource}.{action}`；审计读 `audit.read`。**数据范围不再是权限码**（`{resource}.scope.*` 已删除），由角色属性 `data_scope` 表达（[ADR-028](ADR/028-rbac-role-model.md)）。
 - 授权事实源：菜单/按钮节点。每个已发布权限码必须至少有一个 `menu`/`link`/`button` 节点承载（`tests/menu_coverage.rs` + `tests/rbac_menu_coverage.rs` 兜底）；`dir` 节点不得携带 `permission`。
 - 按钮节点：`button_seed(parent, code, zh, en, sort, owner)`；`menu_type="button"`，父级为 `dir|menu`，必带权限码，不得带路由/显示字段。
-- 菜单：`component_key` 与 `apps/forge-admin/web/src/registry.tsx` 同名；`title_i18n` 用 `i18n_map(zh, en)`。
+- 菜单：`component_key` 与 `apps/forge-admin/web/src/modules/**/meta.ts` 的 `key` 同名（由 `src/runtime/registry.ts` glob 激活）；`title_i18n` 用 `i18n_map(zh, en)`。
 
 ---
 
@@ -168,13 +168,13 @@ registries and downcast access are forbidden.
 
 ## 4. 前端约定
 
-1. **单一产品前端**：仅 `apps/forge-admin/web`（Ant Design Pro）。分层：`src/spec` → `src/admin` → UI。模块 UI 放 `src/admin/modules/<module>`，不新增顶层 `src/modules` 层。
-2. 资源定义在 `web/src/admin`；页面不维护平行 `resources.ts`。
-3. `component_key` 必须在 `registry.tsx` 注册；该文件由 schema 生成、路径不变。未启用模块的 UI 目录不得被导入。跨模块 UI 用 `UiSlotContribution` + `<SlotRenderer slot="…" />`（见 `docs/MODULE-AUTHORING.md`）。`forge-module-*` 只可依赖平台 crate 与其他模块的 `*-api`（负例：`check-dep-edges.ps1 -Fixture bad-module-dep`）。
-4. 文案：`web/src/admin/shell/i18n/{zh-CN,en-US}.ts`，EN/ZH 键对齐。
-5. API：`credentials: "include"`；401 由 `@/admin` 统一回登录。
-6. 导出 `src/shell/manifest.ts`（`schemaChecksum` + `componentKeys`）。
-7. 修改后跑：`pnpm --filter forge-admin-web lint typecheck test build`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`；模块裁剪面跑 `scripts/check-strip-matrix.ps1`（base / mall / full）。
+1. **单一产品前端**：仅 `apps/forge-admin/web`（Ant Design Pro）。分层：`app → layout → ui → runtime → core → spec`；页面在 `src/modules/<域>/<页>/{meta.ts,page.tsx}`。依赖方向由 `dependency-cruiser`（`pnpm --filter forge-admin-web run check:layers`）以 **error** 强制。
+2. 资源定义在 `web/src/core` / `web/src/spec`；页面不维护平行 `resources.ts`。
+3. `component_key` 必须在对应 `meta.ts` 声明，并由 `src/runtime/registry.ts` 经 glob + schema 激活。未启用模块的 UI 不得被导入。跨模块 UI 用 `UiSlotContribution` + `<SlotRenderer slot="…" />`（见 `docs/MODULE-AUTHORING.md`）。`forge-module-*` 只可依赖平台 crate 与其他模块的 `*-api`（负例：`check-dep-edges.ps1 -Fixture bad-module-dep`）。
+4. 文案：`web/src/core/i18n/locales/{en,zh}/*.ts`（按域拆分后合并），EN/ZH 键对齐。
+5. API：`credentials: "include"`；401 由 `@/core` HTTP 客户端统一回登录。
+6. 导出 `src/runtime/manifest.ts`（`schemaChecksum` + `componentKeys`）。
+7. 修改后跑：`pnpm --filter forge-admin-web lint typecheck test build`、`pnpm --filter forge-admin-web run check:layers`、`node scripts/check-admin-frontends.mjs`、`scripts/check-frontend-isolation.sh`；模块裁剪面跑 `scripts/check-strip-matrix.ps1`（base / mall / full）。
 8. **弹窗与浮层**（按任务形态选表面，禁止一律右侧抽屉）：
    - 确认 / 危险操作：工具栏或批量动作用 `App.useApp().modal.confirm`，行内动作用 `Popconfirm`；确认按钮必须 `danger`，`okText` 用动作词（删除 / 停用 / 撤销 / 作废），不得只写“确定”。
    - 确认框只放说明；需要用户输入时用小 `Modal` + `Form`，不得在 `modal.confirm` 里塞 `Input`，也不得用表单弹窗替代确认。
@@ -182,7 +182,7 @@ registries and downcast access are forbidden.
    - 长表单（≥ 9 个文本类字段）或含 `menuTree` / `permissionCodes`：`Drawer` 560 / 720，保留列表上下文。
    - 只读详情：`Drawer` 720；仅少量关键字段用 420。表格型子任务（回收站、字典类型管理）：`Drawer` 720；**表格不放进 Modal**。
    - 全局设置 360；命令面板 `Modal` 560；验证码 `Modal` 400；通知用 `Popover`；超过 12 字段、多步骤或需编辑子表：独立路由页。
-   - 宽度统一取 `src/admin/shell/dialogs.ts` 的 `DIALOG_WIDTHS`；页面直接选 `CrudModalPage` / `CrudDrawerPage`（内部共用表格与表单），禁止运行时按字段数自动推断。
+   - 宽度统一取 `src/core/platform/dialogs.ts` 的 `DIALOG_WIDTHS`；页面直接选 `CrudModalPage` / `CrudDrawerPage`（内部共用表格与表单），禁止运行时按字段数自动推断。
    - 新增资源默认 `CrudModalPage`；长表单或含树选择器用 `CrudDrawerPage`；需要第三种形式时单独写页面，不为个例改共享组件。
    - 使用 `useForm` 的表单弹窗用 `forceRender`；只有无表单实例的状态型弹窗才用 `destroyOnHidden`。
    - 移动端 `< 768px`：Modal 最大宽 `calc(100vw - 16px)`，Drawer 100vw（`src/styles/dialogs.css`）。
@@ -224,7 +224,7 @@ registries and downcast access are forbidden.
 1. `crates/modules/forge-module-<name>/`（`Module` + Contribution + Resource；包名与目录一致）
 2. 根 `Cargo.toml` members + workspace.dependency + `bundles/*.bundle.toml` 行
 3. Profile host：静态依赖 + feature（可选裁剪）；`catalog::describe` / `require_feature` 覆盖新 id
-4. 产品前端：资源/i18n + `registry.tsx` + 页面
+4. 产品前端：资源/i18n + `modules/**/meta.ts` + 页面
 5. 表结构：优先 `MigrationContribution` 片段；历史冻结版本不得改写
 6. 跑：`cargo check -p forge-admin-server`、`scripts/check-standards.ps1`、`scripts/check-dep-edges.ps1`、`node scripts/check-admin-frontends.mjs`
 

@@ -113,15 +113,18 @@ apps/forge-admin/web/src/
   styles/tokens.css   # design tokens
   styles.css          # ordered imports + base primitives
   styles/*.css        # shell, tables, dashboard, forms, auth, responsive
+  app/                # bootstrap, AuthProvider, routes
   layout/             # Admin shell (layout, header, tabs, settings)
-  pages/              # route pages
-  admin/              # runtime (http, auth, resources, i18n)
+  ui/                 # shared UI (CRUD surfaces, SlotRenderer, widgets)
+  runtime/            # registry, manifest, query-client, tabs
+  core/               # http, auth, resources, i18n, CRUD hooks
+  modules/            # one page per dir: <domain>/<page>/{meta.ts,page.tsx}
   spec/               # admin-schema contract
-  components/         # shared widgets (captcha, …)
 ```
 
-Keep product layers `spec → admin → UI`. Do not revive root `packages/` or
-extra `web-*` shells.
+Keep product layers `app → layout → ui → runtime → core → spec` with pages in
+`modules/`. Enforce with `pnpm run check:layers`. Do not revive root
+`packages/`, `src/pages`, `src/admin`, or extra `web-*` shells.
 
 ## Accessibility
 

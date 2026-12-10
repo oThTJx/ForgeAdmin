@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 /**
- * Layer gate with a baseline.
+ * Layer gate (error mode).
  *
- * Rules live in `.dependency-cruiser.cjs` and are `warn`, so the cruise itself
- * always exits 0. This script turns the violation counts into a ratchet: a rule
- * may keep its count or lose violations, never gain them.
+ * Rules live in `.dependency-cruiser.cjs` as `error`. This script fails on any
+ * violation. `--write-baseline` still records the current counts for history.
  *
- *   node scripts/check-layers.mjs                 # compare against the baseline
+ *   node scripts/check-layers.mjs
  *   node scripts/check-layers.mjs --write-baseline
  */
 import { execFileSync } from "node:child_process";
@@ -38,12 +37,20 @@ function cruise() {
     "--output-type",
     "json",
   ];
-  const stdout = execFileSync(process.execPath, args, {
-    cwd: WEB_ROOT,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return JSON.parse(stdout);
+  try {
+    const stdout = execFileSync(process.execPath, args, {
+      cwd: WEB_ROOT,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return JSON.parse(stdout);
+  } catch (err) {
+    // Error-mode depcruise exits non-zero when violations exist; JSON is still on stdout.
+    if (typeof err.stdout === "string" && err.stdout.trim()) {
+      return JSON.parse(err.stdout);
+    }
+    throw err;
+  }
 }
 
 const report = cruise();
@@ -52,12 +59,13 @@ for (const violation of report.summary?.violations ?? []) {
   const rule = violation.rule?.name ?? "unknown";
   counts[rule] = (counts[rule] ?? 0) + 1;
 }
+const total = Object.values(counts).reduce((a, b) => a + b, 0);
 
 if (process.argv.includes("--write-baseline")) {
   const payload = {
     generatedAt: new Date().toISOString().slice(0, 10),
-    note: "Warn-mode baseline. A rule may only go down. Task 30 turns the rules into errors.",
-    total: Object.values(counts).reduce((a, b) => a + b, 0),
+    note: "Error-mode wall. Any violation fails the gate; counts must stay at 0.",
+    total,
     rules: counts,
   };
   fs.mkdirSync(path.dirname(BASELINE), { recursive: true });
@@ -67,33 +75,20 @@ if (process.argv.includes("--write-baseline")) {
   for (const [rule, count] of Object.entries(counts).sort((a, b) => b[1] - a[1])) {
     console.log(`  ${rule.padEnd(28)} ${count}`);
   }
-  process.exit(0);
+  process.exit(total === 0 ? 0 : 1);
 }
 
-if (!fs.existsSync(BASELINE)) {
-  console.error(`missing baseline: ${BASELINE}\nrun with --write-baseline first`);
-  process.exit(2);
-}
-
-const baseline = JSON.parse(fs.readFileSync(BASELINE, "utf8")).rules ?? {};
-const regressions = [];
-const rules = new Set([...Object.keys(baseline), ...Object.keys(counts)]);
-
-for (const rule of [...rules].sort()) {
-  const now = counts[rule] ?? 0;
-  const allowed = baseline[rule] ?? 0;
-  if (now > allowed) {
-    regressions.push(`${rule} ${allowed} → ${now}`);
-    console.log(`✗ ${rule.padEnd(28)} ${now} (baseline ${allowed})`);
-  } else {
-    console.log(`${now < allowed ? "↓" : " "} ${rule.padEnd(28)} ${now} (baseline ${allowed})`);
+if (total > 0) {
+  console.error(`${total} layer violation(s):`);
+  for (const [rule, count] of Object.entries(counts).sort((a, b) => b[1] - a[1])) {
+    console.error(`  ${rule.padEnd(28)} ${count}`);
   }
-}
-
-if (regressions.length) {
-  console.error(`\n${regressions.length} layer rule(s) regressed:`);
-  for (const line of regressions) console.error(`  ${line}`);
+  for (const violation of report.summary?.violations ?? []) {
+    const from = violation.from ?? "?";
+    const to = violation.to ?? "?";
+    console.error(`  - [${violation.rule?.name}] ${from} → ${to}`);
+  }
   process.exit(1);
 }
 
-console.log("\nLAYERS OK.");
+console.log("LAYERS OK.");

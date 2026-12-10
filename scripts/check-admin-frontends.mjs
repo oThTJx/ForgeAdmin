@@ -89,11 +89,6 @@ const MENU_SEED_GLOBS = [
   "crates/modules/forge-module-ai/src/catalog.rs",
 ];
 
-/** Legacy pages/ leftovers allowed until the CRUD engine moves into core/ (S5). */
-const PAGE_ALLOWLIST = new Set([
-  "crud-page.tsx",
-]);
-
 /** Registry keys that are shell-owned (not MenuContribution seeds). */
 const SHELL_ONLY_KEYS = new Set([
   "dashboard",
@@ -544,37 +539,10 @@ function checkWeb(schema) {
     fail(`${WEB.name} orphan registry key "${key}" (no menu seed / schema map)`);
   }
 
-  // Orphan pages: under src/pages but never imported by registry (unless allowlisted).
-  const pagesDir = join(ROOT, base, "src/pages");
-  if (existsSync(pagesDir)) {
-    // Pages are no longer imported by the registry; each module directory's
-    // page.tsx re-exports the implementation it owns (until Task 20 moves it in).
-    const referencedPages = new Set();
-    const modulesDir = join(ROOT, base, "src/modules");
-    const collect = (dir) => {
-      if (!existsSync(dir)) return;
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const target = join(dir, entry.name);
-        if (entry.isDirectory()) collect(target);
-        else if (/\.(tsx|ts)$/.test(entry.name)) {
-          const text = readFileSync(target, "utf8");
-          for (const m of text.matchAll(/@\/pages\/([\w./-]+)/g)) {
-            const stem = m[1].replace(/\.(tsx|ts)$/, "");
-            referencedPages.add(stem);
-            referencedPages.add(`${stem}.tsx`);
-          }
-        }
-      }
-    };
-    collect(modulesDir);
-    for (const name of readdirSync(pagesDir)) {
-      if (!/\.(tsx|ts)$/.test(name)) continue;
-      if (PAGE_ALLOWLIST.has(name)) continue;
-      const stem = name.replace(/\.(tsx|ts)$/, "");
-      if (referencedPages.has(stem) || referencedPages.has(name)) continue;
-      if (registrySrc.includes(`./pages/${stem}`)) continue;
-      fail(`${WEB.name} orphan page src/pages/${name} (no module references it)`);
-    }
+  // src/pages is retired; pages live under src/modules/**/page.tsx.
+  // Layer direction is enforced by dependency-cruiser (`pnpm run check:layers`).
+  if (existsSync(join(ROOT, base, "src/pages")) && hasTrackedContent(`${base}/src/pages`)) {
+    fail(`${WEB.name} must not keep tracked src/pages; move pages into src/modules`);
   }
 
   const srcRoot = join(ROOT, base, "src");

@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-10",
-  "note": "Warn-mode baseline. A rule may only go down. Task 30 turns the rules into errors.",
+  "note": "Error-mode wall. Any violation fails the gate; counts must stay at 0.",
   "total": 0,
   "rules": {}
 }

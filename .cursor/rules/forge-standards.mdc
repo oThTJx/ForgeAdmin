@@ -13,7 +13,7 @@ Follow `docs/STANDARDS.md` (authoritative), `AGENTS.md`, and `docs/AUTHORING.md`
 - All modules: `crates/modules/forge-module-*` (Cargo name = directory; id `forge.module.*`). Inventory: root `modules.toml` (core system/task/storage/messaging/integrations; samples orders/crm/member; ecosystem proofs; profile modules).
 - Bundles: `bundles/*.bundle.toml`. Profiles: `apps/*/profile.toml`; **one** host binary (`forge-admin`).
 - Admin product: `apps/forge-admin/` (`server` + single `web`). `apps/api-minimal` / `apps/worker` are profile dirs only (`--profile` / `--role`), not extra hosts. No `extensions/` / `capabilities/` / `plugins/` trees.
-- Frontend is one package: `apps/forge-admin/web` with layers `src/spec` → `src/admin` → UI. No root `packages/`, no multi-shell `web-*`.
+- Frontend is one package: `apps/forge-admin/web` with layers `app → layout → ui → runtime → core → spec`; pages in `src/modules`. No root `packages/`, no multi-shell `web-*`.
 
 ## Modules / host
 
@@ -22,7 +22,7 @@ Follow `docs/STANDARDS.md` (authoritative), `AGENTS.md`, and `docs/AUTHORING.md`
 - Profile enable without Cargo feature fails closed. Feature only trims binary size.
 - Host: `ModuleAppBuilder` → `ModuleRegistration` → migrate → start → bind Shared* → `finish()` one Container. Split wiring under `server/src/wiring/`; do not grow a God Assembler or a second request DI graph.
 - Permissions `{resource}.{action}`; scopes `{resource}.scope.dept|all`.
-- Menus need `component_key` + `title_i18n` + `owner_id`; register keys in `apps/forge-admin/web/src/registry.tsx`.
+- Menus need `component_key` + `title_i18n` + `owner_id`; declare keys in `apps/forge-admin/web/src/modules/**/meta.ts` (registry glob activates).
 
 ## Authz / CRUD runtime
 
@@ -33,10 +33,10 @@ Follow `docs/STANDARDS.md` (authoritative), `AGENTS.md`, and `docs/AUTHORING.md`
 
 ## Frontend
 
-- Product-local layers under `apps/forge-admin/web/src/{spec,admin}`; import via `@/spec` / `@/admin`.
-- Run `node scripts/check-admin-frontends.mjs` and `scripts/check-frontend-isolation.sh`.
-- Registry + `src/shell/manifest.ts` (schema checksum); resources/i18n live in `src/admin`.
-- Do not revive root `packages/admin-*` or additional `web-*` shells.
+- Product-local layers under `apps/forge-admin/web/src/{app,layout,ui,runtime,core,modules,spec}`; import via `@/spec` / `@/core` / `@/runtime` / `@/modules` / `@/ui` / `@/layout` / `@/app`.
+- Run `pnpm --filter forge-admin-web run check:layers`, `node scripts/check-admin-frontends.mjs`, and `scripts/check-frontend-isolation.sh`.
+- Registry + `src/runtime/manifest.ts` (schema checksum); resources/i18n live in `src/core`.
+- Do not revive root `packages/admin-*`, `src/pages`, `src/admin`, or additional `web-*` shells.
 
 ## Do not
 
