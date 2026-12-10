@@ -20,8 +20,8 @@
 | 单测 | `$env:NODE_OPTIONS="--max-old-space-size=6144"; pnpm --pm-on-fail=ignore --filter forge-admin-web exec vitest run --maxWorkers=4` |
 | 依赖图 | `pnpm --pm-on-fail=ignore --filter forge-admin-web exec depcruise src --config .dependency-cruiser.cjs` |
 | 契约门禁 | `node scripts/check-admin-frontends.mjs` |
-| 前端隔离 | `pwsh -NoProfile -File scripts/check-frontend-isolation.ps1` |
-| 仓库规范 | `pwsh -NoProfile -File scripts/check-standards.ps1` |
+| 前端隔离 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-frontend-isolation.ps1` |
+| 仓库规范 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-standards.ps1` |
 | 构建 | `pnpm --pm-on-fail=ignore --filter forge-admin-web build` |
 | 装/卸依赖 | `pnpm --pm-on-fail=ignore --filter forge-admin-web add -D <pkg>` / `remove <pkg>` |
 
@@ -44,8 +44,8 @@ pnpm --filter forge-admin-web exec tsc --noEmit
 pnpm --filter forge-admin-web exec vitest run
 pnpm --filter forge-admin-web exec depcruise src --config .dependency-cruiser.cjs   # 违规数 ≤ 基线
 node scripts/check-admin-frontends.mjs
-pwsh -NoProfile -File scripts/check-frontend-isolation.ps1
-pwsh -NoProfile -File scripts/check-standards.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-frontend-isolation.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-standards.ps1
 ```
 
 端到端（`ui-golden-path.mjs` / `ui-check.mjs`，在 `apps/forge-admin/web/scripts/`）**不属于**阶段门槛，只在 S3、S4 结束人工各跑一次并留证。
@@ -167,8 +167,8 @@ Expected: 生成 `docs/superpowers/baselines/2026-12-10-frontend-depcruise-basel
 pnpm --filter forge-admin-web exec tsc --noEmit
 pnpm --filter forge-admin-web exec vitest run
 node scripts/check-admin-frontends.mjs
-pwsh -NoProfile -File scripts/check-frontend-isolation.ps1
-pwsh -NoProfile -File scripts/check-standards.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-frontend-isolation.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-standards.ps1
 ```
 
 Expected: 全部通过（本任务未改产品代码）。
@@ -419,8 +419,8 @@ Expected: 输出 `generated …/runtime/registry.ts (40 keys; …)`；`src/regis
 pnpm --filter forge-admin-web exec tsc --noEmit
 pnpm --filter forge-admin-web exec vitest run
 node scripts/check-admin-frontends.mjs
-pwsh -NoProfile -File scripts/check-frontend-isolation.ps1
-pwsh -NoProfile -File scripts/check-standards.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-frontend-isolation.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-standards.ps1
 ```
 
 - [ ] **Step 5: Commit**
@@ -990,7 +990,7 @@ git commit -m "refactor(web): compose resource pages from crud primitives"
 ```bash
 pnpm --filter forge-admin-web exec vitest run tests/admin/i18n-coverage.test.ts
 node scripts/check-admin-frontends.mjs
-pwsh -NoProfile -File scripts/check-standards.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-standards.ps1
 ```
 
 Expected: 逐键深查仍成立；门禁 OK。
@@ -1054,8 +1054,8 @@ pnpm --filter forge-admin-web exec tsc --noEmit
 pnpm --filter forge-admin-web exec vitest run
 pnpm --filter forge-admin-web exec depcruise src --config .dependency-cruiser.cjs
 node scripts/check-admin-frontends.mjs
-pwsh -NoProfile -File scripts/check-frontend-isolation.ps1
-pwsh -NoProfile -File scripts/check-standards.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-frontend-isolation.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-standards.ps1
 ```
 
 - [ ] **Step 5: Commit**
