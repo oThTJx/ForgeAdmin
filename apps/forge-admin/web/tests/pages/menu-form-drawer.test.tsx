@@ -49,8 +49,10 @@ describe("MenuFormDrawer", () => {
       </I18nextProvider>,
     );
 
-    expect(screen.getByLabelText("Badge dot")).toBeTruthy();
-    expect(screen.getByLabelText("Badge text")).toBeTruthy();
+    // Optional fields carry the shared "(optional)" marker, so match the label
+    // by prefix rather than by exact text.
+    expect(screen.getByLabelText(/^Badge dot/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Badge text/)).toBeTruthy();
     expect(screen.getByText("Query parameters")).toBeTruthy();
     expect(screen.getByText("Add query parameter")).toBeTruthy();
   });

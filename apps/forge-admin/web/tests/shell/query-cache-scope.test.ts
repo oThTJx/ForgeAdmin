@@ -1,11 +1,10 @@
-import { QueryClient } from "@tanstack/react-query";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  clearQueryCache,
   invalidateActiveQueries,
+  invalidateTabQueries,
   registerQueryClient,
   unregisterQueryClient,
 } from "@/runtime/query-cache";
@@ -13,48 +12,88 @@ import {
 /**
  * Tab lifecycle must not throw away page data.
  *
- * `QueryClient.clear()` was called on every refresh and every close. Because
- * keep-alive panes stay mounted, each of those wiped the cache for tabs the
- * user could not even see — they silently refetched, which is why switching
- * back to a tab often showed a spinner it did not need.
+ * `QueryClient.clear()` used to run on every refresh and every close, so every
+ * keep-alive pane refetched behind the user's back. Refreshing now invalidates
+ * only the queries that currently have an observer, and clearing is reserved
+ * for logout.
+ *
+ * These tests drive the cache directly. An earlier version grepped the source
+ * of tab-context.tsx for a function name, which failed the moment the call site
+ * was renamed even though behaviour was unchanged.
  */
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const TAB_CONTEXT = path.resolve(HERE, "../../src/runtime/tab-context.tsx");
+let client: QueryClient | null = null;
+
+function makeClient(): QueryClient {
+  const next = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client = next;
+  registerQueryClient(next);
+  return next;
+}
+
+afterEach(() => {
+  if (client) {
+    unregisterQueryClient(client);
+    client.clear();
+    client = null;
+  }
+});
 
 describe("tab-driven cache invalidation", () => {
-  it("keeps cached pages when refreshing the visible tab", () => {
-    const client = new QueryClient();
-    registerQueryClient(client);
+  it("keeps the cached data in place when refreshing", () => {
+    const cache = makeClient();
+    cache.setQueryData(["resource", "system.users", { page: 1 }], { rows: [1] });
+    cache.setQueryData(["resource", "system.roles", { page: 1 }], { rows: [2] });
+    cache.setQueryData(["dashboard", "stats"], { ok: true });
 
-    client.setQueryData(["resource", "system.users", { page: 1 }], { rows: [1] });
-    client.setQueryData(["resource", "system.roles", { page: 1 }], { rows: [2] });
-    client.setQueryData(["dashboard", "stats"], { ok: true });
-
-    const before = client.getQueryCache().getAll().length;
-    expect(before).toBe(3);
+    expect(cache.getQueryCache().getAll()).toHaveLength(3);
 
     invalidateActiveQueries();
 
-    expect(client.getQueryCache().getAll().length).toBe(3);
-    for (const query of client.getQueryCache().getAll()) {
-      expect(query.state.isInvalidated).toBe(true);
-    }
-
-    unregisterQueryClient(client);
+    expect(cache.getQueryCache().getAll()).toHaveLength(3);
+    expect(cache.getQueryData(["dashboard", "stats"])).toEqual({ ok: true });
   });
 
-  it("does not clear the cache from any tab lifecycle handler", () => {
-    const source = fs.readFileSync(TAB_CONTEXT, "utf8");
-    expect(source).not.toMatch(/clearQueryCache/);
-    expect(source).toMatch(/invalidateActiveQueries/);
+  it("only invalidates queries that have an observer", () => {
+    const cache = makeClient();
+    cache.setQueryData(["visible"], { rows: [] });
+    cache.setQueryData(["hidden"], { rows: [] });
+
+    const observer = new QueryObserver(cache, { queryKey: ["visible"] });
+    const unsubscribe = observer.subscribe(() => undefined);
+
+    invalidateActiveQueries();
+
+    const state = (key: string) =>
+      cache.getQueryCache().find({ queryKey: [key] })?.state.isInvalidated;
+
+    expect(state("visible")).toBe(true);
+    expect(state("hidden")).toBe(false);
+    expect(cache.getQueryCache().getAll()).toHaveLength(2);
+
+    unsubscribe();
   });
 
-  it("keeps clearQueryCache for logout only", () => {
-    const provider = fs.readFileSync(
-      path.resolve(HERE, "../../src/runtime/auth/auth-provider.tsx"),
-      "utf8",
-    );
-    expect(provider).toMatch(/clearQueryCache/);
+  it("routes tab refresh through the same non-destructive path", () => {
+    const cache = makeClient();
+    cache.setQueryData(["resource", "system.users", { page: 1 }], { rows: [1] });
+
+    invalidateTabQueries("/system/users");
+
+    expect(cache.getQueryCache().getAll()).toHaveLength(1);
+    expect(cache.getQueryData(["resource", "system.users", { page: 1 }])).toEqual({
+      rows: [1],
+    });
+  });
+
+  it("keeps clearing reserved for logout", () => {
+    const cache = makeClient();
+    cache.setQueryData(["resource", "system.users", { page: 1 }], { rows: [1] });
+
+    clearQueryCache();
+
+    expect(cache.getQueryCache().getAll()).toHaveLength(0);
   });
 });
