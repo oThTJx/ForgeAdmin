@@ -9,7 +9,7 @@ import {
   menuNodeToWrite,
   toRoleTreeData,
   validateMenuDraft,
-} from "../../src/pages/menus/menu-admin-model";
+} from "../../src/modules/system/menus/menu-admin-model";
 
 describe("menu-admin-model", () => {
   const rows = [

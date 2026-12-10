@@ -1,1 +1,6 @@
-export { ParamsPage as default } from "@/pages/params";
+import { paramsResource } from "@/core";
+import { CrudModalPage } from "@/pages/crud-page";
+
+export default function ParamsPage() {
+  return <CrudModalPage resource={paramsResource} />;
+}

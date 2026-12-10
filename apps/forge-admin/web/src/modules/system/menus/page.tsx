@@ -1,1 +1,70 @@
-export { MenusPage as default } from "@/pages/menus";
+import type { MenuNode } from "@/core/menu/model";
+import { Button } from "antd";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { AdminPage } from "@/ui/AdminPage";
+import { AdminState } from "@/ui/AdminState";
+import { ListSurfacePending } from "@/ui/list-surface";
+import { MenuFormDrawer } from "./MenuFormDrawer";
+import { MenuTreeTable } from "./MenuTreeTable";
+import { useMenusList } from "./use-menus-admin";
+
+export default function MenusPage() {
+  const { t } = useTranslation();
+  const { data = [], isLoading, isError, error, refetch, isFetching } = useMenusList();
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<MenuNode | null>(null);
+  const [parentId, setParentId] = useState<string | null | undefined>(null);
+
+  const onCreate = (nextParent?: string | null) => {
+    setEditing(null);
+    setParentId(nextParent ?? null);
+    setOpen(true);
+  };
+
+  const onEdit = (row: MenuNode) => {
+    setEditing(row);
+    setParentId(row.parent_id);
+    setOpen(true);
+  };
+
+  const showInitialPending = isLoading && data.length === 0;
+
+  return (
+    <AdminPage title={t("menus.title")} subtitle={t("menus.subtitle")}>
+      {showInitialPending ? (
+        <div className="fa-card fa-table-card">
+          <ListSurfacePending />
+        </div>
+      ) : isError ? (
+        <div className="fa-card fa-table-card">
+          <AdminState
+            tone="error"
+            title={t("common.loadFailed")}
+            description={(error as Error)?.message}
+            action={
+              <Button type="link" onClick={() => void refetch()}>
+                {t("common.retry")}
+              </Button>
+            }
+          />
+        </div>
+      ) : (
+        <MenuTreeTable
+          rows={data}
+          refreshing={isFetching}
+          onRefresh={() => void refetch()}
+          onCreate={onCreate}
+          onEdit={onEdit}
+        />
+      )}
+      <MenuFormDrawer
+        open={open}
+        rows={data}
+        editing={editing}
+        parentId={parentId}
+        onClose={() => setOpen(false)}
+      />
+    </AdminPage>
+  );
+}

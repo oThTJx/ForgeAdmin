@@ -17,7 +17,7 @@ const OPERATOR_PAGES: { id: string; path: string }[] = [
   { id: "login-logs", path: "pages/login-logs.tsx" },
   { id: "members", path: "pages/members.tsx" },
   { id: "server-monitor", path: "pages/server-monitor.tsx" },
-  { id: "dicts", path: "pages/dicts.tsx" },
+  { id: "dicts", path: "modules/system/dicts/page.tsx" },
   { id: "messaging-campaigns", path: "admin/modules/messaging/campaigns.tsx" },
   { id: "messaging-inbox", path: "admin/modules/messaging/inbox.tsx" },
   { id: "messaging-deliveries", path: "admin/modules/messaging/deliveries.tsx" },

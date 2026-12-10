@@ -153,7 +153,7 @@ describe("department write payload", () => {
 });
 
 describe("protected user rows", () => {
-  // Mirrors `pages/users.tsx::isProtectedUser`: only the seeded builtin account.
+  // Mirrors `modules/system/users/page.tsx::isProtectedUser`: only the seeded builtin account.
   const isProtected = (row: Record<string, unknown>) =>
     row.username === "admin" || row.id === "admin";
 
