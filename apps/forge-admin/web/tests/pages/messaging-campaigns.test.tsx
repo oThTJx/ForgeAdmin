@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import { Activity } from "react";
 import { I18nextProvider } from "react-i18next";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../src/i18n";
 import { MessagingCampaignsPage } from "../../src/admin/modules/messaging/campaigns";
@@ -23,7 +24,19 @@ vi.mock("@/forge-client", () => ({
     messagingSuppressions: channelMocks.suppressions,
     sendMessagingCampaign: (body: unknown, idempotencyKey?: string) =>
       sendCampaign(body, idempotencyKey),
+    messagingCampaign: async (id: string) => ({
+      data: { id, title: "", body: "", level: "info", status: "draft", audience_kind: "all", created_at_unix: 0 },
+      stats: { total: 0, pending: 0, sent: 0, failed: 0, skipped: 0 },
+    }),
+    systemUsers: async () => ({ data: [], total: 0 }),
+    systemRoles: async () => ({ data: [], total: 0 }),
+    systemDepts: async () => ({ data: [], total: 0 }),
   },
+}));
+
+vi.mock("@/admin", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/admin")>()),
+  useIdentity: () => ({ data: { permissions: ["*"] } }),
 }));
 
 describe("MessagingCampaignsPage", () => {
@@ -69,15 +82,17 @@ describe("MessagingCampaignsPage", () => {
     "requires a final audience confirmation before sending a broadcast",
     async () => {
       render(
-        <QueryClientProvider client={new QueryClient()}>
-          <I18nextProvider i18n={i18n}>
-            <ConfigProvider>
-              <App>
-                <MessagingCampaignsPage />
-              </App>
-            </ConfigProvider>
-          </I18nextProvider>
-        </QueryClientProvider>,
+        <MemoryRouter>
+          <QueryClientProvider client={new QueryClient()}>
+            <I18nextProvider i18n={i18n}>
+              <ConfigProvider>
+                <App>
+                  <MessagingCampaignsPage />
+                </App>
+              </ConfigProvider>
+            </I18nextProvider>
+          </QueryClientProvider>
+        </MemoryRouter>,
       );
 
       await waitFor(() => expect(listCampaigns).toHaveBeenCalled());
@@ -104,17 +119,19 @@ describe("MessagingCampaignsPage", () => {
   it("does not repeat campaign reference reads when an Activity pane resumes", async () => {
     const queryClient = new QueryClient();
     const tree = (mode: "visible" | "hidden") => (
-      <QueryClientProvider client={queryClient}>
-        <I18nextProvider i18n={i18n}>
-          <ConfigProvider>
-            <App>
-              <Activity mode={mode}>
-                <MessagingCampaignsPage />
-              </Activity>
-            </App>
-          </ConfigProvider>
-        </I18nextProvider>
-      </QueryClientProvider>
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <I18nextProvider i18n={i18n}>
+            <ConfigProvider>
+              <App>
+                <Activity mode={mode}>
+                  <MessagingCampaignsPage />
+                </Activity>
+              </App>
+            </ConfigProvider>
+          </I18nextProvider>
+        </QueryClientProvider>
+      </MemoryRouter>
     );
 
     const view = render(tree("visible"));

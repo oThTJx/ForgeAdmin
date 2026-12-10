@@ -212,6 +212,13 @@ export {
   type AdminApi,
   type AdminApiHttpClient,
   type AuditQuery,
+  type MessagingCampaignRow,
+  type MessagingCategoryCount,
+  type MessagingDeliveryRow,
+  type MessagingDeliveryStats,
+  type MessagingDeptOption,
+  type MessagingRoleOption,
+  type MessagingUserOption,
 } from "./shell/admin-api";
 
 export {

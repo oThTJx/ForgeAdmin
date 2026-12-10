@@ -52,6 +52,7 @@ export function NotificationBell() {
         wsRef.current = ws;
         ws.onmessage = () => {
           void load();
+          window.dispatchEvent(new Event("forge:messaging"));
         };
         ws.onclose = () => {
           wsRef.current = null;

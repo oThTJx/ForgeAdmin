@@ -45,6 +45,60 @@ export type AuditQuery = {
 
 export type AdminApi = ReturnType<typeof createAdminApi>;
 
+export type MessagingCategoryCount = {
+  category: string;
+  total: number;
+  unread: number;
+};
+
+export type MessagingDeliveryStats = {
+  total: number;
+  pending: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+};
+
+export type MessagingCampaignRow = {
+  id: string;
+  title: string;
+  body: string;
+  level: string;
+  link?: string | null;
+  category?: string;
+  status: string;
+  audience_kind: string;
+  audience_json?: { ids?: string[] };
+  channels_json?: string[];
+  created_by?: string | null;
+  created_at_unix: number;
+  sent_at_unix?: number | null;
+  stats?: MessagingDeliveryStats;
+};
+
+export type MessagingDeliveryRow = {
+  id: string;
+  campaign_id?: string | null;
+  notification_id?: string | null;
+  user_id: string;
+  channel: string;
+  address?: string | null;
+  status: string;
+  error?: string | null;
+  attempts: number;
+  updated_at_unix: number;
+  title?: string | null;
+  body?: string | null;
+};
+
+export type MessagingUserOption = { id: string; username: string; status?: string };
+export type MessagingRoleOption = { id: string; name: string };
+export type MessagingDeptOption = {
+  id: string;
+  parent_id?: string | null;
+  name: string;
+};
+
 export type RunRow = {
   id: string;
   kind: string;
@@ -87,19 +141,36 @@ export function createAdminApi(client: AdminApiHttpClient) {
     monitor: () => client.get<MonitorSnapshot>("/admin/system/monitor"),
     ready: () => client.get<{ status?: string }>("/ready"),
 
-    messagingInbox: (query: { start?: number; limit?: number; unreadOnly?: boolean } = {}) => {
+    messagingInbox: (
+      query: {
+        start?: number;
+        limit?: number;
+        unreadOnly?: boolean;
+        category?: string;
+        q?: string;
+      } = {},
+    ) => {
       const qs = new URLSearchParams();
       qs.set("_start", String(query.start ?? 0));
       qs.set("_limit", String(query.limit ?? 50));
       if (query.unreadOnly) qs.set("unread", "1");
-      return client.get<ListEnvelope<NotificationRow> & { unread?: number }>(
-        `/admin/messaging/inbox?${qs}`,
-      );
+      if (query.category) qs.set("category", query.category);
+      if (query.q?.trim()) qs.set("q", query.q.trim());
+      return client.get<
+        ListEnvelope<NotificationRow> & {
+          unread?: number;
+          categories?: MessagingCategoryCount[];
+        }
+      >(`/admin/messaging/inbox?${qs}`);
     },
     markMessagingInboxRead: (ids: string[]) =>
       client.post<{ updated?: number }>("/admin/messaging/inbox/read", { ids }),
     markMessagingInboxUnread: (ids: string[]) =>
       client.post<{ updated?: number }>("/admin/messaging/inbox/unread", { ids }),
+    deleteMessagingInbox: (ids: string[]) =>
+      client.post<{ deleted?: number }>("/admin/messaging/inbox/delete", { ids }),
+    clearReadMessagingInbox: () =>
+      client.post<{ deleted?: number }>("/admin/messaging/inbox/clear-read"),
     assignMessagingInbox: (ids: string[], userId: string) =>
       client.post<{ updated?: number }>("/admin/messaging/inbox/assign", {
         ids,
@@ -107,32 +178,34 @@ export function createAdminApi(client: AdminApiHttpClient) {
       }),
     markAllMessagingInboxRead: () =>
       client.post<{ updated?: number }>("/admin/messaging/inbox/read-all"),
-    messagingDeliveries: (query: {
-      start?: number;
-      limit?: number;
-      campaignId?: string;
-    } = {}) => {
+    messagingDeliveries: (
+      query: {
+        start?: number;
+        limit?: number;
+        campaignId?: string;
+        status?: string;
+      } = {},
+    ) => {
       const qs = new URLSearchParams();
       qs.set("_start", String(query.start ?? 0));
       qs.set("_limit", String(query.limit ?? 50));
       if (query.campaignId) qs.set("campaign_id", query.campaignId);
+      if (query.status) qs.set("status", query.status);
       return client.get<
-        ListEnvelope<{
-          id: string;
-          campaign_id?: string | null;
-          user_id: string;
-          channel: string;
-          address?: string | null;
-          status: string;
-          error?: string | null;
-          attempts: number;
-          updated_at_unix: number;
-        }>
+        ListEnvelope<MessagingDeliveryRow> & {
+          stats?: MessagingDeliveryStats;
+        }
       >(`/admin/messaging/deliveries?${qs}`);
     },
-    exportMessagingDeliveries: (query: { campaignId?: string } = {}) => {
+    retryMessagingDeliveries: (ids: string[]) =>
+      client.post<{
+        data: { retried: number; failed: number; skipped: number };
+        truncated?: boolean;
+      }>("/admin/messaging/deliveries/retry", { ids }),
+    exportMessagingDeliveries: (query: { campaignId?: string; status?: string } = {}) => {
       const qs = new URLSearchParams();
       if (query.campaignId) qs.set("campaign_id", query.campaignId);
+      if (query.status) qs.set("status", query.status);
       const text = qs.toString();
       return client.blob(`/admin/messaging/deliveries/export${text ? `?${text}` : ""}`);
     },
@@ -178,28 +251,28 @@ export function createAdminApi(client: AdminApiHttpClient) {
           sms_disabled_reason?: string | null;
         };
       }>("/admin/messaging/channels"),
-    messagingCampaigns: (query: { start?: number; limit?: number } = {}) => {
+    messagingCampaigns: (
+      query: { start?: number; limit?: number; status?: string; q?: string } = {},
+    ) => {
       const qs = new URLSearchParams();
       qs.set("_start", String(query.start ?? 0));
       qs.set("_limit", String(query.limit ?? 50));
-      return client.get<
-        ListEnvelope<{
-          id: string;
-          title: string;
-          body: string;
-          level: string;
-          status: string;
-          audience_kind: string;
-          created_at_unix: number;
-          sent_at_unix?: number | null;
-        }>
-      >(`/admin/messaging/campaigns?${qs}`);
+      if (query.status) qs.set("status", query.status);
+      if (query.q?.trim()) qs.set("q", query.q.trim());
+      return client.get<ListEnvelope<MessagingCampaignRow>>(
+        `/admin/messaging/campaigns?${qs}`,
+      );
     },
+    messagingCampaign: (id: string) =>
+      client.get<{ data: MessagingCampaignRow; stats: MessagingDeliveryStats }>(
+        `/admin/messaging/campaigns/${encodeURIComponent(id)}`,
+      ),
     previewMessagingCampaign: (body: {
       title: string;
       body: string;
       level?: string;
       link?: string;
+      category?: string;
       audience: { kind: string; ids?: string[] };
       channels?: string[];
       draft_id?: string;
@@ -213,8 +286,10 @@ export function createAdminApi(client: AdminApiHttpClient) {
       body: string;
       level?: string;
       link?: string;
+      category?: string;
       audience: { kind: string; ids?: string[] };
       channels?: string[];
+      draft_id?: string;
     }) =>
       client.post<{ data: { id: string; status: string } }>(
         "/admin/messaging/campaigns",
@@ -225,6 +300,7 @@ export function createAdminApi(client: AdminApiHttpClient) {
       body: string;
       level?: string;
       link?: string;
+      category?: string;
       audience: { kind: string; ids?: string[] };
       channels?: string[];
       draft_id?: string;
@@ -237,6 +313,20 @@ export function createAdminApi(client: AdminApiHttpClient) {
         `/admin/messaging/campaigns/${encodeURIComponent(id)}/cancel`,
         {},
       ),
+    retryMessagingCampaignFailed: (id: string) =>
+      client.post<{
+        data: { retried: number; failed: number; skipped: number };
+        truncated?: boolean;
+      }>(`/admin/messaging/campaigns/${encodeURIComponent(id)}/retry-failed`, {}),
+
+    systemUsers: (q?: string) =>
+      client.get<ListEnvelope<MessagingUserOption>>(
+        `/admin/users?_limit=50${q?.trim() ? `&q=${encodeURIComponent(q.trim())}` : ""}`,
+      ),
+    systemRoles: () =>
+      client.get<{ data: MessagingRoleOption[]; total: number }>("/admin/roles?_limit=200"),
+    systemDepts: () =>
+      client.get<{ data: MessagingDeptOption[]; total: number }>("/admin/depts?_limit=500"),
 
     sessions: () => client.get<{ data: SessionRow[] }>("/admin/sessions"),
     kickSession: (id: string) =>

@@ -1,0 +1,193 @@
+/* ---------- messaging: inbox / campaigns / deliveries ---------- */
+
+.fa-inbox-toolbar,
+.fa-campaign-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--fa-space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--fa-space-3);
+}
+
+.fa-inbox-toolbar .ant-tabs {
+  flex: 1;
+  min-width: 280px;
+  margin-bottom: 0;
+}
+
+.fa-inbox-toolbar .ant-tabs-nav {
+  margin-bottom: 0;
+}
+
+.fa-inbox-search {
+  width: 240px;
+}
+
+.fa-inbox-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fa-inbox-bulkbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fa-space-3);
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-bottom: var(--fa-space-3);
+  border-radius: var(--fa-radius-sm);
+  background: var(--fa-code-bg);
+}
+
+.fa-inbox-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fa-inbox-title.is-unread {
+  font-weight: 600;
+}
+
+.fa-inbox-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ant-color-primary, #1677ff);
+  flex: none;
+}
+
+.fa-inbox-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fa-space-2);
+}
+
+.fa-inbox-detail .ant-typography {
+  margin-bottom: 0;
+}
+
+.fa-inbox-detail-meta {
+  font-size: var(--fa-font-xs);
+}
+
+.fa-inbox-detail-body {
+  margin-top: var(--fa-space-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.fa-inbox-detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--fa-space-2);
+  flex-wrap: wrap;
+}
+
+.fa-campaign-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fa-campaign-progress .ant-progress {
+  margin: 0;
+  line-height: 1;
+}
+
+.fa-campaign-stats,
+.fa-delivery-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--fa-space-3);
+}
+
+.fa-delivery-stats {
+  margin-bottom: var(--fa-space-4);
+}
+
+.fa-campaign-detail-section {
+  margin-top: var(--fa-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--fa-space-2);
+}
+
+.fa-campaign-detail-body {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.fa-audience-field {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fa-space-3);
+  padding: 6px 10px;
+  border: 1px solid var(--ant-color-border, #d9d9d9);
+  border-radius: var(--fa-radius-sm);
+  background: var(--ant-color-bg-container, #fff);
+}
+
+.fa-audience-field-values {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 24px;
+  align-items: center;
+}
+
+.fa-audience-field-values .ant-tag {
+  margin-inline-end: 0;
+}
+
+.fa-audience-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fa-space-3);
+}
+
+.fa-audience-picker-list {
+  max-height: min(420px, 50vh);
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--ant-color-border, #d9d9d9);
+  border-radius: var(--fa-radius-sm);
+}
+
+.fa-audience-picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fa-audience-picker-group .ant-checkbox-wrapper {
+  margin-inline-start: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: var(--fa-radius-sm);
+}
+
+.fa-audience-picker-group .ant-checkbox-wrapper:hover {
+  background: var(--fa-code-bg);
+}
+
+.fa-audience-picker-label {
+  flex: 1;
+}
+
+.fa-audience-picker-id {
+  font-size: var(--fa-font-xs);
+  font-family: var(--fa-font-mono, monospace);
+}
+
+.fa-audience-picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

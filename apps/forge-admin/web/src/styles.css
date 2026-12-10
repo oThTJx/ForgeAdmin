@@ -9,6 +9,7 @@
 @import "./styles/forms.css";
 @import "./styles/dialogs.css";
 @import "./styles/notifications.css";
+@import "./styles/messaging.css";
 @import "./styles/settings.css";
 @import "./styles/command-palette.css";
 @import "./styles/login.css";

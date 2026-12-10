@@ -1,21 +1,36 @@
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { DIALOG_WIDTHS, newIdempotencyKey } from "@/admin";
+import {
+  DIALOG_WIDTHS,
+  hasPermission,
+  newIdempotencyKey,
+  timeAgo,
+  useIdentity,
+  type MessagingCampaignRow,
+  type MessagingDeliveryStats,
+  type MessagingDeptOption,
+  type MessagingRoleOption,
+} from "@/admin";
 import { adminQueryKeys } from "@/admin/query/keys";
 import { queryPolicy } from "@/admin/query/policies";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Alert,
   App,
   Button,
+  Descriptions,
+  Drawer,
   Form,
   Input,
   Modal,
   Popconfirm,
+  Progress,
   Select,
   Space,
+  Statistic,
   Table,
   Tag,
 } from "antd";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminPage } from "../../../components/AdminPage";
 import { AdminState } from "../../../components/AdminState";
@@ -23,25 +38,37 @@ import { adminApi } from "../../../forge-client";
 import { ListSurfacePending } from "../../../shell/list-surface";
 import { tableLoading } from "../../../shell/table-loading";
 import { useAsyncResource } from "../../../shell/use-async-resource";
+import { useTabs } from "../../../tab-context";
+import { AudiencePickerDialog, type DeptNode, type PickerOption } from "./AudiencePicker";
 
-type CampaignRow = {
-  id: string;
-  title: string;
-  body: string;
-  level: string;
-  status: string;
-  audience_kind: string;
-  created_at_unix: number;
-  sent_at_unix?: number | null;
+const CATEGORIES = ["announce", "system", "ops", "biz", "security"] as const;
+const STATUS_VALUES = ["draft", "queued", "sending", "sent", "failed", "cancelled"] as const;
+const STATUS_COLOR: Record<string, string> = {
+  draft: "default",
+  queued: "processing",
+  sending: "processing",
+  sent: "success",
+  failed: "error",
+  cancelled: "warning",
 };
+
+type CampaignRow = MessagingCampaignRow;
+
+type AudienceKind = "all" | "users" | "roles" | "depts";
 
 type CampaignForm = {
   title: string;
   body: string;
   level?: string;
   link?: string;
-  audienceKind: "all" | "users";
-  userIds?: string;
+  category?: string;
+  audienceKind: AudienceKind;
+  userIds?: string[];
+  userIdsRaw?: string;
+  roleIds?: string[];
+  roleIdsRaw?: string;
+  deptIds?: string[];
+  deptIdsRaw?: string;
   channels: string[];
 };
 
@@ -52,24 +79,52 @@ type SuppressionRow = {
   reason?: string | null;
 };
 
-function buildAudience(values: CampaignForm) {
-  const ids = (values.userIds ?? "")
+function toDeptTree(rows: MessagingDeptOption[]): DeptNode[] {
+  const map = new Map<string, DeptNode>();
+  for (const row of rows) map.set(row.id, { ...row, children: [] });
+  const roots: DeptNode[] = [];
+  for (const node of map.values()) {
+    const parent = node.parent_id ? map.get(node.parent_id) : undefined;
+    if (parent && parent !== node) parent.children.push(node);
+    else roots.push(node);
+  }
+  return roots;
+}
+
+function splitIds(raw?: string): string[] {
+  return (raw ?? "")
     .split(/[\s,]+/)
     .map((value) => value.trim())
     .filter(Boolean);
-  return values.audienceKind === "users"
-    ? { kind: "users" as const, ids }
-    : { kind: "all" as const };
 }
 
 export function MessagingCampaignsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { message, modal } = App.useApp();
+  const { openTab } = useTabs();
   const queryClient = useQueryClient();
+  const { data: identity } = useIdentity<{ permissions?: string[] }>();
+  const permissions = identity?.permissions ?? [];
+  const allowCreate =
+    hasPermission(permissions, "messaging.campaign", "create") ||
+    hasPermission(permissions, "messaging.campaign", "send");
+  const allowSend = hasPermission(permissions, "messaging.campaign", "send");
+  const canScopeAll = hasPermission(permissions, "messaging.campaign.scope", "all");
+  const canScopeDept =
+    canScopeAll || hasPermission(permissions, "messaging.campaign.scope", "dept");
+  const audienceOptions = [
+    ...(canScopeAll ? [{ value: "all", label: t("messaging.audienceAll") }] : []),
+    { value: "users", label: t("messaging.audienceUsers") },
+    { value: "roles", label: t("messaging.audienceRoles") },
+    ...(canScopeDept ? [{ value: "depts", label: t("messaging.audienceDepts") }] : []),
+  ];
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [previewText, setPreviewText] = useState<string | null>(null);
   const [draftId, setDraftId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<CampaignRow | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string>("");
+  const [keyword, setKeyword] = useState("");
   const [suppressOpen, setSuppressOpen] = useState(false);
   const [suppressSaving, setSuppressSaving] = useState(false);
   const [page, setPage] = useState(1);
@@ -77,16 +132,28 @@ export function MessagingCampaignsPage() {
   const [form] = Form.useForm<CampaignForm>();
   const [suppressForm] = Form.useForm<{ channel: string; address: string; reason?: string }>();
   const idempotencyKeyRef = useRef(newIdempotencyKey());
+  const audienceKind = Form.useWatch("audienceKind", form);
+  const watchedField =
+    audienceKind === "users" ? "userIds" : audienceKind === "roles" ? "roleIds" : "deptIds";
+  const selectedAudienceIds = (Form.useWatch(watchedField, form) as string[] | undefined) ?? [];
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const [userOptions, setUserOptions] = useState<PickerOption[]>([]);
+  const [roleOptions, setRoleOptions] = useState<PickerOption[]>([]);
+  const [deptTree, setDeptTree] = useState<DeptNode[]>([]);
+  const [denied, setDenied] = useState({ users: false, roles: false, depts: false });
 
   const resource = useAsyncResource(
-    ["messaging", "campaigns", page, pageSize],
+    ["messaging", "campaigns", page, pageSize, statusFilter, keyword],
     useCallback(
       () =>
         adminApi.messagingCampaigns({
           start: (page - 1) * pageSize,
           limit: pageSize,
+          status: statusFilter || undefined,
+          q: keyword || undefined,
         }),
-      [page, pageSize],
+      [keyword, page, pageSize, statusFilter],
     ),
     { data: [] as CampaignRow[], total: 0 },
     { onError: (text) => message.error(text) },
@@ -105,14 +172,68 @@ export function MessagingCampaignsPage() {
     ...queryPolicy.reference,
   });
   const smsEnabled = channelsQuery.data?.data?.sms !== false;
-  const smsDisabledReason =
-    channelsQuery.data?.data?.sms_disabled_reason ?? null;
+  const smsDisabledReason = channelsQuery.data?.data?.sms_disabled_reason ?? null;
   const suppressions = (suppressionsQuery.data?.data ?? []) as SuppressionRow[];
   const refreshSuppressions = useCallback(async () => {
     await queryClient.invalidateQueries({
       queryKey: adminQueryKeys.messaging.suppressions(),
     });
   }, [queryClient]);
+  const refreshCampaignOptions = useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: ["admin", "messaging", "campaign-options"],
+    });
+  }, [queryClient]);
+  const audienceLabels = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const option of userOptions) map.set(option.value, option.label);
+    for (const option of roleOptions) map.set(option.value, option.label);
+    const walk = (nodes: DeptNode[]) => {
+      for (const node of nodes) {
+        map.set(node.id, node.name);
+        walk(node.children);
+      }
+    };
+    walk(deptTree);
+    return map;
+  }, [deptTree, roleOptions, userOptions]);
+
+  const loadAudienceOptions = useCallback(async () => {
+    adminApi
+      .systemUsers("")
+      .then((res) =>
+        setUserOptions(
+          (res.data ?? []).map((user) => ({ value: user.id, label: user.username })),
+        ),
+      )
+      .catch(() => setDenied((prev) => ({ ...prev, users: true })));
+    adminApi
+      .systemRoles()
+      .then((res) =>
+        setRoleOptions(
+          (res.data ?? []).map((role: MessagingRoleOption) => ({
+            value: role.id,
+            label: role.name,
+          })),
+        ),
+      )
+      .catch(() => setDenied((prev) => ({ ...prev, roles: true })));
+    adminApi
+      .systemDepts()
+      .then((res) => setDeptTree(toDeptTree(res.data ?? [])))
+      .catch(() => setDenied((prev) => ({ ...prev, depts: true })));
+  }, []);
+
+  const searchUsers = useCallback(async (term: string) => {
+    try {
+      const res = await adminApi.systemUsers(term);
+      setUserOptions(
+        (res.data ?? []).map((user) => ({ value: user.id, label: user.username })),
+      );
+    } catch {
+      setDenied((prev) => ({ ...prev, users: true }));
+    }
+  }, []);
 
   const addSuppression = async () => {
     const values = await suppressForm.validateFields();
@@ -144,29 +265,99 @@ export function MessagingCampaignsPage() {
     }
   };
 
-  const openComposer = () => {
-    form.setFieldsValue({
-      level: "info",
-      audienceKind: "all",
-      channels: ["in_app"],
-    });
+  const openComposer = (row?: CampaignRow) => {
+    form.resetFields();
     idempotencyKeyRef.current = newIdempotencyKey();
-    setDraftId(null);
     setPreviewText(null);
+    setDraftId(row?.id ?? null);
+    if (row) {
+      const kind = (["all", "users", "roles", "depts"] as const).includes(
+        row.audience_kind as AudienceKind,
+      )
+        ? (row.audience_kind as AudienceKind)
+        : "all";
+      const ids = row.audience_json?.ids ?? [];
+      form.setFieldsValue({
+        title: row.title,
+        body: row.body,
+        level: row.level || "info",
+        link: row.link ?? undefined,
+        category: row.category || "announce",
+        audienceKind: kind,
+        userIds: kind === "users" ? ids : undefined,
+        userIdsRaw: kind === "users" ? ids.join(",") : undefined,
+        roleIds: kind === "roles" ? ids : undefined,
+        roleIdsRaw: kind === "roles" ? ids.join(",") : undefined,
+        deptIds: kind === "depts" ? ids : undefined,
+        deptIdsRaw: kind === "depts" ? ids.join(",") : undefined,
+        channels: row.channels_json?.length ? row.channels_json : ["in_app"],
+      });
+    } else {
+      form.setFieldsValue({
+        level: "info",
+        category: "announce",
+        audienceKind: canScopeAll ? "all" : "users",
+        channels: ["in_app"],
+      });
+    }
     setOpen(true);
+    void loadAudienceOptions();
   };
+
+  const resolveAudience = (values: CampaignForm) => {
+    switch (values.audienceKind) {
+      case "users":
+        return {
+          kind: "users" as const,
+          ids: denied.users ? splitIds(values.userIdsRaw) : (values.userIds ?? []),
+        };
+      case "roles":
+        return {
+          kind: "roles" as const,
+          ids: denied.roles ? splitIds(values.roleIdsRaw) : (values.roleIds ?? []),
+        };
+      case "depts":
+        return {
+          kind: "depts" as const,
+          ids: denied.depts ? splitIds(values.deptIdsRaw) : (values.deptIds ?? []),
+        };
+      default:
+        return { kind: "all" as const, ids: [] as string[] };
+    }
+  };
+
+  const audiencePayload = (values: CampaignForm) => {
+    const audience = resolveAudience(values);
+    return audience.kind === "all"
+      ? { kind: "all" as const }
+      : { kind: audience.kind, ids: audience.ids };
+  };
+
+  const validateAudience = (kind: AudienceKind, ids: string[]) => {
+    if (kind !== "all" && ids.length === 0) {
+      message.error(t("messaging.audienceRequired"));
+      return false;
+    }
+    return true;
+  };
+
+  const baseBody = (values: CampaignForm) => ({
+    title: values.title,
+    body: values.body,
+    level: values.level || "info",
+    link: values.link || undefined,
+    category: values.category || "announce",
+    channels: values.channels?.length ? values.channels : ["in_app"],
+  });
 
   const preview = async () => {
     const values = await form.validateFields();
-    const audience = buildAudience(values);
+    const audience = resolveAudience(values);
+    if (!validateAudience(audience.kind, audience.ids)) return;
     try {
       const res = await adminApi.previewMessagingCampaign({
-        title: values.title,
-        body: values.body,
-        level: values.level || "info",
-        link: values.link || undefined,
-        audience,
-        channels: values.channels?.length ? values.channels : ["in_app"],
+        ...baseBody(values),
+        audience: audiencePayload(values),
         draft_id: draftId ?? undefined,
       });
       const sample = (res.data?.sample ?? []).join(", ") || "—";
@@ -183,19 +374,18 @@ export function MessagingCampaignsPage() {
 
   const saveDraft = async () => {
     const values = await form.validateFields();
-    const audience = buildAudience(values);
+    const audience = resolveAudience(values);
+    if (!validateAudience(audience.kind, audience.ids)) return;
     setSubmitting(true);
     try {
       const res = await adminApi.saveMessagingCampaignDraft({
-        title: values.title,
-        body: values.body,
-        level: values.level || "info",
-        link: values.link || undefined,
-        audience,
-        channels: values.channels?.length ? values.channels : ["in_app"],
+        ...baseBody(values),
+        audience: audiencePayload(values),
+        draft_id: draftId ?? undefined,
       });
       setDraftId(res.data?.id ?? null);
       message.success(t("messaging.draftSaved"));
+      refreshCampaignOptions();
       await resource.reload();
     } catch (error) {
       message.error((error as Error).message);
@@ -204,20 +394,30 @@ export function MessagingCampaignsPage() {
     }
   };
 
+  const audienceLabel = (audience: { kind: string; ids: string[] }) => {
+    switch (audience.kind) {
+      case "users":
+        return t("messaging.audienceUsersCount", { count: audience.ids.length });
+      case "roles":
+        return t("messaging.audienceRolesCount", { count: audience.ids.length });
+      case "depts":
+        return t("messaging.audienceDeptsCount", { count: audience.ids.length });
+      default:
+        return t("messaging.audienceAll");
+    }
+  };
+
   const send = async () => {
     const values = await form.validateFields();
-    const audience = buildAudience(values);
-    const ids = audience.kind === "users" ? (audience.ids ?? []) : [];
-    const audienceLabel =
-      audience.kind === "all"
-        ? t("messaging.audienceAll")
-        : t("messaging.audienceUsersCount", { count: ids.length });
+    const audience = resolveAudience(values);
+    if (!validateAudience(audience.kind, audience.ids)) return;
+    const label = audienceLabel(audience);
 
     modal.confirm({
       title: t("messaging.confirmTitle"),
       content: (
         <div className="fa-campaign-confirm">
-          <p>{t("messaging.confirmBody", { audience: audienceLabel })}</p>
+          <p>{t("messaging.confirmBody", { audience: label })}</p>
           {previewText ? <p className="fa-muted">{previewText}</p> : null}
           <strong>{values.title}</strong>
           <p className="fa-muted">{values.body}</p>
@@ -231,12 +431,8 @@ export function MessagingCampaignsPage() {
         try {
           await adminApi.sendMessagingCampaign(
             {
-              title: values.title,
-              body: values.body,
-              level: values.level || "info",
-              link: values.link || undefined,
-              audience,
-              channels: values.channels?.length ? values.channels : ["in_app"],
+              ...baseBody(values),
+              audience: audiencePayload(values),
               draft_id: draftId ?? undefined,
             },
             idempotencyKeyRef.current,
@@ -246,6 +442,7 @@ export function MessagingCampaignsPage() {
           form.resetFields();
           setDraftId(null);
           setPreviewText(null);
+          refreshCampaignOptions();
           await resource.reload();
         } catch (error) {
           message.error((error as Error).message);
@@ -268,6 +465,8 @@ export function MessagingCampaignsPage() {
         try {
           await adminApi.cancelMessagingCampaign(row.id);
           message.success(t("messaging.cancelled"));
+          if (detail?.id === row.id) setDetail(null);
+          refreshCampaignOptions();
           await resource.reload();
         } catch (error) {
           message.error((error as Error).message);
@@ -275,6 +474,149 @@ export function MessagingCampaignsPage() {
         }
       },
     });
+  };
+
+  const retryFailed = async (row: CampaignRow) => {
+    try {
+      const res = await adminApi.retryMessagingCampaignFailed(row.id);
+      message.success(
+        t("messaging.retryDone", {
+          retried: res.data?.retried ?? 0,
+          failed: res.data?.failed ?? 0,
+          skipped: res.data?.skipped ?? 0,
+        }),
+      );
+      if (res.truncated) message.warning(t("messaging.retryTruncated"));
+      refreshCampaignOptions();
+      await resource.reload({ silent: true });
+      const fresh = await adminApi.messagingCampaign(row.id);
+      setDetail((prev) =>
+        prev && prev.id === row.id ? { ...fresh.data, stats: fresh.stats } : prev,
+      );
+    } catch (error) {
+      message.error((error as Error).message);
+    }
+  };
+
+  const openDetail = (row: CampaignRow) => {
+    setDetail(row);
+    adminApi
+      .messagingCampaign(row.id)
+      .then((res) =>
+        setDetail((prev) =>
+          prev && prev.id === row.id ? { ...res.data, stats: res.stats } : prev,
+        ),
+      )
+      .catch(() => undefined);
+  };
+
+  const audienceText = (row: CampaignRow) => {
+    const kind = row.audience_kind;
+    const count = row.audience_json?.ids?.length ?? 0;
+    if (kind === "users") return t("messaging.audienceUsersCount", { count });
+    if (kind === "roles") return t("messaging.audienceRolesCount", { count });
+    if (kind === "depts") return t("messaging.audienceDeptsCount", { count });
+    return t("messaging.audienceAll");
+  };
+
+  const progress = (stats?: MessagingDeliveryStats) => {
+    if (!stats || stats.total === 0) {
+      return <span className="fa-muted">—</span>;
+    }
+    const percent = Math.round((stats.sent / stats.total) * 100);
+    return (
+      <div className="fa-campaign-progress">
+        <Progress
+          percent={percent}
+          size="small"
+          status={stats.failed > 0 ? "exception" : "normal"}
+        />
+        <span className="fa-muted">
+          {t("messaging.progressSummary", {
+            sent: stats.sent,
+            total: stats.total,
+            failed: stats.failed,
+          })}
+        </span>
+      </div>
+    );
+  };
+
+  const canCancel = (row: CampaignRow) =>
+    ["draft", "queued", "sending"].includes(row.status);
+
+  const audienceField = (kind: AudienceKind) =>
+    kind === "users" ? "userIds" : kind === "roles" ? "roleIds" : "deptIds";
+  const audienceRawField = (kind: AudienceKind) =>
+    kind === "users" ? "userIdsRaw" : kind === "roles" ? "roleIdsRaw" : "deptIdsRaw";
+
+  const renderAudienceEditor = () => {
+    if (!audienceKind || audienceKind === "all") return null;
+    if (denied[audienceKind]) {
+      return (
+        <Form.Item
+          name={audienceRawField(audienceKind)}
+          label={t("messaging.audience")}
+          rules={[{ required: true }]}
+          extra={t("messaging.audienceIdFallback")}
+        >
+          <Input placeholder={t("messaging.audienceIdPlaceholder")} />
+        </Form.Item>
+      );
+    }
+    const field = audienceField(audienceKind);
+    const ids = selectedAudienceIds;
+    const hint =
+      audienceKind === "users"
+        ? t("messaging.audienceUsersHint")
+        : audienceKind === "roles"
+          ? t("messaging.audienceRolesHint")
+          : t("messaging.audienceDeptsHint");
+    return (
+      <Form.Item label={t("messaging.audience")} required>
+        <Form.Item name={field} hidden>
+          <Input type="hidden" />
+        </Form.Item>
+        <div className="fa-audience-field">
+          <div className="fa-audience-field-values">
+            {ids.length ? (
+              ids.map((id) => (
+                <Tag
+                  key={id}
+                  closable
+                  onClose={(event) => {
+                    event.preventDefault();
+                    form.setFieldsValue({
+                      [field]: ids.filter((item) => item !== id),
+                    });
+                  }}
+                >
+                  {audienceLabels.get(id) ?? id}
+                </Tag>
+              ))
+            ) : (
+              <span className="fa-muted">{hint}</span>
+            )}
+          </div>
+          <Button size="small" onClick={() => setPickerOpen(true)}>
+            {t("messaging.audiencePick")}
+          </Button>
+        </div>
+      </Form.Item>
+    );
+  };
+
+  const renderStats = (stats?: MessagingDeliveryStats) => {
+    if (!stats) return null;
+    return (
+      <div className="fa-campaign-stats">
+        <Statistic title={t("messaging.statTotal")} value={stats.total} />
+        <Statistic title={t("messaging.statSent")} value={stats.sent} />
+        <Statistic title={t("messaging.statFailed")} value={stats.failed} />
+        <Statistic title={t("messaging.statPending")} value={stats.pending} />
+        <Statistic title={t("messaging.statSkipped")} value={stats.skipped} />
+      </div>
+    );
   };
 
   return (
@@ -289,27 +631,58 @@ export function MessagingCampaignsPage() {
       }
       extra={
         <Space wrap>
+          {allowCreate ? (
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => openComposer()}>
+              {t("messaging.compose")}
+            </Button>
+          ) : null}
           <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={openComposer}
+            icon={<ReloadOutlined />}
+            loading={resource.loading}
+            onClick={() => void resource.reload()}
           >
-            {t("messaging.compose")}
-          </Button>
-          <Button icon={<ReloadOutlined />} loading={resource.loading} onClick={() => void resource.reload()}>
             {t("common.refresh")}
           </Button>
         </Space>
       }
     >
       <div className="fa-card fa-table-card">
+        <div className="fa-campaign-toolbar">
+          <Select
+            allowClear
+            value={statusFilter || undefined}
+            placeholder={t("messaging.statusFilter")}
+            style={{ width: 150 }}
+            onChange={(value) => {
+              setStatusFilter(value ?? "");
+              setPage(1);
+            }}
+            options={STATUS_VALUES.map((status) => ({
+              value: status,
+              label: t(`messaging.statusValues.${status}`),
+            }))}
+          />
+          <Input.Search
+            allowClear
+            placeholder={t("messaging.campaignSearch")}
+            defaultValue={keyword}
+            style={{ width: 240 }}
+            onChange={(event) => {
+              if (!event.target.value) {
+                setKeyword("");
+                setPage(1);
+              }
+            }}
+            onSearch={(value) => {
+              setKeyword(value.trim());
+              setPage(1);
+            }}
+          />
+        </div>
         <Table<CampaignRow>
           className="fa-protable"
           rowKey="id"
-          loading={tableLoading(
-            resource.loading,
-            resource.initialLoading && !hasRows,
-          )}
+          loading={tableLoading(resource.loading, resource.initialLoading && !hasRows)}
           dataSource={rows}
           scroll={{ x: "max-content" }}
           pagination={{
@@ -332,7 +705,9 @@ export function MessagingCampaignsPage() {
                   tone="error"
                   title={t("common.loadFailed")}
                   description={resource.error}
-                  action={<Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>}
+                  action={
+                    <Button onClick={() => void resource.reload()}>{t("common.retry")}</Button>
+                  }
                 />
               ) : (
                 <AdminState
@@ -341,43 +716,76 @@ export function MessagingCampaignsPage() {
                 />
               ),
           }}
+          onRow={(row) => ({
+            onClick: () => openDetail(row),
+            style: { cursor: "pointer" },
+          })}
           columns={[
             { title: t("messaging.title"), dataIndex: "title" },
             {
+              title: t("messaging.category"),
+              dataIndex: "category",
+              width: 100,
+              render: (value?: string) => (
+                <Tag bordered={false}>
+                  {t(`messaging.categoryValues.${value || "announce"}`, {
+                    defaultValue: value || "announce",
+                  })}
+                </Tag>
+              ),
+            },
+            {
               title: t("messaging.status"),
               dataIndex: "status",
-              width: 120,
+              width: 100,
               render: (status: string) => (
-                <Tag>{t(`messaging.statusValues.${status}`, { defaultValue: status })}</Tag>
+                <Tag color={STATUS_COLOR[status]}>{t(`messaging.statusValues.${status}`)}</Tag>
               ),
             },
             {
               title: t("messaging.audience"),
               dataIndex: "audience_kind",
-              width: 120,
-              render: (audience: string) =>
-                audience === "all"
-                  ? t("messaging.audienceAll")
-                  : t("messaging.audienceUsers"),
+              width: 130,
+              render: (_: unknown, row) => audienceText(row),
             },
             {
-              title: t("messaging.level"),
-              dataIndex: "level",
-              width: 100,
-              render: (level: string) => (
-                <Tag>{t(`messaging.levelValues.${level}`, { defaultValue: level })}</Tag>
-              ),
+              title: t("messaging.progress"),
+              dataIndex: "stats",
+              width: 200,
+              render: (_: unknown, row) => progress(row.stats),
+            },
+            {
+              title: t("messaging.createdAt"),
+              dataIndex: "created_at_unix",
+              width: 150,
+              render: (ts?: number) =>
+                ts ? timeAgo(ts, i18n.language as "zh-CN" | "en-US") : "—",
+            },
+            {
+              title: t("messaging.sentAt"),
+              dataIndex: "sent_at_unix",
+              width: 150,
+              render: (ts?: number | null) =>
+                ts ? timeAgo(ts, i18n.language as "zh-CN" | "en-US") : "—",
             },
             {
               title: t("common.operations"),
               key: "actions",
-              width: 100,
-              render: (_: unknown, row: CampaignRow) =>
-                ["draft", "queued", "sending"].includes(row.status) ? (
-                  <Button type="link" danger onClick={() => cancelCampaign(row)}>
-                    {t("messaging.cancelCampaign")}
-                  </Button>
-                ) : null,
+              width: 150,
+              render: (_: unknown, row) => (
+                <Space size={4} onClick={(event) => event.stopPropagation()}>
+                  {allowCreate && row.status === "draft" ? (
+                    <Button type="link" size="small" onClick={() => openComposer(row)}>
+                      {t("messaging.editDraft")}
+                    </Button>
+                  ) : null}
+                  {allowSend && canCancel(row) ? (
+                    <Button type="link" size="small" danger onClick={() => cancelCampaign(row)}>
+                      {t("messaging.cancelCampaign")}
+                    </Button>
+                  ) : null}
+                </Space>
+              ),
             },
           ]}
         />
@@ -396,9 +804,7 @@ export function MessagingCampaignsPage() {
           size="small"
           pagination={false}
           dataSource={suppressions}
-          locale={{
-            emptyText: t("messaging.suppressionsEmpty"),
-          }}
+          locale={{ emptyText: t("messaging.suppressionsEmpty") }}
           columns={[
             {
               title: t("messaging.channel"),
@@ -463,38 +869,148 @@ export function MessagingCampaignsPage() {
         </Form>
       </Modal>
 
+      <Drawer
+        open={Boolean(detail)}
+        width={DIALOG_WIDTHS.detailDrawer}
+        title={t("messaging.campaignDetailTitle")}
+        onClose={() => setDetail(null)}
+        footer={
+          detail ? (
+            <Space wrap>
+              {allowCreate && detail.status === "draft" ? (
+                <Button onClick={() => openComposer(detail)}>{t("messaging.editDraft")}</Button>
+              ) : null}
+              <Button
+                onClick={() => {
+                  setDetail(null);
+                  openTab(
+                    `/ops/messaging/deliveries?campaign_id=${encodeURIComponent(detail.id)}`,
+                  );
+                }}
+              >
+                {t("messaging.viewDeliveries")}
+              </Button>
+              {allowSend && (detail.stats?.failed ?? 0) > 0 ? (
+                <Button onClick={() => void retryFailed(detail)}>
+                  {t("messaging.retryFailed")}
+                </Button>
+              ) : null}
+              {allowSend && canCancel(detail) ? (
+                <Button danger onClick={() => cancelCampaign(detail)}>
+                  {t("messaging.cancelCampaign")}
+                </Button>
+              ) : null}
+            </Space>
+          ) : null
+        }
+      >
+        {detail ? (
+          <div className="fa-campaign-detail">
+            <Descriptions column={1} size="small" bordered>
+              <Descriptions.Item label={t("messaging.title")}>{detail.title}</Descriptions.Item>
+              <Descriptions.Item label={t("messaging.category")}>
+                {t(`messaging.categoryValues.${detail.category || "announce"}`, {
+                  defaultValue: detail.category || "announce",
+                })}
+              </Descriptions.Item>
+              <Descriptions.Item label={t("messaging.status")}>
+                <Tag color={STATUS_COLOR[detail.status]}>
+                  {t(`messaging.statusValues.${detail.status}`)}
+                </Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label={t("messaging.level")}>
+                {t(`messaging.levelValues.${detail.level}`, { defaultValue: detail.level })}
+              </Descriptions.Item>
+              <Descriptions.Item label={t("messaging.audience")}>
+                {audienceText(detail)}
+              </Descriptions.Item>
+              <Descriptions.Item label={t("messaging.channels")}>
+                {(detail.channels_json ?? [])
+                  .map((ch) => t(`messaging.channelValues.${ch}`, { defaultValue: ch }))
+                  .join(" / ") || "—"}
+              </Descriptions.Item>
+              <Descriptions.Item label={t("messaging.createdAt")}>
+                {new Date(detail.created_at_unix * 1000).toLocaleString(i18n.language)}
+              </Descriptions.Item>
+              <Descriptions.Item label={t("messaging.sentAt")}>
+                {detail.sent_at_unix
+                  ? new Date(detail.sent_at_unix * 1000).toLocaleString(i18n.language)
+                  : "—"}
+              </Descriptions.Item>
+            </Descriptions>
+            <section className="fa-campaign-detail-section">
+              <strong>{t("messaging.body")}</strong>
+              <p className="fa-campaign-detail-body">{detail.body}</p>
+            </section>
+            <section className="fa-campaign-detail-section">
+              <strong>{t("messaging.deliveryOverview")}</strong>
+              {renderStats(detail.stats)}
+            </section>
+          </div>
+        ) : null}
+      </Drawer>
+
+      <AudiencePickerDialog
+        open={pickerOpen && Boolean(audienceKind) && audienceKind !== "all"}
+        kind={
+          audienceKind === "users" || audienceKind === "roles" || audienceKind === "depts"
+            ? audienceKind
+            : "users"
+        }
+        width={DIALOG_WIDTHS.formModal}
+        title={t("messaging.audiencePickTitle")}
+        value={selectedAudienceIds}
+        users={userOptions}
+        roles={roleOptions}
+        depts={deptTree}
+        onSearchUsers={(term) => void searchUsers(term)}
+        onCancel={() => setPickerOpen(false)}
+        onConfirm={(ids) => {
+          if (audienceKind && audienceKind !== "all") {
+            form.setFieldsValue({ [audienceField(audienceKind)]: ids });
+          }
+          setPickerOpen(false);
+        }}
+      />
+
       <Modal
-        title={t("messaging.compose")}
+        title={draftId ? t("messaging.editDraftTitle") : t("messaging.compose")}
         width={DIALOG_WIDTHS.formModal}
         open={open}
         onCancel={() => setOpen(false)}
         footer={
           <Space wrap>
             <Button onClick={() => setOpen(false)}>{t("common.cancel")}</Button>
-            <Button onClick={() => void preview()}>{t("messaging.preview")}</Button>
-            <Button loading={submitting} onClick={() => void saveDraft()}>
-              {t("messaging.saveDraft")}
-            </Button>
-            <Button type="primary" loading={submitting} onClick={() => void send()}>
-              {t("messaging.send")}
-            </Button>
+            {allowCreate ? (
+              <>
+                <Button onClick={() => void preview()}>{t("messaging.preview")}</Button>
+                <Button loading={submitting} onClick={() => void saveDraft()}>
+                  {t("messaging.saveDraft")}
+                </Button>
+              </>
+            ) : null}
+            {allowSend ? (
+              <Button type="primary" loading={submitting} onClick={() => void send()}>
+                {t("messaging.send")}
+              </Button>
+            ) : null}
           </Space>
         }
         forceRender
       >
         <Form<CampaignForm> form={form} layout="vertical">
-          <Form.Item
-            name="title"
-            label={t("messaging.title")}
-            rules={[{ required: true }]}
-          >
+          <Form.Item name="category" label={t("messaging.category")}>
+            <Select
+              options={CATEGORIES.map((category) => ({
+                value: category,
+                label: t(`messaging.categoryValues.${category}`),
+              }))}
+            />
+          </Form.Item>
+          <Form.Item name="title" label={t("messaging.title")} rules={[{ required: true }]}>
             <Input />
           </Form.Item>
-          <Form.Item
-            name="body"
-            label={t("messaging.body")}
-            rules={[{ required: true }]}
-          >
+          <Form.Item name="body" label={t("messaging.body")} rules={[{ required: true }]}>
             <Input.TextArea rows={4} />
           </Form.Item>
           <Form.Item name="level" label={t("messaging.level")}>
@@ -514,26 +1030,9 @@ export function MessagingCampaignsPage() {
             label={t("messaging.audience")}
             rules={[{ required: true }]}
           >
-            <Select
-              options={[
-                { value: "all", label: t("messaging.audienceAll") },
-                { value: "users", label: t("messaging.audienceUsers") },
-              ]}
-            />
+            <Select options={audienceOptions} />
           </Form.Item>
-          <Form.Item noStyle shouldUpdate={(prev, next) => prev.audienceKind !== next.audienceKind}>
-            {({ getFieldValue }) =>
-              getFieldValue("audienceKind") === "users" ? (
-                <Form.Item
-                  name="userIds"
-                  label={t("messaging.userIds")}
-                  rules={[{ required: true }]}
-                >
-                  <Input.TextArea rows={2} placeholder="admin, user-1" />
-                </Form.Item>
-              ) : null
-            }
-          </Form.Item>
+          {renderAudienceEditor()}
           <Form.Item name="channels" label={t("messaging.channels")}>
             <Select
               mode="multiple"
@@ -547,7 +1046,11 @@ export function MessagingCampaignsPage() {
             />
           </Form.Item>
           {!smsEnabled && smsDisabledReason ? (
-            <p className="fa-muted">{t("messaging.smsDisabled", { reason: smsDisabledReason })}</p>
+            <Alert
+              type="info"
+              showIcon
+              message={t("messaging.smsDisabled", { reason: smsDisabledReason })}
+            />
           ) : null}
           {previewText ? <p className="fa-muted">{previewText}</p> : null}
         </Form>

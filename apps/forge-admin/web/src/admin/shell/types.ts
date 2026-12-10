@@ -108,6 +108,9 @@ export type NotificationRow = {
   body: string;
   level?: "info" | "warning" | "success" | string;
   link?: string | null;
+  category?: string;
+  campaign_id?: string | null;
+  source_module?: string | null;
   read_at_unix?: number | null;
   created_at_unix?: number;
 };
