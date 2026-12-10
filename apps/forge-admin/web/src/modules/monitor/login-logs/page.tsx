@@ -14,7 +14,7 @@ type LoginLogInput = {
   q?: string;
 };
 
-export function LoginLogsPage() {
+export default function LoginLogsPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const actionRef = useRef<ActionType>(null);

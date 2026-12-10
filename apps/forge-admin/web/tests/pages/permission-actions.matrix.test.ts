@@ -25,7 +25,7 @@ const GATES: {
   },
   {
     id: "sessions",
-    path: "pages/sessions.tsx",
+    path: "modules/monitor/sessions/page.tsx",
     needles: [
       'hasPermission(permissions, "system.session", "kick")',
       "allowKick",

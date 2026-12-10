@@ -19,7 +19,7 @@ import { useAsyncResource } from "@/runtime/use-async-resource";
 
 const PAGE_SIZE = 50;
 
-export function AuditPage() {
+export default function AuditPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const [page, setPage] = useState(1);

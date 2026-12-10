@@ -15,7 +15,7 @@ import { ListSurfacePending } from "@/ui/list-surface";
 import { tableLoading } from "@/runtime/table-loading";
 import { useAsyncResource } from "@/runtime/use-async-resource";
 
-export function SessionsPage() {
+export default function SessionsPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const { data: identity } = useIdentity<{ permissions?: string[] }>();

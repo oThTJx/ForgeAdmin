@@ -4,7 +4,7 @@ import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import { ServerMonitorPage } from "../../src/pages/server-monitor";
+import ServerMonitorPage from "../../src/modules/monitor/server/page";
 
 const mocks = vi.hoisted(() => ({
   monitorRequest: vi.fn(() => new Promise(() => undefined)),

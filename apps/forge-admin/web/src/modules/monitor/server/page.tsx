@@ -33,7 +33,7 @@ import { usePolling } from "@/runtime/use-polling";
 
 type DiskRow = MonitorSnapshot["disks"][number];
 
-export function ServerMonitorPage() {
+export default function ServerMonitorPage() {
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const [refreshedAt, setRefreshedAt] = useState<number>(0);
