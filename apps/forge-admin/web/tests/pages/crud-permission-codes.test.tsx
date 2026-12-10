@@ -2,15 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { usePermissionCodes } from "../../src/pages/crud/use-permission-codes";
+import { bindCrudHttp } from "@/core/crud/http";
+import { usePermissionCodes } from "@/core/crud/use-permission-codes";
 
 const permissionCodes = vi.hoisted(() => vi.fn());
-
-vi.mock("@/runtime/forge-client", () => ({
-  adminApi: {
-    permissionCodes,
-  },
-}));
 
 function Probe() {
   const { codes, reload } = usePermissionCodes();
@@ -29,6 +24,11 @@ describe("usePermissionCodes", () => {
     permissionCodes.mockReset().mockResolvedValue({
       data: ["system.user.read"],
     });
+    bindCrudHttp({
+      get: permissionCodes,
+      post: vi.fn(),
+      del: vi.fn(),
+    } as never);
   });
 
   it("shares one request across consumers and reloads explicitly", async () => {

@@ -25,7 +25,6 @@ import {
   formColumns,
   hasPermission,
   isWideFormEditor,
-  permissionParts,
   listFilterValues,
   listRequestFilters,
   mapCrudWriteError,
@@ -36,30 +35,21 @@ import {
   type ColumnDef,
   type AuditRow,
   type CrudResource,
-  type FieldEditor,
-  type MenuNode,
-  type SelectOption,
 } from "@/core";
-import { shellManifest } from "@/runtime/manifest";
 import {
   App,
   Button,
   Descriptions,
   Form,
   Input,
-  InputNumber,
   Modal,
   Pagination,
   Select,
   Space,
-  Switch,
   Table,
   Tag,
   Timeline,
-  TreeSelect,
   Typography,
-  Tree,
-  type TreeDataNode,
 } from "antd";
 import {
   useCallback,
@@ -85,7 +75,7 @@ import {
   useCompactLayout,
   type ResourceCardField,
 } from "@/ui/compact";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   relationOptionsKey,
   type ResourceListInput,
@@ -93,15 +83,13 @@ import {
 } from "@/core/query/resource-keys";
 import { ListSurfacePending } from "@/ui/list-surface";
 import { tableLoading } from "@/runtime/table-loading";
+import {
+  EditorField,
+  editorOptions,
+  loadRelationOptions,
+} from "@/core/crud/fields";
 import { useCrudList } from "@/core/crud/use-crud-list";
 import { buildCrudOverflowActions } from "./crud/toolbar-actions";
-import {
-  buildRoleTree,
-  selectableNodeIds,
-  type RoleLocale,
-  type RoleNode,
-} from "./crud/role-tree";
-import { usePermissionCodes } from "./crud/use-permission-codes";
 
 type Row = Record<string, unknown>;
 type Mode = "create" | "edit";
@@ -136,10 +124,6 @@ function relationColumns(resource: CrudResource): ColumnDef[] {
     .slice(0, 3);
 }
 
-function editorOptions(editor: FieldEditor | undefined): SelectOption[] {
-  return editor?.type === "select" || editor?.type === "tags" ? (editor.options ?? []) : [];
-}
-
 function filterTreeRows(
   rows: Row[],
   filters: Record<string, string | number | boolean>,
@@ -153,20 +137,6 @@ function filterTreeRows(
   );
 }
 
-async function loadRelationOptions(editor: FieldEditor): Promise<SelectOption[]> {
-  if (editor.type !== "asyncSelect" || !editor.endpoint) return Promise.resolve([]);
-  const body = await client.get<{ data: unknown[] }>(`${editor.endpoint}?_limit=200`);
-  return (body.data ?? []).map((item) => {
-    if (typeof item === "string") return { label: item, value: item };
-    const row = item as Row;
-    const value = editor.valueField ? row[editor.valueField] : row.id;
-    const label = editor.labelField ? row[editor.labelField] : value;
-    return {
-      value: (value ?? "") as string | number,
-      label: label == null ? String(value ?? "") : String(label),
-    };
-  });
-}
 
 function useRelationLabels(resource: CrudResource) {
   const entries = useMemo(
@@ -310,355 +280,6 @@ function buildTree(rows: Row[], idField: string, parentField: string): Row[] {
   return roots;
 }
 
-type FieldBinding = {
-  value?: unknown;
-  checked?: boolean;
-  onChange?: (value: unknown) => void;
-};
-
-function AsyncSelectField({
-  editor,
-  value,
-  onChange,
-}: { editor: FieldEditor } & FieldBinding) {
-  const { t } = useTranslation();
-  const query = useQuery({
-    queryKey: relationOptionsKey(
-      editor.endpoint!,
-      editor.labelField,
-      editor.valueField,
-    ),
-    queryFn: () => loadRelationOptions(editor),
-    retry: false,
-    enabled: editor.type === "asyncSelect" && Boolean(editor.endpoint),
-  });
-
-  return (
-    <Select
-      value={value as string | string[] | undefined}
-      onChange={onChange}
-      showSearch
-      loading={query.isFetching}
-      optionFilterProp="label"
-      allowClear={editor.allowClear ?? true}
-      mode={editor.multiple ? "multiple" : undefined}
-      options={query.data ?? []}
-      placeholder={t("common.select")}
-    />
-  );
-}
-
-function PermissionTreeField(props: {
-  value?: string[];
-  onChange?: (value: string[]) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const locale = (i18n.language === "en-US" ? "en-US" : "zh-CN") as RoleLocale;
-  const [keyword, setKeyword] = useState("");
-  const { data: rows = [] } = useQuery({
-    queryKey: ["admin", "permission-tree"],
-    queryFn: async () => {
-      const body = await client.get<{ data: MenuNode[] }>("/admin/permission-tree");
-      return body.data ?? [];
-    },
-  });
-
-  const filtered = useMemo(() => {
-    const needle = keyword.trim().toLowerCase();
-    if (!needle) return rows;
-    const matched = new Set<string>();
-    for (const row of rows) {
-      const label = `${row.title_i18n?.[locale] ?? row.title}`.toLowerCase();
-      if (label.includes(needle) || (row.permission ?? "").toLowerCase().includes(needle)) {
-        matched.add(row.id);
-      }
-    }
-    // Keep ancestors so a match stays reachable inside the tree.
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    for (const id of [...matched]) {
-      let cursor = byId.get(id);
-      while (cursor?.parent_id) {
-        matched.add(cursor.parent_id);
-        cursor = byId.get(cursor.parent_id);
-      }
-    }
-    return rows.filter((row) => matched.has(row.id));
-  }, [locale, keyword, rows]);
-
-  const treeData = useMemo(
-    () => buildRoleTree(filtered, locale),
-    [filtered, locale],
-  );
-  const checked = props.value ?? [];
-  // Only concrete nodes are grantable; the tree may synthesize group parents.
-  const grantable = useMemo(() => new Set(rows.map((row) => row.id)), [rows]);
-
-  return (
-    <div className="fa-perm-tree">
-      <div className="fa-perm-tree-toolbar">
-        <Input.Search
-          allowClear
-          value={keyword}
-          onChange={(event) => setKeyword(event.target.value)}
-          placeholder={t("roles.permissionHint")}
-        />
-        <Space size={4} wrap>
-          <Button
-            size="small"
-            type="link"
-            onClick={() =>
-              props.onChange?.([...new Set([...checked, ...selectableNodeIds(filtered)])])
-            }
-            disabled={!selectableNodeIds(filtered).length}
-          >
-            {t("roles.permissionSelectVisible")}
-          </Button>
-          <Button
-            size="small"
-            type="link"
-            danger
-            onClick={() => props.onChange?.([])}
-            disabled={!checked.length}
-          >
-            {t("roles.permissionClearAll")}
-          </Button>
-        </Space>
-      </div>
-      <div className="fa-tree-box fa-perm-tree-box">
-        <Tree
-          checkable
-          selectable={false}
-          defaultExpandAll
-          treeData={treeData}
-          checkedKeys={checked}
-          onCheck={(keys) => {
-            const next = (Array.isArray(keys) ? keys : keys.checked)
-              .map(String)
-              .filter((key) => grantable.has(key));
-            props.onChange?.(next);
-          }}
-        />
-      </div>
-      <div className="fa-perm-tree-meta">
-        <span>{t("roles.permissionSelected", { count: checked.length })}</span>
-      </div>
-    </div>
-  );
-}
-
-function PermissionCodeField(props: { value?: string; onChange?: (value?: string) => void }) {
-  const { t } = useTranslation();
-  const tr = t as unknown as (key: string, vars?: Record<string, string | number>) => string;
-  const { codes } = usePermissionCodes();
-
-  const options = useMemo(
-    () =>
-      codes.map((code) => {
-        const parts = permissionParts(code, tr);
-        return {
-          value: code,
-          label: `${parts.group} · ${parts.label}`,
-        };
-      }),
-    [codes, tr],
-  );
-
-  return (
-    <Select
-      allowClear
-      showSearch
-      optionFilterProp="label"
-      value={props.value}
-      onChange={(next) => props.onChange?.(next)}
-      options={options}
-      placeholder={t("common.select")}
-    />
-  );
-}
-
-function buildDeptTree(
-  rows: Array<{ id: string; parent_id?: string | null; name: string; sort: number }>,
-): TreeDataNode[] {
-  const byParent = new Map<string | null, typeof rows>();
-  for (const row of rows) {
-    const key = row.parent_id ?? null;
-    byParent.set(key, [...(byParent.get(key) ?? []), row]);
-  }
-  const build = (parent: string | null): TreeDataNode[] =>
-    (byParent.get(parent) ?? [])
-      .slice()
-      .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name))
-      .map((row) => ({
-        key: row.id,
-        value: row.id,
-        title: row.name,
-        children: build(row.id),
-      }));
-  return build(null);
-}
-
-/**
- * Role data scope enum. The custom department set is its own `deptTree` field
- * so it stays registered (and submitted) whatever this enum says.
- */
-function DataScopeField(props: { value?: string; onChange?: (value: string) => void }) {
-  const { t } = useTranslation();
-  const options = (["all", "dept_and_sub", "dept", "custom", "self"] as const).map((value) => ({
-    value,
-    label: t(`roles.dataScope.${value}`),
-  }));
-  return (
-    <Select
-      value={props.value ?? "self"}
-      options={options}
-      onChange={(next) => props.onChange?.(next)}
-      style={{ width: "100%" }}
-    />
-  );
-}
-
-/** Department picker (role `custom` scope): a plain registered multi-select. */
-function DeptTreeField(props: { value?: string[]; onChange?: (value: string[]) => void }) {
-  const { t } = useTranslation();
-  const { data: depts = [] } = useQuery({
-    queryKey: ["admin", "depts", "form"],
-    queryFn: async () => {
-      const body = await client.get<{
-        data: Array<{ id: string; parent_id?: string | null; name: string; sort: number }>;
-      }>("/admin/depts?_limit=500");
-      return body.data ?? [];
-    },
-  });
-  const treeData = useMemo(() => buildDeptTree(depts), [depts]);
-  return (
-    <TreeSelect
-      treeData={treeData}
-      treeCheckable
-      treeCheckStrictly
-      treeDefaultExpandAll
-      value={props.value ?? []}
-      onChange={(next) => props.onChange?.((next as string[]) ?? [])}
-      placeholder={t("roles.scopeDepts")}
-      style={{ width: "100%" }}
-    />
-  );
-}
-
-function EditorField({ column, value, checked, onChange }: { column: ColumnDef } & FieldBinding) {
-  const { t } = useTranslation();
-  const tr = t as unknown as (key: string, vars?: Record<string, string | number>) => string;
-  const editor = column.editor ?? { type: "text" as const };
-  switch (editor.type) {
-    case "password":
-      return (
-        <Input.Password
-          value={value as string | undefined}
-          onChange={(event) => onChange?.(event.target.value)}
-          placeholder={t("users.passwordRule")}
-          autoComplete="new-password"
-        />
-      );
-    case "textarea":
-      return (
-        <Input.TextArea
-          value={value as string | undefined}
-          onChange={(event) => onChange?.(event.target.value)}
-          rows={editor.rows ?? 3}
-        />
-      );
-    case "number":
-      return (
-        <InputNumber
-          value={value as number | undefined}
-          onChange={onChange}
-          min={editor.min}
-          precision={editor.precision}
-          style={{ width: "100%" }}
-        />
-      );
-    case "switch":
-      return <Switch checked={checked} onChange={onChange} />;
-    case "select":
-      return (
-        <Select
-          value={value as string | string[] | undefined}
-          onChange={onChange}
-          allowClear={editor.allowClear ?? true}
-          mode={editor.multiple ? "multiple" : undefined}
-          options={editorOptions(editor).map((option) => ({
-            value: option.value,
-            label: editorLabel(option, tr),
-          }))}
-        />
-      );
-    case "asyncSelect":
-      return <AsyncSelectField editor={editor} value={value} onChange={onChange} />;
-    case "tags":
-      return (
-        <Select
-          value={value as string[] | undefined}
-          onChange={onChange}
-          mode="tags"
-          allowClear
-          options={editorOptions(editor).map((option) => ({
-            value: option.value,
-            label: option.label ?? String(option.value),
-          }))}
-        />
-      );
-    case "permissionCode":
-      return (
-        <PermissionCodeField
-          value={value as string | undefined}
-          onChange={(next) => onChange?.(next)}
-        />
-      );
-    case "permissionTree":
-      return (
-        <PermissionTreeField
-          value={value as string[] | undefined}
-          onChange={(next) => onChange?.(next)}
-        />
-      );
-    case "dataScope":
-      return (
-        <DataScopeField
-          value={value as string | undefined}
-          onChange={(next) => onChange?.(next)}
-        />
-      );
-    case "deptTree":
-      return (
-        <DeptTreeField
-          value={value as string[] | undefined}
-          onChange={(next) => onChange?.(next)}
-        />
-      );
-    case "componentKey":
-      return (
-        <Select
-          showSearch
-          allowClear
-          value={value as string | undefined}
-          onChange={onChange}
-          optionFilterProp="label"
-          placeholder={t("menus.componentKeyHint")}
-          options={[...shellManifest.componentKeys].sort().map((key) => ({
-            value: key,
-            label: key,
-          }))}
-        />
-      );
-    default:
-      return (
-        <Input
-          value={value as string | undefined}
-          onChange={(event) => onChange?.(event.target.value)}
-          allowClear
-        />
-      );
-  }
-}
 
 export type CrudPageProps = {
   resource: CrudResource;

@@ -1,0 +1,50 @@
+import { Select } from "antd";
+import { useTranslation } from "react-i18next";
+import { editorLabel, type FieldEditor, type SelectOption } from "@/core";
+import type { FieldBinding } from "./types";
+
+export function editorOptions(editor: FieldEditor | undefined): SelectOption[] {
+  return editor?.type === "select" || editor?.type === "tags" ? (editor.options ?? []) : [];
+}
+
+export function SelectField({
+  editor,
+  value,
+  onChange,
+}: FieldBinding & { editor: FieldEditor }) {
+  const { t } = useTranslation();
+  const tr = t as unknown as (key: string, vars?: Record<string, string | number>) => string;
+  const allowClear = editor.type === "select" ? (editor.allowClear ?? true) : true;
+  const multiple = editor.type === "select" ? editor.multiple : undefined;
+  return (
+    <Select
+      value={value as string | string[] | undefined}
+      onChange={onChange}
+      allowClear={allowClear}
+      mode={multiple ? "multiple" : undefined}
+      options={editorOptions(editor).map((option) => ({
+        value: option.value,
+        label: editorLabel(option, tr),
+      }))}
+    />
+  );
+}
+
+export function TagsField({
+  editor,
+  value,
+  onChange,
+}: FieldBinding & { editor: FieldEditor }) {
+  return (
+    <Select
+      value={value as string[] | undefined}
+      onChange={onChange}
+      mode="tags"
+      allowClear
+      options={editorOptions(editor).map((option) => ({
+        value: option.value,
+        label: option.label ?? String(option.value),
+      }))}
+    />
+  );
+}
