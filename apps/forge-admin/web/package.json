@@ -12,6 +12,7 @@
     "check:design": "node scripts/check-design-tokens.mjs",
     "check:layers": "node scripts/check-layers.mjs",
     "perf:report": "node scripts/bundle-report.mjs",
+    "check:bundle": "node scripts/check-bundle-budget.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "generate:admin-spec": "node scripts/generate-admin-spec.mjs",
