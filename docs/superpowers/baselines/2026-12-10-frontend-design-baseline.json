@@ -2,15 +2,15 @@
   "generatedAt": "2026-12-10",
   "note": "Warn-mode baseline. Counts may only go down. Task D10 sets them to zero and turns the gate into an error.",
   "rules": {
-    "raw-spacing": 211,
-    "off-grid-spacing": 79,
+    "raw-spacing": 117,
+    "off-grid-spacing": 42,
     "raw-font-size": 41,
     "raw-radius": 9,
     "raw-font-weight": 69,
     "color-literals": 5,
     "ant-variables": 0,
     "layout-transition": 2,
-    "pages-without-shell": 34,
-    "multi-primary-files": 12
+    "pages-without-shell": 0,
+    "multi-primary-files": 11
   }
 }

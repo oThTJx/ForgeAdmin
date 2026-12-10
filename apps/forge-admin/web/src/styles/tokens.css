@@ -82,13 +82,18 @@
   --fa-focus-ring: 0 0 0 2px var(--fa-primary);
   --fa-focus-outline: 2px solid var(--fa-primary);
 
-  /* Space scale */
+  /* Space scale (4px grid). Off-grid literals round onto this ladder. */
   --fa-space-1: 4px;
   --fa-space-2: 8px;
   --fa-space-3: 12px;
   --fa-space-4: 16px;
   --fa-space-5: 20px;
   --fa-space-6: 24px;
+  --fa-space-7: 32px;
+  --fa-space-8: 48px;
+  /* Hairlines kept as named tokens so gap/padding never need raw 1–2px. */
+  --fa-space-px: 1px;
+  --fa-space-hair: 2px;
 
   /* Type */
   --fa-font-xs: 0.75rem;
