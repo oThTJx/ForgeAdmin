@@ -452,15 +452,6 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 catalog.clone(),
                 factories,
             ));
-            for tenant_id in store
-                .list_tenant_ids()
-                .await
-                .map_err(|error| format!("payment tenant discovery: {error}"))?
-            {
-                loader.reload(&runtime, &tenant_id).await.map_err(|error| {
-                    format!("payment runtime snapshot for tenant `{tenant_id}`: {error}")
-                })?;
-            }
             let service: Arc<dyn forge_module_payment_api::PaymentService> = Arc::new(
                 forge_module_payment::DefaultPaymentService::new(
                     store.clone(),
@@ -505,6 +496,15 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             None
         }
     };
+
+    #[cfg(feature = "module-payment")]
+    let payment_runtime_bootstrap = payment_slots.as_ref().map(|slots| {
+        (
+            slots.runtime.store.clone(),
+            slots.runtime.runtime.clone(),
+            slots.runtime.loader.clone(),
+        )
+    });
 
     #[cfg(feature = "module-payment")]
     let integration_config_change = forge_module_integrations::IntegrationConfigChangeSlot(
@@ -642,6 +642,18 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             .boot_apply_all()
             .await
             .map_err(|error| format!("apply storage/integrations providers: {error}"))?;
+    }
+    #[cfg(feature = "module-payment")]
+    if let Some((store, runtime, loader)) = payment_runtime_bootstrap {
+        for tenant_id in store
+            .list_tenant_ids()
+            .await
+            .map_err(|error| format!("payment tenant discovery: {error}"))?
+        {
+            loader.reload(&runtime, &tenant_id).await.map_err(|error| {
+                format!("payment runtime snapshot for tenant `{tenant_id}`: {error}")
+            })?;
+        }
     }
     #[cfg(feature = "module-ai")]
     if let Some(rt) = &ai_runtime {

@@ -2,7 +2,6 @@
 
 use forge_admin_runtime::{AdminRuntime, PermissionPolicy};
 use forge_admin_server::config::AppConfig;
-use forge_admin_server::database::migrations;
 use forge_admin_server::host::{self, HostBuildInput};
 use forge_data_postgres::PgDatabase;
 use std::net::TcpListener;
@@ -30,9 +29,6 @@ async fn host_build_seeds_local_storage_and_mounts_public_upload() {
     let database = PgDatabase::connect(config.database_url.as_deref().expect("test database_url"))
         .await
         .expect("connect Postgres for host_bindings");
-    migrations::run(&database)
-        .await
-        .expect("migrations for host_bindings");
 
     let built = host::build(HostBuildInput {
         config,

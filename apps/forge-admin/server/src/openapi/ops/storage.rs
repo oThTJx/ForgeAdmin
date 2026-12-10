@@ -26,6 +26,72 @@ pub fn document_storage_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "RecordEnvelope"),
         )
         .operation(
+            Method::GET,
+            "/admin/files/upload-policy-settings",
+            protected(
+                "getUploadPolicySettings",
+                "Read upload boundary, policies, formats, and management capability",
+                "ops",
+                "storage.policies.read",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/files/upload-boundary",
+            protected(
+                "updateUploadBoundary",
+                "Update the global upload boundary",
+                "ops",
+                "storage.policies.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/admin/files/upload-policies",
+            protected(
+                "listUploadPolicies",
+                "List upload policies and their effective limits",
+                "ops",
+                "storage.policies.read",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/files/upload-policies",
+            protected(
+                "createUploadPolicy",
+                "Create an upload policy",
+                "ops",
+                "storage.policies.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/files/upload-policies/{key}",
+            protected(
+                "updateUploadPolicy",
+                "Update an upload policy",
+                "ops",
+                "storage.policies.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/files/upload-policies/{key}/disable",
+            protected(
+                "disableUploadPolicy",
+                "Disable an upload policy",
+                "ops",
+                "storage.policies.manage",
+            )
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
             Method::POST,
             "/admin/files/upload-url",
             protected(

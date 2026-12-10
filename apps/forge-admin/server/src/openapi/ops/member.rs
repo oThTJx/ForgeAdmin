@@ -81,7 +81,7 @@ pub fn document_member_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "OkEnvelope"),
         )
         .operation(
-            Method::POST,
+            Method::GET,
             "/member/auth/oauth/{provider}/start",
             public_op(
                 "memberOAuthStart",

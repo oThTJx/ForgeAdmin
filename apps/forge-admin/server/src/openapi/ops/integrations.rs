@@ -3,7 +3,7 @@
 use forge_web_axum::OpenApiBuilder;
 use http::Method;
 
-use crate::openapi::common::protected;
+use crate::openapi::common::{protected, public_op};
 
 /// Integrations vault Admin routes.
 pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
@@ -163,6 +163,17 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "OkEnvelope"),
         )
         .operation(
+            Method::PUT,
+            "/admin/integration-trust-keys/{id}",
+            protected(
+                "putIntegrationTrustKey",
+                "Upsert a provider trust key",
+                "payments",
+                "integrations.update",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
             Method::GET,
             "/admin/payment-bindings",
             protected(
@@ -280,6 +291,76 @@ pub fn document_integrations_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
                 "List payment refunds",
                 "payments",
                 "payment.access",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/member/payment-methods",
+            public_op(
+                "listMemberPaymentMethods",
+                "List payment methods available to the member",
+                "payments",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/payments",
+            public_op(
+                "createMemberPayment",
+                "Create a member payment attempt",
+                "payments",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/member/payments/{attempt_id}",
+            public_op(
+                "getMemberPayment",
+                "Get one member payment attempt",
+                "payments",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/payments/{attempt_id}/close",
+            public_op(
+                "closeMemberPayment",
+                "Close a member payment attempt",
+                "payments",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/member/payments/{attempt_id}/refunds",
+            public_op(
+                "createMemberPaymentRefund",
+                "Create a refund for a member payment",
+                "payments",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::GET,
+            "/member/refunds/{refund_id}",
+            public_op(
+                "getMemberPaymentRefund",
+                "Get one member payment refund",
+                "payments",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/webhooks/payment/{provider}/{binding_public_id}",
+            public_op(
+                "receivePaymentWebhook",
+                "Receive and verify a provider payment webhook",
+                "payments",
             )
             .json_response("200", "OkEnvelope"),
         )
