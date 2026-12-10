@@ -18,6 +18,7 @@ export {
   PermissionCodeField,
   PermissionCodesField,
   RelationField,
+  editorOptionIndex,
   editorOptions,
   loadRelationOptions,
   relationOptionLimit,

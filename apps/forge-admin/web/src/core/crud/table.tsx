@@ -18,9 +18,12 @@ export function labeledColumnTitle(
   onCell: () => Record<string, string>;
 } {
   const title = columnLabel(column, tr);
+  // One shared props object per column — Ant Design calls onCell per cell;
+  // allocating a fresh `{ "data-label" }` each time churns GC on wide tables.
+  const cellProps: Record<string, string> = { "data-label": title };
   return {
     title,
-    onCell: () => ({ "data-label": title }),
+    onCell: () => cellProps,
   };
 }
 

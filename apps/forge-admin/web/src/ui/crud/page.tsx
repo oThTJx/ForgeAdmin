@@ -479,6 +479,16 @@ function CrudPage({
     return () => window.removeEventListener("keydown", onKey);
   }, [allowCreate, drawer.open, openCreate]);
 
+  const cellRenderByKey = useMemo(() => {
+    const map = new Map<string, (_: unknown, row: Row) => ReactNode>();
+    for (const column of visibleColumns) {
+      map.set(column.key, (_: unknown, row: Row) =>
+        renderCrudCell(column, row, tr, relations[column.key]),
+      );
+    }
+    return map;
+  }, [relations, tr, visibleColumns]);
+
   const tableColumnsDef: ProColumns<Row>[] = useMemo(() => {
     const defs: ProColumns<Row>[] = [];
     if (!hideSearch) {
@@ -513,15 +523,17 @@ function CrudPage({
               ? { true: { text: t("common.yes") }, false: { text: t("common.no") } }
               : undefined,
         sorter: !tree,
-        render: (_: unknown, row: Row) => renderCrudCell(column, row, tr, relations[column.key]),
+        render: cellRenderByKey.get(column.key),
       });
     }
     const operationsTitle = t("common.operations");
+    const operationsCellProps = {
+      "data-label": operationsTitle,
+    } as TdHTMLAttributes<HTMLTableCellElement>;
     defs.push({
       title: operationsTitle,
       valueType: "option",
-      onCell: () =>
-        ({ "data-label": operationsTitle }) as TdHTMLAttributes<HTMLTableCellElement>,
+      onCell: () => operationsCellProps,
       width: tree ? 250 : 290,
       hideInSetting: true,
       hideInSearch: true,
@@ -599,7 +611,7 @@ function CrudPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     visibleColumns,
-    relations,
+    cellRenderByKey,
     tree,
     parentField,
     searchColumns,
@@ -612,6 +624,7 @@ function CrudPage({
     reload,
     resource,
     t,
+    tr,
   ]);
 
   const submit = async () => {

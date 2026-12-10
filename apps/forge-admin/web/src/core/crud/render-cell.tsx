@@ -7,7 +7,7 @@ import {
   formatNumber,
   type ColumnDef,
 } from "@/core";
-import { editorOptions } from "@/core/crud/fields";
+import { editorOptionIndex } from "@/core/crud/fields";
 
 type Row = Record<string, unknown>;
 
@@ -22,9 +22,7 @@ export function renderCrudCell(
 
   switch (column.format) {
     case "status": {
-      const option = editorOptions(column.editor).find(
-        (item) => String(item.value) === String(value),
-      );
+      const option = editorOptionIndex(column.editor).get(String(value));
       const label = option
         ? editorLabel(option, t)
         : value === "active"

@@ -12,7 +12,7 @@ export { PermissionCodeField } from "./permission-code";
 export { MenuTreeField } from "./menu-tree";
 export { PermissionCodesField } from "./permission-codes";
 export { RelationField } from "./relation";
-export { editorOptions, SelectField, TagsField } from "./select";
+export { editorOptionIndex, editorOptions, SelectField, TagsField } from "./select";
 export { SwitchField } from "./switch";
 export { PasswordField, TextAreaField, TextField } from "./text";
 export type { FieldBinding } from "./types";
