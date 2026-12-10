@@ -69,7 +69,7 @@
 
   /* Radius */
   --fa-radius-xs: 3px;
-  --fa-radius-sm: 5px;
+  --fa-radius-sm: 4px;
   --fa-radius-md: 8px;
   --fa-radius-lg: 12px;
   --fa-radius-pill: 999px;
@@ -98,7 +98,11 @@
   /* Controls / layout */
   --fa-control-h-sm: 24px;
   --fa-control-h-md: 32px;
-  --fa-control-h-lg: 38px;
+  --fa-control-h-lg: 40px;
+  /* Compact density. The AntD theme switches to these when settings.compact
+     is on; they are tokens so the contract test can see them. */
+  --fa-control-h-compact: 28px;
+  --fa-control-h-lg-compact: 36px;
   --fa-page-padding: 18px;
   --fa-page-padding-lg: 28px;
   --fa-header-h: 60px;

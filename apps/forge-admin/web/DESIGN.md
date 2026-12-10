@@ -42,9 +42,9 @@ Source of truth: `src/styles/tokens.css` (CSS custom properties).
 ### Scales
 
 - Space: 4 / 8 / 12 / 16 / 20 / 24
-- Radius: 3 / 5 / 8 / 12 / pill
+- Radius: 3 / 4 / 8 / 12 / pill
 - Type: 12 / 13 / 14 / 16 / 20 / 24
-- Control height: 24 / 32 / 40
+- Control height: 24 / 32 / 40 (compact 28 / 36)
 - Layout: page padding 18–28, header 60, sider 236, table row 40 / header 44
 - Shadow: card / pop / modal (light + dark variants)
 - Motion: 150–220ms, ease-out only, state changes only
