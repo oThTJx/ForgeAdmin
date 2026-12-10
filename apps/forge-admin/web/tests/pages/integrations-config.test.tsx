@@ -5,9 +5,9 @@ import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import { MailConfigPage } from "../../src/admin/modules/integrations/IntegrationsPage";
-import { ProviderConsole } from "../../src/admin/modules/integrations/ProviderConsole";
-import type { ProviderCard } from "../../src/admin/modules/integrations/model";
+import { MailConfigPage } from "../../src/modules/infra/integrations/IntegrationsPage";
+import { ProviderConsole } from "../../src/modules/infra/integrations/ProviderConsole";
+import type { ProviderCard } from "../../src/modules/infra/integrations/model";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),

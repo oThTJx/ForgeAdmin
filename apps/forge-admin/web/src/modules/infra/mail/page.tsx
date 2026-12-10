@@ -1,1 +1,1 @@
-export { MailConfigPage as default } from "@/pages/integrations";
+export { MailConfigPage as default } from "../integrations/IntegrationsPage";

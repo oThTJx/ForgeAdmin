@@ -13,7 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { DIALOG_WIDTHS } from "@/core";
 import { adminQueryKeys } from "@/core/query/keys";
 import i18n from "@/core/i18n";
-import { StorageConfigPage } from "../../src/admin/modules/storage/StorageConfigPage";
+import StorageConfigPage from "../../src/modules/infra/storage/page";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),

@@ -7,7 +7,7 @@ import {
   invalidateAiOverview,
   invalidateAiRoutes,
   invalidateAiUsage,
-} from "../../src/admin/modules/ai";
+} from "../../src/modules/infra/ai/query";
 import { adminQueryKeys } from "@/core/query/keys";
 
 describe("adminQueryKeys.ai", () => {

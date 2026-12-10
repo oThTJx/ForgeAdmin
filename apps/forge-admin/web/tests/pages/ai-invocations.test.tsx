@@ -5,21 +5,21 @@ import { Activity } from "react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import { InvocationsPage } from "../../src/admin/modules/ai/InvocationsPage";
-import { UsagePage } from "../../src/admin/modules/ai/UsagePage";
+import InvocationsPage from "../../src/modules/infra/ai/invocations/page";
+import UsagePage from "../../src/modules/infra/ai/usage/page";
 import {
   aggregateUsageFromInvocations,
   containsSecretMaterial,
-} from "../../src/admin/modules/ai/usageAggregate";
+} from "../../src/modules/infra/ai/usageAggregate";
 import { adminQueryKeys } from "@/core/query/keys";
-import type { AiInvocationView } from "../../src/admin/modules/ai/types";
+import type { AiInvocationView } from "../../src/modules/infra/ai/types";
 
 const api = vi.hoisted(() => ({
   listInvocations: vi.fn(),
   listUsage: vi.fn(),
 }));
 
-vi.mock("@/admin/modules/ai/api", () => ({
+vi.mock("@/modules/infra/ai/api", () => ({
   aiAdminApi: api,
 }));
 

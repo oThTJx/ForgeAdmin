@@ -6,9 +6,11 @@ import {
   formatsAllowedByPolicy,
   mibToBytes,
   validateCandidateFile,
-  type EffectiveUploadPolicy,
-  type StorageFormat,
-} from "../../src/admin/modules/storage";
+} from "../../src/modules/infra/storage/model";
+import type {
+  EffectiveUploadPolicy,
+  StorageFormat,
+} from "../../src/modules/infra/storage/types";
 
 const formats = [
   {

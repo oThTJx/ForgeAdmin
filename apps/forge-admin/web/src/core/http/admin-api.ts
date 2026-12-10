@@ -24,7 +24,7 @@ import type {
   UploadBoundary,
   UploadPolicy,
   UploadPolicyView,
-} from "@/admin/modules/storage/types";
+} from "@/modules/infra/storage/types";
 
 /** Shell-shaped client: AdminApiClient plus optional `blob` (present after package lift). */
 export type AdminApiHttpClient = Pick<

@@ -4,8 +4,8 @@ import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import { ConnectionsPage } from "../../src/admin/modules/ai/ConnectionsPage";
-import { CredentialPool } from "../../src/admin/modules/ai/CredentialPool";
+import ConnectionsPage from "../../src/modules/infra/ai/connections/page";
+import { CredentialPool } from "../../src/modules/infra/ai/CredentialPool";
 import { adminQueryKeys } from "@/core/query/keys";
 
 const api = vi.hoisted(() => ({
@@ -19,7 +19,7 @@ const api = vi.hoisted(() => ({
   upsertRateLimitPolicy: vi.fn(),
 }));
 
-vi.mock("@/admin/modules/ai/api", () => ({
+vi.mock("@/modules/infra/ai/api", () => ({
   aiAdminApi: api,
 }));
 

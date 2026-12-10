@@ -5,11 +5,11 @@ import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import { OverviewPage } from "../../src/admin/modules/ai/OverviewPage";
+import OverviewPage from "../../src/modules/infra/ai/overview/page";
 
 const overview = vi.hoisted(() => vi.fn());
 
-vi.mock("@/admin/modules/ai/api", () => ({
+vi.mock("@/modules/infra/ai/api", () => ({
   aiAdminApi: {
     overview: () => overview(),
   },

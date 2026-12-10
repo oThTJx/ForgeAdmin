@@ -14,9 +14,9 @@ import {
   formatMiBLabel,
   formatsAllowedByPolicy,
   validateCandidateFile,
-} from "@/admin/modules/storage/model";
-import type { StorageCapabilities } from "@/admin/modules/storage/types";
-import { resolveUploadTarget } from "@/admin/modules/integrations/model";
+} from "@/modules/infra/storage/model";
+import type { StorageCapabilities } from "@/modules/infra/storage/types";
+import { resolveUploadTarget } from "@/modules/infra/integrations/model";
 import {
   App,
   Button,

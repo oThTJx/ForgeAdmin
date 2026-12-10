@@ -4,8 +4,8 @@ import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import { PaymentConfigPage } from "../../src/admin/modules/payment/PaymentConfigPage";
-import { PaymentOperationsPage } from "../../src/admin/modules/payment/PaymentOperationsPage";
+import PaymentConfigPage from "../../src/modules/infra/payment/page";
+import PaymentOperationsPage from "../../src/modules/infra/payment/operations/page";
 
 const api = vi.hoisted(() => ({
   applications: vi.fn(),

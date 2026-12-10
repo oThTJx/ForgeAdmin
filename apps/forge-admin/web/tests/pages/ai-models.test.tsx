@@ -4,7 +4,7 @@ import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import { ModelsPage } from "../../src/admin/modules/ai/ModelsPage";
+import ModelsPage from "../../src/modules/infra/ai/models/page";
 import {
   billingPayload,
   deploymentStatus,
@@ -12,7 +12,7 @@ import {
   PRESET_ONLY_OPERATIONS,
   resolveDeploymentSaveId,
   SUPPORTED_OPERATIONS,
-} from "../../src/admin/modules/ai/presets";
+} from "../../src/modules/infra/ai/presets";
 
 const api = vi.hoisted(() => ({
   listModels: vi.fn(),
@@ -20,7 +20,7 @@ const api = vi.hoisted(() => ({
   upsertModel: vi.fn(),
 }));
 
-vi.mock("@/admin/modules/ai/api", () => ({
+vi.mock("@/modules/infra/ai/api", () => ({
   aiAdminApi: api,
 }));
 

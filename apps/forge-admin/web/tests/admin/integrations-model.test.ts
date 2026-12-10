@@ -4,7 +4,7 @@ import {
   initialProviderValues,
   providerState,
   type ProviderCard,
-} from "../../src/admin/modules/integrations/model";
+} from "../../src/modules/infra/integrations/model";
 
 const provider: ProviderCard = {
   provider_key: "smtp",

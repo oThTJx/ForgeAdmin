@@ -1,7 +1,0 @@
-export { OverviewPage as AiOverviewPage } from "@/admin/modules/ai/OverviewPage";
-export { ConnectionsPage as AiConnectionsPage } from "@/admin/modules/ai/ConnectionsPage";
-export { ModelsPage as AiModelsPage } from "@/admin/modules/ai/ModelsPage";
-export { RoutesPage as AiRoutesPage } from "@/admin/modules/ai/RoutesPage";
-export { PromptsPage as AiPromptsPage } from "@/admin/modules/ai/PromptsPage";
-export { InvocationsPage as AiInvocationsPage } from "@/admin/modules/ai/InvocationsPage";
-export { UsagePage as AiUsagePage } from "@/admin/modules/ai/UsagePage";

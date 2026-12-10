@@ -4,7 +4,7 @@ import {
   formatTokenCount,
   operationLabelKey,
   statusPresentation,
-} from "@/admin/modules/ai/presentation";
+} from "@/modules/infra/ai/presentation";
 
 describe("AI presentation helpers", () => {
   it("maps internal operation values to stable i18n keys", () => {

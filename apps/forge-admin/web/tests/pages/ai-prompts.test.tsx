@@ -4,9 +4,9 @@ import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import { PromptVersionEditor } from "../../src/admin/modules/ai/PromptVersionEditor";
-import { PromptsPage } from "../../src/admin/modules/ai/PromptsPage";
-import { missingRequiredVariables } from "../../src/admin/modules/ai/promptPreview";
+import { PromptVersionEditor } from "../../src/modules/infra/ai/PromptVersionEditor";
+import PromptsPage from "../../src/modules/infra/ai/prompts/page";
+import { missingRequiredVariables } from "../../src/modules/infra/ai/promptPreview";
 
 const api = vi.hoisted(() => ({
   listPrompts: vi.fn(),
@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
   listRoutes: vi.fn(),
 }));
 
-vi.mock("@/admin/modules/ai/api", () => ({
+vi.mock("@/modules/infra/ai/api", () => ({
   aiAdminApi: api,
 }));
 

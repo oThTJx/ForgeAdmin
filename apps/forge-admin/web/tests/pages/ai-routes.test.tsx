@@ -4,13 +4,13 @@ import { App, ConfigProvider } from "antd";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/core/i18n";
-import { RoutesPage } from "../../src/admin/modules/ai/RoutesPage";
-import { RouteResolvePreview } from "../../src/admin/modules/ai/RouteResolvePreview";
+import RoutesPage from "../../src/modules/infra/ai/routes/page";
+import { RouteResolvePreview } from "../../src/modules/infra/ai/RouteResolvePreview";
 import {
   classifyResolveFailure,
   parseRouteKey,
   validateRouteTargets,
-} from "../../src/admin/modules/ai/routeKey";
+} from "../../src/modules/infra/ai/routeKey";
 import { adminQueryKeys } from "@/core/query/keys";
 
 const api = vi.hoisted(() => ({
@@ -22,7 +22,7 @@ const api = vi.hoisted(() => ({
   resolveRoute: vi.fn(),
 }));
 
-vi.mock("@/admin/modules/ai/api", () => ({
+vi.mock("@/modules/infra/ai/api", () => ({
   aiAdminApi: api,
 }));
 

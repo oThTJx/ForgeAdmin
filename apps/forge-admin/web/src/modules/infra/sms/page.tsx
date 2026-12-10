@@ -1,1 +1,1 @@
-export { SmsConfigPage as default } from "@/pages/integrations";
+export { SmsConfigPage as default } from "../integrations/IntegrationsPage";

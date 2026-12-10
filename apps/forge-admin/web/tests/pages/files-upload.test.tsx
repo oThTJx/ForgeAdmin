@@ -13,7 +13,7 @@ import {
   resolveUploadTarget,
   backendIdentityChanged,
   type ProviderCard,
-} from "../../src/admin/modules/integrations/model";
+} from "../../src/modules/infra/integrations/model";
 import i18n from "@/core/i18n";
 import FilesPage from "../../src/modules/ops/files/page";
 
