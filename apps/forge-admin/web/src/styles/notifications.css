@@ -63,7 +63,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-notification-body {

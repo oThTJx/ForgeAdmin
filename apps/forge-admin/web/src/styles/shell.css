@@ -16,7 +16,7 @@
   background: var(--fa-card-bg);
   color: var(--fa-text-1);
   font-size: var(--fa-font-sm);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
   text-decoration: none;
   box-shadow: var(--fa-shadow-pop);
   transform: translateY(calc(-100% - 16px));
@@ -214,18 +214,18 @@
   gap: var(--fa-space-px);
   margin: 0 !important;
   font-family: var(--fa-font-serif);
-  font-size: 1.15rem;
-  font-weight: 600;
+  font-size: var(--fa-font-xl);
+  font-weight: var(--fa-weight-semibold);
   letter-spacing: -0.015em;
-  line-height: 1.05;
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-shell .ant-pro-sider-logo h1::after {
   content: "Admin console";
   color: color-mix(in srgb, var(--fa-sider-text) 72%, transparent);
   font-family: var(--fa-font-mono);
-  font-size: 0.625rem;
-  font-weight: 400;
+  font-size: var(--fa-font-xs);
+  font-weight: var(--fa-weight-regular);
   letter-spacing: 0.09em;
   text-transform: uppercase;
 }
@@ -360,8 +360,8 @@
   border-radius: 8px;
   background: var(--fa-brand);
   color: var(--fa-control-fg);
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--fa-font-xs);
+  font-weight: var(--fa-weight-bold);
   line-height: 16px;
   text-align: center;
 }
@@ -390,7 +390,7 @@
   height: var(--fa-sider-icon-size);
   margin-inline: 0 var(--fa-sider-icon-gap) !important;
   font-size: var(--fa-sider-icon-size);
-  line-height: 1;
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-shell .ant-pro-sider:not(.ant-pro-sider-collapsed) .ant-menu-item .anticon,
@@ -408,7 +408,7 @@
 }
 
 .fa-shell .ant-pro-sider .ant-menu-item-selected {
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
   background: var(--fa-menu-selected-bg) !important;
   color: var(--fa-sider-text-active) !important;
   /* Avoid inset shadows — they re-paint on every submenu height animation. */
@@ -510,7 +510,7 @@
   height: 100%;
   margin: 0 !important;
   padding: 0 !important;
-  line-height: 1;
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-shell
@@ -554,8 +554,8 @@
   align-items: center;
   justify-content: center;
   margin: 0 !important;
-  font-size: 16px !important;
-  line-height: 1 !important;
+  font-size: var(--fa-font-lg) !important;
+  line-height: var(--fa-leading-tight) !important;
 }
 
 .fa-shell
@@ -683,7 +683,7 @@
 .ant-menu-submenu-popup.ant-menu-light .ant-menu-item-selected {
   background: var(--fa-menu-selected-bg) !important;
   color: var(--fa-sider-text-active) !important;
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .ant-menu-submenu-popup .ant-menu-item-selected::after,
@@ -743,7 +743,7 @@
   display: grid;
   place-items: center;
   font-family: var(--fa-font-serif);
-  font-weight: 700;
+  font-weight: var(--fa-weight-bold);
   font-size: var(--fa-font-lg);
   letter-spacing: -0.02em;
 }
@@ -835,7 +835,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--fa-text-2);
-  font-size: 0.8125rem;
+  font-size: var(--fa-font-sm);
 }
 
 .fa-iframe-frame {
@@ -913,12 +913,12 @@
 .fa-icon-picker-trigger.has-value .fa-icon-picker-label {
   color: var(--fa-text-1);
   font-family: var(--fa-font-mono);
-  font-size: 12px;
+  font-size: var(--fa-font-xs);
 }
 
 .fa-icon-picker-caret {
   flex: 0 0 auto;
-  font-size: 10px;
+  font-size: var(--fa-font-xs);
   color: var(--fa-text-3);
 }
 
@@ -1021,8 +1021,8 @@
   border-top: 1px solid var(--fa-border);
   background: color-mix(in srgb, var(--fa-canvas) 94%, transparent);
   color: var(--fa-text-2);
-  font-size: 0.75rem;
-  font-weight: 500;
+  font-size: var(--fa-font-xs);
+  font-weight: var(--fa-weight-medium);
   letter-spacing: 0.015em;
 }
 
@@ -1056,7 +1056,7 @@
   padding: var(--fa-space-8);
   opacity: 0.08;
   transform: rotate(-18deg);
-  font-size: 14px;
+  font-size: var(--fa-font-md);
   color: var(--fa-text-1);
   user-select: none;
 }
@@ -1089,7 +1089,7 @@
   color: var(--fa-primary);
   display: grid;
   place-items: center;
-  font-size: 22px;
+  font-size: var(--fa-font-xxl);
   margin-bottom: var(--fa-space-3);
 }
 
@@ -1131,7 +1131,7 @@
 }
 
 .fa-crumb-current {
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
   color: var(--fa-text-1);
 }
 
@@ -1249,7 +1249,7 @@
 
 .fa-tab.is-active .fa-tab-main {
   color: var(--fa-text-1);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-tab-main:focus-visible {
@@ -1269,7 +1269,7 @@
   display: inline-grid;
   place-items: center;
   color: var(--fa-text-3);
-  font-size: 10px;
+  font-size: var(--fa-font-xs);
   opacity: 0.55;
 }
 
@@ -1334,8 +1334,8 @@
   border-radius: 8px;
   background: var(--fa-brand);
   color: var(--fa-control-fg);
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--fa-font-xs);
+  font-weight: var(--fa-weight-bold);
   line-height: 16px;
   text-align: center;
 }
@@ -1361,7 +1361,7 @@
   box-shadow: var(--fa-shadow-pop);
   color: var(--fa-text-1);
   font-size: var(--fa-font-sm);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
   white-space: nowrap;
   cursor: grabbing;
 }
@@ -1461,8 +1461,8 @@
   background: var(--fa-canvas);
   color: var(--fa-text-3);
   font-family: var(--fa-font-mono);
-  font-size: 0.625rem;
-  line-height: 1.5;
+  font-size: var(--fa-font-xs);
+  line-height: var(--fa-leading-normal);
 }
 
 .fa-icon-button {

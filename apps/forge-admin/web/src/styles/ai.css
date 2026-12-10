@@ -55,7 +55,7 @@
   display: block;
   color: var(--fa-text-1);
   font-size: var(--fa-font-lg);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-ai-workspace-heading p {
@@ -63,7 +63,7 @@
   margin: 2px 0 0;
   color: var(--fa-text-2);
   font-size: var(--fa-font-sm);
-  line-height: 1.5;
+  line-height: var(--fa-leading-normal);
 }
 
 .fa-ai-workspace-icon {
@@ -75,7 +75,7 @@
   border-radius: var(--fa-radius-sm);
   color: var(--fa-primary);
   background: var(--fa-brand-soft);
-  font-size: 16px;
+  font-size: var(--fa-font-lg);
 }
 
 .fa-ai-workspace-metrics {
@@ -96,8 +96,8 @@
   color: var(--fa-text-1);
   font-family: var(--fa-font-mono);
   font-size: var(--fa-font-xl);
-  font-weight: 650;
-  line-height: 1.2;
+  font-weight: var(--fa-weight-semibold);
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-ai-workspace-metrics .is-attention dd {
@@ -119,7 +119,7 @@
 .fa-ai-eyebrow {
   color: var(--fa-text-3);
   font-size: var(--fa-font-xs);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
   letter-spacing: 0.055em;
   text-transform: uppercase;
 }
@@ -134,7 +134,7 @@
 .fa-ai-status {
   margin-inline-end: 0;
   border-radius: var(--fa-radius-pill);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-ai-status--success {
@@ -170,7 +170,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--fa-text-1);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -180,7 +180,7 @@
   min-width: 0;
   color: var(--fa-text-3);
   font-size: var(--fa-font-xs);
-  line-height: 1.45;
+  line-height: var(--fa-leading-snug);
 }
 
 .fa-ai-entity-meta {
@@ -213,8 +213,8 @@
   margin: 0;
   color: var(--fa-text-1);
   font-size: var(--fa-font-md);
-  font-weight: 650;
-  line-height: 1.35;
+  font-weight: var(--fa-weight-semibold);
+  line-height: var(--fa-leading-snug);
 }
 
 .fa-ai-section-head p {
@@ -222,7 +222,7 @@
   margin: 3px 0 0;
   color: var(--fa-text-2);
   font-size: var(--fa-font-sm);
-  line-height: 1.55;
+  line-height: var(--fa-leading-normal);
 }
 
 .fa-ai-section-extra {
@@ -252,7 +252,7 @@
 
 .fa-ai-empty-icon {
   color: var(--fa-text-3);
-  font-size: 32px;
+  font-size: var(--fa-font-xxl);
 }
 
 .fa-ai-empty-copy {
@@ -263,12 +263,12 @@
 
 .fa-ai-empty-copy strong {
   color: var(--fa-text-1);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-ai-empty-copy span {
   color: var(--fa-text-2);
-  line-height: 1.55;
+  line-height: var(--fa-leading-normal);
 }
 
 .fa-ai-filter-grid {
@@ -344,7 +344,7 @@
   margin: 0;
   color: var(--fa-text-1);
   font-size: var(--fa-font-xl);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
   letter-spacing: -0.015em;
 }
 
@@ -393,7 +393,7 @@
   margin: 4px 0 0;
   color: var(--fa-text-1);
   font-size: var(--fa-font-lg);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-ai-overview-section-head p,
@@ -402,7 +402,7 @@
   margin: 3px 0 0;
   color: var(--fa-text-2);
   font-size: var(--fa-font-sm);
-  line-height: 1.5;
+  line-height: var(--fa-leading-normal);
 }
 
 .fa-ai-overview-chain-list {
@@ -447,7 +447,7 @@
 .fa-ai-overview-chain-copy strong {
   color: var(--fa-text-1);
   font-size: var(--fa-font-sm);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-ai-overview-chain-copy small {
@@ -464,7 +464,7 @@
   color: var(--fa-text-3);
   background: color-mix(in srgb, var(--fa-ink) 5%, transparent);
   font-size: var(--fa-font-xs);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-ai-overview-chain-state.is-ready {
@@ -476,7 +476,7 @@
   color: var(--fa-text-1);
   font-family: var(--fa-font-mono);
   font-size: var(--fa-font-lg);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
   text-align: end;
 }
 
@@ -513,7 +513,7 @@
   color: var(--fa-text-1);
   font-family: var(--fa-font-mono);
   font-size: var(--fa-font-xl);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-ai-overview-rail-links {
@@ -603,7 +603,7 @@
   margin: 0;
   color: var(--fa-text-1);
   font-size: var(--fa-font-xl);
-  line-height: 1.25;
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-ai-overview-hero p {
@@ -630,9 +630,9 @@
 .fa-ai-overview-version strong {
   color: var(--fa-text-1);
   font-size: var(--fa-font-xxl);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-ai-overview-version span {
@@ -688,15 +688,15 @@ button.fa-ai-pipeline-step:hover {
 .fa-ai-pipeline-step span:last-child {
   color: var(--fa-text-3);
   font-size: var(--fa-font-xs);
-  line-height: 1.45;
+  line-height: var(--fa-leading-snug);
 }
 
 .fa-ai-pipeline-count {
   color: var(--fa-text-1);
   font-size: var(--fa-font-xl);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-ai-overview-grid {
@@ -816,7 +816,7 @@ button.fa-ai-pipeline-step:hover {
 
 .fa-ai-target-arrow {
   color: var(--fa-text-3);
-  font-size: 10px;
+  font-size: var(--fa-font-xs);
 }
 
 .fa-ai-detail-summary {
@@ -896,7 +896,7 @@ button.fa-ai-pipeline-step:hover {
   color: var(--fa-text-2);
   background: var(--fa-card-bg);
   font-size: var(--fa-font-xs);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-ai-attempt-body {
@@ -936,7 +936,7 @@ button.fa-ai-pipeline-step:hover {
   color: var(--fa-text-2);
   background: color-mix(in srgb, var(--fa-ink) 3%, transparent);
   font-size: var(--fa-font-xs);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
   text-transform: capitalize;
 }
 
@@ -947,7 +947,7 @@ button.fa-ai-pipeline-step:hover {
   color: var(--fa-text-2);
   background: color-mix(in srgb, var(--fa-ink) 2%, var(--fa-card-bg));
   font-size: var(--fa-font-sm);
-  line-height: 1.6;
+  line-height: var(--fa-leading-relaxed);
   white-space: pre-wrap;
 }
 
@@ -1006,9 +1006,9 @@ button.fa-ai-pipeline-step:hover {
 .fa-ai-usage-stat strong {
   color: var(--fa-text-1);
   font-size: var(--fa-font-xl);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-ai-usage-chart {

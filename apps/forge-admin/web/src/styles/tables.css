@@ -27,7 +27,7 @@
   padding: 0 var(--fa-space-4);
   border-bottom: 1px solid var(--fa-border);
   font-size: var(--fa-font-md);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-card .ant-card-body {
@@ -191,7 +191,7 @@
 .fa-protable .ant-table-thead > tr > th {
   background: var(--fa-table-header-bg) !important;
   font-size: var(--fa-font-sm);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
   color: var(--fa-text-2);
   height: var(--fa-table-header-h);
 }
@@ -369,13 +369,13 @@
 }
 
 .fa-table-title > span:first-child {
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
   letter-spacing: -0.01em;
   font-size: var(--fa-font-lg);
 }
 
 .fa-table-subtitle {
-  font-weight: 400;
+  font-weight: var(--fa-weight-regular);
   font-size: var(--fa-font-xs);
   color: var(--fa-muted);
 }
@@ -447,13 +447,13 @@
   border-radius: var(--fa-radius-xs);
   background: transparent;
   color: var(--fa-text-3);
-  line-height: 1;
+  line-height: var(--fa-leading-tight);
   cursor: grab;
 }
 
 .fa-menu-expand-btn {
   cursor: pointer;
-  font-size: 10px;
+  font-size: var(--fa-font-xs);
 }
 
 .fa-menu-drag-handle:hover,

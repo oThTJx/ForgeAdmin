@@ -42,7 +42,7 @@
 }
 
 .fa-dict-type-name {
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
   font-size: var(--fa-font-sm);
   color: var(--fa-text-1);
 }
@@ -82,7 +82,7 @@
 .fa-perm-label code {
   color: var(--fa-text-3);
   font-family: var(--fa-font-mono);
-  font-size: 11px;
+  font-size: var(--fa-font-xs);
 }
 
 @media (max-width: 900px) {

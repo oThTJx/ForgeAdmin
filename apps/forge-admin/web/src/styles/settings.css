@@ -45,7 +45,7 @@
   max-width: 34ch;
   margin-top: 2px;
   font-size: var(--fa-font-xs);
-  line-height: 1.55;
+  line-height: var(--fa-leading-normal);
 }
 
 .fa-setting-row > .ant-switch {

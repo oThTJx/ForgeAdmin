@@ -76,7 +76,7 @@
 }
 
 .fa-perm-label code {
-  font-size: 11px;
+  font-size: var(--fa-font-xs);
   color: var(--fa-text-3);
 }
 
@@ -170,8 +170,8 @@
   gap: 6px;
   background: var(--fa-success-soft);
   color: var(--fa-success-fg);
-  font-weight: 600;
-  font-size: 15px;
+  font-weight: var(--fa-weight-semibold);
+  font-size: var(--fa-font-md);
   pointer-events: none;
   animation: fa-slider-fade-in var(--fa-duration) var(--fa-ease);
 }
@@ -320,9 +320,9 @@
 }
 
 .fa-slider-captcha-arrows {
-  font-size: 18px;
+  font-size: var(--fa-font-xl);
   letter-spacing: -3px;
-  font-weight: 700;
-  line-height: 1;
+  font-weight: var(--fa-weight-bold);
+  line-height: var(--fa-leading-tight);
 }
 

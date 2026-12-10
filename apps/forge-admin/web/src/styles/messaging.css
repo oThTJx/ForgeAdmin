@@ -48,7 +48,7 @@
 }
 
 .fa-inbox-title.is-unread {
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-inbox-dot {
@@ -94,7 +94,7 @@
 
 .fa-campaign-progress .ant-progress {
   margin: 0;
-  line-height: 1;
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-campaign-stats,

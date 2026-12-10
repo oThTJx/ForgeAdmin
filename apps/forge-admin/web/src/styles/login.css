@@ -49,19 +49,19 @@
   background: var(--fa-primary);
   display: grid;
   place-items: center;
-  font-size: 22px;
-  font-weight: 700;
+  font-size: var(--fa-font-xxl);
+  font-weight: var(--fa-weight-bold);
   color: var(--fa-on-primary);
   margin-bottom: var(--fa-space-5);
 }
 
 .fa-login-title.ant-typography {
   color: var(--fa-login-rail-text);
-  font-size: 36px;
-  font-weight: 650;
+  font-size: var(--fa-font-display);
+  font-weight: var(--fa-weight-semibold);
   letter-spacing: -0.03em;
   margin: 0 0 8px;
-  line-height: 1.15;
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-login-tagline.ant-typography {
@@ -163,7 +163,7 @@
   display: block;
   color: var(--fa-text-1);
   font-size: var(--fa-font-xl);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
   letter-spacing: -0.02em;
 }
 

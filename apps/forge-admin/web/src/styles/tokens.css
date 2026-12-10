@@ -103,6 +103,16 @@
   --fa-font-xl: 1.25rem;
   --fa-font-xxl: 1.5rem;
   --fa-font-display: 2.75rem;
+  /* Weights stay on the CSS font-weight keywords that CJK faces actually paint. */
+  --fa-weight-regular: 400;
+  --fa-weight-medium: 500;
+  --fa-weight-semibold: 600;
+  --fa-weight-bold: 700;
+  /* Four leadings — unitless so they scale with the font size. */
+  --fa-leading-tight: 1.2;
+  --fa-leading-snug: 1.35;
+  --fa-leading-normal: 1.5;
+  --fa-leading-relaxed: 1.65;
   --fa-font-sans: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei",
     system-ui, sans-serif;
   --fa-font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;

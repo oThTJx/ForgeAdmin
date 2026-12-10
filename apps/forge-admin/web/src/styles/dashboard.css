@@ -26,9 +26,9 @@
   color: var(--fa-text-1);
   font-family: var(--fa-font-sans);
   font-size: var(--fa-font-xxl);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
   letter-spacing: -0.02em;
-  line-height: 1.2;
+  line-height: var(--fa-leading-tight);
   text-wrap: balance;
 }
 
@@ -49,7 +49,7 @@
 .fa-last-sync {
   color: var(--fa-text-3);
   font-family: var(--fa-font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--fa-font-xs);
 }
 
 .fa-refresh-button.ant-btn {
@@ -81,7 +81,7 @@
 
 .fa-system-signal strong {
   color: var(--fa-text-1);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-signal-dot {
@@ -204,7 +204,7 @@
 .fa-metric-label {
   color: var(--fa-text-2);
   font-size: var(--fa-font-xs);
-  line-height: 1.3;
+  line-height: var(--fa-leading-tight);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -213,10 +213,10 @@
 .fa-metric-value {
   color: var(--fa-text-1);
   font-family: var(--fa-font-sans);
-  font-size: 1.25rem;
-  font-weight: 650;
+  font-size: var(--fa-font-xl);
+  font-weight: var(--fa-weight-semibold);
   letter-spacing: -0.035em;
-  line-height: 1.15;
+  line-height: var(--fa-leading-tight);
   font-variant-numeric: tabular-nums;
 }
 
@@ -226,7 +226,7 @@
 
 .fa-metric-arrow {
   color: var(--fa-text-3);
-  font-size: 10px;
+  font-size: var(--fa-font-xs);
   opacity: 0;
   transform: translateX(-4px);
   transition:
@@ -292,9 +292,9 @@
   margin: var(--fa-space-1) 0 0;
   color: var(--fa-text-1);
   font-size: var(--fa-font-lg);
-  font-weight: 650;
+  font-weight: var(--fa-weight-semibold);
   letter-spacing: -0.018em;
-  line-height: 1.3;
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-panel-head p {
@@ -345,7 +345,7 @@
 .fa-chart-foot strong {
   color: var(--fa-text-1);
   font-family: var(--fa-font-mono);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-chart-foot .fa-success-rate {
@@ -363,8 +363,8 @@
   border-radius: var(--fa-radius-pill);
   background: var(--fa-brand-softer);
   color: var(--fa-brand);
-  font-size: 0.625rem;
-  font-weight: 600;
+  font-size: var(--fa-font-xs);
+  font-weight: var(--fa-weight-semibold);
   letter-spacing: 0.03em;
   text-transform: uppercase;
 }
@@ -399,7 +399,7 @@
   color: var(--fa-text-1);
   font-family: var(--fa-font-mono);
   font-size: var(--fa-font-sm);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-meter-track {
@@ -495,7 +495,7 @@
   overflow: hidden;
   color: var(--fa-text-1);
   font-size: var(--fa-font-sm);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -503,7 +503,7 @@
 .fa-recent-login-person small {
   color: var(--fa-text-3);
   font-family: var(--fa-font-mono);
-  font-size: 0.625rem;
+  font-size: var(--fa-font-xs);
 }
 
 .fa-recent-login-avatar {
@@ -518,7 +518,7 @@
   color: var(--fa-text-2);
   font-family: var(--fa-font-serif);
   font-size: var(--fa-font-sm);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-recent-login-status {
@@ -543,7 +543,7 @@
 .fa-recent-login-row time {
   color: var(--fa-text-3);
   font-family: var(--fa-font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--fa-font-xs);
   text-align: right;
   white-space: nowrap;
 }
@@ -551,9 +551,9 @@
 .fa-role-count {
   color: var(--fa-text-1);
   font-family: var(--fa-font-serif);
-  font-size: 2rem;
-  font-weight: 500;
-  line-height: 1;
+  font-size: var(--fa-font-xxl);
+  font-weight: var(--fa-weight-medium);
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-role-list {
@@ -603,7 +603,7 @@
 .fa-role-name {
   overflow: hidden;
   color: var(--fa-text-1);
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -621,7 +621,7 @@
   padding-top: var(--fa-space-4);
   border-top: 1px dotted var(--fa-border);
   color: var(--fa-text-3);
-  font-size: 0.6875rem;
+  font-size: var(--fa-font-xs);
 }
 
 .fa-role-foot button {
@@ -635,7 +635,7 @@
   gap: var(--fa-space-3);
   padding: var(--fa-space-hair) var(--fa-space-hair) 0;
   color: var(--fa-text-3);
-  font-size: 0.6875rem;
+  font-size: var(--fa-font-xs);
 }
 
 .fa-dashboard-footnote span {
@@ -672,13 +672,13 @@
   margin: 0 0 var(--fa-space-2);
   color: var(--fa-text-1);
   font-size: var(--fa-font-xl);
-  line-height: 1.3;
+  line-height: var(--fa-leading-tight);
 }
 
 .fa-state-panel p {
   margin: 0 0 var(--fa-space-4);
   color: var(--fa-text-2);
-  line-height: 1.65;
+  line-height: var(--fa-leading-relaxed);
 }
 
 /* Shared empty/error state used by every list emptyText. */
@@ -726,7 +726,7 @@
 .fa-inline-state-copy p {
   margin: 0;
   color: var(--fa-text-2);
-  line-height: 1.6;
+  line-height: var(--fa-leading-relaxed);
 }
 
 .fa-inline-state--error .fa-inline-state-copy strong {

@@ -13,7 +13,7 @@
 
 .fa-storage-section-header h2 {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: var(--fa-font-lg);
 }
 
 .fa-storage-section-header p {
@@ -23,7 +23,7 @@
 
 .fa-storage-revision {
   color: var(--fa-text-2);
-  font-size: 0.85rem;
+  font-size: var(--fa-font-sm);
   white-space: nowrap;
 }
 
@@ -78,12 +78,12 @@
 
 .fa-storage-effective dt {
   color: var(--fa-text-2);
-  font-size: 0.8rem;
+  font-size: var(--fa-font-sm);
 }
 
 .fa-storage-effective dd {
   margin: var(--fa-space-hair) 0 0;
-  font-weight: 600;
+  font-weight: var(--fa-weight-semibold);
 }
 
 .fa-storage-policy-card-actions {
