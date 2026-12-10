@@ -13,7 +13,7 @@ import {
 import { useLocation, useNavigate } from "react-router";
 import { useMenus, type FlatMenu } from "./menu-context";
 import { prefetchComponent } from "./shell/prefetch";
-import { clearQueryCache } from "./shell/query-cache";
+import { invalidateActiveQueries } from "./shell/query-cache";
 import {
   closeTabsLeft,
   closeTabsRight,
@@ -226,7 +226,6 @@ export function TabProvider({ children }: { children: ReactNode }) {
     (path: string) => {
       const target = tabs.find((tab) => tab.path === path);
       if (!target?.closable) return;
-      clearQueryCache();
       setTabs((prev) => {
         const index = prev.findIndex((tab) => tab.path === path);
         if (index < 0 || !prev[index]?.closable) return prev;
@@ -249,9 +248,6 @@ export function TabProvider({ children }: { children: ReactNode }) {
 
   const closeOthers = useCallback(
     (path: string) => {
-      if (tabs.some((tab) => tab.closable && tab.path !== path)) {
-        clearQueryCache();
-      }
       setTabs((prev) => prev.filter((t) => !t.closable || t.path === path));
       if (location.pathname !== pathKey(path)) {
         navigate(path);
@@ -262,10 +258,6 @@ export function TabProvider({ children }: { children: ReactNode }) {
 
   const closeLeft = useCallback(
     (path: string) => {
-      const index = tabs.findIndex((tab) => tab.path === path);
-      if (index > 0 && tabs.slice(0, index).some((tab) => tab.closable)) {
-        clearQueryCache();
-      }
       setTabs((prev) => {
         const next = closeTabsLeft(prev, path);
         if (!next.some((tab) => pathKey(tab.path) === location.pathname)) {
@@ -281,10 +273,6 @@ export function TabProvider({ children }: { children: ReactNode }) {
 
   const closeRight = useCallback(
     (path: string) => {
-      const index = tabs.findIndex((tab) => tab.path === path);
-      if (index >= 0 && tabs.slice(index + 1).some((tab) => tab.closable)) {
-        clearQueryCache();
-      }
       setTabs((prev) => {
         const next = closeTabsRight(prev, path);
         if (!next.some((tab) => pathKey(tab.path) === location.pathname)) {
@@ -299,7 +287,6 @@ export function TabProvider({ children }: { children: ReactNode }) {
   );
 
   const closeAll = useCallback(() => {
-    if (tabs.some((tab) => tab.closable)) clearQueryCache();
     const allowed = new Set((flat ?? []).map((item) => item.path));
     setTabs((prev) => {
       const keep = prev.filter((t) => !t.closable && allowed.has(t.path));
@@ -315,7 +302,7 @@ export function TabProvider({ children }: { children: ReactNode }) {
 
   const refreshTab = useCallback((path?: string) => {
     const target = path || currentPath.current;
-    clearQueryCache();
+    invalidateActiveQueries();
     setRemountKeys((prev) => ({
       ...prev,
       [target]: (prev[target] ?? 0) + 1,

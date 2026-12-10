@@ -14,3 +14,15 @@ export function unregisterQueryClient(client: QueryClient) {
 export function clearQueryCache() {
   activeClient?.clear();
 }
+
+/**
+ * Mark cached data stale without throwing it away.
+ *
+ * Refreshing a tab must not wipe the cache of the tabs the user cannot see:
+ * keep-alive panes stay mounted, so `clear()` forces every one of them to
+ * refetch in the background. Invalidation keeps the data on screen and lets
+ * only the subscribed (visible) queries refetch.
+ */
+export function invalidateActiveQueries() {
+  void activeClient?.invalidateQueries();
+}
